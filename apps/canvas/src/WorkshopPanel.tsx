@@ -205,7 +205,7 @@ function WorkshopPane(p: WorkshopProps) {
       <header class="chat-head">
         <span class="chat-title">Workshop</span>
         <span class="group">
-          {workshopVisible && session && !waitingForStart && <Pill kind={session.stage === "published" && !waitingForPublication ? "ok" : "progress"}>{waitingForPublication ? "Confirming publication" : STAGE_NAME[session.stage]}</Pill>}
+          {workshopVisible && session && !waitingForStart && waitingForPublication && <Pill kind="progress">Confirming publication</Pill>}
           <IconButton icon="x" label="Close workshop" onClick={() => closeWorkshop()} />
         </span>
       </header>
@@ -229,7 +229,7 @@ function WorkshopPane(p: WorkshopProps) {
       {room && state.status === "loading" && <p class="chat-note"><Spinner /> Loading the workshop…</p>}
       {workshopVisible && room && (
         <div class="wk-body">
-          {waitingForStart && <p class="chat-note" role="status"><Spinner /> Waiting for Portal to confirm the workshop…</p>}
+          {waitingForStart && <p class="chat-note" role="status"><Spinner /> Starting the workshop…</p>}
           {!waitingForStart && (!starter || readOnly) && startDraft.trim() && <div class="chat-note">
             <label class="wk-field">Unsent workshop title
               <textarea class="inp" aria-label="Unsent workshop title" rows={2} value={startDraft} readOnly />
@@ -262,7 +262,7 @@ function WorkshopPane(p: WorkshopProps) {
                 ? <Decide isOpen={() => isOpen() && !closeIntent.current} unfinishedDecision={unfinishedDecision} key={JSON.stringify([room.scope.key, me.id, session.id])} room={room} session={session} me={me} people={p.people} request={p.request} onProblem={setProblem} />
                 : <p class="chat-note" role="status">Waiting for {session.facilitator.name} to publish the decision.</p>)}
               {session.stage === "published" && (waitingForPublication
-                ? <p class="chat-note" role="status">Waiting for Portal to confirm this workshop’s publication.</p>
+                ? <p class="chat-note" role="status">Confirming this workshop’s publication…</p>
                 : <Published session={session} />)}
               {facilitator && session.stage !== "published" && <Facilitate
                 key={JSON.stringify([room.scope.key, me.id, session.id, session.stage])}
@@ -350,12 +350,12 @@ function Facilitate(p: { session: Session; busy: boolean; entries: readonly Stor
       if (!current()) return;
       if (snapshot.session.stage === "decide" || snapshot.session.stage === "published") {
         setVerifyFirst(true);
-        p.onProblem("Portal has closed this vote. Wait for Mini to refresh the frozen results.");
+        p.onProblem("Voting is closed. Wait for Mini to refresh the frozen results.");
         return;
       }
       if (verifyFirst && snapshot.session.stage === "vote") {
         setVerifyFirst(false);
-        p.onProblem("Portal still shows voting open. Review the workshop before closing it again.");
+        p.onProblem("Voting is still open. Review the workshop before closing it again.");
         return;
       }
       if (held()) throw new Error("Wait for Mini to confirm pending ideas or votes before closing.");
@@ -375,7 +375,7 @@ function Facilitate(p: { session: Session; busy: boolean; entries: readonly Stor
       const recorded = await read();
       if (!current()) return;
       p.onProblem(recorded.session.stage !== "vote" && workshopSeal(recorded.session.voteCloseSeal)
-        ? "Portal closed voting. Wait for Mini to refresh the frozen results."
+        ? "Voting closed. Wait for Mini to refresh the frozen results."
         : "Mini could not confirm this voting close. Check before trying again.");
     } catch (e) {
       if (current()) p.onProblem(tried ? "Mini could not confirm this voting close. Check before trying again." : explain(e));
@@ -713,9 +713,9 @@ function Vote(p: { isOpen(): boolean; room: WorkshopRoom; state: WorkshopState; 
   const connected = p.state.status === "live";
   const showTotals = connected && !unsettled;
   const tallyNote = showTotals ? `${plural(all.size, "teammate")} voted so far.`
-    : ownPending ? "Waiting for Portal to confirm your ballot."
+    : ownPending ? "Saving your ballot…"
     : !connected ? `Reconnect to see the current voting totals.${p.readOnly ? "" : " Voting is unavailable offline."}`
-    : "Waiting for Portal to confirm pending workshop ideas.";
+    : "Saving your ideas…";
   const vote = async (idea: string, select: boolean) => {
     if (!p.isOpen() || !connected || p.room.status !== "live" || p.readOnly || p.room.readOnly) return;
     const entries = p.room.entries();
@@ -749,7 +749,7 @@ function Vote(p: { isOpen(): boolean; room: WorkshopRoom; state: WorkshopState; 
                 <span class="chat-body">{i.text}</span>
                 <span class="chat-meta">{i.author.id === me.id ? "You" : i.author.name}{showTotals && <> · {plural(n, "vote")}</>}</span>
               </div>
-              {!p.readOnly && <Button size="sm" kind={on ? "primary" : "ghost"} pressed={on} disabled={!connected || !confirmed} label={`${on ? "Remove your vote for" : "Vote for"}: ${i.text}`}
+              {!p.readOnly && <Button size="sm" kind="ghost" pressed={on} icon={on ? "check" : undefined} disabled={!connected || !confirmed} label={`${on ? "Remove your vote for" : "Vote for"}: ${i.text}`}
                 onClick={() => void vote(i.id, !on)}>{on ? "Voted" : "Vote"}</Button>}
             </li>
           );
@@ -793,7 +793,7 @@ function SavedBallot({ isOpen, session, state, me, room, request }: { isOpen(): 
     <section class="wk-section" aria-label="Your saved ballot">
       <h3>Your saved ballot</h3>
       {!available
-        ? <p class="chat-note" role="status">{live ? "Waiting for Portal to confirm your latest saved ballot."
+        ? <p class="chat-note" role="status">{live ? "Saving your latest ballot…"
           : "Reconnect to check your latest saved ballot."}</p>
         : <>
           <p class="chat-note" role="status">{seal && request
@@ -822,11 +822,11 @@ function BallotReceipt(p: { isOpen(): boolean; room: WorkshopRoom; me: string; w
     try {
       const counted = await readCountedBallot(p.request, p.room.scope, p.me, p.workshop, p.seal);
       if (!current()) return;
-      setNote(counted === null ? "Portal did not count a ballot from you in these frozen results."
-        : counted === p.latest ? "Portal counted this saved ballot in the frozen results."
-        : p.latest === undefined ? "Portal counted a ballot from you. That version is not shown here."
-        : counted < p.latest ? "Portal counted an earlier version of your ballot. The latest version shown here did not count."
-        : "Portal counted a newer version than the one shown here. Reconnect to see your latest saved ballot.");
+      setNote(counted === null ? "No ballot from you was counted in these frozen results."
+        : counted === p.latest ? "This saved ballot was counted in the frozen results."
+        : p.latest === undefined ? "A ballot from you was counted. That version is not shown here."
+        : counted < p.latest ? "An earlier version of your ballot was counted. The latest version shown here did not count."
+        : "A newer version than the one shown here was counted. Reconnect to see your latest saved ballot.");
     } catch {
       if (current()) setNote("Mini could not verify your ballot receipt. No vote was sent.");
     } finally {
@@ -1042,7 +1042,7 @@ function Decide(p: { isOpen(): boolean; unfinishedDecision: { current?: Decision
         <Button class="wk-check-receipt" kind="primary" size="sm" disabled={busy} onClick={() => void check()}>Check publication</Button>
         {checkingReceipt && <Button size="sm" onClick={stopChecking}>Stop checking</Button>}
         {retryReady !== undefined && retryReady === current()?.entry.seq && <>
-          <p class="chat-note">Portal does not have a receipt for this decision. An earlier request could still arrive.</p>
+          <p class="chat-note">No receipt for this decision yet. An earlier request could still arrive.</p>
           {retryReview ? <section aria-label="Confirm workshop publication retry">
             <p>Retry "{saved.title}" with these follow-ups?</p>
             <ul>{saved.followUps.map((f, i) => <li key={i}>{f.title} · {f.assignee.name}</li>)}</ul>
@@ -1067,8 +1067,11 @@ function Decide(p: { isOpen(): boolean; unfinishedDecision: { current?: Decision
           ))}
         </fieldset>
         <label class="wk-field"><span>Decision title</span><input class="inp" value={title} maxLength={LIMITS.task} disabled={freezingDraft} onInput={(e) => editDraft(() => ({ title: e.currentTarget.value }))} /></label>
-        <label class="wk-field"><span>Why (optional)</span><textarea class="inp" rows={2} value={rationale} maxLength={LIMITS.rationale} disabled={freezingDraft} onInput={(e) => editDraft(() => ({ rationale: e.currentTarget.value }))} /></label>
-        <label class="wk-field"><span>Review date (optional)</span><input class="inp" type="date" value={review} disabled={freezingDraft} onInput={(e) => editDraft(() => ({ review: e.currentTarget.value }))} /></label>
+        <details class="set-disc" open={!!rationale || !!review}>
+          <summary>More decision options</summary>
+          <label class="wk-field"><span>Why (optional)</span><textarea class="inp" rows={2} value={rationale} maxLength={LIMITS.rationale} disabled={freezingDraft} onInput={(e) => editDraft(() => ({ rationale: e.currentTarget.value }))} /></label>
+          <label class="wk-field"><span>Review date (optional)</span><input class="inp" type="date" value={review} disabled={freezingDraft} onInput={(e) => editDraft(() => ({ review: e.currentTarget.value }))} /></label>
+        </details>
         <fieldset class="wk-field" disabled={freezingDraft}>
           <legend>Follow-up tasks</legend>
           {rows.map((r, i) => (
@@ -1097,10 +1100,10 @@ function Published({ session: s }: { session: Session }) {
   return (
     <section class="wk-section" aria-labelledby="wk-published">
       <h3 id="wk-published">Published to Teamboard</h3>
-      <p class="chat-note" role="status">Decision "{d.title}" is task {pub.decisionTask?.id}, published by {pub.by.name}.</p>
+      <p class="chat-note" role="status" title={pub.decisionTask ? `Task ${pub.decisionTask.id}` : undefined}>Decision "{d.title}" published by {pub.by.name}.</p>
       <ul class="wk-list" aria-label="Follow-up tasks">
         {(pub.tasks ?? []).map((t) => (
-          <li key={t.id} class="wk-item"><div class="wk-idea"><span class="chat-body">{t.title}</span><span class="chat-meta">{t.assignee?.name ?? "Unassigned"} · task {t.id}</span></div></li>
+          <li key={t.id} class="wk-item" title={`Task ${t.id}`}><div class="wk-idea"><span class="chat-body">{t.title}</span><span class="chat-meta">{t.assignee?.name ?? "Unassigned"}</span></div></li>
         ))}
       </ul>
     </section>

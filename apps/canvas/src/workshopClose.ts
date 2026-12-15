@@ -18,7 +18,7 @@ export function workshopRoomPath(scope: CollabScope, actor: string, action = "",
 
 export async function workshopCloseSnapshot(request: PortalRequest, scope: CollabScope, actor: string, workshop: string) {
   const path = workshopRoomPath(scope, actor);
-  if (!path) throw new Error("Reconnect the Portal account that owns this workshop.");
+  if (!path) throw new Error("Reconnect the organisation account that owns this workshop.");
   const raw = record(await request<unknown>("GET", path));
   const entries = record(raw?.entries);
   const entry = record(entries?.[sessionId(actor)]);
@@ -27,7 +27,7 @@ export async function workshopCloseSnapshot(request: PortalRequest, scope: Colla
   const session = ownSession({ ...entry, id: sessionId(actor) } as unknown as Stored<unknown>);
   if (!session || session.id !== workshop) throw new Error("This workshop changed. Review the current workshop.");
   const epoch = raw.canvasWorkshopCloseEpoch;
-  if (epoch !== undefined && !seq(epoch)) throw new Error("Could not verify the Portal that will close this vote.");
+  if (epoch !== undefined && !seq(epoch)) throw new Error("Could not verify who will close this vote.");
   return { head: raw.head, epoch, seq: entry.seq, session };
 }
 

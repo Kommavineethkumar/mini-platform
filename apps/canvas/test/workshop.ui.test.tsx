@@ -1166,7 +1166,7 @@ describe.skipIf(!packagedWorkshop)("workshops on installed Canvas", () => {
           await a.click(`Vote for: ${baseline}`);
           await vi.waitFor(() => expect(ballotReached).toBe(true));
           expect(a.room.entries().find(e => e.value.kind === "ballot")?.pending).toBe(true);
-          expect(a.text()).toContain("Waiting for Portal to confirm your ballot.");
+          expect(a.text()).toContain("Saving your ballot…");
           expect(a.text()).not.toContain("teammate voted so far");
           expect(a.button(`Remove your vote for: ${baseline}`)?.getAttribute("aria-pressed")).toBe("true");
           await a.click("Close voting");
@@ -1203,14 +1203,14 @@ describe.skipIf(!packagedWorkshop)("workshops on installed Canvas", () => {
             expect(authorBallotPosts).toBe(1);
             expect(ballotReached).toBe(true);
             expect(leadBallotPosts).toBe(2);
-            expect(resumed.text()).toContain("Waiting for Portal to confirm your ballot.");
+            expect(resumed.text()).toContain("Saving your ballot…");
             expect(resumed.text()).not.toContain("teammate voted so far");
           });
           await a.click("Close voting");
           await vi.waitFor(() => expect(a.text()).toContain("Mini could not confirm this voting close."));
           expect(closePosts).toBe(1);
           await a.click("Check voting close");
-          await vi.waitFor(() => expect(a.text()).toContain("Portal has closed this vote."));
+          await vi.waitFor(() => expect(a.text()).toContain("Voting is closed."));
           expect(closePosts).toBe(1);
           a.resync();
           await vi.waitFor(() => {
@@ -1218,7 +1218,7 @@ describe.skipIf(!packagedWorkshop)("workshops on installed Canvas", () => {
             expect(a.room.get(sessionId(facilitatorId))?.pending).not.toBe(true);
           });
           await a.click("Check counted ballot");
-          await vi.waitFor(() => expect(a.text()).toContain("Portal counted this saved ballot in the frozen results."));
+          await vi.waitFor(() => expect(a.text()).toContain("This saved ballot was counted in the frozen results."));
         } finally {
           releaseAuthorBallot();
           pauseAuthorBallot = undefined;
@@ -1255,7 +1255,7 @@ describe.skipIf(!packagedWorkshop)("workshops on installed Canvas", () => {
         await final.click("Check counted ballot");
         await vi.waitFor(() => expect(final.text()).toContain("Mini could not verify your ballot receipt."));
         await final.click("Check counted ballot");
-        await vi.waitFor(() => expect(final.text()).toContain("Portal did not count a ballot from you"));
+        await vi.waitFor(() => expect(final.text()).toContain("No ballot from you was counted"));
         expect(authorBallotPosts).toBe(1);
         expect(closePosts).toBe(1);
         expect(ballotReceipts.filter(r => r.actor === authorId).map(r =>
@@ -1275,7 +1275,7 @@ describe.skipIf(!packagedWorkshop)("workshops on installed Canvas", () => {
         await vi.waitFor(() => expect(reopenedLead.host.querySelector('[aria-label="Your saved ballot"] li')?.textContent).toBe(label));
         expect(readSession(reopenedLead.room.entries())?.results?.map(r => [r.text, r.votes])).toEqual([[baseline, 1], [label, 0]]);
         await reopenedLead.click("Check counted ballot");
-        await vi.waitFor(() => expect(reopenedLead.text()).toContain("Portal counted an earlier version of your ballot. The latest version shown here did not count."));
+        await vi.waitFor(() => expect(reopenedLead.text()).toContain("An earlier version of your ballot was counted. The latest version shown here did not count."));
         expect(ballotReceipts.at(-1)).toMatchObject({ actor: facilitatorId, value: { countedBallotSeq: original.seq } });
         expect(leadBallotPosts).toBe(2);
         expect(closePosts).toBe(1);
@@ -1447,7 +1447,7 @@ describe("a facilitated workshop", () => {
       await vi.waitFor(() => expect(workshop.waiting).toBe(1));
       expect(b.room.get(ballotId(session.id, ben.id))?.pending).toBe(true);
       expect(b.button("Remove your vote for: Write a shorter guide")?.getAttribute("aria-pressed")).toBe("true");
-      expect(totals(b)).toContain("Waiting for Portal to confirm your ballot.");
+      expect(totals(b)).toContain("Saving your ballot…");
       expect(totals(b)).not.toContain("voted so far");
       expect(totals(b)).not.toContain("Asha · 1 vote");
       expect(totals(a)).toContain("0 teammates voted so far");
@@ -1455,14 +1455,14 @@ describe("a facilitated workshop", () => {
       await act(() => workshop.status("offline"));
       expect(b.button("Remove your vote for: Write a shorter guide")?.disabled).toBe(true);
       expect(b.room.get(ballotId(session.id, ben.id))?.pending).toBe(true);
-      expect(totals(b)).toContain("Waiting for Portal to confirm your ballot.");
+      expect(totals(b)).toContain("Saving your ballot…");
       await act(() => workshop.status("live"));
 
     } finally {
       await act(() => { workshop.resume(); });
     }
     await vi.waitFor(() => expect(totals(b)).toContain("1 teammate voted so far"));
-    expect(totals(b)).not.toContain("Waiting for Portal");
+    expect(totals(b)).not.toContain("Saving your");
     expect(totals(a)).toContain("1 teammate voted so far");
     expect(workshop.log.filter(op => op.op === "set" && op.id === ballotId(session.id, ben.id))).toHaveLength(1);
     workshop.refuseAfter(0);
@@ -1656,12 +1656,12 @@ describe("a facilitated workshop", () => {
       };
       const view = await mountWorkshop(b.room, b.kv, ben, undefined, undefined, undefined, request);
       const own = () => view.host.querySelector('[aria-label="Your saved ballot"]');
-      await vi.waitFor(() => expect(own()?.textContent).toContain("Waiting for Portal to confirm your latest saved ballot."));
+      await vi.waitFor(() => expect(own()?.textContent).toContain("Saving your latest ballot…"));
       expect(own()?.textContent).not.toContain("Reconnect");
       expect(own()?.querySelector("li")).toBeNull();
       const writes = workshop.log.length;
       await view.click("Check counted ballot");
-      await vi.waitFor(() => expect(own()?.textContent).toContain("Portal counted a ballot from you. That version is not shown here."));
+      await vi.waitFor(() => expect(own()?.textContent).toContain("A ballot from you was counted. That version is not shown here."));
       expect(route).toHaveBeenCalledExactlyOnceWith("GET", expect.stringContaining("/workshop-ballot-receipt?"));
       expect(workshop.log).toHaveLength(writes);
       expect(sessionIn(net)?.results).toEqual(frozen.results);
@@ -1766,6 +1766,8 @@ describe("a facilitated workshop", () => {
     await act(async () => { await b.room.update(sessionId(ben.id), { ...early, facilitator: asha }).catch(() => {}); });
     await tick();
     for (const who of [a, b, v]) expect(who.host.querySelector('[aria-current="step"]')?.textContent).toBe("Ideas");
+    // The stage list is the one stage display: the header carries no pill at rest.
+    for (const who of [a, b, v]) expect(who.host.querySelector('aside[aria-label="Workshop"] > header')?.textContent).toBe("Workshop");
     expect(sessionIn(net)).toEqual(before);
     expect(net.room(WORKSHOP_ROOM).entries.has(sessionId(ben.id))).toBe(false);   // the validator refused it on his device
 
@@ -1786,6 +1788,10 @@ describe("a facilitated workshop", () => {
     await a.click("Vote for: An onboarding checklist");
     await a.click("Vote for: Sample project on first run");
     expect(v.text()).toContain("2 teammates voted so far");
+    // A vote is a quiet toggle: pressed and ticked, never a second primary.
+    const voted = a.button("Remove your vote for: An onboarding checklist");
+    expect(voted?.getAttribute("aria-pressed")).toBe("true");
+    expect(voted?.classList.contains("primary")).toBe(false);
     await expect(v.room.update(`v:${sessionIn(net)!.id}:${vera.id}`, { kind: "ballot", session: sessionIn(net)!.id, ideas: [] })).rejects.toSatisfy(isCollabPermissionError);
 
     // Decide: the results freeze; only the facilitator can publish.
@@ -1795,6 +1801,12 @@ describe("a facilitated workshop", () => {
     expect(frozen.results!.map((r) => [r.text, r.votes])).toEqual([["An onboarding checklist", 2], ["Sample project on first run", 1], ["Shorter signup form", 0]]);
     expect(b.text()).toContain("Waiting for Asha to publish the decision");
     expect(b.button("Publish decision and tasks")).toBeNull();
+    // The optional fields wait behind "More decision options", closed while empty.
+    const options = a.host.querySelector<HTMLDetailsElement>('section[aria-labelledby="wk-decide"] details.set-disc');
+    expect(options?.querySelector("summary")?.textContent).toBe("More decision options");
+    expect(options?.open).toBe(false);
+    expect(options?.textContent).toContain("Why (optional)");
+    expect(options?.textContent).toContain("Review date (optional)");
 
     await a.type('input[aria-label="Follow-up 1 title"]', "Write the checklist copy");
     await a.choose('select[aria-label="Follow-up 1 owner"]', ben.id);
@@ -1816,9 +1828,11 @@ describe("a facilitated workshop", () => {
     expect(done.stage).toBe("published");
     expect(done.publication).toMatchObject({ state: "published", by: asha, decisionTask: { id: "tsk_3" } });
     for (const who of [a, b, v]) {
-      expect(who.text()).toContain('Decision "An onboarding checklist" is task tsk_3');
+      expect(who.text()).toContain('Decision "An onboarding checklist" published by');
       expect(who.text()).toContain("Write the checklist copy");
-      expect(who.text()).toContain("Ben · task tsk_1");
+      // Titles read at rest; the task ids stay in the tooltip.
+      expect(who.text()).not.toContain("tsk_1");
+      expect(who.host.querySelector('[aria-label="Follow-up tasks"] li')?.getAttribute("title")).toBe("Task tsk_1");
     }
   });
 
@@ -2209,14 +2223,14 @@ describe("a facilitated workshop", () => {
 
     expect(calls).toEqual([["GET", "/me"]]);
     expect(sessionIn(net)?.publication).toBeUndefined();
-    expect(a.text()).toContain("Update this Portal");
+    expect(a.text()).toContain("This organisation needs an update");
     expect(a.host.querySelector<HTMLInputElement>('input[aria-label="Follow-up 1 title"]')?.value).toBe("Protect this draft");
     expect(board.tasks).toEqual([]);
 
     supports = true;
     actor = ben;
     await a.click("Publish decision and tasks");
-    expect(a.text()).toContain("Reconnect the Portal account that owns this workshop");
+    expect(a.text()).toContain("Reconnect the organisation account that owns this workshop");
     expect(calls).toEqual([["GET", "/me"], ["GET", "/me"]]);
     expect(sessionIn(net)?.publication).toBeUndefined();
 
@@ -2474,11 +2488,11 @@ describe("a facilitated workshop", () => {
       expect(board.tasks).toHaveLength(2);
       expect(sessionIn(net)?.publication?.state).toBe("publishing");
       expect(a.text()).not.toContain("Published to Teamboard");
-      expect(a.text()).toContain("Waiting for Portal to confirm this workshop’s publication.");
+      expect(a.text()).toContain("Confirming this workshop’s publication…");
       expect(a.button("Start a new workshop")).toBeNull();
       expect(b.text()).not.toContain("Published to Teamboard");
       await act(() => release());
-      await vi.waitFor(() => expect(b.text()).toContain('Decision "Onboarding checklist" is task tsk_2'));
+      await vi.waitFor(() => expect(b.text()).toContain('Decision "Onboarding checklist" published by'));
       expect(a.text()).toContain("Published to Teamboard");
       expect(a.button("Start a new workshop")).not.toBeNull();
       expect(board.tasks).toHaveLength(2);
@@ -2512,6 +2526,7 @@ describe("a facilitated workshop", () => {
     const rationale = "  Private reasoning\nwith exact spacing  ", task = "  An alternate follow-up  ";
     const publishedTask = "Write the reviewed onboarding copy";
     await a.type('section[aria-labelledby="wk-decide"] textarea', rationale);
+    expect(a.host.querySelector<HTMLDetailsElement>('section[aria-labelledby="wk-decide"] details.set-disc')?.open).toBe(true);
     await a.type('input[aria-label="Follow-up 1 title"]', task);
     await a.choose('select[aria-label="Follow-up 1 owner"]', ben.id);
     await other.type('input[aria-label="Follow-up 1 title"]', publishedTask);
@@ -2582,10 +2597,10 @@ describe("a facilitated workshop", () => {
     const again = await join(net, "admin", asha, board.request);
     expect(board.checks()).toBe(0);
     await again.click("Check publication");
-    await vi.waitFor(() => expect(b.text()).toContain('Decision "An onboarding checklist" is task tsk_3'));
+    await vi.waitFor(() => expect(b.text()).toContain('Decision "An onboarding checklist" published by'));
     expect(board.tasks.map((t) => t.title)).toEqual(["Write the checklist copy", "Put it in the first-run flow", "An onboarding checklist"]);
     expect(sessionIn(net)!.publication).toMatchObject({ state: "published", decisionTask: { id: "tsk_3" }, tasks: [{ id: "tsk_1" }, { id: "tsk_2" }] });
-    expect(b.text()).toContain('Decision "An onboarding checklist" is task tsk_3');
+    expect(b.text()).toContain('Decision "An onboarding checklist" published by');
     expect(again.button("Check publication")).toBeNull();
     expect(board.checks()).toBe(1);
     expect(board.writes()).toBe(1);
@@ -2774,7 +2789,7 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
     return;
   }
   if (process.env.MINI_P89_EXPECT_OLD === "1") {
-    await vi.waitFor(() => expect(a.text()).toContain("Update this Portal"));
+    await vi.waitFor(() => expect(a.text()).toContain("This organisation needs an update"));
     expect(sent).toEqual([]);
     expect(sessionIn(net)?.publication).toBeUndefined();
     expect(a.host.querySelector<HTMLInputElement>('input[aria-label="Follow-up 1 title"]')?.value).toBe("Write the checklist");
@@ -2793,7 +2808,7 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
     expect((await call<{ tasks: unknown[] }>(reviewer, "GET", boardPath)).tasks).toEqual([]);
 
     await a.click("Check publication");
-    await vi.waitFor(() => expect(a.text()).toContain("Update this Portal"));
+    await vi.waitFor(() => expect(a.text()).toContain("This organisation needs an update"));
     expect(a.button("Review retry")).toBeNull();
     expect(sent).toHaveLength(1);
     expect(sessionIn(net)?.decision).toEqual(preserved);
@@ -3029,7 +3044,7 @@ it("keeps a private workshop title when the optimistic start is refused", async 
     });
     await vi.waitFor(() => expect(workshop.waiting).toBeGreaterThan(0));
     expect(a.host.querySelector(".wk-title")).toBeNull();
-    expect(a.text()).toContain("Waiting for Portal to confirm the workshop");
+    expect(a.text()).toContain("Starting the workshop");
     expect(a.host.querySelector('textarea[placeholder="One idea, in a sentence"]')).toBeNull();
     expect(b.text()).not.toContain(title);
     workshop.resume();
@@ -3059,7 +3074,7 @@ it.each(["confirmed", "refused"] as const)("does not show workshop tools for a q
   const id = sessionId(asha.id);
   await vi.waitFor(() => expect(a.room.get(id)?.pending).toBe(true));
   expect(a.host.querySelector(".wk-title"), "Queue admission is not a shared workshop").toBeNull();
-  expect(a.text()).toContain("Waiting for Portal to confirm the workshop");
+  expect(a.text()).toContain("Starting the workshop");
   expect(a.host.querySelector('textarea[placeholder="One idea, in a sentence"]')).toBeNull();
   expect(b.text()).not.toContain(title);
   expect(workshop.log).toHaveLength(0);
@@ -3069,7 +3084,7 @@ it.each(["confirmed", "refused"] as const)("does not show workshop tools for a q
   // An already open second pane on this device must not treat the queued room overlay as a confirmed session either.
   const other = await mountWorkshop(a.room, a.kv, asha);
   expect(other.host.querySelector(".wk-title")).toBeNull();
-  expect(other.text()).toContain("Waiting for Portal to confirm the workshop");
+  expect(other.text()).toContain("Starting the workshop");
   if (result === "refused") workshop.refuseAfter(0);
   await act(() => workshop.flushQueued());
 
@@ -3258,5 +3273,5 @@ it("keeps a private counted-ballot check from starting after Workshop closes", a
   const reopened = await mountReceipt();
   await reopened.click("Check counted ballot");
   expect(route).toHaveBeenCalledExactlyOnceWith("GET", expect.stringContaining("/workshop-ballot-receipt?"));
-  expect(reopened.text()).toContain("Portal did not count a ballot from you");
+  expect(reopened.text()).toContain("No ballot from you was counted");
 });

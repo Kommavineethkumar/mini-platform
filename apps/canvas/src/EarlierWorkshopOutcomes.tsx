@@ -76,7 +76,7 @@ export function EarlierWorkshopOutcomes({ room, active, me, isOpen, readScope }:
       {opened ? "Hide earlier outcomes" : "View earlier outcomes"}
     </Button>
     {opened && <>
-      <p class="chat-note">Only outcomes still stored in this workshop room are listed here. This is not the full history.</p>
+      <p class="chat-note">Only outcomes still stored in this workshop are listed here. This is not the full history.</p>
       <ul class="wk-list" aria-label="Retained published outcomes">
         {earlier.map(({ row, outcome }) => <li key={JSON.stringify([row.id, outcome.id, row.seq])}>
           <Button kind="ghost" size="sm" class="wk-earlier-choice" pressed={selected?.entry === row.id && selected.seq === row.seq}

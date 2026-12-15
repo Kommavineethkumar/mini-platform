@@ -149,8 +149,8 @@ export interface PublishResult { decisionTask: TaskRef; tasks: TaskRef[] }
 /** Check the connected Portal and identity before changing the room or creating any tasks. */
 export async function requireWorkshopPublication(request: PortalRequest, author: string): Promise<void> {
   const me = await request<{ user?: { id?: string }; workshopPublication?: number }>("GET", "/me");
-  if (me?.user?.id !== author) throw new Error("Reconnect the Portal account that owns this workshop.");
-  if (me.workshopPublication !== 1) throw new Error("Update this Portal to publish this workshop safely. This check did not send a publication.");
+  if (me?.user?.id !== author) throw new Error("Reconnect the organisation account that owns this workshop.");
+  if (me.workshopPublication !== 1) throw new Error("This organisation needs an update to publish this workshop safely. This check did not send a publication.");
 }
 
 function publicationBody(s: Session, d: Decision) {
@@ -170,7 +170,7 @@ function exactPublication(result: PublishResult | undefined, body: ReturnType<ty
       !Array.isArray(result.tasks) || result.tasks.length !== body.followUps.length ||
       !body.followUps.every((t, i) => exact(result.tasks[i], t.title, t.assignee)) ||
       new Set([result.decisionTask.id, ...result.tasks.map(t => t.id)]).size !== body.followUps.length + 1) {
-    throw new Error("Portal did not confirm the exact decision and its follow-ups.");
+    throw new Error("The decision and its follow-ups were not confirmed.");
   }
   return result;
 }
@@ -186,8 +186,8 @@ export async function publishDecision(request: PortalRequest, base: string, s: S
 export async function checkPublication(request: PortalRequest, base: string, s: Session, d: Decision, signal?: AbortSignal): Promise<PublishResult | null> {
   const who = await request<{ user?: { id?: string }; workshopPublicationReceipt?: number }>("GET", "/me");
   signal?.throwIfAborted();
-  if (who?.user?.id !== s.facilitator.id) throw new Error("Reconnect the Portal account that owns this workshop.");
-  if (who.workshopPublicationReceipt !== 1) throw new Error("Update this Portal to check publication safely. Nothing was sent to Teamboard.");
+  if (who?.user?.id !== s.facilitator.id) throw new Error("Reconnect the organisation account that owns this workshop.");
+  if (who.workshopPublicationReceipt !== 1) throw new Error("This organisation needs an update to check publication safely. Nothing was sent to Teamboard.");
   const body = publicationBody(s, d);
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(body)));
   const digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
@@ -199,6 +199,6 @@ export async function checkPublication(request: PortalRequest, base: string, s: 
     throw e;
   });
   if (reply === null) return null;
-  if (reply?.workshopKey !== s.id || reply?.digest !== digest) throw new Error("Portal returned a different workshop receipt.");
+  if (reply?.workshopKey !== s.id || reply?.digest !== digest) throw new Error("The receipt did not match this workshop.");
   return exactPublication(reply.publication, body, s.facilitator.id);
 }
