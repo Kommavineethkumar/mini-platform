@@ -9,16 +9,18 @@ import { act } from "preact/test-utils";
 import { NOTES_APP, BROWSER_APP, TERMINAL_APP, AGENT_APP } from "../state/intentTile";
 import { __resetIntentTileForTests, arrangeIntent, canUndoIntent, previewIntent, tileWhy, undoIntent } from "../state/intentTileStore";
 import { labIntentTile } from "../state/labs";
+import { protection } from "../state/lock";
 import { columns, dockOf, type ShellLayout } from "../state/layout";
 import { emptyHistory } from "../state/layoutHistory";
 import { emptyRooms, type Room } from "../state/rooms";
-import { __resetRoomsForTests, currentRoomId, roomsState } from "../state/roomsStore";
-import { apps, focusedId, layout, layoutHistory, toasts, winW } from "../state/store";
+import { __resetRoomsForTests, CURRENT_KEY, currentRoomId, roomsState } from "../state/roomsStore";
+import { apps, dockSpan, focusedId, layout, layoutHistory, maxPanes, swapItems, toasts, winW } from "../state/store";
 import { runCommand } from "./commands";
 import { IntentTileField, TILE_EXAMPLES } from "./IntentTile";
-import { TILE_FIELD_ID } from "../state/intentTile";
+import { screenSig, TILE_FIELD_ID } from "../state/intentTile";
 import { TILE_OPEN, TILE_UNDO, intentTilePaletteCommands, intentTilePaletteItems } from "./intentTileCommands";
 import { LayoutGlyph, LayoutPicker } from "./LayoutPicker";
+import { Toasts } from "./Overlays";
 
 const app = (id: string, name: string, slots: string[] = ["pane"]) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, category: "productivity", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots }] } }) as never;
 const start: ShellLayout = { mode: 1, items: [{ id: "t1", appId: TERMINAL_APP, viewId: "main", slot: "pane" }] };
@@ -35,8 +37,33 @@ const type = (text: string) => act(() => { const f = field(); f.value = text; f.
 const mount = (onDone = () => {}) => act(() => render(h(IntentTileField, { glyph: LayoutGlyph, onDone }), root));
 const shown = () => columns(layout.value).slice(0, layout.value.mode).map((v) => v.appId);
 
+function arrangeWords(text: string): string {
+  const p = previewIntent(text);
+  if (!p?.result.ok) throw new Error(`No plan for ${text}`);
+  const { plan } = p.result;
+  act(() => { expect(arrangeIntent(plan)).toBe(true); });
+  return plan.because;
+}
+
+function drawToasts() {
+  act(() => render(h(Toasts, {}), root));
+  const stack = root.querySelector(".mini-toasts");
+  if (!stack) throw new Error("Missing toast stack");
+  act(() => { stack.dispatchEvent(new MouseEvent("mouseenter")); });
+  expect(stack.classList.contains("open")).toBe(true);
+}
+
+function visibleUndo(text: string): HTMLButtonElement {
+  const card = [...root.querySelectorAll(".mini-toast")].find((t) => t.querySelector(".tt")?.textContent === text);
+  expect(card?.hasAttribute("inert")).toBe(false);
+  const undo = [...(card?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent === "Undo");
+  if (!undo) throw new Error(`Missing Undo for ${text}`);
+  return undo;
+}
+
 beforeEach(() => {
   localStorage.clear();
+  sessionStorage.removeItem(CURRENT_KEY);
   __resetIntentTileForTests();
   __resetRoomsForTests("");
   labIntentTile.value = false;
@@ -151,6 +178,120 @@ describe("with the lab on", () => {
     expect(canUndoIntent.value).toBe(false);
     expect(undoIntent()).toBe(false);
     expect(toasts.value.at(-1)?.text).toContain("Use Undo layout instead");
+  });
+
+  it("older visible Undo leaves the newer arrangement alone and its own Undo still works", () => {
+    const firstReason = arrangeWords("notes and browser");
+    const first = layout.value;
+    expect(shown()).toEqual([NOTES_APP, BROWSER_APP]);
+    const newestReason = arrangeWords("debug with agent below");
+    const newest = layout.value;
+    const newestHistory = layoutHistory.value;
+    expect(dockOf(newest)?.appId).toBe(AGENT_APP);
+    drawToasts();
+    const oldUndo = visibleUndo(firstReason);
+    expect(visibleUndo(newestReason)).not.toBe(oldUndo);
+
+    click(oldUndo);
+    expect(layout.value).toBe(newest);
+    expect(layoutHistory.value).toBe(newestHistory);
+    expect(canUndoIntent.value).toBe(true);
+    click(visibleUndo(newestReason));
+    expect(layout.value).toEqual(first);
+    expect(canUndoIntent.value).toBe(false);
+  });
+
+  it("turning the Lab off makes its remaining Undo toast do nothing", () => {
+    const reason = arrangeWords("notes and browser");
+    const arranged = layout.value;
+    const history = layoutHistory.value;
+    drawToasts();
+    act(() => { labIntentTile.value = false; });
+    click(visibleUndo(reason));
+    expect(layout.value).toBe(arranged);
+    expect(layoutHistory.value).toBe(history);
+  });
+
+  it("does not Undo while the shell is locked (synthetic lock state)", () => {
+    arrangeWords("notes and browser");
+    const arranged = layout.value;
+    const history = layoutHistory.value;
+    const previous = protection.value;
+    try {
+      protection.value = { state: "locked" } as NonNullable<typeof protection.value>;
+      expect(undoIntent()).toBe(false);
+      expect(canUndoIntent.value).toBe(false);
+      expect(layout.value).toBe(arranged);
+      expect(layoutHistory.value).toBe(history);
+    } finally { protection.value = previous; }
+  });
+
+  it("does not Undo the later swap when manual swaps end with Intent's identical screen", () => {
+    const reason = arrangeWords("notes and browser");
+    const sig = screenSig(layout.value, maxPanes.value);
+    act(() => swapItems(0, 1));
+    expect(shown()).toEqual([BROWSER_APP, NOTES_APP]);
+    act(() => swapItems(0, 1));
+    expect(screenSig(layout.value, maxPanes.value)).toBe(sig);
+    const latest = layout.value;
+    const history = layoutHistory.value;
+    drawToasts();
+
+    click(visibleUndo(reason));
+    expect(layout.value).toBe(latest);
+    expect(layoutHistory.value).toBe(history);
+    expect(canUndoIntent.value).toBe(false);
+  });
+
+  it("keeps a later Dock under first column change that adds no history step", () => {
+    const reason = arrangeWords("notes and browser and agent below");
+    expect(shown()).toEqual([NOTES_APP, BROWSER_APP]);
+    expect(dockOf(layout.value)?.appId).toBe(AGENT_APP);
+    expect(layout.value.dockSpan).toBe("all");
+    const sig = screenSig(layout.value, maxPanes.value);
+    const history = layoutHistory.value;
+    act(() => dockSpan("first")); // the Arrange menu's Dock under first column action
+    const latest = layout.value;
+    expect(latest.dockSpan).toBeUndefined();
+    expect(screenSig(latest, maxPanes.value)).toBe(sig);
+    expect(layoutHistory.value).toBe(history);
+    drawToasts();
+
+    click(visibleUndo(reason));
+    expect(layout.value).toBe(latest);
+    expect(layoutHistory.value).toBe(history);
+    expect(canUndoIntent.value).toBe(false);
+  });
+
+  it("the named Room toast does not leave the Room or undo a later same-screen swap", () => {
+    roomsState.value = { ...emptyRooms(), rooms: [launch] };
+    const reason = arrangeWords("the launch brief room");
+    expect(currentRoomId.value).toBe(launch.id);
+    const sig = screenSig(layout.value, maxPanes.value);
+    act(() => swapItems(0, 1));
+    expect(shown()).toEqual([BROWSER_APP, NOTES_APP]);
+    act(() => swapItems(0, 1));
+    expect(screenSig(layout.value, maxPanes.value)).toBe(sig);
+    const latest = layout.value;
+    const history = layoutHistory.value;
+    drawToasts();
+
+    click(visibleUndo(reason));
+    expect(currentRoomId.value).toBe(launch.id);
+    expect(layout.value).toBe(latest);
+    expect(layoutHistory.value).toBe(history);
+    expect(canUndoIntent.value).toBe(false);
+  });
+
+  it("Undo arrangement still works for a named room that reopened only its available pane", () => {
+    apps.value = apps.value.filter((a) => a.id !== BROWSER_APP);
+    roomsState.value = { ...emptyRooms(), rooms: [launch] };
+    arrangeWords("the launch brief room");
+    expect(currentRoomId.value).toBe("rm_launch");
+    expect(shown()).toEqual([NOTES_APP]);
+    expect(runCommand(TILE_UNDO)).toBe(true);
+    expect(currentRoomId.value).toBeNull();
+    expect(layout.value).toEqual(start);
   });
 
   it("the palette offers strong sentences with their because line and runs them", () => {
