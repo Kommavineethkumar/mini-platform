@@ -285,6 +285,10 @@ body { overflow: hidden; }
 /* Delete stays a real button in the tab order; it shows on row hover or when focus is inside the row. */
 .plist .prow .pdel { opacity: 0; }
 .plist .prow:is(:hover, :focus-within) .pdel { opacity: 1; }
+/* No hover on a touch screen: tapping a snippet row picks it, so its edit tools and a profile's Delete always show there. */
+@media (hover: none), (prefers-contrast: more), (forced-colors: active) {
+  .term .snippick .snipedit, .plist .prow .pdel { opacity: 1; }
+}
 
 /* Labs: Co-pilot terminal (copilot.ts, copilotOverlay.ts). The ghost sits on the cursor's row in the terminal's own font and
    cell height; the plain line sits on the row below (above at the bottom). Pointer events pass through to the terminal. */
