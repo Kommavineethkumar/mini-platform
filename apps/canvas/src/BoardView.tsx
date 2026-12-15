@@ -244,19 +244,23 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     return true;
   };
 
-  // A teammate can delete the focused row. Remember its position before the keyed DOM changes, then keep keyboard
-  // focus in the Layers list. Never select the fallback or replace focus that has already moved elsewhere.
-  const oldLayers = layersRef.current;
-  const active = oldLayers?.ownerDocument.activeElement;
-  const focused = active instanceof HTMLButtonElement && oldLayers?.contains(active) && active.dataset.layerId ? active : null;
-  const removed = focused && !order.includes(focused.dataset.layerId as ShapeId) ? focused : null;
-  const rowIndex = removed && oldLayers ? [...oldLayers.querySelectorAll("button[data-layer-id]")].indexOf(removed) : -1;
+  // A teammate can remove a focused row or move it past the visible Layers chunk without removing its shape.
+  const previousLayers = useRef<{ room: CanvasRoom | null; list: HTMLUListElement | null; order: readonly ShapeId[] }>();
+  const oldLayers = previousLayers.current;
+  const active = oldLayers?.list?.ownerDocument.activeElement;
+  const focused = active instanceof HTMLButtonElement && oldLayers?.list?.contains(active) && active.dataset.layerId ? active : null;
   useLayoutEffect(() => {
     const layers = layersRef.current;
-    if (!removed || removed.isConnected || rowIndex < 0 || !layers || !layersOpen || unavailable) return;
+    previousLayers.current = { room, list: layers, order };
+    if (!focused || focused.isConnected || !layers || !layersOpen || unavailable ||
+        !oldLayers || oldLayers.room !== room || oldLayers.list !== layers) return;
     const doc = layers.ownerDocument;
-    if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement !== removed) return;
+    if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement !== focused) return;
+    const before = oldLayers.order.indexOf(focused.dataset.layerId as ShapeId);
+    if (before < 0) return;
+    const rowIndex = oldLayers.order.length - 1 - before;
     const rows = layers.querySelectorAll<HTMLButtonElement>("button[data-layer-id]");
+    // Layer rows run in reverse paint order. Return focus without selecting or revealing another row.
     const next = rows[Math.min(rowIndex, rows.length - 1)];
     if (next) next.focus(); else canvasRef.current?.focus({ preventScroll: true });
   });

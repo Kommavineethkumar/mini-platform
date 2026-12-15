@@ -23,7 +23,8 @@ vi.mock("@mini/sdk", async (actual) => {
 import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
 import { BoardView } from "../src/BoardView";
-import type { CanvasRoom } from "../src/collab";
+import { COORDS, type CanvasRoom, type Coords } from "../src/collab";
+import { fakeCollab as fakeTeam, relay, teamScope } from "./teamNet";
 import { validShape, type BoxShape, type Shape } from "../src/model";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
@@ -153,6 +154,47 @@ describe("the board view", () => {
       expect(document.activeElement).toBe(button);
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([false, true])("keeps Layers focus when a teammate moves the focused row beyond the visible chunk (outside: %s)", async outside => {
+    const net = relay();
+    const teammate = fakeTeam(teamScope("member", { id: "usr_asha", name: "Asha" }), net);
+    const board = await teammate.collab.room<Shape, Coords>("canvas", { validate: validShape });
+    const local = fakeTeam(teamScope("member"), net);
+    mocks.collab = local.collab;
+    vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} });
+    try {
+      await board.batch([{ op: "arr", key: COORDS, value: { relativeAfter: 0 } },
+        ...Array.from({ length: 60 }, (_, i) => ({ op: "set" as const, id: `asha1:${i+10}`, value: rect() }))]);
+      await act(async () => { render(<App />, el); });
+      await vi.waitFor(() => expect(el.querySelector("canvas")?.getAttribute("aria-label")).toContain("60 shapes"));
+      const opener = el.querySelector<HTMLButtonElement>('button[aria-label="Layers"]');
+      if (!opener) throw new Error("Missing Layers opener");
+      await act(() => opener.click());
+      const rows = () => [...el.querySelectorAll<HTMLButtonElement>("ul.layers button[data-layer-id]")];
+      expect(rows()).toHaveLength(60);
+      const boundary = rows()[59];
+      if (!boundary) throw new Error("Missing exact chunk-boundary row");
+      const id = boundary.dataset.layerId!;
+      await act(() => { boundary.click(); (outside ? opener : boundary).focus(); });
+      expect(document.activeElement).toBe(outside ? opener : boundary);
+      expect(boundary.getAttribute("aria-pressed")).toBe("true");
+
+      const writes = net.log.length;
+      await act(async () => { await board.update("asha1:70", rect({ parent: { id: "root", pos: "W" } })); });
+      await vi.waitFor(() => expect(boundary.isConnected).toBe(false));
+      expect(rows()).toHaveLength(60);
+      expect(rows()[0]?.dataset.layerId).toBe("asha1:70");
+      const fallback = rows()[59];
+      expect(fallback?.getAttribute("aria-pressed")).toBe("false");
+      expect(document.activeElement, "recover the removed DOM focus even though its shape still exists").toBe(outside ? opener : fallback);
+      expect(board.get(id)?.value.kind).toBe("rect");
+      expect(el.querySelector("canvas")?.getAttribute("aria-label")).toContain("61 shapes, 1 selected");
+      expect(net.log).toHaveLength(writes + 1);
+    } finally {
+      vi.unstubAllGlobals();
+      board.close();
     }
   });
 
