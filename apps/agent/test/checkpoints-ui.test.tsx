@@ -1045,3 +1045,67 @@ it.each(["turn", "message"] as const)("requires a successful check before rewind
     mount.remove();
   }
 });
+
+it("P3826 closes a named rewind review when its checkpoint is forgotten", async () => {
+  const { c, files, invoked } = await setup({ conv: chat({ marks: [{ id: "k1", label: "Before review", afterItemId: "i2", at: 4 }] }) });
+  await openPicker();
+  const row = must(turns()[1]?.querySelector(".ag-cp-mark"), "named checkpoint");
+  await click(within(row, "Rewind to here"));
+  const panel = () => picker()?.querySelector('[aria-label="Rewind to Before review"]') ?? null;
+  await settleUntil(() => !!within(panel(), "Rewind and restore 1 file"));
+  const old = must(within(panel(), "Rewind and restore 1 file"), "old named confirmation");
+  const writes = () => invoked.filter(action => action === "editor.write.v1");
+
+  await click(row.querySelector('button[aria-label="Forget the checkpoint “Before review”"]'));
+  await settleUntil(() => !c.state.conv?.marks);
+  expect(c.state.conv?.marks).toBeUndefined();
+  await settle();
+  expect(panel(), "a forgotten checkpoint must retire its named review").toBeNull();
+  expect(picker()?.querySelector(".ag-cp-note")?.textContent).toContain("forgotten. No file or turn changed.");
+  await act(() => old.click());
+  expect(writes()).toEqual([]);
+  expect(files.get("budgets.md")).toBe("b2");
+  expect(ids(c)).toEqual(["m1", "i1", "m2", "i2", "m3", "i3"]);
+
+  const turn = must(turns()[1]?.querySelector(".ag-cp-row"), "ordinary turn");
+  await click(within(turn, "Rewind to here"));
+  const fresh = () => picker()?.querySelector('[aria-label="Rewind to turn 2"]');
+  await settleUntil(() => !!within(fresh(), "Rewind and restore 1 file"));
+  expect(writes()).toEqual([]);
+  await click(within(fresh(), "Rewind and restore 1 file"));
+  await settleUntil(() => files.get("budgets.md") === "b1");
+  expect(writes()).toEqual(["editor.write.v1"]);
+  expect(ids(c)).toEqual(["m1", "i1", "m2", "i2"]);
+});
+
+it.each(["removed", "renamed"] as const)("P3826 ignores an old named confirmation before repaint when the checkpoint was %s", async outcome => {
+  const mark = { id: "k1", label: "Before review", afterItemId: "i2", at: 4 };
+  const conv = chat({ marks: [mark] });
+  const state = { conv, runs: {} } as unknown as Controller["state"];
+  const result: ReplayPreview = { scope: { itemId: "m3", hiddenItems: 2, laterMessages: 0, runIds: [], files: [], untracked: 0, outside: [] } };
+  const previewTurnRewind = vi.fn<Controller["previewTurnRewind"]>().mockResolvedValue(result);
+  const rewindToTurn = vi.fn<Controller["rewindToTurn"]>().mockResolvedValue({ ok: false, error: "Fixture records the call without making changes." });
+  const c = { state, previewTurnRewind, rewindToTurn } as unknown as Controller;
+  const draw = () => render(<CheckpointPicker c={c} s={state} conv={must(state.conv, "selected chat")} locked={false} onClose={() => {}} />, root);
+  await act(draw);
+  await click(within(picker()?.querySelector(".ag-cp-mark"), "Rewind to here"));
+  const oldPanel = () => picker()?.querySelector('[aria-label="Rewind to Before review"]') ?? null;
+  const old = must(within(oldPanel(), "Rewind"), "old named confirmation");
+  const renamed = { ...mark, label: "Before final review" };
+  await act(() => {
+    state.conv = { ...conv, marks: outcome === "removed" ? [] : [renamed] };
+    expect(old.isConnected).toBe(true);
+    old.click();
+  });
+  expect(rewindToTurn, "a stale named confirmation must not start a rewind before repaint").not.toHaveBeenCalled();
+  await act(draw);
+  expect(oldPanel()).toBeNull();
+
+  const next = outcome === "renamed" ? picker()?.querySelector(".ag-cp-mark") : turns()[1]?.querySelector(".ag-cp-row");
+  await click(within(next, "Rewind to here"));
+  const nextPanel = picker()?.querySelector(outcome === "renamed" ? '[aria-label="Rewind to Before final review"]' : '[aria-label="Rewind to turn 2"]');
+  expect(previewTurnRewind.mock.calls).toEqual([["m3"], ["m3"]]);
+  expect(rewindToTurn).not.toHaveBeenCalled();
+  await click(within(nextPanel, "Rewind"));
+  expect(rewindToTurn).toHaveBeenCalledExactlyOnceWith("m3", { keep: [] });
+});

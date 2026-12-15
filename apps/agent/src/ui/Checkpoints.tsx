@@ -49,7 +49,13 @@ export function CheckpointsControl({ open, onToggle, color }: { open: boolean; o
   return <IconButton icon="flag" label={open ? "Hide checkpoints" : "Checkpoints: rewind to a turn, or add a checkpoint"} active={open} pressed={open} color={color} onClick={onToggle} />;
 }
 
-type Target = { itemId: string; kept: number; label?: string; key: string };
+type Target = { itemId: string; kept: number; key: string; mark?: ChatMark };
+
+function markStillPresent(target: Target, conv: Conversation | undefined): boolean {
+  const expected = target.mark;
+  return !expected || (!!conv && !!conv.marks?.some(m => m.id === expected.id && m.label === expected.label &&
+    m.afterItemId === expected.afterItemId && m.at === expected.at) && conv.items.some(it => it.id === expected.afterItemId));
+}
 
 export interface CheckpointPickerProps {
   c: Controller;
@@ -63,7 +69,8 @@ export interface CheckpointPickerProps {
 /** The picker: the turns, the named checkpoints, "Add a checkpoint", the preview of a rewind and "Undo rewind". */
 export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPickerProps) {
   const picker = useMemo(() => checkpointPicker(conv, s.runs), [conv, s.runs]);
-  const [pick, setPick] = useState<Target | null>(null);
+  const [selected, setPick] = useState<Target | null>(null);
+  const pick = selected && markStillPresent(selected, conv) ? selected : null;
   const shown = useRef<Target | null>(null);
   const [naming, paintNaming] = useState(false);
   const namingOpen = useRef(false);
@@ -110,10 +117,9 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
     }
   }, [naming, scope, c, conv.id]);
   const choose = (next: Target | null) => { shown.current = next; setPick(next); };
-  // A pick whose message is gone (a rewind, another branch) or a run starting closes the preview.
-  useEffect(() => {
-    if (pick && (locked || !conv.items.some((it) => it.id === pick.itemId))) choose(null);
-  }, [conv, locked]);
+  useLayoutEffect(() => {
+    if (selected && (!pick || locked || !conv.items.some(it => it.id === selected.itemId))) choose(null);
+  }, [conv, locked, selected, pick]);
   useEffect(() => { if (naming) input.current?.focus(); }, [naming]);
   // Undo here for the picker's own rewinds, and for Replay's while that lab is on.
   const undo = undoOffered(s, typeof c.replayEnabled === "function" && c.replayEnabled()) ? undoState(s) : undefined;
@@ -187,10 +193,10 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
     <li key={m.id} class="ag-cp-mark" data-later={pick && t && t.turn > pick.kept ? "" : undefined}>
       <Icon name="flag" size={12} />
       <span class="ag-cp-label" title={m.label}>Checkpoint: {m.label}</span>
-      {t ? end(t, { kept: t.turn, label: m.label }, `mark:${m.id}`) : picker.firstItemId && (
+      {t ? end(t, { kept: t.turn, mark: { ...m } }, `mark:${m.id}`) : picker.firstItemId && (
         pick ? <Pill kind="neutral">Later</Pill> : (
           <Button size="sm" kind="ghost" icon="history" disabled={locked || busy} title={locked ? WAIT : "Set every turn aside, putting back the files they changed. You see what changes first."}
-            onClick={() => choose({ itemId: picker.firstItemId ?? "", key: `mark:${m.id}`, kept: 0, label: m.label })}>Rewind to here</Button>
+            onClick={() => choose({ itemId: picker.firstItemId ?? "", key: `mark:${m.id}`, kept: 0, mark: { ...m } })}>Rewind to here</Button>
         )
       )}
       <IconButton icon="x" size={12} label={`Forget the checkpoint “${m.label}”`} disabled={locked || busy} onClick={() => void forget(m)} />
@@ -246,8 +252,9 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
         </ol>
       )}
       {pick && (
-        <ReplayPanel key={pick.key} c={c} itemId={pick.itemId} locked={locked} current={() => shown.current?.key === pick.key}
-          turn={{ kept: pick.kept, ...(pick.label ? { label: pick.label } : {}) }}
+        <ReplayPanel key={pick.key} c={c} itemId={pick.itemId} locked={locked} current={() => shown.current === pick &&
+          (!pick.mark || (active.current === scope && c.state.conv?.id === conv.id && markStillPresent(pick, c.state.conv)))}
+          turn={{ kept: pick.kept, ...(pick.mark ? { label: pick.mark.label } : {}) }}
           onDone={(r) => {
             choose(null);
             if (r?.ok) setNote(rewoundLine(r));
