@@ -411,13 +411,26 @@ function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { 
 
 // ---------------------------------------------------------------- @ mentions
 
-export interface MentionItem { kind: MentionKind; id: string; label: string; sub?: string; icon: string }
+/** A row of the "@" list. A tab group's row is a `tab` row that carries the group's not-yet-attached tabs in `tabs`. */
+export interface MentionItem { kind: MentionKind; id: string; label: string; sub?: string; icon: string; tabs?: OpenTab[] }
+
+/** The person's tab groups with at least two open tabs not attached yet, named, in the order the Browser lists them. */
+function tabGroupItems(tabs: readonly OpenTab[], attached: ReadonlySet<string | undefined>, q: string): MentionItem[] {
+  const groups = new Map<string, OpenTab[]>();
+  for (const t of tabs) {
+    if (!t.group || attached.has(t.id)) continue;
+    groups.set(t.group, [...(groups.get(t.group) ?? []), t]);
+  }
+  return [...groups].filter(([name, members]) => members.length >= 2 && name.toLowerCase().includes(q))
+    .map(([name, members]) => ({ kind: "tab", id: `group:${name}`, label: `${name} tabs`, sub: `Tab group · ${members.length} tabs`, icon: "layers", tabs: members }));
+}
 
 /**
- * What an `@` mention can become: a bot to hand the message to, a skill, a memory note, a file to attach, or one of the
- * person's open tabs (`tabs`, already safe to show) to attach as a page. Tabs take the room the other rows leave in the
- * eight, and at least three; a tab already attached is not offered again. An earlier chat (two letters of its title, or
- * `@chat:`) comes last, in at most three of the rows left over, and is not offered again once it is a chip.
+ * What an `@` mention can become: a bot to hand the message to, a skill, a memory note, a file to attach, one of the
+ * person's open tabs (`tabs`, already safe to show) to attach as a page, or a whole tab group, which attaches each of its
+ * tabs. Group rows come before single tabs, and tabs take the room the other rows leave in the eight, and at least three;
+ * a tab already attached is not offered again. An earlier chat (two letters of its title, or `@chat:`) comes last, in at
+ * most three of the rows left over, and is not offered again once it is a chip.
  */
 export function mentionItems(s: UiState, text: string, m: AtMention, sources: AttachSource[] = [], tabs: OpenTab[] = []): MentionItem[] {
   const explicit = text.slice(m.start + 1).toLowerCase().startsWith(`${m.kind}:`);
@@ -438,7 +451,7 @@ export function mentionItems(s: UiState, text: string, m: AtMention, sources: At
   if (m.kind === "file" && m.query && sources.some((x) => x.needsPath)) out.push({ kind: "file", id: m.query, label: m.query, sub: "Attach this file", icon: "file" });
   const attached = new Set((s.attachments ?? []).filter((a) => a.kind === "page" && a.refId).map((a) => a.refId));
   const open: MentionItem[] = want("tab")
-    ? tabs.filter((t) => !attached.has(t.id) && (t.title.toLowerCase().includes(q) || t.host.toLowerCase().includes(q))).map((t) => ({ kind: "tab", id: t.id, label: t.title, sub: t.host, icon: "window" }))
+    ? [...tabGroupItems(tabs, attached, q), ...tabs.filter((t) => !attached.has(t.id) && (t.title.toLowerCase().includes(q) || t.host.toLowerCase().includes(q))).map((t) => ({ kind: "tab", id: t.id, label: t.title, sub: t.host, icon: "window" } as MentionItem))]
     : [];
   const shown = open.slice(0, Math.max(3, 8 - out.length));
   const chips = new Set((s.attachments ?? []).filter((a) => a.kind === "chat" && a.refId).map((a) => a.refId));
@@ -1276,10 +1289,11 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       });
     }
     else if (it.kind === "file") { const src = sources.find((x) => x.needsPath); if (src) void c.attach(src, it.id); }
-    // A tab is read only now, by its id, as a page.
+    // A tab is read only now, by its id, as a page; a group's row reads each of its tabs the same way.
     else if (it.kind === "tab") {
       const src = sources.find((x) => x.kind === "page");
-      if (src) { setTabRead(true); void Promise.resolve(c.attach(src, undefined, { id: it.id, title: it.label })).finally(() => setTabRead(false)); }
+      const read = it.tabs ? c.attachTabGroup(src, it.tabs) : src && c.attach(src, undefined, { id: it.id, title: it.label });
+      if (src) { setTabRead(true); void Promise.resolve(read).finally(() => setTabRead(false)); }
     }
     // A skill is invoked by its name at the start of the message.
     else if (it.kind === "skill") next = `/${it.id} ${next.replace(/^\/\S+\s*/, "")}`;

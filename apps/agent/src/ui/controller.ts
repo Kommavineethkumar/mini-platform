@@ -1659,6 +1659,30 @@ export class Controller {
     }
   }
 
+  /**
+   * Attaches each tab of a tab group picked from the "@" list, as `attach` does one tab. Only as many as the page cap
+   * leaves room for are read, in the group's order, and the message says how many were left out.
+   */
+  async attachTabGroup(src: AttachSource | undefined, tabs: readonly { id: string; title: string }[]) {
+    if (!src || !tabs.length) return;
+    // Counted as `attach` counts: every page chip, with a tab or without.
+    const pages = this.state.attachments.filter((a) => a.kind === "page");
+    const held = new Set(pages.map((a) => a.refId));
+    const fresh = tabs.filter((t) => !held.has(t.id));
+    const room = Math.max(0, MAX_ATTACHMENTS - pages.length);
+    if (!fresh.length) return;
+    if (!room) {
+      this.set({ error: `A message can carry up to ${MAX_ATTACHMENTS} pages.` });
+      return;
+    }
+    const picked = fresh.slice(0, room);
+    await Promise.all(picked.map((t) => this.attach(src, undefined, t)));
+    if (picked.length < fresh.length && !this.disposed) {
+      const cut = `Attached ${picked.length} of ${fresh.length} tabs: a message can carry up to ${MAX_ATTACHMENTS} pages.`;
+      this.set({ error: this.state.error ? `${this.state.error} ${cut}` : cut });
+    }
+  }
+
   /** How long an attachment's text was before it was cut to fit, when it was cut. */
   attachmentCut(a: ContextAttachment): number | undefined {
     return this.cutAttachments.get(a);
