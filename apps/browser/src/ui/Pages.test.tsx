@@ -236,6 +236,19 @@ describe("resolveStartInput", () => {
     expect(P.resolveStartInput("javascript:alert(1)", "web", "duckduckgo")).toMatch(/^https:\/\/duckduckgo\.com\/\?q=/);
     expect(P.resolveStartInput("   ")).toBeNull();
   });
+
+  it("searches the web with the person's own engine and keeps the site scopes on their sites", () => {
+    const kagi = { name: "Kagi", template: "https://kagi.com/search?q=%s" };
+    expect(P.resolveStartInput("rust lifetimes", "web", kagi)).toBe("https://kagi.com/search?q=rust%20lifetimes");
+    expect(P.resolveStartInput("rust lifetimes", "github", kagi)).toBe("https://github.com/search?type=repositories&q=rust%20lifetimes");
+    expect(P.resolveStartInput("example.com", "web", kagi)).toBe("https://example.com/");
+    S.settings.value = { ...S.settings.value, customSearch: kagi };
+    try {
+      expect(P.resolveStartInput("rust lifetimes")).toBe("https://kagi.com/search?q=rust%20lifetimes");
+    } finally {
+      S.settings.value = { ...S.settings.value, customSearch: null };
+    }
+  });
 });
 
 describe("StartPage", () => {

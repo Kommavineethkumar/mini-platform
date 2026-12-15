@@ -2785,6 +2785,20 @@
       "default": "duckduckgo"
     },
     {
+      "key": "customSearchName",
+      "type": "string",
+      "title": "Custom search name",
+      "description": "Shown on the search row, for example Kagi. Leave empty to use the site's name.",
+      "default": ""
+    },
+    {
+      "key": "customSearchUrl",
+      "type": "string",
+      "title": "Custom search address",
+      "description": "Use %s where your words go, for example https://kagi.com/search?q=%s. Words you type in the address bar are sent to that site. Leave empty to use the search engine above.",
+      "default": ""
+    },
+    {
       "key": "homePage",
       "type": "string",
       "title": "Home page",

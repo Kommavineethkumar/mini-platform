@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { signal } from "@preact/signals";
+import { computed, signal } from "@preact/signals";
 import { DEFAULT_SETTINGS, type HistoryEntry, type Settings, type Tab, type TabsState } from "../core/types";
 import type { SnapshotKv } from "../core/lookAgain";
 
@@ -14,7 +14,8 @@ const tabs = signal<TabsState>({ tabs: [], groups: [], activeId: null, rev: 0 })
 const ready = signal(true);
 const history = signal<HistoryEntry[]>([]);
 const bookmarks = signal<unknown>({ items: [], folders: [] });
-vi.mock("../state", () => ({ settings, tabs, ready, history, bookmarks }));
+const searchChoice = computed(() => settings.value.customSearch ?? settings.value.searchEngine);
+vi.mock("../state", () => ({ settings, searchChoice, tabs, ready, history, bookmarks }));
 vi.mock("../mini", () => ({ mini: { kv: {} } }));
 vi.mock("../tabActions", () => ({ useOcclusion: vi.fn() }));
 vi.mock("./common", () => ({ SiteTile: () => null }));

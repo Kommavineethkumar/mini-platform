@@ -27,7 +27,7 @@ import { quietToast } from "../live";
 import { canCloseDuplicateTabs, canCloseUnpinned, closeDuplicatesWithUndo, closeTabWithUndo, closeUnpinnedWithUndo } from "../closeUndo";
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
-import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, settings, tabs, uid, wakeSnoozed } from "../state";
+import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, searchChoice, settings, tabs, uid, wakeSnoozed } from "../state";
 import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, startSidebarPublisher } from "../sidebar";
 import { activate, closedCount, closeTab, copyAndToast, loadClosed, newTab, openTab, reopenClosedTab, switchableTabs } from "../tabActions";
 import { elementView } from "../elementView";
@@ -1091,7 +1091,7 @@ export function Main() {
     dismissPlaceReturn(tab.id);
   }, [placeBack?.seq, placeBack?.state]);
   const suggestFor = (text: string) => addressSuggestions(text, tab, {
-    tabs: tabs.value.tabs, history: historyFor(history.value, tab), bookmarks: bookmarks.value.items, engine: settings.value.searchEngine,
+    tabs: tabs.value.tabs, history: historyFor(history.value, tab), bookmarks: bookmarks.value.items, engine: searchChoice.value,
   });
   toolbarRef.current = {
     // Labs, Look again: the band's rows wear the same "2 changes since Tue" as this view's own field, which stepped aside for it.
@@ -1103,15 +1103,15 @@ export function Main() {
       const notes = new Map([...(await bandRowChanges(found, tab))].map(([i, c]) => [i, { text: barChipText(c, now), title: barChipTitle(c, now) }]));
       if (activeTab.peek()?.id !== tab?.id) return { rows: [] };
       // The row a plain Enter would open, so the band's footer only promises "open at the change" when Enter does that.
-      return { rows: suggestionRows(text, found, notes, enterPick(text, found, 0, false, settings.value.searchEngine)) };
+      return { rows: suggestionRows(text, found, notes, enterPick(text, found, 0, false, searchChoice.value)) };
     },
     commit: async ({ text, row, alt, meta }) => {
       const r = row && typeof row === "object" ? (row as Record<string, unknown>) : null;
       const given = r && typeof r.url === "string" && typeof r.kind === "string"
         ? { kind: r.kind as "tab" | "bookmark" | "history" | "url" | "search" | "ask", title: String(r.title ?? ""), url: r.url, label: String(r.label ?? ""), score: 0, tabId: typeof r.tabId === "string" ? r.tabId : undefined }
         : undefined;
-      const pick = given ?? enterPick(text, suggestFor(text), 0, false, settings.value.searchEngine);
-      const c = resolveCommit(text, pick, { alt, meta }, settings.value.searchEngine, tab?.id);
+      const pick = given ?? enterPick(text, suggestFor(text), 0, false, searchChoice.value);
+      const c = resolveCommit(text, pick, { alt, meta }, searchChoice.value, tab?.id);
       if (!c) return;
       const commit = ++toolbarCommit.current;
       // Read again here rather than trusting a note on the row: what opens at the change is what Mini holds now.

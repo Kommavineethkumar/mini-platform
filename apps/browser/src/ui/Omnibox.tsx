@@ -6,7 +6,7 @@ import { completion, type Suggestion } from "../core/suggest";
 import { displayUrl, fieldText, securityOf } from "../core/url";
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
 import type { Tab } from "../core/types";
-import { bookmarks, history, settings, tabs } from "../state";
+import { bookmarks, history, searchChoice, tabs } from "../state";
 import { useOcclusion } from "../tabActions";
 import { Popup, SiteTile } from "./common";
 import { TaskMarks } from "./AskMarks";
@@ -137,7 +137,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
       if (menuUp.current) afterClose.current = apply;
       else apply();
     };
-    const p = typeof text === "string" ? pasteAndGo(text, settings.value.searchEngine) : undefined;
+    const p = typeof text === "string" ? pasteAndGo(text, searchChoice.value) : undefined;
     if (p?.kind === "go") {
       settle(() => {
         clearTimeout(menuTimer.current);
@@ -199,12 +199,12 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
   const hist = useMemo(() => focused ? historyFor(history.value, tab) : [], [focused, history.value, !tab, tab?.private, tab?.agent, tab?.profile]);
   const listFor = (q: string): Suggestion[] => {
     if (composingText || !focused || draft === "dismissed") return [];
-    return addressSuggestions(q, tab, { tabs: tabs.value.tabs, history: hist, bookmarks: bookmarks.value.items, engine: settings.value.searchEngine });
+    return addressSuggestions(q, tab, { tabs: tabs.value.tabs, history: hist, bookmarks: bookmarks.value.items, engine: searchChoice.value });
   };
   const typed = draft === "edited" && !composingText ? text : "";
   const throttled = useThrottled(typed, SUGGEST_MS);
   const query = typed.trim() ? throttled : typed;
-  const rows = useMemo(() => listFor(query), [composingText, focused, draft, query, url, tabs.value, hist, bookmarks.value, settings.value.searchEngine]);
+  const rows = useMemo(() => listFor(query), [composingText, focused, draft, query, url, tabs.value, hist, bookmarks.value, searchChoice.value]);
   const shownFor = draft === "initial" ? text : query;
   /** The list for what is in the field now: ⇥ and ↵ never act on a list that has not caught up with the last key. */
   const rowsNow = (value: string) => suggestionsDismissed.current ? [] : value === shownFor ? rows : listFor(value);
@@ -296,7 +296,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
     if (!r && TAB_SEARCH_PREFIX.test(value)) return;
     // A tab can close, navigate or change scope before the next paint. Keep the draft for another pick.
     if (r?.kind === "tab" && !isCurrentTabPick(r, tab, tabs.peek().tabs)) return;
-    const c = resolveCommit(value, r, mods, settings.value.searchEngine, tab?.id);
+    const c = resolveCommit(value, r, mods, searchChoice.value, tab?.id);
     if (!c) return;
     supersedePaste();
     committed.current = true;
@@ -337,7 +337,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
       const movedThisQuery = moved.current && shownFor === value;
       const index = selectedIndex(liveRows);
       if (movedThisQuery && index < 0) return;
-      const pick = enterPick(value, liveRows, index, movedThisQuery, settings.value.searchEngine);
+      const pick = enterPick(value, liveRows, index, movedThisQuery, searchChoice.value);
       commit(value, pick, { alt: e.altKey, meta: e.metaKey || e.ctrlKey });
     } else if (e.key === "Escape") {
       e.preventDefault();
@@ -418,7 +418,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
               meta={r.label}
               trail={ch && <Chip class="omni-changes" size="sm" icon="eye" title={barChipTitle(ch, t)}>{barChipText(ch, t)}</Chip>} />
           ); })}
-          {searchingTabs ? <div class="sug-foot"><span>↑ ↓ select</span><span>↵ switch tab</span></div> : <div class="sug-foot">{query.trim() && <span><Kbd>⇥</Kbd> complete</span>}<span><Kbd>↵</Kbd> {enterWord(enterPick(text, rows, sel, moved.current && shownFor === text, settings.value.searchEngine))}</span><span><Kbd>⌥↵</Kbd> open beside</span><span><Kbd>⌘↵</Kbd> ask the agent</span></div>}
+          {searchingTabs ? <div class="sug-foot"><span>↑ ↓ select</span><span>↵ switch tab</span></div> : <div class="sug-foot">{query.trim() && <span><Kbd>⇥</Kbd> complete</span>}<span><Kbd>↵</Kbd> {enterWord(enterPick(text, rows, sel, moved.current && shownFor === text, searchChoice.value))}</span><span><Kbd>⌥↵</Kbd> open beside</span><span><Kbd>⌘↵</Kbd> ask the agent</span></div>}
         </div>
       )}
     </div>

@@ -11,13 +11,13 @@ import { RenameField, type RenameResult } from "./RenameField";
 import { createPortal } from "preact/compat";
 import { Fragment } from "preact";
 import { HISTORY_RANGES, countSince, groupByDay, rangeConfirm, rangeDone, rangeStart, searchHistory, type HistoryRange } from "../core/history";
-import type { Bookmark, BookmarkFolder, HistoryEntry, SearchEngine } from "../core/types";
+import type { Bookmark, BookmarkFolder, HistoryEntry, SearchChoice } from "../core/types";
 import { hostHistoryReadScope } from "../core/hostHistory";
 import { OPEN_ALL_CAP, bookmarkUrlKey, findBookmark, folderUrls } from "../core/bookmarks";
 import { hostOf, parseInput } from "../core/url";
 import { mini } from "../mini";
 import { peekLink } from "../peekLink";
-import { activeTab, allHistory, bm, bookmarks, bookmarksRead, clearHistory, clearHistorySince, history, hostHistory, hostHistoryStatus, loadBookmarks, loadHostHistory, mutateBookmarks, reconcileBookmarks, restoreHistory, settings, uid } from "../state";
+import { activeTab, allHistory, bm, bookmarks, bookmarksRead, clearHistory, clearHistorySince, history, hostHistory, hostHistoryStatus, loadBookmarks, loadHostHistory, mutateBookmarks, reconcileBookmarks, restoreHistory, searchChoice, uid } from "../state";
 import { SiteBadge, SiteTile } from "./common";
 import { StartWidgets } from "./StartWidgets";
 import { LookAgainForget } from "./LookAgainForget";
@@ -42,7 +42,7 @@ export const SEARCH_SCOPES: { value: SearchScope; label: string; url?: string }[
  * What to open for what was typed on the start page: an address opens as is (the omnibox's rules); anything else is a
  * search, with the person's engine for Web or on the chosen site. Null when there is nothing to open.
  */
-export function resolveStartInput(text: string, scope: SearchScope = "web", engine: SearchEngine = settings.value.searchEngine): string | null {
+export function resolveStartInput(text: string, scope: SearchScope = "web", engine: SearchChoice = searchChoice.value): string | null {
   const p = parseInput(text, engine);
   if (p.kind === "empty") return null;
   if (p.kind !== "search") return p.url;

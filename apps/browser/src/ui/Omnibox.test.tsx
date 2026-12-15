@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { signal } from "@preact/signals";
+import { computed, signal } from "@preact/signals";
 import type { Tab } from "../core/types";
 import { PASTE_MAX } from "../core/omnibox";
 import { parseInput } from "../core/url";
@@ -10,8 +10,10 @@ import { parseInput } from "../core/url";
 const tabs = signal<unknown>({ tabs: [], groups: [] });
 const history = signal<unknown>([]);
 const bookmarks = signal<unknown>({ items: [], folders: [] });
-const settings = signal<unknown>({ searchEngine: "web" });
-vi.mock("../state", () => ({ tabs, history, bookmarks, settings }));
+const settings = signal<{ searchEngine: string; customSearch?: { name: string; template: string } | null }>({ searchEngine: "web" });
+// Same rule as state.ts searchChoice: the person's own engine wins over the built-in one.
+const searchChoice = computed(() => settings.value.customSearch ?? settings.value.searchEngine);
+vi.mock("../state", () => ({ tabs, history, bookmarks, settings, searchChoice }));
 vi.mock("../tabActions", () => ({ useOcclusion: vi.fn() }));
 vi.mock("./common", async () => {
   const { Popover } = await import("@mini/kit");
@@ -912,5 +914,22 @@ describe("Omnibox paste and go", () => {
     await mount(spies());
     await focusField();
     expect(root.querySelector('[role="status"]')).toBeNull();
+  });
+});
+
+describe("Omnibox with a custom search engine", () => {
+  beforeEach(() => { settings.value = { searchEngine: "duckduckgo", customSearch: { name: "Kagi", template: "https://kagi.com/search?q=%s" } }; vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); settings.value = { searchEngine: "web" }; });
+
+  it("names the person's engine on the search row and searches there on Enter", async () => {
+    const go = vi.fn();
+    await show("https://example.com/", go);
+    await act(() => input().focus());
+    await type("rust lifetimes");
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(root.textContent).toContain("Search Kagi");
+    expect(root.textContent).not.toContain("DuckDuckGo");
+    await act(() => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    expect(go).toHaveBeenCalledExactlyOnceWith("https://kagi.com/search?q=rust%20lifetimes");
   });
 });
