@@ -610,6 +610,39 @@ describe("3 · Save as recipe goes to Recipes", () => {
     expect(recipeIdFor("r", "Ünïcode & — !!")).toMatch(/^unicode-[a-z0-9]+$/);
   });
 
+  it("distinguishes an earlier confirmed recipe from a pending or refused Save again", async () => {
+    const { c, invoked, views } = await setup();
+    type Outcome = Awaited<ReturnType<Controller["saveRecipe"]>>;
+    let refuse!: (reason: Error) => void;
+    const held = new Promise<Outcome>((_yes, no) => { refuse = no; });
+    const first: Outcome = { where: "recipes", recipeId: "fixture-recipe", title: "Exact earlier recipe" };
+    const confirm = vi.spyOn(c, "saveRecipe").mockResolvedValueOnce(first).mockReturnValueOnce(held).mockResolvedValueOnce(first);
+    const status = () => root.querySelector(".saved-recipe")?.textContent;
+    try {
+      await open(c);
+      await act(async () => { btn("Save as recipe")!.click(); });
+      expect(status()).toContain("Saved to Recipes");
+      const again = btn("Save again")!;
+      await act(() => { again.click(); again.click(); });
+      expect(btn("Saving…")?.disabled).toBe(true);
+      expect(status()).toContain("Earlier save confirmed in Recipes.");
+      expect(status()).not.toContain("Saved to Recipes");
+      expect(confirm).toHaveBeenCalledTimes(2);
+      await act(async () => { refuse(new Error("Fixture refused the second save")); });
+      await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toContain("Fixture refused the second save"));
+      expect(status()).toContain("Earlier save confirmed in Recipes.");
+      await act(() => { btn("Open in Recipes")!.click(); });
+      expect(views).toContainEqual({ app: "dev.mini.recipes", view: "main", params: { recipeId: "fixture-recipe" } });
+
+      await act(async () => { btn("Save again")!.click(); });
+      expect(status()).toContain("Saved to Recipes");
+      expect(status()).not.toContain("Earlier");
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+      expect(confirm).toHaveBeenCalledTimes(3);
+      expect(invoked).toEqual([]);
+    } finally { confirm.mockRestore(); }
+  });
+
   it.each(["missing receipt", "different ID", "changed prompt", "changed mode"] as const)("does not claim Save as recipe succeeded with %s", async (shape) => {
     const { c, data, invoked, toasts, views } = await setup({
       invoke: (action, input) => {
