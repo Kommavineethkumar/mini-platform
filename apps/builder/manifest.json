@@ -15,7 +15,8 @@
     { "id": "storage.kv", "reason": "Keep your drafts and the blueprint you were working on." },
     { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Write the app folder you export into your workspace folder. Without it, Builder offers a download instead." },
     { "id": "actions.invoke", "reason": "Ask Mini's agent to draft an app from your description, when Agent is installed. Without it, Builder drafts from its own templates." },
-    { "id": "portal.api", "reason": "Share drafts with your project's private workshop: submit an app for review, list what is waiting and approved, and download approved apps to install. Only used when you open Builder inside a team project; nothing is sent from a personal copy." }
+    { "id": "portal.api", "reason": "Share drafts with your project's private workshop: submit an app for review, list what is waiting and approved, and download approved apps to install. Only used when you open Builder inside a team project; nothing is sent from a personal copy." },
+    { "id": "model", "reason": "Write and change your app from what you describe." }
   ],
   "actions": [
     {

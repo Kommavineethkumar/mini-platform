@@ -23,11 +23,16 @@ import { rapidOn } from "../core/rapid";
 import { setupTalkOn } from "../core/setupTalk";
 import { sentenceAppOn } from "../core/sentenceApp";
 import type { FsApi, FsState } from "./Ship";
+import type { HostModel } from "../core/app/model";
 import { FOLDER_CAP, cameBack, libraryTarget, nextTaken, type AccessWord } from "../core/accessTaken";
 
 /** The Builder's tools, in the order of the side nav. */
 export const PANES = ["compose", "code", "widget", "visual", "problems", "readiness", "bot", "ship", "workshop"] as const;
 export type Pane = (typeof PANES)[number];
+/** A pane named by a deep link (`?open=<pane>`), or undefined when the word is not one of Builder's panes. */
+export function paneFrom(value: unknown): Pane | undefined {
+  return typeof value === "string" && (PANES as readonly string[]).includes(value) ? (value as Pane) : undefined;
+}
 const PANE_LABEL: Record<Pane, string> = { compose: "Compose", code: "Code", widget: "Widget", visual: "Visual", problems: "Problems", readiness: "Readiness", bot: "Bot", ship: "Ship", workshop: "Workshop" };
 type Lens = "build" | "manifest";
 
@@ -113,12 +118,15 @@ export interface Host {
   onShown?: (f: () => void) => () => void;
   /** Open a view in Mini (Builder's page in the Library, from "Open in Library"). */
   openView?: (target: ReturnType<typeof libraryTarget>) => void;
+  /** The person's model (`mini.model`), for the html app engine. Absent outside Mini. */
+  model?: HostModel | null;
 }
 
 /** The studio. It is alive from the first frame: a blueprint is already open, the preview is running, and nothing waits on a permission. */
-export function App({ initial, host }: { initial: Draft; host: Host }) {
+export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; forceOpen?: Pane }) {
   const [draft, setDraft] = useState<Draft>(initial);
-  const [pane, setPane] = useState<Pane>("compose");
+  // A deep link opens its pane; the Workshop only when this copy has one.
+  const [pane, setPane] = useState<Pane>(() => (forceOpen && (forceOpen !== "workshop" || host.loadWorkshop) ? forceOpen : "compose"));
   const [lens, setLens] = useState<Lens>("build");
   const [file, setFile] = useState<FileKey>("view");
   const [theme, setTheme] = useState<"light" | "dark">(host.theme());

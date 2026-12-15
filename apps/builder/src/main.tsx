@@ -5,7 +5,8 @@ import { DEFAULT_BLUEPRINT, draftOf } from "./core/blueprints";
 import { sentencePrefill } from "./core/draftCreate";
 import { connect } from "./core/connect";
 import { Store, type KvLike } from "./core/persist";
-import { App, type Host } from "./ui/App";
+import { App, paneFrom, type Host } from "./ui/App";
+import { hostModel } from "./core/app/model";
 import type { FsState } from "./ui/Ship";
 import "./styles.css";
 import "./stage.css";
@@ -57,6 +58,12 @@ async function fetchInstalledActions(inside: boolean): Promise<InstalledAction[]
   } catch { /* The visual studio works without connected actions. */ return []; }
 }
 
+/** The pane a deep link names: `open` in the view's params, or `?open=` on the page's own address. */
+function openParam(inside: boolean): ReturnType<typeof paneFrom> {
+  const fromView = inside ? (mini.view.params as Record<string, unknown> | null | undefined)?.open : undefined;
+  return paneFrom(fromView) ?? paneFrom(new URLSearchParams(location.search).get("open"));
+}
+
 async function boot() {
   const inside = await connect({ ready: () => mini.ready(), framed: inShell(), timeoutMs: 1500 });
   // Framed but unanswered: running standalone would silently keep drafts in memory only, so say so instead.
@@ -105,8 +112,9 @@ async function boot() {
       onShown: (f: () => void) => mini.on("visibility", (shown: boolean) => { if (shown) f(); }),
       openView: (target: Parameters<typeof mini.ui.openView>[0]) => { mini.ui.openView(target); },
     } : {}),
+    model: inside ? hostModel(mini.model) : null,
   };
-  render(h(App, { initial: draft, host }), root);
+  render(h(App, { initial: draft, host, forceOpen: openParam(inside) }), root);
 }
 
 boot().catch((e) => { root.textContent = (e as Error).message; });
