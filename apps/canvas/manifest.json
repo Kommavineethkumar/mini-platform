@@ -104,35 +104,35 @@
       "key": "labsTagBots",
       "type": "boolean",
       "title": "Labs: Tag a bot on the board",
-      "description": "Add your own bots to a canvas and tag one with @ in a frame comment: it reads the thread and what is in the frame, and answers there, for everyone on the board to read. Only comments you write start your bots. Off by default; also in Settings › Labs.",
+      "description": "Add your own bots to a board and tag one with @ in a frame comment; it reads the thread and the frame and answers there for everyone. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsAnnotate",
       "type": "boolean",
       "title": "Labs: Comments to the Agent",
-      "description": "Comment on a shape and send it to the Agent now, queue it with others to send together, or add it to the Agent's chat. A picture of that part of the board goes with it, and the Agent's answer comes back to a pin on the shape. Queued comments and answers stay on this device. Off by default; also in Settings › Labs.",
+      "description": "Comment on a shape and send it to the Agent with a picture of that part of the board; the answer comes back to a pin on the shape. Queued comments and answers stay on this device. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsReviewRound",
       "type": "boolean",
-      "title": "Labs: Review round",
-      "description": "Review a board together like a live prototype: edit any shape right on the canvas in Inspect, and pin comments to the exact shape they are about. Everyone on the board sees the edits and comments. Off by default; also in Settings › Labs.",
+      "title": "Labs: Inspect and comment on shapes",
+      "description": "Edit any shape in Inspect and pin comments to the exact shape they are about; everyone on the board sees them. Off by default; also in Settings › Labs. Was called Review round.",
       "default": false
     },
     {
       "key": "labsDoorway",
       "type": "boolean",
-      "title": "Labs: Doorway",
-      "description": "Teammates joining and leaving the board move like people: they step into the people here a beat apart with a ring in their colour, their pointer flies out of their chip onto the board and back into it when they go, pointers glide between updates, a dropped connection that comes back is a return, and what changed while you were away is told when you look again. Off by default; also in Settings › Labs.",
+      "title": "Labs: Show people arriving and leaving",
+      "description": "Teammates who join or leave the board step in and out with a ring in their colour, and what changed while you were away is told when you look again. Off by default; also in Settings › Labs. Was called Doorway.",
       "default": false
     },
     {
       "key": "labsDiagram",
       "type": "boolean",
       "title": "Labs: Describe a diagram",
-      "description": "Describe a flowchart or mind map and the model you chose in Settings › Models drafts it; you preview it, then insert it as ordinary shapes. Select a diagram to refine it in place, or one shape to suggest ideas under it. Your description and the selected shapes' labels are sent to that model. Off by default.",
+      "description": "Describe a flowchart or mind map and the model you chose in Settings › Models drafts it for you to preview and insert. Your description and the selected shapes' labels are sent to that model. Off by default.",
       "default": false
     }
   ],
