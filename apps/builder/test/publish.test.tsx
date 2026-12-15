@@ -1,0 +1,169 @@
+// @vitest-environment happy-dom
+// Publish › Add to my Mini (build plan §2 Publish, phase U6): the smoke run first when the app changed, a patch bump, one app id
+// for the draft across publishes, the package sent to Mini's install review, and "Added to your Mini." with Open only once
+// Mini's app list has it (plan-review item 5: the review answers the person, not Builder).
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AppHeader } from "../src/core/app/format";
+import { commit, withApp } from "../src/core/app/history";
+import type { HostModel } from "../src/core/app/model";
+import type { SmokeResult } from "../src/core/app/smoke";
+import { draftOf } from "../src/core/blueprints";
+import { Store } from "../src/core/persist";
+import type { Draft } from "../src/core/types";
+import { isReservedId } from "../src/core/validate";
+import { unzipStored } from "../src/core/zip";
+import { App, type Host } from "../src/ui/App";
+import { appIdFor, bumpPatch, forLocalInstall, type InstalledApp, POLL_MS, WAIT_MS } from "../src/ui/PublishMenu";
+
+const header: AppHeader = { name: "Tally", description: "Count things.", icon: "check", permissions: [] };
+const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Tally</title></head><body><main><h1>Tally</h1></main></body></html>`;
+
+/** An html app draft as the store makes one: the placeholder id, version 1.0.0. */
+async function appDraft(): Promise<Draft> {
+  const app = await commit(undefined, { html: page, header, ask: "A tally", status: "done", reply: "@@SAY done", at: 1 });
+  return { ...withApp(draftOf("focus"), app), id: "com.acme.projectabc123", name: "Tally", version: "1.0.0", surfaces: ["main"] };
+}
+
+const model: HostModel = {
+  complete: async function* () { yield { type: "done" as const }; },
+  catalog: async () => ({ access: "ready" as const, model: "Qwen" }),
+};
+const passed = (): SmokeResult => ({ run: { fixture: "Smoke run", passed: true, steps: [] }, problems: [], sample: {} });
+const failed = (): SmokeResult => ({
+  run: { fixture: "Smoke run", passed: false, steps: [] },
+  problems: [{ code: "js.error", severity: "error", message: "count is not defined" }],
+  sample: {},
+});
+
+/** What the fake install review received: the manifest inside each package. */
+let sent: { name: string; manifest: { id: string; version: string } }[];
+function manifestOf(base64: string): { id: string; version: string } {
+  const files = unzipStored(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));
+  return JSON.parse(files["manifest.json"] ?? "{}");
+}
+const host = (over: Partial<Host> = {}): Host => ({
+  store: new Store(null), fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {},
+  model, smoke: async () => passed(),
+  install: (name, base64) => { sent.push({ name, manifest: manifestOf(base64) }); },
+  ...over,
+});
+
+let root: HTMLElement;
+beforeEach(() => { sent = []; root = document.createElement("div"); document.body.appendChild(root); });
+afterEach(() => {
+  render(null, root); root.remove();
+  for (const m of document.querySelectorAll('[role="menu"], [role="dialog"], .mini-toasts')) m.remove();
+  vi.useRealTimers();
+});
+
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+async function until(check: () => boolean, what: string) {
+  for (let i = 0; i < 100; i++) {
+    if (check()) return;
+    await settle();
+  }
+  throw new Error(`Timed out waiting for ${what}`);
+}
+const buttons = (scope: ParentNode = document) => [...scope.querySelectorAll<HTMLButtonElement>("button")];
+const press = (label: string) => act(async () => { buttons().find((b) => b.textContent?.trim() === label)?.click(); });
+const publishButton = () => buttons(root.querySelector(".bd-work-head") ?? root).find((b) => b.textContent?.trim() === "Publish");
+const addRow = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("Add to my Mini"));
+const page$ = () => document.body.textContent ?? "";
+
+async function mount(over: Partial<Host> = {}) {
+  await act(async () => { render(h(App, { initial: await appDraft(), host: host(over) }), root); });
+  await settle();
+}
+async function addToMini() {
+  await act(async () => { publishButton()?.click(); });
+  await act(async () => { addRow()?.click(); });
+}
+
+describe("version and app id", () => {
+  it("bumps the patch version", () => {
+    expect(bumpPatch("1.0.0")).toBe("1.0.1");
+    expect(bumpPatch("2.3.9")).toBe("2.3.10");
+    expect(bumpPatch("not a version")).toBe("1.0.0");
+  });
+
+  it("mints an id once, outside Mini's own namespace, and keeps it after that", () => {
+    const d = { id: "com.acme.projectabc123", name: "Tally", publisherId: "acme" };
+    const minted = appIdFor(d, "a1b2c3");
+    expect(minted).toBe("com.acme.tally-a1b2c3");
+    expect(isReservedId(minted)).toBe(false);
+    expect(appIdFor({ ...d, id: minted }, "ffffff")).toBe(minted);
+    expect(appIdFor({ ...d, id: "com.me.counter" }, "ffffff")).toBe("com.me.counter");
+    expect(appIdFor({ ...d, id: "dev.mini.counter" }, "ffffff")).toBe("com.acme.tally-ffffff");
+  });
+
+  it("forLocalInstall changes only the id and the version", async () => {
+    const d = await appDraft();
+    const next = forLocalInstall(d, "a1b2c3");
+    expect({ ...next, id: d.id, version: d.version }).toEqual(d);
+  });
+});
+
+describe("Publish › Add to my Mini", () => {
+  it("the version goes 1.0.0 → 1.0.1 and the app id is stable across 2 publishes", async () => {
+    const smoke = vi.fn(async () => passed());
+    await mount({ smoke });
+    await addToMini();
+    await until(() => sent.length === 1, "the first package");
+    expect(page$()).toContain("Sent to Mini's install review.");
+    await addToMini();
+    await until(() => sent.length === 2, "the second package");
+    const [first, second] = sent;
+    expect(first?.manifest.version).toBe("1.0.1");
+    expect(second?.manifest.version).toBe("1.0.2");
+    expect(first?.manifest.id).toMatch(/^com\.acme\.tally-[0-9a-f]{6}$/);
+    expect(second?.manifest.id).toBe(first?.manifest.id);
+    expect(first?.name).toBe("Tally");
+    // The app did not change between the two, so the smoke run ran once.
+    expect(smoke).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failed smoke run blocks the publish and shows the problems", async () => {
+    await mount({ smoke: async () => failed() });
+    await addToMini();
+    await until(() => page$().includes("Fix the problems first"), "the failure");
+    expect(sent).toHaveLength(0);
+    expect(page$()).not.toContain("count is not defined");
+    await press("Show problems");
+    expect(page$()).toContain("count is not defined");
+    expect(buttons().some((b) => b.textContent?.trim() === "Try to fix it")).toBe(true);
+  });
+
+  it("says Added to your Mini, with Open, once Mini lists that version", async () => {
+    const openView = vi.fn();
+    let listed: InstalledApp[] = [];
+    await mount({ openView, installed: async () => listed });
+    await addToMini();
+    await until(() => sent.length === 1, "the package");
+    expect(page$()).not.toContain("Added to your Mini.");
+    const m = sent[0]?.manifest;
+    listed = [{ id: m?.id ?? "", version: m?.version ?? "" }];
+    await act(async () => { await new Promise((r) => setTimeout(r, POLL_MS + 50)); });
+    await until(() => page$().includes("Added to your Mini."), "the Added toast");
+    await press("Open");
+    expect(openView).toHaveBeenCalledWith({ app: m?.id, view: "main" });
+  });
+
+  it("stops looking after a while and says it is still waiting", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await mount({ installed: async () => [] });
+    await addToMini();
+    await until(() => sent.length === 1, "the package");
+    await act(async () => { await vi.advanceTimersByTimeAsync(WAIT_MS + POLL_MS); });
+    await until(() => page$().includes("Still waiting for your OK in Mini."), "the waiting line");
+    expect(page$()).not.toContain("Added to your Mini.");
+  });
+
+  it("outside Mini the row is there but off", async () => {
+    await mount({ install: undefined });
+    await act(async () => { publishButton()?.click(); });
+    expect(addRow()?.disabled).toBe(true);
+    expect(page$()).toContain("Builder is running outside Mini");
+  });
+});

@@ -28,6 +28,7 @@ import { StartScreen, hasRecentWork } from "./StartScreen";
 import { Thread, type ThreadRun } from "./Thread";
 import { canRedo, canUndo, redo, undo, withApp } from "../core/app/history";
 import { Header, type MoreTarget } from "./Header";
+import { PublishMenu, type InstalledApp } from "./PublishMenu";
 import { useShortcuts } from "./useShortcuts";
 import type { SmokeResult } from "../core/app/smoke";
 import type { StageData, StageWidth } from "./PreviewPane";
@@ -149,6 +150,10 @@ export interface Host {
   model?: HostModel | null;
   /** The smoke run of an html app (§1.10). Absent: `runSmokeInFrame`, in hidden frames. Tests pass a fake. */
   smoke?: (html: string, signal: AbortSignal) => Promise<SmokeResult>;
+  /** Send an app package (base64) to Mini's own install review, the shell's, never one Builder draws. Absent outside Mini. */
+  install?: (name: string, base64: string) => void;
+  /** Mini's installed apps (`GET /api/v1/apps`), to see when the person added the app. Absent outside Mini. */
+  installed?: () => Promise<InstalledApp[]>;
 }
 
 /** The studio. It is alive from the first frame: a blueprint is already open, the preview is running, and nothing waits on a permission. */
@@ -417,6 +422,15 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
 
   const smokeRun = useCallback(async (html: string, signal: AbortSignal): Promise<SmokeResult> =>
     host.smoke ? host.smoke(html, signal) : (await loadSmoke()).runSmokeInFrame(html, signal), [host]);
+  // The last smoke run and the html it ran on: Publish runs a new one only when the app changed since.
+  const smoked = useRef<{ html: string; result: SmokeResult } | null>(null);
+  const smokeOnce = useCallback(async (html: string, signal: AbortSignal): Promise<SmokeResult> => {
+    const last = smoked.current;
+    if (last?.html === html) return last.result;
+    const result = await smokeRun(html, signal);
+    smoked.current = { html, result };
+    return result;
+  }, [smokeRun]);
 
   // One turn of the html app engine (plan §1.12): send → runTurn → the smoke run → commit. Its result is dropped when the turn
   // was stopped or another one started meanwhile.
@@ -439,6 +453,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         emit: (line) => { if (live()) setRunning((r) => r && { ...r, progress: line }); },
         smoke: async (html, signal) => {
           const r = await smokeRun(html, signal);
+          smoked.current = { html, result: r };
           if (live()) setSample(r.sample);
           return r.problems;
         },
@@ -524,7 +539,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     undo: () => { if (turnUndoable) moveTurn("undo"); },
     redo: () => { if (turnRedoable) moveTurn("redo"); },
   });
-  // A More row (or Publish, until it has its own menu) leaves the working screen for the studio at that pane; "Back to chat" returns.
+  // A More row leaves the working screen for the studio at that pane; "Back to chat" returns.
   const openMore = (to: MoreTarget) => {
     setWorking(false);
     if (to === "start") setAtStart(true);
@@ -586,7 +601,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           canUndo={turnUndoable} canRedo={turnRedoable}
           onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")}
           scope={{ visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop }}
-          onOpen={openMore} onPublish={() => openMore("ship")} />
+          onOpen={openMore}
+          publish={<PublishMenu draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { update(d); save(); }}
+            install={host.install} installed={host.installed} onFix={send}
+            open={view ? (app, v) => view({ app, view: v }) : undefined} />} />
         {/* One banner at a time: model access first, then an ask that came to nothing. */}
         {access === "none" ? (
           <Banner tone="info" role="status" title="Builder needs a model to write apps."

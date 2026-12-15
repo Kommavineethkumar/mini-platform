@@ -1,4 +1,5 @@
-import { Button, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { MAX_NAME } from "../core/draftCreate";
 import type { Pane } from "./App";
@@ -46,7 +47,8 @@ export interface HeaderProps {
   onRedo: () => void;
   scope: MoreScope;
   onOpen: (to: MoreTarget) => void;
-  onPublish: () => void;
+  /** The Publish button and its menu (PublishMenu.tsx). */
+  publish: ComponentChildren;
 }
 
 /** The working screen's header: the app name, Undo, Redo, More and Publish. Five controls, Publish the only filled one. */
@@ -67,7 +69,7 @@ export function Header(p: HeaderProps) {
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
           setMenu(menu ? null : { x: Math.max(8, r.right - MENU_WIDTH), y: r.bottom + 4 });
         }} />
-      <Button kind="primary" size="sm" onClick={p.onPublish}>Publish</Button>
+      {p.publish}
       {menu && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="More" onClose={() => setMenu(null)}>
           {everyday.map((r) => <MenuItem key={r.label} onClick={pick(r.to)}>{r.label}</MenuItem>)}

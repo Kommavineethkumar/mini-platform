@@ -58,6 +58,14 @@ async function fetchInstalledActions(inside: boolean): Promise<InstalledAction[]
   } catch { /* The visual studio works without connected actions. */ return []; }
 }
 
+/** Mini's installed apps, id and version: Publish looks here to see when the person added the app. */
+async function installedApps(): Promise<{ id: string; version: string }[]> {
+  const result: unknown = await mini.request("GET", "/api/v1/apps");
+  const rows: unknown[] = Array.isArray(result) ? result : [];
+  return rows.flatMap((r) => r && typeof r === "object" && "id" in r && typeof r.id === "string"
+    ? [{ id: r.id, version: "version" in r && typeof r.version === "string" ? r.version : "" }] : []);
+}
+
 /** The pane a deep link names: `open` in the view's params, or `?open=` on the page's own address. */
 function openParam(inside: boolean): ReturnType<typeof paneFrom> {
   const fromView = inside ? (mini.view.params as Record<string, unknown> | null | undefined)?.open : undefined;
@@ -111,6 +119,9 @@ async function boot() {
       probeFs: probe,
       onShown: (f: () => void) => mini.on("visibility", (shown: boolean) => { if (shown) f(); }),
       openView: (target: Parameters<typeof mini.ui.openView>[0]) => { mini.ui.openView(target); },
+      // The shell's install review takes it from here (ui/shell/src/state/builderHook.ts); it does not answer Builder.
+      install: (name: string, base64: string) => { parent.postMessage({ type: "mini.builder.install", name, base64 }, "*"); },
+      installed: installedApps,
     } : {}),
     model: inside ? hostModel(mini.model) : null,
   };
