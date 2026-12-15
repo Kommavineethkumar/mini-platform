@@ -101,8 +101,13 @@ export interface BookmarksState { folders: BookmarkFolder[]; items: Bookmark[] }
 
 export type TabStripMode = "auto" | "always" | "never";
 export type SearchEngine = "duckduckgo" | "google" | "bing";
+/** A search engine the person added: a plain name and an https address holding `%s` where the words go. */
+export interface CustomSearch { name: string; template: string }
+export type SearchChoice = SearchEngine | CustomSearch;
 export interface Settings {
   searchEngine: SearchEngine;
+  /** A search engine the person added (core/url.ts parseCustomSearch). Null = use searchEngine. */
+  customSearch: CustomSearch | null;
   homePage: string;
   /** Show the first few Dashboard widgets under the new tab page's tiles (L2). Off hides the row and never asks the Dashboard. */
   startWidgets: boolean;
@@ -151,6 +156,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   searchEngine: "duckduckgo",
+  customSearch: null,
   homePage: "mini://newtab",
   startWidgets: true,
   sleepAfterMinutes: 3,

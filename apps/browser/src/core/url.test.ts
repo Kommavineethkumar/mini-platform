@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { authHost, displayHost, displayUrl, fieldText, hostOf, normalizeWebUrl, parseInput, searchUrl, unicodeHost, urlKey } from "./url";
+import { describe, expect, it, vi } from "vitest";
+import { authHost, displayHost, displayUrl, fieldText, hostOf, normalizeWebUrl, parseCustomSearch, parseInput, searchName, searchUrl, unicodeHost, urlKey } from "./url";
+import type { CustomSearch } from "./types";
 
 const url = (s: string) => { const p = parseInput(s); return p.kind === "url" ? p.url : p.kind; };
 
@@ -190,5 +191,175 @@ describe("unicodeHost / displayHost (international names shown safely)", () => {
     expect(fieldText("https://bücher.de/x")).toBe("bücher.de");
     expect(fieldText("https://аpple.com/")).toBe("xn--pple-43d.com");
     expect(fieldText("https://github.com/mini")).toBe("github.com");
+  });
+});
+
+/**
+ * Runs a check with the native URL, then again in a module loaded with no global URL, as the worker loads it
+ * (a fresh module each time, so the second run does not read the first run's parse cache).
+ */
+async function inBothRuntimes(check: (parse: typeof parseCustomSearch) => void): Promise<void> {
+  try {
+    vi.resetModules();
+    check((await import("./url")).parseCustomSearch);
+    vi.resetModules();
+    vi.stubGlobal("URL", undefined);
+    expect((globalThis as { URL?: unknown }).URL).toBeUndefined();
+    check((await import("./url")).parseCustomSearch);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
+}
+
+describe("parseCustomSearch", () => {
+  const KAGI = "https://kagi.com/search?q=%s";
+  it("accepts a valid https template and keeps it as typed", () =>
+    inBothRuntimes((parse) => {
+      expect(parse("Kagi", KAGI)).toEqual({ name: "Kagi", template: KAGI });
+      expect(parse("Kagi", `  ${KAGI}  `)).toEqual({ name: "Kagi", template: KAGI });
+    }));
+  it("accepts %s in the path, up to three of them, and a numeric port", () =>
+    inBothRuntimes((parse) => {
+      expect(parse("Find", "https://example.com/find/%s/")?.template).toBe("https://example.com/find/%s/");
+      expect(parse("Three", "https://example.com/%s/?a=%s&b=%s")).not.toBeNull();
+      expect(parse("Port", "https://example.com:8443/?q=%s")?.template).toBe("https://example.com:8443/?q=%s");
+    }));
+  it("needs between one and three %s", () => {
+    expect(parseCustomSearch("None", "https://example.com/?q=")).toBeNull();
+    expect(parseCustomSearch("Four", "https://example.com/%s/%s/%s/%s")).toBeNull();
+  });
+  it("is https only", () =>
+    inBothRuntimes((parse) => {
+      for (const a of ["http://kagi.com/?q=%s", "javascript:alert(1)//%s", "data:text/html,%s", "file:///etc/%s", "kagi.com/?q=%s", "//kagi.com/?q=%s"]) {
+        expect(parse("X", a)).toBeNull();
+      }
+    }));
+  it("refuses credentials and %s in the host", () =>
+    inBothRuntimes((parse) => {
+      expect(parse("X", "https://user:pw@kagi.com/?q=%s")).toBeNull();
+      expect(parse("X", "https://user@kagi.com/?q=%s")).toBeNull();
+      expect(parse("X", "https://%s.example.com/")).toBeNull();
+      expect(parse("X", "https://example.com%s/")).toBeNull();
+    }));
+  it("refuses credentials hidden behind extra slashes", () =>
+    inBothRuntimes((parse) => {
+      for (const a of ["https:///user:pw@example.com/?q=%s", "https:////example.com/?q=%s", "https:///example.com/?q=%s"]) {
+        expect(parse("X", a), a).toBeNull();
+      }
+    }));
+  it("refuses IP, local and one-word hosts", () =>
+    inBothRuntimes((parse) => {
+      for (const h of ["192.168.1.20", "127.0.0.1:7410", "[::1]", "localhost", "localhost:3000", "box.local", "intranet", "wiki.internal"]) {
+        expect(parse("X", `https://${h}/?q=%s`), h).toBeNull();
+      }
+    }));
+  it("refuses a trailing-dot local host", () =>
+    inBothRuntimes((parse) => {
+      expect(parse("X", "https://localhost./?q=%s")).toBeNull();
+      expect(parse("X", "https://foo.localhost./?q=%s")).toBeNull();
+    }));
+  it("refuses short and hex IP forms", () =>
+    inBothRuntimes((parse) => {
+      expect(parse("X", "https://127.1/?q=%s")).toBeNull();
+      expect(parse("X", "https://0x7f.1/?q=%s")).toBeNull();
+      expect(parse("X", "https://2130706433/?q=%s")).toBeNull();
+    }));
+  it("refuses a port that is not a number", () =>
+    inBothRuntimes((parse) => {
+      expect(parse("X", "https://example.com:abc/?q=%s")).toBeNull();
+      expect(parse("X", "https://example.com:1:2/?q=%s")).toBeNull();
+    }));
+  it("refuses a port that is empty, zero or past 65535", () =>
+    inBothRuntimes((parse) => {
+      for (const port of ["99999", "65536", "0", "000000", ""]) {
+        expect(parse("X", `https://example.com:${port}/?q=%s`), port).toBeNull();
+        expect(parse("X", `https://example.com:${port}/%s`), port).toBeNull();
+      }
+      expect(parse("X", "https://example.com:65535/%s")).not.toBeNull();
+      expect(parse("X", "https://example.com:1/%s")).not.toBeNull();
+    }));
+  it("refuses a host with characters a name cannot have, or a percent-encoded one", () =>
+    inBothRuntimes((parse) => {
+      for (const h of ["ex<ample.com", "a|b.com", "[a.b]", "ex%61mple.com", "ex!ample.com", "ex'ample.com", "a^b.com", "a..b.com", ".example.com", "exa mple.com"]) {
+        expect(parse("X", `https://${h}/?q=%s`), h).toBeNull();
+        expect(parse("X", `https://${h}/%s`), h).toBeNull();
+      }
+    }));
+  it("refuses full-width and other non-ASCII hosts that fold to an IP or local name", () =>
+    inBothRuntimes((parse) => {
+      for (const h of ["１２７.０.０.１", "ｌｏｃａｌｈｏｓｔ", "ｌｏｃａｌｈｏｓｔ.local", "127。0。0。1", "bücher.de"]) {
+        expect(parse("X", `https://${h}/?q=%s`), h).toBeNull();
+        expect(parse("X", `https://${h}/%s`), h).toBeNull();
+      }
+    }));
+  it("still accepts a trailing-dot public host and a punycode TLD", () =>
+    inBothRuntimes((parse) => {
+      expect(parse("Dot", "https://example.com./?q=%s")).not.toBeNull();
+      expect(parse("Ru", "https://yandex.xn--p1ai/?q=%s")).not.toBeNull();
+    }));
+  it("refuses a fragment, spaces, a backslash and an address over 500 characters", () => {
+    expect(parseCustomSearch("X", "https://example.com/?q=%s#top")).toBeNull();
+    expect(parseCustomSearch("X", "https://example.com/?q=%s&x=a b")).toBeNull();
+    expect(parseCustomSearch("X", "https://example.com\\evil.com/?q=%s")).toBeNull();
+    expect(parseCustomSearch("X", `https://example.com/?q=%s&pad=${"a".repeat(600)}`)).toBeNull();
+  });
+  it("gives null for a name or address that is not text", () => {
+    expect(parseCustomSearch("X", undefined)).toBeNull();
+    expect(parseCustomSearch("X", 5)).toBeNull();
+    expect(parseCustomSearch("X", { template: "https://kagi.com/?q=%s" })).toBeNull();
+    expect(parseCustomSearch(undefined, "https://kagi.com/?q=%s")).toBeNull();
+    expect(parseCustomSearch(7, "https://kagi.com/?q=%s")).toBeNull();
+  });
+  it("names the engine after its host (no www, no port) when the name is empty", () =>
+    inBothRuntimes((parse) => {
+      expect(parse("", "https://www.ecosia.org/search?q=%s")?.name).toBe("ecosia.org");
+      expect(parse("   ", "https://search.example.com:8443/?q=%s")?.name).toBe("search.example.com");
+    }));
+  it("trims a padded name and turns control characters into spaces", () => {
+    expect(parseCustomSearch("  Brave  ", "https://search.brave.com/search?q=%s")?.name).toBe("Brave");
+    expect(parseCustomSearch("A\u0000B\n", "https://example.com/?q=%s")?.name).toBe("A B");
+  });
+  it("cuts a long name to 40 characters without splitting an emoji", () => {
+    expect(parseCustomSearch("n".repeat(60), KAGI)?.name).toBe("n".repeat(40));
+    const cut = parseCustomSearch("😀".repeat(60), KAGI)?.name ?? "";
+    expect(Array.from(cut)).toHaveLength(40);
+    expect(cut).toBe("😀".repeat(40));
+  });
+});
+
+describe("custom engines in searchUrl, searchName and parseInput", () => {
+  const custom = parseCustomSearch("Kagi", "https://kagi.com/search?q=%s") as CustomSearch;
+  it("encodes with plain encodeURIComponent (spaces are %20)", () => {
+    expect(searchUrl("tauri vs electron & c++", custom)).toBe("https://kagi.com/search?q=tauri%20vs%20electron%20%26%20c%2B%2B");
+    expect(searchUrl("a#b 100%", custom)).toBe("https://kagi.com/search?q=a%23b%20100%25");
+    expect(searchUrl("日本語", custom)).toBe(`https://kagi.com/search?q=${encodeURIComponent("日本語")}`);
+  });
+  it("replaces every %s and reads $ and %s in the query as text", () => {
+    const twice = parseCustomSearch("Twice", "https://example.com/%s/?q=%s") as CustomSearch;
+    expect(searchUrl("a b", twice)).toBe("https://example.com/a%20b/?q=a%20b");
+    expect(searchUrl("$& %s $1", custom)).toBe("https://kagi.com/search?q=%24%26%20%25s%20%241");
+  });
+  it("keeps + for spaces on the built-in engines", () => {
+    expect(searchUrl("a b", "google")).toBe("https://www.google.com/search?q=a+b");
+    expect(searchUrl("a b", "bing")).toBe("https://www.bing.com/search?q=a+b");
+    expect(searchUrl("a b")).toBe("https://duckduckgo.com/?q=a+b");
+  });
+  it("names the engine", () => {
+    expect(searchName(custom)).toBe("Kagi");
+    expect(searchName("google")).toBe("Google");
+    expect(searchName("bing")).toBe("Bing");
+    expect(searchName("duckduckgo")).toBe("DuckDuckGo");
+    expect(searchName("web" as never)).toBe("the web");
+  });
+  it("searches through the custom engine", () => {
+    expect(parseInput("cats", custom)).toEqual({ kind: "search", url: "https://kagi.com/search?q=cats", query: "cats" });
+    expect(parseInput("javascript:alert(1)", custom).kind).toBe("search");
+  });
+  it("lets a typed address and an internal page win over search", () => {
+    expect(parseInput("example.com", custom)).toEqual({ kind: "url", url: "https://example.com/" });
+    expect(parseInput("localhost:3000", custom)).toEqual({ kind: "url", url: "http://localhost:3000/" });
+    expect(parseInput("https://x.dev", custom)).toEqual({ kind: "url", url: "https://x.dev/" });
+    expect(parseInput("mini://history", custom).kind).toBe("internal");
   });
 });
