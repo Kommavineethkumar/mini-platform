@@ -182,7 +182,8 @@ describe("MetricExplainer pulse strip", () => {
     const strip = root.querySelector('[role="group"][aria-label="Workspace pulse"]')!;
     expect(strip).toBeTruthy();
     const pills = [...strip.querySelectorAll<HTMLButtonElement>("button.mk-metric-pill")];
-    expect(pills.map((p) => p.textContent)).toEqual([expect.stringContaining("Needs you2"), expect.stringContaining("Widgets2"), expect.stringContaining("Activity3")]);
+    // At rest the widget count stays out of the way; it shows while editing.
+    expect(pills.map((p) => p.textContent)).toEqual([expect.stringContaining("Needs you2"), expect.stringContaining("Activity3")]);
     const needs = pills[0];
     expect(needs.getAttribute("aria-expanded")).toBe("false");
     await act(() => { needs.click(); });
@@ -197,10 +198,13 @@ describe("MetricExplainer pulse strip", () => {
     expect(region.hidden).toBe(true);
     expect(document.activeElement).toBe(needs);
     // Activity's breakdown names who acted today and what was refused
-    await act(() => { pills[2].click(); });
+    await act(() => { pills[1].click(); });
     const actRegion = strip.querySelector<HTMLElement>('[role="region"][aria-label="Activity breakdown"]')!;
     expect(actRegion.textContent).toContain("Agents");
     expect(actRegion.textContent).toContain("Denied or failed");
+    await act(() => { s.editing.value = true; });
+    const editingPills = [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Workspace pulse"] button.mk-metric-pill')];
+    expect(editingPills.map((p) => p.textContent)).toEqual([expect.stringContaining("Needs you2"), expect.stringContaining("Widgets2"), expect.stringContaining("Activity3")]);
     s.dispose();
   });
 
@@ -217,12 +221,20 @@ describe("MetricExplainer pulse strip", () => {
     s.dispose();
   });
 
-  it("a metric it cannot read is a static pill, not a button", async () => {
+  it("a metric it cannot read stays out of the strip instead of showing a dash", async () => {
     const { kv } = memKv([[SETUP_DISMISSED_KEY, true]]);
     const s = await mount(host({ requests: async () => ({ ok: false, reason: "forbidden", message: "Dashboard may not list requests yet." }) }), kv, doc());
-    const first = root.querySelector('[aria-label="Workspace pulse"] .mk-metric-pill')!;
-    expect(first.tagName).toBe("DIV");
-    expect(first.textContent).toContain("—");
+    const strip = root.querySelector('[aria-label="Workspace pulse"]')!;
+    expect(strip.textContent).not.toContain("Needs you");
+    expect(strip.textContent).not.toContain("—");
+    expect(strip.textContent).toContain("Activity3");
+    s.dispose();
+  });
+
+  it("hides the whole strip when nothing is above zero", async () => {
+    const { kv } = memKv([[SETUP_DISMISSED_KEY, true]]);
+    const s = await mount(host({ requests: async () => ({ ok: true, requests: [] }), activity: async () => [] }), kv, doc());
+    expect(root.querySelector('[aria-label="Workspace pulse"]')).toBeNull();
     s.dispose();
   });
 });

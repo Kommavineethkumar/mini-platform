@@ -23,7 +23,7 @@ const shots = {
     await p.close(); } },
   async preview() {
     const p = await page(`edit=1&few=6`, 1440, 950);
-    await p.locator("button", { hasText: "Preview with your data" }).click(); await p.waitForTimeout(700);
+    await p.locator("button", { hasText: "Preview widgets and actions" }).click(); await p.waitForTimeout(700);
     await p.screenshot({ path: `${OUT}/old-preview-dialog-light.png` });
     await p.keyboard.press("Escape"); await p.waitForTimeout(200);
     const tile = p.locator("section.w[data-kind='app']").first();

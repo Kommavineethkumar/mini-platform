@@ -10,7 +10,7 @@ export interface Preset { id: PresetId; title: string; description: string; icon
 
 export const PRESETS: Preset[] = [
   { id: "default", title: "Default", description: "Greeting, Needs you, Recent activity, Quick links and your apps' main widgets.", icon: "grid" },
-  { id: "today", title: "Today / Command Center", description: "The Today briefing, Needs you, the Bot fleet, Agent runs, Focus, due tasks and next routines.", icon: "layers" },
+  { id: "today", title: "Today", description: "Command Center: the Today briefing, Needs you, the Bot fleet, Agent runs, Focus, due tasks and next routines.", icon: "layers" },
   { id: "minimal", title: "Minimal", description: "Just the greeting, Needs you and a clock.", icon: "clock" },
 ];
 export const presetOf = (id: string): Preset | undefined => PRESETS.find((p) => p.id === id);

@@ -1,15 +1,17 @@
-import { useEffect } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, EmptyPanel, Icon, Toast, Toolbar as KitToolbar, ToolbarButton, inShell } from "@mini/kit";
+import { Button, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, Popover, Toast, Toolbar as KitToolbar, ToolbarButton, inShell } from "@mini/kit";
 import { signal } from "@preact/signals";
 import { StoreCtx, catalogDrag, editing as editSignal, modal } from "./ctx";
 import { Grid } from "./Grid";
-import { Suggested } from "./Suggested";
+import { Suggested, cards } from "./Suggested";
 import { WrittenForYou } from "./WrittenForYou";
 import { SendChecks } from "./SendChecks";
 import { ConfirmTile } from "./ActionTile";
 import { PulseStrip, SetupChecklist, useSetupAndPulse } from "./Setup";
 import { useLazy } from "./lazy";
+import { audience } from "./Redacted";
+import { shelfCards } from "../core/suggested";
 import type { Store } from "../store";
 import type { DashWriter } from "../dashWriter";
 
@@ -34,11 +36,8 @@ function Toolbar({ store, embedded }: { store: Store; embedded: boolean }) {
       {editing && !fixed ? (
         <KitToolbar roving={false} role="toolbar" label="Edit dashboard" class="bar-btns">
           <ToolbarButton kind="primary" icon="plus" pressed={catalogOpen.value} onClick={() => (catalogOpen.value = !catalogOpen.value)}>Add widget</ToolbarButton>
-          <ToolbarButton kind="plain" icon="wand" onClick={() => (modal.value = { t: "builder" })}>Build widget</ToolbarButton>
-          <ToolbarButton kind="plain" icon="layers" onClick={() => (modal.value = { t: "presets" })}>Layouts</ToolbarButton>
-          <ToolbarButton kind="ghost" icon="download" onClick={() => (modal.value = { t: "io" })}>Export or import</ToolbarButton>
-          <ToolbarButton kind="ghost" icon="refresh" onClick={() => (modal.value = { t: "reset" })}>Reset</ToolbarButton>
           <ToolbarButton kind="plain" onClick={() => { store.editing.value = false; void store.flush(); }}>Done</ToolbarButton>
+          <EditMore />
         </KitToolbar>
       ) : (
         <KitToolbar roving={false} label="Dashboard actions" class="bar-btns">
@@ -47,6 +46,32 @@ function Toolbar({ store, embedded }: { store: Store; embedded: boolean }) {
         </KitToolbar>
       )}
     </header>
+  );
+}
+
+const MORE_WIDTH = 240;
+
+/** The Editing bar's ⋯ menu: the dialogs that are not needed on every edit. It lives only while Editing, so leaving closes it. */
+function EditMore() {
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const pick = (m: NonNullable<typeof modal.value>) => () => { setMenu(null); modal.value = m; };
+  return (
+    <>
+      <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu}
+        onClick={(e) => {
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          setMenu(menu ? null : { x: r.right - MORE_WIDTH, y: r.bottom + 4 });
+        }} />
+      {menu && (
+        <Popover x={menu.x} y={menu.y} width={MORE_WIDTH} label="More dashboard options" onClose={() => setMenu(null)}>
+          <MenuItem icon="wand" onClick={pick({ t: "builder" })}>Build widget…</MenuItem>
+          <MenuItem icon="layers" onClick={pick({ t: "presets" })}>Layouts…</MenuItem>
+          <MenuItem icon="download" onClick={pick({ t: "io" })}>Export or import…</MenuItem>
+          <MenuSep />
+          <MenuItem icon="history" danger onClick={pick({ t: "reset" })}>Reset…</MenuItem>
+        </Popover>
+      )}
+    </>
   );
 }
 
@@ -60,11 +85,16 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   const dialogsMod = useLazy(loadDialogs, m?.t === "io" || m?.t === "reset" || m?.t === "presets" || m?.t === "settings");
   // Escape leaves edit mode when nothing else is open.
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === "Escape" && store.editing.value && !modal.value && !editSignal.value && !catalogDrag.value && !(e.target as HTMLElement)?.closest?.("input,textarea,select")) store.editing.value = false; };
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && store.editing.value && !modal.value && !editSignal.value && !catalogDrag.value && !(e.target as HTMLElement)?.closest?.("input,textarea,select")) store.editing.value = false; };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [store]);
   useSetupAndPulse(store);
+  // While the first-run checklist shows, the suggestion shelves wait behind one quiet button: one block at a time.
+  const [showShelves, setShowShelves] = useState(false);
+  const setupOn = !!(store.setup.value && !store.setup.value.dismissed);
+  const nSug = shelfCards(cards.value, doc, audience.value).length;
+  const holdShelves = setupOn && !showShelves && nSug > 0;
   // The shell names the app; the title reports the mode or the open sheet.
   const embedded = inShell();
   const activeTitle = m?.t === "gallery" ? "Add widget" : m?.t === "builder" ? (m.edit ? "Edit widget" : "Build widget") : m?.t === "io" ? "Export or import"
@@ -82,9 +112,9 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
           {store.loadError.value && <div class="blank" role="alert"><p class="bad-t">Couldn't load your dashboard: {store.loadError.value}</p><Button onClick={() => void store.load()}>Try again</Button></div>}
           {doc && <PulseStrip store={store} />}
           {doc && <SetupChecklist store={store} />}
-          {doc && !store.editing.value && <SendChecks />}
-          {doc && <Suggested store={store} />}
-          {doc && <WrittenForYou store={store} writer={writer} />}
+          {doc && holdShelves && <div class="setup-wrap"><Button size="sm" kind="ghost" onClick={() => setShowShelves(true)}>{`Show ${nSug} suggestion${nSug === 1 ? "" : "s"}`}</Button></div>}
+          {doc && !holdShelves && <Suggested store={store} />}
+          {doc && !holdShelves && <WrittenForYou store={store} writer={writer} />}
           {!doc ? !store.loadError.value && <div class="boot" role="status">Loading your dashboard…</div>
             : doc.items.length === 0 && !store.editing.value ? (
               <EmptyPanel class="blank-start" icon="grid" level={2}
@@ -93,6 +123,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
                 action={store.fixed.value ? undefined : { label: "Add widget", icon: "plus", onClick: () => { store.editing.value = true; catalogOpen.value = true; } }}
                 secondary={store.fixed.value ? undefined : { label: "Use the default dashboard", onClick: () => store.resetToDefault() }} />
             ) : <Grid />}
+          {doc && !store.editing.value && <SendChecks />}
         </div>
         </div>
         <div class="sr" aria-live="polite" role="status">{store.announce.value}</div>

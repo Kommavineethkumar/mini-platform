@@ -37,6 +37,7 @@ body { overflow: hidden; background: var(--ground); }
 .dash .mk-metric-pill { border-radius: var(--c-tile-r, 7px); background: var(--c-tile-c, var(--raised)); box-shadow: var(--c-tile-sh, 0 0 0 1px var(--hair)); }
 .dash button.mk-metric-pill:hover { background: var(--hover); box-shadow: 0 0 0 1px var(--hair2); }
 .setup-wrap { max-width: 1400px; margin: 0 auto var(--sp-3); }
+.send-checks { margin-top: var(--sp-3); }
 .dash .mk-setup { max-width: 560px; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); padding: var(--sp-35) var(--sp-4); }
 
 .blank, .blank-start { max-width: 420px; margin: 12vh auto 0; }
@@ -341,6 +342,10 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .cat-card[data-ok="no"] .cat-grab { opacity: .72; }
 .cat-grab { position: relative; display: grid; place-items: center; padding: var(--sp-3) var(--sp-15); border-radius: 13px; background: var(--dash-canvas); box-shadow: inset 0 0 0 .5px var(--hair); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 .cat-card[data-ok="no"] .cat-grab { cursor: default; }
+/* A card's size picker and Sidebar wait until the card is hovered or focused; on touch they always show. */
+.cat-card .cat-more { opacity: 0; transition: opacity var(--dash-hover) ease; }
+.cat-card:hover .cat-more, .cat-card:focus-within .cat-more { opacity: 1; }
+@media (hover: none) { .cat-card .cat-more { opacity: 1; } }
 .cat-pv { position: relative; flex: none; pointer-events: none; }
 .cat-pv-in { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .cat-desc { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: var(--sp-2); color: var(--wg-ink-3); font-size: var(--fs-title); line-height: 1.4; }
@@ -383,8 +388,9 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .ew-tint[data-t="warn"] { background: #e0a400; } .ew-tint[data-t="danger"] { background: var(--danger); }
 .ew-tint[aria-checked="true"] { box-shadow: 0 0 0 2px var(--pop), 0 0 0 4px var(--ink); }
 .ew-check { display: flex; align-items: center; gap: var(--sp-2); font-size: calc(12.5px * var(--text-scale)); }
-.ew-set { display: flex; flex-direction: column; gap: var(--sp-2); padding-top: var(--sp-2); border-top: .5px solid var(--hair); }
 .ew-row { display: flex; align-items: center; gap: var(--sp-15); }
+/* An unfolded "More…" fold in Edit widget or the builder's form keeps the same rhythm as the rows around it. */
+.ew .mini-disc-body:not([hidden]), .map .mini-disc-body:not([hidden]) { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-2) 0 0; }
 @media (max-width: 700px) {
   .dash-body { flex-direction: column; }
   .cat { width: 100%; max-height: 45%; overflow-y: auto; border-right: 0; border-bottom: .5px solid var(--hair); }

@@ -10,6 +10,11 @@ import { SchemaForm } from "./SchemaForm";
 
 const CORE_PAGES = [["library", "Library"], ["requests", "Requests"], ["activity", "Activity"], ["map", "Map"], ["settings", "Settings"], ["vault", "Vault"]] as const;
 const LINK_ICONS = ["agent", "grid", "bell", "history", "map", "gear", "note", "globe", "folder", "star", "book", "term", "code", "kanban", "mail", "cal"];
+/** The words a person sees for each link icon; the stored value stays the icon's name. */
+const LINK_ICON_LABEL: Record<string, string> = {
+  agent: "Agent", grid: "Apps", bell: "Bell", history: "History", map: "Map", gear: "Gear", note: "Note", globe: "Web",
+  folder: "Folder", star: "Star", book: "Book", term: "Terminal", code: "Code", kanban: "Board", mail: "Mail", cal: "Calendar",
+};
 
 function LinksEditor({ links, onChange }: { links: QuickLink[]; onChange: (l: QuickLink[]) => void }) {
   const store = useStore();
@@ -21,10 +26,12 @@ function LinksEditor({ links, onChange }: { links: QuickLink[]; onChange: (l: Qu
     <div class="lk-ed">
       {links.map((l, i) => {
         const cur = l.url !== undefined ? "url|" : `${l.app}|${l.view ?? "main"}`;
-        const opts = targets.some((t) => t.value === cur) ? targets : [{ value: cur, label: `${l.app} · ${l.view ?? "main"}` }, ...targets];
+        // A target missing from the list (another view, or an app that is not listed yet): its app's name when known, the id last.
+        const known = apps.find((a) => a.id === l.app)?.name ?? CORE_PAGES.find(([v]) => l.app === "core" && v === l.view)?.[1];
+        const opts = targets.some((t) => t.value === cur) ? targets : [{ value: cur, label: known ?? `${l.app} · ${l.view ?? "main"}` }, ...targets];
         return (
           <div class="lk-row" key={l.id}>
-            <Select value={l.icon ?? "box"} width={92} options={LINK_ICONS.map((n) => ({ value: n, label: n }))} onChange={(v) => update(i, { icon: v })} />
+            <Select value={l.icon ?? "box"} width={92} options={LINK_ICONS.map((n) => ({ value: n, label: LINK_ICON_LABEL[n] ?? n }))} onChange={(v) => update(i, { icon: v })} />
             <Field value={l.title} placeholder="Title" onInput={(v) => update(i, { title: v })} />
             <Select value={cur} options={opts} onChange={(v) => { const [a, view] = v.split("|"); update(i, a === "url" ? { url: l.url ?? "https://", app: undefined, view: undefined } : { app: a, view, url: undefined }); }} />
             {l.url !== undefined && <Field value={l.url} placeholder="https://" onInput={(v) => update(i, { url: v })} />}
@@ -71,7 +78,7 @@ export function ResetDialog() {
   const store = useStore();
   return (
     <Dialog title="Start over with the default dashboard?" sub="Your arrangement goes back to how it was at first. Widgets you built are removed from the dashboard." width={460} onClose={() => (modal.value = null)}
-      footer={<><Button onClick={() => (modal.value = null)}>Keep my dashboard</Button><Button kind="primary" onClick={() => { store.resetToDefault(); modal.value = null; }}>Use the default</Button></>}>
+      footer={<><Button onClick={() => (modal.value = null)}>Keep my dashboard</Button><Button kind="danger" onClick={() => { store.resetToDefault(); modal.value = null; }}>Use the default</Button></>}>
       <p class="muted">Export it first if you may want it back.</p>
     </Dialog>
   );
@@ -95,7 +102,7 @@ export function PresetsDialog() {
       </ul>
       <div class="preset-add">
         <p class="muted">Or keep your dashboard as it is and add the briefing cards to it.</p>
-        <Button kind="primary" icon="plus" onClick={() => { store.addCommandCenter(); close(); }}>Add Today and Bot fleet</Button>
+        <Button icon="plus" onClick={() => { store.addCommandCenter(); close(); }}>Add Today and Bot fleet</Button>
       </div>
     </Dialog>
   );
@@ -117,7 +124,7 @@ export function IODialog() {
   const copy = async () => { try { await navigator.clipboard.writeText(json); store.say("Dashboard copied."); } catch { store.say("Copy was blocked. Select the text and copy it yourself."); } };
   const pickFile = (e: Event) => { const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return; if (f.size > 2_000_000) { store.say("That file is too big to be a dashboard."); return; } f.text().then(setText); };
   return (
-    <Dialog title="Export or import" sub="A dashboard is a small JSON file: its widgets, their sizes and the widgets you built." width={560} onClose={() => (modal.value = null)}
+    <Dialog title="Export or import" sub="Save your dashboard as a file, with its widgets, sizes and the widgets you built, or load one." width={560} onClose={() => (modal.value = null)}
       footer={tab === "export"
         ? <><Button icon="copy" onClick={copy}>Copy</Button><Button kind="primary" icon="download" onClick={download}>Download file</Button></>
         : <><Button onClick={() => (modal.value = null)}>Cancel</Button><Button kind="primary" disabled={!parsed?.ok} onClick={() => { if (parsed?.ok) { store.replaceDoc(parsed.doc); store.say(`Imported ${parsed.widgets} widgets.`); modal.value = null; } }}>Replace my dashboard</Button></>}>

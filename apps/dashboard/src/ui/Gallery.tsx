@@ -74,6 +74,9 @@ export function PreviewCard({ inst, st, title, width = 340, act }: { inst: Insta
 
 export const noActions: Actions = { open: () => {}, run: async () => false };
 
+/** Past this many apps, the gallery's app list shows the busiest ones and folds the rest under "More apps". */
+const GALLERY_APPS = 10;
+
 export function Gallery() {
   const store = useStore();
   useEffect(() => { void store.loadPinnable(); }, []);
@@ -85,6 +88,11 @@ export function Gallery() {
   const [raw, setRaw] = useState<Raw>({});
   const [nonce, setNonce] = useState(0);
   const apps = useMemo(() => { const m = new Map<string, { name: string; n: number }>(); for (const e of all) { const x = m.get(e.appId) ?? { name: e.appName, n: 0 }; x.n++; m.set(e.appId, x); } return [...m]; }, [all]);
+  // A long app list keeps the apps with the most widgets in view and folds the rest under "More apps".
+  const [allApps, setAllApps] = useState(false);
+  const ranked = useMemo(() => apps.length > GALLERY_APPS ? [...apps].sort((a, b) => b[1].n - a[1].n || a[1].name.localeCompare(b[1].name)) : apps, [apps]);
+  const folded = ranked.length > GALLERY_APPS ? ranked.slice(GALLERY_APPS - 1) : [];
+  const listed = !folded.length || allApps || folded.some(([id]) => id === app) ? ranked : ranked.slice(0, GALLERY_APPS - 1);
   const shown = all.filter((e) => (app === "*" || e.appId === app) && (!q.trim() || `${e.title} ${e.description} ${e.appName}`.toLowerCase().includes(q.trim().toLowerCase())));
   const fields = useMemo(() => fieldsOf(sel?.schema), [sel?.key]);
   const built = useMemo(() => buildInput(fields, raw), [fields, raw]);
@@ -117,14 +125,19 @@ export function Gallery() {
       </>}>
       <div class="gal">
         <nav class="gal-apps" aria-label="Apps" data-mini-region="gallery/apps" data-mini-region-label="Gallery apps">
-          <Field value={q} onInput={setQ} placeholder="Search widgets" icon="search" />
+          <Field value={q} onInput={setQ} placeholder="Search widgets" icon="search" ariaLabel="Search widgets" />
           <ul>
             <li><button type="button" class="ga" aria-current={app === "*"} onClick={() => setApp("*")}><span>All widgets</span><span class="num">{all.length}</span></button></li>
-            {apps.map(([id, a]) => (
+            {listed.map(([id, a]) => (
               <li><button type="button" class="ga" aria-current={app === id} onClick={() => setApp(id)}>
                 {id === DASH_APP ? <Icon name="grid" size={14} /> : <AppIcon src={store.host.appIconUrl(id)} size={14} />}<span class="ga-n">{a.name}</span><span class="num">{a.n}</span>
               </button></li>
             ))}
+            {listed.length < ranked.length && (
+              <li><button type="button" class="ga" aria-expanded="false" onClick={() => setAllApps(true)}>
+                <span class="ga-n">More apps</span><span class="num">{folded.length}</span>
+              </button></li>
+            )}
           </ul>
           {store.declsNote.value && <p class="muted gal-note">{store.declsNote.value}</p>}
         </nav>

@@ -46,7 +46,7 @@ export function setupSteps(i: SetupInput): SetupStep[] {
   return [
     { id: "recovery", title: "Save your recovery key", detail: "The only way back into sealed items. Settings, Privacy and data shows whether it is saved.", done: false, known: false, actionLabel: "Open", open: settings("privacy", "recovery-key") },
     { id: "model", title: "Connect a model", detail: "Choose what the agent thinks with. Settings, Models shows what is connected.", done: false, known: false, actionLabel: "Open", open: settings("models", "providers") },
-    { id: "engine", title: "Choose a browser engine", detail: "Built-in suits most people. Settings, Browser engine shows the one in use.", done: false, known: false, actionLabel: "Open", open: settings("engine", "default-engine") },
+    { id: "engine", title: "Choose how Mini shows websites", detail: "Built-in suits most people. Settings, Browser engine shows the one in use.", done: false, known: false, actionLabel: "Open", open: settings("engine", "default-engine") },
     i.inOrg
       ? { id: "team", title: "Invite your team", detail: "This workspace belongs to a team.", done: true, known: true, actionLabel: "Open", open: settings("accounts", "account-status") }
       : { id: "team", title: "Invite your team", detail: "Join a team portal or start one in Settings, Accounts.", done: false, known: true, actionLabel: "Open", open: settings("accounts", "connect-portal") },
