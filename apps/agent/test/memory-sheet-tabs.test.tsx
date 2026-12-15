@@ -53,8 +53,19 @@ describe("the Memory sheet's tabs and item buttons", () => {
 
   it("orders and names the tabs as the vision does, with counts", async () => {
     await show(make().ui);
-    expect(tabs()).toEqual(["Items · 3", "Episodes · 1", "Suggested · 1", "Faded · 1", "Files", "History"]);
+    expect(tabs()).toEqual(["Items · 3", "Episodes · 1", "Suggested · 1", "Faded · 1"]);
     expect(tab("Items · 3")?.getAttribute("aria-selected")).toBe("true");
+    // Files and History are rows of "More memory views"; the one picked is a tab while it is open.
+    await click(named("More memory views"));
+    const rows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More memory views"] [role="menuitem"]')];
+    expect(rows().map((r) => r.textContent?.trim())).toEqual(["Files", "History"]);
+    await click(rows().find((r) => r.textContent?.trim() === "Files"));
+    expect(rows()).toEqual([]);
+    expect(tabs()).toEqual(["Items · 3", "Episodes · 1", "Suggested · 1", "Faded · 1", "Files"]);
+    expect(tab("Files")?.getAttribute("aria-selected")).toBe("true");
+    expect(root.textContent).toContain("No files yet");
+    await click(tab("Items · 3"));
+    expect(tabs()).toEqual(["Items · 3", "Episodes · 1", "Suggested · 1", "Faded · 1"]);
     await click(tab("Episodes · 1"));
     expect(texts()).toEqual(["Drafted the release notes"]);
   });
