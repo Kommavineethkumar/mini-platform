@@ -3,6 +3,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { App } from "../src/App";
+import { moreRow, press } from "./menus";
 
 const api = vi.hoisted(() => ({
   list: vi.fn(async (path: string) => ({ path, entries: path ? [] : [{ path: "research", name: "research", kind: "dir", size: 0 }] })),
@@ -38,18 +39,19 @@ it("sends one folder bookmark change and flips the action only after confirmatio
   const saved = pending();
   api.bookmarks.mockResolvedValue({ bookmarks: [] });
   api.addBookmark.mockReturnValue(saved.promise);
-  const add = () => required(root.querySelector<HTMLButtonElement>('[aria-label="Bookmark this folder"]'));
+  const add = () => required(moreRow(root, "Bookmark this folder"));
   try {
     await act(async () => { render(<App />, root); });
     await vi.waitFor(() => expect(root.querySelector('[role="option"]')).not.toBeNull());
     await act(async () => { required(root.querySelector<HTMLButtonElement>('[role="option"]')).click(); });
     await vi.waitFor(() => expect(api.list).toHaveBeenLastCalledWith("research", true));
-    act(() => { const button = add(); button.click(); button.click(); });
+    const button = add();
+    act(() => { button.click(); button.click(); });
     expect(api.addBookmark).toHaveBeenCalledExactlyOnceWith("research");
     expect(api.removeBookmark).not.toHaveBeenCalled();
     expect(add().disabled).toBe(true);
     await act(async () => { saved.finish({ bookmarks: ["research"] }); });
-    const remove = () => root.querySelector<HTMLButtonElement>('[aria-label="Remove folder bookmark"]');
+    const remove = () => moreRow(root, "Remove folder bookmark");
     await vi.waitFor(() => expect(remove()?.disabled).toBe(false));
   } finally {
     saved.finish({ bookmarks: [] });
@@ -66,7 +68,7 @@ it("does not bookmark the old folder while the selected folder is opening", asyn
   api.list.mockResolvedValueOnce({ path:"", entries:[folder] }).mockReturnValueOnce(held);
   api.bookmarks.mockReset().mockResolvedValue({ bookmarks:[] });
   api.addBookmark.mockReset().mockResolvedValue({ bookmarks:["research"] });
-  const button = () => required(root.querySelector<HTMLButtonElement>('[aria-label="Bookmark this folder"]'));
+  const button = () => required(moreRow(root, "Bookmark this folder"));
   try {
     await act(async () => { render(<App />, root); });
     const row = await vi.waitFor(() => required(root.querySelector<HTMLButtonElement>('[role="option"]')));
@@ -76,9 +78,9 @@ it("does not bookmark the old folder while the selected folder is opening", asyn
     expect(api.list).toHaveBeenLastCalledWith("research", true);
     expect(api.addBookmark).not.toHaveBeenCalled();
     await act(async () => { finish({path:"research", entries:[]}); await held; });
-    await act(() => button().click());
+    await press(button());
     expect(api.addBookmark).toHaveBeenCalledExactlyOnceWith("research");
-    await vi.waitFor(() => expect(root.querySelector('[aria-label="Remove folder bookmark"]')).not.toBeNull());
+    await vi.waitFor(() => expect(moreRow(root, "Remove folder bookmark")).not.toBeNull());
   } finally {
     finish({path:"research", entries:[]});
     await act(() => render(null, root));
@@ -91,19 +93,19 @@ it("checks the saved Files bookmarks before offering an add or remove", async ()
   api.bookmarks.mockReset().mockRejectedValueOnce(new Error("Synthetic bookmarks unavailable")).mockResolvedValue({ bookmarks: [""] });
   api.addBookmark.mockClear();
   api.removeBookmark.mockReset().mockResolvedValue({ bookmarks: [] });
-  const find = (label: string) => [...root.querySelectorAll("button")].find(b => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === label);
+  const find = (label: string) => moreRow(root, label) ?? [...root.querySelectorAll("button")].find(b => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === label);
   try {
     await act(() => render(<App />, root));
     await vi.waitFor(() => expect(api.bookmarks).toHaveBeenCalledTimes(1));
     expect(find("Bookmark this folder")?.disabled).toBe(true);
-    await act(() => find("Bookmark this folder")?.click());
+    await press(find("Bookmark this folder"));
     expect(api.addBookmark).not.toHaveBeenCalled();
     const retry = await vi.waitFor(() => required(find("Retry bookmarks") ?? null));
     await act(() => { retry.click(); retry.click(); });
     await vi.waitFor(() => expect(find("Remove folder bookmark")?.disabled).toBe(false));
     expect(api.bookmarks).toHaveBeenCalledTimes(2);
     expect(api.removeBookmark).not.toHaveBeenCalled();
-    await act(() => find("Remove folder bookmark")?.click());
+    await press(find("Remove folder bookmark"));
     expect(api.removeBookmark).toHaveBeenCalledExactlyOnceWith("");
   } finally {
     await act(() => render(null, root));
@@ -143,7 +145,7 @@ it.each(["retry owns focus", "other focus", "old workspace"] as const)(
       outside.focus();
       await act(async () => { saved.finish({ bookmarks: [""] }); });
       expect(document.activeElement).toBe(outside);
-      expect(root.querySelector<HTMLButtonElement>('[aria-label="Remove folder bookmark"]')?.disabled).toBe(false);
+      expect(moreRow(root, "Remove folder bookmark")?.disabled).toBe(false);
       expect(api.addBookmark).not.toHaveBeenCalled();
       expect(api.removeBookmark).not.toHaveBeenCalled();
     } finally {
@@ -160,7 +162,7 @@ it("ignores a late bookmark read from the previous workspace", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const previous = pending();
   api.bookmarks.mockReset().mockReturnValueOnce(previous.promise).mockResolvedValue({ bookmarks: [] });
-  const add = () => root.querySelector<HTMLButtonElement>('[aria-label="Bookmark this folder"]');
+  const add = () => moreRow(root, "Bookmark this folder");
   try {
     await act(() => render(<App />, root));
     await vi.waitFor(() => expect(api.bookmarks).toHaveBeenCalledTimes(1));
@@ -173,7 +175,7 @@ it("ignores a late bookmark read from the previous workspace", async () => {
     expect(api.bookmarks).toHaveBeenCalledTimes(2);
     await act(async () => { previous.finish({ bookmarks: [""] }); await previous.promise; });
     expect(add()?.disabled).toBe(false);
-    expect(root.querySelector('[aria-label="Remove folder bookmark"]')).toBeNull();
+    expect(moreRow(root, "Remove folder bookmark")).toBeNull();
   } finally {
     previous.finish({ bookmarks: [] });
     await act(() => render(null, root));
@@ -190,14 +192,14 @@ it.each(["throws", "incomplete"] as const)("keeps an uncertain Files bookmark ch
   api.bookmarks.mockResolvedValue({ bookmarks: [""] });
   api.addBookmark.mockReset().mockRejectedValue(new Error("Synthetic lost bookmark reply"));
   api.removeBookmark.mockClear();
-  const find = (label: string) => [...root.querySelectorAll("button")].find(b => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === label);
+  const find = (label: string) => moreRow(root, label) ?? [...root.querySelectorAll("button")].find(b => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === label);
   try {
     await act(() => render(<App />, root));
     await vi.waitFor(() => expect(find("Bookmark this folder")?.disabled).toBe(false));
-    await act(() => find("Bookmark this folder")?.click());
+    await press(find("Bookmark this folder"));
     await vi.waitFor(() => expect(root.textContent).toContain("Bookmark change not confirmed"));
     expect(find("Bookmark this folder")?.disabled).toBe(true);
-    await act(() => find("Bookmark this folder")?.click());
+    await press(find("Bookmark this folder"));
     expect(api.addBookmark).toHaveBeenCalledExactlyOnceWith("");
     const retry = required(find("Retry bookmarks") ?? null);
     await act(() => { retry.click(); retry.click(); });
@@ -226,14 +228,14 @@ it.each(["add", "remove"] as const)("checks a bookmark %s reply that does not co
   api.bookmarks.mockReset().mockResolvedValueOnce({ bookmarks: before }).mockResolvedValueOnce({ bookmarks: after });
   api.addBookmark.mockReset().mockResolvedValue({ bookmarks: before });
   api.removeBookmark.mockReset().mockResolvedValue({ bookmarks: before });
-  const find = (label: string) => [...root.querySelectorAll("button")].find(b => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === label);
+  const find = (label: string) => moreRow(root, label) ?? [...root.querySelectorAll("button")].find(b => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === label);
   const original = adding ? "Bookmark this folder" : "Remove folder bookmark";
   const updated = adding ? "Remove folder bookmark" : "Bookmark this folder";
   const sent = adding ? api.addBookmark : api.removeBookmark;
   try {
     await act(() => render(<App />, root));
     await vi.waitFor(() => expect(find(original)?.disabled).toBe(false));
-    await act(() => find(original)?.click());
+    await press(find(original));
     expect(sent).toHaveBeenCalledExactlyOnceWith("");
     await vi.waitFor(() => expect(root.textContent).toContain("Bookmark change not confirmed"));
     expect(find(original)?.disabled).toBe(true);
@@ -258,14 +260,14 @@ it.each(["read", "add", "remove"] as const)("keeps Files bookmarks unconfirmed a
     .mockResolvedValueOnce({ bookmarks: after });
   api.addBookmark.mockReset().mockResolvedValue(malformed);
   api.removeBookmark.mockReset().mockResolvedValue(malformed);
-  const find = (label: string) => [...root.querySelectorAll("button")].find(b => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === label);
+  const find = (label: string) => moreRow(root, label) ?? [...root.querySelectorAll("button")].find(b => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === label);
   const initial = route === "remove" ? "Remove folder bookmark" : "Bookmark this folder";
   const verified = route === "remove" ? "Bookmark this folder" : "Remove folder bookmark";
   try {
     await act(() => render(<App />, root));
     if (route !== "read") {
       await vi.waitFor(() => expect(find(initial)?.disabled).toBe(false));
-      await act(() => find(initial)?.click());
+      await press(find(initial));
     }
     await vi.waitFor(() => expect(root.textContent).toContain(route === "read" ?
       "Saved folder bookmarks could not be loaded." : "Bookmark change not confirmed."));

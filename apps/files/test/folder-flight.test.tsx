@@ -3,6 +3,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { App } from "../src/App";
+import { moreAction } from "./menus";
 
 const must = <T,>(v: T | null | undefined, what = "a value"): T => {
   if (v == null) throw new Error(`expected ${what}`);
@@ -214,8 +215,9 @@ it.each([
     entries: path ? [] : [{ path: "docs", name: "docs", kind: "dir", size: 0 }],
   }));
   const root = document.body.appendChild(document.createElement("div"));
-  const control = (text: string) => {
-    const button = root.querySelector<HTMLButtonElement>(`button[aria-label="${text}"]`);
+  // New file stays on the bar; Rename folder is a row of the bar's More.
+  const control = async (text: string) => {
+    const button = text === "New file" ? root.querySelector<HTMLButtonElement>(`button[aria-label="${text}"]`) : await moreAction(root, text);
     if (!button) throw new Error(`missing ${text} control`);
     return button;
   };
@@ -243,7 +245,7 @@ it.each([
   try {
     await act(async () => render(<App />, root));
     await enterDocs();
-    const old = control(label);
+    const old = await control(label);
     await act(async () => {
       sdk.workspace = "local:b";
       for (const listener of sdk.contextListeners) listener();
@@ -255,7 +257,8 @@ it.each([
     expect(root.querySelector('input[aria-label="Name"]')).toBeNull();
 
     await enterDocs();
-    await act(() => control(label).click());
+    const fresh = await control(label);
+    await act(() => fresh.click());
     expect(await submitIfOpened()).toBe(true);
     if (action === "Rename") expect(api.rename).toHaveBeenCalledExactlyOnceWith("docs", "renamed");
     else expect(api.create).toHaveBeenCalledExactlyOnceWith("docs/new.txt");

@@ -38,6 +38,15 @@ try {
   const row = (f, name) => f.locator(".file-row", { hasText: name }).first();
   const filter = (f) => f.getByLabel("Filter and search workspace files");
   const alertText = (f) => renderedText(f.getByRole("alert"));
+  // Folder actions live in the bar's More, file actions in the preview header's "More for <file>".
+  const FILE_ROWS = new Set(["Rename file", "Create checkpoint"]);
+  const openMore = async (f, scope = "folder") => {
+    const button = scope === "file" ? f.getByRole("button", { name: /^More for / }) : f.getByRole("button", { name: "More", exact: true });
+    if ((await button.getAttribute("aria-expanded")) !== "true") await button.click();
+  };
+  const menuRow = (f, name) => f.getByRole("menuitem", { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) });
+  const more = async (f, name) => { await openMore(f, FILE_ROWS.has(name) ? "file" : "folder"); await menuRow(f, name).click(); };
+  const checkpointsSheet = (f) => f.getByRole("dialog", { name: "Checkpoints" });
 
   await check("lists the workspace: folders first, every seeded file, the credential file marked Blocked", async () => {
     const rows = await rowsOf(frame);
@@ -145,8 +154,8 @@ try {
   });
 
   await check("a Before-write checkpoint was created: inspect shows the diff, Cancel keeps the file, Restore brings the old text back", async () => {
-    await frame.getByRole("button", { name: "Open checkpoints" }).click();
-    await frame.getByText("Checkpoints / Rewind").waitFor();
+    await more(frame, "Open checkpoints");
+    await checkpointsSheet(frame).waitFor();
     await frame.locator(".checkpoint-main", { hasText: "Before write" }).click();
     const diff = await renderedText(frame.getByLabel("Checkpoint difference"));
     assert.match(diff, /Changed heading/);
@@ -240,7 +249,7 @@ try {
     await frame.getByRole("button", { name: "Create file" }).click();
     await row(frame, "fresh.txt").waitFor();
     assert.equal(disk("fresh.txt"), "");
-    await frame.getByRole("button", { name: "Rename file", exact: true }).click();
+    await more(frame, "Rename file");
     await frame.getByRole("dialog").getByLabel("Name").fill("data.csv");
     await frame.getByRole("button", { name: "Rename", exact: true }).click();
     await frame.getByRole("alert").filter({ hasText: "already exists" }).waitFor();
@@ -252,7 +261,7 @@ try {
     put("rn/one.txt", "1");
     await frame.getByRole("button", { name: "Workspace", exact: true }).click();
     await row(frame, "rn").click();
-    await frame.getByRole("button", { name: "Rename folder", exact: true }).click();
+    await more(frame, "Rename folder");
     await frame.getByRole("dialog").getByLabel("Name").fill("rn2");
     await frame.getByRole("button", { name: "Rename", exact: true }).click();
     await frame.getByRole("navigation", { name: "Breadcrumbs" }).getByText("rn2").waitFor();
@@ -271,12 +280,12 @@ try {
     await frame.getByRole("button", { name: "Save file" }).click();
     await frame.waitForFunction(() => !document.querySelector("textarea"));
     assert.equal(disk("rw/doc.txt"), "v2");
-    await frame.getByRole("button", { name: "Rename file", exact: true }).click();
+    await more(frame, "Rename file");
     await frame.getByRole("dialog").getByLabel("Name").fill("doc2.txt");
     await frame.getByRole("button", { name: "Rename", exact: true }).click();
     await row(frame, "doc2.txt").waitFor();
-    if (!(await frame.getByText("Checkpoints / Rewind").isVisible())) await frame.getByRole("button", { name: "Open checkpoints" }).click();
-    await frame.getByText("Checkpoints / Rewind").waitFor();
+    if (!(await checkpointsSheet(frame).isVisible())) await more(frame, "Open checkpoints");
+    await checkpointsSheet(frame).waitFor();
     await frame.locator(".checkpoint-main", { hasText: "Before write" }).click();
     await frame.getByRole("article").getByRole("button", { name: "Restore", exact: true }).click();
     await frame.getByRole("button", { name: "Restore file" }).click();
@@ -291,7 +300,7 @@ try {
   await check("Restore with unsaved edits asks first; Keep editing changes nothing, Discard restores", async () => {
     await frame.getByRole("button", { name: "Edit", exact: true }).click();
     await frame.getByLabel("Edit doc2.txt").fill("unsaved words");
-    await frame.getByRole("button", { name: "Open checkpoints" }).click();
+    await more(frame, "Open checkpoints");
     await frame.locator(".checkpoint-main", { hasText: "Before restore" }).click();
     await frame.locator(".checkpoint-card", { hasText: "Before restore" }).getByRole("button", { name: "Restore", exact: true }).click();
     await frame.getByRole("button", { name: "Restore file" }).click();
@@ -311,7 +320,7 @@ try {
   await check("rename edge cases: same name no-op, dirty text survives, case-only rename, clashes refused, blocked folder refuses create", async () => {
     put("rw/other.txt", "o");
     const dialogName = () => frame.getByRole("dialog").getByLabel("Name");
-    const rename = (to) => frame.getByRole("button", { name: "Rename file", exact: true }).click().then(() => dialogName().fill(to)).then(() => frame.getByRole("button", { name: "Rename", exact: true }).click());
+    const rename = (to) => more(frame, "Rename file").then(() => dialogName().fill(to)).then(() => frame.getByRole("button", { name: "Rename", exact: true }).click());
     await rename("doc2.txt");
     await frame.getByRole("dialog").waitFor({ state: "detached" });
     assert.deepEqual(readdirSync(join(ws, "rw")).sort(), ["doc2.txt", "other.txt"]);
@@ -373,21 +382,28 @@ try {
     await frame.getByRole("button", { name: "Copied path" }).waitFor();
   });
 
-  await check("bookmark a folder, it shows in the Workspace folder picker, survives a reload, picking it navigates, removing it works", async () => {
+  await check("bookmark a folder, it shows as a place in the folder More, survives a reload, picking it navigates, removing it works", async () => {
     await row(frame, "src").click();
     await frame.getByRole("navigation", { name: "Breadcrumbs" }).getByText("src").waitFor();
-    await frame.getByRole("button", { name: "Bookmark this folder" }).click();
-    await frame.getByRole("button", { name: "Remove folder bookmark" }).waitFor();
+    await more(frame, "Bookmark this folder");
+    await openMore(frame);
+    await menuRow(frame, "Remove folder bookmark").waitFor();
+    await page.keyboard.press("Escape");
     await page.close();
     ({ page, frame } = await open());
-    assert.ok((await frame.getByLabel("Workspace folder").locator("option").allInnerTexts()).includes("src"), "bookmark persisted");
-    await frame.getByLabel("Workspace folder").selectOption({ label: "src" });
+    await openMore(frame);
+    await menuRow(frame, "src").click();
     await frame.locator(".file-row", { hasText: "main.ts" }).waitFor();
-    await frame.getByRole("button", { name: "Remove folder bookmark" }).click();
-    await frame.getByRole("button", { name: "Bookmark this folder" }).waitFor();
+    await more(frame, "Remove folder bookmark");
+    await openMore(frame);
+    await menuRow(frame, "Bookmark this folder").waitFor();
+    await page.keyboard.press("Escape");
     await page.close();
     ({ page, frame } = await open());
-    assert.deepEqual(await frame.getByLabel("Workspace folder").locator("option").allInnerTexts(), ["Active workspace"]);
+    await openMore(frame);
+    await menuRow(frame, "Open checkpoints").waitFor();
+    assert.equal(await menuRow(frame, "src").count(), 0, "bookmark removed");
+    await page.keyboard.press("Escape");
   });
 
   await check("Recent lists opened files after a reload; checkpoints survive it", async () => {
@@ -396,7 +412,7 @@ try {
     assert.ok(recent.includes("README.md") && recent.includes("config.json"), recent);
     await frame.getByRole("button", { name: "All", exact: true }).click();
     await row(frame, "README.md").click();
-    await frame.getByRole("button", { name: "Open checkpoints" }).click();
+    await more(frame, "Open checkpoints");
     await frame.locator(".checkpoint-card", { hasText: "Before restore" }).waitFor();
     await frame.getByRole("button", { name: "Close", exact: true }).click();
   });
@@ -405,7 +421,7 @@ try {
     const a = await open({ params: { path: "src/main.ts" } });
     await a.frame.getByText("export const main", { exact: false }).waitFor();
     const b = await open({ params: { checkpoints: true } });
-    await b.frame.getByText("Checkpoints / Rewind").waitFor();
+    await checkpointsSheet(b.frame).waitFor();
     await a.page.close(); await b.page.close();
   });
 
