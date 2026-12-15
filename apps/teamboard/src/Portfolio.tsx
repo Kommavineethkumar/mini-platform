@@ -41,8 +41,10 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
     paintDetailRetry(next);
   }, []);
   const reviewing = useMemo(() => new Set<string>(), [api]);
+  const reviewRechecks = useMemo(() => new Map<string, { message: string }>(), [api]);
   const [, updateReviewStatus] = useState(0);
   const busy = reviewing.has(id);
+  const reviewRecheck = reviewRechecks.get(id);
   const [needsRefresh, paintNeedsRefresh] = useState(false);
   const reviewNeedsRefresh = useRef(false);
   const setNeedsRefresh = (value: boolean) => { reviewNeedsRefresh.current = value; paintNeedsRefresh(value); };
@@ -64,9 +66,13 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   };
   const [selected, setSelected] = useState<string | null>(null);
 
-  const load = useCallback(async (portfolio: string) => {
+  const load = useCallback(async (portfolio: string, recheckReview = false) => {
     const request = ++readGeneration.current;
     const isCurrent = () => request === readGeneration.current && current.current.api === api && current.current.id === portfolio;
+    const checkedReview = recheckReview ? reviewRechecks.get(portfolio) : undefined;
+    const clearReviewRecheck = () => {
+      if (reviewRechecks.delete(portfolio)) updateReviewStatus(n => n + 1);
+    };
     if (isCurrent()) activeDetailRead.current = { api, id: portfolio, request };
     const snapshot = acceptedDetail.current;
     const lastDetail = snapshot?.portfolio.id === portfolio ? snapshot : undefined;
@@ -77,6 +83,9 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
       const fresh = await api.read(portfolio);
       if (isCurrent()) {
         acceptedDetail.current = fresh;
+        // A current detail read can update the commitments without settling a rejected review attempt.
+        if (fresh.portfolio.id === portfolio && (fresh.view === "limited" ||
+            (checkedReview && reviewRechecks.get(portfolio) === checkedReview))) clearReviewRecheck();
         setDetailRetry();
         setDetailRefresh(undefined);
         denied.delete(portfolio); setData(fresh); setError(null); setNeedsRefresh(false);
@@ -86,6 +95,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
       setNeedsRefresh(true);
       if (accessUnavailable(e)) {
         denied.add(portfolio);
+        clearReviewRecheck();
         acceptedDetail.current = null;
         setDetailRetry();
         setData(null);
@@ -103,7 +113,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
     } finally {
       if (activeDetailRead.current?.request === request) activeDetailRead.current = undefined;
     }
-  }, [api, denied, setDetailRetry]);
+  }, [api, denied, reviewRechecks, setDetailRetry]);
 
   const loadListing = useCallback(async () => {
     if (!listScope.active || listScope.reading) return;
@@ -161,7 +171,8 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const markReviewed = async () => {
     const version = data?.reviewVersion;
     const stillHere = () => current.current.api === api && current.current.id === id;
-    if (!id || denied.has(id) || reviewing.has(id) || reviewNeedsRefresh.current || !stillHere() || data?.portfolio.id !== id || !version) return;
+    if (!id || denied.has(id) || reviewing.has(id) || reviewNeedsRefresh.current || reviewRechecks.has(id) ||
+        !stillHere() || data?.portfolio.id !== id || !version) return;
     const checking = activeDetailRead.current;
     if ((checking?.api === api && checking.id === id) || acceptedDetail.current !== data) return;
     reviewing.add(id);
@@ -170,7 +181,10 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
       await api.review(id, version);
       if (stillHere()) { setNeedsRefresh(true); await load(id); }
     } catch (e) {
-      if (stillHere()) { ++readGeneration.current; setNeedsRefresh(true); setError(explain(e)); }
+      // Don't discard an ordinary read already checking whether the portfolio is still visible or has changed.
+      if (stillHere() && !denied.has(id) && acceptedDetail.current?.view !== "limited") {
+        reviewRechecks.set(id, { message: explain(e) });
+      }
     } finally { reviewing.delete(id); updateReviewStatus(n => n + 1); }
   };
 
@@ -193,8 +207,10 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
           <span class="tb-head-sub muted">{data ? (lead ? reviewLine(data) : "Shared commitments only") : ""}</span>
           {lead && data?.portfolio.id === id && <Button onClick={openGoal}>Propose goal change</Button>}
           {lead && data?.portfolio.id === id && <>
-            {needsRefresh && <Button disabled={busy} onClick={() => void load(id)}>Refresh portfolio</Button>}
-            <Button kind="primary" icon="check" disabled={busy || needsRefresh || detailPhase === "checking" || !data.reviewVersion} onClick={markReviewed}>Mark reviewed</Button>
+            {(needsRefresh || reviewRecheck) && <Button disabled={busy} onClick={() => {
+              if (current.current.api === api && current.current.id === id && !denied.has(id)) void load(id, true);
+            }}>Refresh portfolio</Button>}
+            <Button kind="primary" icon="check" disabled={busy || needsRefresh || !!reviewRecheck || detailPhase === "checking" || !data.reviewVersion} onClick={markReviewed}>Mark reviewed</Button>
           </>}
         </div>
         {lead && !data?.reviewVersion && <p class="muted">Update Portal to mark this portfolio reviewed.</p>}
@@ -213,7 +229,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
         <GoalChangeProposal key={JSON.stringify([ctx.account, ctx.workspace, id, data.portfolio.leadUserId])}
           ctx={ctx} portfolio={id} owner={data.portfolio.leadUserId} onClose={() => setGoalFor(undefined)} />}
       <div class="pf-body" ref={body}>
-        <ErrorNote error={error} />
+        <ErrorNote error={error ?? (lead && data?.portfolio.id === id ? reviewRecheck?.message : undefined)} />
         {id && denied.has(id) && <Button onClick={() => void load(id)}>Retry portfolio access</Button>}
         {detailRetry?.api === api && detailRetry.id === id && <Button disabled={detailRetry.checking} onClick={() => {
           if (detailRetryRef.current === detailRetry && !detailRetry.checking && current.current.api === api && current.current.id === id) void load(id);

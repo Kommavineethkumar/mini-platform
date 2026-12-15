@@ -918,6 +918,164 @@ it("requires a fresh portfolio read before marking the previous view reviewed af
   }
 });
 
+it.each([
+  ["access lost", "review settles first"],
+  ["access lost", "read settles first"],
+  ["commitment withdrawn", "review settles first"],
+  ["commitment withdrawn", "read settles first"],
+] as const)("keeps the exact Portfolio read separate from a rejected review: %s, %s", async (result, order) => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === name);
+  const list = "orgs/org/portfolios", detail = "portfolios/review", review = detail + "/reviews";
+  const declined = "The portfolio changed. Refresh it before marking it reviewed.";
+  const unavailable = "Portfolio not found.";
+  const oldTitle = "Earlier shared commitment", newTitle = "Current exact commitment";
+  const item = (id: string, title: string): PortfolioData["items"][number] => ({
+    shareId: id + "-share", projectId: "p", kind: "task", itemId: id, title, due: null, done: false, late: false,
+  });
+  const before: PortfolioData = {
+    portfolio: { id: "review", name: "Private release portfolio", leadUserId: "lead" },
+    view: "lead", projects: [{ id: "p", name: "Release", workspaceName: "Delivery" }],
+    items: [item("old", oldTitle)], dependencies: [], reviewVersion: "before-teammate-change",
+  };
+  const current: PortfolioData = { ...before, items: [item("new", newTitle)], reviewVersion: "current-after-withdrawal" };
+  const deliberatelyRefreshed: PortfolioData = { ...current, reviewVersion: "deliberately-checked" };
+  let rejectWrite!: (error: Error) => void;
+  const pendingWrite = new Promise<never>((_, reject) => { rejectWrite = reject; });
+  let releaseRead!: () => void;
+  const pendingRead = new Promise<void>(resolve => { releaseRead = resolve; });
+  let postCount = 0, readCount = 0;
+  fx.request.mockReset().mockImplementation(async (_account, method, path) => {
+    if (method === "GET" && path === list) return { portfolios: [{ id: "review", name: before.portfolio.name, role: "lead" }] };
+    if (method === "GET" && path === detail) {
+      if (++readCount === 1) return before;
+      if (readCount === 2) {
+        await pendingRead;
+        if (result === "access lost") throw new MiniApiError("not_found", unavailable, 404);
+      }
+      return readCount < 4 ? current : deliberatelyRefreshed;
+    }
+    if (method === "POST" && path === review) return ++postCount === 1 ? pendingWrite : { review: { id: "new-review" } };
+    throw new Error("Unexpected synthetic Portfolio request");
+  });
+  const requests = () => fx.request.mock.calls.map(([, method, path]) => [method, path]);
+  const writes = () => fx.request.mock.calls.filter(([, method]) => method === "POST");
+  const settleWrite = () => act(async () => {
+    rejectWrite(new MiniApiError("conflict", declined, 409));
+    await pendingWrite.catch(() => {});
+  });
+  const settleRead = () => act(async () => { releaseRead(); await pendingRead; });
+  const focusRefresh = () => act(() => { window.dispatchEvent(new Event("focus")); });
+  try {
+    await act(() => render(<Portfolio ctx={{ account: "fixture", org: "fixture/org", workspace: "fixture/ws" }} />, root));
+    await vi.waitFor(() => expect(button("Mark reviewed")?.disabled).toBe(false));
+    await act(() => must(button("Mark reviewed")).click());
+    await focusRefresh();
+    expect(root.textContent).toContain("Checking current portfolio summary.");
+    expect(root.textContent).toContain(oldTitle);
+    expect(writes()).toEqual([["fixture", "POST", review, { reviewVersion: "before-teammate-change" }]]);
+
+    if (order === "review settles first") {
+      await settleWrite();
+      await settleRead();
+    } else {
+      await settleRead();
+      await settleWrite();
+    }
+    const initial = [["GET", list], ["GET", detail], ["POST", review], ["GET", detail]];
+    expect.soft(requests()).toEqual(initial);
+    expect.soft(root.textContent).not.toContain("Checking current portfolio summary.");
+    expect.soft(root.textContent).not.toContain(oldTitle);
+    if (result === "access lost") {
+      expect.soft(root.textContent).toContain(unavailable);
+      expect.soft(root.textContent).not.toContain(declined);
+      expect.soft(root.textContent).not.toContain(before.portfolio.name);
+      expect.soft(button("Mark reviewed")).toBeUndefined();
+      expect.soft(button("Propose goal change")).toBeUndefined();
+      const retry = button("Retry portfolio access");
+      expect(retry).toBeDefined();
+      await act(() => retry?.click());
+      await vi.waitFor(() => expect(button("Mark reviewed")?.disabled).toBe(false));
+      expect(requests()).toEqual([...initial, ["GET", detail]]);
+      expect(writes()).toHaveLength(1);
+      return;
+    }
+
+    expect.soft(root.textContent).toContain(newTitle);
+    expect.soft(root.textContent).toContain("Not reviewed yet");
+    expect(root.textContent).toContain(declined);
+    expect(button("Mark reviewed")?.disabled).toBe(true);
+    await focusRefresh();
+    await vi.waitFor(() => expect(root.textContent).not.toContain("Checking current portfolio summary."));
+    expect.soft(root.textContent).toContain(declined);
+    expect.soft(button("Mark reviewed")?.disabled).toBe(true);
+    const check = button("Refresh portfolio");
+    expect(check).toBeDefined();
+    if (!check || !button("Mark reviewed")?.disabled) return;
+    await act(() => must(button("Mark reviewed")).click());
+    expect(requests()).toEqual([...initial, ["GET", detail]]);
+    await act(() => check.click());
+    await vi.waitFor(() => expect(button("Mark reviewed")?.disabled).toBe(false));
+    expect(root.textContent).not.toContain(declined);
+    expect(writes()).toHaveLength(1);
+    expect(requests()).toEqual([...initial, ["GET", detail], ["GET", detail]]);
+    await act(() => must(button("Mark reviewed")).click());
+    expect(writes()[1]).toEqual(["fixture", "POST", review, { reviewVersion: "deliberately-checked" }]);
+  } finally {
+    releaseRead();
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("keeps a late declined Portfolio review out of the other selected Portfolio", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const list = "orgs/org/portfolios", first = "portfolios/first", second = "portfolios/second";
+  const data = (id: string): PortfolioData => ({ portfolio: { id, name: "Release review", leadUserId: "lead" },
+    view: "lead", items: [], projects: [], dependencies: [], reviewVersion: "confirmed-" + id });
+  let rejectWrite!: (error: Error) => void;
+  const pendingWrite = new Promise<never>((_, reject) => { rejectWrite = reject; });
+  let finishSecond!: () => void;
+  const pendingSecond = new Promise<void>(resolve => { finishSecond = resolve; });
+  fx.request.mockReset().mockImplementation(async (_account, method, path) => {
+    if (method === "GET" && path === list) return { portfolios: ["first", "second"].map(id => ({ id, name: "Release review", role: "lead" })) };
+    if (method === "GET" && path === first) return data("first");
+    if (method === "GET" && path === second) { await pendingSecond; return data("second"); }
+    if (method === "POST" && path === first + "/reviews") return pendingWrite;
+    if (method === "POST" && path === second + "/reviews") return { review: { id: "second-review" } };
+    throw new Error("Unexpected synthetic Portfolio request");
+  });
+  const mark = () => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === "Mark reviewed");
+  const writes = () => fx.request.mock.calls.filter(([, method]) => method === "POST");
+  try {
+    await act(() => render(<Portfolio ctx={{ account: "fixture", org: "fixture/org", workspace: "fixture/ws" }} />, root));
+    await vi.waitFor(() => expect(mark()?.disabled).toBe(false));
+    await act(() => must(mark()).click());
+    await act(() => {
+      const picker = must(root.querySelector<HTMLSelectElement>('select[aria-label="Portfolio"]'));
+      picker.value = "second";
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(fx.request.mock.calls.map(([, method, path]) => [method, path])).toEqual([
+      ["GET", list], ["GET", first], ["POST", first + "/reviews"], ["GET", second],
+    ]);
+    await act(async () => {
+      rejectWrite(new MiniApiError("conflict", "Earlier Portfolio review was declined.", 409));
+      await pendingWrite.catch(() => {});
+    });
+    await act(async () => { finishSecond(); await pendingSecond; });
+    await vi.waitFor(() => expect(mark()?.disabled).toBe(false));
+    expect(root.textContent).not.toContain("Earlier Portfolio review was declined.");
+    expect(writes()).toHaveLength(1);
+    await act(() => must(mark()).click());
+    expect(writes()[1]).toEqual(["fixture", "POST", second + "/reviews", { reviewVersion: "confirmed-second" }]);
+  } finally {
+    finishSecond();
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it.each(["pending", "failed"] as const)("does not present a cached portfolio summary as current during a %s refresh", async phase => {
   const root = document.body.appendChild(document.createElement("div"));
   const baseline: PortfolioData = {
