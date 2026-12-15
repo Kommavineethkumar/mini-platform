@@ -105,7 +105,7 @@ describe("reflow article", async () => {
 
 describe("chrome", () => {
   const noop = () => {};
-  const bar = { hidden: false, page: 3, pages: 10, view: "reflow" as const, prefs: DEFAULT_PREFS, effective: "light" as const, sidebar: false, findOpen: false, appearanceOpen: false, moreOpen: false, canReflow: true, onPage: noop, onSidebar: noop, onFind: noop, onAppearance: noop, onMore: noop, onView: noop, onSizeStep: noop, onHdr: noop, onOpen: noop, pageInput: { current: null }, stepTo: (d: 1 | -1) => stepPage(3, d, 10, "vertical", "none") };
+  const bar = { hidden: false, page: 3, pages: 10, view: "reflow" as const, prefs: DEFAULT_PREFS, sidebar: false, findOpen: false, appearanceOpen: false, moreOpen: false, canReflow: true, onPage: noop, onSidebar: noop, onFind: noop, onAppearance: noop, onMore: noop, onView: noop, onSizeStep: noop, onHdr: noop, pageInput: { current: null }, stepTo: (d: 1 | -1) => stepPage(3, d, 10, "vertical", "none") };
 
   it("the toolbar is a labelled toolbar of labelled buttons with the three glass layers", async () => {
     await act(async () => { render(<Bar {...bar} />, host); });

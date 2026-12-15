@@ -38,7 +38,6 @@ export interface BarProps {
   pages: number;
   view: "page" | "reflow";
   prefs: Prefs;
-  effective: "light" | "dark" | "sepia";
   sidebar: boolean;
   findOpen: boolean;
   appearanceOpen: boolean;
@@ -68,7 +67,6 @@ export interface BarProps {
   onHdr: () => void;
   onChange?: (patch: Partial<Prefs>) => void;
   onRotate?: (dir: 1 | -1) => void;
-  onOpen: () => void;
   pageInput: { current: HTMLInputElement | null };
   onLeavePageField?: () => void;
 }

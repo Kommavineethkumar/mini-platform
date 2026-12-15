@@ -74,10 +74,10 @@ const noop = vi.fn();
 const barProps = (over: Partial<BarProps> = {}): BarProps => {
   const page = over.page ?? 2, pages = over.pages ?? 5;
   return {
-    hidden: false, page, pages, view: "page", prefs: DEFAULT_PREFS, effective: "light", sidebar: false, findOpen: false,
+    hidden: false, page, pages, view: "page", prefs: DEFAULT_PREFS, sidebar: false, findOpen: false,
     appearanceOpen: false, moreOpen: false, zoomOpen: false, viewOpen: false, shownZoom: 1, canReflow: true, onPage: noop, onSidebar: noop,
     onFind: noop, onAppearance: noop, onMore: noop, onZoomMenu: noop, onViewMenu: noop, onView: noop, onSizeStep: noop, onHdr: noop,
-    onChange: noop, onRotate: noop, onOpen: noop, pageInput: { current: null },
+    onChange: noop, onRotate: noop, pageInput: { current: null },
     stepTo: (d) => stepPage(page, d, pages, DEFAULT_PREFS.scroll, DEFAULT_PREFS.spread), ...over,
   };
 };
