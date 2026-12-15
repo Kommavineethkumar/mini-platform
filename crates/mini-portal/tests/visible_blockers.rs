@@ -214,3 +214,109 @@ fn caps_visible_rows_after_filtering_and_does_not_touch_the_session_or_board() {
     assert_eq!(times(&reader_hash), unchanged, "the projection never performed a sliding session touch");
     assert_eq!(snapshot(), before, "the scope, edges and audit state stayed unchanged");
 }
+
+#[test]
+#[ignore = "requires offline Team Board JS dependencies and a disposable loopback Portal"]
+fn rendered_visible_blocker_map_uses_exact_ordinary_portal_scope() {
+    use std::{path::Path, process::Command};
+
+    let p = start();
+    let c = crew(&p);
+    let project = format!("/projects/{}", c.w.project);
+    p.ok(p.put(&format!("{project}/apps/{TEAMBOARD_ID}/config"), &c.w.op, json!({"values": {
+        "columns": [
+            {"id":"todo","name":"Ready"},
+            {"id":"review","name":"Review"},
+            {"id":"done","name":"Shipped"}
+        ]
+    }})));
+    let make = |title: &str, column: &str| {
+        p.ok(p.post(&format!("{project}/tasks"), &c.priya, json!({
+            "title":title,"column":column,"notes":"Not part of the blocker map."
+        })))["task"].clone()
+    };
+    let source = make("Release handoff", "todo");
+    let blocker = make("QA verification", "review");
+    let decoy = make("QA verification", "todo");
+    let id = |task: &Value| task["id"].as_str().unwrap().to_string();
+    let (source_id, blocker_id, decoy_id) = (id(&source), id(&blocker), id(&decoy));
+    let board_id = source["boardId"].as_str().unwrap().to_string();
+    p.ok(p.post(&format!("/tasks/{source_id}/dependencies"), &c.priya, json!({"dependsOnTaskId":blocker_id})));
+
+    let viewer_id = p.ok(p.get("/me", &c.lena))["user"]["id"].as_str().unwrap().to_string();
+    let outsider_id = p.ok(p.get("/me", &c.outsider))["user"]["id"].as_str().unwrap().to_string();
+    let addr = p.portal.as_ref().unwrap().addr();
+    assert_eq!(addr.ip(), std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
+    assert_eq!(p.base, format!("http://127.0.0.1:{}/portal/v1", addr.port()));
+
+    let store = p.portal.as_ref().unwrap().state().store.clone();
+    let snapshot = || {
+        let (org, project, board, source, blocker, decoy) = (
+            c.w.org.clone(), c.w.project.clone(), board_id.clone(), source_id.clone(), blocker_id.clone(), decoy_id.clone()
+        );
+        p.rt.block_on(store.read(move |tx| {
+            let mut unaffected = tx.tasks_for_board(&board)?.into_iter().filter(|task| task.id != blocker)
+                .map(|task| (task.id.clone(), format!("{task:?}"))).collect::<Vec<_>>();
+            unaffected.sort_unstable();
+            let edges = tx.task_dependencies_for(&[source.as_str(), blocker.as_str(), decoy.as_str()])?;
+            let comments = [source, blocker.clone(), decoy].into_iter().map(|id| {
+                tx.task_comments(&id).map(|rows| format!("{rows:?}"))
+            }).collect::<mini_contract::MiniResult<Vec<_>>>()?;
+            let stored_board = format!("{:?}", tx.board_by_key(&project)?);
+            let settings = format!("{:?}", tx.app_config(&org, TEAMBOARD_ID, "project", &project)?);
+            let row = tx.task_by_id(&blocker)?.unwrap();
+            let audit = tx.audit(&mini_portal::model::AuditQuery { org_id: Some(org), limit: 1000, ..Default::default() })?;
+            Ok(((unaffected, edges, comments, stored_board, settings), row, audit))
+        })).unwrap()
+    };
+    let (fixed, blocker_before, audit_before) = snapshot();
+    let wire = json!({
+        "port":addr.port(),
+        "org":c.w.org, "workspace":c.w.eng, "project":c.w.project, "board":board_id,
+        "source":source_id, "blocker":blocker_id, "decoy":decoy_id,
+        "viewer":{"id":viewer_id,"token":c.lena},
+        "teammate":{"id":c.rahul_id,"token":c.rahul},
+        "outsider":{"id":outsider_id,"token":c.outsider}
+    });
+    // Use the fixed renderer entry point in this checkout and already-installed dependencies.
+    // The private disposable bearer bundle exists only in this child environment, never a file or argv.
+    let app = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/teamboard");
+    let mut cmd = Command::new("node");
+    cmd.current_dir(app).env_clear()
+        .args(["node_modules/vitest/vitest.mjs", "run", "--maxWorkers=1", "--no-file-parallelism",
+            "--testTimeout=12000", "--no-cache", "test/visible-blocker-map.wire.test.tsx"])
+        .env("CI", "1").env("NO_COLOR", "1")
+        .env("COREPACK_ENABLE_NETWORK", "0").env("npm_config_offline", "true")
+        .env("MINI_P3430_BOARD_WIRE", wire.to_string());
+    for name in ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "SystemRoot", "USERPROFILE", "TEMP"] {
+        if let Some(value) = std::env::var_os(name) { cmd.env(name, value); }
+    }
+    let output = cmd.output().expect("start the offline Team Board renderer fixture");
+    for bytes in [&output.stdout, &output.stderr] {
+        let mut scrubbed = String::from_utf8_lossy(bytes).into_owned();
+        for bearer in [&c.lena, &c.rahul, &c.outsider] {
+            scrubbed = scrubbed.replace(bearer.as_str(), "[disposable bearer]");
+        }
+        print!("{scrubbed}");
+    }
+    assert!(output.status.success(), "combined Portal→Team Board fixture failed");
+
+    let (fixed_after, mut blocker_after, audit_after) = snapshot();
+    assert_eq!(fixed_after, fixed, "the read-only map left other task rows, edges, comments, board and setup untouched");
+    assert_eq!(blocker_after.column_id, "done");
+    assert_eq!(blocker_after.updated_by, c.rahul_id);
+    assert!(blocker_after.updated_at > blocker_before.updated_at);
+    // Ignore only the fields changed by the deliberate move when comparing the underlying task row.
+    blocker_after.column_id = blocker_before.column_id.clone();
+    blocker_after.position = blocker_before.position;
+    blocker_after.updated_at = blocker_before.updated_at;
+    blocker_after.updated_by = blocker_before.updated_by.clone();
+    assert_eq!(format!("{blocker_after:?}"), format!("{blocker_before:?}"));
+    let previous_ids = audit_before.iter().map(|row| row.id.as_str()).collect::<std::collections::HashSet<_>>();
+    assert_eq!(audit_after.len(), audit_before.len() + 1);
+    let added = audit_after.iter().filter(|row| !previous_ids.contains(row.id.as_str())).collect::<Vec<_>>();
+    assert_eq!(added.len(), 1);
+    assert_eq!(added[0].action, "task.move");
+    assert_eq!(added[0].target_id, blocker_id);
+    assert_eq!(added[0].actor_user_id.as_deref(), Some(c.rahul_id.as_str()));
+}
