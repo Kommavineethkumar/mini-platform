@@ -10,7 +10,8 @@
 // own, as Kin's "Open beside" does. With the lab off every action does nothing and Rooms draws as it always did.
 import { computed, effect, signal } from "@preact/signals";
 import { announce } from "./announce";
-import { columnSlots, findItem, type Mode, type ViewItem } from "./layout";
+import { findItem, type Mode, type ViewItem } from "./layout";
+import { sameLayout } from "./layoutHistory";
 import { BROWSER_APP } from "./labs";
 import { labLanes } from "./labSignals";
 import {
@@ -25,7 +26,7 @@ import { horizontalTabApps } from "./toolbar";
 import { keyOf, pilesOf, type SbEntry } from "./sidebarModel";
 import { tabAdoptParams } from "./tabDrop";
 import { paneItemFor } from "./pair";
-import { focusView, layout, maxPanes, newItemId, replaceLayout, toast, undoLayout } from "./store";
+import { activeWorkspaceId, focusView, layout, layoutHistory, maxPanes, newItemId, replaceLayout, toast, undoLayout } from "./store";
 
 /** How long a toast's Undo stays up. */
 export const LANES_UNDO_MS = 10_000;
@@ -174,12 +175,9 @@ function viewFor(e: SbEntry, taken: ReadonlySet<string>): ViewItem | null {
   return v && !taken.has(v.id) ? v : null;
 }
 
-/** The ids of the views shown side by side now, left first. */
-const shownCols = () => { const l = layout.peek(); return columnSlots(l, l.mode).map((c) => c?.id ?? "").join("|"); };
-
 /**
- * Open a lane: put its first items (as many as the window has panes for) side by side, one undo step, with a toast that
- * offers Undo for ten seconds. Each item is then brought to the front of its view. False when nothing could be shown.
+ * Open a lane: put its first items (as many as the window has panes for) side by side and front each in its view.
+ * When Open makes an arrangement step of its own, the toast offers Undo for ten seconds. False when nothing could be shown.
  */
 export function openLane(roomId: string, laneId: string, activate: (e: SbEntry) => unknown = () => undefined): boolean {
   if (!labLanes.peek()) return false;
@@ -192,18 +190,31 @@ export function openLane(roomId: string, laneId: string, activate: (e: SbEntry) 
   const { shown, left } = pickSideBySide(rows, maxPanes.peek() as Mode, viewFor);
   const lead = shown[0];
   if (!lead) { announce(`Nothing in ${group.lane.name} can be put on screen here.`); return false; }
-  replaceLayout(sideBySideLayout(layout.peek(), shown.map((s) => s.view)), [], lead.view.id);
-  const after = shownCols();
+  const workspace = activeWorkspaceId.peek();
+  const before = layout.peek();
+  const historyBefore = layoutHistory.peek();
+  const next = sideBySideLayout(before, shown.map((s) => s.view));
+  if (!sameLayout(before, next)) replaceLayout(next, [], lead.view.id);
+  const after = layout.peek();
+  const mark = layoutHistory.peek();
   // A tab moving into a new view is shown by the view itself; everything else is brought to the front of its view.
   for (const s of shown) if (!(isBrowserTab(s.entry) && s.view.id !== s.entry.ownerInstance)) void activate(s.entry);
   focusView(lead.view.id);
   const words = openedWords(group.lane.name, shown.map((s) => s.entry), left);
   announce(words);
+  // Focusing the same panes (or a layout already at the top of history) did not create an Undo of its own.
+  if (sameLayout(before, after) || mark === historyBefore || mark.past.at(-1) !== before) {
+    toast(words, { icon: "columns" });
+    return true;
+  }
   toast(words, {
     action: "Undo", ttl: LANES_UNDO_MS, icon: "columns", undo: true,
     onAction: () => {
-      if (!labLanes.peek()) return;
-      if (shownCols() !== after) { announce("The panes changed since, so nothing was put back."); return; }
+      if (!labLanes.peek() || activeWorkspaceId.peek() !== workspace) return;
+      if (currentRoom.peek()?.id !== roomId || layoutHistory.peek() !== mark || !sameLayout(layout.peek(), after)) {
+        announce("The panes changed since, so nothing was put back.");
+        return;
+      }
       if (undoLayout()) announce("Panes put back as they were.");
     },
   });
