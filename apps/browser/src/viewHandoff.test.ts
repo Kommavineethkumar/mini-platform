@@ -325,6 +325,42 @@ describe("a window opened to show one element (elementPop.ts)", () => {
     expect(ledger.get("browser.handoffs.main")).toEqual(["e3"]);
   });
 
+  it.each(["project-research-fixture", null])("passes the exact pop-out profile to opening (%s)", async profile => {
+    await handleViewParams({ ...el, popProfile: profile });
+    expect(openTab).toHaveBeenCalledExactlyOnceWith(el.url, { profile });
+    expect(pop.show).toHaveBeenCalledExactlyOnceWith(`el${n}`, "#player");
+    // The site address and its element selector were not augmented with profile metadata.
+    expect(pop.show.mock.calls[0]).toHaveLength(2);
+  });
+
+  it.each(["project-research-fixture", null])("resumes an owned pop-out only in its exact profile (%s)", async profile => {
+    const project = "project-research-fixture";
+    const correct = { id: "exact", url: el.url, ...(profile ? { profile } : {}) };
+    const decoy = { id: "neighbor", url: el.url, ...(!profile ? { profile: project } : {}) };
+    tabs.value = { tabs: [decoy, correct] };
+    owners.value = { exact: { instance: currentInstance, at: Date.now() }, neighbor: { instance: currentInstance, at: Date.now() } };
+    await handleViewParams({ ...el, popProfile: profile }, { resume: true });
+    expect(activate).toHaveBeenCalledExactlyOnceWith(correct.id);
+    expect(pop.show).toHaveBeenCalledExactlyOnceWith(correct.id, "#player");
+    expect(openTab).not.toHaveBeenCalled();
+
+    vi.clearAllMocks();
+    tabs.value = { tabs: [decoy] };
+    await handleViewParams({ ...el, popProfile: profile }, { resume: true });
+    expect(activate).not.toHaveBeenCalled();
+    expect(pop.show).not.toHaveBeenCalled();
+    expect(openTab).not.toHaveBeenCalled();
+  });
+
+  it("does not turn an invalid explicit pop-out profile into a default-profile page", async () => {
+    for (const profile of ["personal", "project-", "project-OUTSIDE", 5]) {
+      await handleViewParams({ ...el, popProfile: profile });
+    }
+    expect(openTab).not.toHaveBeenCalled();
+    expect(pop.show).not.toHaveBeenCalled();
+    expect(elementView.value).toBe(false);
+  });
+
   it("a tab that cannot be opened brings the bars back, but an element already shown keeps them hidden", async () => {
     openTab.mockRejectedValueOnce(new Error("no tab"));
     await expect(handleViewParams(el, { id: "e4" })).rejects.toThrow("no tab");

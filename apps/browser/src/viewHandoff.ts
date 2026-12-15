@@ -82,18 +82,20 @@ async function applyOnce(params: Record<string, unknown>, opts: HandoffMeta) {
  * starts clean. From the moment there is an element to show, the bars are hidden (only a pop-out sends these
  * params, so showing them would just flash); if it cannot be shown, they come back rather than leaving a bare window.
  */
-async function applyElementPop(url: string, selector: string, opts: HandoffMeta) {
+async function applyElementPop(url: string, selector: string, profile: string | null | undefined, opts: HandoffMeta) {
   let tabId: string | undefined;
   if (opts.resume) {
     const me = typeof viewInstance === "function" ? viewInstance() : undefined;
-    tabId = tabs.value.tabs.find((t) => t.url === url && !t.private && !t.agent && ownerOf(owners.value, t.id, Date.now()) === me)?.id;
+    tabId = tabs.value.tabs.find((t) => t.url === url && !t.private && !t.agent &&
+      (profile === undefined || (t.profile ?? null) === profile) && ownerOf(owners.value, t.id, Date.now()) === me)?.id;
     if (!tabId) return;
   }
   const wasElementView = elementView.peek();
   elementView.value = true;
   try {
     const { showElementOnly } = await import("./elementPop");
-    if (tabId) await activate(tabId); else tabId = await openTab(url);
+    if (tabId) await activate(tabId);
+    else tabId = await (profile === undefined ? openTab(url) : openTab(url, { profile }));
     showElementOnly(tabId, selector);
   } catch (e) {
     if (!wasElementView) elementView.value = false;
@@ -119,7 +121,10 @@ async function applyFresh(url: string, opts: HandoffMeta) {
 async function applyViewParams(params: Record<string, unknown>, opts: HandoffMeta) {
   await refreshTabs();
   if (typeof params.tabId !== "string" && typeof params.url === "string" && isWebUrl(params.url) && validSelector(params.popElement)) {
-    return applyElementPop(params.url, params.popElement, opts);
+    const profile = params.popProfile;
+    if (profile !== undefined && profile !== null
+      && !(typeof profile === "string" && profile.startsWith(STORE_PREFIX) && validKey(profile.slice(STORE_PREFIX.length)))) return;
+    return applyElementPop(params.url, params.popElement, profile, opts);
   }
   // Open beside requests an independent start page even when another pane owns the active tab.
   if (params.fresh === true && params.tabId === undefined && params.url === undefined) {

@@ -175,7 +175,36 @@ describe("popOutElement", () => {
     const replies: unknown[] = [{ done: false }, { done: true, selector: "#chat" }];
     h.answer = (s) => (s === pop.PICK_POLL_SCRIPT ? replies.shift() : true);
     expect(await pop.popOutElement("t1", { pollMs: 1 })).toBe("opened");
-    expect(h.opened).toEqual([{ view: "main", slot: "window", newInstance: true, params: { url: "https://example.com/a", popElement: "#chat" } }]);
+    expect(h.opened).toEqual([{ view: "main", slot: "window", newInstance: true, params: { url: "https://example.com/a", popElement: "#chat", popProfile: null } }]);
+  });
+
+  it("hands a project profile only to the Browser view, not to the picked site or script", async () => {
+    const before = tabs.value;
+    const profile = "project-research-fixture";
+    try {
+      tabs.value = { ...before, tabs: before.tabs.map(t => t.id === "t1" ? { ...t, profile } : t) };
+      h.answer = s => s === pop.PICK_POLL_SCRIPT ? { done: true, selector: "#chat" } : true;
+      expect(await pop.popOutElement("t1", { pollMs: 1 })).toBe("opened");
+      expect(h.opened).toEqual([{ view: "main", slot: "window", newInstance: true,
+        params: { url: "https://example.com/a", popElement: "#chat", popProfile: profile } }]);
+      expect(h.evals.map(({ script }) => script)).toEqual([pop.PICK_SCRIPT, pop.PICK_POLL_SCRIPT]);
+      expect(h.evals.every(({ script }) => !script.includes(profile))).toBe(true);
+    } finally { tabs.value = before; }
+  });
+
+  it("does not pop out a selected part after the same tab changes profile", async () => {
+    const before = tabs.value;
+    let reply!: (answer: unknown) => void;
+    const pending = new Promise<unknown>(resolve => { reply = resolve; });
+    h.answer = s => s === pop.PICK_POLL_SCRIPT ? pending : true;
+    const popout = pop.popOutElement("t1", { pollMs: 1 });
+    try {
+      await vi.waitFor(() => expect(h.evals.some(({ script }) => script === pop.PICK_POLL_SCRIPT)).toBe(true));
+      tabs.value = { ...before, tabs: before.tabs.map(t => t.id === "t1" ? { ...t, profile: "project-research-fixture" } : t) };
+      reply({ done: true, selector: "#chat" });
+      expect(await popout).toBe("cancelled");
+      expect(h.opened).toEqual([]);
+    } finally { reply(null); await popout; tabs.value = before; }
   });
 
   it("opens nothing when the pick is cancelled, the page goes away, or time runs out", async () => {

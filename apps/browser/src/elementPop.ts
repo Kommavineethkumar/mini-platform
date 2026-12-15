@@ -249,8 +249,13 @@ export async function pickElement(tabId: string, opts: { tip?: string; timeoutMs
  * "unavailable": as `pickElement` says.
  */
 export async function popOutElement(tabId: string, opts: { timeoutMs?: number; pollMs?: number } = {}): Promise<PopOutcome> {
+  const source = tabs.peek().tabs.find(t => t.id === tabId);
+  const profile = source?.profile ?? null;
   const pick = await pickElement(tabId, opts);
   if (pick.state !== "picked") return pick.state;
-  openBrowserView({ view: "main", slot: "window", newInstance: true, params: { url: pick.url, popElement: pick.selector } });
+  const current = tabs.peek().tabs.find(t => t.id === tabId);
+  if (!current || current.private || current.agent || current.url !== pick.url || (current.profile ?? null) !== profile) return "cancelled";
+  // This is Browser view metadata, not part of the destination page's address or script.
+  openBrowserView({ view: "main", slot: "window", newInstance: true, params: { url: pick.url, popElement: pick.selector, popProfile: profile } });
   return "opened";
 }
