@@ -421,14 +421,17 @@ export function Board({ ctx }: { ctx: Ctx }) {
       setBoardReadError(null);
       setError(null);
     } catch (e) {
-      if (liveBoardApi.current === api && read === nextBoardRead.current) setInspectionRead(undefined);
-      if (!silent && canPublish()) {
+      const latest = liveBoardApi.current === api && read === nextBoardRead.current;
+      if (latest) setInspectionRead(undefined);
+      // Keep displaying saved cards when a live refresh fails, but do not call them current.
+      if (canPublish() && (!silent || (latest && !personal && latestBoard.current))) {
         publishedBoardRead.current = read;
-        setBoardReadError(explain(e));
-        setError(explain(e));
+        const message = explain(e);
+        setBoardReadError(message);
+        if (!silent) setError(message);
       }
     }
-  }, [api, readMilestones, publishMilestones]);
+  }, [api, personal, readMilestones, publishMilestones]);
   const flush = () => { if (stale.current && busy.current === 0 && !dragRef.current) void load(true); };
   // A personal board's bot tasks run on this device (an organisation board's run on their owner's devices, never from here).
   const driving = useRef(false);
@@ -1371,7 +1374,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
           <span class="grow" />
           {data && searchPending && <span class="muted" role="status">Searching tasks… Showing previous results.</span>}
           {data && filtering && !searchPending && <span class="muted num tb-count">{shown.length} of {tasks.length} {tasks.length === 1 ? "task" : "tasks"}</span>}
-          {data && !personal && <span class="faint tb-sync num" title={live ? "Changes from your team appear as they happen" : "Checking for changes every few seconds"}>{live ? "Live" : "Auto-refresh"}{syncedAt ? ` · ${new Date(syncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}</span>}
+          {data && !personal && <span class="faint tb-sync num"
+            title={boardReadError ? "Time of the last successful board refresh" : live ? "Changes from your team appear as they happen" : "Checking for changes every few seconds"}>
+            {boardReadError ? "Last confirmed" : live ? "Live" : "Auto-refresh"}{syncedAt ? ` · ${new Date(syncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}
+          </span>}
           {data && !personal && <Button size="sm" icon="send" onClick={() => setShareOpen(true)} label="Share the board as filtered with your team">Share snapshot</Button>}
           {data && <IconButton icon="flag" label="Manage milestones" onClick={() => setMsManager({ focus: null })} />}
           <IconButton icon="keyboard" label="Keyboard shortcuts" onClick={() => setHelpOpen(true)} />

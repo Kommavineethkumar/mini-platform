@@ -2931,6 +2931,61 @@ it("keeps an open milestone draft through a failed board refresh", async () => {
   expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "POST" || method === "PATCH")).toEqual([]);
 });
 
+it.each([true, false])("marks a shared Board as last confirmed after a failed teammate refresh (last board had a card: %s)", async hasCard => {
+  const original = must(sdk.mini.portal.request.getMockImplementation());
+  tasks = hasCard ? [mk("existing", "Already confirmed", "todo", 0)] : [];
+  await mount();
+  const status = () => must(host.querySelector(".tb-sync"), "Board sync status").textContent;
+  const liveStatus = status();
+  expect(liveStatus).toMatch(/^Live/);
+  const oldTitles = titles();
+  const mightFail = "Live board read temporarily unavailable";
+  const lateFailure = "Superseded live read failed later";
+  let reads = 0;
+  let rejectOlder: ((e: Error) => void) | undefined;
+  sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+    if (method === "GET" && path.endsWith("/board")) {
+      if (++reads === 1) throw Error(mightFail);
+      if (reads === 2) return new Promise((_, reject) => { rejectOlder = reject; });
+    }
+    return original(account, method, path, body);
+  });
+  const peerEvent = () => act(() => {
+    for (const cb of must(sdk.handlers.get("portal.invalidate"))) {
+      cb({ type:"portal.invalidate", account:"acct", orgId:"org_1", scopes:["tasks"], workspaceIds:["ws_1"], projectIds:["prj_1"] });
+    }
+  });
+  try {
+    tasks.push(mk("peer", "New teammate work", "todo", 1));
+    await peerEvent();
+    await vi.waitFor(() => expect(reads).toBe(1));
+    await flush();
+    expect(host.textContent).toContain(`Showing the last confirmed board. ${mightFail}`);
+    expect(status()).toBe(liveStatus?.replace(/^Live/, "Last confirmed"));
+    expect(titles()).toEqual(oldTitles);
+    if (!hasCard) expect(host.querySelector(".tb-empty")?.textContent).toContain("Current task list unavailable");
+
+    await peerEvent();
+    await vi.waitFor(() => expect(reads).toBe(2));
+    expect(host.textContent).toContain(mightFail);
+    await peerEvent();
+    await vi.waitFor(() => expect(titles()).toContain("New teammate work"));
+    expect(reads).toBe(3);
+    expect(host.textContent).not.toContain(mightFail);
+    expect(status()).toMatch(/^Live/);
+    const currentTitles = titles();
+
+    await act(() => { must(rejectOlder, "held automatic read")(Error(lateFailure)); });
+    rejectOlder = undefined;
+    await flush();
+    expect(host.textContent).not.toContain(lateFailure);
+    expect(status()).toMatch(/^Live/);
+    expect(titles()).toEqual(currentTitles);
+    expect(reads).toBe(3);
+    expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
+  } finally { rejectOlder?.(Error(lateFailure)); }
+});
+
 it("keeps last confirmed Team Board cards visible and reports a failed deliberate refresh", async () => {
   await mount();
   const original = must(sdk.mini.portal.request.getMockImplementation());
