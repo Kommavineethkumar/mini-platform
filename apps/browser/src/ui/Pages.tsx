@@ -711,6 +711,49 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
   const groups = useMemo(() => groupByDay(rows), [rows]);
   // Look again: one local read per page shown, afresh each time the page is shown.
   const lookOn = lookAgainOn.value && !!onOpenAtChange;
+  // A click and Enter in the search open a row the same way: in the row's own profile, at the change when Look again says so.
+  const openRow = (h: HistoryEntry, ch: ReturnType<typeof historyChangeFor> | undefined, e: { altKey: boolean; metaKey: boolean; shiftKey: boolean }) => {
+    const profile = h.by === "you" ? h.profile : undefined;
+    if (onOpenAtChange && historyOpensAtChange(ch, { alt: e.altKey, meta: e.metaKey, shift: e.shiftKey })) { resetHistoryChanges(); onOpenAtChange(h.url, profile); }
+    else onOpen(h.url, profile);
+  };
+  const list = useRef<HTMLDivElement>(null);
+  const searchBox = useRef<HTMLDivElement>(null);
+  const rowLinks = () => Array.from(list.current?.querySelectorAll<HTMLButtonElement>(".hist-row .lnk") ?? []);
+  // Enter opens the top match; Down and Up walk the rows and back to the search. Never while a clear dialog is open.
+  const searchKey = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || choosing || activeConfirm.current) return;
+    if (e.key === "Enter") {
+      if (e.repeat) { e.preventDefault(); return; }
+      const top = groups[0]?.entries[0];
+      if (!q.trim() || !top) return;
+      e.preventDefault();
+      openRow(top, lookOn ? historyChangeFor(top, viewer) : undefined, e);
+    } else if (e.key === "ArrowDown") {
+      const first = rowLinks()[0];
+      if (first) { e.preventDefault(); first.focus(); }
+    }
+  };
+  const latestSearchKey = useRef(searchKey);
+  latestSearchKey.current = searchKey;
+  // The kit Field takes no key handler, so the search box listens on its wrapper.
+  useEffect(() => {
+    const box = searchBox.current;
+    if (!box) return;
+    const listen = (e: KeyboardEvent) => latestSearchKey.current(e);
+    box.addEventListener("keydown", listen);
+    return () => box.removeEventListener("keydown", listen);
+  }, []);
+  const rowKey = (e: KeyboardEvent) => {
+    if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.altKey || e.metaKey || e.ctrlKey || choosing || activeConfirm.current) return;
+    const links = rowLinks();
+    const at = links.indexOf(e.target as HTMLButtonElement);
+    if (at < 0) return;
+    e.preventDefault();
+    if (e.key === "ArrowDown") links[at + 1]?.focus();
+    else if (at > 0) links[at - 1].focus();
+    else searchBox.current?.querySelector("input")?.focus();
+  };
   useEffect(() => { resetHistoryChanges(); }, []);
   useEffect(() => { if (lookOn) void lookUpHistoryChanges(rows, viewer); }, [rows, lookOn, viewer?.private, viewer?.agent]);
   const now = Date.now();
@@ -732,10 +775,11 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
         <Button size="sm" onClick={retryHistory}>Retry history</Button>
       </div>}
       <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center" }}>
-        <div style={{ flex: 1, maxWidth: 320 }}><Field icon="search" value={q} onInput={setQ} placeholder="Search history" /></div>
+        <div ref={searchBox} style={{ flex: 1, maxWidth: 320 }}><Field icon="search" value={q} onInput={setQ} placeholder="Search history" /></div>
         <Segmented label="Who opened it" value={by} onChange={setBy} items={[{ value: "all", label: "All" }, { value: "you", label: "You" }, { value: "agent", label: "Agent" }]} />
       </div>
       {!rows.length && !status && <Empty icon="history" title={q || by !== "all" ? "No matching pages" : "No history yet"} sub={q ? "Try fewer words." : "Pages you visit are listed here. Private tabs never appear."} />}
+      <div ref={list}>
       {groups.map((g) => (
         <section key={g.label} aria-label={g.label}>
           <div class="start-sec" style={{ margin: "var(--sp-15) 0" }}>{g.label}</div>
@@ -744,12 +788,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
             <div class="hist-row">
               <span class="time num">{time(h.visitedAt)}</span>
               <SiteTile url={h.url} title={h.title} />
-              <button type="button" class="lnk" onClick={(e) => {
-                const profile = h.by === "you" ? h.profile : undefined;
-                if (previewClick(e, h.url, profile ?? null)) return;
-                if (onOpenAtChange && historyOpensAtChange(ch, { alt: e.altKey, meta: e.metaKey, shift: e.shiftKey })) { resetHistoryChanges(); onOpenAtChange(h.url, profile); }
-                else onOpen(h.url, profile);
-              }} title={historyRowTitle(h.url, ch, now)}><span class="ti">{h.title || hostOf(h.url)}</span><span class="ho">{hostOf(h.url)}</span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
+              <button type="button" class="lnk" onKeyDown={rowKey} onClick={(e) => { if (!previewClick(e, h.url, (h.by === "you" ? h.profile : undefined) ?? null)) openRow(h, ch, e); }} title={historyRowTitle(h.url, ch, now)}><span class="ti">{h.title || hostOf(h.url)}</span><span class="ho">{hostOf(h.url)}</span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
               {h.profile && h.by === "you" && <Pill><span title="Visited in this project profile; opens there again">{labelOf(identityOf({ private: false, agent: false, profile: h.profile }), profiles.value).label}</span></Pill>}
               {h.by === "agent" && <Pill kind="agent"><span title={h.run ? `Run ${h.run}` : undefined}>{agentMarker(h)}</span></Pill>}
               {lookOn && <LookAgainRowForget row={h} rowKey={h.id ?? h.url + h.visitedAt} viewer={viewer} title={h.title || hostOf(h.url)} disabled={busy} />}
@@ -760,6 +799,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
           ); })}
         </section>
       ))}
+      </div>
     </div></div>
   );
 }

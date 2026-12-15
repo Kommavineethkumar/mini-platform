@@ -127,6 +127,20 @@ describe("History's change chips", () => {
     expect(onOpenAtChange).not.toHaveBeenCalled();
   });
 
+  it("Enter in the search opens the top match the way a click does, and Option-Enter opens it as it is now", async () => {
+    await unseenChanges();
+    await show();
+    const search = must(root.querySelector<HTMLInputElement>('input[placeholder="Search history"]'), "search");
+    await act(async () => { search.value = "harbour"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    const enter = async (init: KeyboardEventInit = {}) => { await act(async () => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init })); }); };
+    await enter({ altKey: true });
+    expect(onOpen.mock.calls).toEqual([[STORY, undefined]]);
+    expect(onOpenAtChange).not.toHaveBeenCalled();
+    await enter();
+    expect(onOpenAtChange.mock.calls).toEqual([[STORY, undefined]]);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
   it("shows nothing and reads nothing with the switch off", async () => {
     await unseenChanges();
     settings.value = { ...DEFAULT_SETTINGS, labsLookAgain: false };

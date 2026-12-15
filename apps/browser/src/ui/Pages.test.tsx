@@ -2249,6 +2249,61 @@ it.each([
   } finally { write.mockRestore(); S.history.value = []; }
 });
 
+describe("History search keys", () => {
+  const now = Date.now();
+  const rowsFixture = [
+    { url: "https://example.com/project", title: "Example project page", visitedAt: now - 1, by: "you" as const, profile: "proj" },
+    { url: "https://example.org/older", title: "Example older page", visitedAt: now - 2, by: "you" as const, profile: "work" },
+    { url: "https://elsewhere.fixture.invalid/", title: "Elsewhere", visitedAt: now - 3, by: "you" as const },
+  ];
+  const search = () => must(q<HTMLInputElement>('input[placeholder="Search history"]'));
+  const links = () => [...root.querySelectorAll<HTMLButtonElement>(".hist-row .lnk")];
+  const key = async (target: HTMLElement, k: string, init: KeyboardEventInit = {}) => {
+    const ev = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...init });
+    await act(() => { target.dispatchEvent(ev); });
+    return ev;
+  };
+  const show = async (text = "") => {
+    S.history.value = rowsFixture;
+    S.hostHistory.value = [];
+    await act(() => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+    await act(() => { search().value = text; search().dispatchEvent(new Event("input", { bubbles: true })); });
+  };
+  afterEach(() => { S.history.value = []; });
+
+  it("Enter opens the top match in the profile it was visited in", async () => {
+    await show("exa");
+    const shown = links().map((b) => b.querySelector(".ti")?.textContent);
+    expect([...shown].sort()).toEqual(["Example older page", "Example project page"]);
+    expect((await key(search(), "Enter")).defaultPrevented).toBe(true);
+    const top = must(rowsFixture.find((r) => r.title === shown[0]));
+    expect(onOpen.mock.calls).toEqual([[top.url, top.profile]]);
+  });
+
+  it("Enter with an empty search, while composing or held down opens nothing", async () => {
+    await show("");
+    await key(search(), "Enter");
+    await act(() => { search().value = "exa"; search().dispatchEvent(new Event("input", { bubbles: true })); });
+    await key(search(), "Enter", { isComposing: true });
+    await key(search(), "Enter", { keyCode: 229 });
+    await key(search(), "Enter", { repeat: true });
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("Down moves from the search through the rows, and Up walks back to the search", async () => {
+    await show("");
+    await key(search(), "ArrowDown");
+    expect(document.activeElement).toBe(links()[0]);
+    await key(links()[0], "ArrowDown");
+    expect(document.activeElement).toBe(links()[1]);
+    await key(links()[1], "ArrowUp");
+    expect(document.activeElement).toBe(links()[0]);
+    await key(links()[0], "ArrowUp");
+    expect(document.activeElement).toBe(search());
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+});
+
 const historySubtitle = () => q(".mini-pagehead-title > .muted")?.textContent;
 
 it.each([false, true])("distinguishes an unavailable History read from an empty list (cached visits: %s)", async (cached) => {
