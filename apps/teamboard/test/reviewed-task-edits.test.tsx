@@ -8,6 +8,7 @@ import { coverageHostFixture } from "./coverage-host-fixture";
 import { render } from "preact";
 import { afterEach, expect, it, vi } from "vitest";
 import { TaskSheet } from "../src/TaskSheet";
+import { proposalPending } from "../src/proposalPending";
 import { AssignedAgentPlanReview } from "../src/AssignedAgentPlanReview";
 import { RevisedPlanDecision } from "../src/RevisedPlanDecision";
 import type { BoardData, Task } from "../src/core";
@@ -791,6 +792,86 @@ it("compares the current proposal pair and applies only its latest conflict choi
     ["POST", "/tasks/t1/edit-proposals/apply", { leftId: "a", rightId: "b", mergeRevision: first, choices: { title: "right" } }],
   ]);
 });
+
+it.each(["temporary failure", "no matching current task", "no changes recorded"] as const)(
+  "keeps the confirmed proposal merge outcome separate from opening current task: %s", async scenario => {
+    const initial = { ...task, projectId:"p1" };
+    const merged = scenario !== "no changes recorded";
+    const attempt = { requestId:"fixture-merge-001", mergeRevision:first };
+    const receiptPath = `/tasks/${task.id}/edit-proposals/apply-receipts/${attempt.requestId}`;
+    const receipts = proposalPending(sdk.mini.kv as Pick<Kv, "get" | "compareExchange">, {
+      account:"a", workspace:"a/w1", project:"p1", actor:"p", task:task.id,
+    });
+    expect(await receipts.save(attempt)).toBe(true);
+    const currentTask = { ...initial, title:"QA checklist revised by teammate", notes:"Different, newer verification notes", updatedAt:3 };
+    let resolve!: (value: { task: Task }) => void;
+    let refuse!: (error: Error) => void;
+    const held = new Promise<{ task: Task }>((yes, no) => { resolve = yes; refuse = no; });
+    let openReads = 0;
+    const request = vi.fn(async (method: string, path: string) => {
+      if (method !== "GET") throw new Error("This fixture never applies or records a merge again.");
+      if (path === "/tasks/t1/edit-proposals") return { proposals:[], applyReceipts:true };
+      if (path === receiptPath) return { ...attempt, taskId:task.id, applied:merged, recordedAt:2 };
+      if (path === "/tasks/t1") {
+        if (++openReads === 1) return held;
+        return { task:currentTask };
+      }
+      if (path.endsWith("/comments")) return { comments:[] };
+      return {};
+    });
+    const close = vi.fn();
+    const saved = await show(request as PortalClient["request"], { initial, onClose:close });
+    const receiptText = "Portal recorded this exact merge.";
+    try {
+      await click("Compare proposals");
+      await vi.waitFor(() => expect(button("Check this exact merge")?.disabled).toBe(false));
+      expect(root.textContent).not.toContain(receiptText);
+      await click("Check this exact merge");
+      await vi.waitFor(() => expect(button("Check this exact merge")).toBeUndefined());
+      expect(await receipts.read()).toBeUndefined();
+      expect(openReads).toBe(0);
+      expect(saved).not.toHaveBeenCalled();
+
+      if (!merged) {
+        expect(root.textContent).toContain("Portal recorded that this review made no changes.");
+        expect(root.textContent).not.toContain(receiptText);
+        expect(button("Open latest task")).toBeUndefined();
+        expect(request.mock.calls.filter(([method]) => method !== "GET")).toEqual([]);
+        return;
+      }
+
+      expect(root.textContent).toContain(receiptText);
+      const open = must(button("Open latest task"));
+      await act(() => { open.click(); open.click(); });
+      expect(openReads).toBe(1);
+      expect.soft(root.textContent, "the confirmed merge remains visible during the independent current-task read").toContain(receiptText);
+      expect(button("Open latest task")?.disabled).toBe(true);
+      expect(saved).not.toHaveBeenCalled();
+      if (scenario === "temporary failure") {
+        await act(() => refuse(new Error("Current task temporarily unavailable")));
+      } else {
+        await act(() => resolve({ task:{ ...currentTask, id:"unrelated-task" } }));
+      }
+      const error = scenario === "temporary failure" ? "Current task temporarily unavailable" : "Portal did not return the latest version of this task.";
+      await vi.waitFor(() => expect(root.textContent).toContain(error));
+      expect.soft(root.textContent, "failure to open the current task does not retract the exact merge confirmation").toContain(receiptText);
+      expect(root.textContent).not.toContain(currentTask.notes);
+      expect(button("Open latest task")?.disabled).toBe(false);
+      expect(saved).not.toHaveBeenCalled();
+      expect(close).not.toHaveBeenCalled();
+
+      await click("Open latest task");
+      expect(openReads).toBe(2);
+      await vi.waitFor(() => expect(saved).toHaveBeenCalledExactlyOnceWith(currentTask));
+      expect(close).toHaveBeenCalledOnce();
+      expect(request.mock.calls.filter(([, path]) => path === receiptPath)).toEqual([["GET", receiptPath]]);
+      expect(request.mock.calls.filter(([method]) => method !== "GET")).toEqual([]);
+      expect(await receipts.read()).toBeUndefined();
+    } finally {
+      resolve({ task:currentTask });
+    }
+  },
+);
 
 it("does not apply Team Board proposals after closing their comparison", async () => {
   const left = { id: "a", createdAt: 1, createdBy: { id: "1", name: "First" } };

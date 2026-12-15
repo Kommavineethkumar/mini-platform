@@ -216,8 +216,7 @@ export function TaskProposals({ id, actor, tools, writable, receiptStore, onClos
       setPending(held);
     } else setPending(undefined);
     reset();
-    setNotice(got.applied ? "Portal recorded this exact merge. Open the latest task to see its current contents."
-      : "Portal recorded that this review made no changes.");
+    if (!got.applied) setNotice("Portal recorded that this review made no changes.");
     if (got.applied) {
       setOpenCurrent(true);
       if (!recover) await latest();
@@ -327,7 +326,10 @@ export function TaskProposals({ id, actor, tools, writable, receiptStore, onClos
         <Button disabled={busy} onClick={() => void reconcile(pending)}>Check this exact merge</Button>{" "}
         {absent && <Button disabled={busy} onClick={() => void dismiss(pending)}>Dismiss local merge check</Button>}
       </p>}
-      {openCurrent && <Button disabled={busy} onClick={() => void run(latest)}>Open latest task</Button>}
+      {openCurrent && current() && <>
+        <p role="status">Portal recorded this exact merge. Open the latest task to see its current contents.</p>
+        <Button disabled={busy} onClick={() => void run(latest)}>Open latest task</Button>
+      </>}
       {!pending && writable && supportsReceipts === false && <p>This Portal can apply reviewed edits but cannot recover a lost confirmation.</p>}
       {!busy && !error && items.length === 0 && <p>No current proposals for this task.</p>}
       <div style={{ display: "grid", gap: "var(--sp-2)" }}>
