@@ -14,7 +14,7 @@ import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, snap, startRealHost } from "./lib.mjs";
+import { check, done, snap, openLibrary, startRealHost } from "./lib.mjs";
 
 const opt = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const binary = opt("binary") ?? process.env.MINI_E2E_BINARY;
@@ -218,7 +218,7 @@ try {
   if (wants("touch")) {
     const openNotes = async () => {
       await openShell();
-      await page.getByRole("button", { name: "Library", exact: true }).first().click();
+      await openLibrary(page);
       await page.locator('.lib-open[title="Notes"]').first().click();
       await page.getByRole("dialog").first().waitFor();
       await settle(600);

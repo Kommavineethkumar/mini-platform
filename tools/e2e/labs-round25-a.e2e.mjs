@@ -115,12 +115,13 @@ if (wants("kin") || wants("gravity")) {
     };
     const sidebarLayout = async (name) => {
       await page.getByRole("button", { name: /Sidebar menu: layout/ }).click();
+      await page.locator("button.mi", { hasText: /^Layout: / }).click();
       await page.locator("button.mi", { hasText: name }).first().click();
       await settle(900);
     };
     const toasts = page.locator(".toasts");
     const toastText = async () => (await toasts.allTextContents()).join(" | ");
-    /** The row of the Browser tab titled `title` in the Tab Zero layout, the one that lists pinned tabs as rows with a menu. */
+    /** The row of the Browser tab titled `title` in the To do layout (once Tab Zero), the one that lists pinned tabs as rows with a menu. */
     const row = (title) => page.locator(`aside.sidebar button.sb-inbox-open[aria-label^="${title}"]`).first();
     const menuItems = page.locator("button.mi");
     /** Open the row's menu and return its item labels. */
@@ -219,7 +220,7 @@ if (wants("kin") || wants("gravity")) {
     if (wants("gravity")) {
       const T = "Quay timetable";
       const undo = toasts.getByRole("button", { name: /Undo/ });
-      await sidebarLayout(/^Tab Zero/);
+      await sidebarLayout(/^To do/);
       const pinned = async (title) => (await menuOf(title)).includes("Unpin tab");
 
       await check("gravity off: unpinning a pinned tab says nothing and offers no Undo", async () => {

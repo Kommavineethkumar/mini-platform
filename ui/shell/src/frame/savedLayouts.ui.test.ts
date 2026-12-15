@@ -213,7 +213,9 @@ describe("band and sidebar details", () => {
     const ctx = $(".sidebar .ctx-btn");
     expect(ctx.querySelector(".ws-mosaic")).not.toBeNull();
     expect(ctx.textContent).toContain("Home");
-    expect($(".sidebar .acct-btn .t").textContent).toBe("You");
+    // With no organisation the avatar alone stands for the person: no name text, the tooltip says "You".
+    expect(document.querySelector(".sidebar .acct-btn .t")).toBeNull();
+    expect($(".sidebar .acct-btn").getAttribute("title")).toBe("You");
     click(ctx);
     const menu = document.querySelector<HTMLElement>('[role="menu"][aria-label="Switch workspace"]')!;
     const item = menu.querySelector<HTMLElement>(".ws-mi")!;

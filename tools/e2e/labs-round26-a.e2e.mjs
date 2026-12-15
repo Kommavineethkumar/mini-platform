@@ -383,6 +383,7 @@ try {
     const rowNames = () => page.locator(".rm-list .rm-row").evaluateAll((rs) => rs.map((r) => r.getAttribute("aria-label").split(",")[0]));
     const sidebarLayout = async (name) => {
       await page.getByRole("button", { name: /Sidebar menu: layout/ }).click();
+      await page.locator("button.mi", { hasText: /^Layout: / }).click();
       await page.locator("button.mi", { hasText: name }).first().click();
       await delay(900);
     };

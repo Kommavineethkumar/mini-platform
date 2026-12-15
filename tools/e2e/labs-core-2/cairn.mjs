@@ -1,5 +1,5 @@
 // Live check of the Cairn lab: off -> on -> stone drafted on leaving a pane -> reload and reopen -> off.
-import { boot, shot, setLab, openLabs, reload } from "./lib.mjs";
+import { boot, shot, setLab, openLabs, openLibrary, reload } from "./lib.mjs";
 
 const s = await boot();
 const { page } = s;
@@ -17,7 +17,7 @@ const palette = async (q) => {
 const rows = async () => (await page.locator(".pal-item").allInnerTexts()).map((x) => x.replace(/\n/g, " | ").slice(0, 90));
 const closePal = async () => { for (let i = 0; i < 3; i++) { await page.keyboard.press("Escape"); await page.waitForTimeout(150); } };
 const install = async (name) => {
-  await page.locator('button[aria-label="Library"]').click();
+  await openLibrary(page);
   await page.getByPlaceholder("Search library").waitFor();
   await page.getByPlaceholder("Search library").fill(name);
   await page.waitForTimeout(500);

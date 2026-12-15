@@ -9,7 +9,7 @@ import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, snap, startRealHost } from "./lib.mjs";
+import { check, done, snap, openLibrary, startRealHost } from "./lib.mjs";
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
 const packages = resolve(arg("--packages-dir", "packages/.local"));
@@ -112,6 +112,7 @@ try {
   };
   const sidebarLayout = async (name) => {
     await page.getByRole("button", { name: /Sidebar menu: layout/ }).click();
+    await page.locator("button.mi", { hasText: /^Layout: / }).click();
     await page.locator("button.mi", { hasText: name }).first().click();
     await settle(900);
   };
@@ -262,7 +263,7 @@ try {
   if (wants("touch")) {
     const dialog = page.locator("[role=dialog][aria-label='Review install']");
     const review = async () => {
-      await page.getByRole("button", { name: "Library", exact: true }).first().click();
+      await openLibrary(page);
       await page.getByRole("button", { name: "Get Browser", exact: true }).click();
       await page.getByRole("button", { name: "Continue", exact: true }).click();
       await dialog.waitFor();

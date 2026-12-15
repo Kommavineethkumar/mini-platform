@@ -129,7 +129,14 @@ it("lists the Journal layout only while its lab is on, and falls back to the def
     act(() => render(h(Sidebar, { sheet: true }), root));
     expect(root.querySelector(".jr-body")).toBeNull();
     expect(root.querySelector(".sb-scroll")?.getAttribute("aria-label")).toBe("Thread");
-    const menu = () => { act(() => root.querySelector<HTMLButtonElement>('[aria-label="Sidebar menu: layout"]')!.click()); return [...document.querySelectorAll('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]')].map((m) => m.textContent ?? ""); };
+    // The layouts wait behind the menu's "Layout: …" row, which shows them in place.
+    // In a browser the menu's backdrop takes the click that closes it; here the click reaches the button and keeps the same
+    // menu open, so the row is only there the first time.
+    const menu = () => {
+      act(() => root.querySelector<HTMLButtonElement>('[aria-label="Sidebar menu: layout"]')!.click());
+      act(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.startsWith("Layout: "))?.click());
+      return [...document.querySelectorAll('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]')].map((m) => m.textContent ?? "");
+    };
     const off = menu();
     expect(off.some((t) => t.startsWith("Rooms"))).toBe(true);
     expect(off.some((t) => t.startsWith("Journal"))).toBe(false);

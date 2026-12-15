@@ -176,7 +176,13 @@ describe("the sidebar", () => {
     expect(root.querySelector(".tp-body")).toBeNull();
     expect(root.querySelector(".sb-scroll")?.getAttribute("aria-label")).toBe("Thread");
     expect(root.querySelector('[data-testid="time-ribbon"]')).toBeNull();
-    const menu = () => { act(() => root.querySelector<HTMLButtonElement>('[aria-label="Sidebar menu: layout"]')!.click()); return [...document.querySelectorAll('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]')].map((m) => m.textContent ?? ""); };
+    // The layouts wait behind the menu's "Layout: …" row, which shows them in place.
+    // In a browser the menu's backdrop takes the click that closes it; here the click reaches the button and keeps the same
+    // menu open, so the row is only there the first time.
+    const menu = () => {
+      act(() => root.querySelector<HTMLButtonElement>('[aria-label="Sidebar menu: layout"]')!.click());
+      act(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.startsWith("Layout: "))?.click());
+      return [...document.querySelectorAll('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]')].map((m) => m.textContent ?? ""); };
     expect(menu().some((t) => t.startsWith("Tape"))).toBe(false);
     act(() => root.querySelector<HTMLButtonElement>('[aria-label="Sidebar menu: layout"]')!.click());
     act(() => { labTape.value = true; });

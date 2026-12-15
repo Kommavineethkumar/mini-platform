@@ -1,5 +1,5 @@
 // Live check of the Mise en place lab: empty pane off/on, "Set the desk for", Set it up, Put it back (one undo restores exactly).
-import { boot, shot, setLab, openLabs } from "./lib.mjs";
+import { boot, shot, setLab, openLabs, openLibrary } from "./lib.mjs";
 
 const s = await boot();
 const { page } = s;
@@ -19,7 +19,7 @@ const palette = async (q) => {
 const rows = async () => (await page.locator(".pal-item").allInnerTexts()).map((x) => x.replace(/\n/g, " | ").slice(0, 120));
 const closePal = async () => { for (let i = 0; i < 3; i++) { await page.keyboard.press("Escape"); await page.waitForTimeout(150); } };
 const install = async (name) => {
-  await page.locator('button[aria-label="Library"]').click();
+  await openLibrary(page);
   await page.getByPlaceholder("Search library").waitFor();
   await page.getByPlaceholder("Search library").fill(name);
   await page.waitForTimeout(500);
