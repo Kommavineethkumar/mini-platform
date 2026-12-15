@@ -10,7 +10,9 @@ import { BUILTIN_PACKS, dropUserPack, packFile, themePackPref, userPacks } from 
 import { ThemePackSetting } from "./ThemePacks";
 import { contrastLine, packWeakestContrast } from "./packContrast";
 import { activeOrgName, orgLockText, Setting } from "./SettingsUi";
-import { SettingField } from "../library/AppSettings";
+import { AppSettings, SettingField } from "../library/AppSettings";
+import { api } from "../../api/client";
+import { labTouch, labTypedFields } from "../../state/labSignals";
 import { SettingsPage } from "./index";
 
 let root: HTMLDivElement;
@@ -171,5 +173,118 @@ describe("Settings at phone width (SET-37)", () => {
     expect(navigate).toHaveBeenCalledWith("settings", { section: "notifications" });
     act(() => back.click());
     expect(drill()).toBe("list");
+  });
+});
+
+describe("Typed Fields focused synthetic form", () => {
+  const id = "dev.test.typedfixture";
+  const part = { name: "Demo settings", rows: ["templates", "autosave"], at: 1 };
+  let fallbackFetch: ReturnType<typeof vi.fn<typeof fetch>>;
+  let savedSettings: Record<string, unknown>;
+  let oldTyped = false;
+  let oldTouch = false;
+  const mockedSave = vi.fn(async (app: string, values: Record<string, unknown>) => {
+    expect(app).toBe(id);
+    savedSettings = { ...values };
+    return savedSettings;
+  });
+
+  beforeEach(() => {
+    oldTyped = labTypedFields.peek();
+    oldTouch = labTouch.peek();
+    labTouch.value = false;
+    labTypedFields.value = false;
+    savedSettings = { templates: { weekly: false }, autosave: 15 };
+    mockedSave.mockClear();
+    fallbackFetch = vi.fn(globalThis.fetch);
+    vi.stubGlobal("fetch", fallbackFetch);
+    vi.spyOn(api, "iconUrl").mockReturnValue(undefined as never); // No icon URL for the fake app.
+    vi.spyOn(api, "app").mockImplementation(async () => ({
+      id, version: "1.0.0", scope: { kind: "workspace", id: "test-workspace" }, source: "local",
+      enabled: true, required: true, grants: [], settings: { ...savedSettings },
+      manifest: { id, name: "Fictional app", version: "1.0.0", publisher: { name: "Fixture" },
+        actions: [], views: [], capabilities: [], settings: [
+          { key: "templates", type: "json", title: "Templates" },
+          { key: "autosave", type: "number", title: "Autosave seconds", min: 2, max: 60 },
+        ],
+      },
+    }) as never);
+    vi.spyOn(api, "saveSettings").mockImplementation(mockedSave as typeof api.saveSettings);
+  });
+  afterEach(() => {
+    labTypedFields.value = oldTyped;
+    labTouch.value = oldTouch;
+    const calls = fallbackFetch.mock.calls;
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    expect(calls).toEqual([]);
+  });
+
+  const forbidden = vi.fn(() => { throw new Error("unexpected app action"); });
+  async function mount(typed: boolean) {
+    labTypedFields.value = typed;
+    await act(async () => { render(h(AppSettings, { appId: id, tree: undefined, part, onBack: forbidden, openApp: forbidden, onGone: forbidden, toast: () => {} }), root); });
+    await vi.waitFor(() => expect(root.querySelectorAll("[data-app-setting]")).toHaveLength(2));
+    expect(root.querySelector("[data-testid=app-part]")).not.toBeNull();
+    expect(root.querySelector("[data-app-section=surfaces]")).toBeNull();
+  }
+  function need<T>(item: T | null | undefined): T {
+    if (item == null) throw new Error("expected field or button");
+    return item;
+  }
+  const jsonRow = () => need(root.querySelector('[data-app-setting="templates"]'));
+  const numRow = () => need(root.querySelector('[data-app-setting="autosave"]'));
+  const box = () => need(jsonRow().querySelector("textarea"));
+  const number = () => need(numRow().querySelector("input"));
+  const jsonError = () => jsonRow().querySelector('[data-testid="json-error"]');
+  const rangeError = () => numRow().querySelector('[role=alert]');
+  const save = () => need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save"));
+  const input = (control: HTMLInputElement | HTMLTextAreaElement, value: string) => act(() => {
+    control.value = value;
+    control.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const pressSave = () => act(async () => { save().click(); });
+
+  it("clears a rejected JSON alert on correction, then accepts good JSON and an in-range number", async () => {
+    await mount(true);
+    // The rows can mount before the effect fills the draft from the mocked saved settings.
+    await vi.waitFor(() => {
+      expect(JSON.parse(box().value)).toEqual({ weekly: false });
+      expect(number().value).toBe("15");
+    });
+    expect(numRow().textContent).toContain("2 to 60");
+    input(box(), '{"weekly":true,}');
+    expect(jsonError()?.textContent).toMatch(/^Not valid JSON: /);
+    input(number(), "90");
+    await pressSave();
+    expect(jsonError()?.textContent).toMatch(/^Not valid JSON: /);
+    expect(rangeError()?.textContent).toBe("Enter a number from 2 to 60.");
+    expect(mockedSave).not.toHaveBeenCalled();
+
+    input(box(), '{"weekly":true}');
+    expect(box().value).toBe('{"weekly":true}');
+    expect.soft(jsonError()).toBeNull();
+    expect.soft(box().hasAttribute("aria-invalid")).toBe(false);
+    expect(rangeError()?.textContent).toBe("Enter a number from 2 to 60.");
+    await pressSave();
+    expect(mockedSave).not.toHaveBeenCalled();
+    expect(rangeError()?.textContent).toBe("Enter a number from 2 to 60.");
+
+    input(number(), "10");
+    await pressSave();
+    expect(mockedSave).toHaveBeenCalledExactlyOnceWith(id, { templates: { weekly: true }, autosave: 10 });
+    expect(jsonError()).toBeNull();
+    expect(rangeError()).toBeNull();
+    expect(forbidden).not.toHaveBeenCalled();
+  });
+
+  it("keeps the ordinary text fields when the Lab is off without writing", async () => {
+    await mount(false);
+    expect(jsonRow().querySelector("input")).not.toBeNull();
+    expect(jsonRow().querySelector("textarea")).toBeNull();
+    expect(numRow().textContent).not.toContain("2 to 60");
+    expect(number().type).toBe("text");
+    expect(mockedSave).not.toHaveBeenCalled();
+    expect(forbidden).not.toHaveBeenCalled();
   });
 });
