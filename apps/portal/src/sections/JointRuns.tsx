@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Card, Field, Pill, Select } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, Page, PageHead, run, useBusy, useResource, type Resource } from "../kitx";
+import { Async, EmptyState, Note, Page, PageHead, run, useResource, type Resource } from "../kitx";
 import { useSession } from "../session";
 import { bare, fmtTime } from "../util";
 import { formatUsd } from "../gateway";
@@ -164,10 +164,24 @@ function Propose({ account, roster, canSend, busy, awaitingReceipt, onSubmit, on
 function Run({ account, person, org, r, onChanged }: { account: string; person: string; org: string; r: JointRun; onChanged: () => void }) {
   const approval = useJointApproval(account, person, org, r.id, r.roles.sponsor);
   const settlement = useJointSettlement(account, person, org, r.id, r.roles.requester || r.roles.sponsor);
-  const [busy, wrap] = useBusy();
+  const [decision, setDecision] = useState<"approval" | "closing">();
+  const deciding = useRef<typeof decision>();
   const [note, setNote] = useState("");
   const can = actionsFor(r);
-  const cancel = () => void wrap(() => run({ done: "Cancelled." }, () => api.decideJointRun(account, org, r.id, "cancel"), onChanged));
+  const decide = async (kind: NonNullable<typeof decision>, work: () => Promise<unknown>) => {
+    if (deciding.current) return;
+    deciding.current = kind; setDecision(kind);
+    try { await work(); }
+    finally { deciding.current = undefined; setDecision(undefined); }
+  };
+  const approvalDecision = (check = false) => void decide("approval", async () => {
+    const ok = check ? await approval.check() : await approval.submit(r);
+    if (ok) onChanged();
+  });
+  const decline = () => void decide("closing", () =>
+    run({ done: "Declined. Nobody else pays instead." }, () => api.declineJointRun(account, org, r.id, note), onChanged));
+  const cancel = () => void decide("closing", () =>
+    run({ done: "Cancelled." }, () => api.decideJointRun(account, org, r.id, "cancel"), onChanged));
   const st = r.statement;
   return (
     <Card>
@@ -190,7 +204,7 @@ function Run({ account, person, org, r, onChanged }: { account: string; person: 
       {r.roles.sponsor && r.state === "proposed" && <Note icon="info">{sponsorLine(r)}</Note>}
       {r.roles.sponsor && approval.pending && <div>
         <p>Saved approval check for {approval.pending.order} · ceiling {money(approval.pending.ceiling)}.</p>
-        <Button disabled={approval.busy} onClick={() => void approval.check().then(ok => { if (ok) onChanged(); })}>Check that the approval was saved</Button>
+        <Button disabled={!!decision || approval.busy} onClick={() => approvalDecision(true)}>Check that the approval was saved</Button>
       </div>}
       {r.roles.sponsor && approval.error && <div role="alert">{approval.error}{" "}
         {approval.canRetryLoad && <Button size="sm" onClick={approval.retryLoad}>Retry saved approval check</Button>}
@@ -230,12 +244,12 @@ function Run({ account, person, org, r, onChanged }: { account: string; person: 
       )}
       <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" }}>
         {can.decline && <Field label="" placeholder="Reason (optional)" value={note} onInput={setNote} />}
-        {can.decline && <Button disabled={busy} onClick={() => void wrap(() => run({ done: "Declined. Nobody else pays instead." }, () => api.declineJointRun(account, org, r.id, note), onChanged))}>Decline</Button>}
-        {can.approve && <Button kind="primary" disabled={busy || approval.busy || !approval.ready || !!approval.pending || r.capacity?.fits === false} onClick={() => void approval.submit(r).then(ok => { if (ok) onChanged(); })}>Approve and reserve</Button>}
+        {can.decline && <Button disabled={!!decision} onClick={decline}>Decline</Button>}
+        {can.approve && <Button kind="primary" disabled={!!decision || approval.busy || !approval.ready || !!approval.pending || r.capacity?.fits === false} onClick={() => approvalDecision()}>Approve and reserve</Button>}
         {can.reconcile && r.settlementReview && <Button
-          disabled={busy || !settlement.ready || settlement.busy || !!settlement.pending || settlement.refused === r.settlementReview}
+          disabled={decision === "closing" || !settlement.ready || settlement.busy || !!settlement.pending || settlement.refused === r.settlementReview}
           onClick={() => void settlement.submit(r).then(ok => { if (ok) onChanged(); })} title="Reconcile: compare the reserved cost with what was spent">Settle costs</Button>}
-        {can.cancel && <Button disabled={busy} onClick={cancel}>Cancel</Button>}
+        {can.cancel && <Button disabled={!!decision} onClick={cancel}>Cancel</Button>}
       </div>
     </Card>
   );

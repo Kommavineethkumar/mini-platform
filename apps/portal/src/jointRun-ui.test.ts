@@ -123,6 +123,123 @@ it.each(["approval", "settlement"])("retries a saved %s check without making the
   expect(fx.request.mock.calls.every(call => call[1] === "GET" && !call[2].endsWith(id))).toBe(true);
 });
 
+const jointDecisionPath = "/orgs/org/joint-runs";
+const fixtureJointDecision = (id: string) => {
+  const workspace = (name: string) => ({ id: name, name });
+  return { id, workOrder: { id: `order-${id}` }, state: "proposed", roles: { sponsor: true },
+    requestingWorkspace: workspace("requesting"), producingWorkspace: workspace("producing"), sponsorWorkspace: workspace("sponsor"),
+    ceilingMicros: 50000, events: [], attempts: [] };
+};
+function jointDecisionButton(id: string, label: string) {
+  const card = [...root.querySelectorAll(".card")].find(el => el.querySelector("strong")?.textContent === `order-${id}`);
+  return [...(card?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === label);
+}
+function jointDecisionWrites() {
+  return fx.request.mock.calls.filter(([, method]) => method === "POST").map(([, , path]) => path);
+}
+
+it("P3774 keeps opposite decisions out of an active approval and exact receipt check", async () => {
+  const first = fixtureJointDecision("first"), other = fixtureJointDecision("other");
+  const path = `${jointDecisionPath}/${first.id}`, otherPath = `${jointDecisionPath}/${other.id}`;
+  let rejectApproval!: (why: Error) => void;
+  let resolveCheck!: (result: unknown) => void;
+  const approvalReply = new Promise((_, reject) => { rejectApproval = reject; });
+  // The old regression may fail before the held approval handler consumes the promise.
+  void approvalReply.catch(() => {});
+  const checkReply = new Promise(resolve => { resolveCheck = resolve; });
+  fx.request.mockImplementation(async (_actor, method, url: string) => {
+    if (method === "GET" && url.endsWith("/workspaces")) return { workspaces: [] };
+    if (method === "GET" && url === jointDecisionPath) return { jointRuns: [first, other] };
+    if (method === "POST" && url === `${path}/approve`) return approvalReply;
+    if (method === "GET" && url === path) return checkReply;
+    if (method === "POST" && (url === `${path}/cancel` || url === `${path}/decline` || url === `${otherPath}/decline`)) {
+      return { jointRun: { ...(url.startsWith(otherPath) ? other : first), state: url.endsWith("/decline") ? "declined" : "cancelled" } };
+    }
+    throw new Error(`Unexpected mock request: ${method} ${url}`);
+  });
+  try {
+    await show("sponsor", "org", "fin");
+    const approval = await vi.waitFor(() => {
+      const b = jointDecisionButton(first.id, "Approve and reserve");
+      expect(b?.disabled).toBe(false);
+      return need(b, "first approval");
+    });
+    const decline = need(jointDecisionButton(first.id, "Decline"), "decline");
+    const cancel = need(jointDecisionButton(first.id, "Cancel"), "cancel");
+    await act(async () => { approval.click(); decline.click(); cancel.click(); });
+    await vi.waitFor(() => expect(jointDecisionWrites()).toContain(`${path}/approve`));
+    expect(jointDecisionWrites(), "Competing same-card actions must not run during the first decision").toEqual([`${path}/approve`]);
+    expect(jointDecisionButton(first.id, "Decline")?.disabled).toBe(true);
+    expect(jointDecisionButton(first.id, "Cancel")?.disabled).toBe(true);
+    const otherDecline = need(jointDecisionButton(other.id, "Decline"), "other card decline");
+    expect(otherDecline.disabled).toBe(false);
+    await act(async () => { otherDecline.click(); });
+
+    await act(async () => { rejectApproval(new Error("Fixture lost the approval reply")); });
+    const check = await vi.waitFor(() => {
+      const b = jointDecisionButton(first.id, "Check that the approval was saved");
+      expect(b?.disabled).toBe(false);
+      return need(b, "first exact check");
+    });
+    const freshDecline = need(jointDecisionButton(first.id, "Decline"), "decline after approval timeout");
+    const freshCancel = need(jointDecisionButton(first.id, "Cancel"), "cancel after approval timeout");
+    expect(freshDecline.disabled).toBe(false);
+    expect(freshCancel.disabled).toBe(false);
+    await act(async () => { check.click(); freshDecline.click(); freshCancel.click(); });
+    await vi.waitFor(() => expect(fx.request.mock.calls.filter(([, method, url]) => method === "GET" && url === path)).toHaveLength(1));
+    expect(jointDecisionWrites()).toEqual([`${path}/approve`, `${otherPath}/decline`]);
+    expect(jointDecisionButton(first.id, "Decline")?.disabled).toBe(true);
+    expect(jointDecisionButton(first.id, "Cancel")?.disabled).toBe(true);
+
+    await act(async () => { resolveCheck({ jointRun: first }); });
+    const available = await vi.waitFor(() => {
+      const b = jointDecisionButton(first.id, "Cancel");
+      expect(b?.disabled).toBe(false);
+      return need(b, "cancel after inconclusive read");
+    });
+    expect(jointDecisionButton(first.id, "Decline")?.disabled).toBe(false);
+    expect(jointDecisionButton(first.id, "Approve and reserve")?.disabled).toBe(true);
+    expect(root.textContent).toContain("Checking the receipt won’t approve or reserve again.");
+    expect(jointDecisionWrites()).toHaveLength(2);
+    await act(async () => { available.click(); });
+    expect(jointDecisionWrites()).toEqual([`${path}/approve`, `${otherPath}/decline`, `${path}/cancel`]);
+  } finally {
+    rejectApproval(new Error("Fixture cleanup"));
+    resolveCheck({ jointRun: first });
+  }
+});
+
+it.each(["Decline", "Cancel"] as const)("P3774 does not start an approval while %s is in flight", async label => {
+  const first = fixtureJointDecision("first"), path = `${jointDecisionPath}/${first.id}`;
+  const closing = `${path}/${label.toLowerCase()}`;
+  let release!: (value: unknown) => void;
+  const held = new Promise(resolve => { release = resolve; });
+  fx.request.mockImplementation(async (_actor, method, url: string) => {
+    if (method === "GET" && url.endsWith("/workspaces")) return { workspaces: [] };
+    if (method === "GET" && url === jointDecisionPath) return { jointRuns: [first] };
+    if (method === "POST" && url === closing) return held;
+    if (method === "POST" && url === `${path}/approve`) return { jointRun: first };
+    throw new Error(`Unexpected mock request: ${method} ${url}`);
+  });
+  try {
+    await show("sponsor", "org", "fin");
+    const approval = await vi.waitFor(() => {
+      const b = jointDecisionButton(first.id, "Approve and reserve");
+      expect(b?.disabled).toBe(false);
+      return need(b, "initial approval");
+    });
+    const close = need(jointDecisionButton(first.id, label), label);
+    const digest = vi.spyOn(crypto.subtle, "digest");
+    try {
+      await act(async () => { close.click(); approval.click(); });
+      expect(digest, "Competing same-card actions must not run during the first decision").not.toHaveBeenCalled();
+    } finally { digest.mockRestore(); }
+    expect(jointDecisionWrites()).toEqual([closing]);
+    expect(jointDecisionButton(first.id, "Approve and reserve")?.disabled).toBe(true);
+    expect([...fx.saved.keys()].some(key => key.includes("joint-approval:"))).toBe(false);
+  } finally { release({ jointRun: { ...first, state: label === "Decline" ? "declined" : "cancelled" } }); }
+});
+
 it("does not show or submit a delayed order from a workspace the requester left", async () => {
   let release!: (value: unknown) => void;
   const hold = new Promise(resolve => { release = resolve; });
