@@ -283,7 +283,7 @@ export function usePlaces(d: PlacesDeps) {
       return { done: false };
     }
     if (!current(before)) return { done: false };
-    if (moreId && !spot) {
+    if (!spot) {
       deps.current.tell("This place is no longer kept in this PDF.");
       return { done: false };
     }
@@ -292,7 +292,6 @@ export function usePlaces(d: PlacesDeps) {
     if (!await opening || !current(generation)) return { done: false };
     const stamp = session.fileStamp();
     if (!stamp) return { done: false };
-    if (!spot) return { done: true, found: "none" };
     const pages = session.state.pages;
     let model = session.state.model;
     const changed = resolveSpot(spot, { ...stamp, pages }).found !== "exact";

@@ -16,6 +16,7 @@ const fx = vi.hoisted(() => ({
   listeners: new Map<string, (data: never) => void>(),
   workspace: "ws-a",
   disk: new Map<string, { bytes: Uint8Array; mtime: number }>(),
+  fileReads: vi.fn<(path: string) => void>(),
   toasts: [] as string[],
   handled: [] as string[],
   calls: [] as { id: string; input: unknown }[],
@@ -59,6 +60,7 @@ vi.mock("@mini/sdk", () => {
           return { kind: "file", size: f.bytes.byteLength, mtime: f.mtime };
         },
         read: async (p: string) => {
+          fx.fileReads(strip(p));
           const f = fx.disk.get(strip(p));
           if (!f) throw Object.assign(new Error("not found"), { code: "not_found" });
           return Buffer.from(f.bytes).toString("base64");
@@ -558,6 +560,35 @@ it("keeps more places in one PDF, each its own way back, and forgetting one or u
   // The document was only read, never written.
   expect(fx.calls.map((c) => c.id).filter((c) => !/^reader\.(library\.list|progress\.save|prefs\.(get|save))\.v1$/.test(c))).toEqual([]);
 }, 30_000);
+
+it.each(["forgotten primary", "removed pin"] as const)("keeps the current PDF after an obsolete primary place action (%s)", async route => {
+  const id = "papers/paper.pdf";
+  await open(id);
+  stub.at = { page:2, y:0.25 };
+  await press("Pin to the sidebar");
+  expect(must(lastRows()[0]).actions.some(a => a.id === "place")).toBe(true);
+  await open("other.pdf");
+  const current = must(stub.props?.doc);
+  const page = stub.props?.view.page;
+  expect(current.numPages).toBe(2);
+  await command("action", { id, action: route === "forgotten primary" ? "forgetSpot" : "unpin" });
+  stub.scrollToPage.mockClear();
+  const writes = kvHost.set.mock.calls.length, reads = fx.fileReads.mock.calls.length, calls = fx.calls.length;
+  expect(await command("action", { id, action:"place" })).toEqual({ done:false });
+  expect(stub.props?.doc).toBe(current);
+  expect(stub.props?.view.page).toBe(page);
+  expect(stub.scrollToPage).not.toHaveBeenCalled();
+  expect(fx.fileReads.mock.calls).toHaveLength(reads);
+  expect(kvHost.set.mock.calls).toHaveLength(writes);
+  expect(fx.calls.slice(calls).some(({ id }) => id === "reader.prefs.save.v1")).toBe(false);
+  expect(fx.toasts.at(-1)).toBe("This place is no longer kept in this PDF.");
+
+  if (route === "forgotten primary") {
+    expect(await command("activate", { id })).toEqual({ opened:true });
+    expect(stub.props?.doc?.numPages).toBe(5);
+    expect(fx.fileReads.mock.calls.slice(reads)).toEqual([[id]]);
+  }
+});
 
 it("does not open a different PDF from an obsolete named place", async () => {
   await open("papers/paper.pdf");
