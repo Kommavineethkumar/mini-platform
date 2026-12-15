@@ -559,6 +559,146 @@ it("P126 opens only the current revised result and ignores a delayed same-title 
 });
 
 
+function mockCleanRevisedApproval(read: () => unknown) {
+  const v = verified(); v.proposal.accepted = true;
+  const agreement = { revision: 1, digest: v.proposal.reviewDigest };
+  const resultDigest = "d".repeat(64);
+  const exact = { conversationId, messageId, version: 2, resultDigest };
+  const summary = { version: 2, agreement, resultDigest, attachedAt: 4, reviewState: "awaitingReview", available: false, artifact: null };
+  const compareExchange = vi.fn(async () => false);
+  device.kv = { get: async () => undefined, compareExchange };
+  request.mockImplementation(async (account, method, path, body) => {
+    expect(account).toBe("recipient");
+    expect(method).toBe("POST");
+    if (path.endsWith("/review")) return v;
+    if (path.endsWith("/counter-status")) return { messageId, counter: null };
+    if (path.endsWith("/result-status")) return { messageId, result: { state: "unavailable" } };
+    if (path.endsWith("/result-versions")) return { messageId, protocolVersion: 2, current: summary };
+    if (path.endsWith("/result-version-approval")) {
+      expect(body).toEqual(exact);
+      return read();
+    }
+    throw new Error(`Unexpected receipt check action: ${path}`);
+  });
+  const reply = { messageId, version: 2, agreement, resultDigest, approval: { acceptedAt: 10, workStarted: false } };
+  return { reply, exact, compareExchange };
+}
+
+async function showCleanRevision() {
+  await show();
+  await click("Check for partner proposal");
+  await click("Check attached result");
+  await vi.waitFor(() => expect(topic()).toContain("This revised artifact is no longer available."));
+  await vi.waitFor(() => expect(button("Check revised result approval")?.disabled,
+    "A clean profile must allow an explicit read of the exact revised approval").toBe(false));
+}
+
+it("P3714 clean recipient checks only the exact revised approval, without private marker or artifact", async () => {
+  let result: unknown;
+  let offline = true, accessLost = false;
+  const { reply, exact, compareExchange } = mockCleanRevisedApproval(() => {
+    if (offline) throw new Error("Fixture peer offline");
+    if (accessLost) throw new PortalError("forbidden", "Fixture message access was removed.", 403);
+    return result;
+  });
+  await showCleanRevision();
+  const before = request.mock.calls.length;
+  const check = mustButton("Check revised result approval");
+  const failure = "Portal could not verify approval for this exact revised result.";
+  const absent = "No approval is recorded for this exact revision.";
+  await act(() => { check.click(); check.click(); });
+  await vi.waitFor(() => expect(topic()).toContain(failure));
+  expect(topic()).not.toContain(absent);
+  expect(request.mock.calls).toHaveLength(before + 1);
+
+  offline = false;
+  await show();
+  expect(request.mock.calls).toHaveLength(before + 1);
+  for (const incorrect of [
+    { ...reply, resultDigest: "e".repeat(64) },
+    { ...reply, messageId: "a-different-message" },
+    { ...reply, agreement: { ...reply.agreement, digest: "b".repeat(64) } },
+    { ...reply, approval: { ...reply.approval, acceptedAt: 3 } },
+    { ...reply, approval: undefined },
+  ]) {
+    result = incorrect;
+    await click("Check revised result approval");
+    await vi.waitFor(() => expect(topic()).toContain(failure));
+    expect(topic()).not.toContain("Version 2 approval recorded");
+    expect(topic()).not.toContain(absent);
+  }
+  result = { ...reply, approval: null };
+  await click("Check revised result approval");
+  await vi.waitFor(() => expect(topic()).toContain(absent));
+  expect(topic()).not.toContain(failure);
+
+  result = reply;
+  await click("Check revised result approval");
+  await vi.waitFor(() => expect(topic()).toContain("Version 2 approval recorded"));
+  expect(topic()).not.toContain("This revision has not been approved.");
+  expect(topic()).toContain("This revised artifact is no longer available.");
+  expect(button("Open revised artifact")).toBeUndefined();
+
+  result = { ...reply, approval: null };
+  await click("Check revised result approval");
+  await vi.waitFor(() => expect(topic()).toContain(failure));
+  expect(topic()).toContain("Version 2 approval recorded");
+  expect(topic()).not.toContain(absent);
+
+  accessLost = true;
+  await click("Check revised result approval");
+  await vi.waitFor(() => expect(topic()).toContain("This approval receipt is no longer available."));
+  expect(topic()).not.toContain("Version 2 approval recorded");
+  expect(topic()).not.toContain("Revised result · Version 2");
+  expect(button("Check revised result approval")).toBeUndefined();
+  expect(request.mock.calls.slice(before)).toEqual(Array.from({ length: 10 }, () =>
+    ["recipient", "POST", `/orgs/${orgId}/partner-work-orders/received/result-version-approval`, exact]));
+  expect(compareExchange).not.toHaveBeenCalled();
+});
+
+it("P3714 clean recipient hides confirmed approval after leaving the workspace", async () => {
+  let complete!: (value: unknown) => void;
+  const held = new Promise(resolve => { complete = resolve; });
+  let result: unknown;
+  const { reply, exact, compareExchange } = mockCleanRevisedApproval(() => result);
+  await showCleanRevision();
+  const before = request.mock.calls.length;
+  result = reply;
+  await click("Check revised result approval");
+  await vi.waitFor(() => expect(topic()).toContain("Version 2 approval recorded"));
+  expect(topic()).toContain("Approval recorded for this revision.");
+
+  result = held;
+  const stale = mustButton("Check revised result approval");
+  await click("Check revised result approval");
+  expect(request.mock.calls.at(-1)?.[3]).toEqual(exact);
+  // Update the SDK context while this old component is still mounted. The
+  // settled request can trigger a child render before the parent rekeys it.
+  context.workspace = "a-different-workspace";
+  await act(async () => { complete(reply); await held; });
+  await vi.waitFor(() => expect(topic(), "A confirmed receipt cannot remain visible outside its opening workspace")
+    .not.toContain("Version 2 approval recorded"));
+  expect(topic()).not.toContain("Revised result · Version 2");
+  expect(topic()).not.toContain("Approval recorded for this revision.");
+  expect(button("Check revised result approval")).toBeUndefined();
+  await act(() => stale.click());
+  expect(request.mock.calls).toHaveLength(before + 2);
+  expect(compareExchange).not.toHaveBeenCalled();
+});
+
+it("P3714 retains a revised summary when both legacy workspace contexts are unset", async () => {
+  Object.assign(context, { workspace: undefined });
+  const { compareExchange } = mockCleanRevisedApproval(() => { throw new Error("No receipt read was requested"); });
+  await show();
+  await click("Check for partner proposal");
+  await click("Check attached result");
+  await vi.waitFor(() => expect(topic()).toContain("Revised result · Version 2"));
+  expect(topic()).toContain("This revised artifact is no longer available.");
+  expect(button("Check revised result approval")).toBeUndefined();
+  expect(request.mock.calls.filter(([, , path]) => path.endsWith("/result-version-approval"))).toHaveLength(0);
+  expect(compareExchange).not.toHaveBeenCalled();
+});
+
 it.each([1, 2])("retries a saved original result decision marker of type %i without sending", async (v) => {
   const response = verified(); response.proposal.accepted = true;
   const workspace = context.workspace;
@@ -1419,11 +1559,12 @@ it("P126 keeps original feedback readable after revocation without reopening the
     await click("Read original feedback");
     try {
       await act(async () => { context.workspace = "different-workspace"; release(feedback()); });
-      await vi.waitFor(() => expect(button("Read original feedback")?.disabled).toBe(false));
+      await vi.waitFor(() => expect(button("Read original feedback")).toBeUndefined());
       expect(topic()).not.toContain(note);
     } finally {
       context.workspace = workspace;
     }
+    await click("Check attached result");
     for (let i = 0; i < 2; i++) {
       await click("Read original feedback");
       await vi.waitFor(() => expect(topic()).toContain("Portal could not verify the original result feedback."));

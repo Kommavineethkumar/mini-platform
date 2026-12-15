@@ -233,7 +233,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       if (current === version.current) setOpening(false);
     }
   }
-  function revisionApproval(reply: Awaited<ReturnType<typeof api.readReceivedPartnerResultRevisionApproval>>, marker: PendingRevisionApproval) {
+  function revisionApproval(reply: Awaited<ReturnType<typeof api.readReceivedPartnerResultRevisionApproval>>, marker: Pick<PendingRevisionApproval, "resultDigest" | "publishedAt">) {
     const saved = reply?.approval;
     if (reply?.messageId !== messageId || reply.version !== 2 || !matchesAgreement(reply.agreement) ||
         reply.resultDigest !== marker.resultDigest || (saved !== null && (!saved || !Number.isSafeInteger(saved.acceptedAt) ||
@@ -314,6 +314,40 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     } finally {
       actionLock.current = false;
       if (next === version.current) setDeciding(false);
+    }
+  }
+  async function checkCurrentRevisionApproval(expected: api.PartnerResultVersion, reviewed: number) {
+    if (reviewed !== version.current || actionLock.current || !sameWorkspace() || revisionPending !== undefined ||
+        expected.version !== 2 || seenRevision.current !== expected.resultDigest) return;
+    const current = ++version.current;
+    const here = () => current === version.current && sameWorkspace();
+    const prior = confirmedRevision?.digest === expected.resultDigest && confirmedRevision.at >= expected.attachedAt
+      ? confirmedRevision : undefined;
+    actionLock.current = true;
+    setDeciding(true); setProblem("");
+    try {
+      const reply = await api.readReceivedPartnerResultRevisionApproval(account, org, conversationId, messageId, expected.resultDigest);
+      if (!here()) return;
+      const saved = revisionApproval(reply, { resultDigest: expected.resultDigest, publishedAt: expected.attachedAt });
+      if (prior && saved?.acceptedAt !== prior.at) throw new Error("Conflicting revised approval receipt");
+      if (!saved) {
+        if (expected.reviewState === "approved") throw new Error("Conflicting revised approval state");
+        setProblem("No approval is recorded for this exact revision.");
+        return;
+      }
+      setConfirmedRevision({ digest: expected.resultDigest, at: saved.acceptedAt });
+      setRevised(previous => previous?.resultDigest === expected.resultDigest && previous.attachedAt === expected.attachedAt
+        ? { ...previous, reviewState: "approved" } : previous);
+    } catch (error) {
+      if (!here()) return;
+      if ([401, 403, 404, 409].includes(toPortalError(error).status)) {
+        setConfirmedRevision(previous => previous?.digest === expected.resultDigest ? undefined : previous);
+        setRevised(undefined); setRevisedOpen(undefined);
+        setProblem("This approval receipt is no longer available. Check the attached result again.");
+      } else setProblem("Portal could not verify approval for this exact revised result.");
+    } finally {
+      actionLock.current = false;
+      if (current === version.current) setDeciding(false);
     }
   }
   function verifyDecision(reply: Awaited<ReturnType<typeof api.readReceivedPartnerResultDecision>>, expected?: string) {
@@ -552,8 +586,9 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     }
   }
   // A verified receipt outlives a lagging summary, but only for the exact displayed publication.
+  const openingWorkspace = inOpeningWorkspace();
   const revisedApprovalShown = revised && (revised.reviewState === "approved" ||
-    (inOpeningWorkspace() && confirmedRevision?.digest === revised.resultDigest && confirmedRevision.at >= revised.attachedAt));
+    (openingWorkspace && confirmedRevision?.digest === revised.resultDigest && confirmedRevision.at >= revised.attachedAt));
   const shownFeedback = originalFeedback ?? changes;
   const reviewed = version.current;
   return <div>
@@ -585,9 +620,11 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       {dismissibleRevision === revisionPending.nonce && <Button size="sm" disabled={deciding || busy || opening}
         onClick={() => void decideRevision(reviewed, undefined, true)}>Dismiss local revision approval check</Button>}
     </>}
-    {confirmedRevision && <p role="status">Version 2 approval recorded · {fmtTime(confirmedRevision.at)}. No work started.</p>}
-    {revised && <Section title={`Revised result · Version 2 · Agreement revision ${revised.agreement.revision}`}
+    {openingWorkspace && confirmedRevision && <p role="status">Version 2 approval recorded · {fmtTime(confirmedRevision.at)}. No work started.</p>}
+    {openingWorkspace && revised && <Section title={`Revised result · Version 2 · Agreement revision ${revised.agreement.revision}`}
       sub={revisedApprovalShown ? "Approval recorded for this revision." : "This revision has not been approved."}>
+      {revisionPending === undefined && <Button size="sm" disabled={deciding || busy || opening || !sameWorkspace()}
+        onClick={() => void checkCurrentRevisionApproval(revised, reviewed)}>Check revised result approval</Button>}
       <Button size="sm" disabled={busy || opening || deciding} onClick={() => void readOriginalFeedback(revised, reviewed)}>Read original feedback</Button>
       {revised.artifact ? <>
         <KV rows={[[ "Title", revised.artifact.title ], [ "Kind", revised.artifact.kind ], [ "Expires", fmtTime(revised.artifact.expiresAt) ]]} />
