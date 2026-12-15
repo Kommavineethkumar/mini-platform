@@ -243,6 +243,64 @@ const groupedNotices = () => {
 };
 const openThread = () => need([...root.querySelectorAll("button")].find(button => button.textContent === "Open thread"), "Open thread");
 
+it("P3735 does not reopen a grouped notice when a live refresh promotes its pending copy", async () => {
+  const { newest, earlier } = groupedNotices();
+  const unrelated = row("Unrelated notice");
+  let primaryRead = false, copyRead = false, unrelatedRead = false;
+  let releaseCopy!: () => void;
+  const held = new Promise<void>(resolve => { releaseCopy = resolve; });
+  world.request.mockImplementation(async (account, method, path) => {
+    expect(account).toBe("alpha");
+    if (method === "GET" && path === "/orgs/one/notifications") return { notifications: [
+      { ...newest, readAt: primaryRead ? 300 : null },
+      { ...earlier, body: earlier.title, readAt: copyRead ? 400 : null },
+      { ...unrelated, readAt: unrelatedRead ? 500 : null },
+    ] };
+    if (method === "POST" && path === "/orgs/one/notifications/new-copy/read") { primaryRead = true; return {}; }
+    if (method === "POST" && path === "/orgs/one/notifications/old-copy/read") { await held; copyRead = true; return {}; }
+    if (method === "POST" && path === "/orgs/one/notifications/notice-Unrelated%20notice/read") { unrelatedRead = true; return {}; }
+    throw new Error("Unexpected fixture request");
+  });
+  const forNotice = (notice: OrgNotification) => {
+    const title = need(notice.title, "notice title");
+    const item = need([...root.querySelectorAll("li")].find(li => li.textContent?.includes(title)), title);
+    return need(item.querySelector("button"), `Open for ${title}`);
+  };
+  const writes = () => world.request.mock.calls.filter(([, method]) => method === "POST").map(([, , path]) => path);
+  try {
+    await mount("alpha", "one");
+    await act(() => forNotice(newest).click());
+    await vi.waitFor(() => expect(writes()).toEqual([
+      "/orgs/one/notifications/new-copy/read", "/orgs/one/notifications/old-copy/read",
+    ]));
+    await act(() => publishLive(new Set(["tasks"])));
+    await vi.waitFor(() => expect(root.textContent).toContain(earlier.title));
+    expect(root.textContent).not.toContain(newest.title);
+    const promoted = forNotice(earlier);
+    await act(() => promoted.click());
+    expect(writes().filter(path => path === "/orgs/one/notifications/old-copy/read"),
+      "A promoted copy must not send a second read mark").toHaveLength(1);
+    expect(world.openBoard).toHaveBeenCalledTimes(1);
+    expect(promoted.disabled).toBe(true);
+    expect(root.querySelectorAll('[aria-label="Unread"]')).toHaveLength(2);
+
+    const other = forNotice(unrelated);
+    expect(other.disabled).toBe(false);
+    await act(() => other.click());
+    await vi.waitFor(() => expect(root.querySelectorAll('[aria-label="Unread"]')).toHaveLength(1));
+    expect(forNotice(earlier).disabled).toBe(true);
+    expect(world.openBoard).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => { releaseCopy(); });
+  }
+  await vi.waitFor(() => expect(root.querySelector('[aria-label="Unread"]')).toBeNull());
+  expect(writes()).toEqual([
+    "/orgs/one/notifications/new-copy/read", "/orgs/one/notifications/old-copy/read",
+    "/orgs/one/notifications/notice-Unrelated%20notice/read",
+  ]);
+  expect(forNotice(newest).disabled).toBe(false);
+});
+
 it("reads back a confirmed inbox mark when a grouped copy fails, then retries only the unread copy", async () => {
   const { newest, earlier } = groupedNotices();
   world.request

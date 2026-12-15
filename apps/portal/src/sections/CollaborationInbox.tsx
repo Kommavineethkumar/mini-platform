@@ -76,10 +76,13 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
   }, [rows.data]);
   const marking = useRef(new Set<string>());
   const [reading, setReading] = useState<ReadonlySet<string>>(new Set());
+  const isMarking = (id: string, also: readonly string[], pending: ReadonlySet<string> = marking.current) =>
+    pending.has(id) || also.some(copy => pending.has(copy));
   // `also`: unread copies of the same notice (whatNeedsMe lists them as one row); they are read with it.
   const mark = (id: string, failure: string, also: readonly string[] = []) => {
-    if (!active.current || marking.current.has(id)) return false;
-    marking.current.add(id);
+    if (!active.current || isMarking(id, also)) return false;
+    const ids = [id, ...also];
+    for (const copy of ids) marking.current.add(copy);
     setReading(new Set(marking.current));
     void (async () => {
       let confirmed = false;
@@ -92,14 +95,14 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
       } finally {
         // A failed duplicate must not make the already confirmed primary look unread until the next open.
         if (confirmed && active.current) await rows.reload();
-        marking.current.delete(id);
+        for (const copy of ids) marking.current.delete(copy);
         if (active.current) setReading(new Set(marking.current));
       }
     })();
     return true;
   };
   function openRow(item: OrgNotification, also: readonly string[] = []) {
-    if (!active.current || isAssignedPlanNotice(item) || (!item.readAt && !mark(item.id, "Could not mark this item as read. Open it again to retry.", also))) return;
+    if (!active.current || isAssignedPlanNotice(item) || isMarking(item.id, also) || (!item.readAt && !mark(item.id, "Could not mark this item as read. Open it again to retry.", also))) return;
     setReadError("");
     // A mention in a message opens its thread at that message, here in Portal's Messages.
     if (item.kind === "message") s.go("messages", { conversation: item.conversationId, message: item.messageId });
@@ -155,6 +158,7 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
   const noticeRow = (it: Extract<NeedItem, { type: "notice" }>) => {
     const item = it.notice;
     const words = notificationWords(item);
+    const markPending = isMarking(item.id, it.also, reading);
     return (
       <li key={it.key} class="portal-row pt-need" data-need={it.kind}>
         <Pill kind={KIND_PILL[it.kind].tone}>{KIND_PILL[it.kind].label}</Pill>
@@ -169,10 +173,10 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
             account={s.account} person={s.me.user.id} org={org} row={item} />}
         </div>
         {isAssignedPlanNotice(item) ? (
-          !item.readAt && <Button size="sm" disabled={reading.has(item.id)} onClick={() => {
+          !item.readAt && <Button size="sm" disabled={markPending} onClick={() => {
             if (mark(item.id, "Could not mark this item as read. Try again.", it.also)) setReadError("");
           }}>Mark as read</Button>
-        ) : <Button size="sm" disabled={reading.has(item.id)} onClick={() => { openRow(item, it.also); }}>
+        ) : <Button size="sm" disabled={markPending} onClick={() => { openRow(item, it.also); }}>
           {item.kind === "message" ? "Open message" : "Open thread"}
         </Button>}
         {!item.readAt && <span role="img" aria-label="Unread" class="pt-need-dot">●</span>}
