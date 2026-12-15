@@ -1584,6 +1584,57 @@ it("does not search or jump to interim IME candidates while the person is compos
   } finally { search.mockRestore(); }
 });
 
+it.each(["Next button", "Enter key"] as const)("does not step a retired Reader Find with its old %s", async trigger => {
+  const reader = session(), previous = reader.state;
+  const search = vi.spyOn(reader, "findInPages");
+  const model = buildModel([1, 2].map(pageNumber => ({ pageNumber, width: 612, height: 792, items: [
+    { str: "Distinct fixture passage", width: 180, transform: [12, 0, 0, 12, 20, 700] },
+  ] })));
+  const openFind = async () => {
+    await act(() => { key("f", { ctrlKey: true }); });
+    const field = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]')!;
+    await act(() => { field.value = "fixture"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await vi.waitFor(() => expect(host.querySelector(".findbar .count")?.textContent).toBe("1 of 2"));
+    return field;
+  };
+  const next = () => host.querySelector<HTMLButtonElement>('button[aria-label="Next match"]')!;
+  const announcement = () => host.querySelector('.sr[role="status"]')?.textContent ?? "";
+  const enter = (field: HTMLInputElement) => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  try {
+    await act(() => {
+      reader.state = { ...previous, model, pages: 2 };
+      reader.goto(1);
+      key("r");
+    });
+    expect(view()).toBe("reflow");
+    const field = await openFind();
+    const close = host.querySelector<HTMLButtonElement>('button[aria-label="Close find"]')!;
+    const retiredNext = next();
+    const reads = search.mock.calls.length, jumpCount = h.jumps.length;
+    await act(() => {
+      close.click();
+      if (trigger === "Next button") retiredNext.click();
+      else enter(field);
+    });
+    expect(host.querySelector(".findbar")).toBeNull();
+    expect(announcement()).not.toContain("Match 2 of 2");
+    expect(reader.state.page).toBe(1);
+    expect(h.jumps).toHaveLength(jumpCount);
+    expect(search).toHaveBeenCalledTimes(reads);
+
+    const fresh = await openFind();
+    await act(() => {
+      if (trigger === "Next button") next().click();
+      else enter(fresh);
+    });
+    expect(host.querySelector(".findbar .count")?.textContent).toBe("2 of 2");
+    expect(reader.state.page).toBe(2);
+  } finally {
+    search.mockRestore();
+    await act(() => { reader.state = previous; reader.observe(149); });
+  }
+});
+
 it("does not show or step through the previous Find results while newer text debounces", async () => {
   const search = vi.spyOn(h.sessions.at(-1)!, "findInPages").mockImplementation((q) => ({
     hits: [{ page: 1, ordinal: 0, snippet: q }, ...(q === "first" ? [{ page: 2, ordinal: 0, snippet: q }] : [])],

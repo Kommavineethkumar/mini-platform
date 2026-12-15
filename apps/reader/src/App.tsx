@@ -977,7 +977,7 @@ export function App() {
   const currentFindResult = () => !!query && !findComposition.current && layers.current.findOpen &&
     findRef.current?.value.trim() === query && session.state.status === "ready" && s.generation === session.state.generation;
   const stepFind = (dir: 1 | -1) => {
-    if (findComposition.current || !query || (findRef.current && findRef.current.value.trim() !== query)) return;
+    if (!currentFindResult()) return;
     if (view !== "page") { stepHit(dir); return; }
     const r = pf.step(dir);
     if (r) say(`Match ${r.n} of ${r.of}${r.atLeast ? "+" : ""}, page ${pageLabels?.[r.hit.page - 1] || r.hit.page}`);
