@@ -34,7 +34,16 @@ export interface PageViewProps {
 }
 
 /** A page's links for one document generation; `page` is null when its annotations could not be read (no links). */
-interface Links { doc: PdfDocument; gen: number; attempt: number; page: PdfPage | null; links: PageLink[] }
+interface Links { doc: PdfDocument; gen: number; n: number; attempt: number; page: PdfPage | null; links: PageLink[] }
+
+async function readLinks(doc: PdfDocument, gen: number, n: number, attempt: number): Promise<Links> {
+  try {
+    const page = await doc.getPage(n);
+    return { doc, gen, n, attempt, page, links: linksOf(await page.getAnnotations()) };
+  } catch {
+    return { doc, gen, n, attempt, page: null, links: [] };
+  }
+}
 
 /** The drawn text layer of one document generation: the items it was built from and its span for each. */
 interface TextItems { doc: PdfDocument; gen: number; items: PageItems; divs: readonly HTMLElement[] }
@@ -113,7 +122,13 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
   onLinkRef.current = onLink;
   const wantsLinks = onLink !== undefined;
   const [links, setLinks] = useState<Links | null>(null);
-  const linksNow = links !== null && links.doc === doc && links.gen === gen ? links : null;
+  const linksNow = links !== null && links.doc === doc && links.gen === gen && links.n === n ? links : null;
+  const linkRetry = useRef<Links>();
+  const [retryingLinks, setRetryingLinks] = useState(false);
+  useLayoutEffect(() => {
+    setRetryingLinks(false);
+    return () => { linkRetry.current = undefined; };
+  }, [doc, gen, n, live, wantsLinks, attempt]);
   const toBox = useMemo(() => (linksNow?.page ? linkBoxes(linksNow.page, rotation) : null), [linksNow, rotation]);
   const follow = useMemo(() => (t: LinkTarget) => onLinkRef.current?.(t), []);
 
@@ -155,18 +170,31 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
   }, [doc, n, gen]);
 
   // The page's links, read once per document generation while live and only when someone follows them. A result that
-  // lands after the page leaves, stops being live or changes generation is dropped. Retry a failed annotation read only
-  // when the person explicitly retries the page; a successful read (including an empty one) stays cached.
+  // lands after the page leaves, stops being live or changes generation is dropped. A full page Retry or the links-only
+  // control below can retry a failure; a successful read (including an empty one) stays cached.
   const haveLinks = linksNow !== null && (linksNow.page !== null || linksNow.attempt === attempt);
   useEffect(() => {
     if (!wantsLinks || !live || haveLinks) return;
     let stale = false;
-    const keep = (page: PdfPage | null, list: PageLink[]) => { if (!stale) setLinks({ doc, gen, attempt, page, links: list }); };
-    doc.getPage(n)
-      .then(async (page) => keep(page, linksOf(await page.getAnnotations())))
-      .catch(() => keep(null, []));
+    void readLinks(doc, gen, n, attempt).then((result) => { if (!stale) setLinks(result); });
     return () => { stale = true; };
   }, [doc, n, gen, live, wantsLinks, haveLinks, attempt]);
+
+  const retryLinks = (event: MouseEvent) => {
+    const page = pageRef.current, target = event.currentTarget;
+    if (!page || !(target instanceof HTMLElement) || !page.contains(target) || !live || !drawn || failed ||
+        !wantsLinks || linksNow?.page !== null || linksNow.attempt !== attempt || linkRetry.current) return;
+    const request = linksNow;
+    linkRetry.current = request;
+    if (page.ownerDocument.activeElement === target) page.focus({ preventScroll: true });
+    setRetryingLinks(true);
+    void readLinks(doc, gen, n, attempt).then((result) => {
+      if (linkRetry.current !== request) return;
+      linkRetry.current = undefined;
+      setLinks(result);
+      setRetryingLinks(false);
+    });
+  };
 
   // Draw while live; a new scale, rotation, document generation or retry cancels the old job and asks again.
   useEffect(() => {
@@ -306,6 +334,10 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
           The links stay held for the generation and come back without a second read. */}
       {wantsLinks && live && !failed && drawn && toBox && linksNow!.links.length > 0 && <LinkLayer links={linksNow!.links} toBox={toBox} onLink={follow} />}
       {textUnavailable && <p id={textFailureId} class="page-text-unavailable" role="status">Text selection is unavailable on this page.</p>}
+      {wantsLinks && live && drawn && !failed && linksNow?.page === null && linksNow.attempt === attempt &&
+        <div style={{ position: "absolute", insetBlockStart: 4, insetInlineEnd: 4, zIndex: 3 }}>
+          {retryingLinks ? <span role="status">Checking links…</span> : <Button size="sm" onClick={retryLinks}>Retry links</Button>}
+        </div>}
       {failed && (
         <div class="page-error">
           <p>This page could not be shown</p>

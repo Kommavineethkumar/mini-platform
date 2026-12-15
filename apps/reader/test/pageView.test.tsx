@@ -623,6 +623,45 @@ describe("PageView links", () => {
     expect(anchors()).toHaveLength(1);
   });
 
+  it.each(["link", "empty", "retired"] as const)("retries only a drawn Reader page's failed links (%s)", async outcome => {
+    const { at, draws, drawn, getAnnotations, getTextContent } = setup();
+    const onLink = vi.fn();
+    getAnnotations.mockRejectedValueOnce(new Error("annotations temporarily unavailable"));
+    await act(async () => { at(1, { onLink }); });
+    await flush();
+    await finishPicture(draws);
+    expect(drawn()).toBe(true);
+    expect(getAnnotations).toHaveBeenCalledTimes(1);
+    expect(anchors()).toHaveLength(0);
+    const retry = [...host.querySelectorAll("button")].find(b => b.textContent === "Retry links");
+    if (!retry) throw new Error("The drawn page is missing annotation-only Retry links");
+    const reads = getTextContent.mock.calls.length;
+    const held = later<PdfAnnotation[]>();
+    getAnnotations.mockImplementationOnce(() => held.promise);
+    await act(() => { retry.click(); retry.click(); });
+    await flush();
+    expect(getAnnotations).toHaveBeenCalledTimes(2);
+    expect(draws).toHaveLength(1);
+    expect(getTextContent).toHaveBeenCalledTimes(reads);
+    expect(drawn()).toBe(true);
+    if (outcome === "retired") {
+      getAnnotations.mockResolvedValueOnce([]);
+      await act(async () => { at(1, { onLink, gen: 2 }); });
+      await flush();
+      await finishPicture(draws);
+    }
+    await act(async () => { held.resolve(outcome === "empty" ? [] : [{ subtype: "Link", rect: [0, 0, 10, 10], dest: "fixture-anchor" }]); });
+    await flush();
+    expect(anchors()).toHaveLength(outcome === "link" ? 1 : 0);
+    expect([...host.querySelectorAll("button")].some(b => b.textContent === "Retry links")).toBe(false);
+    expect(getAnnotations).toHaveBeenCalledTimes(outcome === "retired" ? 3 : 2);
+    if (outcome !== "retired") {
+      expect(draws).toHaveLength(1);
+      expect(getTextContent).toHaveBeenCalledTimes(reads);
+    }
+    expect(onLink).not.toHaveBeenCalled();
+  });
+
   it("does not read annotations while the page is not live", async () => {
     const { at, draws, getAnnotations } = setup();
     const onLink = vi.fn();
