@@ -755,7 +755,7 @@ fn with_download_hooks<'a>(
     let on_start = {
         let target = target.clone();
         move |url: String, path: &mut PathBuf| {
-            *path = confine_download(&downloads, path);
+            *path = download_path(&downloads, path);
             if let Some(em) = target() {
                 let filename = path.file_name().map(|n| n.to_string_lossy().to_string());
                 em.emit("download", json!({ "state": "started", "url": url, "path": path.to_string_lossy(), "filename": filename }));

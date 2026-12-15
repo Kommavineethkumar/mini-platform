@@ -954,8 +954,23 @@ pub fn downloads_dir() -> Option<PathBuf> {
     Some(dir)
 }
 
+/// Where a download is saved: inside the downloads folder, under a name no entry there has yet, so a second
+/// "report.pdf" becomes "report (1).pdf" instead of failing (WebKit never replaces a file). The name the engine
+/// suggests was made unique against its own guess of the folder, which need not be this one, so it is checked again.
+pub fn download_path(downloads: &Path, wanted: &Path) -> PathBuf {
+    let path = confine_download(downloads, wanted);
+    // `symlink_metadata`, not `exists`: a dangling link is taken too, so nothing is written through it.
+    let taken = |p: &Path| p.symlink_metadata().is_ok();
+    if !taken(&path) {
+        return path;
+    }
+    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    (1u32..).map(|n| downloads.join(format!("{stem} ({n}){ext}"))).find(|p| !taken(p)).unwrap_or(path)
+}
+
 /// Keep a download inside the downloads folder, whatever name the page suggested.
-pub fn confine_download(downloads: &Path, wanted: &Path) -> PathBuf {
+fn confine_download(downloads: &Path, wanted: &Path) -> PathBuf {
     if wanted.parent() == Some(downloads) && wanted.file_name().is_some() {
         return wanted.to_path_buf();
     }
@@ -3063,6 +3078,22 @@ mod tests {
         assert_eq!(confine_download(dl, Path::new("/home/me/Downloads/sub/x.zip")), PathBuf::from("/home/me/Downloads/x.zip"));
         assert_eq!(confine_download(dl, Path::new("/")), PathBuf::from("/home/me/Downloads/download"));
         assert_eq!(confine_download(dl, Path::new("..")), PathBuf::from("/home/me/Downloads/download"));
+
+        // A name already in the folder is never reused, so a second save never replaces (or fails on) the first.
+        let dir = tempfile::tempdir().unwrap();
+        let dl = dir.path();
+        assert_eq!(download_path(dl, &dl.join("a.pdf")), dl.join("a.pdf"));
+        std::fs::write(dl.join("a.pdf"), b"first").unwrap();
+        assert_eq!(download_path(dl, &dl.join("a.pdf")), dl.join("a (1).pdf"));
+        std::fs::write(dl.join("a (1).pdf"), b"second").unwrap();
+        assert_eq!(download_path(dl, Path::new("/etc/a.pdf")), dl.join("a (2).pdf"));
+        std::fs::write(dl.join("notes"), b"").unwrap();
+        assert_eq!(download_path(dl, &dl.join("notes")), dl.join("notes (1)"));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dl.join("nowhere"), dl.join("link.txt")).unwrap();
+            assert_eq!(download_path(dl, &dl.join("link.txt")), dl.join("link (1).txt"));
+        }
     }
 
     #[test]

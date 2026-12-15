@@ -177,8 +177,15 @@ export function receiveSystemApps(raw: unknown): boolean {
   return true;
 }
 
-/** Longest app name the failure line shows, so an odd name cannot fill the toast. */
-const FAILED_NAME_MAX = 60;
+/** Longest name a toast line shows, so an odd name cannot fill the toast. */
+const TOAST_NAME_MAX = 60;
+
+/** A name from the desktop, trimmed and cut to fit a toast line; "" when there is none. */
+function toastName(raw: unknown): string {
+  // Count characters, not UTF-16 units, so the cut never splits an emoji in a name.
+  const given = Array.from(typeof raw === "string" ? raw.trim() : "");
+  return given.length > TOAST_NAME_MAX ? `${given.slice(0, TOAST_NAME_MAX - 1).join("")}…` : given.join("");
+}
 
 /**
  * The desktop could not open an OS application picked in the palette: `{name}`. Says so in plain words through `say`
@@ -186,10 +193,21 @@ const FAILED_NAME_MAX = 60;
  */
 export function receiveSystemAppFailed(raw: unknown, say: (text: string) => void): boolean {
   if (!isObj(raw)) return false;
-  // Count characters, not UTF-16 units, so the cut never splits an emoji in an app's name.
-  const given = Array.from(typeof raw.name === "string" ? raw.name.trim() : "");
-  const name = given.length > FAILED_NAME_MAX ? `${given.slice(0, FAILED_NAME_MAX - 1).join("")}…` : given.join("");
+  const name = toastName(raw.name);
   say(name ? `Mini could not open ${name}.` : "Mini could not open that app.");
+  return true;
+}
+
+/**
+ * A file an app saved from its frame finished downloading, or did not: `{state: "completed" | "failed", filename?}`.
+ * Says where it went, or that it was not saved, through `say`. Shows the file's name, never its path.
+ */
+export function receiveDownload(raw: unknown, say: (text: string) => void): boolean {
+  if (!isObj(raw)) return false;
+  const name = toastName(raw.filename);
+  if (raw.state === "completed") say(name ? `Saved ${name} to Downloads.` : "Saved to Downloads.");
+  else if (raw.state === "failed") say(name ? `Could not save ${name}.` : "Could not save the file.");
+  else return false;
   return true;
 }
 
