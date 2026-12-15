@@ -9,7 +9,7 @@ import { ConfirmHost, ToastHost } from "./kitx";
 import { SessionProvider, useBoot } from "./session";
 import { approverWords, normWorkspaceAccess, pendingWords, sentWords } from "./workspaceAccess";
 
-const state = vi.hoisted(() => ({ waiting: [] as unknown[], posts: [] as { path: string; body: unknown }[], fail: false, listStatus: 200, reads: 0, holdList: undefined as Promise<void> | undefined, holdRetry: undefined as Promise<void> | undefined, holdDecision: undefined as Promise<void> | undefined, attempts: 0, decisionUnavailable: false }));
+const state = vi.hoisted(() => ({ waiting: [] as unknown[], posts: [] as { path: string; body: unknown }[], fail: false, listStatus: 200, reads: 0, holdList: undefined as Promise<void> | undefined, holdRetry: undefined as Promise<void> | undefined, holdDecision: undefined as Promise<void> | undefined, attempts: 0, decisionUnavailable: false, queueReply: undefined as object | undefined }));
 
 vi.mock("./host", async (orig) => {
   const real = await orig<typeof import("./host")>();
@@ -30,7 +30,7 @@ vi.mock("./host", async (orig) => {
             if (state.posts.length && state.holdList) await state.holdList;
             if (state.holdRetry) await state.holdRetry;
             if (state.listStatus !== 200) throw { status: state.listStatus, message: "fixture approval list unavailable" };
-            return { available: [], toDecide: state.waiting };
+            return state.queueReply ?? { available: [], toDecide: state.waiting };
           }
           if (method === "POST") {
             state.attempts++;
@@ -58,7 +58,7 @@ function Harness({ open = true }: { open?: boolean }) {
 }
 const waiting = () => [{ id: "war_1", workspaceId: "ws_platform", workspaceName: "Platform", status: "pending", createdAt: Date.now() - 60_000,
   requester: { userId: "u_ines", name: "Ines Ferreira", email: "ines@acme.test" } }];
-beforeEach(() => { state.waiting = waiting(); state.posts.length = 0; state.fail = false; state.listStatus = 200; state.reads = 0; state.holdList = undefined; state.holdRetry = undefined; state.holdDecision = undefined; state.attempts = 0; state.decisionUnavailable = false; document.body.append(root); });
+beforeEach(() => { state.waiting = waiting(); state.posts.length = 0; state.fail = false; state.listStatus = 200; state.reads = 0; state.holdList = undefined; state.holdRetry = undefined; state.holdDecision = undefined; state.attempts = 0; state.decisionUnavailable = false; state.queueReply = undefined; document.body.append(root); });
 afterEach(() => { press("Cancel"); act(() => render(null, root)); root.remove(); });
 const mount = () => act(() => render(h(Harness, { open: true }), root));
 
@@ -185,6 +185,62 @@ it.each(["still pending", "not in the queue"])("checks without resending an unco
   }
   expect(state.reads).toBeGreaterThanOrEqual(reads + 1);
   expect(state.posts).toHaveLength(outcome === "still pending" ? 1 : 0);
+});
+
+const incompleteQueues = ["missing list", "incomplete row"] as const;
+const incompleteQueue = (kind: typeof incompleteQueues[number]) => kind === "missing list" ? { available: [] } :
+  { available: [], toDecide: [{ ...waiting()[0], requester: { name: "Incomplete requester" } }] };
+
+it.each(incompleteQueues)("P3747 offers recovery rather than an empty approval list for a %s", async kind => {
+  state.queueReply = incompleteQueue(kind);
+  mount();
+  await vi.waitFor(() => expect(root.textContent, "Incomplete workspace approval data is unavailable, not empty").toContain("Could not check workspace access requests."));
+  expect(root.textContent).not.toContain("wants to join");
+  expect(state.reads).toBe(1);
+  state.queueReply = { toDecide: [] };
+  press("Retry workspace requests");
+  await vi.waitFor(() => {
+    expect(state.reads).toBe(2);
+    expect(root.textContent).not.toContain("Workspace access");
+  });
+  expect(state.attempts).toBe(0);
+});
+
+it.each(incompleteQueues)("P3747 does not treat a %s as a missing exact request after a lost decision", async kind => {
+  state.decisionUnavailable = true;
+  mount();
+  await findText("Ines Ferreira wants to join Platform");
+  press("Approve");
+  await findText("Add Ines Ferreira to Platform?");
+  press("Approve");
+  await findText("Portal did not confirm this decision");
+  expect(state.attempts).toBe(1);
+
+  state.queueReply = incompleteQueue(kind);
+  press("Check pending request");
+  await vi.waitFor(() => expect(root.textContent, "Incomplete workspace approval data is unavailable, not empty").toContain("Could not check whether the original request is still pending."));
+  expect(root.textContent).not.toContain("The original request is not in the pending list");
+  const control = (label: string) => [...root.querySelectorAll<HTMLButtonElement>(".decide-row button")].find(b => b.textContent === label);
+  expect(control("Approve")?.disabled).toBe(true);
+  expect(control("Deny")?.disabled).toBe(true);
+  expect(control("Check pending request")?.disabled).toBe(false);
+
+  state.queueReply = { toDecide: [] };
+  press("Check pending request");
+  await findText("The original request is not in the pending list as reviewed.");
+  expect(root.textContent).toContain("This does not confirm how it was decided.");
+  expect(control("Approve")?.disabled).toBe(true);
+  expect(control("Deny")?.disabled).toBe(true);
+  expect(state.attempts).toBe(1);
+
+  state.queueReply = undefined;
+  press("Check pending request");
+  await findText("This exact request is still pending.");
+  expect(control("Approve")?.disabled).toBe(false);
+  expect(control("Deny")?.disabled).toBe(false);
+  expect(state.reads).toBe(4);
+  expect(state.attempts).toBe(1);
+  expect(state.posts).toEqual([]);
 });
 
 it.each(["in flight", "unconfirmed"] as const)("keeps the same workspace decision fenced through a failed list refresh (%s)", async phase => {

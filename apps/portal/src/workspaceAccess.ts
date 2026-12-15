@@ -50,8 +50,21 @@ export function normWorkspaceAccess(raw: any): WorkspaceAccess {
   };
 }
 
+const readOverview = (account: string, org: string) => req(account, "GET", `/orgs/${enc(org)}/workspace-access`);
+
 export async function workspaceAccess(account: string, org: string): Promise<WorkspaceAccess> {
-  return normWorkspaceAccess(await req(account, "GET", `/orgs/${enc(org)}/workspace-access`));
+  return normWorkspaceAccess(await readOverview(account, org));
+}
+
+// The manager's queue cannot infer an empty result from a partial overview.
+export async function workspaceAccessToDecide(account: string, org: string): Promise<AccessRequest[]> {
+  const { toDecide } = (await readOverview(account, org)) ?? {};
+  if (!Array.isArray(toDecide) || toDecide.some(row => !str(row?.id).trim() ||
+      !str(row?.workspaceId).trim() || !str(row?.requester?.userId).trim() || row.status !== "pending" ||
+      !Number.isSafeInteger(row.createdAt) || row.createdAt <= 0)) {
+    throw new Error("Portal returned an incomplete workspace approval list.");
+  }
+  return normWorkspaceAccess({ toDecide }).toDecide;
 }
 
 /** Prefer the exact read. Only a Portal lacking the route needs the paged compatibility read. */

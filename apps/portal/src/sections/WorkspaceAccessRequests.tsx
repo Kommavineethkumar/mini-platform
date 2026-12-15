@@ -6,7 +6,7 @@ import { confirmDialog, run, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
 import { bare } from "../util";
 import { toPortalError } from "../host";
-import { decideWorkspaceAccess, workspaceAccess, type AccessRequest } from "../workspaceAccess";
+import { decideWorkspaceAccess, workspaceAccessToDecide, type AccessRequest } from "../workspaceAccess";
 
 export function WorkspaceAccessRequests({ org, onDecided }: { org: string; onDecided?: () => void }) {
   const s = useSession();
@@ -17,7 +17,7 @@ type DecisionCheck = "sending" | "check";
 const UNCONFIRMED = "Portal did not confirm this decision. Check whether the request is still pending before deciding again.";
 
 function AccessQueue({ account, org, onDecided }: { account: string; org: string; onDecided?: () => void }) {
-  const res = useResource(() => workspaceAccess(account, org), [account, org], false, ["members"]);
+  const res = useResource(() => workspaceAccessToDecide(account, org), [account, org], false, ["members"]);
   // Keep a confirmed decision out of stale queue reads, but leave other requests visible.
   const [settled, setSettled] = useState(() => new Set<string>());
   const requestKey = (r: AccessRequest) => JSON.stringify([bare(r.workspaceId), r.id]);
@@ -43,7 +43,7 @@ function AccessQueue({ account, org, onDecided }: { account: string; org: string
       <Banner tone="warn">Could not check workspace access requests. <LinkButton onClick={retry}>Retry workspace requests</LinkButton></Banner>
     </Section>
   );
-  const waiting = (res.data?.toDecide ?? []).filter(r => !settled.has(requestKey(r)));
+  const waiting = (res.data ?? []).filter(r => !settled.has(requestKey(r)));
   if (!waiting.length) return res.loading ? (
     <Section title="Workspace access"><p role="status">Checking workspace access requests…</p></Section>
   ) : null;
@@ -118,9 +118,9 @@ function AccessRow({ r, account, org, onDecided, check, getCheck, setCheck }: {
     review.current = scope;
     try {
       await wrap(async () => {
-        const latest = await workspaceAccess(account, org);
+        const latest = await workspaceAccessToDecide(account, org);
         if (scope.signal.aborted) return;
-        const same = latest.toDecide.some(next => next.id === r.id && next.workspaceId === r.workspaceId &&
+        const same = latest.some(next => next.id === r.id && next.workspaceId === r.workspaceId &&
           next.requesterId === r.requesterId && next.workspaceName === r.workspaceName &&
           next.requester === r.requester && next.createdAt === r.createdAt);
         if (!same) {
