@@ -51,6 +51,7 @@ export function AssignedAgentPlanReview({ read, signoff, changes, readRevision, 
   const composingNow = useRef(false);
   const setComposing = (value: boolean) => { composingNow.current = value; paintComposing(value); };
   const setEditing = (value?: symbol) => { setComposing(false); exactEdit.current = value; showEditing(value); };
+  const hasUnsentOriginalFeedback = () => !!exactEdit.current && (composingNow.current || !!currentFeedback.current);
   const live = useRef(true);
   const lock = useRef(false);
   useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; },[]);
@@ -60,9 +61,8 @@ export function AssignedAgentPlanReview({ read, signoff, changes, readRevision, 
     const read = () => {
       if (!active()) return;
       if (decision === "changes") return successorFeedbackDraft.current?.() ?? revisedFeedbackDraft.current?.();
-      if (lock.current || decision !== "missing" || !exactEdit.current) return;
-      if (composingNow.current) return "composing" as const;
-      if (currentFeedback.current) return feedbackVersion.current;
+      if (lock.current || decision !== "missing" || !hasUnsentOriginalFeedback()) return;
+      return composingNow.current ? "composing" : feedbackVersion.current;
     };
     feedbackDraft.current = read;
     return () => { if (feedbackDraft.current === read) feedbackDraft.current = undefined; };
@@ -125,6 +125,7 @@ export function AssignedAgentPlanReview({ read, signoff, changes, readRevision, 
     const oldDecision = decision;
     const note = planFeedback(currentFeedback.current);
     if (action === "sign" && exactEdit.current) return;
+    if (action === "check" && decision === "missing" && hasUnsentOriginalFeedback()) return;
     if (action === "changes" && (composingNow.current || !note || !plan.supportsChangeRequests || !editing || editing !== exactEdit.current)) return;
     lock.current = true;
     setDecision("busy");
@@ -199,6 +200,8 @@ export function AssignedAgentPlanReview({ read, signoff, changes, readRevision, 
     return [second, exactText(v3, child)] as const;
   };
 
+  const checkingBlockedByDraft = decision === "missing" && hasUnsentOriginalFeedback();
+
   return <section aria-label="Agent text plan">
     {state === "idle" && <Button onClick={() => void open()}>Open Agent text plan</Button>}
     {state === "loading" && <p class="gate-p" role="status">Checking for an Agent text plan…</p>}
@@ -226,7 +229,8 @@ export function AssignedAgentPlanReview({ read, signoff, changes, readRevision, 
         <Button disabled={composing || !planFeedback(feedback)} onClick={() => void actOnPlan("changes")}>Confirm change request</Button>
         <Button onClick={() => { if (!lock.current && editing === exactEdit.current) { setEditing(); setFeedback(""); } }}>Cancel change request</Button>
       </> : <Button onClick={() => { if (!lock.current && !exactEdit.current) setEditing(Symbol()); }}>Request changes to text plan</Button>)}
-      {decision !== "signed" && decision !== "changes" && <Button disabled={decision === "busy"}
+      {checkingBlockedByDraft && <p class="gate-p" role="status">Finish or cancel your plan feedback before checking sign-off.</p>}
+      {decision !== "signed" && decision !== "changes" && <Button disabled={decision === "busy" || checkingBlockedByDraft}
         onClick={() => void actOnPlan("check")}>{decision === "changes_uncertain" ? "Check plan change receipt" : "Check plan sign-off"}</Button>}
       {decision === "busy" && <p class="gate-p" role="status">Checking the plan sign-off…</p>}
       {decision === "missing" && <p class="gate-p" role="status">No matching plan sign-off is recorded.</p>}

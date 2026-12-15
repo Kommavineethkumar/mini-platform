@@ -2174,6 +2174,80 @@ describe("unsent Team Board plan feedback on passive close", () => {
     expectNoWrites();
   });
 
+  it.each(["typed", "composing"] as const)("keeps %s original Agent feedback when checking plan sign-off", async mode => {
+    await mount();
+    const field = await openFeedback("feedback-a");
+    const check = must(button("Check plan sign-off", must(review())));
+    const realFixture = must(sdk.mini.portal.request.getMockImplementation());
+    const signOffReads = vi.fn();
+    let fail = true;
+    sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+      if (method === "GET" && path === "tasks/feedback-a/assigned-agent/review-plan/plan-feedback-a/sign-off") {
+        signOffReads();
+        if (fail) throw new MiniApiError("network_error", "Synthetic sign-off unavailable", 503);
+      }
+      return realFixture(account, method, path, body);
+    });
+    const text = "  Check the deployment notes.\nReview rollback.  ";
+    const interim = mode === "composing" ? "下書き" : text;
+    const reads = sdk.mini.portal.request.mock.calls.length;
+    const localWrites = sdk.mini.kv.set.mock.calls.length;
+    await act(() => {
+      field.focus();
+      if (mode === "composing") field.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      field.value = interim;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      // A queued Check can run before the button has repainted as disabled.
+      expect(check.disabled).toBe(false);
+      check.click();
+    });
+    await flush(3);
+    expect.soft(signOffReads, "unsent original feedback must block the sign-off read").not.toHaveBeenCalled();
+    expect.soft(field.isConnected, "the original feedback editor must stay mounted").toBe(true);
+    expect.soft(check.disabled).toBe(true);
+    expect.soft(review()?.textContent).toContain("Finish or cancel your plan feedback before checking sign-off.");
+    expectNoWrites();
+    if (!field.isConnected || !check.disabled) return;
+    expect(sdk.mini.portal.request).toHaveBeenCalledTimes(reads);
+    expect(field.value).toBe(interim);
+    expect(document.activeElement).toBe(field);
+
+    if (mode === "composing") {
+      await dismiss("backdrop", field);
+      expect(review()?.textContent).not.toContain("Discard unsent plan feedback?");
+      expect(field.isConnected).toBe(true);
+      await act(() => {
+        field.value = text;
+        field.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      });
+    }
+    await dismiss("backdrop", field);
+    expect(review()?.textContent).toContain("Discard unsent plan feedback?");
+    await act(() => must(button("Keep editing", must(review()))).click());
+    expect(field.value).toBe(text);
+    expect(document.activeElement).toBe(field);
+
+    await act(() => must(button("Cancel change request", must(review()))).click());
+    const cleanCheck = must(button("Check plan sign-off", must(review())));
+    expect(cleanCheck.disabled).toBe(false);
+    expect(review()?.textContent).not.toContain("Finish or cancel your plan feedback before checking sign-off.");
+    await act(() => { cleanCheck.click(); cleanCheck.click(); });
+    await vi.waitFor(() => expect(review()?.textContent).toContain("Mini could not check the plan sign-off."));
+    expect(signOffReads).toHaveBeenCalledTimes(1);
+    fail = false;
+    await act(() => must(button("Check plan sign-off", must(review()))).click());
+    await vi.waitFor(() => expect(button("Request changes to text plan")?.disabled).toBe(false));
+    expect(signOffReads).toHaveBeenCalledTimes(2);
+    expect(sdk.mini.kv.set).toHaveBeenCalledTimes(localWrites);
+    expect(review()?.textContent).toContain("Plan for feedback-a");
+    await dismiss("backdrop", field);
+    expect(review()).toBeNull();
+    const decoy = await openFeedback("feedback-b");
+    expect(review()?.textContent).toContain("Plan for feedback-b");
+    expect(decoy.value).toBe("");
+    expectNoWrites();
+  });
+
   it("continues composing on a passive close and still closes a clean feedback review", async () => {
     await mount();
     const field = await openFeedback("feedback-a");
