@@ -3309,6 +3309,80 @@ describe("Comments on frames", () => {
     expect(button("Retry local cleanup")).toBeNull();
   });
 
+  it.each(["clear marker", "keep newer draft", "lose access"] as const)(
+    "keeps confirmed reply cleanup local after a teammate resolves its thread (%s)", async outcome => {
+      const asha = await teammate();
+      await twoFrames(asha);
+      const notes = await notesOf();
+      const thread = noteId("t") as ThreadId;
+      await notes.update(thread, newThread("asha1:1", ASHA, "Review before close", 1));
+      const local = fakeKv();
+      const exchange = local.compareExchange;
+      let refused = false;
+      const key = `canvas-feedback-draft:${JSON.stringify([teamScope("member").key, "usr_me", FEEDBACK_ROOM, thread, "reply"])}`;
+      const cleanup = vi.fn(async (...args: Parameters<typeof exchange>) => {
+        if (!refused && args[0] === key && (args[1] as { sending?: string } | undefined)?.sending && args[2] === undefined) {
+          refused = true;
+          throw new Error("Fixture refused the first local reply cleanup");
+        }
+        return exchange(...args);
+      });
+      local.compareExchange = cleanup;
+      mocks.kv = local;
+      await mount(teamScope("member"));
+      await pickFrame(1);
+      await click(commentButton());
+      await openReply();
+      await waitFor(() => expect(field("Reply to Asha")?.readOnly).toBe(false));
+      const editor = must(field("Reply to Asha"), "reply editor");
+      const text = "One confirmed reply";
+      await act(() => { editor.value = text; editor.dispatchEvent(new Event("input", { bubbles: true })); });
+      await waitFor(() => expect(local.store.get(key)).toEqual({ text }));
+      await click(editor.closest("form")?.querySelector('button[type="submit"]') ?? null);
+      await waitFor(() => expect(host.textContent).toContain("Reply sent."));
+      await waitFor(() => expect(button("Retry local cleanup")).not.toBeNull());
+      const replies = () => notes.entries().filter(row => row.value.kind === "reply");
+      const sent = must(replies()[0], "confirmed reply");
+      expect(local.store.get(key)).toEqual({ text, sending: sent.id });
+
+      await act(async () => { await notes.patch(thread, resolution(ASHA, 3), must(notes.get(thread), "thread").value); });
+      await waitFor(() => expect(host.textContent).toContain("Resolved by Asha"));
+      const row = must(shownThreads().find(li => li.querySelector(".chat-body")?.textContent === "Review before close"));
+      expect(row.querySelector('button[type="submit"]')).toBeNull();
+      expect(row.querySelector<HTMLTextAreaElement>("textarea[readonly]")?.value).toBe(text);
+      const retry = [...row.querySelectorAll("button")].find(b => b.textContent === "Retry local cleanup");
+      expect(retry, "resolved thread should still offer the author's local cleanup").toBeDefined();
+      const wire = net.room(FEEDBACK_ROOM), writes = wire.log.length;
+      const newer = "  A newer private reply\nwith exact spacing  ";
+      if (outcome === "keep newer draft") {
+        expect(await exchange(key, local.store.get(key), undefined)).toBe(true);
+        expect(await exchange(key, undefined, { text: newer })).toBe(true);
+      }
+      const attempts = () => cleanup.mock.calls.filter(([k, old, value]) => k === key &&
+        !!(old as { sending?: string } | undefined)?.sending && value === undefined).length;
+      expect(attempts()).toBe(1);
+      if (outcome === "lose access") {
+        await act(() => wire.status("access-removed"));
+        await waitFor(() => expect(retry?.isConnected).toBe(false));
+        await act(() => retry?.click());
+        expect(button("Retry local cleanup")).toBeNull();
+        expect(attempts()).toBe(1);
+        expect(local.store.get(key)).toEqual({ text, sending: sent.id });
+      } else {
+        await click(must(retry));
+        await waitFor(() => expect(button("Retry local cleanup")).toBeNull());
+        await waitFor(() => expect(local.store.get(key)).toEqual(outcome === "keep newer draft" ? { text: newer } : undefined));
+        await waitFor(() => expect(row.querySelector<HTMLTextAreaElement>("textarea[readonly]")?.value)
+          .toBe(outcome === "keep newer draft" ? newer : undefined));
+        expect(host.textContent).toContain("Resolved by Asha");
+        expect(attempts()).toBe(2);
+      }
+      expect(wire.log).toHaveLength(writes);
+      expect(wire.entries.get(thread)?.value).toMatchObject({ resolved: { by: ASHA } });
+      expect([...wire.entries].filter(([id, record]) => id.startsWith("r:") && !record.tomb).map(([id]) => id)).toEqual([sent.id]);
+    },
+  );
+
   it("keeps the private draft instead of posting if its frame is removed while the send is reserved", async () => {
     const asha = await teammate();
     await twoFrames(asha);

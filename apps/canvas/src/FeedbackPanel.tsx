@@ -576,6 +576,11 @@ function SavedFeedbackComposer(p: {
     const stop = mini.activeInterval(inspect, 500, { resume: "always" });
     return () => { unsubscribe(); stop(); };
   }, [d.sending, d.confirmed, d.text, p.room, targetId, kind, p.me.id]);
+  // A confirmed delivery can still leave a local copy when a teammate resolves this thread.
+  const canRetryCleanup = () => d.cleanupFailed && p.visible !== false && p.room.capabilities.canRead &&
+    (p.room.status === "live" || p.room.status === "offline") &&
+    (p.room.scope.kind === "personal" || p.room.scope.self?.id === p.me.id) &&
+    feedbackDraftKey(p.room, p.me.id, targetId, kind) === p.storageKey;
   // The reply form can close without unsubscribing from delivery for the still-mounted thread.
   if (p.visible === false || (p.copyLabel && !p.checkingCopy && !d.readFailed && (!d.ready || !d.text))) return null;
   return <>
@@ -628,7 +633,9 @@ function SavedFeedbackComposer(p: {
         }}>Discard local copy</Button>
       </> : <Button size="sm" kind="ghost" class="flush" onClick={() => confirmDiscard(d.text)}>Discard draft…</Button>}
     </div>}
-    {d.cleanupFailed && !p.copyLabel && <Button size="sm" kind="ghost" onClick={d.retryCleanup}>Retry local cleanup</Button>}
+    {canRetryCleanup() && <Button size="sm" kind="ghost" onClick={event => {
+      if ((event.currentTarget as HTMLButtonElement).isConnected && canRetryCleanup()) d.retryCleanup();
+    }}>Retry local cleanup</Button>}
     <p class="chat-note" role="status">{d.confirmed ? (kind === "reply" ? "Reply sent." : "Comment sent.") : d.sending
       ? waiting ? "Waiting to send when Canvas reconnects. No need to send it again."
         : "Delivery not confirmed. Mini won't send this comment again from the draft."
