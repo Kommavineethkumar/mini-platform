@@ -29062,3 +29062,16 @@ In one authorized Portal read, resolve the exact organization, work order, decis
 **Keep out:** No new login, provider routes, credential handling, invitation delivery, grants, provisioning, external probes, installation or deployment. Do not infer readiness from the configured flag or claim that a browser or device path was tested from API evidence.
 
 **Accept:** Use two same-name organisations on synthetic Portal origins. Saving enabled settings must not report working SSO. A failed or old-version read must not look ready. Prove one deliberate preview with no write or auth request and hold a reply across account, organisation, origin, and settings revision changes. In a separate disposable first-teammate rehearsal, verify ordinary invite and sign-in for only the intended workspace; keep public reachability, sign-in, device review, and first-app checks separate. Record renderer, installed and deployed evidence independently.
+
+
+## Prompt 3428: Leave a shared shift marker on one Agent work order
+
+**Status: Proposed.** Work Order History reconstructs retained milestones, but the next shift cannot tell which shared milestone the outgoing shift used. This is not accountable-person transfer (#129), a run handoff (#43), or acknowledgment of a checkpoint (#3418).
+
+**Build:** Let an authorized manager of the producing workspace choose one exact shared delivery-submitted milestone for the current revision or, if already recorded, its exact shared verdict milestone. Start from an already visible work order; no generic timeline rows or report-body read. Preview who can see the marker. **Leave shift marker** deliberately saves one bounded current pointer for that order, with server time, canonical scope, revision, and exact milestone identity. The write must recheck both current marker and reviewed source in one transaction; a new verdict, revision, or competing marker requires fresh review. Use an explicitly stated short retention window.
+
+Either still-authorized team can deliberately check the marker after reopening. Show the exact marker as historical and whether the current revision or verdict has advanced; it is not evidence of current approval or complete history. Use existing order and milestone visibility for both reads. A milestone outside the visible timeline may still be verified from its exact retained record. If that canonical record or its permission is gone, show no details. Never substitute another row or guess from a timestamp. The save check must match the reviewed verdict separately from the revision binding. After a lost write reply, check the same attempt without resaving. Outside, former, and wrong-scope viewers must not learn the marker exists.
+
+**Keep out:** No free text, report content, digest display, general audit projection, broadcast, polling, alerts, acknowledgment, dispatch, assignments, grants, or task changes.
+
+**Accept:** In a disposable two-team Portal and rendered fixture, verify a restarted requester can check exactly the producer’s marker and cannot publish one. Cover same-title work orders, tied timestamps, two competing saves, a late submit or verdict, a lost reply, retention and a held reply after switching orders. Test former members/outsiders and unchanged task, run, grant, and acceptance state. Report installed proof separately.
