@@ -636,6 +636,14 @@ function EarlierDrafts(p: { isOpen(): boolean; kv: Kv; workspace: string; scope:
     return () => { live = false; };
   }, [page, p.kv, p.workspace, p.scope, p.author, p.session, refresh]);
   const changePage = (next: number | null) => { setReview(null); setResult(null); setProblem(null); setReadFailed(false); setPage(next); };
+  const pageFrom = (next: number, event: MouseEvent) => {
+    const from = event.currentTarget as HTMLButtonElement;
+    const title = heading.current;
+    if (!p.isOpen() || discardPending.current || !from.isConnected || !title?.isConnected) return;
+    // These controls can disappear while loading; keep an owned keyboard position in this disclosure.
+    if (from.ownerDocument.activeElement === from) title.focus({ preventScroll: true });
+    changePage(next);
+  };
   const confirmDiscard = async () => {
     if (!p.isOpen() || !review || activeReview.current !== review || discardPending.current || review.session === p.session) return;
     discardPending.current = true;
@@ -687,8 +695,8 @@ function EarlierDrafts(p: { isOpen(): boolean; kv: Kv; workspace: string; scope:
       </div>)}
     </div>)}
     <div class="group">
-      {page > 0 && <Button size="sm" kind="ghost" disabled={discarding} onClick={() => changePage(page - 1)}>Previous page</Button>}
-      {result?.hasMore && <Button size="sm" kind="ghost" disabled={discarding} onClick={() => changePage(page + 1)}>Next page</Button>}
+      {page > 0 && <Button size="sm" kind="ghost" disabled={discarding} onClick={event => pageFrom(page - 1, event)}>Previous page</Button>}
+      {result?.hasMore && <Button size="sm" kind="ghost" disabled={discarding} onClick={event => pageFrom(page + 1, event)}>Next page</Button>}
       <Button size="sm" kind="ghost" disabled={discarding} onClick={() => changePage(null)}>Hide earlier drafts</Button>
     </div>
   </section>;

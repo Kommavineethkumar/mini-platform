@@ -651,7 +651,8 @@ it("recovers only the author's private drafts after the facilitator starts anoth
   expect(reopened.host.querySelector('[aria-label="Earlier workshop drafts"]')).toBeNull();
 });
 
-it("pages earlier drafts on request without loading current-session or other-author drafts", async () => {
+it.each(["Next page", "Previous page", "outside"] as const)(
+  "pages earlier drafts and preserves keyboard position (%s)", async focus => {
   const net = relay();
   const { b } = await startWorkshop(net);
   const current = must(sessionIn(net)).id, scope = b.room.scope.key;
@@ -668,10 +669,35 @@ it("pages earlier drafts on request without loading current-session or other-aut
   expect(texts()).not.toContain("Earlier draft 12");
   expect(read.mock.calls.map(([key]) => key)).not.toContain(currentKey);
   expect(read.mock.calls.map(([key]) => key)).not.toContain(otherKey);
-  await b.click("Next page");
-  expect(texts()).toEqual(["Earlier draft 12"]);
-  await b.click("Previous page");
-  expect(texts()).toHaveLength(12);
+  const heading = must(b.host.querySelector<HTMLHeadingElement>('[aria-label="Earlier workshop drafts"] h3'));
+  const outside = must(b.button("Close workshop"));
+  const list = b.kv.list.bind(b.kv);
+  const sharedWrites = net.room(WORKSHOP_ROOM).log.length;
+  const writes = vi.spyOn(b.kv, "compareExchange");
+  const lists = vi.spyOn(b.kv, "list");
+  for (const label of ["Next page", "Previous page"] as const) {
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    lists.mockImplementationOnce(async prefix => { await held; return list(prefix); });
+    const control = must(b.button(label));
+    const focused = label === focus ? control : outside;
+    focused.focus();
+    expect(document.activeElement).toBe(focused);
+    try {
+      await act(() => control.click());
+      expect(b.text()).toContain("Reading your earlier drafts");
+      expect(document.activeElement).toBe(label === focus ? heading : outside);
+      outside.focus();
+    } finally {
+      await act(() => { release(); });
+    }
+    await vi.waitFor(() => expect(texts()).toHaveLength(label === "Next page" ? 1 : 12));
+    if (label === "Next page") expect(texts()).toEqual(["Earlier draft 12"]);
+    expect(document.activeElement).toBe(outside);
+  }
+  expect(lists).toHaveBeenCalledTimes(2);
+  expect(writes).not.toHaveBeenCalled();
+  expect(net.room(WORKSHOP_ROOM).log).toHaveLength(sharedWrites);
 });
 
 it.each(["focused Retry", "outside focus"] as const)("can retry an unavailable earlier workshop draft page with %s, without writing or exposing a teammate's draft", async focus => {
