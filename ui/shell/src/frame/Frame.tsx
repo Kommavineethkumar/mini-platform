@@ -269,8 +269,9 @@ function useGlobalKeys() {
         return;
       }
       // Pane arrangement by keyboard (collaborative-sdk-and-accessibility.md § 6.2): Ctrl+Alt on every platform. AltGr
-      // reports as Ctrl+Alt on Windows and types characters there, so it is left alone.
-      if (e.ctrlKey && e.altKey && !e.metaKey && !e.repeat && !e.isComposing && !e.getModifierState?.("AltGraph")) { if (arrangeKey(e)) { e.preventDefault(); e.stopPropagation(); } return; }
+      // reports as Ctrl+Alt on Windows and types characters there, so it is left alone. A Ctrl+Alt chord that is not an arrangement key
+      // goes on to the Browser's keys below (Ctrl+Alt+K is Agent storage); the Alt guard after them still keeps the rest for the page.
+      if (e.ctrlKey && e.altKey && !e.metaKey && !e.repeat && !e.isComposing && !e.getModifierState?.("AltGraph") && arrangeKey(e)) { e.preventDefault(); e.stopPropagation(); return; }
       // Workspace switching (Ctrl+Shift+[ / ] on all OSes, or Alt+Shift+ArrowLeft/Right outside editable fields).
       if (e.ctrlKey && e.shiftKey && !e.metaKey && !e.altKey && (e.code === "BracketLeft" || e.code === "BracketRight")) {
         e.preventDefault(); e.stopPropagation();
