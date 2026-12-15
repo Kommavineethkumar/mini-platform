@@ -263,7 +263,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [msManager, setMsManager] = useState<{ focus: string | "new" | null } | null>(null);
   // a blocked move waiting on the reader; `refused` once the portal turned down "move anyway" (the reader cannot force)
   type HeldMove = { id: string; fromColumn: string; column: string; at: number | undefined; blockers: BlockedBy[]; refused?: boolean;
-    sharedRefusal?: { api: typeof api; boardRead: number | undefined } };
+    sharedRefusal?: { api: typeof api; boardRead: number | undefined };
+    sharedClientReview?: { api: typeof api; boardRead: number | undefined; boardId: string; workspaceId: string; projectId: string | null } };
   const [held, setHeld] = useState<HeldMove | null>(null);
   type CompletionRequest = { api: typeof api; id: string; column: string; at: number | undefined; record: boolean; force: boolean; workflowRevision: string };
   type CompletionReview = { task: string; workflow: string; view: ReviewedTaskView; authorized?: boolean };
@@ -1038,7 +1039,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
       return;
     }
     // a blocked task leaving the first column: ask before starting it anyway (the portal would answer 409)
-    if (!force && leavesFirstColumnBlocked(cur, columns, column)) { setHeld({ id, fromColumn: cur.column, column, at, blockers: openBlockers(cur) }); return; }
+    if (!force && leavesFirstColumnBlocked(cur, columns, column)) {
+      setHeld({ id, fromColumn: cur.column, column, at, blockers: openBlockers(cur),
+        ...(!personal ? { sharedClientReview: { api, boardRead: confirmedBoardRead.current?.read,
+          boardId: cur.boardId, workspaceId: cur.workspaceId, projectId: cur.projectId } } : {}),
+      });
+      return;
+    }
     const plan = record ? planUndo(tasks, columns, id, column, at, Date.now()) : null;
     const before = tasks;
     const beforeRead = confirmedBoardRead.current;
@@ -1170,6 +1177,41 @@ export function Board({ ctx }: { ctx: Ctx }) {
       if (ordinarySharedMove) movingSharedCards.delete(id);
       completing.current.delete(id); busy.current--; flush();
     }
+  };
+  const confirmBlockedMove = (move: HeldMove) => {
+    const review = move.sharedClientReview;
+    if (!heldMoveCurrent(move) || (review && liveBoardApi.current !== review.api)) return;
+    setHeld(null);
+    const confirmed = confirmedBoardRead.current;
+    if (review && confirmed?.read !== review.boardRead) {
+      const newer = confirmed?.data;
+      const exact = newer?.tasks.filter(t => t.id === move.id && t.boardId === review.boardId &&
+        t.workspaceId === review.workspaceId && t.projectId === review.projectId);
+      const current = exact?.length === 1 ? exact[0] : undefined;
+      if (!newer || !current || newer.board.id !== review.boardId ||
+          (newer.board.workspaceId !== undefined && newer.board.workspaceId !== review.workspaceId) ||
+          (newer.board.projectId !== undefined && newer.board.projectId !== review.projectId) ||
+          !canForce(newer.can) || !newer.board.columns.some(c => c.id === move.column)) {
+        mini.ui.toast("Review the current board before moving this task.");
+        return;
+      }
+      if (current.column !== move.fromColumn) {
+        mini.ui.toast("The task changed columns. Review its current status before moving it.");
+        return;
+      }
+      const blockerIds = (blockers: BlockedBy[]) => JSON.stringify(blockers.map(b => b.id).sort());
+      // Only veto changes the Board actually observed; Portal continues to authorize the move itself.
+      if (!leavesFirstColumnBlocked(current, newer.board.columns, move.column) ||
+          blockerIds(openBlockers(current)) !== blockerIds(move.blockers)) {
+        mini.ui.toast("The task’s blockers changed. Review them before moving this task.");
+        return;
+      }
+    }
+    if (tasks.find(t => t.id === move.id)?.column !== move.fromColumn) {
+      mini.ui.toast("The task changed columns. Review its current status before moving it.");
+      return;
+    }
+    void applyMove(move.id, move.column, move.at, true, true);
   };
   const doMove = async (id: string, column: string, index?: number) => {
     const cur = tasks.find((t) => t.id === id);
@@ -1706,15 +1748,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {held && heldMoveCurrent(held) && (
         <BlockedMoveDialog title={tasks.find((t) => t.id === held.id)?.title ?? "This task"} columnName={columns.find((c) => c.id === held.column)?.name ?? held.column} blockers={held.blockers}
           onCancel={() => setHeld(null)}
-          onConfirm={canForce(can) && !held.refused ? () => {
-            if (!heldMoveCurrent(held)) return;
-            setHeld(null);
-            if (tasks.find((t) => t.id === held.id)?.column !== held.fromColumn) {
-              mini.ui.toast("The task changed columns. Review its current status before moving it.");
-              return;
-            }
-            void applyMove(held.id, held.column, held.at, true, true);
-          } : undefined} />
+          onConfirm={canForce(can) && !held.refused ? () => confirmBlockedMove(held) : undefined} />
       )}
       {helpOpen && <ShortcutsDialog canWrite={can.write} onClose={() => setHelpOpen(false)} />}
       {data && shareOpen && !personal && (

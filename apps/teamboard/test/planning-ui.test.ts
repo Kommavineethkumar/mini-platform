@@ -836,6 +836,73 @@ describe("the blocked-move gate", () => {
     expect(dialog()).toBeNull();
   });
 
+  it.each(["added blocker", "same-title replacement", "now unblocked", "same blocker IDs"] as const)(
+    "checks observed blockers before forcing the same Board move: %s", async update => {
+      const card = () => must(host.querySelector<HTMLElement>('[data-task="b1"]'), "blocked task");
+      const item = must(tasks.find(t => t.id === "b1"), "fixture task");
+      const first = must(item.blockedBy?.[0], "original blocker");
+      const second = { id: "a2", title: "Ship build" };
+      if (update === "same blocker IDs") item.blockedBy = [first, second];
+      if (update === "same-title replacement") {
+        tasks.push(mk("same-title-task", first.title, "todo", 5));
+      }
+
+      await mount();
+      await key("ArrowRight", card(), { altKey: true });
+      await flush();
+      const old = must(dialog(), "original blocked move");
+      const force = must(button("Move anyway", old));
+      expect(old.textContent).toContain(first.title);
+      expect(sent("POST", /^tasks\/b1\/move$/)).toHaveLength(0);
+
+      item.notes = "Independent teammate update";
+      item.updatedAt++;
+      item.blockedBy = update === "added blocker" ? [first, second]
+        : update === "same-title replacement" ? [{ ...first, id: "same-title-task" }]
+        : update === "now unblocked" ? []
+        : [second, first];
+      item.blocked = update !== "now unblocked";
+      const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1000);
+      try { await act(async () => { window.dispatchEvent(new Event("focus")); }); }
+      finally { clock.mockRestore(); }
+      await flush();
+      const current = must(host.querySelector<HTMLElement>('.tb-cols .col:nth-child(1) [data-task="b1"]'), "still in To do");
+      expect(current).toBe(card());
+      expect(dialog()).toBe(old);
+      if (update === "added blocker") expect(old.textContent).not.toContain(second.title);
+
+      await act(async () => { force.click(); force.click(); });
+      await flush();
+      expect(dialog()).toBeNull();
+      const firstAttempt = sent("POST", /^tasks\/b1\/move$/);
+      if (update === "same blocker IDs") {
+        expect(firstAttempt.map(move => move.body)).toEqual([{ column: "doing", index: undefined, force: true }]);
+        expect(item.column).toBe("doing");
+        return;
+      }
+      expect.soft(firstAttempt, "a stale force move must not pass the changed blocker review").toEqual([]);
+      expect.soft(item.column).toBe("todo");
+      expect.soft(sdk.mini.ui.toast).toHaveBeenCalledWith("The task’s blockers changed. Review them before moving this task.");
+      if (firstAttempt.length) return;
+
+      await key("ArrowRight", card(), { altKey: true });
+      await flush();
+      if (update === "now unblocked") {
+        expect(dialog()).toBeNull();
+      } else {
+        const fresh = must(dialog(), "fresh blocker review");
+        expect(fresh.textContent).toContain(update === "added blocker" ? second.title : first.title);
+        expect(sent("POST", /^tasks\/b1\/move$/)).toHaveLength(0);
+        await click(button("Move anyway", fresh));
+      }
+      const moves = sent("POST", /^tasks\/b1\/move$/);
+      expect(moves.map(move => move.body)).toEqual([update === "now unblocked"
+        ? { column: "doing", index: undefined }
+        : { column: "doing", index: undefined, force: true }]);
+      expect(item.column).toBe("doing");
+    },
+  );
+
   it("asks from the table's status select too", async () => {
     await mount();
     await key("v");
