@@ -73,6 +73,7 @@ for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as cons
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
 
 import { ChatPanel, type CanvasChat } from "../src/ChatPanel";
+import { closeMenus, moreOffers, moreRow, pickShape, reach } from "./fixtures/boardMenus";
 import { fakeCollab, fakeKv, relay, teamScope } from "./teamNet";
 
 const host = document.createElement("div");
@@ -127,6 +128,8 @@ const drag = async (from: [number, number], to: [number, number]) => {
 const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`) ?? [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === label) ?? null;
 const tab = (label: string) => [...host.querySelectorAll('button[role="tab"]')].find((b) => b.textContent === label) ?? null;
 const click = async (b: Element | null) => { expect(b).toBeTruthy(); await act(async () => { (b as HTMLElement).click(); }); await tick(); };
+/** A toolbar control as a person reaches it: on the bar, or a row of the shape picker or the More menu. */
+const reachButton = async (label: string) => button(label) ?? await reach(label, host);
 const key = async (k: string, o: KeyboardEventInit = {}) => { await act(async () => { canvas().dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...o })); }); await tick(); };
 const rectsDrawn = () => drawn.filter((d) => d[0] === "rect").map((d) => d.slice(1));
 const peerOf = (room: CanvasRoom, id: string) => room.presence().find((p) => p.id === id);
@@ -204,7 +207,7 @@ describe("Canvas in a team workspace", () => {
     expect(wheel.defaultPrevented).toBe(true);
     await pointer("pointerdown", 100, 100);
     await pointer("pointerup", 100, 100);
-    await click(button("Layers"));
+    await click(await reachButton("Layers"));
     expect([...host.querySelectorAll<HTMLButtonElement>('.layers button[aria-pressed="true"]')].map(b => b.dataset.layerId)).toEqual(["asha1:2"]);
     expect(net.log).toHaveLength(before);
   });
@@ -216,7 +219,7 @@ describe("Canvas in a team workspace", () => {
       { op: "set", id: "asha1:2", value: rect({ kind: "ellipse", parent: { id: "root", pos: "B" }, x: 200 }), ifSeq: 0 },
     ]);
     await mount(teamScope("member"));
-    await click(button("Layers"));
+    await click(await reachButton("Layers"));
     const layer = must(host.querySelector<HTMLButtonElement>('.layers [data-layer-id="asha1:2"]'), "exact ellipse layer");
     const writes = net.log.length;
     const space = (type = "keydown") => new KeyboardEvent(type, { key: " ", code: "Space", bubbles: true, cancelable: true });
@@ -250,8 +253,8 @@ describe("Canvas in a team workspace", () => {
       { op: "set", id: "asha1:2", value: rect({ kind: "ellipse", parent: { id: "root", pos: "B" } }), ifSeq: 0 },
     ]);
     await mount(teamScope("member"));
-    const toggle = must(button("Layers"));
-    await click(toggle);
+    const toggle = must(button("More"));
+    await click(await reachButton("Layers"));
     const rows = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")];
     const [lost, kept] = rows();
     expect(lost.textContent).toBe("Ellipse");
@@ -309,7 +312,7 @@ describe("Canvas in a team workspace", () => {
       } };
     });
     await mount(teamScope("member"));
-    await click(button("Layers"));
+    await click(await reachButton("Layers"));
     const layer = (id: string) => must(host.querySelector<HTMLButtonElement>('.layers [data-layer-id="' + id + '"]'));
     const selected = () => [...host.querySelectorAll<HTMLButtonElement>('.layers button[aria-pressed="true"]')].map(row => row.dataset.layerId);
     const shift = (row: HTMLButtonElement) => row.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true }));
@@ -483,7 +486,9 @@ describe("Canvas in a team workspace", () => {
     await asha.batch([{ op: "set", id: "asha1:1", value: rect({ x: 300, y: 0 }), ifSeq: 0 }]);
     await mount(teamScope("member"));
     expect(host.querySelector(".collab-pill")?.textContent).toContain("Design");
-    expect(host.querySelector(".bar")?.textContent).toContain("Live");
+    // Live is the quiet default: the bar says nothing more than the collab pill does.
+    expect(host.querySelector(".bar")?.textContent).not.toContain("Live");
+    expect(host.querySelector(".collab-pill")?.getAttribute("data-offline")).toBeNull();
     expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape");
     await tick(40);
     expect(rectsDrawn()).toContainEqual([300, 0, 100, 100]);
@@ -897,6 +902,9 @@ describe("Canvas in a team workspace", () => {
       await act(() => { field.dispatchEvent(new FocusEvent("blur")); });
       expect(net.log).toHaveLength(beforeBlur);
     }
+    // The notes share one slot: the first copy shows, the second waits behind "Show 1 more note".
+    expect(copies().map(field => field.value)).toEqual([first]);
+    await click(button("Show 1 more note"));
     expect(copies().map(field => field.value)).toEqual([first, second]);
     expect(copies().every(field => field.readOnly)).toBe(true);
     const beforeDismiss = net.log.length;
@@ -1038,7 +1046,7 @@ describe("Canvas in a team workspace", () => {
     await mount(teamScope("member"));
     asha.setPresence({ cursor: { x: 1, y: 1 } });
     await tick(150);
-    await click(button("Layers"));
+    await click(await reachButton("Layers"));
     await click(host.querySelector(".layers button"));
     expect(canvas().getAttribute("aria-label")).toContain("1 selected");
 
@@ -1184,7 +1192,7 @@ describe("Canvas in a team workspace", () => {
     net.release("usr_me");
     await tick();
     expect(asha.get("asha1:1")?.value).toMatchObject({ x: 300 });
-    expect(button("Redo")?.disabled).toBe(true);
+    expect(button("Redo"), "Redo shows only when there is something to redo").toBeNull();
   });
 
   it("undo preserves another field and redo refuses a later edit to the same field", async () => {
@@ -1225,7 +1233,9 @@ describe("Canvas in a team workspace", () => {
     expect(asha.get("asha1:1")?.value.kind).toBe("frame");
     const report = host.querySelector('[data-mini-region="save-note"]');
     expect(report?.textContent).toContain(`Confirmed ${confirmed} of ${count}`);
-    expect(report?.querySelector("details")?.textContent).toContain("asha1:1");
+    // Unconfirmed shapes are listed by name; the id stays only in the title.
+    expect(report?.querySelector('details [title="asha1:1"]')?.textContent).toBe("Frame");
+    expect(report?.querySelector("details")?.textContent).not.toContain("asha1:1");
     net.refuseAfter(Infinity);
     const sent = net.log.length;
     await click(button("Undo"));
@@ -1308,7 +1318,7 @@ describe("Canvas in a team workspace", () => {
     await tick();
     expect(host.querySelector(".cap-note")?.textContent).toContain("This canvas is full");
     // a full room takes no new shapes
-    await click(tab("Ellipse"));
+    await pickShape("Ellipse", host);
     await drag([10, 700], [60, 760]);
     expect(asha.entries()).toHaveLength(9);
     expect(host.querySelector(".toast-wrap")?.textContent).toContain("This canvas is full");
@@ -1445,7 +1455,7 @@ describe("Canvas in a team workspace", () => {
       await act(() => { for (const receive of mocks.commands) receive({ name: "view.params", args: params }); });
       expect(host.textContent).toContain("Waiting to check this Canvas link after reconnecting.");
 
-      await click(button("Workshop"));
+      await click(await reachButton("Workshop"));
       const title = () => host.querySelector<HTMLInputElement>("aside.workshop .wk-form input");
       await waitFor(() => expect(title()).toBeTruthy());
       const local = "Unpublished workshop I am reviewing";
@@ -1620,9 +1630,9 @@ describe("Canvas in a personal workspace", () => {
     await asha.batch([{ op: "set", id: "asha1:1", value: rect(), ifSeq: 0 }]);
     const sent = net.log.length;
     const c = await mount(personalCollabScope("local:ws_1", { workspace: "My space" }));
-    expect(host.querySelector(".bar")?.textContent).toContain("On this device");
+    expect(host.querySelector(".collab-pill")?.getAttribute("aria-label")).toContain("Personal workspace");
     expect(canvas().getAttribute("aria-label")).toBe("Canvas with 0 shapes");
-    await click(tab("Frame"));
+    await pickShape("Frame", host);
     await pointer("pointerdown", 0, 0);
     await pointer("pointerup", 0, 0);
     await tick();
@@ -1758,7 +1768,12 @@ function chatNet() {
   return net;
 }
 
-const chatButton = () => [...host.querySelectorAll<HTMLButtonElement>(".bar button")].find((b) => b.textContent?.startsWith("Chat")) ?? null;
+/** The bar's Chat button: shown only while messages wait unread and the panel is closed. */
+const barChat = () => [...host.querySelectorAll<HTMLButtonElement>(".bar button")].find((b) => b.textContent?.startsWith("Chat")) ?? null;
+/** Chat as a person reaches it: the bar's unread button when it shows, else the More menu's Chat row. */
+const chatButton = async () => barChat() ?? await moreRow("Chat", host);
+/** Whether the More menu's Chat row is checked (the panel is open): "true" or "false". */
+const chatChecked = async () => { const r = await moreRow("Chat", host); const on = r?.getAttribute("aria-current") === "true" ? "true" : "false"; await closeMenus(); return on; };
 const rows = () => [...host.querySelectorAll(".chat-msg")].map((li) => `${li.querySelector(".chat-who")?.textContent}: ${li.querySelector(".chat-body")?.textContent}${li.querySelector(".chat-state") ? ` (${need(need(li.querySelector(".chat-state"), "li.querySelector('.chat-state')").textContent, "need(li.querySelector('.chat-state'), 'li.querySel").trim()})` : ""}`);
 const composer = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]');
 const typeIn = async (text: string) => {
@@ -1853,7 +1868,7 @@ describe("Canvas chat", () => {
       mocks.kv = device;
       mocks.messages = scope.account === "fixture-author" ? sender : messages(process.env.MINI_P95_CLAIM ? undefined : messagingDevice);
       await mount(scope);
-      await click(chatButton());
+      await click(await chatButton());
       await waitFor(() => expect(composer()?.disabled).toBe(false));
     };
     const original = chatScope("fixture-author", first, author);
@@ -2083,13 +2098,13 @@ describe("Canvas chat", () => {
       ["usr_me", "channel", "canvas:canvas", { kind: "workspace", id: "ws_1" }, true],
     ]);
     expect(chat.convs.size).toBe(1);
-    expect(chatButton()?.getAttribute("aria-label")).toBe("Chat, 1 unread");
+    expect(barChat()?.getAttribute("aria-label")).toBe("Chat, 1 unread");
     expect(chat.reads).toEqual([]);
 
-    await click(chatButton());
+    await click(await chatButton());
     await waitFor(() => expect(rows()).toEqual(["Asha Rao: Hi from Asha"]));
     expect(chat.reads).toEqual([{ user: "usr_me", seq: 1 }]);
-    expect(chatButton()?.getAttribute("aria-label")).toBe("Chat");
+    expect(barChat(), "the bar's Chat button shows only while messages wait unread").toBeNull();
 
     // "@as" offers Asha (on the canvas and in the chat); Enter picks her, and she is sent as an address.
     await typeIn("Look @as");
@@ -2124,9 +2139,9 @@ describe("Canvas chat", () => {
     const asha = await teammate("Asha Rao", "member", "usr_asha");
     await twoFrames(asha);
     await mount(teamScope("member"));
-    await click(chatButton());
+    await click(await chatButton());
     await waitFor(() => expect(channel.read.get("usr_me")).toBe(1));
-    await click(button(openView));
+    await click(await reachButton(openView));
     await waitFor(() => expect(host.querySelector(overlay)).not.toBeNull());
 
     await act(() => { chat.store(channel.id, "usr_asha", "Arrived while Chat was covered"); });
@@ -2147,20 +2162,20 @@ describe("Canvas chat", () => {
     chat.store(channel.id, "usr_asha", "A teammate's unread line");
     mocks.messages = chat.api("usr_me");
     await mount(teamScope("member"));
-    await vi.waitFor(() => expect(chatButton()?.getAttribute("aria-label")).toBe("Chat, 1 unread"));
+    await vi.waitFor(() => expect(barChat()?.getAttribute("aria-label")).toBe("Chat, 1 unread"));
     chat.refuseNextRead();
-    await click(chatButton());
+    await click(await chatButton());
     await vi.waitFor(() => expect(chat.reads).toEqual([{ user: "usr_me", seq: 1 }]));
     expect(rows()).toEqual(["Asha Rao: A teammate's unread line"]);
     expect(channel.read.get("usr_me")).toBeUndefined();
     await tick(60);
     expect(chat.reads).toHaveLength(1);
     await click(button("Close chat"));
-    expect(chatButton()?.getAttribute("aria-label")).toBe("Chat, 1 unread");
-    await click(chatButton());
+    expect(barChat()?.getAttribute("aria-label")).toBe("Chat, 1 unread");
+    await click(await chatButton());
     await vi.waitFor(() => expect(channel.read.get("usr_me")).toBe(1));
     await click(button("Close chat"));
-    expect(chatButton()?.getAttribute("aria-label")).toBe("Chat");
+    expect(barChat(), "the bar's Chat button shows only while messages wait unread").toBeNull();
     expect(chat.reads).toEqual([{ user: "usr_me", seq: 1 }, { user: "usr_me", seq: 1 }]);
     expect(chat.posts).toEqual([]);
   });
@@ -2173,7 +2188,7 @@ describe("Canvas chat", () => {
     chat.refuseNextHistory();
     mocks.messages = chat.api("usr_me");
     await mount(teamScope("member"));
-    await click(chatButton());
+    await click(await chatButton());
     await waitFor(() => expect(host.textContent).toContain("Could not read fixture chat history."));
     expect(composer()).toBeNull();
     const retry = () => button("Retry reading chat");
@@ -2185,7 +2200,7 @@ describe("Canvas chat", () => {
     await act(() => { close.click(); old.click(); });
     expect(host.querySelector("aside[aria-label=Chat]")).toBeNull();
     expect(chat.routes).toHaveLength(before);
-    await click(chatButton());
+    await click(await chatButton());
     await waitFor(() => expect(retry()).toBeTruthy());
     const release = chat.holdNextHistory();
     try {
@@ -2219,10 +2234,10 @@ describe("Canvas chat", () => {
     chat.store(channel.id, "usr_asha", "The first message");
     mocks.messages = chat.api("usr_me");
     await mount(teamScope("member"));
-    await vi.waitFor(() => expect(chatButton()?.getAttribute("aria-label")).toBe("Chat, 1 unread"));
+    await vi.waitFor(() => expect(barChat()?.getAttribute("aria-label")).toBe("Chat, 1 unread"));
     const release = chat.holdNextRead();
     try {
-      await click(chatButton());
+      await click(await chatButton());
       await vi.waitFor(() => expect(chat.reads).toEqual([{ user: "usr_me", seq: 1 }]));
       await act(() => {
         document.dispatchEvent(new Event("visibilitychange"));
@@ -2234,9 +2249,9 @@ describe("Canvas chat", () => {
       await act(async () => release());
       await tick(40);
       await click(button("Close chat"));
-      expect(chatButton()?.getAttribute("aria-label")).toBe("Chat");
+      expect(barChat(), "the bar's Chat button shows only while messages wait unread").toBeNull();
       expect(channel.read.get("usr_me")).toBe(2);
-      await click(chatButton());
+      await click(await chatButton());
       await tick(40);
       expect(chat.reads).toEqual([{ user: "usr_me", seq: 1 }, { user: "usr_me", seq: 2 }]);
       expect(chat.posts).toEqual([]);
@@ -2251,7 +2266,7 @@ describe("Canvas chat", () => {
     chat.store(channel.id, "usr_asha", "Welcome");
     mocks.messages = chat.api("usr_me");
     await mount({ ...teamScope("member"), workspaceId: "acc_1/ws_1" });
-    await click(chatButton());
+    await click(await chatButton());
     await waitFor(() => expect(composer()).toBeTruthy());
 
     const area = need(composer(), "Canvas room chat composer");
@@ -2294,13 +2309,13 @@ describe("Canvas chat", () => {
     const device = fakeKv();
     mocks.kv = device;
     await mount(teamScope("member"));
-    await click(chatButton());
+    await click(await chatButton());
     await waitFor(() => expect(composer()?.disabled).toBe(false));
     const privateText = "  Exact unsent draft\nfor this board  ";
     await typeIn(privateText);
-    await click(chatButton());
+    await click(await chatButton());
     expect(composer()?.value, "the toolbar must not discard a dirty Chat composer").toBe(privateText);
-    expect(chatButton()?.getAttribute("aria-pressed")).toBe("true");
+    expect(await chatChecked()).toBe("true");
     expect(host.textContent).toContain("Close without keeping your message?");
     await click(button("Keep chat open"));
     expect(composer()?.value).toBe(privateText);
@@ -2309,17 +2324,17 @@ describe("Canvas chat", () => {
 
     await click(button("Save draft on this device"));
     await waitFor(() => expect(device.store.size).toBe(1));
-    await click(chatButton());
+    await click(await chatButton());
     expect(composer()).toBeNull();
     expect(button("Keep chat open")).toBeNull();
-    await click(chatButton());
+    await click(await chatButton());
     await waitFor(() => expect(composer()?.value).toBe(privateText));
 
     await typeIn(privateText + " newer unsaved addition");
-    await click(chatButton());
+    await click(await chatButton());
     await click(button("Discard message and close"));
     expect(composer()).toBeNull();
-    await click(chatButton());
+    await click(await chatButton());
     await waitFor(() => expect(composer()?.value).toBe(privateText));
     expect(chat.posts).toEqual([]);
     expect(device.store.size).toBe(1);
@@ -2330,7 +2345,7 @@ describe("Canvas chat", () => {
     mocks.messages = chat.api("usr_me");
     const app = await mount(teamScope("member"));
     await waitFor(() => expect(chat.creates).toHaveLength(1));
-    await click(chatButton());
+    await click(await chatButton());
     await waitFor(() => expect(composer()).toBeTruthy());
     await typeIn("Unsent note for the first room");
     const old = composer();
@@ -2354,7 +2369,7 @@ describe("Canvas chat", () => {
     const release = chat.holdNextSend();
     mocks.messages = chat.api("usr_me");
     const app = await mount(teamScope("member"));
-    await click(chatButton());
+    await click(await chatButton());
     await waitFor(() => expect(composer()).toBeTruthy());
     await typeIn("Sent to the first room only");
     await press("Enter");
@@ -2378,7 +2393,7 @@ describe("Canvas chat", () => {
     const chat = chatNet();
     mocks.messages = chat.api("usr_me", "member", { account: "acc_other", org: "org_other" });
     await mount(teamScope("member"));
-    await click(chatButton());
+    await click(await chatButton());
     await waitFor(() => expect(composer()).toBeTruthy());
     await typeIn("A note for the selected team");
     await press("Enter");
@@ -2393,7 +2408,7 @@ describe("Canvas chat", () => {
     const api = chat.api(() => signedIn);
     mocks.messages = api;
     const app = await mount(teamScope("member"));
-    await click(chatButton());
+    await click(await chatButton());
     await waitFor(() => expect(composer()).toBeTruthy());
     chat.up = false;
     await typeIn("Still waiting as the first person");
@@ -2425,7 +2440,7 @@ describe("Canvas chat", () => {
     mocks.kv = fakeKv();
     const original = teamScope("member");
     const app = await mount(original);
-    await click(chatButton());
+    await click(await chatButton());
     await waitFor(() => expect(composer()).toBeTruthy());
     await typeIn("Still deciding about the release");
     await click(button("Save draft on this device"));
@@ -2449,7 +2464,7 @@ describe("Canvas chat", () => {
     await click(button("Send"));
     await waitFor(() => expect(chat.messages.map(m => m.body)).toEqual(["Still deciding about the release"]));
     await click(button("Close chat"));
-    await click(chatButton());
+    await click(await chatButton());
     await waitFor(() => expect(composer()?.value).toBe(""));
     expect(chat.posts).toHaveLength(1);
   });
@@ -2459,7 +2474,7 @@ describe("Canvas chat", () => {
     mocks.messages = chat.api("usr_me");
     mocks.kv = device;
     await mount(teamScope("member"));
-    await click(chatButton());
+    await click(await chatButton());
     await waitFor(() => expect(composer()?.disabled).toBe(false));
     await typeIn("Private review thoughts");
     await click(button("Save draft on this device"));
@@ -2477,7 +2492,7 @@ describe("Canvas chat", () => {
     });
     const write = vi.spyOn(device, "compareExchange");
     try {
-      await click(chatButton());
+      await click(await chatButton());
       await waitFor(() => expect(host.textContent).toContain("could not read the saved draft"));
       expect(composer()?.disabled).toBe(true);
       const retry = need(button("Retry reading draft"), "saved-draft retry");
@@ -2501,7 +2516,7 @@ describe("Canvas chat", () => {
     mocks.messages = chat.api("usr_me");
     mocks.kv = device;
     const app = await mount(original);
-    await click(chatButton());
+    await click(await chatButton());
     await waitFor(() => expect(composer()?.disabled).toBe(false));
     await typeIn("Private until confirmed");
     await click(button("Save draft on this device"));
@@ -2514,7 +2529,7 @@ describe("Canvas chat", () => {
     // Model termination after persisting the hold but before dispatch. The original draft still exists.
     await device.set(`${key}:sending`, { v: 1, attemptId, conversation, author: "user:usr_me",
       original: saved.id, submitted: { ...saved, id: attemptId }, consumesDraft: true });
-    await click(chatButton());
+    await click(await chatButton());
     const held = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Unconfirmed chat send"]');
     await waitFor(() => expect(held()?.value).toBe("Private until confirmed"));
     expect(held()?.readOnly).toBe(true);
@@ -2565,7 +2580,7 @@ describe("Canvas chat", () => {
     mocks.messages = chat.api("usr_me");
     mocks.kv = device;
     await mount(teamScope("member"));
-    await click(chatButton());
+    await click(await chatButton());
     await waitFor(() => expect(composer()?.disabled).toBe(false));
     await typeIn("One acknowledged message");
     await click(button("Save draft on this device"));
@@ -2597,7 +2612,7 @@ describe("Canvas chat", () => {
     mocks.messages = chat.api("usr_me");
     mocks.kv = fakeKv();
     await mount(teamScope("member"));
-    await click(chatButton());
+    await click(await chatButton());
     await waitFor(() => expect(composer()).toBeTruthy());
     const release = chat.holdNextSend();
     try {
@@ -2610,7 +2625,7 @@ describe("Canvas chat", () => {
       await act(async () => { release(); });
       await waitFor(() => expect(chat.messages.map(m => m.body)).toEqual(["The first message"]));
       await click(button("Close chat"));
-      await click(chatButton());
+      await click(await chatButton());
       await waitFor(() => expect(composer()?.value).toBe("A different note I want to finish later"));
       expect(chat.posts).toHaveLength(1);
       await click(button("Discard saved draft"));
@@ -2624,7 +2639,7 @@ describe("Canvas chat", () => {
     mocks.messages = chat.api("usr_me");
     mocks.kv = fakeKv();
     await mount(teamScope("member"));
-    await click(chatButton());
+    await click(await chatButton());
     await waitFor(() => expect(composer()?.disabled).toBe(false));
     await typeIn("A saved version of my review");
     await click(button("Save draft on this device"));
@@ -2659,7 +2674,7 @@ describe("Canvas chat", () => {
     const device = fakeKv();
     mocks.kv = device;
     await mount(teamScope("member"));
-    await click(chatButton());
+    await click(await chatButton());
     await vi.waitFor(() => expect(composer()?.disabled).toBe(false));
     await typeIn("Look @Asha Rao ");
     await click(button("Save draft on this device"));
@@ -2682,7 +2697,7 @@ describe("Canvas chat", () => {
     mocks.messages = chat.api("usr_me");
     mocks.kv = fakeKv();
     await mount(teamScope("member"));
-    await click(chatButton());
+    await click(await chatButton());
     await waitFor(() => expect(composer()?.disabled).toBe(false));
     await typeIn("The old draft");
     await click(button("Save draft on this device"));
@@ -2707,7 +2722,7 @@ describe("Canvas chat", () => {
     mocks.messages = chat.api("usr_me");
     mocks.kv = fakeKv();
     await mount(teamScope("member"));
-    await click(chatButton());
+    await click(await chatButton());
     await waitFor(() => expect(composer()).toBeTruthy());
     await typeIn("Keep this for the next review");
     await click(button("Save draft on this device"));
@@ -2715,7 +2730,7 @@ describe("Canvas chat", () => {
     await act(async () => { render(null, host); });
     mocks.messages = chat.api("usr_me", "viewer");
     await mount(teamScope("viewer"));
-    await click(chatButton());
+    await click(await chatButton());
     const saved = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Saved unsent chat draft"]');
     await waitFor(() => expect(saved()?.value).toBe("Keep this for the next review"));
     expect(saved()?.readOnly).toBe(true);
@@ -2730,7 +2745,7 @@ describe("Canvas chat", () => {
     mocks.messages = chat.api("usr_me");
     await mount(teamScope("member"));
     await tick(40);
-    await click(chatButton());
+    await click(await chatButton());
     expect(host.querySelector(".chat-note")?.textContent).toContain("No messages yet");
     chat.up = false;
     await typeIn("written on a train");
@@ -2751,7 +2766,7 @@ describe("Canvas chat", () => {
     mocks.messages = chat.api("usr_me");
     await mount(teamScope("member"));
     await tick(40);
-    await click(chatButton());
+    await click(await chatButton());
     expect(host.querySelector(".chat")?.textContent).toContain("The portal cannot be reached.");
     await act(async () => { net.status("offline"); });
     chat.up = true;
@@ -2769,7 +2784,7 @@ describe("Canvas chat", () => {
     mocks.messages = chat.api("usr_me", "viewer");
     await mount(teamScope("viewer"));
     await tick(40);
-    await click(chatButton());
+    await click(await chatButton());
     expect(rows()).toEqual(["Asha Rao: Welcome"]);
     expect(composer()).toBeNull();
     expect(host.querySelector(".chat")?.textContent).toContain("You can read this chat but not write in it.");
@@ -2779,7 +2794,7 @@ describe("Canvas chat", () => {
     mocks.messages = chat.api("usr_me", "viewer");
     await mount(teamScope("viewer"));
     await tick(40);
-    await click(chatButton());
+    await click(await chatButton());
     expect(host.querySelector(".chat")?.textContent).toContain("You can read this chat once someone who edits the canvas adds you or mentions you.");
     expect(composer()).toBeNull();
   });
@@ -2789,7 +2804,8 @@ describe("Canvas chat", () => {
     mocks.messages = chat.api("usr_me");
     await mount(personalCollabScope("local:ws_1", { workspace: "My space" }));
     await tick(40);
-    expect(chatButton()).toBeNull();
+    expect(barChat()).toBeNull();
+    expect(await moreOffers("Chat", host)).toBe(false);
     expect(chat.creates).toEqual([]);
   });
 });
@@ -5155,7 +5171,7 @@ describe("Comments on frames", () => {
     await mount(teamScope("member"));
     await tick(40); // the comments room opens once the canvas room has
     expect(pins()).toEqual([]);
-    expect(commentButton()?.disabled).toBe(true);
+    expect(commentButton(), "Comment shows only while a frame is focused").toBeNull();
     await pointer("pointerdown", 300, 250); await pointer("pointerup", 300, 250);
     expect(commentButton()?.getAttribute("aria-label")).toBe("Comment on Frame 1");
     await click(commentButton());
@@ -5411,7 +5427,7 @@ describe("Comments on frames", () => {
     const comments = await notesOf();
     await mount(teamScope("member"));
     await pickFrame(1);
-    const openInspect = () => click(button("Inspect: edit the selected shape and comment on it"));
+    const openInspect = async () => click(await reachButton("Inspect"));
     const compose = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label^="Comment on this"]');
     await openInspect();
     await waitFor(() => expect(compose()).toBeTruthy());
@@ -5435,7 +5451,7 @@ describe("Comments on frames", () => {
     const notes = await notesOf(), relay = net.room(FEEDBACK_ROOM);
     await mount(teamScope("member"));
     await pickFrame(1);
-    await click(button("Inspect: edit the selected shape and comment on it"));
+    await click(await reachButton("Inspect"));
     const compose = () => host.querySelector<HTMLTextAreaElement>('.review textarea[aria-label^="Comment on this"]');
     const copy = () => field("Unsent comment for this shape");
     const send = () => [...host.querySelectorAll<HTMLButtonElement>(".review button")].find(b => b.textContent === "Comment");
@@ -5513,8 +5529,9 @@ describe("Comments on frames", () => {
     await twoFrames(asha);
     await mount(teamScope("member"));
     await pickFrame(1);
-    const toggle = must(button("Inspect: edit the selected shape and comment on it"));
-    await click(toggle);
+    // Inspect opens from the More menu, so More is the control focus goes back to.
+    const toggle = must(button("More"));
+    await click(await reachButton("Inspect"));
     await waitFor(() => expect(button("Close Inspect")).toBeTruthy());
     const close = must(button("Close Inspect"));
     const target = elsewhere ? canvas() : close;
@@ -5534,11 +5551,11 @@ describe("Comments on frames", () => {
     const shared = rect({ kind: "text", text: "Original shared text", parent: { id: "asha1:1", pos: "V" }, x: 30, y: 30, fill: "none", stroke: "none" });
     await asha.update(id, shared);
     await mount(teamScope("member"));
-    await click(button("Layers"));
+    await click(await reachButton("Layers"));
     const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.textContent === "Text: Original shared text");
     await waitFor(() => expect(row()).toBeTruthy());
     await click(must(row()));
-    await click(button("Inspect: edit the selected shape and comment on it"));
+    await click(await reachButton("Inspect"));
     const field = () => host.querySelector<HTMLTextAreaElement>('.review textarea[aria-label="Text"]');
     await waitFor(() => expect(field()?.value).toBe("Original shared text"));
     const editor = must(field());
@@ -5588,11 +5605,11 @@ describe("Comments on frames", () => {
     };
     await relabel("Original sticky label");
     await mount(teamScope("member"));
-    await click(button("Layers"));
+    await click(await reachButton("Layers"));
     const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.textContent === "Sticky note");
     await waitFor(() => expect(row()).toBeTruthy());
     await click(must(row()));
-    await click(button("Inspect: edit the selected shape and comment on it"));
+    await click(await reachButton("Inspect"));
     const editor = () => host.querySelector<HTMLTextAreaElement>('.review textarea[aria-label="Text"]');
     await waitFor(() => expect(editor()?.value).toBe("Original sticky label"));
     const field = must(editor());
@@ -5623,11 +5640,11 @@ describe("Comments on frames", () => {
     await asha.update(id, rect({ kind: "text", text: "Standalone wording", x: 30, y: 30,
       fill: "none", stroke: "none", parent: { id: "asha1:1", pos: "V" } }));
     await mount(teamScope("member"));
-    await click(button("Layers"));
+    await click(await reachButton("Layers"));
     const row = () => button("Text: Standalone wording");
     await waitFor(() => expect(row()).toBeTruthy());
     await click(row());
-    await click(button("Inspect: edit the selected shape and comment on it"));
+    await click(await reachButton("Inspect"));
     const editor = () => host.querySelector<HTMLTextAreaElement>('.review textarea[aria-label="Text"]');
     await waitFor(() => expect(editor()?.value).toBe("Standalone wording"));
     const field = must(editor());
@@ -5652,11 +5669,11 @@ describe("Comments on frames", () => {
     await asha.update(id, rect({ kind: "rect", x: 30, y: 30, parent: { id: frame, pos: "V" } }));
     const notes = await notesOf();
     await mount(teamScope("member"));
-    await click(button("Layers"));
+    await click(await reachButton("Layers"));
     const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.textContent === "Rectangle");
     await waitFor(() => expect(row()).toBeTruthy());
     await click(must(row()));
-    await click(button("Inspect: edit the selected shape and comment on it"));
+    await click(await reachButton("Inspect"));
     const composer = () => field("Comment on this rectangle");
     await waitFor(() => expect(composer()).toBeTruthy());
     const draft = "  Keep this exact review\nfor a removed shape.  ";
@@ -5698,11 +5715,11 @@ describe("Comments on frames", () => {
     await asha.update(id, placed);
     const notes = await notesOf();
     await mount(teamScope("member"));
-    await click(button("Layers"));
+    await click(await reachButton("Layers"));
     const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.textContent === "Rectangle");
     await waitFor(() => expect(row()).toBeTruthy());
     await click(must(row()));
-    await click(button("Inspect: edit the selected shape and comment on it"));
+    await click(await reachButton("Inspect"));
     const composer = () => field("Comment on this rectangle");
     await waitFor(() => expect(composer()).toBeTruthy());
     const draft = "  Private review on the first frame\nexactly  ";
@@ -5758,11 +5775,11 @@ describe("Comments on frames", () => {
       } };
     });
     await mount(teamScope("member"));
-    await click(button("Layers"));
+    await click(await reachButton("Layers"));
     const row = () => [...host.querySelectorAll<HTMLButtonElement>(".layers button")].find(b => b.textContent === "Rectangle");
     await waitFor(() => expect(row()).toBeTruthy());
     await click(must(row()));
-    await click(button("Inspect: edit the selected shape and comment on it"));
+    await click(await reachButton("Inspect"));
     const editor = () => field("Comment on this rectangle");
     await waitFor(() => expect(editor()).not.toBeNull());
     const oldEditor = must(editor());
@@ -5815,7 +5832,7 @@ describe("Comments on frames", () => {
     await mount(teamScope("member"));
     await pointer("pointerdown", 50, 50);
     await pointer("pointerup", 50, 50);
-    await click(button("Inspect: edit the selected shape and comment on it"));
+    await click(await reachButton("Inspect"));
     const width = () => host.querySelector<HTMLInputElement>('.review input[aria-label="Width in pixels"]');
     await waitFor(() => expect(width()?.value).toBe("100"));
     const edit = must(width());
@@ -5870,7 +5887,7 @@ describe("Comments on frames", () => {
     await mount(teamScope("member"));
     await pointer("pointerdown", 50, 50);
     await pointer("pointerup", 50, 50);
-    await click(button("Inspect: edit the selected shape and comment on it"));
+    await click(await reachButton("Inspect"));
     const label = () => host.querySelector<HTMLTextAreaElement>('.review textarea[aria-label="Text"]');
     await waitFor(() => expect(label()?.value).toBe("Original agenda"));
     const edit = must(label());
@@ -5923,7 +5940,7 @@ describe("Comments on frames", () => {
     mocks.call = ask; // Scripted proposal only; no Agent is run.
     await mount(teamScope("member"));
     await pickFrame(1);
-    await click(button("Inspect"));
+    await click(await reachButton("Inspect"));
     await waitFor(() => expect(button("Draft next version")?.disabled).toBe(false));
     await click(button("Draft next version"));
     const place = () => [...host.querySelectorAll<HTMLButtonElement>(".review button")].find(b => b.textContent?.startsWith("Place beside"));
@@ -5985,7 +6002,7 @@ describe("Comments on frames", () => {
     await waitFor(() => expect(canvas().getAttribute("aria-label")).toContain("2 shapes"));
     await pointer("pointerdown", 600, 230);
     await pointer("pointerup", 600, 230);
-    await click(button("Inspect"));
+    await click(await reachButton("Inspect"));
     await waitFor(() => expect(button("Draft next version")).toBeTruthy());
     try {
       expect(reads).toBe(1);
@@ -5995,7 +6012,7 @@ describe("Comments on frames", () => {
       expect(button("Draft next version")?.disabled).toBe(true);
       expect(host.querySelector(".review-chain")).toBeNull();
       await click(button("Close Inspect"));
-      await click(button("Inspect"));
+      await click(await reachButton("Inspect"));
       expect(reads).toBe(1);
 
       const retryAgain = must(button("Retry opening version history"), "reopened version history retry");
@@ -6077,13 +6094,13 @@ describe("Comments on frames", () => {
     const writes = net.room(FEEDBACK_ROOM).log.length;
     const shapes = net.log.length;
     const inspect = () => host.querySelector<HTMLElement>(".review");
-    const inspectButton = () => button("Inspect: edit the selected shape and comment on it");
+    const inspectButton = () => reachButton("Inspect");
     const retry = () => [...(inspect()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Retry opening comments");
     try {
       await act(() => render(<App />, host));
-      await waitFor(() => expect(inspectButton()).toBeTruthy());
+      await waitFor(async () => expect(await moreOffers("Inspect", host)).toBe(true));
       await pickFrame(1);
-      await click(inspectButton());
+      await click(await inspectButton());
       await waitFor(() => expect(inspect()?.textContent).toContain("Fixture comment room read failed"));
       expect(commentReads).toBe(1);
       expect(inspect()?.textContent).not.toContain("Keep this pinned review");
@@ -6093,7 +6110,7 @@ describe("Comments on frames", () => {
       await act(() => { close.click(); stale?.click(); });
       expect(commentReads).toBe(1);
 
-      await click(inspectButton());
+      await click(await inspectButton());
       const current = must(retry(), "current comments retry");
       await act(() => { current.click(); current.click(); });
       expect(commentReads).toBe(2);
@@ -6113,7 +6130,7 @@ describe("Comments on frames", () => {
     const workshop = await peer.collab.room<WorkshopEntry, never>(WORKSHOP_ROOM, { validate: validEntry });
     opened.push(workshop);
     await mount(teamScope("member"));
-    await click(button("Workshop"));
+    await click(await reachButton("Workshop"));
     const panel = () => host.querySelector("aside.workshop");
     const title = () => panel()?.querySelector<HTMLInputElement>(".wk-form input");
     await waitFor(() => expect(title()).toBeTruthy());
@@ -6124,9 +6141,9 @@ describe("Comments on frames", () => {
       editor.dispatchEvent(new Event("input", { bubbles: true }));
     });
     const writes = [net.log.length, net.room(WORKSHOP_ROOM).log.length];
-    await click(button(destination));
+    await click(await reachButton(destination));
     if (!panel()) { // Recover the old behavior's actual loss, not merely the missing warning.
-      await click(button("Workshop"));
+      await click(await reachButton("Workshop"));
       await waitFor(() => expect(title()).toBeTruthy());
     }
     expect(title()?.value, "a toolbar action must not silently discard the title").toBe(draft);
@@ -6136,13 +6153,13 @@ describe("Comments on frames", () => {
     await click(button("Keep workshop open"));
     expect(title()?.value).toBe(draft);
     expect(discard()).toBeNull();
-    await click(button(destination));
+    await click(await reachButton(destination));
     await click(discard());
     await waitFor(() => expect(panel()).toBeNull());
     await waitFor(() => expect(!!host.querySelector(".feedback")).toBe(destination === "Comments"));
-    await click(button("Workshop"));
+    await click(await reachButton("Workshop"));
     await waitFor(() => expect(title()?.value).toBe(""));
-    await click(button("Workshop")); // No draft: closes normally without a confirmation.
+    await click(await reachButton("Workshop")); // No draft: closes normally without a confirmation.
     expect(panel()).toBeNull();
     expect(discard()).toBeNull();
     expect(workshop.entries()).toEqual([]);
@@ -6153,7 +6170,7 @@ describe("Comments on frames", () => {
     const workshop = await peer.collab.room<WorkshopEntry, never>(WORKSHOP_ROOM, { validate: validEntry });
     opened.push(workshop);
     await mount(teamScope("member"));
-    await click(button("Workshop"));
+    await click(await reachButton("Workshop"));
     const panel = () => host.querySelector("aside.workshop");
     const title = () => panel()?.querySelector<HTMLInputElement>(".wk-form input");
     const privateTitle = () => panel()?.querySelector<HTMLTextAreaElement>('[aria-label="Unsent workshop title"]');
@@ -6180,7 +6197,7 @@ describe("Comments on frames", () => {
     await click(button("Close workshop"));
     await click(button("Discard title and close"));
     expect(panel()).toBeNull();
-    await click(button("Workshop"));
+    await click(await reachButton("Workshop"));
     await waitFor(() => expect(panel()?.querySelector("h2")?.textContent).toBe(other.title));
     expect(privateTitle()).toBeNull();
     expect(relay.log).toHaveLength(writes + 1); // Only the teammate started a workshop.
@@ -6209,8 +6226,8 @@ describe("Comments on frames", () => {
     const retry = () => button("Retry opening workshop");
     try {
       await act(() => { render(<App />, host); });
-      await waitFor(() => expect(button("Workshop")).toBeTruthy());
-      await click(button("Workshop"));
+      await waitFor(async () => expect(await moreOffers("Workshop", host)).toBe(true));
+      await click(await reachButton("Workshop"));
       await waitFor(() => expect(panel()?.textContent).toContain("Fixture Workshop connection unavailable"));
       expect(reads).toBe(1);
       expect(panel()?.textContent).not.toContain("Asha's existing workshop");
@@ -6222,7 +6239,7 @@ describe("Comments on frames", () => {
       expect(panel()).toBeNull();
       expect(reads).toBe(1);
 
-      await click(button("Workshop"));
+      await click(await reachButton("Workshop"));
       await waitFor(() => expect(retry()).toBeTruthy());
       const current = must(retry(), "current Workshop retry");
       await act(() => { current.click(); current.click(); });
@@ -6622,7 +6639,7 @@ it.each(["board replacement", "a newer paste"] as const)("drops the late mind-ma
   const readText = vi.fn().mockReturnValueOnce(pending).mockResolvedValueOnce("Current fixture map\n- Next step");
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText } });
   const runPaste = async () => {
-    await click(button("Command menu"));
+    await click(await reachButton("Command menu"));
     const field = must(host.querySelector<HTMLInputElement>('input[role="combobox"]'), "Command search");
     await act(() => { field.value = "Paste as mind map"; field.dispatchEvent(new Event("input", { bubbles: true })); });
     await click([...host.querySelectorAll('[role="option"]')].find(node => node.textContent?.includes("Paste as mind map")) ?? null);

@@ -33,6 +33,7 @@ import type { CanvasRoom } from "../src/collab";
 import { HISTORY_ENTRY_MAX, HISTORY_LIMITS, HISTORY_ROOM, momentId, readTimeline, recordEntries, thinStep, validMoment, type Moment, type Timeline } from "../src/history";
 import { HistoryMode } from "../src/HistoryMode";
 import { validShape, type BoxShape, type Doc, type Shape, type ShapeId } from "../src/model";
+import { reach } from "./fixtures/boardMenus";
 import { historyRoomName, recordNow, requests, type HistoryRoom } from "../src/useBoardHistory";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
@@ -71,7 +72,11 @@ document.body.append(el);
 const tick = async (ms = 30) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 /** A button by its accessible name or its text, wherever it is drawn (the kit's dialogs may sit outside the app). */
 const button = (label: string) => document.body.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`) ?? [...document.body.querySelectorAll("button")].find((b) => b.textContent?.trim() === label) ?? null;
-const click = async (label: string) => { await act(async () => { need(button(label), `button ${label}`).click(); }); await tick(20); };
+const click = async (label: string) => {
+  const b = button(label) ?? await reach(label, document.body);
+  await act(async () => { need(b, `button ${label}`).click(); });
+  await tick(20);
+};
 const mount = async () => { await act(async () => { render(<App />, el); }); await tick(40); };
 const view = () => el.querySelector<HTMLElement>('section[aria-label="Board history"]');
 const status = () => need(view(), "the history view").querySelector('[role="status"]')?.textContent ?? "";
@@ -182,7 +187,8 @@ describe("opening the history view", () => {
   it.each(["Escape", "Close history", "external focus"] as const)("restores only the focus taken by Board history after %s", async how => {
     await seed(THREE, [ONE, TWO, THREE]);
     await mount();
-    const trigger = need(button("Board history"), "history toolbar button");
+    // Board history is a row of the More menu: the More button is what had the keyboard.
+    const trigger = need(button("More"), "the More button");
     const outside = document.createElement("button");
     outside.textContent = "Another control";
     document.body.append(outside);

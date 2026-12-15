@@ -25,6 +25,7 @@ import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCol
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
 import { isBox, isConnector, validShape, type BoxShape, type Shape, type ShapeId } from "../src/model";
+import { reach } from "./fixtures/boardMenus";
 import { isMindNode, mindForest } from "../src/mindTree";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
@@ -83,7 +84,7 @@ const type = async (text: string, k?: string) => {
   await tick();
 };
 const click = async (label: string) => {
-  const b = [...el.querySelectorAll("button")].find((x) => x.getAttribute("aria-label") === label || x.textContent?.trim() === label);
+  const b = [...el.querySelectorAll("button")].find((x) => x.getAttribute("aria-label") === label || x.textContent?.trim() === label) ?? await reach(label, el);
   if (!b) throw new Error(`no button "${label}"`);
   await act(async () => { b.click(); });
   await tick();
@@ -362,8 +363,8 @@ describe("Escape in the text field keeps the text", () => {
   it("keeps click-away focus and still focuses a new child after Tab", async () => {
     await dbl(650, 490);
     await type("Click away");
-    const other = el.querySelector<HTMLButtonElement>('button[aria-label="Layers"]');
-    if (!other) throw new Error("missing Layers button");
+    const other = el.querySelector<HTMLButtonElement>('button[aria-label="More"]');
+    if (!other) throw new Error("missing More button");
     await act(() => other.focus());
     await tick();
     expect(field()).toBeNull();

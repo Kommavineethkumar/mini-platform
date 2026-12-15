@@ -7,7 +7,7 @@
 // Links. A link is view params (links.ts): the shell hands them over as `mini.view.params` and `view.params`.
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, IconButton, formatShortcut } from "@mini/kit";
+import { Button, IconButton } from "@mini/kit";
 import { mini, type Kv } from "@mini/sdk";
 import type { CollabPeer } from "@mini/types";
 import { livePresent } from "./collab";
@@ -89,8 +89,14 @@ export interface Navigation {
   openParams: (params: unknown) => void;
   /** A replacement generation must not inherit the previous board's slideshow or its saved selection. */
   retirePresentation(): void;
-  /** The toolbar's buttons for the menu and for presenting. */
-  toolbar: ComponentChildren;
+  /** Opens the command menu (the board's More menu has a row for it). */
+  openMenu: () => void;
+  /** The command menu is open. */
+  menuOpen: boolean;
+  /** The board has frames to present. */
+  canPresent: boolean;
+  /** Presents the frames as slides, from the one selected frame when there is one. */
+  startPresent: () => void;
   /** The menu and the presentation, when open. */
   overlay: ComponentChildren;
 }
@@ -469,12 +475,7 @@ export function useNavigation(host: NavigationHost): Navigation {
   });
 
   const hasSlides = order.length > 0;
-  const toolbar = (
-    <span class="group">
-      <IconButton icon="search" label="Command menu" title={`Command menu (${formatShortcut(MENU_SHORTCUT)})`} haspopup="dialog" expanded={menuOpen} onClick={() => setMenuOpen(true)} />
-      <IconButton icon="play" label="Present frames as slides" disabled={!hasSlides} onClick={() => { const [one] = host.selection; present(one && host.selection.length === 1 && order.includes(one) ? one : null); }} />
-    </span>
-  );
+  const startPresent = () => { const [one] = host.selection; present(one && host.selection.length === 1 && order.includes(one) ? one : null); };
   const presenterSkipped = slidesSkipped(doc, order);
   // A skip changes what followers see, not just the checkbox. Hold the last deck until the write settles.
   const presenterPending = new Set<ShapeId>();
@@ -523,5 +524,5 @@ export function useNavigation(host: NavigationHost): Navigation {
       {menuOpen && <CommandMenu commands={available} recents={recents} onRun={run} onClose={() => { if (activeMenu.current === menu) setMenuOpen(false); }} />}
     </>
   );
-  return { presenting, openParams, retirePresentation, toolbar, overlay };
+  return { presenting, openParams, retirePresentation, openMenu: () => setMenuOpen(true), menuOpen, canPresent: hasSlides, startPresent, overlay };
 }

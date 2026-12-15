@@ -27,6 +27,7 @@ import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCol
 import { App } from "../src/App";
 import { placesKey, type BoardSpot, type Places } from "../src/place";
 import { validShape, type BoxShape as Shape } from "../src/model";
+import { closeMenus, moreRow } from "./fixtures/boardMenus";
 import type { Coords } from "../src/collab";
 import { fakeCollab as fakeTeam, relay, teamScope } from "./teamNet";
 
@@ -88,6 +89,10 @@ const pointer = async (type: string, wx: number, wy: number) => {
 };
 const clickAt = async (wx: number, wy: number) => { await pointer("pointerdown", wx, wy); await pointer("pointerup", wx, wy); await tick(); };
 const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+/** A row of the board's More menu (Zoom, Layers and Pin live there). */
+const row = (label: string) => moreRow(label, host);
+/** Whether the More menu's Pin row says the board is pinned, as aria-pressed did: "true" or "false". */
+const pinned = async () => { const r = await row("Pin this board"); const on = r?.getAttribute("aria-current") === "true" ? "true" : "false"; await closeMenus(); return on; };
 const click = async (b: Element | null) => { expect(b).toBeTruthy(); await act(async () => { (b as HTMLElement).click(); }); await tick(60); };
 const zoomLabel = () => host.querySelector<HTMLButtonElement>('button[aria-label^="Zoom to fit"]')?.getAttribute("aria-label");
 const kept = () => appKv.store.get(placesKey("local:ws_1")) as Places | undefined;
@@ -105,15 +110,15 @@ const toasts = () => mocks.toast.mock.calls.map((c) => c[0]);
 async function pinOnRight() {
   await clickAt(450, 150);
   expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes, 1 selected");
-  await click(button("Zoom in"));
-  await click(button("Pin this board"));
+  await click(await row("Zoom in"));
+  await click(await row("Pin this board"));
 }
 
 it("publishes nothing until the board is pinned, then the board as a place", async () => {
   expect(mocks.set).not.toHaveBeenCalled();
   expect(mocks.handlers.has("activate") && mocks.handlers.has("action")).toBe(true);
   await pinOnRight();
-  expect(button("Pin this board")?.getAttribute("aria-pressed")).toBe("true");
+  expect(await pinned()).toBe("true");
   expect(kept()?.pins).toMatchObject([{ key: SCOPE.key, spot: { zoom: 1.25, sel: [RIGHT], anchor: { id: RIGHT, x: 400, y: 100 } } }]);
   const rows = lastRows();
   expect(rows).toEqual([{ id: SCOPE.key, kind: "item", title: "My space", subtitle: "Canvas on this device", lastActiveAt: expect.any(Number), actions: [
@@ -125,7 +130,7 @@ it("publishes nothing until the board is pinned, then the board as a place", asy
 
 it("ignores the old board’s Pin button as soon as the host changes workspace", async () => {
   const board = roomState();
-  const oldPin = must(button("Pin this board"),"old pin button");
+  const oldPin = must(await row("Pin this board"),"old pin button");
   mocks.workspace = "local:ws_2";
   await click(oldPin);
   expect(kept()).toBeUndefined();
@@ -133,7 +138,7 @@ it("ignores the old board’s Pin button as soon as the host changes workspace",
   expect(mocks.set).not.toHaveBeenCalled();
   expect(roomState()).toBe(board);
   mocks.workspace = "local:ws_1";
-  await click(button("Pin this board"));
+  await click(await row("Pin this board"));
   expect(kept()?.pins).toMatchObject([{ key:SCOPE.key }]);
   mocks.workspace = "local:ws_2";
   expect(await command("action", { id:SCOPE.key,action:"spot" })).toEqual({ done:false });
@@ -153,7 +158,8 @@ it("does not publish a saved pin or say it pinned after the workspace changes", 
   };
   const before = roomState();
   try {
-    await act(() => must(button("Pin this board"), "pin button").click());
+    const pinRow = must(await row("Pin this board"), "pin button");
+    await act(() => pinRow.click());
     await saving;
     mocks.workspace = "local:ws_2";
     await act(async () => finish());
@@ -195,12 +201,12 @@ it("does not apply a saved view after the workspace changes during its read", as
 });
 
 it.each(["zoom", "selection"] as const)("does not override newer %s while a saved spot is read on the same board", async change => {
-  await click(button("Layers"));
+  await click(await row("Layers"));
   const layer = (id: string) => must(host.querySelector<HTMLButtonElement>(`button[data-layer-id="${id}"]`), "layer");
   await click(layer(RIGHT));
   expect(layer(RIGHT).getAttribute("aria-pressed")).toBe("true");
-  await click(button("Zoom in"));
-  await click(button("Pin this board"));
+  await click(await row("Zoom in"));
+  await click(await row("Pin this board"));
   const args = { id:SCOPE.key, action:"place" };
   const before = roomState(), saved = copy(kept());
   const write = vi.spyOn(appKv, "set");
@@ -215,12 +221,12 @@ it.each(["zoom", "selection"] as const)("does not override newer %s while a save
   try {
     const going = Promise.resolve(must(mocks.handlers.get("action"), "action")(args));
     await reading;
-    if (change === "zoom") await click(button("Zoom out"));
+    if (change === "zoom") await click(await row("Zoom out"));
     else await click(layer(LEFT));
     const latestZoom = zoomLabel(), latestSelection = canvas().getAttribute("aria-label");
     if (change === "zoom") expect(latestZoom).toBe("Zoom to fit, now 100%");
     else expect(layer(LEFT).getAttribute("aria-pressed")).toBe("true");
-    const focus = must(button("Zoom in"), "Zoom in");
+    const focus = must(button("More"), "More");
     focus.focus();
     expect(document.activeElement).toBe(focus);
     let stale: unknown;
@@ -330,7 +336,7 @@ it("goes back to the view, zoom and selection kept, and never writes to the boar
   // Wander off: deselect, pan away and zoom out.
   await clickAt(-20, 500);
   await act(async () => { canvas().dispatchEvent(new WheelEvent("wheel", { deltaX: 900, deltaY: 700, bubbles: true, cancelable: true })); });
-  await click(button("Zoom out")); await click(button("Zoom out"));
+  await click(await row("Zoom out")); await click(await row("Zoom out"));
   expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes");
   const before = roomState();
   // What the Places section sends: show the board, then go back to the spot.
@@ -459,13 +465,13 @@ it("says plainly when a pinned board is not the one open here, and switches noth
 it("saves and publishes one pin on a rapid double-click, then allows deliberate unpin", async () => {
   const write = vi.spyOn(appKv,"set");
   try {
-    const pin = must(button("Pin this board"),"pin");
+    const pin = must(await row("Pin this board"),"pin");
     await act(() => { pin.click(); pin.click(); });
     await tick(100);
     expect(write.mock.calls.filter(([key]) => key===placesKey("local:ws_1"))).toHaveLength(1);
     expect(mocks.set).toHaveBeenCalledTimes(1);
     expect(kept()?.pins).toMatchObject([{ key:SCOPE.key }]);
-    await click(button("Pin this board"));
+    await click(await row("Pin this board"));
     expect(kept()?.pins).toEqual([]);
     expect(write.mock.calls.filter(([key]) => key===placesKey("local:ws_1"))).toHaveLength(2);
   } finally { write.mockRestore(); }
@@ -474,11 +480,11 @@ it("saves and publishes one pin on a rapid double-click, then allows deliberate 
 it("allows an explicit Pin retry after the first save is refused", async () => {
   const write = vi.spyOn(appKv,"set").mockRejectedValueOnce(new Error("Fixture save refused"));
   try {
-    await click(button("Pin this board"));
+    await click(await row("Pin this board"));
     expect(host.textContent).toContain("Could not pin this board");
     expect(kept()).toBeUndefined();
     expect(mocks.set).not.toHaveBeenCalled();
-    await click(button("Pin this board"));
+    await click(await row("Pin this board"));
     expect(kept()?.pins).toMatchObject([{ key:SCOPE.key }]);
     expect(write.mock.calls.filter(([key]) => key===placesKey("local:ws_1"))).toHaveLength(2);
     expect(mocks.set).toHaveBeenCalledTimes(1);
@@ -504,7 +510,7 @@ it("preserves a different pin saved by another Canvas pane between read and writ
   });
   shared.compareExchange = swap;
   try {
-    await click(button("Pin this board"));
+    await click(await row("Pin this board"));
     expect(kept()?.pins).toEqual(expect.arrayContaining([
       expect.objectContaining({ key:SCOPE.key }),
       expect.objectContaining({ key:peer.key }),
@@ -529,11 +535,11 @@ it("keeps the spot saved by another pane that pins the same board first", async 
   });
   shared.compareExchange = swap;
   await clickAt(150, 150);
-  expect(button("Pin this board")?.getAttribute("aria-pressed")).toBe("false");
-  await click(button("Pin this board"));
+  expect(await pinned()).toBe("false");
+  await click(await row("Pin this board"));
   expect(kept()?.pins).toEqual([peerPin]);
   expect(swap).toHaveBeenCalledTimes(1); // The failed CAS saw the peer's pin: no second write was needed.
-  expect(button("Pin this board")?.getAttribute("aria-pressed")).toBe("true");
+  expect(await pinned()).toBe("true");
   expect(toasts()).toContain("This board was already pinned. Nothing was changed.");
   expect(await command("action", { id: SCOPE.key, action: "place" })).toEqual({ done: true, found: "exact" });
   expect(zoomLabel()).toBe("Zoom to fit, now 200%");
@@ -573,7 +579,7 @@ it.each(["removed", "replaced", "updated"] as const)("does not claim to remember
     expect(toasts().join(" ")).not.toContain("Mini will bring you back");
     expect(roomState()).toBe(before);
 
-    if (change === "removed") await click(button("Pin this board"));
+    if (change === "removed") await click(await row("Pin this board"));
     expect(await remember()).toEqual({ done: true });
     expect(kept()?.pins.find(pin => pin.key === SCOPE.key)?.spot).toMatchObject({ zoom: 1.25, sel: [] });
     expect(kept()?.pins).toContainEqual(other);
@@ -590,7 +596,7 @@ it("does not replace saved pins when an atomic write returns no confirmation", a
   shared.compareExchange = vi.fn(async () => undefined);
   const plain = vi.spyOn(shared,"set");
   try {
-    await click(button("Pin this board"));
+    await click(await row("Pin this board"));
     expect(kept()?.pins).toEqual([peer]);
     expect(plain).not.toHaveBeenCalled();
     expect(mocks.set).not.toHaveBeenCalled();
@@ -622,17 +628,17 @@ it.each(["toolbar", "sidebar"])("does not unpin the spot another pane saves duri
   const unpin = () => command("action", { id: SCOPE.key, action: "unpin" });
   try {
     if (surface === "sidebar") expect(await unpin(), "a stale sidebar Unpin must not report success").toEqual({ done: false });
-    else await click(button("Pin this board"));
+    else await click(await row("Pin this board"));
     expect(kept()?.pins, "the other pane's newer spot must not be unpinned").toEqual([newPin, other]);
     expect(swap).toHaveBeenCalledTimes(1); // Lost CAS, then no stale deletion in the retry.
     expect(save).not.toHaveBeenCalled();
     expect(lastRows().map(row => row.id)).toContain(SCOPE.key);
-    expect(button("Pin this board")?.getAttribute("aria-pressed")).toBe("true");
+    expect(await pinned()).toBe("true");
     expect(host.textContent).toContain("This board's pin changed in another pane.");
     expect(toasts()).not.toContain("Unpinned My space");
 
     if (surface === "sidebar") expect(await unpin()).toEqual({ done: true });
-    else await click(button("Pin this board"));
+    else await click(await row("Pin this board"));
     expect(kept()?.pins).toEqual([other]); // Deliberate click now acts on the freshly painted pin.
     expect(swap).toHaveBeenCalledTimes(2);
     expect(save).toHaveBeenCalledTimes(1);
@@ -646,14 +652,14 @@ it("unpins from the sidebar and from the Pin button", async () => {
   expect(await command("action", { id: SCOPE.key, action: "unpin" })).toEqual({ done: true });
   expect(kept()?.pins).toEqual([]);
   expect(lastRows()).toEqual([]);
-  expect(button("Pin this board")?.getAttribute("aria-pressed")).toBe("false");
+  expect(await pinned()).toBe("false");
   const save = vi.spyOn(appKv, "set");
   try {
     expect(await command("action", { id: SCOPE.key, action: "unpin" })).toEqual({ done: false });
     expect(save).not.toHaveBeenCalled();
   } finally { save.mockRestore(); }
-  await click(button("Pin this board"));
-  await click(button("Pin this board"));
+  await click(await row("Pin this board"));
+  await click(await row("Pin this board"));
   expect(kept()?.pins).toEqual([]);
   expect(toasts()).toContain("Unpinned My space");
 });

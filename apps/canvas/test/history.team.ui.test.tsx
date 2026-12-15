@@ -33,6 +33,7 @@ import { VERSIONS_ROOM } from "../src/nextVersion";
 import { HISTORY_LIMITS, HISTORY_ROOM, readTimeline, type Moment, type Timeline } from "../src/history";
 import { recordNow, WATCH_MS } from "../src/useBoardHistory";
 import type { BoxShape, ShapeId } from "../src/model";
+import { reach } from "./fixtures/boardMenus";
 import { fakeCollab, relay, teamScope } from "./teamNet";
 
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("expected a value"); return v; };
@@ -147,7 +148,7 @@ function person(scope: CollabScope) {
       await tick();
     },
     async click(label: string) {
-      const b = button(label);
+      const b = button(label) ?? await reach(label, el);
       if (!b) throw new Error(`no button "${label}"`);
       await act(async () => { b.click(); });
       await tick();
