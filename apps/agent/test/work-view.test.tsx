@@ -286,6 +286,43 @@ describe("the Work page's scheduled runs", () => {
     expect(dismissScheduledRun).not.toHaveBeenCalled();
   });
 
+  it.each(["keep", "move", "replace roster"] as const)("holds read-only scheduled retry focus: %s", async mode => {
+    let finish!: (rows: ScheduledRun[]) => void;
+    let refuse!: (error: Error) => void;
+    const read = vi.fn<() => Promise<ScheduledRun[]>>().mockResolvedValue([])
+      .mockRejectedValueOnce(new Error("First queue read failed"))
+      .mockImplementationOnce(() => new Promise((_yes, no) => { refuse = no; }))
+      .mockImplementationOnce(() => new Promise(yes => { finish = yes; }));
+    const { root, startScheduledRun, dismissScheduledRun, replaceBot } = page(task(), undefined, [], read);
+    const outside = document.body.appendChild(document.createElement("button"));
+    try {
+      const retry = await vi.waitFor(() => must(button(root, "Retry scheduled runs")));
+      retry.focus();
+      await act(() => { retry.click(); retry.click(); });
+      expect(document.activeElement).toBe(retry);
+      expect(retry.getAttribute("aria-busy")).toBe("true");
+      expect(read).toHaveBeenCalledTimes(2);
+      await act(async () => { refuse(new Error("Queue still unavailable")); });
+      await vi.waitFor(() => expect(retry.getAttribute("aria-busy")).not.toBe("true"));
+      expect(button(root, "Retry scheduled runs")).toBe(retry);
+      expect(document.activeElement).toBe(retry);
+
+      await act(() => retry.click());
+      expect(read).toHaveBeenCalledTimes(3);
+      if (mode !== "keep") outside.focus();
+      if (mode === "replace roster") {
+        replaceBot();
+        await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(4));
+      }
+      await act(async () => { finish([]); });
+      const check = await vi.waitFor(() => must(button(root, "Check scheduled runs")));
+      expect(document.activeElement).toBe(mode === "keep" ? check : outside);
+      expect(read).toHaveBeenCalledTimes(mode === "replace roster" ? 4 : 3);
+      expect(startScheduledRun).not.toHaveBeenCalled();
+      expect(dismissScheduledRun).not.toHaveBeenCalled();
+    } finally { outside.remove(); }
+  });
+
   it("can find a newly waiting run without closing an initially empty Work page", async () => {
     const due = Date.now() - 60_000;
     const run: ScheduledRun = { id: `daily@${due}`, botId: "b1", triggerId: "daily", label: "Daily check", scheduledAt: due, queuedAt: due };

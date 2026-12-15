@@ -393,14 +393,27 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
   const [checking, setChecking] = useState(true);
   const readRevision = useRef(0);
   const live = useRef(true);
-  useLayoutEffect(() => () => { live.current = false; }, []);
-  const load = async () => {
+  const scheduledList = useRef<HTMLElement>(null);
+  const retryFocus = useRef<{ trigger: HTMLButtonElement; revision: number }>();
+  useLayoutEffect(() => () => { live.current = false; retryFocus.current = undefined; }, []);
+  useLayoutEffect(() => {
+    if (checking) return;
+    const focus = retryFocus.current;
+    retryFocus.current = undefined;
+    if (!focus || loadFailed || focus.revision !== loadedRevision) return;
+    const active = focus.trigger.ownerDocument.activeElement;
+    if (active === focus.trigger || (!focus.trigger.isConnected && active === focus.trigger.ownerDocument.body)) {
+      scheduledList.current?.querySelector<HTMLButtonElement>("header button:not(:disabled)")?.focus({ preventScroll: true });
+    }
+  }, [checking, loadedRevision, loadFailed]);
+  const load = async (trigger?: HTMLButtonElement) => {
     if (!live.current) return;
     const revision = ++readRevision.current;
     setChecking(true);
     try {
       const latest = await c.scheduledRuns();
       if (!live.current || revision !== readRevision.current) return;
+      if (trigger && trigger.ownerDocument.activeElement === trigger) retryFocus.current = { trigger, revision };
       setQueue({ runs: latest, loadedRevision: revision });
       setLoadFailed(false);
     } catch {
@@ -412,9 +425,10 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
     }
   };
   useEffect(() => { void load(); return () => { readRevision.current++; }; }, [bots]);
-  const check = () => {
+  const check = (from?: EventTarget | null) => {
     if (acting.current || loadedRevision !== readRevision.current) return;
-    void load();
+    const trigger = from instanceof HTMLButtonElement && from.ownerDocument.activeElement === from ? from : undefined;
+    void load(trigger);
   };
   if (!bots && !runs.length && !failure && !loadFailed) return null;
   const act = async (r: ScheduledRun, start: boolean) => {
@@ -430,18 +444,18 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
     } finally { await load(); acting.current = false; if (live.current) setBusy(false); }
   };
   return (
-    <section class="ag-mail-bot" aria-label="Scheduled runs waiting for you">
+    <section ref={scheduledList} class="ag-mail-bot" aria-label="Scheduled runs waiting for you">
       <header>
         <h3><Icon name="clock" size={14} /> Scheduled runs waiting for you</h3>
         {!loadFailed && !checking && <Pill kind="agent">{runs.length}</Pill>}
-        {!loadFailed && <Button size="sm" disabled={busy || checking} onClick={check}>Check scheduled runs</Button>}
+        {!loadFailed && <Button size="sm" disabled={busy || checking} onClick={() => check()}>Check scheduled runs</Button>}
       </header>
       {checking && <p role="status">Checking scheduled runs…</p>}
       {!checking && !loadFailed && !runs.length && <p>No scheduled runs are waiting.</p>}
       {failure && <p class="bs-error" role="alert">{failure}</p>}
       {loadFailed && <div class="bs-row">
         <p class="bs-error" role="alert">Could not load scheduled runs.</p>
-        <Button size="sm" disabled={busy || checking} onClick={check}>Retry scheduled runs</Button>
+        <Button size="sm" disabled={busy} busy={checking} onClick={event => check(event.currentTarget)}>Retry scheduled runs</Button>
       </div>}
       {!!runs.length && <ul class="ag-mail-list">
         {runs.map((r) => (
