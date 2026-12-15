@@ -1,6 +1,19 @@
 import { Icon } from "@mini/kit";
 import { postDesktop } from "../state/popWindows";
+import { isAuxiliaryWindow } from "../state/store";
 import { closeMainWindow } from "./closeMain";
+import { WINDOW_DRAG_ATTR } from "./windowDrag";
+
+/**
+ * For a screen that covers the whole window in place of the shell (Connecting, host unreachable, Host lost, the lock
+ * screen): a band-high strip along the top whose bare ground drags the window and, on Windows, holds the window
+ * buttons at its right end (a press on a button is not a drag, frame/windowDrag.ts). The palette, menu bar and notch
+ * windows are borderless panels that are not moved like a window, so they get neither.
+ */
+export function BootDrag() {
+  if (isAuxiliaryWindow) return null;
+  return <div class="boot-drag" {...{ [WINDOW_DRAG_ATTR]: "" }}><WindowCaption /></div>;
+}
 
 /** Windows only (`.shell.frameless`): the minimize, maximize and close buttons that the native frame would draw. */
 export function WindowCaption() {

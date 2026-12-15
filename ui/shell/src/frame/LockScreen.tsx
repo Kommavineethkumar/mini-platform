@@ -9,6 +9,7 @@ import type { DataProtectionStatus } from "../api/client";
 import { LockedPanel } from "../pages/onboarding/Recovery";
 import { protection, showsLock, startLockWatch } from "../state/lock";
 import { LockWidgets } from "./LockWidgets";
+import { BootDrag } from "./WindowCaption";
 import { connection, eventTaps } from "../state/store";
 import type { MiniEvent } from "@mini/types";
 
@@ -18,6 +19,8 @@ export function LockScreen({ st, onUnlocked }: { st: DataProtectionStatus; onUnl
   return (
     <div role="dialog" aria-modal="true" aria-label="Mini is locked" data-testid="lock-screen"
       style={{ position: "fixed", inset: 0, zIndex: 1000, background: "var(--ground-solid)", display: "flex", alignItems: "center", justifyContent: "center", padding: "var(--sp-6)", overflow: "auto" }}>
+      {/* Only the shell under this host is inert, so the strip and the window buttons stay live while locked. */}
+      <BootDrag />
       <div style={{ width: "min(440px, 100%)", display: "flex", flexDirection: "column", gap: "var(--sp-4)" }}>
         <div style={{ display: "flex", justifyContent: "center", color: "var(--muted)" }}><Icon name="lock" size={30} /></div>
         <div class="card" style={{ padding: 18 }}>

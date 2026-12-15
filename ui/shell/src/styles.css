@@ -317,6 +317,9 @@ button { -webkit-tap-highlight-color: transparent; }
   .shell.setup > .sidebar, .shell.setup > .setup-drag { display: none; }
 }
 .boot { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: var(--sp-3); color: var(--muted); text-align: center; padding: var(--sp-6); background: var(--ground); }
+/* A full-window screen in place of the shell (frame/WindowCaption.tsx `BootDrag`): a band-high strip drags the window,
+   and on Windows the window buttons sit at its right end as they do in the band. */
+.boot-drag { position: absolute; top: 0; left: 0; right: 0; height: var(--band-h); display: flex; justify-content: flex-end; }
 .sc-grid { display: grid; grid-template-columns: 1fr auto; gap: var(--sp-2) var(--sp-6); font-size: var(--fs-body); align-items: center; }
 .sc-grid .k { display: flex; gap: var(--sp-1); justify-content: flex-end; align-items: center; min-height: 20px; }
 .sc-grid h4 { grid-column: 1 / -1; margin: var(--sp-25) 0 0; font-size: var(--fs-meta); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }

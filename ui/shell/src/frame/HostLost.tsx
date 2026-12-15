@@ -13,6 +13,7 @@ import { api } from "../api/client";
 import { reconnectDelay } from "../pages/common/fixPlanners";
 import { mini } from "../state/mini";
 import { PROBE_TIMEOUT_MS, bootWords, hostAnswered, mayRestart } from "./hostLostModel";
+import { BootDrag } from "./WindowCaption";
 
 type Store = Pick<Storage, "getItem" | "setItem">;
 function sessionStore(): Store | undefined {
@@ -103,6 +104,7 @@ export function HostLost({ error, code, probe = () => api.status(), restart = ()
     : { label: w.action.label, icon: "refresh", onClick: () => latest.current.restart() };
   return (
     <div class="boot" data-testid="host-lost">
+      <BootDrag />
       <div style={{ width: "100%", maxWidth: 520, textAlign: "left" }}>
         <ErrorCard title={w.title} level={1} happened={w.happened} safe={w.safe} todo={<>{w.todo}{next}</>} action={action} details={w.details} />
       </div>

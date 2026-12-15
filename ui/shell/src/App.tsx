@@ -13,6 +13,7 @@ import { effect } from "@preact/signals";
 import { labPremended, labsKnown } from "./state/labSignals";
 import { watchLabUse } from "./state/labUse";
 import { HostLost } from "./frame/HostLost";
+import { BootDrag } from "./frame/WindowCaption";
 import { keepBootSwitch, readBootSwitch } from "./frame/hostLostModel";
 
 // Each kind of window loads only what it draws: the frame (frame/WindowApp.tsx, through windowModule.ts) for a main or
@@ -50,6 +51,7 @@ function Failed({ detail, code }: { detail?: string; code?: boolean }) {
   if (readBootSwitch(store())) return <HostLost error={detail ?? ""} code={code} />;
   return (
     <div class="boot" role="alert">
+      <BootDrag />
       <Icon name="warn" size={22} />
       <div style={{ fontSize: "var(--fs-lead)", fontWeight: "var(--fw-semibold)", color: "var(--ink)" }}>Mini cannot reach its host</div>
       <div style={{ maxWidth: 420 }}>{detail}</div>
@@ -93,5 +95,5 @@ export function App() {
 }
 
 function Connecting() {
-  return <div class="boot" role="status"><Icon name="agent" size={22} />Connecting to Mini…</div>;
+  return <div class="boot" role="status"><BootDrag /><Icon name="agent" size={22} />Connecting to Mini…</div>;
 }
