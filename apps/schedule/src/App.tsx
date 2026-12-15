@@ -369,7 +369,7 @@ export function App() {
           const current = OVERLAY_SOURCES.filter((s) => reads[s] === started[s]);
           if (!current.length) return prev;
           const state = { ...(prev?.state ?? g.state) };
-          for (const s of current) state[s] = g.state[s] === "missing" || shownRef.current[s] ? g.state[s] : "off";
+          for (const s of current) state[s] = g.state[s] === "missing" || g.state[s] === "access-denied" || shownRef.current[s] ? g.state[s] : "off";
           return {
             items: OVERLAY_SOURCES.flatMap((s) =>
               (current.includes(s) ? g.items : prev?.items ?? []).filter((i) => i.source === s)),
@@ -383,13 +383,24 @@ export function App() {
     return () => { alive = false; stop(); };
   }, [shownLoaded, room]);
 
-  const offered = gathered ? OVERLAY_SOURCES.filter((s) => gathered.state[s] !== "missing") : [];
+  const offered = gathered ? OVERLAY_SOURCES.filter((s) => gathered.state[s] !== "missing" && gathered.state[s] !== "access-denied") : [];
 
   const readSource = (s: (typeof OVERLAY_SOURCES)[number], started: number) => {
     const single: Shown = { board: false, focus: false, capital: false, [s]: true };
-    void gatherOverlays({ invoke: overlayClient.invoke }, single).then((g) => {
+    const current = () => ownsOverlayRoom() && overlayReads.current[s] === started && shownRef.current[s];
+    void gatherOverlays({
+      ...overlayClient,
+      invoke: (action, input) => current() ? overlayClient.invoke(action, input) : Promise.reject(new Error("Schedule scope changed.")),
+    }, single).then((g) => {
+      if (!current()) return;
+      if (g.state[s] === "access-denied") {
+        // The permission covers every overlay, not just the one whose chip was pressed.
+        for (const source of OVERLAY_SOURCES) overlayReads.current[source]++;
+        setGathered(g);
+        return;
+      }
       setGathered((prev) => {
-        if (!ownsOverlayRoom() || overlayReads.current[s] !== started || !shownRef.current[s]) return prev;
+        if (!current()) return prev;
         if (!prev) return g;
         return {
           items: [...prev.items.filter((i) => i.source !== s), ...g.items.filter((i) => i.source === s)],
@@ -752,7 +763,9 @@ export function App() {
     : planWhere === null
       ? "Your Only me events are not open here, so a task cannot be planned without putting it where others see it."
       : null;
-  const tasksNote = !shownSources.board
+  const tasksNote = gathered?.state.board === "access-denied"
+    ? "Schedule isn’t allowed to read Team board tasks."
+    : !shownSources.board
     ? "Team board tasks are hidden. Turn on Tasks due above to plan them."
     : gathered === null || gathered.state.board === "off" ? "Looking for Team board tasks…"
     : gathered.state.board === "missing" ? "Team board is not installed here, so there are no tasks to plan."
@@ -855,6 +868,8 @@ export function App() {
         <Button kind="primary" size="sm" icon="plus" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : undefined} onClick={() => setOpen({ mode: "new", id: crypto.randomUUID(), draft: newDraft(now, undefined, defaultVisibility, newEventDay) })}>New event</Button>
       </header>
 
+      {view !== "river" && gathered?.state.board === "access-denied" && OVERLAY_SOURCES.some((s) => shownSources[s]) &&
+        <p class="muted" role="status">Schedule isn’t allowed to read dates from other apps.</p>}
       {/* Only the apps that are here are offered, and nothing until that is known: a chip that appears and goes is noise. */}
       {offered.length > 0 && <div class="show-row" role="group" aria-label="Show from other apps">
         <span class="lbl">Show</span>

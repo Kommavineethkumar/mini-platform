@@ -1,6 +1,7 @@
 // Other apps' dates, shown beside the events and never mixed into them. Read-only: each source is asked through the action
 // its own app publishes (the way Check-ins gathers them), shaped here into items that carry a day, or a day and a time.
 // Pure apart from `gatherOverlays`, which only calls the client it is given.
+import { MiniApiError } from "@mini/sdk";
 import { MINUTE, atMinute, dayFromKey, dayKey, spanInDay, type Span } from "./model";
 
 export const OVERLAY_SOURCES = ["board", "focus", "capital"] as const;
@@ -157,8 +158,8 @@ export interface OverlayClient {
   /** The ids of the apps that are installed and switched on, or null when that cannot be told. */
   installed?(): Promise<ReadonlySet<string> | null>;
 }
-/** `missing`: its app is not installed here (or is switched off), so there is nothing to offer. `unavailable`: it is here and did not answer. */
-export type SourceState = "ok" | "off" | "missing" | "unavailable";
+/** Missing comes from the inventory, denied from its permission check, unavailable from a source that did not answer. */
+export type SourceState = "ok" | "off" | "missing" | "unavailable" | "access-denied";
 export interface Gathered { items: OverlayItem[]; state: Record<OverlaySource, SourceState> }
 
 /** The ids of the installed, switched-on apps in the host's list of apps; null when it is not a list. */
@@ -173,7 +174,15 @@ export function installedApps(apps: unknown): Set<string> | null {
  * app is not here is `missing` and is not asked either: asking it would only be a failed request, every refresh.
  */
 export async function gatherOverlays(client: OverlayClient, shown: Shown): Promise<Gathered> {
-  const here = client.installed ? await client.installed().catch(() => null) : null;
+  let here: ReadonlySet<string> | null = null;
+  try { if (client.installed) here = await client.installed(); }
+  catch (e) {
+    // The host checks actions.invoke for the app inventory and reports its activity.read fallback when neither is allowed.
+    // A definite denial is not a missing app or a temporary inventory failure. Don't try any of the optional actions.
+    if (e instanceof MiniApiError && e.status === 403 && (e.code === "capability_not_granted" || e.code === "capability_not_declared")) {
+      return { items: [], state: { board: "access-denied", focus: "access-denied", capital: "access-denied" } };
+    }
+  }
   const attempt = async (source: OverlaySource, fn: () => Promise<OverlayItem[] | null>): Promise<OverlayItem[] | "off" | "missing" | null> => {
     if (here && !here.has(TARGET[source].app)) return "missing";
     if (!shown[source]) return "off";

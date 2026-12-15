@@ -19,6 +19,7 @@ const mock = vi.hoisted(() => ({
   call: vi.fn(),
   refreshOverlays: undefined as (() => void) | undefined,
   installed: [{ id: "dev.mini.teamboard" }],
+  inventoryError: undefined as Error | undefined,
   setTitle: vi.fn(),
   openView: vi.fn(),
   cap: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({})),
@@ -46,7 +47,7 @@ vi.mock("@mini/sdk", async (load) => ({
     },
     cap: mock.cap,
     call: mock.call,
-    request: async () => mock.installed,
+    request: async () => { if (mock.inventoryError) throw mock.inventoryError; return mock.installed; },
   },
 }));
 vi.mock("@mini/kit", async (load) => ({
@@ -58,6 +59,7 @@ vi.mock("@mini/kit", async (load) => ({
   CollabStatusPill: () => null,
 }));
 import { App } from "../src/App";
+import { MiniApiError } from "@mini/sdk";
 import { River } from "../src/RiverView";
 import { PRIVATE_ROOM } from "../src/model";
 import { LAYOUT_KEY, PLANNED_NOTE } from "../src/river";
@@ -102,6 +104,7 @@ afterEach(async () => {
   mock.workspace = "team:first";
   mock.scopeKey = "first";
   mock.installed = [{ id: "dev.mini.teamboard" }];
+  mock.inventoryError = undefined;
   mock.cap.mockReset();
   mock.cap.mockImplementation(async () => ({}));
   mock.settings = { labsRiver: true };
@@ -134,6 +137,28 @@ describe("the River in Schedule", () => {
     mock.call.mockImplementation(async (action: string) => action === "teamboard.tasks.list.v1"
       ? { board: { columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }] }, tasks: [{ id: "t1", title: "Write the release notes", due: "2024-02-05", columnId: "todo" }] }
       : Promise.reject(new Error("not here")));
+  });
+
+  it("does not call other apps on enabling an overlay after the inventory explicitly denies access", async () => {
+    await act(async () => render(<App />, root));
+    await vi.waitFor(() => expect(button("Tasks due")).toBeTruthy());
+    await act(() => need(button("River"), "River").click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Write the release notes"));
+    await act(() => need(button("Tasks due"), "Tasks due").click());
+    mock.inventoryError = new MiniApiError("capability_not_declared", "The app cannot list other apps", 403);
+    mock.call.mockClear();
+    await act(() => need(button("Tasks due"), "Tasks due").click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Schedule isn’t allowed to read Team board tasks."));
+    expect(button("Tasks due")).toBeUndefined();
+    expect(button("Retry Tasks due")).toBeUndefined();
+    expect(root.textContent).not.toContain("Write the release notes");
+    expect(mock.call).not.toHaveBeenCalled();
+
+    mock.inventoryError = undefined;
+    await act(async () => need(mock.refreshOverlays, "overlay interval")());
+    await vi.waitFor(() => expect(root.textContent).toContain("Write the release notes"));
+    expect(button("Tasks due")).toBeTruthy();
+    expect(mock.call).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -215,13 +240,15 @@ describe("the River in Schedule", () => {
       const retry = button("Retry Tasks due");
       expect(retry, "the failed read needs a direct retry without changing the shown sources").toBeTruthy();
       await act(() => { retry?.click(); retry?.click(); });
-      expect(readTasks).toHaveBeenCalledTimes(2);
       expect(button("Retry Tasks due")).toBeUndefined();
       expect(root.textContent).toContain("Checking Tasks due");
+      // A manual read checks the inventory first, just like a background refresh.
+      await vi.waitFor(() => expect(readTasks).toHaveBeenCalledTimes(2));
       expect(mock.call.mock.calls.filter(([action]) => action === "focus.digest.list.v1")).toHaveLength(1);
       expect(mock.cap.mock.calls.filter(([, op]) => op === "set")).toHaveLength(0);
       await act(async () => { held.resolve(dueTask("recovered", "Current teammate task")); });
       await vi.waitFor(() => expect(root.textContent).toContain("Current teammate task"));
+      expect(readTasks).toHaveBeenCalledTimes(2);
       expect(root.textContent).not.toContain("Checking Tasks due");
       if (view === "Week") expect(root.textContent).toContain("Confirmed Focus notes");
       expect(mock.openView).not.toHaveBeenCalled();
