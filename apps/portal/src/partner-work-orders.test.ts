@@ -1002,9 +1002,12 @@ it("P126 sender saves the exact reviewed revision privately and checks without a
       await open();
       await vi.waitFor(() => expect(shown()).toContain("Revision saved privately"));
     }
+    expect(shown()).toContain("Not shared on this agreement.");
     await click("Share revision for review");
     await click("Confirm sharing this revision");
     await vi.waitFor(() => expect(shown()).toContain("Portal did not confirm sharing."));
+    expect(shown(), "A lost publication reply must not say the revision was not shared").not.toContain("Not shared on this agreement.");
+    expect(shown()).toContain("Sharing has not been confirmed.");
     expect(publications().map(c => c[3])).toEqual([{ reviewDigest: exactReviewed }]);
     expect(button("Share revision for review")).toBeUndefined();
     if (!base) {
@@ -1012,10 +1015,14 @@ it("P126 sender saves the exact reviewed revision privately and checks without a
       await click("Check whether revision was shared");
       await vi.waitFor(() => expect(shown()).toContain("Portal did not confirm the exact revised result."));
       expect(shown()).not.toContain("Revision shared on this agreement");
+      expect(shown()).not.toContain("Not shared on this agreement.");
+      expect(shown()).toContain("Sharing has not been confirmed.");
     }
     const beforeCheck = request.mock.calls.length;
     await click("Check whether revision was shared");
     await vi.waitFor(() => expect(shown()).toContain("Revision shared on this agreement"));
+    expect(shown()).not.toContain("Sharing has not been confirmed.");
+    expect(shown()).not.toContain("Not shared on this agreement.");
     expect(request.mock.calls.slice(beforeCheck).map(([, m, p]) => [m, p])).toEqual([["GET", path]]);
     expect(shown()).toContain(feedback);
     expect(shown()).toContain("Agreement recorded");

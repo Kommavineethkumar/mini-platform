@@ -368,7 +368,7 @@ function PartnerResultReplacement({ account, org, author, requestId, recipient, 
   return <Section title="Revised partner result" sub="A private save does not change the result shown on the agreement.">
     {error && <p role="alert">{error}</p>}
     {saved && <p role="status">{saved.publishedAt ? `Revision shared on this agreement · ${fmtTime(saved.publishedAt)}.`
-        : `Revision saved privately · ${fmtTime(saved.savedAt)}. Not shared on this agreement.`}
+        : `Revision saved privately · ${fmtTime(saved.savedAt)}. ${pendingPublish ? "Sharing has not been confirmed." : "Not shared on this agreement."}`}
       {!saved.available && " The saved share is no longer available."}</p>}
     {saved?.publishedAt && !pendingPublish && <Button disabled={blocked} onClick={() => void action(() => checkRevisionDecision(saved))}>
       Check revised result decision
