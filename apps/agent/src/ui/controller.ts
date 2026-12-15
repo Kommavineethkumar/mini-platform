@@ -725,6 +725,11 @@ export class Controller {
     return id === "panel" ? "panel" : id === undefined || id === "main" ? "main" : undefined;
   }
 
+  /** The permission a chat would use now; a bot can only narrow the selected mode. */
+  effectiveRunMode(conv: Pick<Conversation, "bot" | "botMode"> | undefined, selected = this.state.mode): Mode {
+    return conv?.bot && conv.botMode ? stricterMode(selected, conv.botMode) : selected;
+  }
+
   /** What each new run starts with: the composer's choices (clamped/pinned by Bot Studio settings on a bot chat) and the app's settings. */
   private runOptions(conversationId?: string, reviewedModelRoute?: string) {
     const conv = conversationId
@@ -735,7 +740,7 @@ export class Controller {
     const cfg = readSettings(this.mini.settings);
     // Labs (Live board): with the switch on, each run is told the setting (Automatic, Always, Only when I ask); off adds nothing.
     const liveBoard = liveBoardOptions(cfg);
-    const mode = conv?.bot && conv.botMode ? stricterMode(this.state.mode, conv.botMode) : this.state.mode;
+    const mode = this.effectiveRunMode(conv);
     // The chat's rules, pins and plan come from the open copy; a run in another chat reads its own from storage.
     const full = this.state.conv && (!conversationId || this.state.conv.id === conversationId) ? this.state.conv : undefined;
     const fallback = (full?.bot && full.botFallbackModel) || this.state.fallbackModel;

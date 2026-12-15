@@ -302,7 +302,9 @@ function PlanTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversatio
             c.mini.context.workspace, c.mini.context.project])} observe={() => c.previewTaskGraphProgress(graph.id)} />
       )}
       {savedProgress}
-      {conv && plan && <PlanCard key={JSON.stringify([conv.id, plan.id])} plan={plan} busy={s.session.running} onApprovePlan={(mode) => c.approvePlan(conv.id, plan, mode).catch(e => { fail(e); return false; })} onRevisePlan={(feedback) => c.revisePlan(conv.id, plan, feedback).catch(e => { fail(e); return false; })} />}
+      {conv && plan && <PlanCard key={JSON.stringify([conv.id, plan.id])} plan={plan} busy={s.session.running}
+        approvalModes={{ current: c.effectiveRunMode(conv), full: c.effectiveRunMode(conv, "full") }}
+        onApprovePlan={(mode) => c.approvePlan(conv.id, plan, mode).catch(e => { fail(e); return false; })} onRevisePlan={(feedback) => c.revisePlan(conv.id, plan, feedback).catch(e => { fail(e); return false; })} />}
       {todo.length > 0 && <div>{head("Checklist")}<TodoList items={todo} /></div>}
     </>
   );

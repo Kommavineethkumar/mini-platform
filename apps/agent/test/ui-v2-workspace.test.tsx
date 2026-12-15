@@ -314,8 +314,36 @@ describe("4 · Queue tray, and plan and review cards", () => {
     const approve = vi.spyOn(c, "approvePlan").mockResolvedValue(true);
     await show(c);
     expect(root.querySelector('[aria-label="Plan: Tag the notes"]')).not.toBeNull();
-    await click(btn("Approve & Execute", root));
+    await click(btn("Approve & Execute · Current mode: Ask", root));
     expect(approve).toHaveBeenCalledWith("conv_1", plan, undefined);
+  });
+
+  it.each([
+    { name: "ordinary Full", mode: "full", full: "full", primary: "Full" },
+    { name: "ordinary Ask", mode: "ask", full: "full", primary: "Ask" },
+    { name: "ordinary Read", mode: "read", full: "full", primary: "Read only" },
+    { name: "Ask-limited bot", mode: "full", botMode: "ask", full: "ask", primary: "Ask" },
+    { name: "Read-limited bot", mode: "ask", botMode: "read", full: "read", primary: "Read only" },
+  ] as const)("names the current effective permission and the Full request for $name", async (row) => {
+    const { c } = await setup();
+    const bot = "botMode" in row ? { bot: true, botMode: row.botMode } : {};
+    await seed(c, chat({ ...bot, activePlan: plan, interactionMode: "plan" }), [run("r1", { plan })]);
+    c.set({ mode: row.mode });
+    const send = vi.spyOn(c, "send").mockImplementation(async () => {
+      expect(c["runOptions"]("conv_1").mode).toBe("botMode" in row ? row.full : row.mode);
+      return true;
+    });
+    await show(c);
+    const card = must(root.querySelector('[aria-label="Plan: Tag the notes"]'));
+    expect(btn(`Approve & Execute · Current mode: ${row.primary}`, card)).toBeTruthy();
+    const secondary = row.full === "full" ? "Approve with Full" : `Approve with Full · Bot limit: ${row.primary}`;
+    expect(btn(secondary, card)).toBeTruthy();
+    await click(btn("botMode" in row ? secondary : `Approve & Execute · Current mode: ${row.primary}`, card));
+    await vi.waitFor(() => expect(card.querySelector('[role="status"]')?.textContent).toBe("Approved. Execution requested."));
+    expect(send).toHaveBeenCalledWith("Execute the approved plan step by step.", { literal: true });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(c.state.mode).toBe("botMode" in row ? "full" : row.mode);
+    expect(card.textContent).not.toContain("without asking");
   });
 
   it("approving for real marks the plan approved, returns to Act and sends the go-ahead", async () => {
@@ -324,7 +352,7 @@ describe("4 · Queue tray, and plan and review cards", () => {
     const send = vi.spyOn(c, "send").mockResolvedValue(true);
     await show(c);
     await act(() => c.setInteractionMode("plan"));
-    await click(btn("Approve (Full auto)", root));
+    await click(btn("Approve with Full", root));
     await settle(30);
     expect(c.state.conv?.activePlan?.status).toBe("approved");
     expect(c.state.interactionMode).toBe("act");
@@ -360,7 +388,7 @@ describe("4 · Queue tray, and plan and review cards", () => {
     const replacement = { ...plan, id: "plan_2", title: "Review the note titles" };
     await c.store.modifyConversation("conv_1", latest => { latest.activePlan = replacement; });
     const send = vi.spyOn(c, "send").mockResolvedValue(true);
-    await click(btn("Approve & Execute", root));
+    await click(btn("Approve & Execute · Current mode: Ask", root));
     await vi.waitFor(async () => {
       expect((await c.store.getConversation("conv_1"))?.activePlan).toEqual(replacement);
       expect(send).not.toHaveBeenCalled();
@@ -410,7 +438,7 @@ describe("4 · Queue tray, and plan and review cards", () => {
       return when === "before" ? modify(...args) : saved;
     });
     const send = vi.spyOn(c, "send").mockResolvedValue(true);
-    await click(btn("Approve & Execute", root));
+    await click(btn("Approve & Execute · Current mode: Ask", root));
     await started;
     try {
       await act(async () => { await c.open("conv_2"); });
@@ -753,7 +781,7 @@ describe("6 · Inspector", () => {
     expect(tab("Plan").getAttribute("aria-selected")).toBe("true");
     const approve = vi.spyOn(c, "approvePlan").mockResolvedValue(true);
     expect(must(pane().querySelector('[aria-label="Plan: Tag the notes"]'), "the plan").textContent).toContain("List the notes");
-    await click(btn("Approve & Execute", pane()));
+    await click(btn("Approve & Execute · Current mode: Ask", pane()));
     expect(approve).toHaveBeenCalled();
     await click(tab("Changes"));
     expect(must(pane().querySelector(".ag-inspector-body"), "the inspector body").getAttribute("aria-label")).toBe("Changes");

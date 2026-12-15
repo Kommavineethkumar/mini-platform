@@ -36,9 +36,13 @@ function StepMark({ status }: { status: PlanStep["status"] }) {
   );
 }
 
+const PLAN_MODE_LABEL: Record<Mode, string> = { ask: "Ask", read: "Read only", full: "Full" };
+
 export interface PlanCardProps {
   plan: PlanArtifact;
-  /** Approve the draft and run it; `"full"` runs it without asking at each step. */
+  /** The current composer mode and the Full option after applying any bot limit. */
+  approvalModes?: { current: Mode; full: Mode };
+  /** Approve the draft and request execution; selecting Full still respects the bot's limit. */
   onApprovePlan?: (mode?: Mode) => boolean | Promise<boolean>;
   /** Send the draft back with what to change. */
   onRevisePlan?: (feedback: string) => boolean | Promise<boolean>;
@@ -52,7 +56,7 @@ export function PlanCard(props: PlanCardProps) {
   return <PlanDecisionCard key={revision} {...props} />;
 }
 
-function PlanDecisionCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardProps) {
+function PlanDecisionCard({ plan, approvalModes, onApprovePlan, onRevisePlan, busy }: PlanCardProps) {
   const [risksOpen, setRisksOpen] = useState(false);
   const [revising, showRevision] = useState(false);
   const revisionOpen = useRef(false);
@@ -100,8 +104,8 @@ function PlanDecisionCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardP
   };
   const approve = (mode?: Mode) => {
     if (!canAct || busy || decided.current || !onApprovePlan) return;
-    void decide(() => onApprovePlan(mode), () => {
-      setSent(mode === "full" ? "Approved. Starting the plan without asking at each step…" : "Approved. Starting the plan…");
+    void decide(async () => (await onApprovePlan(mode)) === true, () => {
+      setSent("Approved. Execution requested.");
     }, "approval");
   };
   const revise = (value: string) => {
@@ -165,8 +169,8 @@ function PlanDecisionCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardP
       )}
       {canAct && (
         <div class="plan-acts" style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", alignItems: "center" }}>
-          {onApprovePlan && <Button size="sm" kind="primary" icon="play" disabled={busy || checking} onClick={() => approve()}>Approve & Execute</Button>}
-          {onApprovePlan && <Button size="sm" disabled={busy || checking} onClick={() => approve("full")}>Approve (Full auto)</Button>}
+          {onApprovePlan && <Button size="sm" kind="primary" icon="play" disabled={busy || checking} onClick={() => approve()}>Approve &amp; Execute{approvalModes && ` · Current mode: ${PLAN_MODE_LABEL[approvalModes.current]}`}</Button>}
+          {onApprovePlan && <Button size="sm" disabled={busy || checking} onClick={() => approve("full")}>Approve with Full{approvalModes && approvalModes.full !== "full" && ` · Bot limit: ${PLAN_MODE_LABEL[approvalModes.full]}`}</Button>}
           {onRevisePlan && <Button size="sm" kind="ghost" icon="edit" disabled={busy || checking} expanded={revising} onClick={(e) => {
             const open = !revisionOpen.current;
             if (open && e.currentTarget instanceof HTMLButtonElement) revisionTrigger.current = e.currentTarget;

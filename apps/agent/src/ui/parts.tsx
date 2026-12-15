@@ -1251,7 +1251,11 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
         ),
       )}
       {!compact && run.plan && (
-        <PlanCard key={run.plan.id} plan={run.plan} busy={live} onApprovePlan={onApprovePlan && ((mode) => onApprovePlan(run, mode))} onRevisePlan={onRevisePlan && ((feedback) => onRevisePlan(run, feedback))} />
+        <PlanCard key={run.plan.id} plan={run.plan} busy={live}
+          approvalModes={onApprovePlan && c.state.conv?.id === run.conversationId ? {
+            current: c.effectiveRunMode(c.state.conv), full: c.effectiveRunMode(c.state.conv, "full"),
+          } : undefined}
+          onApprovePlan={onApprovePlan && ((mode) => onApprovePlan(run, mode))} onRevisePlan={onRevisePlan && ((feedback) => onRevisePlan(run, feedback))} />
       )}
       {!compact && run.review && <ReviewCard review={run.review} busy={live} onApplyFix={onApplyFix && ((prompt) => onApplyFix(run, prompt))} />}
       {heldElse.map((r) => <ChildAskCard key={`${r.run.id}:${r.step.id}`} req={r} c={c} />)}

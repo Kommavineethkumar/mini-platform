@@ -12,7 +12,7 @@ it("takes only the first decision when normal and full-auto approvals arrive bef
     await act(() => render(<PlanCard plan={{ id: "plan_1", title: "Synthetic plan", summary: "", steps: [], status: "draft", createdAt: 1 }} onApprovePlan={approve} />, root));
     const buttons = [...root.querySelectorAll<HTMLButtonElement>("button")];
     const normal = buttons.find((b) => b.textContent?.includes("Approve & Execute"));
-    const full = buttons.find((b) => b.textContent?.includes("Approve (Full auto)"));
+    const full = buttons.find((b) => b.textContent?.includes("Approve with Full"));
     if (!normal || !full) throw new Error("Expected both approval choices");
     await act(() => { normal.click(); full.click(); });
     expect(approve.mock.calls).toEqual([[undefined]]);
@@ -161,7 +161,7 @@ it.each(["approval", "revision request"] as const)("reports unconfirmed %s only 
     await act(async () => { finish(false); await held; });
     expect(display()).toContain(`Mini couldn’t confirm this ${kind}.`);
     expect(root.textContent).not.toContain("Sent back for changes.");
-    expect(root.textContent).not.toContain("Starting the plan");
+    expect(root.textContent).not.toContain("Execution requested");
     expect(decide.mock.calls).toEqual([[kind === "approval" ? undefined : feedback]]);
     if (kind === "revision request") expect(field()?.value).toBe(feedback);
 
@@ -191,7 +191,7 @@ it("preserves the dispatch warning when an approval was already saved on that sa
     await act(async () => { finish(false); await held; });
     expect(root.textContent).toContain("Approved");
     expect(root.querySelector('[role="status"]')?.textContent).toContain("Mini couldn’t confirm this approval.");
-    expect(root.textContent).not.toContain("Starting the plan");
+    expect(root.textContent).not.toContain("Execution requested");
     expect(approve).toHaveBeenCalledTimes(1);
   } finally { finish(false); await act(() => render(null, root)); }
 });
