@@ -40,7 +40,9 @@ const allBanners = async () => {
 };
 document.body.append(host);
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
-afterEach(() => { render(null, host); sdkMocks.slot = "full-page"; });
+// Some tests give the checkpoint list a lasting reply. Put back the default empty list so a later test
+// sees the same replies whether it runs alone or after them.
+afterEach(() => { render(null, host); sdkMocks.slot = "full-page"; apiMocks.checkpoints.mockReset(); });
 
 async function mount() {
   await act(async () => { render(<App />, host); });
