@@ -370,7 +370,7 @@ body {
   margin: var(--sp-2) 0 0;
   padding: var(--sp-2) var(--sp-3);
   border-radius: var(--r-md);
-  font-size: calc(12.5px * var(--text-scale));
+  font-size: calc(12.5px * var(--text-scale)); /* style-ok: the same size as .error above */
   text-align: left;
   color: var(--danger-ink);
   background: var(--danger-wash);

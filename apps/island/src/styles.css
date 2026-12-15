@@ -186,7 +186,7 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .dock .row:hover :is(.act-more, .x, .row-more), .dock .row:focus-within :is(.act-more, .x, .row-more) { opacity: 1; }
 @media (hover: none) { .dock .row :is(.act-more, .x, .row-more) { opacity: 1; } .dock .row .act-more:disabled { opacity: .45; } }
 .dock .row:hover .act-more:disabled, .dock .row:focus-within .act-more:disabled { opacity: .45; }
-.row-rest { flex-shrink: 0; display: block; width: 100%; border: 0; background: transparent; padding: 6px 10px 6px 34px; text-align: left; font: inherit; font-size: 12px; color: var(--muted); border-radius: var(--c-row-r, var(--r-md)); cursor: pointer; }
+.row-rest { flex-shrink: 0; display: block; width: 100%; border: 0; background: transparent; padding: 6px 10px 6px 34px; text-align: left; font: inherit; font-size: var(--fs-sm); color: var(--muted); border-radius: var(--c-row-r, var(--r-md)); cursor: pointer; } /* style-ok: the left padding lines the text up with the row titles past their icon */
 .row-rest:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
 .row-body { flex-basis: 100%; padding: 0 8px 4px 34px; font-size: 12px; color: var(--muted); }
 .row-kv { flex-basis: 100%; display: flex; justify-content: space-between; gap: 12px; padding: 0 8px 2px 34px; font-size: 12px; font-variant-numeric: tabular-nums; }
