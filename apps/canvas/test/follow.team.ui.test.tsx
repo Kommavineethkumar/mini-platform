@@ -488,6 +488,57 @@ describe("presenting to teammates", () => {
     expect(net.log).toHaveLength(sent);
   });
 
+  it.each(["Next slide", "Previous slide"] as const)(
+    "returns focus from a presentation navigation button disabled by a teammate's skip (%s)", async direction => {
+      await mount("member");
+      await click("Present frames as slides");
+      const atIntro = direction === "Next slide";
+      if (!atIntro) await key("ArrowRight");
+      const nav = button(direction), slides = button("Slides");
+      if (!nav || !slides) throw new Error("Missing presentation controls");
+      const shown = atIntro ? F1 : F2, skipped = atIntro ? F2 : F1;
+      const shownName = atIntro ? "Intro" : "Plan";
+      const before = net.log.length;
+      await vi.waitFor(() => expect(mine(ben)?.slide).toBe(shown));
+      expect(nav.disabled).toBe(false);
+      nav.focus();
+      expect(document.activeElement).toBe(nav);
+      await act(async () => { await asha.patch(skipped, { skip: true }, asha.get(skipped)!.value); });
+      await vi.waitFor(() => expect(nav.disabled).toBe(true));
+      expect(document.activeElement, "focus returns from the disabled navigation button").toBe(slides);
+      expect(slides.getAttribute("aria-expanded")).toBe("false");
+      expect(view()?.querySelector(".canvas-present-deck")).toBeNull();
+      expect(said()).toBe(`Slide 1 of 1: ${shownName}`);
+      await vi.waitFor(() => expect(mine(ben)).toEqual({ slide: shown, index: 0 }));
+      expect(net.log.slice(before)).toMatchObject([{ op: "set", id: skipped, by: "usr_asha" }]);
+    },
+  );
+
+  it.each(["an outside control", "a still usable Next button"] as const)(
+    "does not move presentation focus from %s on a teammate's skip", async control => {
+      await asha.update(F3, frame("e", 2000, "Next steps"), { ifSeq: 0 });
+      await mount("member");
+      await click("Present frames as slides");
+      const next = button("Next slide");
+      const other = document.body.appendChild(document.createElement("button"));
+      if (!next) throw new Error("Missing Next slide");
+      const active = control === "an outside control" ? other : next;
+      const target = control === "an outside control" ? [F2, F3] : [F3];
+      try {
+        active.focus();
+        expect(document.activeElement).toBe(active);
+        const before = net.log.length;
+        for (const id of target) {
+          await act(async () => { await asha.patch(id, { skip: true }, asha.get(id)!.value); });
+        }
+        await vi.waitFor(() => expect(said()).toBe(`Slide 1 of ${3 - target.length}: Intro`));
+        expect(next.disabled).toBe(control === "an outside control");
+        expect(document.activeElement).toBe(active);
+        expect(net.log.slice(before)).toMatchObject(target.map(id => ({ op: "set", id, by: "usr_asha" })));
+      } finally { other.remove(); }
+    },
+  );
+
   it("ends a slideshow when the same shared room receives a replacement board generation", async () => {
     await mount("member");
     const written = net.log.length;

@@ -43,6 +43,7 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, from = 
   const [deckOpen, setDeckOpen] = useState(false);
   const [full, setFull] = useState(false);
   const root = useRef<HTMLElement>(null);
+  const controls = useRef<HTMLDivElement>(null);
   const deck = useRef<HTMLUListElement>(null);
   const beforeDeck = deck.current;
   const active = beforeDeck?.ownerDocument.activeElement;
@@ -68,6 +69,25 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, from = 
   const stood: PresentState = state.slide !== null && order.includes(state.slide) ? state : { slide: null, index: 0 };
   const here = follow ? followSlide(order, slides, follow.state, stood) : slideAt(slides, state);
   const led = !!follow;
+  const previousDisabled = here.slide === null || here.index === 0;
+  const nextDisabled = here.slide === null || here.index >= slides.length - 1;
+  const shownBefore = useRef(slides);
+  const focused = controls.current?.ownerDocument.activeElement;
+  const label = focused?.getAttribute("aria-label");
+  const disabling = !led && focused instanceof HTMLButtonElement && !focused.disabled &&
+    controls.current?.contains(focused) && ((label === "Previous slide" && previousDisabled) ||
+      (label === "Next slide" && nextDisabled)) && shownBefore.current.some(id => skipped.has(id))
+    ? focused : undefined;
+  useLayoutEffect(() => {
+    shownBefore.current = slides;
+    // A shared skip can disable the arrow that held focus without a local navigation action.
+    const bar = controls.current;
+    if (!bar || !disabling?.disabled || !bar.contains(disabling)) return;
+    const doc = bar.ownerDocument;
+    if (doc.activeElement === disabling || doc.activeElement === doc.body) {
+      bar.querySelector<HTMLButtonElement>('button[aria-label="Slides"]')?.focus({ preventScroll: true });
+    }
+  });
   const live = useRef({ slides, onExit, led });
   live.current = { slides, onExit, led };
 
@@ -182,10 +202,10 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, from = 
           {!onSkip && <li id="canvas-present-fixed" class="canvas-present-skipped">Which frames are shown is set on the board. You can view it but not change it.</li>}
         </ul>
       )}
-      <div class="canvas-present-bar" role="toolbar" aria-label="Presentation controls">
-        <IconButton icon="left" label="Previous slide" disabled={here.slide === null || here.index === 0} onClick={() => go(-1)} />
+      <div ref={controls} class="canvas-present-bar" role="toolbar" aria-label="Presentation controls">
+        <IconButton icon="left" label="Previous slide" disabled={previousDisabled} onClick={() => go(-1)} />
         <span class="canvas-present-count num" aria-hidden="true">{count}</span>
-        <IconButton icon="right" label="Next slide" disabled={here.slide === null || here.index >= slides.length - 1} onClick={() => go(1)} />
+        <IconButton icon="right" label="Next slide" disabled={nextDisabled} onClick={() => go(1)} />
         <span class="canvas-present-title">{title}</span>
         <IconButton icon="list" label="Slides" title="Choose which frames to show" pressed={deckOpen} expanded={deckOpen} onClick={() => setDeckOpen(!deckOpen)} />
         {fullscreenOffered && <IconButton icon="window" label={full ? "Leave full screen" : "Full screen"} pressed={full} onClick={toggleFull} />}
