@@ -984,3 +984,93 @@ async fn rendered_library_removal_preserves_a_replacement() {
     host.stop().await.unwrap();
     assert!(passed);
 }
+
+const PROC_APP: &str = "dev.test.procs";
+const SCHED_PURGE: &str = "dev.test.sched-purge";
+const SCHED_KEEP: &str = "dev.test.sched-keep";
+
+/// An app that may run `sleep` in the background and keep schedules.
+fn bg_pkg(dir: &Path, id: &str) -> PathBuf {
+    let manifest = json!({
+        "schema": "mini.app/v1", "id": id, "name": id, "version": "0.1.0",
+        "publisher": {"id": "test", "name": "Test"},
+        "entry": {"ui": "ui/index.html", "worker": "worker.js"},
+        "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+        "actions": [{"id": format!("{id}.hang.v1"), "title": "Hang", "sideEffect": "none", "handler": "worker"}],
+        "capabilities": [
+            {"id": "storage.kv"},
+            {"id": "host.process", "commands": ["sleep"], "reason": "Wait"},
+            {"id": "schedule", "reason": "Run on time"}
+        ]
+    });
+    build_pkg(dir, id, &[("manifest.json", manifest.to_string()), ("ui/index.html", "<p>t</p>".into()), ("worker.js", "export default {}".into())])
+}
+
+async fn install_bg(base: &str, shell: &str, dir: &Path, id: &str) -> String {
+    let (st, r) = call("POST", format!("{base}/api/v1/apps/install"), shell.into(), json!({ "source": { "kind": "file", "path": bg_pkg(dir, id) }, "scope": {"kind": "user"} })).await;
+    assert_eq!(st, 200, "{r}");
+    if r["status"] == "review" {
+        let (st, r) = call("POST", format!("{base}/api/v1/apps/install/confirm"), shell.into(), json!({ "reviewId": r["review"]["id"], "grants": ["storage.kv", "host.process", "schedule"] })).await;
+        assert_eq!(st, 200, "{r}");
+    }
+    let (_, r) = call("POST", format!("{base}/api/v1/apps/{id}/token"), shell.into(), json!({ "instance": "i1" })).await;
+    r["token"].as_str().unwrap_or_else(|| panic!("no token for {id}: {r}")).to_string()
+}
+
+async fn start_sleep(base: &str, tk: &str) {
+    let (st, r) = call("POST", format!("{base}/api/v1/cap/host.process/start"), tk.into(), json!({ "command": "sleep", "args": ["60"] })).await;
+    assert_eq!(st, 200, "{r}");
+}
+
+/// Stop and uninstall end the app's `host.process` background tasks, not only its terminals (finding caps-runtime-2).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stop_and_uninstall_end_background_process_tasks() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, base, shell) = start_host(dir.path()).await;
+    let tk = install_bg(&base, &shell, dir.path(), PROC_APP).await;
+
+    start_sleep(&base, &tk).await;
+    assert_eq!(mini_host::caps_crate::running_owned_processes(PROC_APP), 1);
+    let (st, r) = call("POST", format!("{base}/api/v1/apps/{PROC_APP}/stop"), shell.clone(), json!({})).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["stopped"]["processes"], 1, "{r}");
+    assert_eq!(r["stillRunning"], 0, "{r}");
+    assert_eq!(mini_host::caps_crate::running_owned_processes(PROC_APP), 0, "stop returned with the task still running");
+
+    let tk = install_bg(&base, &shell, dir.path(), PROC_APP).await;
+    start_sleep(&base, &tk).await;
+    let (st, r) = call("DELETE", format!("{base}/api/v1/apps/{PROC_APP}"), shell.clone(), json!({})).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(mini_host::caps_crate::running_owned_processes(PROC_APP), 0, "uninstall returned with the task still running");
+    host.stop().await.unwrap();
+}
+
+async fn schedule_ids(base: &str, tk: &str) -> Vec<String> {
+    let (st, r) = call("POST", format!("{base}/api/v1/cap/schedule/list"), tk.into(), json!({})).await;
+    assert_eq!(st, 200, "{r}");
+    r["schedules"].as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap().to_string()).collect()
+}
+
+/// Removing an app with its data removes its schedules, so a reinstall does not revive them; keeping the data keeps
+/// them (finding state-store-data-2).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn uninstall_with_purge_forgets_schedules_and_keeping_data_keeps_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, base, shell) = start_host(dir.path()).await;
+    for (id, purge) in [(SCHED_PURGE, true), (SCHED_KEEP, false)] {
+        let tk = install_bg(&base, &shell, dir.path(), id).await;
+        let (st, r) = call("POST", format!("{base}/api/v1/cap/schedule/set"), tk.clone(), json!({ "id": "r1", "every": 60, "action": format!("{id}.hang.v1") })).await;
+        assert_eq!(st, 200, "{r}");
+        assert_eq!(schedule_ids(&base, &tk).await, ["r1"]);
+        let (st, r) = call("DELETE", format!("{base}/api/v1/apps/{id}?purge={purge}"), shell.clone(), json!({})).await;
+        assert_eq!(st, 200, "{r}");
+        let tk = install_bg(&base, &shell, dir.path(), id).await;
+        let left = schedule_ids(&base, &tk).await;
+        if purge {
+            assert!(left.is_empty(), "a schedule of a removed app came back with its data deleted: {left:?}");
+        } else {
+            assert_eq!(left, ["r1"], "keeping the data keeps the schedules");
+        }
+    }
+    host.stop().await.unwrap();
+}

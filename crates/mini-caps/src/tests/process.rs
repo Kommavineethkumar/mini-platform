@@ -259,6 +259,29 @@ async fn background_app_capacity() {
     assert!(other["taskId"].is_string());
     for id in ids { bg(&env,&cap,"a","kill",json!({"taskId":id})).await.unwrap(); settled(&env,&cap,&id).await; }
 }
+#[tokio::test]
+async fn background_kill_owned_by_stops_only_that_owner() {
+    // Owner ids unique to this test: the registry is process-wide and other tests run alongside.
+    let (stopped, kept) = ("dev.kill-owned-stopped", "dev.kill-owned-kept");
+    // Two instances, so the kill has to reach a table other than the one that started the task.
+    let env = FakeEnv::temp(); let (cap, other_cap) = (ProcessCap::default(), ProcessCap::default());
+    let sleep = json!({"command":"sh","args":["-c","sleep 60"]});
+    let a = bg(&env,&other_cap,stopped,"start",sleep.clone()).await.unwrap()["taskId"].clone();
+    let b = bg(&env,&cap,kept,"start",sleep).await.unwrap()["taskId"].clone();
+    assert_eq!(crate::process::running_owned_by(stopped), 1);
+    assert_eq!(crate::process::kill_owned_by(stopped), 1);
+    let mut state = Value::Null;
+    for _ in 0..200 {
+        state = bg(&env,&other_cap,stopped,"status",json!({"taskId":a})).await.unwrap()["state"].clone();
+        if state != "running" { break; }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(state, "killed");
+    assert_eq!(crate::process::running_owned_by(stopped), 0);
+    assert_eq!(bg(&env,&cap,kept,"status",json!({"taskId":b})).await.unwrap()["state"], "running");
+    assert_eq!(crate::process::running_owned_by(kept), 1);
+    bg(&env,&cap,kept,"kill",json!({"taskId":b})).await.unwrap();
+}
 
 /// Whether `pid` disappears (or becomes unsignalable) within ~3 s.
 #[cfg(unix)]

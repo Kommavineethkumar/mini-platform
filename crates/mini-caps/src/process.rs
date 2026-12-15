@@ -22,9 +22,49 @@ const MAX_TIMEOUT_MS: u64 = 10 * 60_000;
 const MAX_STDIN: usize = 10 * 1024 * 1024;
 pub use crate::util::PASS_ENV;
 
-#[derive(Default)]
+type Tasks = std::sync::Mutex<std::collections::HashMap<String, Task>>;
+type Table = std::sync::Arc<Tasks>;
+
+/// Every live [`ProcessCap`]'s task table, so the host can end an app's tasks when it stops the app, whichever
+/// instance started them. Dead entries are pruned whenever the list is used.
+static TABLES: std::sync::Mutex<Vec<std::sync::Weak<Tasks>>> = std::sync::Mutex::new(Vec::new());
+
+fn live_tables() -> Vec<Table> {
+    let mut tables = lock(&TABLES);
+    tables.retain(|t| t.strong_count() > 0);
+    tables.iter().filter_map(std::sync::Weak::upgrade).collect()
+}
+
+/// Ask every running background task of `owner` to stop; its supervisor kills the process group and records
+/// `killed`. A task still being spawned is killed as soon as it starts. Returns how many tasks were asked.
+pub fn kill_owned_by(owner: &str) -> usize {
+    let mut asked = 0;
+    for table in live_tables() {
+        for task in lock(&table).values_mut().filter(|t| t.owner == owner && t.state == "running") {
+            task.stopping = true;
+            if let Some(kill) = task.kill.take() { let _ = kill.send(()); }
+            asked += 1;
+        }
+    }
+    asked
+}
+
+/// Background tasks of `owner` that have not yet ended (a killed task counts until its supervisor records it).
+pub fn running_owned_by(owner: &str) -> usize {
+    live_tables().iter().map(|table| lock(table).values().filter(|t| t.owner == owner && t.state == "running").count()).sum()
+}
+
 pub struct ProcessCap {
-    tasks: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, Task>>>,
+    tasks: Table,
+}
+impl Default for ProcessCap {
+    fn default() -> Self {
+        let tasks = Table::default();
+        let mut tables = lock(&TABLES);
+        tables.retain(|t| t.strong_count() > 0);
+        tables.push(std::sync::Arc::downgrade(&tasks));
+        Self { tasks }
+    }
 }
 impl Drop for ProcessCap {
     fn drop(&mut self) {
@@ -44,6 +84,8 @@ struct Task {
     bytes: std::collections::VecDeque<u8>,
     cursor: u64,
     kill: Option<tokio::sync::oneshot::Sender<()>>,
+    /// Set by [`kill_owned_by`]; a placeholder that is still spawning reads it when its kill sender is ready.
+    stopping: bool,
 }
 struct GroupGuard(Option<u32>);
 impl Drop for GroupGuard { fn drop(&mut self) { kill_group(self.0); } }
@@ -260,7 +302,7 @@ impl Capability for ProcessCap {
                         if let Some(id) = oldest { table.remove(&id); }
                     }
                     let id = format!("bg-{}", rand::random::<u128>());
-                    table.insert(id.clone(), Task { owner: owner.clone(), state: "running", started: now_ms(), ended: None, code: None, bytes: Default::default(), cursor: 0, kill: None });
+                    table.insert(id.clone(), Task { owner: owner.clone(), state: "running", started: now_ms(), ended: None, code: None, bytes: Default::default(), cursor: 0, kill: None, stopping: false });
                     Some(id)
                 } else { None };
                 let spawned = cmd.spawn().map_err(|e| match e.kind() {
@@ -279,7 +321,10 @@ impl Capability for ProcessCap {
                 let pid = child.id();
                 if let Some(id) = reservation {
                     let (kill, killed) = tokio::sync::oneshot::channel();
-                    if let Some(t) = lock(&tasks).get_mut(&id) { t.kill = Some(kill); }
+                    if let Some(t) = lock(&tasks).get_mut(&id) {
+                        // The app was stopped while this task was spawning: end it now instead of leaving it running.
+                        if t.stopping { let _ = kill.send(()); } else { t.kill = Some(kill); }
+                    }
                     let task_id = id.clone();
                     let tasks = tasks.clone();
                     tokio::spawn(async move {
