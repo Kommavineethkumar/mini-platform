@@ -28798,3 +28798,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Bind Discard to the exact editor opening, preview, workspace and draft revision reviewed. New input or current composition must retire the stale confirmation without navigating or losing text. A freshly reviewed unchanged draft still discards once.
 
 **Verification:** Two old-source editor loss cases reproduced; 203 focused offline tests and Files TypeScript passed. No actual files or native reads.
+
+## Prompt 3402: Let Portal recheck an empty revised-result picker
+
+**Status:** Verified on main (6669c61586544a8cabe875c20d7771638aaaba44). Not deployed.
+
+**Prompt:** Give a confirmed empty revised-result picker an explicit recheck. Read the exact existing receipt before the fresh scoped share list, keep failure distinct from empty, and never auto-select, publish or resend a share. Coalesce repeated clicks.
+
+**Verification:** Old empty picker lacked recovery. Candidate passed all 31 focused offline tests and scoped Portal TypeScript with no share action or POST.
+
+## Prompt 3403: Open one Inspector Replay preview while checking its saved chat
+
+**Status:** Verified on main (e52ae0606f033d8036c952c4aad9c59abaf26ec2). Not deployed.
+
+**Prompt:** Keep one pending preview choice per exact Inspector trace row, tell the reader that its chat is being checked, and ignore duplicate or opposing choices until settled. Keep existing close or replacement guards and allow a fresh deliberate preview afterward. Do not rewind or change writes.
+
+**Verification:** Old renderer issued three synthetic reads from competing clicks. All 44 offline tests and Agent TypeScript passed with no rewind or workspace change.
+
+## Prompt 3404: Keep focus on surviving Browser Design Pick controls
+
+**Status:** Verified on main (c32076bce626c00cfeefbcabe07fee70bd75d19c). Not deployed.
+
+**Prompt:** When removing a Design Pick part, preserve focus in any note or preview control that remains. If the focused removed part actually disappears, use the existing remaining-note fallback. Opening and adding keep their current focus behavior.
+
+**Verification:** Two old-source focus steals reproduced; 129 offline checks and Browser TypeScript passed. No actual capture, send or native run.
