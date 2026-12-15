@@ -27,7 +27,14 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
   const s = useSession();
   const org = bare(s.org.id);
   const list = useResource(() => api.workspaces(org), [org]);
-  const [sel, setSel] = useState<string>(s.nav.params.workspace ?? "");
+  const [sel, paintSelection] = useState<string>(s.nav.params.workspace ?? "");
+  const activeSelection = useRef(sel);
+  const selectionVisit = useRef(0);
+  const setSel = (next: string) => {
+    if (next !== activeSelection.current) selectionVisit.current++;
+    activeSelection.current = next;
+    paintSelection(next);
+  };
   const scope = JSON.stringify([s.account, s.me.user.id, org]);
   const currentScope = useRef(scope);
   currentScope.current = scope;
@@ -88,8 +95,17 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
   const inWs = !!ws && (s.isAdmin || !!myRole(ws.id));
   const previewMemberships = ws ? s.org.workspaces.filter(w => bare(w.id) === bare(ws.id)) : [];
   const previewRole = previewMemberships.length === 1 ? previewMemberships[0]?.role : null;
-  const canPreviewFollowUp = isOrgRole(s.role) && ["admin", "member", "viewer"].some(role => previewRole === role) &&
+  const canPreviewWorkOrderMilestones = isOrgRole(s.role) && ["admin", "member", "viewer"].some(role => previewRole === role) &&
     (s.isOperator || (s.role !== "guest" && (s.isAdmin || previewRole === "admin")));
+  const reviewScope = orders && canPreviewWorkOrderMilestones
+    ? { org, workspace: orders.workspace, actor: orders.person, origin: s.portalOrigin ?? s.portalHost } : undefined;
+  const shiftReviewKey = reviewScope && JSON.stringify([s.account, s.me.user.id, org, sel, reviewScope]);
+  const currentShiftReview = useRef(shiftReviewKey);
+  currentShiftReview.current = shiftReviewKey;
+  const shiftOpening = selectionVisit.current;
+  const shiftScope = reviewScope && { ...reviewScope, isCurrent: () =>
+    selectionVisit.current === shiftOpening && activeSelection.current === reviewScope.workspace &&
+    currentShiftReview.current === shiftReviewKey };
   const agentTools: { label: string; sub: string; icon?: string; open: () => void }[] = !ws ? [] : [
     ...(s.isAdmin || (s.role !== "guest" && (myRole(ws.id) === "admin" || myRole(ws.id) === "member"))
       ? [{ label: "Agent services", sub: "Services other teams offer to this workspace", icon: "agent", open: () => setDirectory(view()) }] : []),
@@ -202,7 +218,7 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
 
       {ws && (s.isAdmin || myRole(ws.id)) && orders?.account === s.account && orders.person === s.me.user.id && orders.org === org && orders.workspace === bare(ws.id) &&
         <WorkOrderHistory key={JSON.stringify(orders)} account={orders.account} workspace={orders.workspace} workspaceName={ws.name} person={orders.person}
-          followUp={canPreviewFollowUp ? { org, workspace: orders.workspace, actor: orders.person, origin: s.portalOrigin ?? s.portalHost } : undefined}
+          followUp={reviewScope} shiftMarker={shiftScope}
           onClose={() => setOrders(undefined)} />}
 
       {ws && pilotChecks?.account === s.account && pilotChecks.person === s.me.user.id && pilotChecks.org === org

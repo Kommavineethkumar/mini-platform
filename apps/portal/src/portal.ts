@@ -453,6 +453,41 @@ export async function readAcceptedFollowUpPreview(account: string, exact: Accept
   return { revision, acceptedAt, taskTitle: task.title, projectName: project.name };
 }
 
+export type ShiftMilestoneIdentity = {
+  orgId: string; producingWorkspaceId: string; requestingWorkspaceId: string; workOrderId: string;
+};
+export type ShiftMilestonePreview = {
+  revision: number; submittedAt: number; verdict: { at: number; decision: DeliveryDecision } | null;
+};
+
+export async function readShiftMilestonePreview(account: string, exact: ShiftMilestoneIdentity, signal: AbortSignal): Promise<ShiftMilestonePreview> {
+  const { orgId, producingWorkspaceId, requestingWorkspaceId, workOrderId } = exact;
+  const invalid = () => new Error("Portal did not confirm this exact shift milestone.");
+  if (account !== getAccount() || !account || !orgId || !workOrderId || !producingWorkspaceId || !requestingWorkspaceId ||
+      producingWorkspaceId === requestingWorkspaceId) throw invalid();
+  const path = `/orgs/${enc(orgId)}/work-orders/${enc(workOrderId)}/shift-marker-preview` + qs({ producingWorkspaceId });
+  const object = (v: unknown): Record<string, unknown> => v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {};
+  const positive = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
+  const time = (v: unknown): v is number => positive(v) && v >= 946_684_800_000 && v <= 8_640_000_000_000_000;
+  const row = object(await readPortalReviewFresh<unknown>(account, path, signal));
+  const { revision } = row;
+  const submitted = object(row.submitted);
+  if (Object.keys(row).length !== 8 || row.v !== 1 || row.orgId !== orgId || row.producingWorkspaceId !== producingWorkspaceId ||
+      row.requestingWorkspaceId !== requestingWorkspaceId || row.workOrderId !== workOrderId ||
+      !positive(revision) || revision > 0xffff_ffff ||
+      Object.keys(submitted).length !== 4 || submitted.step !== "delivery_submitted" || submitted.revision !== revision ||
+      typeof submitted.deliverableId !== "string" || !/^dlv_[a-f0-9]{32}$/.test(submitted.deliverableId) || !time(submitted.at)) {
+    throw invalid();
+  }
+  if (row.verdict === null) return { revision, submittedAt: submitted.at, verdict: null };
+  const verdict = object(row.verdict);
+  const { decision } = verdict;
+  if (Object.keys(verdict).length !== 5 || verdict.step !== "delivery_reviewed" || verdict.revision !== revision ||
+      verdict.deliverableId !== submitted.deliverableId || !time(verdict.at) ||
+      (decision !== "accepted" && decision !== "rejected" && decision !== "revision_requested")) throw invalid();
+  return { revision, submittedAt: submitted.at, verdict: { at: verdict.at, decision } };
+}
+
 export const workOrderHistory = {
   async savedDelivery(account: string, order: string) {
     type Section = { heading: string; body: string };

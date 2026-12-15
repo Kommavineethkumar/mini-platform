@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Pill } from "@mini/kit";
 import { mini, toPortalError } from "../host";
 import { getAccount, withFreshPortalReads, compareRecommendations, checkRecommendationEvidence, previewRecommendationSummary, publishRecommendationSummary, readPublishedRecommendationSummary, saveRecommendationDecision, fixtureDispatchControls, workOrderHistory, type RecommendationChoice,
-  readAcceptedFollowUpPreview, isExactFollowUpTaskId, type AcceptedFollowUpPreview, type AcceptedFollowUpIdentity, type ProviderSummaryPreview, type RecommendationComparison, type RecommendationDecision, type RecommendationRef, type WorkOrderSummary, type WorkOrderTimelineEvent, type WorkOrderFixtureDispatch, type WorkOrderDeliveryRevision, type DeliveryDecision } from "../portal";
+  readAcceptedFollowUpPreview, isExactFollowUpTaskId, type AcceptedFollowUpPreview, type AcceptedFollowUpIdentity, type ProviderSummaryPreview, type RecommendationComparison, type RecommendationDecision, type RecommendationRef, type ShiftMilestoneIdentity, type ShiftMilestonePreview, readShiftMilestonePreview, type WorkOrderSummary, type WorkOrderTimelineEvent, type WorkOrderFixtureDispatch, type WorkOrderDeliveryRevision, type DeliveryDecision } from "../portal";
 import { fmtTime } from "../util";
 import { AssignmentIncoming } from "./AssignmentIncoming";
 import { AssignmentOffer } from "./AssignmentOffer";
@@ -69,14 +69,17 @@ function useScopedRead<T>(account: string, record: string, read: () => Promise<T
     } };
 }
 
-type FollowUpScope = { org: string; workspace: string; actor: string; origin?: string };
-type FollowUpOpening = FollowUpScope & { isCurrent: () => boolean; opening?: number };
+type WorkOrderReviewScope = { org: string; workspace: string; actor: string; origin?: string };
+type ShiftMarkerOpening = WorkOrderReviewScope & { isCurrent: () => boolean };
+type FollowUpOpening = WorkOrderReviewScope & { isCurrent: () => boolean; opening?: number };
 
-export function WorkOrderHistory({ account, workspace, workspaceName, person, onClose, followUp }: {
-  account: string; workspace: string; workspaceName: string; person?: string; onClose: () => void; followUp?: FollowUpScope;
+export function WorkOrderHistory({ account, workspace, workspaceName, person, onClose, followUp, shiftMarker }: {
+  account: string; workspace: string; workspaceName: string; person?: string; onClose: () => void; followUp?: WorkOrderReviewScope; shiftMarker?: ShiftMarkerOpening;
 }) {
   const [selected, select] = useState<WorkOrderSummary>();
   const [comparing, setComparing] = useState(false);
+  const visit = useRef(0);
+  const close = () => { visit.current++; onClose(); };
   const listBody = useRef<HTMLDivElement>(null);
   const listHeading = useRef<HTMLHeadingElement>(null);
   const detailBack = useRef<HTMLSpanElement>(null);
@@ -87,6 +90,7 @@ export function WorkOrderHistory({ account, workspace, workspaceName, person, on
   const openTimeline = (direction: "Sent" | "Received", order: WorkOrderSummary) => {
     if (!list.isCurrent()) return;
     launcher.current = { direction, id: order.id };
+    visit.current++;
     select(order);
   };
   // Only view changes move focus; refreshes and late responses do not.
@@ -107,16 +111,20 @@ export function WorkOrderHistory({ account, workspace, workspaceName, person, on
     const row = rows && Array.from(rows).find(node => node.dataset.workOrderId === previous.id);
     (row?.querySelector("button") ?? listHeading.current)?.focus();
   }, [selected, comparing]);
-  return <Dialog title="Work orders" sub={`${workspaceName} · Shared history between teams`} width={700} onClose={onClose}
-    footer={<Button onClick={onClose}>Close</Button>}>
+  const opening = visit.current;
+  return <Dialog title="Work orders" sub={`${workspaceName} · Shared history between teams`} width={700} onClose={close}
+    footer={<Button onClick={close}>Close</Button>}>
     {comparing && list.result?.data ? <>
       <span ref={detailBack}><Button size="sm" onClick={() => setComparing(false)}>Back to work orders</Button></span>
       <CompareOrders key={JSON.stringify([account, workspace])} account={account} orders={list.result.data.sent} />
     </> : selected ? <>
-      <span ref={detailBack}><Button size="sm" onClick={() => select(undefined)}>Back to work orders</Button></span>
+      <span ref={detailBack}><Button size="sm" onClick={() => { visit.current++; select(undefined); }}>Back to work orders</Button></span>
       <Timeline key={selected.id} account={account} viewer={person} order={selected} receiving={selected.to.id === workspace}
         followUp={selected.status === "delivered" && selected.from.id === workspace &&
-          followUp?.workspace === workspace && !!person && followUp.actor === person ? followUp : undefined} />
+          followUp?.workspace === workspace && !!person && followUp.actor === person ? followUp : undefined}
+        shiftMarker={selected.to.id === workspace && shiftMarker?.workspace === workspace && !!person && shiftMarker.actor === person &&
+          (selected.status === "accepted" || selected.status === "delivered")
+          ? { ...shiftMarker, isCurrent: () => visit.current === opening && list.isCurrent() && shiftMarker.isCurrent() } : undefined} />
     </> : <div ref={listBody}>
       <h3 tabIndex={-1} ref={listHeading}>Work order list</h3>
       {!list.result && <p role="status">Loading work orders…</p>}
@@ -532,8 +540,8 @@ function TestDispatch({ account, order, receiving, viewer, dispatch, onRecorded 
   </section>;
 }
 
-function Timeline({ account, order, receiving, viewer, followUp }: {
-  account: string; order: WorkOrderSummary; receiving: boolean; viewer?: string; followUp?: FollowUpScope;
+function Timeline({ account, order, receiving, viewer, followUp, shiftMarker }: {
+  account: string; order: WorkOrderSummary; receiving: boolean; viewer?: string; followUp?: WorkOrderReviewScope; shiftMarker?: ShiftMarkerOpening;
 }) {
   const [verifying, setVerifying] = useState(false);
   const [savedDeliveryOpen, openSavedDelivery] = useState(false);
@@ -614,6 +622,10 @@ function Timeline({ account, order, receiving, viewer, followUp }: {
       {timeline.fixtureDispatch && <TestDispatch account={account} order={order} receiving={receiving}
         viewer={viewer} dispatch={timeline.fixtureDispatch} onRecorded={message => { setDispatchNotice(message); reload(); }} />}
       <p>This history shows shared milestones. It does not include private Agent plans or tool activity.</p>
+      {shiftMarker && <ShiftMilestoneReview key={JSON.stringify([account, shiftMarker.actor, shiftMarker.org, shiftMarker.origin,
+          shiftMarker.workspace, order.id, order.from.id])} account={account}
+        exact={{ orgId: shiftMarker.org, producingWorkspaceId: shiftMarker.workspace, requestingWorkspaceId: order.from.id, workOrderId: order.id }}
+        isCurrent={() => !composerOpen.current && isCurrent() && shiftMarker.isCurrent()} />}
       <DeliveryRevisionChooser account={account} orderId={order.id} revisions={revisions} chosen={reportRevision}
         followUp={followUp && { ...followUp, isCurrent }} choose={revision => { if (isCurrent()) chooseReportRevision(revision); }} />
       {receiving && <ReceivedSummaryChooser account={account} orderId={order.id} revisions={revisions} />}
@@ -774,6 +786,78 @@ type FollowUpResult = { kind: "checking" | "unknown" | "denied" | "unavailable" 
   { kind: "confirmed"; preview: AcceptedFollowUpPreview };
 
 const previewHostScope = () => JSON.stringify([mini.context?.account, mini.context?.org, mini.context?.workspace, mini.context?.project]);
+
+type ShiftMilestoneResult = { kind: "checking" | "denied" | "unavailable" | "unknown" } |
+  { kind: "confirmed"; preview: ShiftMilestonePreview };
+
+function ShiftMilestoneReview({ account, exact, isCurrent }: {
+  account: string; exact: ShiftMilestoneIdentity; isCurrent: () => boolean;
+}) {
+  const [result, setResult] = useState<ShiftMilestoneResult>();
+  const [retired, setRetired] = useState(false);
+  const pending = useRef<AbortController>();
+  const live = useRef(false);
+  const hostScope = useRef(previewHostScope()).current;
+  const sameScope = () => previewHostScope() === hostScope && getAccount() === account;
+  const clear = () => {
+    pending.current?.abort();
+    pending.current = undefined;
+  };
+  useLayoutEffect(() => {
+    live.current = true;
+    const stop = mini.on?.("context", () => {
+      if (sameScope()) return;
+      live.current = false;
+      clear();
+      setResult(undefined);
+      setRetired(true);
+    });
+    return () => { live.current = false; clear(); stop?.(); };
+  }, []);
+  const current = () => live.current && sameScope() && isCurrent();
+  const check = async () => {
+    if (!current() || pending.current) return;
+    const call = new AbortController();
+    pending.current = call;
+    const here = () => current() && pending.current === call;
+    setResult({ kind: "checking" });
+    try {
+      const preview = await readShiftMilestonePreview(account, exact, call.signal);
+      if (here()) setResult({ kind: "confirmed", preview });
+    } catch (error) {
+      if (!here()) return;
+      const e = toPortalError(error);
+      const denied = [401, 403].includes(e.status) || ["unauthenticated", "forbidden"].includes(e.code);
+      const unavailable = [404, 405].includes(e.status) || e.code === "not_found";
+      setResult({ kind: denied ? "denied" : unavailable ? "unavailable" : "unknown" });
+    } finally {
+      if (pending.current === call) pending.current = undefined;
+    }
+  };
+  if (retired || !sameScope() || !isCurrent()) return null;
+  const preview = result?.kind === "confirmed" ? result.preview : undefined;
+  return <section aria-label="Shift milestone preview">
+    <Button size="sm" aria-disabled={result?.kind === "checking" || undefined} onClick={() => void check()}>
+      {result?.kind === "checking" ? "Checking shift milestones…" : "Review shift milestones"}
+    </Button>
+    {result?.kind === "checking" && <p role="status">Checking the current delivery…</p>}
+    {preview && <>
+      <h4>Shared delivery revision {preview.revision} when checked</h4>
+      <dl>
+        <dt>Delivery submitted</dt><dd>{fmtTime(preview.submittedAt)}</dd>
+        <dt>Delivery reviewed</dt><dd>{preview.verdict
+          ? `${DELIVERY_VERDICTS[preview.verdict.decision]} · ${fmtTime(preview.verdict.at)}`
+          : "No verdict was recorded for this revision when checked."}</dd>
+      </dl>
+      <p role="status">A future marker would be visible to the two teams on this work order while they have access. Nothing has been shared by this preview.</p>
+    </>}
+    {result && !preview && result.kind !== "checking" && <p role="status">
+      {result.kind === "denied" ? "Portal did not allow this preview." : result.kind === "unavailable"
+        ? "The shift milestone preview is unavailable in this Portal view." : "Portal could not confirm the shift milestones. Try again."}
+      {" Nothing has been shared by this preview."}
+    </p>}
+  </section>;
+}
 
 function ExactFollowUpPreview({ account, source, isCurrent }: {
   account: string; source: AcceptedFollowUpIdentity; isCurrent: () => boolean;

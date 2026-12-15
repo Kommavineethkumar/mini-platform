@@ -25,6 +25,10 @@ vi.mock("@mini/sdk", async orig => ({
     request: (method: string, path: string, body: unknown, init: RequestInit) => {
       fx.freshSummary(method, path, body, init);
       const route = /^\/api\/v1\/portal\/([^/]+)(\/work-orders\/[^/]+\/(?:recommendation-summary\?revision=\d+|recommendation-comparison(?:\/summary-preview)?\?otherOrder=[^&]+&leftRevision=\d+&rightRevision=\d+))$/.exec(path);
+      const shift = /^\/api\/v1\/portal\/([^/]+)(\/orgs\/[^/]+\/work-orders\/[^/]+\/shift-marker-preview\?producingWorkspaceId=[^&]+)$/.exec(path);
+      if (shift && method === "GET" && body === undefined && init.cache === "no-store" && init.signal) {
+        return fx.request(decodeURIComponent(shift[1]!), method, shift[2]!, body);
+      }
       if (!route || method !== "GET" || body !== undefined || init.cache !== "no-store") throw new Error("Unexpected exact summary request");
       return fx.request(decodeURIComponent(route[1]!), method, route[2]!, body);
     },
@@ -62,6 +66,153 @@ const timeline = (id: string, record: string): WorkOrderTimeline => ({
   workOrderId: id, earlierEventsOmitted: 1, coverage: { agentExecution: "not_observed_by_portal" },
   events: [{ id: record, at: 1_798_640_000_000, source: "deliverable", recordId: record, actor: null,
     step: "run_outcome", revision: 1, certainty: "unknown", state: null }],
+});
+
+const shiftOrder = row("shift-source", "Same shift work");
+const shiftSibling = row("shift-sibling", "Same shift work");
+const shiftActor = "producer-manager";
+const shiftAccount = "verified-shift-account";
+const shiftPath = (id = shiftOrder.id) => `/orgs/fixture-org/work-orders/${id}/shift-marker-preview?producingWorkspaceId=support`;
+const shiftAction = () => [...root.querySelectorAll("button")].find(b => b.textContent === "Review shift milestones");
+const shiftPanel = () => root.querySelector('[aria-label="Shift milestone preview"]');
+const shiftReply = ({ id = shiftOrder.id, revision = 5, reviewed = true } = {}) => {
+  const submitted = { deliverableId: `dlv_${(id === shiftOrder.id ? "a" : "b").repeat(32)}`, revision, step: "delivery_submitted", at: 1_798_640_000_000 };
+  return { v: 1, orgId: "fixture-org", producingWorkspaceId: "support", requestingWorkspaceId: "eng", workOrderId: id, revision, submitted,
+    verdict: reviewed ? { ...submitted, step: "delivery_reviewed", decision: "accepted" } : null };
+};
+const showShift = async ({ workspace = "support", actor = shiftActor, offered = true, previewActor = actor, origin = "https://shift.test" }: {
+  workspace?: string; actor?: string; offered?: boolean; previewActor?: string; origin?: string;
+} = {}) => {
+  setAccount(shiftAccount);
+  await act(async () => { render(h(WorkOrderHistory, { key: [workspace, actor].join("/"), account: shiftAccount, workspace, person: actor,
+    workspaceName: "Fixture workspace", onClose: vi.fn(),
+    shiftMarker: offered ? { workspace, actor: previewActor, org: "fixture-org", origin, isCurrent: () => true } : undefined }), root); });
+};
+function stubShift(check: (path: string) => unknown) {
+  fx.request.mockImplementation(async (account: string, method: string, path: string) => {
+    expect(account).toBe(shiftAccount);
+    expect(method).toBe("GET");
+    if (path === "/workspaces/support/work-orders") return { sent: [], received: [shiftOrder, shiftSibling] };
+    if (path === "/workspaces/eng/work-orders") return { sent: [shiftOrder], received: [] };
+    if (path === `/work-orders/${shiftOrder.id}/timeline`) return timeline(shiftOrder.id, "retained");
+    if (path === `/work-orders/${shiftSibling.id}/timeline`) return timeline(shiftSibling.id, "other retained");
+    if (path === shiftPath() || path === shiftPath(shiftSibling.id)) return check(path);
+    throw new Error("Unexpected non-preview read");
+  });
+}
+const openShiftTimeline = (id = shiftOrder.id) => click(`View timeline for Same shift work (${id})`);
+
+it("checks only the current shared shift milestones on a deliberate no-store read and shares nothing", async () => {
+  let finish!: (v: unknown) => void;
+  const held = new Promise(resolve => { finish = resolve; });
+  stubShift(() => held);
+  await showShift();
+  await openShiftTimeline();
+  await vi.waitFor(() => expect(shiftAction()).toBeDefined());
+  expect(fx.freshSummary).not.toHaveBeenCalled();
+  const button = need(shiftAction(), "shift milestone action");
+  await act(async () => { button.click(); button.click(); });
+  expect(fx.freshSummary).toHaveBeenCalledTimes(1);
+  expect(fx.freshSummary).toHaveBeenCalledWith("GET", `/api/v1/portal/${shiftAccount}${shiftPath()}`, undefined,
+    expect.objectContaining({ cache: "no-store", signal: expect.any(AbortSignal) }));
+  expect(shiftPanel()?.textContent).toContain("Checking the current delivery");
+  await act(async () => finish(shiftReply()));
+  await vi.waitFor(() => expect(shiftPanel()?.textContent).toContain("Shared delivery revision 5 when checked"));
+  expect(shiftPanel()?.textContent).toContain("Delivery submitted");
+  expect(shiftPanel()?.textContent).toContain("Delivery reviewed");
+  expect(shiftPanel()?.textContent).toContain("Accepted");
+  expect(shiftPanel()?.textContent).toContain("two teams");
+  expect(shiftPanel()?.textContent).toContain("Nothing has been shared");
+  expect(shiftPanel()?.textContent).not.toContain("dlv_");
+  expect(shiftPanel()?.querySelector("a,input")).toBeNull();
+  expect(fx.request.mock.calls.map(([, method, path]) => [method, path])).toEqual([
+    ["GET", "/workspaces/support/work-orders"], ["GET", `/work-orders/${shiftOrder.id}/timeline`], ["GET", shiftPath()],
+  ]);
+  expect(fx.saved.size).toBe(0);
+});
+
+it("does not offer the shift preview for the requesting team, a nonmanager or the wrong person", async () => {
+  stubShift(() => { throw new Error("Unexpected shift read"); });
+  for (const scope of [{ workspace: "eng" }, { offered: false }, { previewActor: "different-person" }]) {
+    await showShift(scope);
+    await openShiftTimeline();
+    await vi.waitFor(() => expect(root.textContent).toContain("This history shows shared milestones"));
+    expect(shiftAction()).toBeUndefined();
+    await click("Back to work orders");
+  }
+  expect(fx.freshSummary).not.toHaveBeenCalled();
+});
+
+it.each<[Record<string, unknown>, string]>([
+  [{ v: 0 }, "older version"],
+  [{ workOrderId: shiftSibling.id }, "same-title different order"],
+  [{ requestingWorkspaceId: "other-team" }, "wrong team"],
+  [{ producingWorkspaceId: "other-team" }, "wrong producing team"],
+  [{ verdict: { ...shiftReply().verdict, revision: 4 } }, "wrong verdict revision"],
+  [{ verdict: { ...shiftReply().verdict, deliverableId: `dlv_${"c".repeat(32)}` } }, "different verdict record"],
+  [{ verdict: { ...shiftReply().verdict, reasons: ["Private text"] } }, "unexpected detail"],
+  [{ submitted: { ...shiftReply().submitted, at: Number.MAX_SAFE_INTEGER } }, "non-renderable date"],
+])("fails closed on a malformed shift response (%j, %s)", async (change, _case) => {
+  stubShift(() => ({ ...shiftReply(), ...change }));
+  await showShift();
+  await openShiftTimeline();
+  await click("Review shift milestones");
+  await vi.waitFor(() => expect(shiftPanel()?.textContent).toContain("Portal could not confirm"));
+  expect(shiftPanel()?.textContent).not.toContain("Shared delivery revision");
+  expect(shiftPanel()?.textContent).not.toContain("Private text");
+});
+
+it("clears confirmed shift details before a new read and separates denial, unavailability and a confirmed missing verdict", async () => {
+  let take: () => unknown = () => shiftReply({ reviewed: false });
+  stubShift(() => take());
+  await showShift();
+  await openShiftTimeline();
+  await click("Review shift milestones");
+  await vi.waitFor(() => expect(shiftPanel()?.textContent).toContain("No verdict was recorded for this revision when checked."));
+  let deny!: (e: unknown) => void;
+  take = () => new Promise((_, reject) => { deny = reject; });
+  await click("Review shift milestones");
+  expect(shiftPanel()?.textContent).not.toContain("Shared delivery revision");
+  await act(async () => deny({ status: 403, code: "forbidden", message: "hidden detail" }));
+  await vi.waitFor(() => expect(shiftPanel()?.textContent).toContain("Portal did not allow this preview"));
+  expect(shiftPanel()?.textContent).not.toContain("hidden detail");
+  take = () => Promise.reject({ status: 404, code: "not_found", message: "No such endpoint." });
+  await click("Review shift milestones");
+  await vi.waitFor(() => expect(shiftPanel()?.textContent).toContain("unavailable in this Portal view"));
+  expect(shiftPanel()?.textContent).not.toContain("There are no milestones");
+  expect(fx.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
+});
+
+it("drops a held same-title shift preview on Back, a different order or an A-to-B-to-A host scope change", async () => {
+  let finish!: (value: unknown) => void;
+  let held = new Promise(resolve => { finish = resolve; });
+  stubShift(path => path === shiftPath() ? held : shiftReply({ id: shiftSibling.id, revision: 7 }));
+  await showShift();
+  await openShiftTimeline();
+  await click("Review shift milestones");
+  const prior = fx.freshSummary.mock.lastCall?.[3] as RequestInit | undefined;
+  await click("Back to work orders");
+  expect(prior?.signal?.aborted).toBe(true);
+  await openShiftTimeline(shiftSibling.id);
+  await click("Review shift milestones");
+  await vi.waitFor(() => expect(shiftPanel()?.textContent).toContain("revision 7"));
+  await act(async () => finish(shiftReply()));
+  expect(shiftPanel()?.textContent).not.toContain("revision 5");
+
+  await click("Back to work orders");
+  await openShiftTimeline();
+  held = new Promise(resolve => { finish = resolve; });
+  await click("Review shift milestones");
+  const scoped = fx.freshSummary.mock.lastCall?.[3] as RequestInit | undefined;
+  await act(async () => {
+    fx.context.workspace = "fixture-other";
+    for (const event of fx.contextListeners) event();
+    fx.context.workspace = "fixture-host";
+    for (const event of fx.contextListeners) event();
+    finish(shiftReply());
+  });
+  expect(scoped?.signal?.aborted).toBe(true);
+  expect(shiftPanel()).toBeNull();
 });
 
 it("keeps only the same work order's still-listed delivery revision selected on refresh", async () => {
