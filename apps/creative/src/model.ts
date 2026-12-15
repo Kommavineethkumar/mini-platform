@@ -161,11 +161,13 @@ function indexVotesByCard(entries: readonly Entry<Item>[]): Map<string, string[]
   let idx = votesByCardCache.get(entries);
   if (idx) return idx;
   idx = new Map();
-  for (let i = 0; i < entries.length; i++) {
-    const e = entries[i]!;
+  for (const e of entries) {
     if (e.value.t === "vote") {
       let list = idx.get(e.value.card);
-      if (!list) idx.set(e.value.card, (list = []));
+      if (!list) {
+        list = [];
+        idx.set(e.value.card, list);
+      }
       list.push(e.id);
     }
   }
@@ -196,8 +198,7 @@ export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, 
   const seen = new Set<string>();
   let counted = 0;
   if (votes.length > 1) votes.sort((a, b) => a.at - b.at);
-  for (let i = 0; i < votes.length; i++) {
-    const v = votes[i]!;
+  for (const v of votes) {
     const view = cards.get(v.card);
     if (!view) continue;
     const key = voteId(v.card, v.by.id);
@@ -218,7 +219,10 @@ export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, 
   const result: Board = { lanes, cards: cards.size, votes: counted };
   if (isArr) {
     let map = boardCache.get(entries);
-    if (!map) boardCache.set(entries, (map = new Map()));
+    if (!map) {
+      map = new Map();
+      boardCache.set(entries, map);
+    }
     map.set(cacheKey, result);
   }
   return result;
@@ -234,7 +238,7 @@ export function removalOf(entries: Iterable<Entry<Item>>, card: string): { op: "
   const ops: { op: "del"; id: string }[] = [{ op: "del", id: card }];
   if (Array.isArray(entries)) {
     const votes = indexVotesByCard(entries).get(card);
-    if (votes) for (let i = 0; i < votes.length; i++) ops.push({ op: "del", id: votes[i]! });
+    if (votes) for (const id of votes) ops.push({ op: "del", id });
     return ops;
   }
   for (const e of entries) if (e.value.t === "vote" && e.value.card === card) ops.push({ op: "del", id: e.id });
