@@ -244,6 +244,68 @@ it.each(["zoom", "selection"] as const)("does not override newer %s while a save
   } finally { finish(); }
 });
 
+it("does not finish a newer shared label edit when the saved spot read settles", async () => {
+  await act(() => render(null, host));
+  const net = relay(), scope = teamScope("member");
+  const teammate = fakeTeam(teamScope("member", { id: "usr_asha", name: "Asha" }), net);
+  const board = await teammate.collab.room<Shape, Coords>("canvas", { validate: validShape });
+  const key = placesKey(scope.workspaceId);
+  let finish!: () => void, entered!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  const reading = new Promise<void>(resolve => { entered = resolve; });
+  try {
+    await board.batch([
+      { op: "arr", key: "coords", value: { relativeAfter: 0 } },
+      { op: "set", id: LEFT, value: shape({ x: 100, y: 100, text: "Shared label" }), ifSeq: 0 },
+      { op: "set", id: RIGHT, value: shape({ x: 400, y: 100, parent: { id: "root", pos: "W" } }), ifSeq: 0 },
+    ]);
+    const spot: BoardSpot = { v: 1, cx: 450, cy: 150, zoom: 1.25, sel: [RIGHT], anchor: { id: RIGHT, x: 400, y: 100 }, at: 2 };
+    appKv.store.set(key, { v: 1, pins: [{ key: scope.key, title: "Design", kind: "workspace", at: 1, spot }] });
+    mocks.collab = fakeTeam(scope, net).collab; mocks.workspace = scope.workspaceId;
+    await act(() => render(<App />, host));
+    await vi.waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes"));
+    await clickAt(150, 150);
+    expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes, 1 selected");
+    const get = appKv.get;
+    const read = vi.spyOn(appKv, "get").mockImplementation(async k => {
+      if (k === key) { entered(); await held; }
+      return get(k);
+    });
+    const args = { id: scope.key, action: "place" };
+    const going = Promise.resolve(must(mocks.handlers.get("action"), "action")(args));
+    await reading;
+    // Ordinary double-click on the same selected shape does not change selection or viewport.
+    await clickAt(150, 150); await clickAt(150, 150);
+    await act(() => {
+      canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: 190, clientY: 190, bubbles: true }));
+    });
+    const editor = must(host.querySelector<HTMLTextAreaElement>("textarea.text-edit"));
+    expect(document.activeElement).toBe(editor);
+    const draft = "  Still editing my shared label  ";
+    await act(() => {
+      editor.value = draft;
+      editor.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const writes = net.log.length, zoom = zoomLabel();
+    let stale: unknown;
+    await act(async () => { finish(); stale = await going; });
+    expect(document.activeElement).toBe(editor);
+    expect(editor.isConnected).toBe(true);
+    expect(editor.value).toBe(draft);
+    expect(stale).toEqual({ done: false });
+    expect(zoomLabel()).toBe(zoom);
+    expect(net.log).toHaveLength(writes);
+    expect(read.mock.calls.filter(([k]) => k === key)).toHaveLength(1);
+    // Deliberately finish the edit, then a fresh Back goes to the saved view.
+    await act(() => editor.blur());
+    await vi.waitFor(() => expect(board.get(LEFT)?.value).toMatchObject({ text: draft }));
+    expect(await command("action", args)).toEqual({ done: true, found: "exact" });
+    expect(document.activeElement).toBe(canvas());
+    expect(read.mock.calls.filter(([k]) => k === key)).toHaveLength(2);
+    expect(net.log).toHaveLength(writes + 1);
+  } finally { finish(); board.close(); }
+});
+
 it("keeps an unreadable saved spot distinct from no saved spot and allows a deliberate retry", async () => {
   await pinOnRight();
   await clickAt(-20,500);

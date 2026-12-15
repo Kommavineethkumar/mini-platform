@@ -213,6 +213,7 @@ export function usePins(host: PinsHost): PinsApi {
   const placeAction = async (id: string, action: string): Promise<unknown> => {
     if (action === "place") {
       const ws = workspaceNow();
+      const startingMode = mode.current;
       const r = await boardReady();
       if (workspaceNow() !== ws || !placeBoardIn(r, ws)) return { done: false };
       if (r.scope.key !== id) { elsewhere(id); return { done: false }; }
@@ -226,9 +227,11 @@ export function usePins(host: PinsHost): PinsApi {
         if (workspaceNow() === ws && roomRef.current === r && placeBoardIn(r, ws)) setToast("Could not read the saved spot. Try again.");
         return { done: false };
       }
-      // A drag, resize or marquee under way is the person's: going back waits for it rather than cut it short (text being
-      // typed is left to finish as their own edit when the canvas takes focus).
-      if (workspaceNow() !== ws || roomRef.current !== r || !placeBoardIn(r, ws) || (mode.current.kind !== "idle" && mode.current.kind !== "editingText")) return { done: false };
+      // Do not blur (and implicitly save) an inline edit that started after this sidebar action.
+      // Deliberately going back from the same existing edit retains the usual focus/blur behavior.
+      const currentMode = mode.current;
+      if (workspaceNow() !== ws || roomRef.current !== r || !placeBoardIn(r, ws) ||
+          (currentMode.kind !== "idle" && !(currentMode.kind === "editingText" && currentMode === startingMode))) return { done: false };
       if (!spot) return { done: true, found: "none" };
       // The completed read does not get to undo a newer same-board view or steal focus.
       if (vpRef.current !== viewport || selRef.current !== selection) return { done: false };
