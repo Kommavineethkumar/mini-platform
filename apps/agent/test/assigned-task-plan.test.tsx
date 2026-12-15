@@ -1708,6 +1708,89 @@ type PortalReply = {
   plan: { output: string };
 };
 
+it.each(["cold receipt", "previously confirmed feedback"] as const)(
+  "treats a reviewer feedback 404 as unverified and keeps exact recovery: %s", async scenario => {
+    const previous = scenario === "previously confirmed feedback";
+    const operationId = "d54f97e8-7414-4bad-9b06-49b017b225bb";
+    const digest = "a".repeat(64), reviewedTaskRevision = "b".repeat(64);
+    const receipt = { admissionId: "admitted", resultId: "result", previewDigest: "c".repeat(64), reviewerId: "bob",
+      workflowRevision: "workflow", reviewColumn: "review" };
+    const note = "Please add a verification step.";
+    const draft = "My unsent private revision.";
+    const feedbackRoute = "/tasks/task/assigned-agent/review-plan/result/request-changes";
+    let hidden = false;
+    const portal = vi.fn(async (_account: string, method: string, route: string) => {
+      if (method !== "GET") throw Error("Unexpected write");
+      if (route.endsWith("/review")) return { receipt, reviewedTaskRevision };
+      if (route === "/me") return { user: { id: seed.assigneeId } };
+      if (route !== feedbackRoute) throw Error("Unexpected read");
+      if (hidden) throw new MiniApiError("not_found", "Fixture did not expose an exact change receipt.", 404);
+      return {kind:"text-plan-changes-requested", receipt:{ taskId:seed.taskId, resultId:receipt.resultId,
+        reviewerId:receipt.reviewerId, planDigest:digest, workflowRevision:receipt.workflowRevision,
+        reviewedRevision:reviewedTaskRevision, recordedAt:7, feedback:note }};
+    });
+    const f = fixture(seed, portal);
+    f.journal.set("assigned-plan.v1." + createHash("sha256").update(JSON.stringify(seed)).digest("hex"),
+      {v:1, operationId, intentDigest:digest, planSave:{admissionId:receipt.admissionId,digest}, reviewSend:receipt});
+    await mount(f.mini, seed);
+    const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    const click = async (label: string) => {
+      const control = await vi.waitFor(() => {
+        const found = button(label);
+        if (!found || found.disabled) throw Error("Missing " + label);
+        return found;
+      });
+      await act(async () => { control.click(); });
+    };
+    await click("Check sent plan");
+    const journal = structuredClone(f.journal);
+    let editor: HTMLTextAreaElement | null = null;
+    if (previous) {
+      await click("Check reviewer feedback");
+      await waitText(note);
+      await click("Write revised plan");
+      await instructions(draft);
+      editor = root.querySelector("textarea");
+    }
+    hidden = true;
+    await click("Check reviewer feedback");
+    expect(root.querySelector('[role="alert"]')?.textContent).toBe("Mini could not verify reviewer feedback for this exact plan.");
+    expect(root.textContent).not.toContain("No change request was found");
+    expect(root.textContent).not.toContain(note);
+    expect(root.textContent).toContain("Portal recorded this plan’s send to Review.");
+    expect(root.querySelector("textarea")).toBe(editor);
+    if (previous) {
+      expect(editor?.closest("fieldset")?.hidden).toBe(true);
+      expect(editor?.closest("fieldset")?.disabled).toBe(true);
+      const before = portal.mock.calls.length;
+      await act(() => { button("Preview private revision")?.click(); });
+      expect(portal).toHaveBeenCalledTimes(before);
+    }
+
+    hidden = false;
+    await click("Check reviewer feedback");
+    await waitText(note);
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    if (previous) {
+      expect(root.querySelector("textarea")).toBe(editor);
+      expect(editor?.value).toBe(draft);
+      expect(editor?.closest("fieldset")?.hidden).toBe(false);
+      expect(editor?.closest("fieldset")?.disabled).toBe(false);
+      hidden = true;
+      await click("Check reviewer feedback");
+      const retained = button("Check reviewer feedback");
+      await act(() => { f.switchWorkspace(); retained?.click(); });
+      expect(root.querySelector("textarea")).toBeNull();
+      expect(button("Check reviewer feedback")).toBeUndefined();
+    }
+    const reads = portal.mock.calls.slice(1).map(([, method, route]) => [method, route]);
+    expect(reads).toEqual(Array.from({ length: previous ? 4 : 2 }, () =>
+      [["GET", "/me"], ["GET", feedbackRoute]]).flat());
+    expect(f.journal).toEqual(journal);
+    expect(f.complete).not.toHaveBeenCalled();
+  },
+);
+
 it.each(["same", "changed", "failed"] as const)("guards unsent private revision text when refreshed feedback is %s", async outcome => {
   const operationId = "d54f97e8-7414-4bad-9b06-49b017b225bb";
   const digest = "a".repeat(64), reviewedTaskRevision = "b".repeat(64);

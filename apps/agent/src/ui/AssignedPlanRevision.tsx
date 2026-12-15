@@ -221,7 +221,7 @@ export function AssignedPlanRevision({ mini, source, current, parent, parentBusy
     } catch {
       if (here()) setStatus(action === "preview" ? "Mini could not confirm a preview for this exact plan." :
         "Mini could not verify the saved revision. Checking will not send it again.");
-    } finally { lock.current = false; if (here()) setBusy(false); }
+    } finally { lock.current = false; if (active.current) setBusy(false); }
   };
 
   const runPublication = async (action: "review" | "publish" | "check", review?: typeof publicationReview) => {
@@ -296,7 +296,7 @@ export function AssignedPlanRevision({ mini, source, current, parent, parentBusy
     } catch {
       if (here()) setStatus(action === "review" ? "Mini could not confirm where this revision would be shared." :
         "Mini could not verify publication. Checking will not send the revision again.");
-    } finally { lock.current = false; if (here()) setBusy(false); }
+    } finally { lock.current = false; if (active.current) setBusy(false); }
   };
 
   const checkDecision = async () => {
@@ -333,7 +333,7 @@ export function AssignedPlanRevision({ mini, source, current, parent, parentBusy
         setStatus(e instanceof MiniApiError && e.status === 404 ? "No decision on the revised plan was found." :
           "Mini could not verify the decision for this exact revised plan.");
       }
-    } finally { lock.current = false; if (here()) setBusy(false); }
+    } finally { lock.current = false; if (active.current) setBusy(false); }
   };
 
   return <section aria-label={parent ? "Private version 3 draft" : "Private plan revision"}>

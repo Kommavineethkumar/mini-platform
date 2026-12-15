@@ -49,6 +49,7 @@ type PreviewReply = { previewDigest?: string; preview?: {
 } };
 type ReviewReply = { receipt?: ReviewSend; reviewedTaskRevision?: string };
 type ReviewerFeedback = { feedback: string; recordedAt: number };
+type FeedbackState = { verified: true; receipt: ReviewerFeedback } | { verified: false; receipt?: ReviewerFeedback };
 type FeedbackReply = { kind?: string; receipt?: ReviewerFeedback & {
   taskId?: string; resultId?: string; reviewerId?: string; planDigest?: string; workflowRevision?: string; reviewedRevision?: string;
 } };
@@ -444,7 +445,12 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
   };
   const [sent, setSent] = useState(false);
   const [sentRevision, setSentRevision] = useState<string>();
-  const [feedback, setFeedback] = useState<ReviewerFeedback | "none" | "unverified">();
+  const [feedback, paintFeedback] = useState<FeedbackState>();
+  const feedbackNow = useRef<FeedbackState>();
+  const setFeedback = (next?: FeedbackState) => {
+    feedbackNow.current = next;
+    paintFeedback(next);
+  };
   const [hold, setHold] = useState("");
   const [pending, setPending] = useState<PendingAdmission>();
   const running = useRef(false);
@@ -706,7 +712,7 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
     const current = valid.current, record = pending, revision = sentRevision;
     const review = record?.reviewSend, saved = record?.planSave;
     if (!current() || running.current || !review || !saved || !sent || !revision || !hex64.test(revision)) return;
-    const previous = typeof feedback === "object" ? feedback : undefined;
+    const previous = feedbackNow.current?.receipt;
     running.current = true; setBusy(true);
     if (!previous) setFeedback(undefined);
     try {
@@ -718,7 +724,11 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
       let reply: FeedbackReply;
       try { reply = await mini.portal.request<FeedbackReply>(ref.account, "GET", route); }
       catch (error) {
-        if (error instanceof MiniApiError && error.status === 404) { if (current()) setFeedback("none"); return; }
+        if (error instanceof MiniApiError && error.status === 404) {
+          // Portal also uses not found when the exact feedback cannot be read.
+          if (current()) setFeedback({ verified: false, receipt: previous });
+          return;
+        }
         throw error;
       }
       if (!current()) return;
@@ -731,36 +741,38 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
       if (previous && (r.recordedAt !== previous.recordedAt || r.feedback !== previous.feedback)) {
         throw new Error("Reviewer feedback changed.");
       }
-      setFeedback(previous ?? {feedback:r.feedback,recordedAt:r.recordedAt});
+      setFeedback({ verified: true, receipt: previous ?? { feedback: r.feedback, recordedAt: r.recordedAt } });
     } catch {
-      if (current()) setFeedback("unverified");
+      if (current()) setFeedback({ verified: false });
     } finally { running.current = false; if (current()) setBusy(false); }
   }
   const receiptAction = pending?.reviewSend && !sent
     ? <Button disabled={busy} onClick={() => void checkSentPlan()}>Check sent plan</Button> : null;
   const revisionEditor = (() => {
-    if (!sent || !sentRevision || !pending?.reviewSend || !pending.planSave || !feedback || typeof feedback !== "object") return null;
+    const receipt = feedback?.receipt;
+    if (!sent || !sentRevision || !pending?.reviewSend || !pending.planSave || !receipt) return null;
     const origin = valid.current;
     if (!origin()) return null;
     const ref = assignedRef(mini, params);
-    return <AssignedPlanRevision key={`${pending.reviewSend.resultId}:${sentRevision}:${feedback.recordedAt}`}
-      mini={mini} current={origin} parentBusy={() => running.current} source={{
+    return <AssignedPlanRevision key={`${pending.reviewSend.resultId}:${sentRevision}:${receipt.recordedAt}`}
+      mini={mini} current={() => origin() && feedbackNow.current?.verified === true && feedbackNow.current.receipt === receipt}
+      parentBusy={() => running.current} source={{
         account:ref.account,hostWorkspace:ref.hostWorkspace,projectId:ref.projectId,ownerId:ref.assigneeId,taskId:ref.taskId,
         admissionId:pending.reviewSend.admissionId,originalResultId:pending.reviewSend.resultId,planDigest:pending.planSave.digest,
         reviewerId:pending.reviewSend.reviewerId,workflowRevision:pending.reviewSend.workflowRevision,reviewedRevision:sentRevision,
-        feedbackRecordedAt:feedback.recordedAt,path:`${admissionsPath(ref)}/${encodeURIComponent(pending.operationId)}`,
+        feedbackRecordedAt:receipt.recordedAt,path:`${admissionsPath(ref)}/${encodeURIComponent(pending.operationId)}`,
       }} />;
   })();
   const sentStatus = sent && <>
     <p role="status">Portal recorded this plan’s send to Review.</p>
     {sentRevision && hex64.test(sentRevision) && <Button disabled={busy} onClick={() => void checkReviewerFeedback()}>Check reviewer feedback</Button>}
-    {feedback === "none" && <p role="status">No change request was found for this plan.</p>}
-    {feedback === "unverified" && <p role="alert">Mini could not verify reviewer feedback for this exact plan.</p>}
-    {feedback && typeof feedback === "object" && <div role="status">
+    {feedback?.verified === false && <p role="alert">Mini could not verify reviewer feedback for this exact plan.</p>}
+    {feedback?.verified && <div role="status">
       <h3>Changes requested on this plan</h3>
-      <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{feedback.feedback}</p>
+      <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{feedback.receipt.feedback}</p>
     </div>}
-    {revisionEditor && <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, minInlineSize: 0 }}>
+    {revisionEditor && <fieldset hidden={!feedback?.verified} disabled={busy || !feedback?.verified}
+      style={{ border: 0, padding: 0, margin: 0, minInlineSize: 0 }}>
       {revisionEditor}
     </fieldset>}
   </>;
