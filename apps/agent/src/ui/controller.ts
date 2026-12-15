@@ -7842,10 +7842,21 @@ export class Controller {
   }
 
   /** Scheduled runs that wait for the owner's Start (core/schedule-queue.ts), of every bot on this device, oldest first. */
-  async scheduledRuns(): Promise<ScheduledRun[]> {
-    const out: ScheduledRun[] = [];
-    for (const b of this.state.convs.filter((x) => x.bot)) out.push(...(await scheduledRuns(this.store.kv, b.id)));
-    return out.sort((a, b) => a.scheduledAt - b.scheduledAt);
+  async scheduledRuns(): Promise<{ runs: ScheduledRun[]; incomplete: boolean }> {
+    const runs: ScheduledRun[] = [];
+    let readable = false, incomplete = false;
+    for (const bot of this.state.convs.filter((row) => row.bot)) {
+      try {
+        const rows = await scheduledRuns(this.store.kv, bot.id);
+        if (rows.some(row => row.botId !== bot.id)) { incomplete = true; continue; }
+        readable = true;
+        runs.push(...rows);
+      } catch {
+        incomplete = true;
+      }
+    }
+    if (!readable && incomplete) throw new Error("Could not load scheduled runs.");
+    return { runs: runs.sort((a, b) => a.scheduledAt - b.scheduledAt), incomplete };
   }
 
   /**

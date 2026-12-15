@@ -6,8 +6,8 @@ import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BotAddress } from "@mini/types";
 import type { WorkTask } from "../src/core/work";
-import type { ScheduledRun } from "../src/core/schedule-queue";
-import type { Controller, UiState } from "../src/ui/controller";
+import { scheduleQueueKey, type ScheduledRun } from "../src/core/schedule-queue";
+import { Controller, type UiState } from "../src/ui/controller";
 import { ControllerWork, type WorkUiHost } from "../src/ui/controllerWork";
 import type { Conversation } from "../src/core/types";
 import { BotWorkSettings, WorkRulesEditor, WorkView } from "../src/ui/WorkView";
@@ -35,7 +35,7 @@ function page(t: WorkTask, held?: string, scheduled: ScheduledRun[] = [], readSc
   let waiting = [...scheduled];
   const startScheduledRun = vi.fn(async (_bot: string, id: string) => { waiting = waiting.filter((r) => r.id !== id); return true; });
   const dismissScheduledRun = vi.fn(async (_bot: string, id: string) => { waiting = waiting.filter((r) => r.id !== id); return true; });
-  const c = { loadWork: async () => {}, workAct, scheduledRuns: readScheduled ?? (async () => waiting), startScheduledRun, dismissScheduledRun, state: { convs: [{ id: "b1", title: "Triage", bot: true }] } } as unknown as Controller;
+  const c = { loadWork: async () => {}, workAct, scheduledRuns: async () => ({ runs: readScheduled ? await readScheduled() : waiting, incomplete: false }), startScheduledRun, dismissScheduledRun, state: { convs: [{ id: "b1", title: "Triage", bot: true }] } } as unknown as Controller;
   // The page draws each bot's avatar in its state, which it reads from the view's sessions and runs.
   const s = {
     convs: [{ id: "b1", title: "Triage", bot: true }],
@@ -60,6 +60,76 @@ function page(t: WorkTask, held?: string, scheduled: ScheduledRun[] = [], readSc
 const button = (root: HTMLElement, label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
 
 afterEach(() => { document.body.innerHTML = ""; });
+
+it.each(["healthy waiting run", "healthy empty queue"] as const)(
+  "keeps independent local bot schedule reads available after one fails: %s", async scenario => {
+    const root = document.body.appendChild(document.createElement("div"));
+    const due = Date.now();
+    const row = (botId: string, title: string): ScheduledRun => ({ id: "same-trigger@" + due, botId, triggerId: "same-trigger",
+      label: title, scheduledAt: due, queuedAt: due });
+    const a = row("b1", "Recovered scheduled check"), b = row("b2", "Confirmed scheduled check");
+    const convs = [{ id: "b1", title: "First bot", bot: true }, { id: "b2", title: "Second bot", bot: true }];
+    const state = { convs, sessions: {}, runs: {}, work: { loading: false, team: false, bots: [] } } as unknown as UiState;
+    let phase: "partial" | "recover" | "unavailable" = "partial";
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const get = vi.fn(async (key: string) => {
+      if (phase === "unavailable") throw Error("Fixture local read unavailable");
+      if (key === scheduleQueueKey("b1")) {
+        if (phase === "partial") throw Error("Fixture first bot unreadable");
+        await held;
+        return [a];
+      }
+      if (key === scheduleQueueKey("b2")) return scenario === "healthy waiting run" ? [b] : undefined;
+      throw Error("Unexpected local read");
+    });
+    const start = vi.fn(), dismiss = vi.fn(), portalWork = vi.fn(async () => {});
+    const c = { state, store: { kv: { get } }, startScheduledRun: start, dismissScheduledRun: dismiss,
+      loadWork: portalWork } as unknown as Controller;
+    c.scheduledRuns = () => Controller.prototype.scheduledRuns.call(c);
+    const list = () => must(root.querySelector<HTMLElement>('[aria-label="Scheduled runs waiting for you"]'));
+    const text = () => list().textContent ?? "";
+    try {
+      await act(() => render(<WorkView c={c} s={state} />, root));
+      const partial = await vi.waitFor(() => must(list().querySelector('[role="alert"]')));
+      expect(partial?.textContent).toBe("Some scheduled runs could not be checked. Only checked runs are shown.");
+      expect(text()).not.toContain("No scheduled runs are waiting.");
+      expect(text()).not.toContain(a.label);
+      expect(list().querySelector("header .pill")).toBeNull();
+      if (scenario === "healthy waiting run") {
+        expect(text()).toContain(b.label);
+        expect(must(button(list(), "Start")).disabled).toBe(false);
+        expect(must(button(list(), "Dismiss")).disabled).toBe(false);
+      }
+      expect(get.mock.calls.map(([key]) => key)).toEqual([scheduleQueueKey("b1"), scheduleQueueKey("b2")]);
+
+      phase = "recover";
+      const retry = must(button(list(), "Retry scheduled runs"));
+      await act(() => { retry.click(); retry.click(); });
+      expect(list().querySelector('[role="status"]')?.textContent).toBe("Checking scheduled runs…");
+      if (scenario === "healthy waiting run") expect(must(button(list(), "Start")).disabled).toBe(true);
+      expect(get).toHaveBeenCalledTimes(3);
+      await act(async () => { release(); await held; });
+      await vi.waitFor(() => expect(text()).toContain(a.label));
+      if (scenario === "healthy waiting run") expect(text()).toContain(b.label);
+      expect(list().querySelector('[role="alert"]')).toBeNull();
+      expect(get.mock.calls.map(([key]) => key)).toEqual([scheduleQueueKey("b1"), scheduleQueueKey("b2"),
+        scheduleQueueKey("b1"), scheduleQueueKey("b2")]);
+
+      phase = "unavailable";
+      await act(async () => { must(button(list(), "Check scheduled runs")).click(); });
+      await vi.waitFor(() => expect(list().querySelector('[role="alert"]')?.textContent).toBe("Could not load scheduled runs."));
+      expect(text()).not.toContain(a.label);
+      expect(text()).not.toContain(b.label);
+      expect(text()).not.toContain("No scheduled runs are waiting.");
+      expect(button(list(), "Start")).toBeUndefined();
+      expect(get).toHaveBeenCalledTimes(6);
+      expect(start).not.toHaveBeenCalled();
+      expect(dismiss).not.toHaveBeenCalled();
+      expect(portalWork).toHaveBeenCalledTimes(1);
+    } finally { release(); await act(() => render(null, root)); root.remove(); }
+  },
+);
 
 describe("Bot Studio work settings", () => {
   function settings() {
@@ -113,7 +183,7 @@ it("offers a read-only retry when the first team queue load fails", async () => 
   const workAct = vi.fn();
   const row = { id: "b1", title: "Triage", registered: true, tasks: [task()] };
   const loadWork = vi.fn(async () => {});
-  const c = { loadWork, workAct, scheduledRuns: async () => [], state } as unknown as Controller;
+  const c = { loadWork, workAct, scheduledRuns: async () => ({ runs: [], incomplete: false }), state } as unknown as Controller;
   const show = () => render(<WorkView c={c} s={state} />, root);
   await act(show);
   expect(root.querySelector('[role="alert"]')?.textContent).toBe("Team queue is unavailable.");
@@ -158,7 +228,7 @@ it.each(["failed", "missing list", "invalid row"])("keeps the work queue while b
   } as unknown as WorkUiHost);
   const workAct = vi.fn();
   const c = {
-    state, workAct, scheduledRuns: async () => [],
+    state, workAct, scheduledRuns: async () => ({ runs: [], incomplete: false }),
     loadWork: async () => { await work.load(); show(); },
   } as unknown as Controller;
   const show = () => render(<WorkView c={c} s={state} />, root);
@@ -803,7 +873,7 @@ describe("AGT-50 · Bot Studio's limits on board tasks", () => {
     document.body.appendChild(root);
     const t = task({ title: "Reconcile Lumen Hosting", work: { state: "waiting_owner", wait: "start", host: null, claimedAt: 1, error: null } });
     const tagged = task({ id: "t2", title: "Check Brightside Cabs #invoice", work: { state: "waiting_owner", wait: "start", host: null, claimedAt: 1, error: null } });
-    const c = { loadWork: async () => {}, workAct: vi.fn(), scheduledRuns: async () => [], state: { convs: [{ id: "b1", title: "Finance helper", bot: true }] } } as unknown as Controller;
+    const c = { loadWork: async () => {}, workAct: vi.fn(), scheduledRuns: async () => ({ runs: [], incomplete: false }), state: { convs: [{ id: "b1", title: "Finance helper", bot: true }] } } as unknown as Controller;
     const s = { convs: [{ id: "b1", title: "Finance helper", bot: true }], sessions: {}, runs: {}, work: { loading: false, team: true, bots: [{ id: "b1", title: "Finance helper", address: BOT, tag: "invoice", registered: true, tasks: [t, tagged] }] } } as unknown as UiState;
     act(() => render(<WorkView c={c} s={s} />, root));
     const items = [...root.querySelectorAll(".ag-mail-list li")].map((li) => li.textContent ?? "");
@@ -817,7 +887,7 @@ it("recovers when the Agent Work controller cannot open without moving an assign
   const root = document.body.appendChild(document.createElement("div"));
   const loadWork = vi.fn(async () => {}).mockRejectedValueOnce(new Error("Synthetic Work startup failure"));
   const workAct = vi.fn();
-  const c = { loadWork, workAct, scheduledRuns: vi.fn(async () => []) } as unknown as Controller;
+  const c = { loadWork, workAct, scheduledRuns: vi.fn(async () => ({ runs: [], incomplete: false })) } as unknown as Controller;
   const s = { convs: [{ id: "b1", title: "Triage", bot: true }], sessions: {}, runs: {} } as UiState;
   try {
     await act(() => render(<WorkView c={c} s={s} />, root));
@@ -864,7 +934,7 @@ it("distinguishes last-confirmed waiting and empty bot queues from fresh team wo
   let s = make({ loading: false, team: true, bots: [triage, planner] });
   const loadWork = vi.fn(async () => {});
   const workAct = vi.fn();
-  const c = { loadWork, workAct, scheduledRuns: async () => [] } as unknown as Controller;
+  const c = { loadWork, workAct, scheduledRuns: async () => ({ runs: [], incomplete: false }) } as unknown as Controller;
   const show = () => render(<WorkView c={c} s={s} />, root);
   const triageRow = () => must(root.querySelector('[aria-label="Triage: work"]'));
   const plannerRow = () => must(root.querySelector('[aria-label="Planner: work"]'));
@@ -933,7 +1003,7 @@ it("retires an Agent Work report as soon as Check now is pressed", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const loadWork = vi.fn(async () => {});
   const workAct = vi.fn(async () => ({ outcome: "done" }));
-  const c = { loadWork, workAct, scheduledRuns: async () => [] } as unknown as Controller;
+  const c = { loadWork, workAct, scheduledRuns: async () => ({ runs: [], incomplete: false }) } as unknown as Controller;
   const t = task();
   const s = { convs: [{ id: "b1", title: "Triage", bot: true }], runs: {}, sessions: {},
     work: { loading: false, team: true, bots: [{ id: "b1", title: "Triage", registered: true, address: BOT, tasks: [t], held: { t1: "First review" } }] },

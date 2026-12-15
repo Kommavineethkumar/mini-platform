@@ -385,7 +385,7 @@ function TaskActions({ c, t, held, current, ready }: { c: Controller; t: WorkTas
  * firing (its results rule applies); Dismiss drops it. Shown in any workspace, team or personal.
  */
 export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) {
-  const [{ runs, loadedRevision }, setQueue] = useState<{ runs: ScheduledRun[]; loadedRevision: number }>({ runs: [], loadedRevision: 0 });
+  const [{ runs, loadedRevision, incomplete }, setQueue] = useState<{ runs: ScheduledRun[]; loadedRevision: number; incomplete: boolean }>({ runs: [], loadedRevision: 0, incomplete: false });
   const [busy, setBusy] = useState(false);
   const acting = useRef(false);
   const [failure, setFailure] = useState<string>();
@@ -400,12 +400,12 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
     if (checking) return;
     const focus = retryFocus.current;
     retryFocus.current = undefined;
-    if (!focus || loadFailed || focus.revision !== loadedRevision) return;
+    if (!focus || loadFailed || incomplete || focus.revision !== loadedRevision) return;
     const active = focus.trigger.ownerDocument.activeElement;
     if (active === focus.trigger || (!focus.trigger.isConnected && active === focus.trigger.ownerDocument.body)) {
       scheduledList.current?.querySelector<HTMLButtonElement>("header button:not(:disabled)")?.focus({ preventScroll: true });
     }
-  }, [checking, loadedRevision, loadFailed]);
+  }, [checking, loadedRevision, loadFailed, incomplete]);
   const load = async (trigger?: HTMLButtonElement) => {
     if (!live.current) return;
     const revision = ++readRevision.current;
@@ -414,11 +414,11 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
       const latest = await c.scheduledRuns();
       if (!live.current || revision !== readRevision.current) return;
       if (trigger && trigger.ownerDocument.activeElement === trigger) retryFocus.current = { trigger, revision };
-      setQueue({ runs: latest, loadedRevision: revision });
+      setQueue({ ...latest, loadedRevision: revision });
       setLoadFailed(false);
     } catch {
       if (!live.current || revision !== readRevision.current) return;
-      setQueue({ runs: [], loadedRevision: revision });
+      setQueue({ runs: [], loadedRevision: revision, incomplete: false });
       setLoadFailed(true);
     } finally {
       if (live.current && revision === readRevision.current) setChecking(false);
@@ -430,7 +430,8 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
     const trigger = from instanceof HTMLButtonElement && from.ownerDocument.activeElement === from ? from : undefined;
     void load(trigger);
   };
-  if (!bots && !runs.length && !failure && !loadFailed) return null;
+  const retryQueue = loadFailed || incomplete;
+  if (!bots && !runs.length && !failure && !retryQueue) return null;
   const act = async (r: ScheduledRun, start: boolean) => {
     if (!live.current || acting.current || loadFailed || checking || loadedRevision !== readRevision.current) return;
     acting.current = true;
@@ -447,14 +448,16 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
     <section ref={scheduledList} class="ag-mail-bot" aria-label="Scheduled runs waiting for you">
       <header>
         <h3><Icon name="clock" size={14} /> Scheduled runs waiting for you</h3>
-        {!loadFailed && !checking && <Pill kind="agent">{runs.length}</Pill>}
-        {!loadFailed && <Button size="sm" disabled={busy || checking} onClick={() => check()}>Check scheduled runs</Button>}
+        {!retryQueue && !checking && <Pill kind="agent">{runs.length}</Pill>}
+        {!retryQueue && <Button size="sm" disabled={busy || checking} onClick={() => check()}>Check scheduled runs</Button>}
       </header>
       {checking && <p role="status">Checking scheduled runs…</p>}
-      {!checking && !loadFailed && !runs.length && <p>No scheduled runs are waiting.</p>}
+      {!checking && !retryQueue && !runs.length && <p>No scheduled runs are waiting.</p>}
       {failure && <p class="bs-error" role="alert">{failure}</p>}
-      {loadFailed && <div class="bs-row">
-        <p class="bs-error" role="alert">Could not load scheduled runs.</p>
+      {retryQueue && <div class="bs-row">
+        <p class="bs-error" role="alert">{incomplete
+          ? "Some scheduled runs could not be checked. Only checked runs are shown."
+          : "Could not load scheduled runs."}</p>
         <Button size="sm" disabled={busy} busy={checking} onClick={event => check(event.currentTarget)}>Retry scheduled runs</Button>
       </div>}
       {!!runs.length && <ul class="ag-mail-list">
