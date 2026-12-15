@@ -1467,6 +1467,55 @@ describe("Canvas in a team workspace", () => {
       expect([net.log.length, net.room(WORKSHOP_ROOM).log.length]).toEqual(writes);
     } finally { net.release("usr_me"); net.status("live"); }
   });
+  it.each(["open after Exit", "cancel while presenting"] as const)(
+    "keeps a reconnecting Canvas link behind a presentation started later (%s)", async outcome => {
+      const asha = await teammate();
+      await asha.update("asha1:1", rect({ kind: "frame", w: 500, h: 400, text: "Cached slide" }));
+      await mount(teamScope("member"));
+      await waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape"));
+      await act(() => net.status("offline"));
+      await waitFor(() => expect(host.querySelector(".bar")?.textContent).toContain("Offline"));
+      net.hold("usr_me");
+      try {
+        const target = "asha1:2";
+        await asha.update(target, rect({ x: 1200, text: "Teammate’s exact linked shape" }));
+        const writes = net.log.length;
+        const params = must(linkParams([target]));
+        await act(() => { for (const receive of mocks.commands) receive({ name: "view.params", args: params }); });
+        expect(host.textContent).toContain("Waiting to check this Canvas link after reconnecting.");
+
+        await click(button("Present frames as slides"));
+        const presentation = () => host.querySelector(".canvas-present");
+        await waitFor(() => expect(presentation()?.querySelector('[role="status"]')?.textContent).toContain("Cached slide"));
+        const show = must(presentation(), "newer presentation");
+        const status = show.querySelector('[role="status"]')?.textContent;
+
+        await act(() => { net.release("usr_me"); net.status("live"); });
+        await waitFor(() => expect(canvas().getAttribute("aria-label")).toContain("Canvas with 2 shapes"));
+        expect(presentation()).toBe(show);
+        expect(show.querySelector('[role="status"]')?.textContent).toBe(status);
+        expect(canvas().getAttribute("aria-label"), "the held link must not select behind the newer presentation").toBe("Canvas with 2 shapes");
+        expect(host.textContent).toContain("This Canvas link opens when the presentation ends.");
+        expect(net.log).toHaveLength(writes);
+
+        if (outcome === "cancel while presenting") {
+          await click(button("Cancel opening link"));
+          expect(presentation()).toBe(show);
+        }
+        await click(button("Exit"));
+        await waitFor(() => expect(presentation()).toBeNull());
+        if (outcome === "open after Exit") {
+          await waitFor(() => expect(peerOf(asha, "usr_me")?.selection).toEqual([target]));
+          expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes, 1 selected");
+        } else {
+          expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes");
+        }
+        expect(host.textContent).not.toContain("This Canvas link opens when the presentation ends.");
+        expect(net.log).toHaveLength(writes);
+      } finally { net.release("usr_me"); net.status("live"); }
+    },
+  );
+
   it("a view-only role sees the canvas but has no tools and sends nothing", async () => {
     const asha = await teammate();
     await asha.batch([{ op: "set", id: "asha1:1", value: rect(), ifSeq: 0 }]);

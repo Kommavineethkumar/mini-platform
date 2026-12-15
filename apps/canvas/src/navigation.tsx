@@ -397,6 +397,7 @@ export function useNavigation(host: NavigationHost): Navigation {
   const needsLiveLink = (found: ReturnType<typeof resolveLink>) => found.kind === "gone" || found.missing > 0;
   const pendingFound = pending && host.ready && pending.board === host.board && currentLink(pending) ? resolveLink(pending, doc) : null;
   const waitingForLink = !!(pendingFound && host.boardOffline && needsLiveLink(pendingFound));
+  const presentationHoldingLink = !!(presenting && pendingFound && pendingFound.kind !== "gone" && !waitingForLink);
   const editHoldingLink = ((checked && currentLink(checked)) || (pendingFound && pendingFound.kind !== "gone" && !waitingForLink))
     ? host.inlineLinkHold : null;
   // A complete cached link works offline; missing shapes can only be judged when the shared board is current.
@@ -405,8 +406,8 @@ export function useNavigation(host: NavigationHost): Navigation {
     if (!currentLink(pending)) { setPending(null); return; }
     const found = resolveLink(pending, live.current.layout().doc);
     if (live.current.boardOffline && needsLiveLink(found)) return;
-    // Reconnect can make the target available behind a newer inline edit. Wait without finishing it on the person's behalf.
-    if (found.kind !== "gone" && live.current.inlineLinkHold) return;
+    // Reconnect can make a target available during a newer edit or presentation. Leave that view alone.
+    if (found.kind !== "gone" && (live.current.inlineLinkHold || before.current)) return;
     // A link deferred for reconnect can outlive the interaction it arrived in.
     if (dialogOpen()) {
       live.current.toast(LINK_HELD);
@@ -416,7 +417,7 @@ export function useNavigation(host: NavigationHost): Navigation {
     if (found.kind === "gone") { live.current.toast(LINK_GONE); return; }
     goTo(found.ids);
     if (found.missing) live.current.say(found.missing === 1 ? "One linked shape was deleted." : `${found.missing} linked shapes were deleted.`);
-  }, [pending, host.ready, host.board, host.boardOffline, doc, dialogs, host.inlineLinkHold]);
+  }, [pending, host.ready, host.board, host.boardOffline, doc, dialogs, host.inlineLinkHold, presenting]);
 
   // While presenting, the slide stays fitted: as it changes, as a teammate moves or resizes its frame, as the stage resizes.
   const shown = presenting ? slide.current.slide : null;
@@ -488,8 +489,8 @@ export function useNavigation(host: NavigationHost): Navigation {
       {editHoldingLink && <p class="chat-note" role="status">{editHoldingLink === "editing" ? "Finish editing to open this Canvas link."
         : editHoldingLink === "saving" ? "Waiting for Canvas to confirm your text before opening this link."
           : "Review or dismiss the unsaved text before opening this Canvas link."}</p>}
-      {waitingForLink && <div class="chat-note">
-        <p role="status">Waiting to check this Canvas link after reconnecting.</p>
+      {(waitingForLink || presentationHoldingLink) && <div class="chat-note">
+        <p role="status">{waitingForLink ? "Waiting to check this Canvas link after reconnecting." : "This Canvas link opens when the presentation ends."}</p>
         <Button size="sm" kind="ghost" onClick={() => {
           if (!pending || latestLink.current !== pending) return;
           latestLink.current = null;
