@@ -28790,3 +28790,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** For the exact shared read-only Task Sheet, display the current saved assignee after teammate reassignment or unassignment instead of the old editable draft value. The picker remains read-only and personal or editable views, permissions and writes are unchanged.
 
 **Verification:** Two old-source stale assignee cases; 85 offline tests and Team Board TypeScript passed, one disposable opt-in skipped.
+
+## Prompt 3401: Protect newer Files drafts from an older discard confirmation
+
+**Status:** Verified on main (e0957b9253ce57bfce3169f42f2f8079450e2c84). Not deployed.
+
+**Prompt:** Bind Discard to the exact editor opening, preview, workspace and draft revision reviewed. New input or current composition must retire the stale confirmation without navigating or losing text. A freshly reviewed unchanged draft still discards once.
+
+**Verification:** Two old-source editor loss cases reproduced; 203 focused offline tests and Files TypeScript passed. No actual files or native reads.
