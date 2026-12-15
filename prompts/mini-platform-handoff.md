@@ -28840,3 +28840,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Task:** Choose a scoped host-owned ordering path or atomically versioned preference write that remains valid after the originating frame closes. Bind writes to the originating preference scope, keep disjoint keys and avoid silently replaying rejected writes. Preserve normal visual feedback and #2060’s lifecycle flush. Do not widen scope, make the entire frame persistent, or assume historical saves can be cancelled. Inspect Reader App and worker, Shell frame discard, and the host action/store boundary before choosing.
 
 **Acceptance:** In a disposable synthetic run, hold an older save beyond the frame discard grace, change the same key plus one distinct preference, discard and reopen, then release the older reply. Read back the newest values from durable storage after reopen, not just the rendered state. A second scope must get no old edits. An explicit failed attempt must not be replayed or reported as saved. Show the old failure and the corrected result, and separately label any native validation.
+
+## Prompt 3407: Keep linked-work retry visible in Portal Project Home
+
+**Status:** Verified on main (84649ed437b2eb0fe223a351efc21f92ba469ff2). Not deployed.
+
+**Prompt:** After the first Across projects directory read fails, keep the exact Retry control mounted and announce checking during its deliberate retry. Coalesce rapid presses. Normal passive load and existing scoped rows, confirmed empty, errors and request counts remain unchanged.
+
+**Verification:** Old retry removed the progress and control. All 26 offline tests and scoped Portal TypeScript passed; no extra requests or writes.
+
+## Prompt 3408: Show progress and coalesce manual retries in Agent Tasks
+
+**Status:** Verified on main (cd496e1d6a5ed0e8370c968264b6d5765741199a). Not deployed.
+
+**Prompt:** Keep one deliberate Tasks or shared-queue retry active per opening, show the appropriate checking label and keep last confirmed rows visible. Distinguish unavailable from verified empty and preserve automatic event scheduling and ordinary fresh retry.
+
+**Verification:** Both old manual Retry controls called twice. Candidate passed 25 offline tests and Agent TypeScript with no actual run or provider.
+
+## Prompt 3409: Let Site Info retry loading Scripts by layer
+
+**Status:** Verified on main (51569ab9cec8c6d412ef77e788193acc99a8fbdf). Not deployed.
+
+**Prompt:** Distinguish checking and a failed read from an unsupported view. Retry only the current existing bounded read, once per click sequence. Ignore retired views and leave access rules and retention unchanged.
+
+**Verification:** Two old-source failures reproduced. All 75 offline tests and Browser TypeScript passed with synthetic data only.
