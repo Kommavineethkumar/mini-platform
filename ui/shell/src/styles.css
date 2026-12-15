@@ -682,9 +682,10 @@ body { overscroll-behavior: none; }
    card behind the panes stop at the seam. None of this is set under reduced transparency, increased contrast, forced colours, a
    platform without backdrop or a stage with no card: the panel is then the solid card. */
 @media (forced-colors: none) {
-  :root .shell .panes > .pane[data-plane] { background: transparent; box-shadow: none; border-radius: 0; }
+  /* The panel wears the same page colour and header as the view beside it (Settings, a page), so the two columns read as one
+     surface; only its frame is clear, so that colour shows through the agent document. */
+  :root .shell .panes > .pane[data-plane] { background: var(--ground); box-shadow: none; border-radius: var(--pane-r); }
   :root .shell .panes > .pane[data-plane] > .pbody { background: transparent; }
-  :root .shell .panes > .pane[data-plane]:not([data-bare]) > .phead { background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
   /* `inherit` makes the frame's colour scheme the shell's, so the agent document's own transparent canvas is not given an opaque backdrop. */
   .fl-host[data-plane], .fl-host[data-plane] > iframe { background: transparent; }
   .fl-host[data-plane] > iframe { color-scheme: inherit; }

@@ -200,8 +200,9 @@ describe("trackPlane", () => {
 
 describe("the plane's CSS", () => {
   const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles.css"), "utf8");
-  it("draws the plane pane clear and square, with the header and body clear too", () => {
-    expect(css).toMatch(/\.pane\[data-plane\] \{ background: transparent; box-shadow: none; border-radius: 0; \}/);
+  it("gives the plane pane the page colour and rounded corner of the view beside it, with the body and frame host clear", () => {
+    expect(css).toMatch(/\.pane\[data-plane\] \{ background: var\(--ground\); box-shadow: none; border-radius: var\(--pane-r\); \}/);
+    expect(css).toMatch(/\.fl-host\[data-plane\], \.fl-host\[data-plane\] > iframe \{ background: transparent; \}/);
     expect(css).toMatch(/\.pane\[data-plane\] > \.pbody \{ background: transparent; \}/);
   });
   it("keeps the card's rounded corner on the neighbour and quiets the grip, only while the pane is clear", () => {
