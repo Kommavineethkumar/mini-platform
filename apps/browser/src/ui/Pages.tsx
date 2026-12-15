@@ -1,9 +1,10 @@
 // In-app sections: start page, history, bookmarks manager.
+import { TAB_SEARCH_PREFIX } from "@mini/types/toolbar";
 import { identityOf, labelOf } from "../core/identity";
 import { profiles } from "../profileState";
 import { computed, signal, useSignal } from "@preact/signals";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Chip, Dialog, Empty, Field, Icon, IconButton, PageHead, Pill, Segmented, Select, inShell } from "@mini/kit";
+import { Button, Chip, Dialog, Empty, Field, Icon, IconButton, PageHead, Pill, Segmented, Select, Kbd, formatShortcut, inShell, modPressed } from "@mini/kit";
 import { occlude } from "../shell";
 import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkHtml, type BookmarkImport } from "../core/bookmarkImport";
 import { ImportPreviewDialog } from "./ImportPreview";
@@ -164,9 +165,10 @@ function StartMark({ privateTab }: { privateTab: boolean }) {
   );
 }
 
-function StartSearch({ onOpen, privateTab, draft, onDraftChange }: {
-  onOpen(url: string): void; privateTab: boolean; draft?: StartSearchDraft; onDraftChange?(patch: Partial<StartSearchDraft>): void;
+function StartSearch({ onOpen, onAsk, privateTab, hasPicks, draft, onDraftChange }: {
+  onOpen(url: string): void; onAsk?(text: string): void; privateTab: boolean; hasPicks: boolean; draft?: StartSearchDraft; onDraftChange?(patch: Partial<StartSearchDraft>): void;
 }) {
+  const [focused, setFocused] = useState(false);
   const [text, setText] = useState(draft?.text ?? "");
   const [scope, setScope] = useState<SearchScope>(draft?.scope ?? "web");
   const [menu, paintMenu] = useState<symbol>();
@@ -208,6 +210,21 @@ function StartSearch({ onOpen, privateTab, draft, onDraftChange }: {
     const url = resolveStartInput(input.current?.value ?? "", currentScope.current);
     if (url) onOpen(url);
   };
+  // Web remains the default. This explicit alternate action never changes the search provider or submits the form.
+  const offerAsk = onAsk && focused && !privateTab && !unfinished && !menu && scope === "web" &&
+    !TAB_SEARCH_PREFIX.test(text) && parseInput(text, searchChoice.value).kind === "search";
+  // This field is keyed to one Start visit. Suppress a double tap across input methods, not a later retry:
+  // opening a pane has no acknowledgment and a refused request must leave the query usable.
+  const lastAsk = useRef<{ query: string; at: number }>();
+  const ask = (source: EventTarget | null) => {
+    if (!offerAsk || composing.current || activeMenu.current || currentScope.current !== "web" ||
+        input.current?.value !== text || !(source instanceof Node) || !field.current?.contains(source) ||
+        !field.current.contains(document.activeElement)) return;
+    const query = text.trim(), at = performance.now();
+    if (lastAsk.current?.query === query && at - lastAsk.current.at < 500) return;
+    lastAsk.current = { query, at };
+    onAsk(text);
+  };
   const stepScope = (e: KeyboardEvent) => {
     if (!menu || activeMenu.current !== menu || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape") { e.preventDefault(); dismiss(menu); chip.current?.focus(); return; }
@@ -227,17 +244,32 @@ function StartSearch({ onOpen, privateTab, draft, onDraftChange }: {
     if (e.key === "Enter" && e.repeat && !e.isComposing && e.keyCode !== 229 && !composing.current) e.preventDefault();
   };
   return (
-    <div class="start-field" ref={field}>
+    <div class="start-field" ref={field} style={onAsk && !hasPicks ? { marginBottom: "var(--sp-6)" } : undefined}
+      onFocusIn={() => setFocused(true)} onFocusOut={e => {
+        if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setFocused(false);
+      }}>
       <form role="search" aria-label="Search or enter address" class={`start-search${privateTab ? " private" : ""}`} onSubmit={submit} onKeyDown={holdEnter}>
         <span class="start-search-ic" aria-hidden="true"><Icon name="search" size={18} /></span>
         <input ref={input} type="text" name="q" value={text} aria-label="Search or enter address" autoComplete="off" spellcheck={false}
           placeholder={scope === "web" ? "Search or type an address" : `Search ${label} or type an address`}
+          onKeyDown={e => {
+            if (!offerAsk || e.key !== "Enter" || e.defaultPrevented || e.isComposing || e.keyCode === 229 ||
+                e.shiftKey || e.altKey || e.ctrlKey === e.metaKey || !modPressed(e)) return;
+            e.preventDefault();
+            if (!e.repeat) ask(e.currentTarget);
+          }}
           onCompositionStart={() => composition(true)}
           onCompositionEnd={e => { composition(false); finishText(e.currentTarget.value); }}
           onInput={e => {
             if (e.isComposing) composition(true);
             if (composing.current) setText(e.currentTarget.value); else finishText(e.currentTarget.value);
           }} />
+        {/* Use the gap above the picks, keeping the whole input width and the tiles still as the person types. */}
+        {offerAsk && <button type="button" class="btn ghost sm" aria-label="Ask Mini" title="Open as an unsent draft in Agent"
+          style={{ position: "absolute", left: 0, top: "calc(100% + var(--sp-1))" }}
+          onMouseDown={e => e.preventDefault()} onClick={e => ask(e.currentTarget)}>
+          <Icon name="agent" size={14} />Ask Mini <Kbd>{formatShortcut("Mod+Enter")}</Kbd>
+        </button>}
         <button type="submit" class="start-go" aria-label={scope === "web" ? "Go" : `Search ${label}`} disabled={unfinished || !text.trim()}><Icon name="right" size={14} /></button>
         <button type="button" ref={chip} class="start-scope-chip" aria-haspopup="true" aria-expanded={!!menu} aria-label={`Search with: ${label}`} onClick={toggleMenu}>
           {label}<Icon name="down" size={12} />
@@ -484,9 +516,9 @@ function PageTile({ url, title, viewer, onOpen, onOpenAtChange, onOpenBackground
  * changes not looked at yet in that tab's profile wears the count, and a plain click opens it there at the change (`onOpenAtChange`);
  * Option-click opens it as it is now. A private or Agent tab shows no counts.
  */
-export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, privateTab, viewer, searchDraft, onSearchDraftChange }: {
+export function StartPage({ onOpen, onAsk, onOpenAtChange, onOpenBackground, privateTab, viewer, searchDraft, onSearchDraftChange }: {
   onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string): void; privateTab: boolean; viewer?: ListViewer;
-  searchDraft?: StartSearchDraft; onSearchDraftChange?(patch: Partial<StartSearchDraft>): void;
+  onAsk?(text: string): void; searchDraft?: StartSearchDraft; onSearchDraftChange?(patch: Partial<StartSearchDraft>): void;
 }) {
   useEffect(() => { void loadStartersHidden(); void loadStartPick(); }, []);
   const recent = useMemo(() => {
@@ -536,7 +568,7 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, privateTab
       {/* Inside Mini the shell already titles this tab; the heading is kept for standalone use only. */}
       {!inShell() && <h1 class="sr-only">{privateTab ? "Private tab" : "New tab"}</h1>}
       <StartMark privateTab={privateTab} />
-      <StartSearch onOpen={onOpen} privateTab={privateTab} draft={searchDraft} onDraftChange={onSearchDraftChange} />
+      <StartSearch onOpen={onOpen} onAsk={onAsk} privateTab={privateTab} hasPicks={tiles.length > 0 || showStarters} draft={searchDraft} onDraftChange={onSearchDraftChange} />
       {privateTab && <PrivateNote />}
       {tiles.length > 0 && (
         <section class="start-picks" aria-label={pick === "recent" ? "Recently visited" : "Bookmarks"}>

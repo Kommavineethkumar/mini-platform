@@ -361,11 +361,16 @@ export function Main() {
   const savedStart = startEntry && startEntry.profile === tab?.profile && startEntry.openedAt === tab?.openedAt ? startEntry : undefined;
   const startScopeAtRender = bookmarkReviewScope();
   const startVisitAtRender = bookmarkVisit.current;
-  const keepStartDraft = (patch: Partial<StartSearchDraft>) => {
+  const currentStart = () => {
     if (!tab || bookmarkReviewScope() !== startScopeAtRender || bookmarkVisit.current !== startVisitAtRender) return;
     const current = activeTab.peek();
     if (!ownsStartDraft(current, owners.peek()) || current.id !== tab.id ||
         current.profile !== tab.profile || current.openedAt !== tab.openedAt) return;
+    return current;
+  };
+  const keepStartDraft = (patch: Partial<StartSearchDraft>) => {
+    const current = currentStart();
+    if (!current) return;
     const previous = startDrafts.current.get(current.id);
     const draft = { text: "", scope: "web" as const, ...previous?.draft, ...patch };
     if (draft.text || draft.scope !== "web") startDrafts.current.set(current.id, { profile: current.profile, openedAt: current.openedAt, draft });
@@ -1026,6 +1031,13 @@ export function Main() {
     mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "pane", params });
   };
 
+  // Only the completed Web query still held by this exact Start visit can cross into an unsent Agent draft.
+  const askFromStart = (text: string) => {
+    const current = currentStart();
+    const draft = current && startDrafts.current.get(current.id)?.draft;
+    if (draft?.scope === "web" && draft.text === text) ask(text.trim());
+  };
+
   const zoomed = tab?.zoom ?? 1;
   const agentDriving = !!tab?.agent && tab.control !== "person";
   // A window showing one element of a page (elementPop.ts) has no bars of its own: the element is the whole window.
@@ -1422,6 +1434,7 @@ export function Main() {
           {tab?.agent && offscreenTab && info?.wvId && !covered && !info.failed && !info.askEngine && !blockedInfo && <HandsLayer tab={tab} wvId={info.wvId} />}
           {internal === "newtab" && <StartPage key={JSON.stringify([startEpoch, tab?.id, tab?.openedAt, tab?.profile, tab?.private, tab?.agent])}
             privateTab={!!tab?.private} viewer={tab} searchDraft={savedStart?.draft} onSearchDraftChange={keepStartDraft}
+            onAsk={ownsStartDraft(tab, owners.value) ? askFromStart : undefined}
             onOpen={(u) => goFromStart(tab, u)} onOpenAtChange={(u) => goFromStart(tab, u, true)}
             onOpenBackground={tab?.private ? undefined : (u) => void openTab(u, { after: tab?.id, activate: false, profile: tab?.profile ?? null }).catch(toastErr)} />}
           {internal === "history" && <HistoryPage viewer={tab} onOpen={(u, profile) => void openTab(u, { after: tab?.id, profile: profile ?? null })}

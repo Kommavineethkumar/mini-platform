@@ -346,6 +346,98 @@ it.each(["same visit", "IME draft", "private", "Agent", "left Start", "profile c
   },
 );
 
+it.each(["click", "Control+Enter", "Command+Enter", "private", "Agent", "URL", "site search", "IME", "lost focus",
+  "prior button", "changed text", "changed tab", "changed pane", "changed project", "rapid retry", "different query"] as const)(
+  "offers an unsent Agent draft only for the active Start Web query (%s)", async scenario => {
+    const { openTab } = await import("../tabActions");
+    const { owners } = await import("../pages");
+    const original = tabs.peek(), held = owners.peek();
+    const openView = vi.fn();
+    const ui = vi.spyOn(mini, "ui", "get").mockReturnValue({ ...mini.ui, openView });
+    const nav = vi.spyOn(navigator, "platform", "get").mockReturnValue(scenario === "Command+Enter" ? "MacIntel" : "Linux x86_64");
+    const context = mini.context;
+    const readScope = vi.spyOn(mini, "context", "get").mockReturnValue(context);
+    try {
+      await act(async () => {
+        if (scenario === "Agent") {
+          const { dispatch } = await import("../state");
+          await dispatch({ type: "open", id: "agent-start", url: "mini://newtab", agent: true, activate: true, now: Date.now() });
+        } else await openTab("mini://newtab", { private: scenario === "private" });
+      });
+      const source = must(tabs.peek().activeId);
+      if (scenario === "Agent") expect(source).toBe("agent-start");
+      const field = must(root.querySelector<HTMLInputElement>('input[aria-label="Search or enter address"]'));
+      const ask = () => root.querySelector<HTMLButtonElement>('.start-field button[aria-label="Ask Mini"]');
+      const query = scenario === "URL" ? "https://fixture.invalid/guide" : "Draft a review of the board";
+      const edit = (text: string) => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); };
+      const chord = (repeat = false, shiftKey = false) => field.dispatchEvent(new KeyboardEvent("keydown", {
+        key: "Enter", ctrlKey: scenario !== "Command+Enter", metaKey: scenario === "Command+Enter", shiftKey, repeat, bubbles: true, cancelable: true,
+      }));
+      await act(() => { field.focus(); });
+      expect(ask()).toBeNull();
+      if (scenario === "site search") {
+        await act(() => must(root.querySelector<HTMLButtonElement>(".start-scope-chip")).click());
+        await act(() => must([...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(row => row.textContent === "GitHub")).click());
+      }
+      await act(() => {
+        if (scenario === "IME") field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+        edit(query);
+      });
+      if (["private", "Agent", "URL", "site search", "IME"].includes(scenario)) {
+        expect(ask()).toBeNull();
+        await act(() => { chord(); });
+        expect(openView).not.toHaveBeenCalled();
+        return;
+      }
+      const button = must(ask());
+      expect(button.type).toBe("button");
+      await act(() => { chord(true); chord(false, true); });
+      expect(openView).not.toHaveBeenCalled();
+      if (scenario === "rapid retry" || scenario === "different query") {
+        const clock = vi.spyOn(performance, "now").mockReturnValue(1000);
+        try {
+          // openView is fire-and-forget: no pane opens or receipt comes back in this mock.
+          await act(() => { button.click(); });
+          const next = scenario === "different query" ? "Another question" : `${query} `;
+          await act(() => { edit(next); });
+          clock.mockReturnValue(1450);
+          await act(() => { chord(); });
+          if (scenario === "rapid retry") {
+            expect(openView).toHaveBeenCalledTimes(1);
+            clock.mockReturnValue(1520);
+            await act(() => { button.click(); });
+          }
+          expect(openView).toHaveBeenCalledTimes(2);
+          expect(openView).toHaveBeenLastCalledWith({ app: "dev.mini.agent", view: "panel", slot: "pane", params: { prompt: next.trim() } });
+          expect(field.value).toBe(next);
+        } finally { clock.mockRestore(); }
+        return;
+      }
+      if (scenario === "lost focus" || scenario === "prior button") {
+        await act(() => must(root.querySelector<HTMLInputElement>('input[aria-label="Address and search"]')).focus());
+        expect(ask()).toBeNull();
+        if (scenario === "prior button") await act(() => field.focus());
+      }
+      await act(() => {
+        if (scenario === "changed text") edit("Newer words");
+        if (scenario === "changed tab") tabs.value = { ...tabs.peek(), activeId: original.activeId };
+        if (scenario === "changed pane") owners.value = { ...held, [source]: { instance: "another-pane", at: Date.now() } };
+        if (scenario === "changed project") readScope.mockReturnValue({ ...context, project: "another-project" });
+        if (scenario === "Control+Enter" || scenario === "Command+Enter") { chord(); chord(true); }
+        else button.click();
+      });
+      if (scenario === "click" || scenario === "Control+Enter" || scenario === "Command+Enter") {
+        expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.agent", view: "panel", slot: "pane", params: { prompt: query } });
+        expect(field.value).toBe(query);
+        expect(tabs.peek().tabs.find(tab => tab.id === source)?.url).toBe("mini://newtab");
+      } else expect(openView).not.toHaveBeenCalled();
+    } finally {
+      readScope.mockRestore(); nav.mockRestore(); ui.mockRestore();
+      await act(() => { owners.value = held; tabs.value = original; });
+    }
+  },
+);
+
 it.each(["another tab selected", "same tab already left Start"] as const)("ignores a submit from the outgoing Start page (%s)", async (change) => {
   const { openTab } = await import("../tabActions");
   let source = "", other = "";
