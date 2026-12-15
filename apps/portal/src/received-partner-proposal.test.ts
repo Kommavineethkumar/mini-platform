@@ -626,6 +626,55 @@ it("retries a saved revised approval locally without opening or approving an art
   expect(request.mock.calls).toHaveLength(calls);
 });
 
+it.each([
+  { scenario: "exact publication", selectedDigest: "d".repeat(64), attachedAt: 4, approved: true },
+  { scenario: "different digest", selectedDigest: "e".repeat(64), attachedAt: 4, approved: false },
+  { scenario: "receipt predates publication", selectedDigest: "d".repeat(64), attachedAt: 11, approved: false },
+])("keeps a checked version 2 receipt separate from a lagging summary: $scenario", async ({ selectedDigest, attachedAt, approved }) => {
+  const v = verified(); v.proposal.accepted = true;
+  const agreement = { revision: 1, digest: v.proposal.reviewDigest };
+  const resultDigest = "d".repeat(64);
+  const digest = createHash("sha256").update(JSON.stringify(["recipient", orgId, userId, conversationId, messageId, 1, agreement.digest, 2])).digest("hex");
+  const key = context.workspace + ":partner-revision-approval:" + digest;
+  store.set(key, { version: 2, resultDigest, nonce: "2c481242-1e2a-4226-ac90-f7cf899fcbae", publishedAt: 4 });
+  const summary = { version: 2, agreement, resultDigest: selectedDigest, attachedAt,
+    reviewState: "awaitingReview", available: false, artifact: null };
+  request.mockImplementation(async (account, _method, path, body) => {
+    expect(account).toBe("recipient");
+    if (path.endsWith("/review")) return v;
+    if (path.endsWith("/counter-status")) return { messageId, counter: null };
+    if (path.endsWith("/result-version-approval")) {
+      expect(body).toEqual({ conversationId, messageId, version: 2, resultDigest });
+      return { messageId, version: 2, agreement, resultDigest, approval: { acceptedAt: 10, workStarted: false } };
+    }
+    if (path.endsWith("/result-status")) return { messageId, result: { state: "unavailable" } };
+    if (path.endsWith("/result-versions")) return { messageId, protocolVersion: 2, current: summary };
+    throw new Error("Unexpected request in the read-only fixture");
+  });
+
+  await show();
+  await click("Check for partner proposal");
+  await click("Check revised result approval");
+  await vi.waitFor(() => expect(topic()).toContain("Version 2 approval recorded"));
+  await vi.waitFor(() => expect(store.has(key)).toBe(false));
+  const before = request.mock.calls.length;
+  await click("Check attached result");
+  await vi.waitFor(() => expect(topic()).toContain("This revised artifact is no longer available"));
+  expect(topic()).toContain("Version 2 approval recorded");
+  if (approved) {
+    expect(topic(), "Exact confirmed revision must not still look unapproved").not.toContain("This revision has not been approved.");
+    expect(topic()).toContain("Approval recorded for this revision.");
+  } else {
+    expect(topic()).toContain("This revision has not been approved.");
+    expect(topic()).not.toContain("Approval recorded for this revision.");
+  }
+  expect(request.mock.calls.slice(before).map(([, , path]) => path.split("/").at(-1)))
+    .toEqual(["result-status", "result-versions"]);
+  expect(request.mock.calls.some(([, , path]) => path.endsWith("/result-version-open") || path.endsWith("/result-version-approve"))).toBe(false);
+  expect(button("Open revised artifact")).toBeUndefined();
+  expect(button("Review revised result approval")).toBeUndefined();
+});
+
 it("cannot approve a revised partner result from a closed review", async () => {
   const v = verified(); v.proposal.accepted = true;
   const agreement = { revision: 1, digest: v.proposal.reviewDigest };

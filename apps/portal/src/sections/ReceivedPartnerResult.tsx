@@ -551,6 +551,9 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       if (current === version.current) setDeciding(false);
     }
   }
+  // A verified receipt outlives a lagging summary, but only for the exact displayed publication.
+  const revisedApprovalShown = revised && (revised.reviewState === "approved" ||
+    (inOpeningWorkspace() && confirmedRevision?.digest === revised.resultDigest && confirmedRevision.at >= revised.attachedAt));
   const shownFeedback = originalFeedback ?? changes;
   const reviewed = version.current;
   return <div>
@@ -584,7 +587,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     </>}
     {confirmedRevision && <p role="status">Version 2 approval recorded · {fmtTime(confirmedRevision.at)}. No work started.</p>}
     {revised && <Section title={`Revised result · Version 2 · Agreement revision ${revised.agreement.revision}`}
-      sub={revised.reviewState === "approved" ? "Approval recorded for this revision." : "This revision has not been approved."}>
+      sub={revisedApprovalShown ? "Approval recorded for this revision." : "This revision has not been approved."}>
       <Button size="sm" disabled={busy || opening || deciding} onClick={() => void readOriginalFeedback(revised, reviewed)}>Read original feedback</Button>
       {revised.artifact ? <>
         <KV rows={[[ "Title", revised.artifact.title ], [ "Kind", revised.artifact.kind ], [ "Expires", fmtTime(revised.artifact.expiresAt) ]]} />
