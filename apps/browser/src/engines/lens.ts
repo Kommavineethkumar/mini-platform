@@ -86,8 +86,8 @@ export function lensOptions(engines: EngineInfo[], here: string | undefined): Le
     if (e.id === here) return { ...base, state: "here", note: "In use on this tab" };
     if (!e.available) return { ...base, state: "unavailable", note: e.reason?.trim() || "Not available on this computer" };
     if (e.download?.phase && BUSY.has(e.download.phase)) return { ...base, state: "busy", note: `Getting ready: ${e.download.phase}` };
-    if (e.startError) return { ...base, state: "broken", note: "Cannot start right now. See Engine options." };
-    if (!usable(e)) return { ...base, state: "download", note: `Not downloaded yet${mb(e.downloadBytes)}. Get it in Engine options.` };
+    if (e.startError) return { ...base, state: "broken", note: "Cannot start right now. See How Mini browses." };
+    if (!usable(e)) return { ...base, state: "download", note: `Not downloaded yet${mb(e.downloadBytes)}. Get it in How Mini browses.` };
     return { ...base, state: "ready", note: "" };
   });
 }

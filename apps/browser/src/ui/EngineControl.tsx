@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { IconButton, MenuItem, MenuSep, Spinner } from "@mini/kit";
 import { shortName, siteOf, usable } from "../engines/model";
 import { currentEngine, engineAction, engineBusy, engineById, engines, saveRule, siteRules } from "../engines/registry";
@@ -23,7 +24,7 @@ export function EngineItems({ tab, onDone }: { tab: Pick<Tab, "id" | "url" | "pr
     const current = tabs.peek().tabs.find(item => item.id === tab.id);
     if (!current || current.url !== tab.url || !!current.private !== !!tab.private ||
         (current.agent && current.control !== "person")) {
-      quietToast("The page or tab controls changed. Reopen Engine options.");
+      quietToast("The page or tab controls changed. Open How Mini browses again.");
       return;
     }
     void requestEngine(tab.id, engine).catch(report);
@@ -37,11 +38,25 @@ export function EngineItems({ tab, onDone }: { tab: Pick<Tab, "id" | "url" | "pr
       if (isCurrentPageActionSource(source) && canEditSite()) return reopenTab(tab.id, { engine: null });
     }).catch(error => { if (isCurrentPageActionSource(source)) report(error); });
   };
+  // At rest only the switch rows, progress and repair show. "More…" reveals the site rule and new-tab default families; it starts
+  // open when this site already has a rule, so the person sees that rule without asking.
+  const ruled = host && !tab.private ? siteRules.value[host] : undefined;
+  const [more, setMore] = useState(!!ruled);
+  const revealed = useRef<HTMLSpanElement>(null);
+  const focusRevealed = useRef(false);
+  useLayoutEffect(() => {
+    if (!more || !focusRevealed.current) return;
+    focusRevealed.current = false;
+    let el = revealed.current?.nextElementSibling;
+    while (el && el.getAttribute("role") !== "menuitem") el = el.nextElementSibling;
+    (el as HTMLElement | null)?.focus();
+  }, [more]);
+  const usableEngines = engines.value.filter(usable);
   return <>
     <div class="sec-title">This tab · {shortName(engineById(here))}</div>
-    {engines.value.map((engine) => <MenuItem key={engine.id} icon="cpu" disabled={!engine.available || driving || engine.id === here}
-      onClick={() => switchThisTab(engine.id)}>
-      {engineBusy(engine) ? `${shortName(engine)} · ${engine.download?.phase}` : usable(engine) ? `Switch to ${shortName(engine)}` : `Download & Switch to ${shortName(engine)} (${bytes(engine.downloadBytes)})`}
+    {engines.value.map((engine) => <MenuItem key={engine.id} icon="cpu" check={engine.id === here} disabled={!engine.available || driving}
+      onClick={() => { if (engine.id === here) onDone(); else switchThisTab(engine.id); }}>
+      {engineBusy(engine) ? `${shortName(engine)} · ${engine.download?.phase}` : usable(engine) ? `Switch to ${shortName(engine)}` : `Download ${shortName(engine)} (${bytes(engine.downloadBytes)}) and switch`}
     </MenuItem>)}
     <EngineProgress tabId={tab.id} inline />
     {engines.value.filter(engineBusy).filter((e) => !pendingSwitches.value[tab.id] || pendingSwitches.value[tab.id].engineId !== e.id).map((e) => <div class="engine-progress" key={e.id}>
@@ -49,16 +64,20 @@ export function EngineItems({ tab, onDone }: { tab: Pick<Tab, "id" | "url" | "pr
       <progress max={e.download?.total || 1} value={e.download?.total ? e.download.received : undefined} />
       <button onClick={() => void engineAction({ action: "cancel", engineId: e.id }).catch(report)}>Cancel</button>
     </div>)}
-    {host && !tab.private && <>
-      <MenuSep />
-      {engines.value.filter(usable).map((engine) => <MenuItem key={`site:${engine.id}`} icon="pin" disabled={driving} onClick={() => setSiteEngine(engine.id)}>Always open {host} in {shortName(engine)}</MenuItem>)}
-      {siteRules.value[host] && <MenuItem disabled={driving} onClick={() => setSiteEngine(null)}>Clear site rule</MenuItem>}
-    </>}
-    <MenuSep />
-    {engines.value.filter(usable).map((engine) => <MenuItem key={`default:${engine.id}`} disabled={currentEngine.value === engine.id} onClick={() => {
-      onDone(); void engineAction({ action: "switch", engineId: engine.id, copyCookies: true }).catch(report);
-    }}>Use {shortName(engine)} for all new tabs</MenuItem>)}
     {engines.value.filter((e) => e.startError).map((engine) => <MenuItem key={`repair:${engine.id}`} onClick={() => void engineAction({ action: "repair", engineId: engine.id }).catch(report)}>Repair {shortName(engine)}</MenuItem>)}
+    {usableEngines.length > 0 && (more ? <>
+      <span ref={revealed} hidden />
+      {host && !tab.private && <>
+        <MenuSep />
+        {usableEngines.map((engine) => <MenuItem key={`site:${engine.id}`} icon="pin" disabled={driving} onClick={() => setSiteEngine(engine.id)}>Always open {host} in {shortName(engine)}</MenuItem>)}
+        {ruled && <MenuItem disabled={driving} onClick={() => setSiteEngine(null)}>Stop opening {host} in {shortName(engineById(ruled))}</MenuItem>}
+      </>}
+      <MenuSep />
+      {usableEngines.map((engine) => <MenuItem key={`default:${engine.id}`} check={currentEngine.value === engine.id} onClick={() => {
+        onDone();
+        if (currentEngine.value !== engine.id) void engineAction({ action: "switch", engineId: engine.id, copyCookies: true }).catch(report);
+      }}>Use {shortName(engine)} for all new tabs</MenuItem>)}
+    </> : <MenuItem icon="more" onClick={() => { focusRevealed.current = true; setMore(true); }}>More…</MenuItem>)}
   </>;
 }
 
