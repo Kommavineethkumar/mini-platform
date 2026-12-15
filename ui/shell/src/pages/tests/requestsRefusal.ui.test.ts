@@ -6,6 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { ApprovalRequest } from "@mini/types";
 import { api, HostError } from "../../api/client";
+import { cardFromLegacy } from "../../state/trustModel";
 import { RequestsPage } from "../requests";
 
 const req = (o: Partial<ApprovalRequest> = {}): ApprovalRequest => ({
@@ -31,6 +32,59 @@ const mount = async () => { act(() => { render(h(RequestsPage, { navigate() {}, 
 const labels = () => [...root.querySelectorAll<HTMLButtonElement>("button")].map((b) => b.textContent?.trim());
 const button = (t: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t);
 const press = async (t: string) => { await act(async () => { button(t)!.click(); }); await flush(); };
+
+describe("Hands on the desk in Requests", () => {
+  const desktop = (op: string) => req({ kind: "capability", capability: "host.desktop", action: `cap:host.desktop.${op}`, task: "run_42", detail: { op } });
+
+  it.each(["snapshot", "windows", "press", "setValue"])("does not add lasting choices to the one-use %s card", async (op) => {
+    const r = desktop(op);
+    vi.mocked(api.requests).mockResolvedValue([{ ...r, detail: { op, card: cardFromLegacy(r) } }]);
+    await mount();
+    expect(labels()).toEqual(expect.arrayContaining(["Don't allow", "Allow once"]));
+    expect(button("More ways to allow")).toBeUndefined();
+    expect(button("Allow for this task")).toBeUndefined();
+    expect(button("Always allow")).toBeUndefined();
+    expect(decide).not.toHaveBeenCalled();
+  });
+
+  it("does not restore Allow once if the card permits only refusal", async () => {
+    const r = desktop("snapshot");
+    const card = cardFromLegacy(r);
+    vi.mocked(api.requests).mockResolvedValue([{ ...r, detail: { op: "snapshot", card: { ...card, offers: card.offers.filter((o) => o.id === "deny") } } }]);
+    await mount();
+    expect(button("Don't allow")).toBeTruthy();
+    expect(button("Allow once")).toBeUndefined();
+    expect(button("More ways to allow")).toBeUndefined();
+    expect(decide).not.toHaveBeenCalled();
+  });
+
+  it.each(["action", "capability", "card", "offers"])("keeps only refusal when the desktop request lacks %s", async (field) => {
+    const r = desktop("snapshot");
+    const card = cardFromLegacy(r);
+    r.detail.card = field === "card" ? undefined : field === "offers" ? { ...card, offers: undefined } : card;
+    if (field === "action") r.action = undefined;
+    if (field === "capability") r.capability = undefined;
+    vi.mocked(api.requests).mockResolvedValue([r]);
+    await mount();
+    expect(button("Don't allow")).toBeTruthy();
+    expect(button("Allow once")).toBeUndefined();
+    expect(button("More ways to allow")).toBeUndefined();
+    expect(decide).not.toHaveBeenCalled();
+  });
+
+  it("keeps an explicit task offer for a task, without adding Always", async () => {
+    const r = desktop("snapshot");
+    const card = cardFromLegacy(r);
+    const offers = [...card.offers, { id: "task", decision: "allow_task", label: "Allow for this task" }];
+    r.detail.card = { ...card, kind: "guest", risk: "low", offers };
+    vi.mocked(api.requests).mockResolvedValue([{ ...r, risk: "low", via: "mcp" }]);
+    await mount();
+    await press("More ways to allow");
+    expect(button("Allow for this task")).toBeTruthy();
+    expect(button("Always allow")).toBeUndefined();
+    expect(decide).not.toHaveBeenCalled();
+  });
+});
 
 describe("a refused decision on the Requests page", () => {
   it("says the plain sentence and keeps only what the refusal leaves", async () => {

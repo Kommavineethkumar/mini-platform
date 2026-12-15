@@ -3,6 +3,7 @@ import type { Actor, ApprovalRequest, Decision, QuestionAnswer, QuestionDetail, 
 import { actorIcon, actorLabel, actorSub, type AppNames } from "../common/actors";
 import { dayHeading } from "../common/format";
 import { numbersMasked } from "../../state/stainNumber";
+import { cardFor, hostCard } from "../../state/trustModel";
 
 export type PillKind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral";
 
@@ -60,11 +61,19 @@ export function decisionsFor(kind: RequestKind, r?: ApprovalRequest): DecisionBu
       return [{ decision: "deny", label: DONT_ALLOW }, { decision: "allow_once", label: "Allow", primary: true }];
     default: {
       const host = r ? taskSite(r) : undefined;
-      return [
+      const buttons: DecisionButton[] = [
         { decision: "deny", label: DONT_ALLOW }, { decision: "allow_once", label: "Allow once", primary: true },
         ...(host ? [{ decision: "allow_task_site" as Decision, label: `Allow on ${host} for this task` }] : []),
         { decision: "allow_task", label: "Allow for this task" }, { decision: "allow_always", label: "Always allow" },
       ];
+      if (kind !== "capability" || !r) return buttons;
+      const desktopAction = r.action?.startsWith("cap:host.desktop.");
+      if (r.capability !== "host.desktop" && !desktopAction) return buttons;
+      // More ways must not add choices the desktop review card does not offer. Without
+      // the matching capability, action and card, don't guess what the person can allow.
+      if (r.capability !== "host.desktop" || !desktopAction || !hostCard(r)) return buttons.filter((b) => b.decision === "deny");
+      const { offers } = cardFor(r);
+      return buttons.filter((b) => (b.decision !== "allow_task" || r.task) && offers.some((o) => o.decision === b.decision));
     }
   }
 }
