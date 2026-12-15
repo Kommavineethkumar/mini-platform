@@ -1106,15 +1106,24 @@ function PausedActions({ run, c, ordinary }: { run: Run; c: Controller; ordinary
   );
 }
 
-export function InterruptedRunActions({ c, runId, current, size }: { c: Controller; runId: string; current: () => boolean; size?: "sm" }) {
+const isPortalTaskRun = (run: Run | undefined) => Boolean(run?.work?.taskId || run?.resume?.options?.work?.taskId);
+
+export function InterruptedRunActions({ c, runId, current, size, fullRun }: {
+  c: Controller; runId: string; current: () => boolean; size?: "sm"; fullRun?: Run;
+}) {
   const mounted = useRef(true);
   const inFlight = useRef(false);
   type Choice = "resume" | "discard";
   const [pending, setPending] = useState<Choice>();
   const [unconfirmed, setUnconfirmed] = useState<Choice>();
   useLayoutEffect(() => () => { mounted.current = false; }, []);
+  const portalTask = () => {
+    if (!fullRun || fullRun.id !== runId) return false;
+    const latest = c.state?.runs?.[runId];
+    return isPortalTaskRun(fullRun) || (latest?.conversationId === fullRun.conversationId && isPortalTaskRun(latest));
+  };
   const recover = async (choice: Choice) => {
-    if (!mounted.current || inFlight.current || !current()) return;
+    if (!mounted.current || inFlight.current || !current() || (choice === "resume" && portalTask())) return;
     inFlight.current = true;
     setPending(choice);
     setUnconfirmed(undefined);
@@ -1129,10 +1138,12 @@ export function InterruptedRunActions({ c, runId, current, size }: { c: Controll
       if (mounted.current && current()) setPending(undefined);
     }
   };
+  const needsPortalTask = portalTask();
   return <>
-    <Button size={size} icon="play" kind="primary" disabled={!!pending} onClick={() => void recover("resume")}>{pending === "resume" ? "Resuming…" : "Resume"}</Button>
+    {needsPortalTask ? <span class="muted" role="status">This run was started for a Portal task and can’t be resumed here.</span>
+      : <Button size={size} icon="play" kind="primary" disabled={!!pending} onClick={() => void recover("resume")}>{pending === "resume" ? "Resuming…" : "Resume"}</Button>}
     <Button size={size} kind={size ? "ghost" : undefined} disabled={!!pending} onClick={() => void recover("discard")}>{pending === "discard" ? "Discarding…" : "Discard"}</Button>
-    {unconfirmed && <div class="muted" role="alert">{unconfirmed === "resume"
+    {unconfirmed && !(needsPortalTask && unconfirmed === "resume") && <div class="muted" role="alert">{unconfirmed === "resume"
       ? "Could not confirm that this run resumed." : "Could not confirm that this run was discarded."}</div>}
   </>;
 }
@@ -1150,7 +1161,7 @@ function TranscriptRunRecovery({ c, run }: { c: Controller; run: Run }) {
       latest.resume?.ownerId === run.resume?.ownerId && latest.resume?.generation === run.resume?.generation);
   };
   const key = JSON.stringify([opened, run.id, run.conversationId, run.resume?.ownerId, run.resume?.generation]);
-  return <InterruptedRunActions key={key} c={c} runId={run.id} current={current} size="sm" />;
+  return <InterruptedRunActions key={key} c={c} runId={run.id} current={current} size="sm" fullRun={run} />;
 }
 
 /** Who a run is shown as coming from when it is a bot's: its name, its avatar as it is now, and its state in words. */

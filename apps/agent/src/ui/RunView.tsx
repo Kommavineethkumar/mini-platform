@@ -591,7 +591,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
           {liveControlsHere && <Button icon="stop" disabled={requestingStop} onClick={() => void requestStop()}>{requestingStop ? "Requesting stop…" : "Stop"}</Button>}
           {live && !liveControlsHere && <span role="status">Reopen this run before controlling it.</span>}
           {run.status === "interrupted" && (mayRecover()
-            ? <InterruptedRunActions c={c} runId={run.id} current={mayRecover} />
+            ? <InterruptedRunActions c={c} runId={run.id} current={mayRecover} fullRun={run} />
             : <span role="status">Reopen this run before resuming or discarding it.</span>)}
           {reply && mayCopy() && <RunReplyCopy key={reply} reply={reply} interrupted={interrupted} current={mayCopy} />}
           <Button onClick={() => openView(c, { view: "main", slot: "full-page", params: { conversationId: chatId } })}>Open chat</Button>

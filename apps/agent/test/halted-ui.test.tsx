@@ -164,6 +164,70 @@ describe("AGT-09 · the Halted safely card in the thread", () => {
     } finally { first.fail(); second.fail(); }
   });
 
+  const portalInterruption = (format: "run record" | "checkpoint"): Run => {
+    const interrupted = run({ status: "interrupted", reason: "interrupted", steps: [], segments: [], todo: [] });
+    const point = { runId: interrupted.id, conversationId: interrupted.conversationId, ownerId: "fixture-owner",
+      generation: 2, heartbeatAt: 1, historyLength: 0, stepIndex: 0, segmentIndex: 0, tokens: { inputTokens: 0, outputTokens: 0 } };
+    return format === "run record" ? { ...interrupted, resume: point, work: { taskId: "task-fixture" } }
+      : { ...interrupted, resume: { ...point, options: { mode: "ask", research: false, maxSteps: 25, work: {
+        taskId: "task-fixture", bot: "bot:usr_fixture/helper", botName: "Fixture helper",
+        depth: 0, own: true, workspaceId: "workspace-fixture", projectId: "project-fixture",
+      } } } };
+  };
+
+  it.each([
+    ["transcript", "run record"], ["transcript", "checkpoint"], ["details", "run record"], ["details", "checkpoint"],
+  ] as const)("does not offer ordinary Resume for a known Portal task in %s (%s)", async (surface, format) => {
+    const { c, streams, views } = await setup();
+    const saved = portalInterruption(format);
+    const resume = vi.spyOn(c, "resumeInterrupted").mockResolvedValue();
+    const discard = vi.spyOn(c, "discardInterrupted").mockResolvedValue();
+    await c.store.saveRun(saved);
+    await act(() => render(surface === "transcript" ? <RunBody run={saved} c={c} /> : <RunView c={c} runId={saved.id} />, root));
+    await until(() => expect(btn("Discard", root)).toBeDefined());
+    expect(btn("Resume", root), "known Portal work has no ordinary Resume").toBeUndefined();
+    expect([...root.querySelectorAll('[role="status"]')].map(node => node.textContent)).toContain(
+      "This run was started for a Portal task and can’t be resumed here.",
+    );
+    expect(resume).not.toHaveBeenCalled();
+    await click(btn("Discard", root));
+    expect(discard).toHaveBeenCalledExactlyOnceWith(saved.id);
+    expect(streams()).toBe(0);
+    expect(views).toEqual([]);
+  });
+
+  it.each(["ordinary checkpoint", "unknown legacy origin"] as const)(
+    "keeps Resume and Discard for an interrupted transcript with %s", async format => {
+      const { c, streams } = await setup();
+      const saved = portalInterruption("run record");
+      const ordinary = { ...saved, work: undefined, resume: format === "ordinary checkpoint" ? saved.resume : undefined };
+      const resume = vi.spyOn(c, "resumeInterrupted").mockResolvedValue();
+      await act(() => render(<RunBody run={ordinary} c={c} />, root));
+      expect(root.textContent).not.toContain("started for a Portal task");
+      expect(btn("Discard", root)).toBeDefined();
+      await click(btn("Resume", root));
+      expect(resume).toHaveBeenCalledExactlyOnceWith(ordinary.id);
+      expect(streams()).toBe(0);
+    },
+  );
+
+  it("refuses the still painted Resume after the exact run is positively identified as a Portal task", async () => {
+    const { c, streams } = await setup();
+    const saved = portalInterruption("run record");
+    const initial = { ...saved, work: undefined };
+    const resume = vi.spyOn(c, "resumeInterrupted").mockResolvedValue();
+    c.set({ runs: { [saved.id]: initial } });
+    await act(() => render(<RunBody run={initial} c={c} />, root));
+    const old = need(btn("Resume", root), "ordinary Resume when no Portal task was known");
+    await act(() => {
+      c.set({ runs: { [saved.id]: saved } });
+      expect(old.isConnected).toBe(true);
+      old.click();
+    });
+    expect(resume, "positive work evidence supersedes the still painted Resume").not.toHaveBeenCalled();
+    expect(streams()).toBe(0);
+  });
+
   it("keeps Resume and Discard from racing in the exact interrupted transcript card", async () => {
     const s = await setup();
     const { c } = s;
