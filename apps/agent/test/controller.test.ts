@@ -76,6 +76,73 @@ const lastUser = (r: CompleteRequest) => {
   return typeof m.content === "string" ? m.content : JSON.stringify(m.content);
 };
 
+describe("P3815 interrupted recovery banner", () => {
+  const chat = (id: string) => ({ id, title: id, createdAt: 1, updatedAt: 1, history: [], items: [] });
+  const runId = "run_fixture_interrupted";
+  const oldFailure = "Original recovery storage was unavailable.";
+  const newBanner = "The current chat’s own banner.";
+  const pendingRead = () => {
+    let reject!: (error: Error) => void;
+    const reading = new Promise<never>((_, failure) => { reject = failure; });
+    return { reading, reject: () => reject(new Error(oldFailure)) };
+  };
+
+  it.each([
+    ["resume", "new chat"],
+    ["discard", "new chat"],
+    ["resume", "leave and return"],
+    ["discard", "new project"],
+    ["resume", "same visit"],
+    ["discard", "same visit"],
+  ] as const)("keeps failure for %s in its originating visit (%s)", async (choice, visit) => {
+    const m = await make();
+    const { reading, reject } = pendingRead();
+    const original = chat("conv_original"), next = chat("conv_next");
+    try {
+      await m.c.store.saveConversation(original);
+      await m.c.store.saveConversation(next);
+      expect(await m.c.open(original.id)).toBe(true);
+      const read = vi.spyOn(m.c.store, "getRun").mockReturnValueOnce(reading).mockResolvedValue(undefined);
+      const cas = vi.spyOn(m.mini, "cap");
+      const recovering = choice === "resume" ? m.c.resumeInterrupted(runId) : m.c.discardInterrupted(runId);
+      expect(read).toHaveBeenCalledExactlyOnceWith(runId);
+      if (visit === "new chat" || visit === "leave and return") {
+        expect(await m.c.open(next.id)).toBe(true);
+        if (visit === "leave and return") expect(await m.c.open(original.id)).toBe(true);
+      } else if (visit === "new project") {
+        Object.assign(m.mini.context, { project: "replacement" });
+      }
+      m.c.set({ error: newBanner });
+      reject();
+      expect(await recovering).toBe("unconfirmed");
+      expect(m.c.state.error, "an older recovery must not overwrite a replacement visit’s banner")
+        .toBe(visit === "same visit" ? oldFailure : newBanner);
+      expect(m.c.state.conv?.id).toBe(visit === "new chat" ? next.id : original.id);
+      expect(read.mock.calls).toEqual(choice === "resume" ? [[runId], [runId]] : [[runId]]);
+      expect(cas.mock.calls.some(([cap, operation, input]) =>
+        cap === "storage.kv" && operation === "compareExchange" && input.key === `run:${runId}`)).toBe(false);
+      expect(m.requests).toHaveLength(0);
+    } finally { reject(); await m.done(); }
+  });
+
+  it("still explains a deliberate /resume failure in the original chat", async () => {
+    const m = await make();
+    try {
+      const original = chat("conv_slash");
+      await m.c.store.saveConversation(original);
+      expect(await m.c.open(original.id)).toBe(true);
+      const read = vi.spyOn(m.c.store, "getRun").mockRejectedValueOnce(new Error(oldFailure)).mockResolvedValue(undefined);
+      const resume = vi.spyOn(m.c, "resumeInterrupted");
+      expect(await m.c.send(`/resume ${runId}`)).toBe(true);
+      expect(resume).toHaveBeenCalledExactlyOnceWith(runId);
+      expect(await resume.mock.results[0]?.value).toBe("unconfirmed");
+      expect(m.c.state.error).toBe(oldFailure);
+      expect(read.mock.calls).toEqual([[runId], [runId]]);
+      expect(m.requests).toHaveLength(0);
+    } finally { await m.done(); }
+  });
+});
+
 describe("P3788 ordinary saved failed copy", () => {
   const chat = { id: "conv_failed_copy", title: "Saved failed message", createdAt: 1, updatedAt: 1, history: [], items: [] };
   const key = `failed-send:${chat.id}`;

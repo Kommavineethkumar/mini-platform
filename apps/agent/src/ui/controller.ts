@@ -9004,7 +9004,15 @@ export class Controller {
     this.announce();
   }
 
+  /** Scope only the error banner; the original recovery and its readback can still settle. */
+  private interruptedBannerVisit(): () => boolean {
+    const chat = this.state.conv?.id, nav = this.navSeq, scope = this.goalWorkspaceScope();
+    const here = this.stillIn(this.mini.context?.workspace);
+    return () => here() && nav === this.navSeq && chat === this.state.conv?.id && scope === this.goalWorkspaceScope();
+  }
+
   async resumeInterrupted(runId: string): Promise<void | "unconfirmed"> {
+    const showError = this.interruptedBannerVisit();
     try {
       const run = await this.store.getRun(runId);
       if (!run || run.status !== "interrupted") throw new Error("This run is not interrupted.");
@@ -9014,13 +9022,16 @@ export class Controller {
     } catch (error) {
       const run = await this.store.getRun(runId).catch(() => undefined);
       const conv = run ? await this.store.getConversation(run.conversationId).catch(() => undefined) : undefined;
-      this.set({ error: errMessage(error), ...(run ? { runs: { ...this.state.runs, [run.id]: run } } : {}), ...(conv && this.state.conv?.id === conv.id ? { conv } : {}) });
+      const banner = showError(), shown = conv && this.state.conv?.id === conv.id;
+      if (banner || run || shown) this.set({ ...(banner ? { error: errMessage(error) } : {}),
+        ...(run ? { runs: { ...this.state.runs, [run.id]: run } } : {}), ...(shown ? { conv } : {}) });
       await this.refreshList();
       return "unconfirmed";
     }
   }
 
   async discardInterrupted(runId: string): Promise<void | "unconfirmed"> {
+    const showError = this.interruptedBannerVisit();
     try {
       const run = await discardInterruptedRun(this.store, runId);
       const conv = await this.store.getConversation(run.conversationId);
@@ -9029,7 +9040,7 @@ export class Controller {
       this.tasksChanged();
       this.announce();
     } catch (error) {
-      this.set({ error: errMessage(error) });
+      if (showError()) this.set({ error: errMessage(error) });
       return "unconfirmed";
     }
   }
