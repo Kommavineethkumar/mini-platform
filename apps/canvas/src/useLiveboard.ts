@@ -4,8 +4,9 @@
 // is the timing: one thing at a time per board, a write's sequence numbers read once the room has numbered it, a burst
 // of typing read once it has gone quiet.
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { CollabRoom, MiniCollab } from "@mini/sdk";
-import type { CanvasRoom } from "./collab";
+import { MiniApiError, type CollabRoom, type MiniCollab } from "@mini/sdk";
+import type { CollabScope } from "@mini/types";
+import { CANVAS_ROOM, type CanvasRoom } from "./collab";
 import type { EditConfirmation } from "./edits";
 import {
   APPLY_ACTION, EDITS_ACTION, LIVEBOARD_ROOM, READ_ACTION, boardIsHere, detect, editBatches, focusKey, isFocusEntry, isTaskEntry, markSent,
@@ -16,6 +17,11 @@ import {
 import type { Doc, DocOp, ShapeId } from "./model";
 
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+const outlineUnavailable = () => new MiniApiError("not_found", "The requested Canvas board is not open and ready.");
+const sameTeamReader = (a: CollabScope, b: CollabScope) => a.kind !== "personal" && a.kind === b.kind &&
+  !!a.account?.trim() && !!a.orgId?.trim() && !!a.self?.id.trim() && a.capabilities.canRead &&
+  a.key === b.key && a.account === b.account && a.orgId === b.orgId && a.workspaceId === b.workspaceId &&
+  a.projectId === b.projectId && a.self?.id === b.self?.id && a.role === b.role;
 
 export type LiveboardRoom = CollabRoom<LiveEntry, never>;
 
@@ -30,19 +36,20 @@ const GONE_MAX = 500;
 
 /** The live board's room: same scope and members as the board, opened beside it. */
 export function useLiveboardRoom(collab: MiniCollab | undefined, canvas: CanvasRoom | null, on: boolean): { room: LiveboardRoom | null; error: string | null } {
-  const [room, setRoom] = useState<LiveboardRoom | null>(null);
+  const [pair, setPair] = useState<{ canvas: CanvasRoom; room: LiveboardRoom } | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    setRoom(null); setError(null);
+    setPair(null); setError(null);
     if (!on || !collab || !canvas) return;
     let live = true, opened: LiveboardRoom | null = null;
     collab.room<LiveEntry, never>(LIVEBOARD_ROOM, { validate: validEntry, presenceMs: 0, notifySetConfirmation: true }).then(
-      (r) => { if (live) { opened = r; setRoom(r); } else r.close(); },
+      (r) => { if (live) { opened = r; setPair({ canvas, room: r }); } else r.close(); },
       (e) => { if (live) setError(`The live board could not be opened: ${explain(e)}`); },
     );
     return () => { live = false; opened?.close(); };
   }, [collab, canvas, on]);
-  return { room, error };
+  // A later Canvas render can arrive before the old room's effect has cleaned up.
+  return { room: pair?.canvas === canvas ? pair.room : null, error };
 }
 
 /** What the engine needs of the app around it. Read at each use, so it is always the app as it is now. */
@@ -54,6 +61,8 @@ export interface LiveboardHost {
   nextId: () => ShapeId;
   /** The workspace and project this board belongs to. */
   place: () => { workspace: string; project: string | null } | null;
+  /** The current reader, only while this exact Canvas room belongs to the open board. */
+  outlineScope?: (canvas: CanvasRoom) => CollabScope | undefined;
   /** A link that opens the board on this frame. */
   link: (frame: ShapeId) => string | null;
   /** `mini.call`: another app's action. Absent on a host that has none; edits are then kept, undelivered. */
@@ -94,11 +103,13 @@ export class LiveboardEngine {
   private readonly sending = new Set<string>();
   private readonly failed = new Map<string, number>();
   private turn: Promise<unknown> = Promise.resolve();
+  private pendingTurns = 0;
   private quiet: ReturnType<typeof setTimeout> | undefined;
   private retry: ReturnType<typeof setTimeout> | undefined;
   private readonly off: Array<() => void> = [];
   private closed = false;
   private boardGeneration = 0;
+  private outlineBooksReplaced = false;
 
   constructor(private readonly room: LiveboardRoom, private readonly canvas: CanvasRoom, private readonly host: () => LiveboardHost) {
     this.off.push(canvas.subscribe("change", (e) => {
@@ -108,6 +119,7 @@ export class LiveboardEngine {
       this.changed();
     }));
     this.off.push(canvas.subscribe("replaced", () => { this.boardGeneration++; }));
+    this.off.push(room.subscribe("replaced", () => { this.outlineBooksReplaced = true; }));
   }
 
   close(): void {
@@ -118,7 +130,8 @@ export class LiveboardEngine {
 
   private now(): number { return this.host().now?.() ?? Date.now(); }
   private next<T>(job: () => Promise<T>): Promise<T> {
-    const run = this.turn.then(job, job);
+    this.pendingTurns++;
+    const run = this.turn.then(job, job).finally(() => { this.pendingTurns--; });
     this.turn = run.catch(() => undefined);
     return run;
   }
@@ -203,7 +216,14 @@ export class LiveboardEngine {
   /** `canvas.liveboard.read.v1`. */
   read(input: ReadInput): ReadOutput {
     const raw = (input ?? {}) as unknown as Record<string, unknown>;
-    if (!this.here(raw.board)) return { frames: [] };
+    const scope = this.host().outlineScope?.(this.canvas);
+    // Either replacement can reuse IDs without proving that the two rooms still belong together.
+    if (this.closed || this.pendingTurns || this.boardGeneration !== 0 || this.outlineBooksReplaced || !scope ||
+        this.canvas.name !== CANVAS_ROOM || this.room.name !== LIVEBOARD_ROOM ||
+        this.canvas.status !== "live" || this.room.status !== "live" ||
+        !this.canvas.capabilities.canRead || !this.room.capabilities.canRead ||
+        !sameTeamReader(scope, this.canvas.scope) || !sameTeamReader(scope, this.room.scope) ||
+        !this.here(raw.board)) throw outlineUnavailable();
     const task = typeof raw.task === "string" ? raw.task : undefined;
     const by = (id: ShapeId) => { const e = this.canvas.get(id); return e ? this.name(e.by) : "Someone"; };
     return { frames: readFrames(this.tasks(), this.host().board(), by, task) };
@@ -268,7 +288,7 @@ export interface Liveboard {
 
 /**
  * The live board for the board that is open. The two actions answer for as long as the app is up: with no team board
- * open (a personal copy, or the rooms still opening) an apply answers `applied: false` and a read answers no frames.
+ * open (a personal copy, or the rooms still opening) an apply answers `applied: false` and a read is unavailable.
  */
 export function useLiveboard(
   collab: MiniCollab | undefined, canvas: CanvasRoom | null, host: LiveboardHost,
@@ -301,7 +321,10 @@ export function useLiveboard(
     if (!handle) return;
     const offs = [
       handle(APPLY_ACTION, (input: ApplyInput) => engine.current?.apply(input) ?? { applied: false }),
-      handle(READ_ACTION, (input: ReadInput) => engine.current?.read(input) ?? { frames: [] }),
+      handle(READ_ACTION, (input: ReadInput) => {
+        if (!engine.current) throw outlineUnavailable();
+        return engine.current.read(input);
+      }),
     ];
     return () => { for (const off of offs) off(); };
   }, [handle]);

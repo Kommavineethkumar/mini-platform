@@ -293,6 +293,8 @@ export function App() {
     commitConfirmed: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
     nextId: () => `${client.current.id}:${++client.current.n}` as ShapeId,
     place: () => placeOf(contextNow()),
+    outlineScope: (board) => room === board && roomRef.current === board && roomBoard === null && copyBoard === null
+      ? collab?.scope() : undefined,
     link: (frame) => encodeLink([frame], null, placeOf(contextNow())),
     call: (action, input) => mini.call(action, input),
   }, handleAction, rs.entries);

@@ -44,6 +44,7 @@ import type { BoxShape, ShapeId } from "../src/model";
 import { QUIET_MS, type LiveboardRoom } from "../src/useLiveboard";
 import { linkParams } from "../src/links";
 import { fakeCollab, relay, teamScope } from "./teamNet";
+import { readyMini } from "../../../sdk/js/test/harness";
 
 for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as const) {
   Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get() { return (this as HTMLElement).classList.contains("stage") ? size : 0; } });
@@ -110,6 +111,13 @@ beforeEach(async () => {
 });
 afterEach(() => { render(null, el); el.remove(); });
 
+const remount = async (collab: MiniCollab) => {
+  await act(() => { render(null, el); });
+  mocks.collab = collab;
+  await act(() => { render(<App />, el); });
+  await tick(60);
+};
+
 /** Asha's own rooms on the same board: the board itself, and the live board's books. */
 const hers = async () => {
   const collab = fakeCollab(teamScope("member", ASHA), net).collab as MiniCollab;
@@ -121,6 +129,163 @@ const hers = async () => {
 };
 
 describe("the live board in the app", () => {
+
+  it("returns an available empty outline without a room open, write or action", async () => {
+    const collab = mocks.collab as MiniCollab, opened = vi.mocked(collab.room).mock.calls.length;
+    const boardWrites = net.log.length, bookWrites = net.room(LIVEBOARD_ROOM).log.length;
+    expect(await invoke<ReadOutput>(READ_ACTION, { task: "no_task" })).toEqual({ frames: [] });
+    expect(vi.mocked(collab.room).mock.calls).toHaveLength(opened);
+    expect(net.log).toHaveLength(boardWrites);
+    expect(net.room(LIVEBOARD_ROOM).log).toHaveLength(bookWrites);
+    expect(calls).toEqual([]);
+  });
+
+  it.each(["board", "books"] as const)("reports unavailable when the already-open %s goes offline", async (which) => {
+    const { applied } = await invoke<ApplyOutput>(APPLY_ACTION, { doc: doc({ status: "complete", focus: undefined }) });
+    expect(applied).toBe(true);
+    const transport = which === "board" ? net : net.room(LIVEBOARD_ROOM);
+    const opened = vi.mocked((mocks.collab as MiniCollab).room).mock.calls.length;
+    const before = [net.log.length, net.room(LIVEBOARD_ROOM).log.length, calls.length];
+    await act(() => { transport.status("offline"); });
+    await expect(invoke(READ_ACTION, { task: "run_1" })).rejects.toMatchObject({ code: "not_found" });
+    expect(vi.mocked((mocks.collab as MiniCollab).room).mock.calls).toHaveLength(opened);
+    expect([net.log.length, net.room(LIVEBOARD_ROOM).log.length, calls.length]).toEqual(before);
+    await act(() => { transport.status("live"); });
+    expect((await invoke<ReadOutput>(READ_ACTION, { task: "run_1" })).frames).toHaveLength(1);
+  });
+
+  it("does not return a half-written outline while the live-board turn waits for bookkeeping", async () => {
+    const books = net.room(LIVEBOARD_ROOM);
+    books.pause();
+    const apply = invoke<ApplyOutput>(APPLY_ACTION, { doc: doc({ status: "complete", focus: undefined }) });
+    try {
+      await vi.waitFor(() => expect(books.waiting).toBe(1));
+      expect(net.log.filter(op => op.op === "set")).not.toHaveLength(0);
+      await expect(invoke(READ_ACTION, { task: "run_1" })).rejects.toMatchObject({ code: "not_found" });
+      expect(books.waiting).toBe(1);
+      expect(books.log).toHaveLength(0);
+    } finally { books.resume(); await apply; }
+    expect((await invoke<ReadOutput>(READ_ACTION, { task: "run_1" })).frames).toMatchObject([{ task: "run_1", title: "Ship the report" }]);
+  });
+
+  it("does not reuse outline metadata after the corresponding board handle changes generation", async () => {
+    expect((await invoke<ApplyOutput>(APPLY_ACTION, { doc: doc({ status: "complete", focus: undefined }) })).applied).toBe(true);
+    await act(() => { net.replace(); });
+    await vi.waitFor(() => expect(el.textContent).toContain("This canvas was replaced"));
+    const before = [net.log.length, net.room(LIVEBOARD_ROOM).log.length, calls.length];
+    await expect(invoke(READ_ACTION, { task: "run_1" })).rejects.toMatchObject({ code: "not_found" });
+    expect([net.log.length, net.room(LIVEBOARD_ROOM).log.length, calls.length]).toEqual(before);
+  });
+
+
+  it("keeps a live team viewer's confirmed empty read available", async () => {
+    await remount(fakeCollab(teamScope("viewer"), net).collab);
+    await vi.waitFor(async () => expect(await invoke<ReadOutput>(READ_ACTION, { board: { ws: "ws_1" } })).toEqual({ frames: [] }));
+    expect(net.log.filter(op => op.op === "set" || op.op === "del")).toHaveLength(0);
+    expect(calls).toEqual([]);
+  });
+
+
+  it.each(["self", "orgId", "account"] as const)("does not treat missing current %s as a matched team viewer", async (missing) => {
+    const unverified = { ...teamScope("viewer"), [missing]: undefined };
+    const collab = fakeCollab(unverified, net).collab;
+    const room = collab.room.bind(collab);
+    let canvas: CanvasRoom | undefined, books: LiveboardRoom | undefined;
+    vi.spyOn(collab, "room").mockImplementation(async (name, opts) => {
+      const r = await room(name, opts);
+      if (name === "canvas") canvas = r as unknown as CanvasRoom;
+      if (name === LIVEBOARD_ROOM) books = r as unknown as LiveboardRoom;
+      return r;
+    });
+    await remount(collab);
+    await vi.waitFor(() => expect([canvas?.status, books?.status]).toEqual(["live", "live"]));
+    // Simulate a team viewer fallback without a signed-in person or complete team identity.
+    await expect(invoke(READ_ACTION, {})).rejects.toMatchObject({ code: "not_found" });
+    expect(calls).toEqual([]);
+  });
+
+  it("retires an outline when the same metadata handle is replaced with the same task and shape IDs", async () => {
+    expect((await invoke<ApplyOutput>(APPLY_ACTION, { doc: doc({ status: "complete", focus: undefined }) })).applied).toBe(true);
+    const books = liveBooks;
+    if (!books) throw new Error("the existing metadata room did not open");
+    const transport = net.room(LIVEBOARD_ROOM) as ReturnType<typeof relay>;
+    const exact = books.get(taskKey("run_1"));
+    expect(exact?.value).toMatchObject({ title: "Ship the report" });
+    let replaced = false;
+    const off = books.subscribe("replaced", () => { replaced = true; });
+    try {
+      await act(() => { transport.replace(); });
+      await vi.waitFor(() => expect(replaced).toBe(true));
+      expect(liveBooks).toBe(books);
+      expect(books.status).toBe("live");
+      expect(books.get(taskKey("run_1"))).toMatchObject({ id: exact?.id, seq: exact?.seq, value: exact?.value });
+      const before = [net.log.length, transport.log.length, calls.length];
+      await expect(invoke(READ_ACTION, { task: "run_1" })).rejects.toMatchObject({ code: "not_found" });
+      expect([net.log.length, transport.log.length, calls.length]).toEqual(before);
+      expect((await invoke<ApplyOutput>(APPLY_ACTION, { doc: doc({ status: "complete", focus: undefined, title: "New plan" }) })).applied).toBe(true);
+    } finally { off(); }
+  });
+
+  it("distinguishes a sidecar still opening from a confirmed empty board, without a second open", async () => {
+    const collab = fakeCollab(teamScope("member"), net).collab;
+    let release!: () => void, opening = false;
+    const pending = new Promise<void>(r => { release = r; });
+    const room = collab.room.bind(collab);
+    const opens = vi.spyOn(collab, "room").mockImplementation(async (name, opts) => {
+      if (name === LIVEBOARD_ROOM) { opening = true; await pending; }
+      return room(name, opts);
+    });
+    await remount(collab);
+    try {
+      await vi.waitFor(() => expect(opening).toBe(true));
+      const count = opens.mock.calls.length;
+      await expect(invoke(READ_ACTION, {})).rejects.toMatchObject({ code: "not_found" });
+      expect(opens.mock.calls).toHaveLength(count);
+    } finally { release(); }
+    await tick(60);
+    expect(await invoke<ReadOutput>(READ_ACTION, {})).toEqual({ frames: [] });
+  });
+
+  it("reports unavailable even when two live handles have the right room names but belong to different readers", async () => {
+    const primary = fakeCollab(teamScope("member"), net).collab;
+    const other = fakeCollab(teamScope("member", ASHA), relay()).collab;
+    const room = primary.room.bind(primary);
+    let opened: LiveboardRoom | undefined;
+    const spy = vi.spyOn(primary, "room").mockImplementation(async (name, opts) => {
+      if (name !== LIVEBOARD_ROOM) return room(name, opts);
+      const r = await other.room(name, opts);
+      opened = r as unknown as LiveboardRoom;
+      return r;
+    });
+    await remount(primary);
+    await vi.waitFor(() => expect(opened?.status).toBe("live"));
+    const before = spy.mock.calls.length;
+    expect(before).toBeGreaterThan(1);
+    await expect(invoke(READ_ACTION, {})).rejects.toMatchObject({ code: "not_found" });
+    expect(spy.mock.calls).toHaveLength(before);
+    expect(calls).toEqual([]);
+  });
+
+
+  it("answers the real SDK for the mounted read handler, with no policy fetch or disguised empty success", async () => {
+    const sdk = await readyMini();
+    try {
+      const read = mocks.handlers.get(READ_ACTION);
+      if (!read) throw new Error("the App did not register Read outline");
+      sdk.mini.handle(READ_ACTION, read);
+      const before = sdk.calls.length;
+      sdk.shell.send({ type: "command", id: "exact", name: READ_ACTION, args: {} });
+      sdk.shell.send({ type: "command", id: "other", name: READ_ACTION, args: { board: { ws: "ws_2" } } });
+      const result = (id: string) => sdk.shell.fromApp.find(m => m.type === "commandResult" && m.re === id);
+      await vi.waitFor(() => expect(result("exact")).toMatchObject({ output: { frames: [] } }));
+      await vi.waitFor(() => expect(result("other")).toMatchObject({
+        handled: true, error: { code: "not_found", message: "The requested Canvas board is not open and ready." },
+      }));
+      expect(result("other")).not.toHaveProperty("output");
+      expect(sdk.calls).toHaveLength(before);
+    } finally { sdk.shell.close(); }
+  });
+
   it("answers both actions while the app is up", () => {
     expect([...mocks.handlers.keys()].filter((key) => key.startsWith("canvas.liveboard.")).sort()).toEqual([APPLY_ACTION, READ_ACTION].sort());
   });
@@ -231,6 +396,7 @@ describe("the live board in the app", () => {
       await vi.waitFor(() => expect(entered).toBe(true));
       await act(() => { for (const command of mocks.commands) command({ name: "view.params", args: linkParams([copyId], copyName) }); });
       await vi.waitFor(() => expect(el.querySelector("canvas")?.getAttribute("aria-label")).toBe("Canvas with 1 shape, 1 selected"));
+      await expect(invoke(READ_ACTION, { task: "run_1" })).rejects.toMatchObject({ code: "not_found" });
     } finally { release(); }
     await act(async () => { expect(await pending).toEqual({ applied: false }); });
     await tick();
@@ -281,10 +447,10 @@ describe("the live board in the app", () => {
     asha.board.close();
   });
 
-  it("refuses a doc for another workspace's board, and reads no frames for it", async () => {
+  it("refuses a doc for another workspace's board, and refuses an outline for it", async () => {
     expect((await invoke<ApplyOutput>(APPLY_ACTION, { doc: doc({ task: "run_9" }) })).applied).toBe(true);
     const out = await invoke<ApplyOutput>(APPLY_ACTION, { doc: doc(), board: { ws: "ws_2" } });
     expect(out).toEqual({ applied: false });
-    expect((await invoke<ReadOutput>(READ_ACTION, { board: { ws: "ws_2" } })).frames).toEqual([]);
+    await expect(invoke(READ_ACTION, { board: { ws: "ws_2" } })).rejects.toMatchObject({ code: "not_found" });
   });
 });

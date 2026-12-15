@@ -67,7 +67,7 @@
     {
       "id": "canvas.liveboard.read.v1",
       "title": "Read the tasks on the board",
-      "description": "Reads the task frames on the team board that is open back as text: each task's title, status and an outline of its flow, people's shapes included, each line saying who wrote it. One task, or all of them. Answers no frames when no team board is open. Needs the Canvas view to be open.",
+      "description": "Reads the task frames on the team board that is open back as text: each task's title, status and an outline of its flow, people's shapes included, each line saying who wrote it. One task, or all of them. Reports unavailable when the open team board cannot be read.",
       "input": { "type": "object", "properties": { "task": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 }, "board": { "type": "object", "properties": { "ws": { "type": "string" }, "prj": { "type": "string" } } } } },
       "output": { "type": "object", "properties": { "frames": { "type": "array", "items": { "type": "object", "properties": { "task": { "type": "string" }, "title": { "type": "string" }, "status": { "type": "string" }, "outline": { "type": "string" } }, "required": ["task", "title", "status", "outline"] } } }, "required": ["frames"] },
       "sideEffect": "none",
