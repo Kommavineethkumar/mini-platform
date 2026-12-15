@@ -364,6 +364,124 @@ describe("Rooms that drift: rows that move, move", () => {
     expect(document.activeElement).toBe(mailRow);
   });
 
+  describe("deferred Room keyboard focus", () => {
+    const press = (from: HTMLElement, key: string) => {
+      const ev = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      act(() => { from.dispatchEvent(ev); });
+      expect(ev.defaultPrevented).toBe(true);
+    };
+
+    beforeEach(() => {
+      labDrift.value = true;
+      driftSortPref.value = "pull";
+      draw();
+      runFrames();
+      expect(pendingRequests.value).toEqual([]);
+      expect(names()).toEqual(["Docs and review", "Run and watch", "Mail triage", "Planning"]);
+    });
+
+    it.each(["outside the list", "on another Room row"])("keeps a newer focus move %s", (where) => {
+      const before = layout.value;
+      const savedRooms = roomsState.value;
+      const docsRow = row(docs.id);
+      const runRow = row(run.id);
+      const mailRow = row(mail.id);
+      const outside = document.createElement("button");
+      document.body.appendChild(outside);
+      try {
+        act(() => docsRow.focus());
+        press(docsRow, "ArrowDown");
+        runFrames();
+        expect(document.activeElement).toBe(runRow);
+        expect(runRow.tabIndex).toBe(0);
+
+        press(runRow, "ArrowDown");
+        const newer = where === "outside the list" ? outside : row(plan.id);
+        act(() => newer.focus());
+        expect(document.activeElement).toBe(newer);
+        runFrames();
+        expect.soft(document.activeElement).toBe(newer);
+        expect.soft(mailRow.tabIndex).toBe(-1);
+        expect(layout.value).toBe(before);
+        expect(roomsState.value).toBe(savedRooms);
+      } finally {
+        outside.remove();
+      }
+    });
+
+    it("lands only the newest queued Room key command", () => {
+      const origin = row(docs.id);
+      const older = row(run.id);
+      const newest = row(plan.id);
+      let olderLandings = 0;
+      older.addEventListener("focus", () => { olderLandings += 1; });
+      act(() => origin.focus());
+      press(origin, "ArrowDown");
+      press(origin, "End");
+      runFrames();
+      expect(document.activeElement).toBe(newest);
+      expect(newest.tabIndex).toBe(0);
+      expect(olderLandings).toBe(0);
+    });
+
+    it("moves one row for two ArrowDowns before a frame, then one more on the next frame", () => {
+      const first = row(docs.id);
+      const second = row(run.id);
+      const third = row(mail.id);
+      act(() => first.focus());
+      press(first, "ArrowDown");
+      press(first, "ArrowDown");
+      runFrames();
+      expect(document.activeElement).toBe(second);
+      expect(second.tabIndex).toBe(0);
+
+      press(second, "ArrowDown");
+      runFrames();
+      expect(document.activeElement).toBe(third);
+      expect(third.tabIndex).toBe(0);
+    });
+
+    it("keeps the focused tab stop when the queued target vanishes during a synthetic drag", () => {
+      const wasDragging = sbDrag.value;
+      const first = row(docs.id);
+      const staying = row(run.id);
+      const target = row(mail.id);
+      const savedRooms = roomsState.value;
+      act(() => first.focus());
+      press(first, "ArrowDown");
+      runFrames();
+      expect(document.activeElement).toBe(staying);
+      try {
+        // Only the drag-presence signal is simulated; no drop or move operation.
+        act(() => { sbDrag.value = { appId: "term", id: "test-drag", kind: "tab", title: "Fictional" } as never; });
+        press(staying, "ArrowDown");
+        act(() => { roomsState.value = { ...savedRooms, rooms: savedRooms.rooms.filter((room) => room.id !== mail.id) }; });
+        expect(target.isConnected).toBe(false);
+        runFrames();
+        expect(document.activeElement).toBe(staying);
+        expect(staying.tabIndex).toBe(0);
+        expect(first.tabIndex).toBe(-1);
+      } finally {
+        act(() => { sbDrag.value = wasDragging; });
+      }
+    });
+
+    it("recovers on the intended row when the origin was removed and nothing took focus", () => {
+      const origin = row(docs.id);
+      const next = row(run.id);
+      const savedRooms = roomsState.value;
+      act(() => origin.focus());
+      press(origin, "ArrowDown");
+      // Simulate another render removing this fictional row, not a Delete command or a persisted change.
+      act(() => { roomsState.value = { ...savedRooms, rooms: savedRooms.rooms.filter((room) => room.id !== docs.id) }; });
+      expect(origin.isConnected).toBe(false);
+      expect([null, document.body, document.documentElement, origin]).toContain(document.activeElement);
+      runFrames();
+      expect(document.activeElement).toBe(next);
+      expect(next.tabIndex).toBe(0);
+    });
+  });
+
   it("the focus is not pulled back when it went somewhere else on purpose", () => {
     labDrift.value = true;
     pendingRequests.value = [ask("q1")];
