@@ -23,6 +23,16 @@ let root: HTMLElement;
 let tabId: string;
 let sequence = 0;
 const button = (label: string) => root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+// Reader mode waits under More… at rest; the bar only shows "Leave reader mode" while Reader is on.
+const moreRow = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('[aria-label="More"] [role="menuitem"]')].find((el) => el.textContent?.includes(text));
+const startReader = async () => {
+  await act(async () => { root.querySelector<HTMLButtonElement>('.br-bar button[aria-label="More"]')?.click(); });
+  await act(async () => { moreRow("More…")?.click(); });
+  const row = moreRow("Reader mode");
+  expect(row, "Reader mode row").toBeTruthy();
+  expect(row?.disabled, "Reader mode row").toBe(false);
+  await act(async () => { row?.click(); });
+};
 const must = <T>(v: T | null | undefined, what: string): T => { if (v == null) throw new Error(`${what} is not there`); return v; };
 
 beforeEach(async () => {
@@ -43,7 +53,7 @@ afterEach(() => { render(null, root); root.remove(); settings.value = { ...setti
 it("reads the article for typesetting and shows the typeset page with its notes in the margin", async () => {
   settings.value = { ...settings.peek(), labsTypeset: true };
   vi.mocked(fetchArticle).mockResolvedValueOnce(article);
-  await act(async () => { button("Reader mode")!.click(); });
+  await startReader();
   expect(fetchArticle).toHaveBeenCalledWith(tabId, { typeset: true });
   await vi.waitFor(() => expect(root.querySelector(".reader.typeset")).not.toBeNull());
   expect(root.querySelector(".ts-side")?.textContent).toContain("Bringhurst, 1992.");
@@ -52,7 +62,7 @@ it("reads the article for typesetting and shows the typeset page with its notes 
 
 it("leaves Reader as it was with the switch off", async () => {
   vi.mocked(fetchArticle).mockResolvedValueOnce({ ...article, typeset: undefined, notes: undefined });
-  await act(async () => { button("Reader mode")!.click(); });
+  await startReader();
   expect(fetchArticle).toHaveBeenCalledWith(tabId);
   await vi.waitFor(() => expect(root.querySelector(".reader-in")).not.toBeNull());
   expect(root.querySelector(".reader.typeset")).toBeNull();
@@ -61,7 +71,7 @@ it("leaves Reader as it was with the switch off", async () => {
 it("scales the typeset page with the tab's zoom, as Cmd + does", async () => {
   settings.value = { ...settings.peek(), labsTypeset: true };
   vi.mocked(fetchArticle).mockResolvedValueOnce(article);
-  await act(async () => { must(button("Reader mode"), "Reader mode button").click(); });
+  await startReader();
   await vi.waitFor(() => expect(root.querySelector(".reader.typeset")).not.toBeNull());
   const base = () => must(root.querySelector<HTMLElement>(".reader.typeset"), "typeset page").style.getPropertyValue("--ts-base");
   expect(base()).toBe("19px");
@@ -74,7 +84,7 @@ it("scales the typeset page with the tab's zoom, as Cmd + does", async () => {
 it("gives the typeset page Pinch to shorten when that switch is on too", async () => {
   settings.value = { ...settings.peek(), labsTypeset: true, labsZoom: true };
   vi.mocked(fetchArticle).mockResolvedValueOnce(article);
-  await act(async () => { must(button("Reader mode"), "Reader mode button").click(); });
+  await startReader();
   await vi.waitFor(() => expect(root.querySelector(".reader.typeset")).not.toBeNull());
   expect(root.querySelector(".reader.typeset .ts-zoom")).not.toBeNull();
   settings.value = { ...settings.peek(), labsZoom: false };
@@ -83,7 +93,7 @@ it("gives the typeset page Pinch to shorten when that switch is on too", async (
 
 it("reads the open article again when the switch flips, in the tab in view", async () => {
   vi.mocked(fetchArticle).mockResolvedValueOnce({ ...article, typeset: undefined, notes: undefined });
-  await act(async () => { must(button("Reader mode"), "Reader mode button").click(); });
+  await startReader();
   await vi.waitFor(() => expect(root.querySelector(".reader-in")).not.toBeNull());
   vi.mocked(fetchArticle).mockResolvedValueOnce(article);
   await act(async () => { settings.value = { ...settings.peek(), labsTypeset: true }; });
@@ -98,7 +108,7 @@ it("reads the open article again when the switch flips, in the tab in view", asy
 it("finds in the typeset article shown, not the page behind it", async () => {
   settings.value = { ...settings.peek(), labsTypeset: true };
   vi.mocked(fetchArticle).mockResolvedValueOnce(article);
-  await act(async () => { must(button("Reader mode"), "Reader mode button").click(); });
+  await startReader();
   await vi.waitFor(() => expect(root.querySelector(".reader.typeset")).not.toBeNull());
   vi.mocked(findIn).mockClear();
   await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true })); });
@@ -118,7 +128,7 @@ it("opens the typeset article as pages when this device was last left on pages",
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   settings.value = { ...settings.peek(), labsTypeset: true };
   vi.mocked(fetchArticle).mockResolvedValueOnce(article);
-  await act(async () => { must(button("Reader mode"), "Reader mode button").click(); });
+  await startReader();
   await vi.waitFor(() => expect(root.querySelector(".reader.typeset.paged .ts-pager")).not.toBeNull());
   await mini.kv.set(KV.readerPrefs, DEFAULT_READER);
 });
@@ -133,7 +143,7 @@ it.each([false, true])("keeps the Find query while Escape belongs to the page nu
     await act(async () => { render(h(Main, {}), root); });
     settings.value = { ...settings.peek(), labsTypeset: true };
     vi.mocked(fetchArticle).mockResolvedValueOnce(article);
-    await act(() => must(button("Reader mode"), "Reader mode button").click());
+    await startReader();
     const jumpInput = () => must(root.querySelector<HTMLInputElement>(".ts-jump"), "page-number field");
     const findInput = () => root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]');
     await vi.waitFor(() => expect(jumpInput().disabled).toBe(false));

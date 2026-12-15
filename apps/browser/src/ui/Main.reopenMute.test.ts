@@ -37,7 +37,11 @@ it.each(["Reopen closed tab", "Undo"] as const)("retains the chosen mute when us
       await vi.waitFor(() => expect(get(id)).toBeUndefined());
     });
     await vi.waitFor(() => expect(toasts.peek().some(t => t.text === "Closed “Quiet fixture”.")).toBe(true));
-    if (action === "Reopen closed tab") await act(() => root.querySelector<HTMLButtonElement>('button[aria-label="More"]')?.click());
+    if (action === "Reopen closed tab") {
+      await act(() => root.querySelector<HTMLButtonElement>('button[aria-label="More"]')?.click());
+      // Reopen closed tab waits behind "More…" in the menu.
+      await act(() => [...document.querySelectorAll<HTMLButtonElement>('[aria-label="More"] [role="menuitem"]')].find(b => b.textContent?.includes("More…"))?.click());
+    }
     const selector = action === "Undo" ? ".quiet-toast button" : '[role="menuitem"]';
     const restore = [...document.querySelectorAll<HTMLButtonElement>(selector)].find(b => b.textContent?.includes(action));
     if (!restore) throw new Error(`Missing ${action} control`);

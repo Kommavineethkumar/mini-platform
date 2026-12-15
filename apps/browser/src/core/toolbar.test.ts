@@ -86,7 +86,7 @@ describe("toolbarState", () => {
     expect(toolbarState({ ...base, lens: { ...lens, site: true } }).lens?.site).toBe(true);
     // Loading does not hide it: the engine is known before the page is.
     expect(toolbarState({ ...base, lens, loading: true }).lens).toBeDefined();
-    // The band's press is the Engine options item, which the Browser answers with the lens while the switch is on.
+    // The band's press is the How Mini browses item, which the Browser answers with the lens while the switch is on.
     expect(toolbarItems(base).some((i) => i.id === LENS_ITEM)).toBe(true);
   });
   it("no lens with the switch off (nothing passed) or on a built-in page", () => {
@@ -200,7 +200,7 @@ describe("toolbarMenu", () => {
   it("carries Kept About This Page beside the page's actions, as the Browser's own menu does, on a web page only", () => {
     const m = toolbarMenu(base);
     const at = m.findIndex((x) => x.id === KEPT_ABOUT_ITEM);
-    expect(m[at]?.label).toBe("Kept About This Page");
+    expect(m[at]?.label).toBe("Notes about this page");
     expect(m[at - 1]?.id).toBe("page:recipe");
     expect(m[at + 1]?.id).toBe("page:askSelection");
     expect(ids({ ...base, web: false })).not.toContain(KEPT_ABOUT_ITEM);
@@ -209,7 +209,7 @@ describe("toolbarMenu", () => {
     expect(ids(base)).not.toContain("menu:designPick");
     expect(ids({ ...base, designPick: false })).not.toContain("menu:designPick");
     const on = toolbarMenu({ ...base, designPick: true });
-    expect(on.find((m) => m.id === "menu:designPick")).toEqual({ id: "menu:designPick", label: "Point out part of page to the Agent…", icon: "send" });
+    expect(on.find((m) => m.id === "menu:designPick")).toEqual({ id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "send" });
     expect(on.findIndex((m) => m.id === "menu:designPick")).toBe(on.findIndex((m) => m.id === "menu:popElement") + 1);
     expect(ids({ ...base, designPick: true, web: false })).not.toContain("menu:designPick");
     expect(ids({ ...base, designPick: true, standalone: true })).not.toContain("menu:designPick");

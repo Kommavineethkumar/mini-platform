@@ -45,6 +45,8 @@ it("Cmd+W then Shift+Cmd+T brings the tab back in front with the same id and ope
     await act(async () => { await wait(150); });
     expect(tabs.value.tabs.some((t) => t.id === "t_ui_doc")).toBe(false);
     await act(async () => { root.querySelector<HTMLButtonElement>('button[aria-label="More"]')?.click(); await wait(); });
+    // Reopen closed tab waits behind "More…" in the menu.
+    await act(async () => { [...document.querySelectorAll<HTMLElement>('[aria-label="More"] [role="menuitem"]')].find((b) => b.textContent?.includes("More…"))?.click(); await wait(); });
     const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"], button')].find((b) => b.textContent?.includes("Reopen closed tab"));
     expect(item).toBeTruthy();
     await act(async () => { item?.click(); await wait(150); });
@@ -245,6 +247,8 @@ it.each(["reveal and select", "newer focus", "rescheduled row", "stored reschedu
     });
     expect(deadlines()).toEqual(fixture.map(t => t.snoozedUntil));
     await act(() => more().click());
+    // Snoozed tabs wait behind "More…" in the menu.
+    await act(() => need(item("More…")).click());
     expect(menuItems().filter(b => b.textContent?.startsWith("Fixture snoozed "))).toHaveLength(6);
     expect(item("Fixture snoozed 8")).toBeUndefined();
     const reveal = item("Show more snoozed tabs");
@@ -340,6 +344,7 @@ it.each(["reveal and select", "newer focus", "rescheduled row", "stored reschedu
       await act(() => { more().click(); eighth.click(); });
       expect(deadlines()).toEqual(fixture.map(t => t.snoozedUntil));
       await act(() => more().click());
+      await act(() => need(item("More…")).click());
       expect(item("Fixture snoozed 8")).toBeUndefined();
     } else {
       const next = new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true });
