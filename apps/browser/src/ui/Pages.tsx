@@ -1102,12 +1102,21 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
     catch { setFolderProblem("Couldn’t delete the folder. Check that it’s still there before retrying."); }
     finally { folderWrite.current = false; setDeletingFolder(false); }
   };
-  const removeBookmark = async (id: string) => {
+  const removeBookmark = async (reviewed: Bookmark) => {
+    const { id } = reviewed;
     if (removalFlights.current.has(id) || !bookmarks.value.items.some(item => item.id === id)) return;
     removalFlights.current.add(id);
     setRemoving(new Set(removalFlights.current));
     setFolderProblem("");
-    try { await mutateBookmarks(state => bm.remove(state, id)); }
+    try {
+      const next = await mutateBookmarks(state => {
+        const current = state.items.find(item => item.id === id);
+        // A retry can see an updated row with the same ID. Remove only the reviewed bookmark.
+        return current && current.url === reviewed.url && current.title === reviewed.title && current.folder === reviewed.folder
+          && current.addedAt === reviewed.addedAt && current.private === reviewed.private ? bm.remove(state, id) : state;
+      });
+      if (next.items.some(item => item.id === id)) setFolderProblem("That bookmark changed. Review it again before removing it.");
+    }
     catch { setFolderProblem("Couldn’t remove the bookmark. Check that it’s still there before retrying."); }
     finally { removalFlights.current.delete(id); setRemoving(new Set(removalFlights.current)); }
   };
@@ -1205,7 +1214,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
               {x !== retainedDraft && b.folders.length > 0 && (
                 <div style={{ width: 130 }}><Select ariaLabel={`Folder for ${x.title || hostOf(x.url) || x.url}`} value={x.folder ?? ""} onChange={(v) => void moveToFolder(x, v || null)} options={folderOptions} /></div>
               )}
-              {x !== retainedDraft && <IconButton icon="trash" label={`Remove bookmark ${x.title}`} size={13} disabled={removing.has(x.id)} onClick={() => void removeBookmark(x.id)} />}
+              {x !== retainedDraft && <IconButton icon="trash" label={`Remove bookmark ${x.title}`} size={13} disabled={removing.has(x.id)} onClick={() => void removeBookmark(x)} />}
             </div>
           ))}
           {items.length > shownItems.length && (

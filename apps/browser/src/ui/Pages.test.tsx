@@ -1407,6 +1407,47 @@ describe("StartPage", () => {
     } finally { refuse(new Error("Cleanup")); void held.catch(() => {}); write.mockRestore(); }
   });
 
+  it.each(["before reading", "during the first compare"] as const)("does not remove a newer bookmark title saved %s", async timing => {
+    const key = "browser.bookmarks";
+    const bookmark = { id: "same-row", title: "Original title", url: "https://bookmarks.fixture.invalid/current", folder: null, addedAt: 1 };
+    const saved = { folders: [], items: [bookmark] };
+    const latest = { ...saved, items: [{ ...bookmark, title: "Newer title" }] };
+    useAtomicBookmarks = true;
+    S.bookmarks.value = saved;
+    store.set(key, saved);
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    const oldRemove = must(q<HTMLButtonElement>('button[aria-label="Remove bookmark Original title"]'));
+    const cap = vi.spyOn(mini, "cap");
+    const kvGet = mini.kv.get.bind(mini.kv);
+    let inject = timing === "during the first compare";
+    const read = vi.spyOn(mini.kv, "get").mockImplementation(async (k, scope) => {
+      const value = await kvGet(k, scope);
+      if (k === key && inject) { inject = false; store.set(key, latest); }
+      return value;
+    });
+    const compares = () => cap.mock.calls.filter(([capability, op, args]) =>
+      capability === "storage.kv" && op === "compareExchange" && args && typeof args === "object" && "key" in args && args.key === key);
+    try {
+      if (timing === "before reading") store.set(key, latest);
+      await act(() => oldRemove.click());
+      await vi.waitFor(() => expect(oldRemove.isConnected && oldRemove.disabled).toBe(false));
+      expect(store.get(key)).toEqual(latest);
+      const rejectedCompares = timing === "before reading" ? 0 : 1;
+      expect(compares()).toHaveLength(rejectedCompares);
+      expect(q('[role="alert"]')?.textContent).toContain("That bookmark changed.");
+      const fresh = must(byLabel("Remove bookmark Newer title"));
+      await act(() => { fresh.click(); fresh.click(); });
+      await vi.waitFor(() => expect(fresh.isConnected).toBe(false));
+      expect(compares()).toHaveLength(rejectedCompares + 1);
+      expect(store.get(key)).toEqual({ folders: [], items: [] });
+      expect(onOpen).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+      cap.mockRestore();
+      useAtomicBookmarks = false;
+    }
+  });
+
   it("puts Import bookmarks… in the Bookmarks page header", async () => {
     await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
     expect(btn("Import bookmarks…")).toBeTruthy();
