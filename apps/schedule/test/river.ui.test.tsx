@@ -381,7 +381,7 @@ describe("the River in Schedule", () => {
           expect([capability, operation, req.account, req.method, req.body]).toEqual(["portal.api", "request", context.account, "GET", undefined]);
           calls.push(req);
           if (req.path === "orgs/org_fixture/portfolios") return { status: 200, body: { portfolios: [portfolio] } } as T;
-          expect(req.path).toBe("portfolios/" + portfolio.id);
+          expect(req.path).toBe(`portfolios/${portfolio.id}`);
           return { status: 200, body: {
             portfolio, projects, items: first ? milestones : [{ ...b, shareId: "pfs_second", title: "Second team's handoff" }],
             withdrawn: [{ ...b, title: "Withdrawn old milestone" }], notes: "Neither calendar's private appointment",
@@ -571,7 +571,7 @@ describe("the River in Schedule", () => {
     await vi.waitFor(() => expect(root.querySelectorAll(".river-task")).toHaveLength(2));
   };
   const sameTitleRow = (when: "due" | "soon") =>
-    need(root.querySelector<HTMLElement>(`.river-task.${when}`), when + " task row");
+    need(root.querySelector<HTMLElement>(`.river-task.${when}`), `${when} task row`);
 
   it.each(["mine", "shared"] as const)("does not attach an older %s event to same-title tasks", async (room) => {
     mock[room].push({ id: "unlinked", seq: 4, value: ev({ title: sameTitleTasks[0].title, kind: "build", notes: PLANNED_NOTE }) });

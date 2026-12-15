@@ -25,13 +25,19 @@ vi.mock("@mini/kit", async load => ({
 import { App } from "../src/App";
 import { addDays, atMinute, dayKey, startOfDay } from "../src/model";
 
+const need = <T,>(v: T | null | undefined, what: string): T => {
+  if (v == null) throw new Error(`Missing ${what}`);
+  return v;
+};
+
 const root = document.createElement("div");
-const selected = () => root.querySelector<HTMLInputElement>('[placeholder="What is it?"]')!;
-const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === name)!;
+const selected = () => root.querySelector<HTMLInputElement>('[placeholder="What is it?"]');
+const titleField = () => need(selected(), "title field");
+const button = (name: string) => need([...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === name), `${name} button`);
 const choose = (name: string) => act(() => { button(name).click(); });
-const openEvent = (title: string) => act(() => { root.querySelector<HTMLButtonElement>(`button.ev-body[aria-label^="${title},"]`)!.click(); });
+const openEvent = (title: string) => act(() => { need(root.querySelector<HTMLButtonElement>(`button.ev-body[aria-label^="${title},"]`), `${title} event`).click(); });
 const fill = (value: string) => act(() => {
-  const input = selected(); input.value = value; input.dispatchEvent(new Event("input", { bubbles: true }));
+  const input = titleField(); input.value = value; input.dispatchEvent(new Event("input", { bubbles: true }));
 });
 afterEach(async () => { await act(() => render(null, root)); root.remove(); fixture.entries = []; fixture.room.mockReset(); });
 
@@ -79,13 +85,13 @@ it.each([
     name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "live",
     close() {}, update: name === "schedule" ? update : privateUpdate, get: () => undefined,
   }));
-  const dateField = () => selected().form?.querySelector<HTMLInputElement>('input[type="date"]');
+  const dateField = () => titleField().form?.querySelector<HTMLInputElement>('input[type="date"]');
   document.body.append(root);
   try {
     await act(() => render(<App />, root));
     await vi.waitFor(() => expect(button("New event")?.disabled).toBe(false));
     await choose(view);
-    await act(() => root.querySelector<HTMLButtonElement>(`button[aria-label="${navigation}"]`)!.click());
+    await act(() => need(root.querySelector<HTMLButtonElement>(`button[aria-label="${navigation}"]`), `${navigation} button`).click());
     await choose("New event");
     const intendedDay = addDays(today, shift);
     const shown = dateField()?.value;
@@ -132,16 +138,16 @@ it("keeps a queued team event unconfirmed until the original revision syncs", as
   await choose("Create event");
 
   await vi.waitFor(() => expect(root.textContent).toContain("The event is queued for syncing and has not been confirmed."));
-  expect(selected().value).toBe("A team review waiting to sync");
+  expect(titleField().value).toBe("A team review waiting to sync");
   expect(update).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.objectContaining({ title: "A team review waiting to sync" }), { ifSeq: 0 });
   await choose("Create event");
   expect(update).toHaveBeenCalledTimes(1);
-  expect(selected().value).toBe("A team review waiting to sync");
+  expect(titleField().value).toBe("A team review waiting to sync");
   await choose("Only me");
   await choose("Create event");
   expect(privateUpdate).not.toHaveBeenCalled();
 
-  const { pending: _pending, ...original } = fixture.entries[0]!;
+  const { pending: _pending, ...original } = need(fixture.entries[0], "first entry");
   fixture.entries = [{ ...original, seq: 1 }];
   await choose("Everyone here");
   await choose("Create event");
@@ -182,18 +188,18 @@ it.each([true, false])("only closes the existing team event editor for a confirm
   if (pending) {
     await vi.waitFor(() => expect(root.textContent).not.toContain("Saving…"));
     expect(selected(), "Queueing an edit is not confirmation, so keep the editor open").not.toBeNull();
-    expect(selected().value).toBe(title);
+    expect(titleField().value).toBe(title);
     expect(root.textContent).toContain("The event change is queued for syncing and has not been confirmed.");
     await choose("Save");
     await vi.waitFor(() => expect(root.textContent).toContain("Look at it again"));
     expect(update).toHaveBeenCalledTimes(1);
-    expect(selected().value).toBe(title);
+    expect(titleField().value).toBe(title);
     await choose("Cancel");
-    const { pending: _pending, ...recorded } = fixture.entries[0]!;
+    const { pending: _pending, ...recorded } = need(fixture.entries[0], "first entry");
     fixture.entries = [{ ...recorded, seq: 13 }];
     await act(() => render(<App />, root));
     await openEvent(title);
-    expect(selected().value).toBe(title);
+    expect(titleField().value).toBe(title);
     expect(update).toHaveBeenCalledTimes(1);
   } else {
     await vi.waitFor(() => expect(selected()).toBeNull());
@@ -236,20 +242,20 @@ it.each([true, false])("only closes the recurring deletion editor for a confirme
   if (pending) {
     await vi.waitFor(() => expect(root.textContent).not.toContain("Deleting…"));
     expect(selected(), "A queued occurrence deletion is not confirmation").not.toBeNull();
-    expect(selected().value).toBe(original.value.title);
+    expect(titleField().value).toBe(original.value.title);
     expect(root.textContent).toContain("This date’s deletion is queued for syncing and has not been confirmed.");
     expect(root.textContent).toContain("Closing the editor does not cancel it.");
     await choose("Delete");
     await choose("This one");
     await vi.waitFor(() => expect(root.textContent).toContain("Look at it again"));
     await choose("Cancel");
-    const { pending: _pending, ...recorded } = fixture.entries[0]!;
+    const { pending: _pending, ...recorded } = need(fixture.entries[0], "first entry");
     fixture.entries = [{ ...recorded, seq: 13 }];
     await act(() => render(<App />, root));
   }
   await vi.waitFor(() => expect(selected()).toBeNull());
   expect(root.querySelector(".ev-body")).toBeNull();
-  await act(() => root.querySelector<HTMLButtonElement>('button[aria-label="Next day"]')!.click());
+  await act(() => need(root.querySelector<HTMLButtonElement>('button[aria-label="Next day"]'), "Next day button").click());
   await vi.waitFor(() => expect(root.querySelector(".ev-body")?.getAttribute("aria-label")).toContain(original.value.title));
   expect(update).toHaveBeenCalledTimes(1);
   expect(remove).not.toHaveBeenCalled();
@@ -295,7 +301,7 @@ it.each([
   await vi.waitFor(() => expect(root.textContent).not.toContain("Deleting…"));
   if (queued) {
     expect(selected(), "An optimistic disappearance is not a confirmed whole deletion").not.toBeNull();
-    expect(selected().value).toBe(original.value.title);
+    expect(titleField().value).toBe(original.value.title);
     expect(root.textContent).toContain("The deletion has not been confirmed. It may still sync.");
     expect(root.textContent).toContain("Closing the editor does not cancel it.");
     await choose("Delete");
@@ -333,7 +339,7 @@ it.each(["append", "replace"] as const)("uses the exact attendee identities on a
   await act(() => render(<App />, root));
   await vi.waitFor(() => expect(root.querySelector(".ev-body")).not.toBeNull());
   await openEvent(original.value.title);
-  const field = root.querySelector<HTMLInputElement>('input[name="schedule-people"]')!;
+  const field = need(root.querySelector<HTMLInputElement>('input[name="schedule-people"]'), "people field");
   expect(field.value).toBe("Sam, Sam, Doe, Jane");
   await act(() => {
     field.value = action === "append" ? `${field.value}, Lila Mark, Sam` : "Lila Mark";
@@ -371,7 +377,7 @@ it("leaves both copies alone when the new Schedule audience already has that eve
   expect(update).not.toHaveBeenCalled();
   expect(remove).not.toHaveBeenCalled();
   await vi.waitFor(() => expect(root.textContent).toContain("already has a copy"));
-  expect(selected().value).toBe("Reviewed team event");
+  expect(titleField().value).toBe("Reviewed team event");
 });
 
 it.each(["missing", "confirmed", "queued"] as const)("checks the exact source removal when moving a Schedule event (%s)", async outcome => {
@@ -416,7 +422,7 @@ it.each(["missing", "confirmed", "queued"] as const)("checks the exact source re
   } else if (outcome === "queued") {
     await vi.waitFor(() => expect(root.textContent).not.toContain("Saving…"));
     expect(selected(), "An unconfirmed original removal is not a completed move").not.toBeNull();
-    expect(selected().value).toBe("Move this event");
+    expect(titleField().value).toBe("Move this event");
     expect(root.textContent).toContain("The new copy was saved, but removal from the original calendar is not confirmed.");
     expect(root.textContent).toContain("Closing the editor does not cancel it.");
     const savedCopy = copy;
@@ -429,7 +435,7 @@ it.each(["missing", "confirmed", "queued"] as const)("checks the exact source re
   } else {
     expect(remove).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(root.textContent).toContain("original event was kept"));
-    expect(selected().value).toBe(original.value.title);
+    expect(titleField().value).toBe(original.value.title);
   }
 });
 
@@ -457,8 +463,8 @@ it.each(["save", "skip", "remove"] as const)("requires a fresh review after a te
   await act(async () => { render(<App />, root); });
   await vi.waitFor(() => expect(root.querySelector(".ev-body")).not.toBeNull());
   await openEvent("First version");
-  const day = selected().closest("form")?.querySelector<HTMLInputElement>('input[type="date"]')?.value;
-  expect(selected().value).toBe("First version");
+  const day = titleField().closest("form")?.querySelector<HTMLInputElement>('input[type="date"]')?.value;
+  expect(titleField().value).toBe("First version");
   if (action === "save") await fill("Original reviewed draft");
   else await choose("Delete");
   fixture.entries = [next];
@@ -467,7 +473,7 @@ it.each(["save", "skip", "remove"] as const)("requires a fresh review after a te
   expect(update).not.toHaveBeenCalled();
   expect(remove).not.toHaveBeenCalled();
   await vi.waitFor(() => expect(root.textContent).toContain("Look at it again"));
-  if (action === "save") expect(selected().value).toBe("Original reviewed draft");
+  if (action === "save") expect(titleField().value).toBe("Original reviewed draft");
   await choose("Cancel");
   await openEvent("Teammate changed it");
   if (action === "save") { await fill("New reviewed draft"); await choose("Save"); }
@@ -495,13 +501,13 @@ it.each(["keyboard", "drag", "resize"] as const)("does not overwrite a teammate'
   document.body.append(root);
   await act(async () => { render(<App />, root); });
   await vi.waitFor(() => expect(root.querySelector(".ev-body")).not.toBeNull());
-  const eventButton = () => root.querySelector<HTMLButtonElement>(".ev-body")!;
+  const eventButton = () => need(root.querySelector<HTMLButtonElement>(".ev-body"), "event button");
   const nudge = () => eventButton().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true, cancelable: true }));
   if (gesture !== "keyboard") {
-    root.querySelector<HTMLElement>(".cols")!.getBoundingClientRect = () => new DOMRect(0, 0, 700, 1344);
+    need(root.querySelector<HTMLElement>(".cols"), "day columns").getBoundingClientRect = () => new DOMRect(0, 0, 700, 1344);
     const day = Math.round((+start - +new Date(start.getFullYear(), start.getMonth(), start.getDate())) / 3600000);
     const x = 350, y = (gesture === "drag" ? day : day + 1) * 56;
-    const handle = gesture === "drag" ? eventButton() : root.querySelector<HTMLElement>(".ev-grip")!;
+    const handle = gesture === "drag" ? eventButton() : need(root.querySelector<HTMLElement>(".ev-grip"), "event grip");
     await act(() => {
       handle.dispatchEvent(new PointerEvent("pointerdown", { clientX: x, clientY: y, button: 0, bubbles: true }));
     });
@@ -624,7 +630,7 @@ it.each([
   const clock = vi.spyOn(Date, "now").mockReturnValue(+new Date(2027, month, date, 12));
   try {
     const dates = [0, 1, 2].map(offset => new Date(2027, month, date + offset));
-    expect((+dates[1]! - +dates[0]!) / 3_600_000, "fixture crosses the expected local day length").toBe(hours);
+    expect((+need(dates[1], "second date") - +need(dates[0], "first date")) / 3_600_000, "fixture crosses the expected local day length").toBe(hours);
     fixture.entries = dates.map((_, index) => {
       const start = +new Date(2027, month, date + index, 13);
       return { id: `agenda-${index}`, seq: 10 + index, at: start, by: "fixture",

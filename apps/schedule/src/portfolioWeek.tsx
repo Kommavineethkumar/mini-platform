@@ -111,7 +111,7 @@ export function usePortfolioWeek(scope: PortfolioWeekScope | null, ownsRoom: () 
     if (active) close(); else void list(null, scope);
   };
   const controls = scope && owner.current.ownsRoom() && (
-    <div class="show-row portfolio-schedule" role="group" aria-label="Shared portfolio milestones">
+    <fieldset class="show-row portfolio-schedule" aria-label="Shared portfolio milestones">
       <Button size="sm" kind="ghost" expanded={!!active} onClick={toggle}>
         {active ? "Hide shared portfolio milestones" : "Show shared portfolio milestones"}
       </Button>
@@ -126,7 +126,7 @@ export function usePortfolioWeek(scope: PortfolioWeekScope | null, ownsRoom: () 
           disabled={reading} onChange={event => select(event.currentTarget.value, active)}>
           <option value="">Choose a portfolio</option>
           {active.choices.map(choice => <option key={choice.id} value={choice.id}>
-            {active.choices.some(other => other.id !== choice.id && other.name === choice.name) ? choice.name + " (" + choice.id + ")" : choice.name}
+            {active.choices.some(other => other.id !== choice.id && other.name === choice.name) ? `${choice.name} (${choice.id})` : choice.name}
           </option>)}
         </select></label>
         <button type="button" class="btn sm" disabled={!active.selected}
@@ -136,7 +136,7 @@ export function usePortfolioWeek(scope: PortfolioWeekScope | null, ownsRoom: () 
         {reading && <span role="status">Checking this week's shared milestones…</span>}
         {active.phase === "ready" && <span role="status">{active.milestones.length ? "Read-only dates. Refresh to check for changes." : "No shared milestones in this week."}</span>}
       </>}
-    </div>
+    </fieldset>
   );
   return { controls, close, milestones: active?.milestones };
 }

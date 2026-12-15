@@ -104,6 +104,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- other apps' dates: outlined, dashed, never an event */
 .schedule-app .show-row { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); padding: 5px var(--sp-25); border-bottom: 1px solid var(--hair); }
+/* The portfolio row is a fieldset; drop the browser's fieldset margin, minimum width and frame so it looks like the other show rows. */
+.schedule-app fieldset.portfolio-schedule { margin: 0; min-inline-size: 0; border-width: 0 0 1px; }
 .schedule-app .show-row .lbl { color: var(--muted); font-size: var(--fs-sm); margin-right: var(--sp-05); }
 .schedule-app .chip { display: inline-flex; align-items: center; gap: 5px; height: auto; min-height: var(--hit-sm); padding: 3px 9px; border: 1px dashed var(--muted); border-radius: var(--c-chip-r, var(--r-pill)); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .schedule-app .chip.on { border-style: solid; border-color: var(--hair2, var(--hair)); background: var(--fill2, var(--raised)); color: var(--ink); }
