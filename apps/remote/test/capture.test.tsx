@@ -60,9 +60,11 @@ afterEach(() => { render(null, root); root.remove(); });
 describe("Capture on the phone", () => {
   it("types when the phone cannot recognise speech itself, and says so", async () => {
     await show({ d: digest(), online: true });
-    expect(q(".sl-row")?.textContent).toContain("Typing (your keyboard's mic works too)");
+    expect(q("#sl-hint")?.textContent).toBe("Your keyboard's mic works too.");
+    expect(q("textarea")?.getAttribute("aria-describedby")).toBe("sl-hint");
     expect(button("Speak")).toBeNull();
-    expect(q(".sl-row")?.textContent).toContain("online");
+    // Online is the calm state: no status line at all.
+    expect(q('.sl [role="status"]')).toBeNull();
   });
 
   it("an amber Where chip keeps Send asleep until the person chooses; then it lands as an Agent draft", async () => {
@@ -111,7 +113,7 @@ describe("Capture on the phone", () => {
 
   it("offline, a capture waits on the phone and says so, and goes once the link is back", async () => {
     await show({ d: digest(), online: false });
-    expect(q(".sl-row")?.textContent).toContain("offline: captures wait here");
+    expect(q('.sl [role="status"]')?.textContent).toBe("Offline: captures wait here");
     await type("Weekly plan: review the Dusk contrast on Friday");
     expect(q(".sl-why")?.textContent).toBe("Will land in Weekly plan › Notes, because you said “weekly plan”.");
     await press(q(".sl-send"));
@@ -187,7 +189,7 @@ describe("speech on the phone", () => {
 
   it("listens on the phone, shows what it heard, and an unsure word becomes a chip to settle", async () => {
     await show({ d: digest(), online: true, speech: { SpeechRecognition: FakeRec } });
-    expect(q(".sl-row")?.textContent).toContain("Speech: on this phone");
+    expect(q("#sl-hint")).toBeNull();
     await press(button("Speak"));
     const rec = FakeRec.instances[0];
     if (!rec) throw new Error("not listening");
