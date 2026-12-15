@@ -1994,6 +1994,9 @@ export class Controller {
     const seq = ++this.navSeq;
     this.retireAttachmentRead();
     const gen = this.failedSendGen;
+    const here = this.stillIn(this.mini.context?.workspace);
+    const scope = this.graphContextKey();
+    const mayAdopt = () => here() && scope === this.graphContextKey() && seq === this.navSeq && isCurrent();
     const sameBot = this.state.conv?.id === id;
     const summary = this.state.convs.find((c) => c.id === id);
     const cached = !sameBot && !opts.fresh ? this.chatCache.get(id) : undefined;
@@ -2117,7 +2120,7 @@ export class Controller {
     if (Array.isArray(outbox) && outbox.some((q) => q?.transfer)) void this.settleTransfers(id);
     const failedSend = pendingOf(outbox) ?? failedSendFallback;
     // Its unsent chips kept from before a reload (or a view that closed) come back with it.
-    const [runsOk] = await Promise.all([loadRunsP, this.adoptChatUnsent(id), refreshListP]);
+    const [runsOk] = await Promise.all([loadRunsP, this.adoptChatUnsent(id, mayAdopt), refreshListP]);
     if (!runsOk || seq !== this.navSeq || !isCurrent()) return false;
     const activeChats = new Set(Object.entries(this.state.sessions).filter(([, session]) => session.running).map(([chat]) => chat));
     const runs: Record<string, Run> = {};
@@ -2177,26 +2180,45 @@ export class Controller {
    * overwriting what it has now (its own chips, or a different draft) stays whole and stays that chat's (`fromConv`):
    * offered under Unsent messages for that chat, never dropped and never handed to a new chat on its own.
    */
-  private async adoptChatUnsent(id: string) {
+  private async adoptChatUnsent(id: string, current: () => boolean) {
     const kept = this.chatRecs.has(id) ? undefined : this.unsent.forChat(id);
-    if (!kept) return;
+    if (!kept || !current()) return;
     const got = await this.unsent.claim(kept.id).catch(() => ({ error: "gone" as const }));
     if (!("rec" in got)) return;
     const rec = got.rec;
     const words = rec.text.trim();
-    // The chat's own draft, read while the claimed record is still whole in storage (nothing below has taken it apart).
+    const keepWhole = (notice?: string) => {
+      this.unsent.release(rec.id, { kind: rec.kind, text: rec.text, attachments: rec.attachments, fromConv: id,
+        reviewedModelRoute: rec.reviewedModelRoute, lostImages: rec.lostImages });
+      if (notice && current()) this.note(notice);
+    };
+    if (!current()) { keepWhole(); return; }
+    // Check the draft while the claimed recovery is still whole. An unreadable draft is not an empty one.
     const rev = this.draftRevs.get(id);
-    const cur = words ? await this.draftOf(id).then((d) => d.trim(), () => undefined) : "";
-    if (this.chatRecs.has(id) || this.chipsFor(id).length) {
-      // Chips for it turned up meanwhile: the kept ones stay whole, and stay this chat's.
-      this.unsent.release(kept.id, { kind: rec.kind, text: rec.text, attachments: rec.attachments, fromConv: id, ...(rec.lostImages ? { lostImages: rec.lostImages } : {}) });
-      this.note("Unsent attachments kept for this chat by another view were not mixed into its current ones: they are kept under Unsent messages.");
+    const cur = words ? await this.draftOf(id, { requireReadable: true }).then(d => d.trim(), () => undefined) : "";
+    const newChips = () => this.chatRecs.has(id) || this.chipsFor(id).length > 0;
+    const sameDraft = () => current() && this.draftRevs.get(id) === rev;
+    if (!sameDraft()) { keepWhole(); return; }
+    if (cur === undefined) {
+      keepWhole("Could not check this chat’s draft. The recovered message is kept under Unsent messages.");
       return;
     }
-    if (rec.reviewedModelRoute && (cur !== "" || this.draftRevs.get(id) !== rev)) {
-      this.unsent.release(rec.id, { kind: "draft", text: rec.text, attachments: rec.attachments, fromConv: id,
-        reviewedModelRoute: rec.reviewedModelRoute, lostImages: rec.lostImages });
+    if (newChips()) {
+      keepWhole("Unsent attachments kept for this chat by another view were not mixed into its current ones: they are kept under Unsent messages.");
       return;
+    }
+    if (rec.reviewedModelRoute && cur !== "") { keepWhole(); return; }
+    if (words && !rec.reviewedModelRoute && cur === "") {
+      // A draft can arrive from another pane after the read. Use the same local write queue as edits and let
+      // the workspace-guarded CAS confirm absence at storage. Do not follow it with an unconditional write.
+      const saved = await this.chainDraftWrite(id, async () => {
+        if (!sameDraft() || newChips() || this.pendingDrafts.has(id)) return false;
+        return this.store.setDraftIfAbsent(id, rec.text);
+      }).catch(() => false);
+      if (!saved || !sameDraft() || newChips()) {
+        keepWhole("Could not confirm that the recovered message joined this chat’s draft. It is kept under Unsent messages.");
+        return;
+      }
     }
     this.chatRecs.set(id, kept.id);
     this.rememberRecoveredModel(rec);
@@ -2212,15 +2234,9 @@ export class Controller {
       this.set({ prefill: { text: rec.text, n: (this.state.prefill?.n ?? 0) + 1 } });
     }
     if (rec.kind === "sending") this.note("Attachments kept for this chat were on their way in a message that may already have been sent: check the chat before sending them again.");
-    if (words && !rec.reviewedModelRoute) {
-      // Its words go into the chat's draft only if it has none of its own and nothing was typed there meanwhile. Words
-      // that differ from the chat's draft are kept, whole, as a message of their own for this chat, in the same write
-      // that takes them out of this record: never overwritten, never lost.
-      if (cur === "" && this.draftRevs.get(id) === rev) this.storeBoundText(id, rec.text);
-      else if (cur !== words || this.draftRevs.get(id) !== rev) {
-        this.unsent.release(this.newKeptId(), { kind: rec.kind, text: rec.text, attachments: [], fromConv: id });
-        this.note("Words kept for this chat by another view differ from its current draft: they are kept under Unsent messages.");
-      }
+    if (words && !rec.reviewedModelRoute && cur && cur !== words) {
+      this.unsent.release(this.newKeptId(), { kind: rec.kind, text: rec.text, attachments: [], fromConv: id });
+      this.note("Words kept for this chat by another view differ from its current draft: they are kept under Unsent messages.");
     }
     void this.unsent.schedule(0);
   }
@@ -2984,7 +3000,7 @@ export class Controller {
   private persistDraft(id: string): Promise<number | undefined> {
     clearTimeout(this.draftTimers.get(id));
     this.draftTimers.delete(id);
-    const run = async () => {
+    return this.chainDraftWrite(id, async () => {
       if (!this.pendingDrafts.has(id)) return this.storedRevs.get(id);
       const text = this.pendingDrafts.get(id)!;
       const rev = this.draftRevs.get(id) ?? 0;
@@ -2993,7 +3009,10 @@ export class Controller {
       // Typed again while it was written: that newer text is still to be stored.
       if (this.draftRevs.get(id) === rev && this.pendingDrafts.get(id) === text) this.pendingDrafts.delete(id);
       return rev;
-    };
+    });
+  }
+
+  private chainDraftWrite<T>(id: string, run: () => Promise<T>): Promise<T> {
     const next = (this.draftChains.get(id) ?? Promise.resolve()).then(run, run);
     const tail = next.then(() => undefined, () => undefined);
     this.draftChains.set(id, tail);

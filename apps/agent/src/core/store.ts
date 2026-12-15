@@ -83,6 +83,7 @@ export interface ReconcileLogEntry extends ClaimReconcile {
 
 /** Reconcile records kept per bot (newest first). */
 const MAX_RECONCILE_ENTRIES = 100;
+const MAX_DRAFT_CHARS = 20_000;
 
 /**
  * The value of a bot's claim (`K.lock`): its owner (a run id `run_…` for a turn, a random id for a settings change).
@@ -2647,7 +2648,13 @@ export class AgentStore {
       await this.kv.delete?.(K.draft(convId));
       return;
     }
-    await this.kv.set(K.draft(convId), text.slice(0, 20_000));
+    await this.kv.set(K.draft(convId), text.slice(0, MAX_DRAFT_CHARS));
+  }
+
+  /** No replacement of a saved draft, and no truncation of a recovered message. */
+  async setDraftIfAbsent(convId: string, text: string): Promise<boolean> {
+    if (!text.trim() || text.length > MAX_DRAFT_CHARS || !this.kv.compareExchange) return false;
+    return this.kv.compareExchange(K.draft(convId), undefined, text);
   }
 
   /** Chats whose title or messages contain every word of `query` (newest first), with a short excerpt. */

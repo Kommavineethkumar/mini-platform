@@ -2,7 +2,7 @@
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { request as httpRequest } from "node:http";
 import { capturePlaybook, projectPlaybookMethod, publishPlaybook } from "../src/core/playbooks";
-import { MemoryKv } from "../src/core/store";
+import { K, MemoryKv } from "../src/core/store";
 import { AUTHOR_SECRET_TRANSCRIPT, PROJECT, TEAM_BRIEF_A, TEAM_BRIEF_B, authorRun, captureOptions } from "./playbookFixtures";
 import { parseLaunch } from "../src/core/launch";
 import { resolveRules } from "../src/core/work";
@@ -2500,6 +2500,113 @@ describe("sends are reserved in storage before they go out, and kept unsent mess
     expect(await c.draftOf(undefined)).toBe("Ship it");
     c.dispose();
   });
+
+  const seededAdoption = async (extra: Partial<Rec> & { reviewedModelRoute?: string; lostImages?: number } = {}) => {
+    const m = await make();
+    const id = "chat-draft-reopen";
+    await m.c.store.saveConversation({ id, title: "Reopen the brief", createdAt: 1, updatedAt: 1, history: [], items: [] });
+    const saved = { id: "kept_reopen", kind: "draft", text: "Older recovered wording", attachments: [chip("Recovered brief")],
+      at: 1, convId: id, ...extra };
+    m.data.set(RECOVERED, [saved]);
+    await m.c.refreshUnsent();
+    const exactHeld = () => recs(m.data).find(r => r.id === saved.id);
+    return { ...m, id, saved, exactHeld };
+  };
+
+  it.each(["ordinary", "reviewed"] as const)("P3841 does not replace an unreadable draft while reopening an %s recovery", async kind => {
+    const route = kind === "reviewed" ? { reviewedModelRoute: "provider::model", lostImages: 1 } : {};
+    const { c, id, saved, exactHeld, requests } = await seededAdoption(route);
+    await c.store.setDraft(id, "Newer saved wording");
+    const getDraft = vi.spyOn(c.store, "getDraft").mockRejectedValueOnce(new Error("Transient fixture read failure"));
+    try {
+      expect(await c.open(id)).toBe(true);
+      await c.flushDrafts();
+      expect(await c.store.getDraft(id), "an unreadable draft is not known empty").toBe("Newer saved wording");
+      expect(exactHeld(), "keep the whole original recovered entry").toMatchObject({
+        id: saved.id, fromConv: id, text: saved.text, attachments: saved.attachments, ...route,
+      });
+      expect(exactHeld()?.owner).toBeUndefined();
+      expect(c.state.attachments).toEqual([]);
+      expect(c.state.prefill).toBeUndefined();
+      expect(requests).toEqual([]);
+    } finally { getDraft.mockRestore(); await c.dispose(); }
+  });
+
+  it("P3841 preserves a newer durable draft saved by a second pane during the first pane’s read", async () => {
+    const { c, mini, id, saved, exactHeld, requests } = await seededAdoption();
+    const read = c.store.getDraft.bind(c.store);
+    const other = new Controller(mini as never, c.init);
+    let started!: () => void, release!: () => void;
+    const seen = new Promise<void>(resolve => { started = resolve; });
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const getDraft = vi.spyOn(c.store, "getDraft").mockImplementationOnce(async key => {
+      const first = await read(key);
+      expect(first).toBe("");
+      started();
+      await held;
+      return first;
+    });
+    const opening = c.open(id);
+    try {
+      await seen;
+      await other.store.setDraft(id, "Second pane's newer wording");
+      release();
+      expect(await opening).toBe(true);
+      await c.flushDrafts();
+      expect(await read(id), "an old empty read must not overwrite a newer durable draft").toBe("Second pane's newer wording");
+      expect(exactHeld(), "keep the whole original recovered entry").toMatchObject({
+        id: saved.id, fromConv: id, text: saved.text, attachments: saved.attachments,
+      });
+      expect(exactHeld()?.owner).toBeUndefined();
+      expect(c.state.attachments).toEqual([]);
+      expect(requests).toEqual([]);
+    } finally { release(); await opening; getDraft.mockRestore(); await other.dispose(); await c.dispose(); }
+  });
+
+  it.each(["denied", "unsupported", "lost reply after commit"] as const)(
+    "P3841 keeps the exact whole recovery when the atomic adoption is %s", async mode => {
+      const { c, mini, id, saved, exactHeld, requests } = await seededAdoption();
+      const cap = mini.cap.bind(mini);
+      const store = vi.spyOn(mini.kv, "set");
+      const exchange = vi.spyOn(mini, "cap").mockImplementation(async (service, op, arg) => {
+        if (service !== "storage.kv" || op !== "compareExchange" || arg.key !== K.draft(id)) return cap(service, op, arg);
+        expect(arg).toMatchObject({ expectedWorkspace: "local:w", replacement: { present: true, value: saved.text }, expected: { present: false } });
+        if (mode === "denied") return { swapped: false };
+        if (mode === "unsupported") return {};
+        await cap(service, op, arg);
+        throw new Error("Fixture successfully stored the draft but lost the reply");
+      });
+      try {
+        expect(await c.open(id)).toBe(true);
+        await c.flushDrafts();
+        expect(exactHeld(), "keep the whole original recovered entry").toMatchObject({
+          id: saved.id, fromConv: id, text: saved.text, attachments: saved.attachments,
+        });
+        expect(exactHeld()?.owner).toBeUndefined();
+        expect(c.state.attachments).toEqual([]);
+        expect(await c.store.getDraft(id)).toBe(mode === "lost reply after commit" ? saved.text : "");
+        expect(exchange.mock.calls.filter(([, , value]) => value?.key === K.draft(id))).toHaveLength(1);
+        expect(store.mock.calls.some(([key]) => key === K.draft(id))).toBe(false);
+        expect(requests).toEqual([]);
+      } finally { exchange.mockRestore(); store.mockRestore(); await c.dispose(); }
+    },
+  );
+
+  it.each(["confirmed absent", "attachments only"] as const)(
+    "P3841 keeps ordinary unsent adoption working when the local draft is %s", async mode => {
+      const { c, mini, id, saved, exactHeld, requests } = await seededAdoption(mode === "attachments only" ? { text: "" } : {});
+      const exchange = vi.spyOn(mini, "cap");
+      try {
+        expect(await c.open(id)).toBe(true);
+        await c.flushDrafts();
+        expect(await c.store.getDraft(id)).toBe(saved.text);
+        expect(c.state.attachments).toEqual(saved.attachments);
+        expect(exactHeld()).toMatchObject({ convId: id, text: "", attachments: saved.attachments, owner: me(c) });
+        expect(requests).toEqual([]);
+        if (mode === "attachments only") expect(exchange.mock.calls.filter(([, , value]) => value?.key === K.draft(id))).toEqual([]);
+      } finally { exchange.mockRestore(); await c.dispose(); }
+    },
+  );
 
   it("words kept for a chat that has a different draft of its own are kept as a message of their own for that chat", async () => {
     const m = await make();
