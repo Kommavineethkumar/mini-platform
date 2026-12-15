@@ -11,6 +11,7 @@ import type { Conversation, ConvItem, FileSnapshot, KvStore, ModelMessage, Run, 
 import { ReplayKept, type KeptSource } from "../src/ui/ReplayKept";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
+import { pickMore } from "./headerMore";
 
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
@@ -213,7 +214,7 @@ const snapsLeft = (data: Map<string, unknown>) => [...data.keys()].filter((k) =>
 
 async function openKept(c: Controller) {
   await act(() => render(<Chat c={c} />, root));
-  await click(btn("Replay"));
+  await pickMore("Replay");
   await settleUntil(() => !!btn("Show what this chat keeps"));
 }
 

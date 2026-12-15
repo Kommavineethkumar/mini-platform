@@ -10,6 +10,7 @@ import { worldSteps } from "../src/core/replay-world";
 import { ReplayToStep, type ToStepSource } from "../src/ui/ReplayToStep";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
+import { pickMore } from "./headerMore";
 
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
@@ -127,7 +128,7 @@ const heading = () => world()?.querySelector("#ag-replay-world-h")?.textContent 
 const steps = () => [...(world()?.querySelectorAll<HTMLButtonElement>(".ag-replay-world-step") ?? [])];
 const panel = () => world()?.querySelector<HTMLElement>(".ag-replay-tostep");
 const inPanel = (text: string) => [...(panel()?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim().startsWith(text));
-const open = async () => { await click(btn("Replay")); await settleUntil(() => !!slider() && !!world()?.querySelector(".ag-replay-world-file")); };
+const open = async () => { await pickMore("Replay"); await settleUntil(() => !!slider() && !!world()?.querySelector(".ag-replay-world-file")); };
 const pickStep = async (i: number, title: string) => { await click(steps()[i]); await settleUntil(() => heading().includes(title)); };
 
 describe("Replay: rewind files to here", () => {

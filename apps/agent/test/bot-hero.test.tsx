@@ -9,6 +9,7 @@ import type { BotHealth } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
 import { HERO_BOTS_MAX } from "../src/ui/bots/Home";
 import { Controller } from "../src/ui/controller";
+import { moreOn } from "./headerMore";
 
 function stub() {
   const data = new Map<string, unknown>();
@@ -55,7 +56,6 @@ const click = async (el: Element | null | undefined) => {
 };
 
 const all = <T extends Element = HTMLElement>(sel: string) => [...root.querySelectorAll<T>(sel)];
-const bots = () => one<HTMLButtonElement>('header button[aria-label="Bots"]');
 
 
 /** A controller with the whole chat drawn, and no bot yet. */
@@ -147,7 +147,7 @@ describe("the empty chat screen's bots", () => {
     expect(more).toBeDefined();
     await click(more);
     expect(one(".bots-home")).not.toBeNull();
-    expect(bots()?.getAttribute("aria-pressed")).toBe("true");
+    expect(await moreOn("Bots")).toBe(true);
   });
 
   it("has no pointer to the rest when every bot fits", async () => {

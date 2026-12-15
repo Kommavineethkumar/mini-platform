@@ -29,11 +29,11 @@ import { lazyModule } from "./lazy";
 import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
 import { TURN_RAIL_MAX, TURN_RAIL_PANE_MIN, TurnRail } from "./TurnRail";
 import { pinChat, useThreadPlace } from "./chatPlace";
-import { CheckpointPicker, CheckpointsControl } from "./Checkpoints";
+import { CheckpointPicker } from "./Checkpoints";
 import { ReplayButton, ReplayUndoToast } from "./Replay";
 import { ReplayBranchPeek } from "./ReplayBranchPeek";
 import { replayLocked } from "./replayModel";
-import { ReplayControl, ReplayScrubber, replayLaterProps } from "./ReplayScrubber";
+import { ReplayScrubber, replayLaterProps } from "./ReplayScrubber";
 import { RunSummaryCard } from "./RunSummaryCard";
 import { Rewind } from "./RunReceipt";
 import { AgentsStrip } from "./agents/AgentsStrip";
@@ -224,31 +224,48 @@ function useCompactBar(el: { current: HTMLElement | null }): boolean {
   return compact;
 }
 
-/** One entry of the header's More menu: what a button of the wide bar does, under the same name. */
-export interface BarItem { icon: string; label: string; onPick: () => void; on?: boolean; disabled?: boolean; sep?: boolean }
+/** One entry of the header's More menu, under the name its button had. `extra`: kept behind the menu's own "More…" row. */
+export interface BarItem { icon: string; label: string; onPick: () => void; on?: boolean; disabled?: boolean; sep?: boolean; extra?: boolean }
 
 const MORE_WIDTH = 240;
 
-/** The header's More button at a narrow width: the bar's other buttons as a menu (the kit's Popover), each under its own name. */
-export function HeaderMore({ items, color }: { items: readonly BarItem[]; color?: string | undefined }) {
+/**
+ * The header's More button, at every width: the daily pages and tools as a menu (the kit's Popover), each under its own
+ * name, and the rarer ones behind a "More…" row that shows them in place. `attention`: a quiet dot on the button, and its
+ * tooltip says why.
+ */
+export function HeaderMore({ items, color, attention }: { items: readonly BarItem[]; color?: string | undefined; attention?: string | undefined }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const [more, setMore] = useState(false);
+  const daily = items.filter((it) => !it.extra);
+  const extra = items.filter((it) => it.extra);
+  // "More…" swaps itself for the rows it was hiding, so focus moves to the first of them rather than being lost.
+  useEffect(() => {
+    if (!more || !at) return;
+    const rows = document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More"] [role="menuitem"]');
+    rows[daily.length]?.focus();
+  }, [more]);
   if (!items.length) return null;
+  const close = () => { setAt(null); setMore(false); };
+  const row = (it: BarItem) => [
+    it.sep ? <MenuSep key={`sep-${it.label}`} /> : null,
+    <MenuItem key={it.label} icon={it.icon} check={it.on} disabled={it.disabled} onClick={() => { close(); it.onPick(); }}>{it.label}</MenuItem>,
+  ];
   return (
-    <>
-      <IconButton icon="more" label="More" haspopup="menu" expanded={!!at} color={color}
+    <span class="ag-more-wrap">
+      <IconButton icon="more" label="More" title={attention ? `More (${attention})` : undefined} haspopup="menu" expanded={!!at} color={color}
         onClick={(e) => {
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-          setAt(at ? null : { x: r.right - MORE_WIDTH, y: r.bottom + 4 });
+          if (at) close(); else setAt({ x: r.right - MORE_WIDTH, y: r.bottom + 4 });
         }} />
+      {attention && <span class="ag-attn-dot ag-more-dot" data-attn="" aria-hidden="true" />}
       {at && (
-        <Popover x={at.x} y={at.y} width={MORE_WIDTH} label="More" onClose={() => setAt(null)}>
-          {items.map((it) => [
-            it.sep ? <MenuSep key={`sep-${it.label}`} /> : null,
-            <MenuItem key={it.label} icon={it.icon} check={it.on} disabled={it.disabled} onClick={() => { setAt(null); it.onPick(); }}>{it.label}</MenuItem>,
-          ])}
+        <Popover x={at.x} y={at.y} width={MORE_WIDTH} label="More" onClose={close}>
+          {daily.map(row)}
+          {extra.length > 0 && (more ? extra.map(row) : <MenuItem key="more…" icon="more" onClick={() => setMore(true)}>More…</MenuItem>)}
         </Popover>
       )}
-    </>
+    </span>
   );
 }
 
@@ -927,26 +944,28 @@ export function Chat({ c }: { c: Controller }) {
   });
   const laterIdx = scrubbing?.laterFrom && conv ? conv.items.findIndex((x) => x.id === scrubbing.laterFrom) : -1;
   const later = (i: number) => replayLaterProps(laterIdx >= 0 && i >= laterIdx);
-  // A narrow column (a phone, a third-width pane): the header keeps the list toggle, the run's state, Stop, Following, More
-  // and New chat on one row, and the other buttons go under More, each under its own name. It never wraps over the thread.
+  // The header keeps the list toggle, the run's state, Stop, Following, the palette, the Inspector, More and New chat on one
+  // row at every width; the pages and the other tools are rows of More, each under its own name, the rarer ones behind
+  // its "More…". A narrow column (a phone, a third-width pane) only crops the title and squares Stop: it never wraps.
   const mainRef = useRef<HTMLElement>(null);
   const compact = useCompactBar(mainRef);
   const togglePage = (p: "tasks" | "playbooks" | "bots" | "mail" | "work") => setPage(page === p ? "chat" : p);
-  const moreItems: BarItem[] = compact ? [
+  // The chat list has its own Tasks button (with the count); while it is closed, Tasks is a row of More, and More carries the count.
+  const runningChats = Object.values(s.sessions).filter((x) => x.running).length;
+  const moreAttention = !listOpen && runningChats > 1 ? `${runningChats} tasks running` : undefined;
+  const moreItems: BarItem[] = [
     ...(!listOpen ? [{ icon: "list", label: "Tasks", on: page === "tasks", onPick: () => togglePage("tasks") }] : []),
     { icon: "book", label: "Playbooks", on: page === "playbooks", onPick: () => togglePage("playbooks") },
     { icon: "agent", label: "Bots", on: page === "bots", onPick: () => togglePage("bots") },
-    { icon: "mail", label: "Bot mail", on: page === "mail", onPick: () => togglePage("mail") },
-    { icon: "kanban", label: "Bot work", on: page === "work", onPick: () => togglePage("work") },
-    ...(v2 ? [{ icon: "search", label: "Command palette", sep: true, on: !!s.paletteOpen, onPick: () => c.togglePalette() }] : []),
-    ...(page === "chat" && conv ? [{ icon: "beside", label: "Side question", on: asideOpen, onPick: () => { setLookOpen(false); setAsideOpen((v) => !v); } }] : []),
-    { icon: "gear", label: "Appearance", on: lookOpen, onPick: () => setLookOpen((v) => !v) },
-    ...(page === "chat" && conv && checkpoints ? [{ icon: "flag", label: s.checkpointsOpen ? "Hide checkpoints" : "Checkpoints: rewind to a turn, or add a checkpoint", on: !!s.checkpointsOpen, onPick: () => c.toggleCheckpoints() }] : []),
-    ...(replay !== undefined && page === "chat" && conv ? [{ icon: "history", label: "Replay", on: !!scrubbing, disabled: replay, onPick: () => setScrub(scrubbing ? null : { convId: conv.id }) }] : []),
-    ...(currentRun ? [{ icon: "history", label: "Open run inspector", onPick: () => openRun(c, currentRun.id) }] : []),
-    ...(v2 ? [{ icon: "info", label: "Inspector", on: !!s.inspectorOpen, onPick: () => c.toggleInspector() }] : []),
     { icon: "note", label: "Memory", on: s.memory.open, onPick: () => void c.openMemory() },
-  ] : [];
+    ...(page === "chat" && conv ? [{ icon: "beside", label: "Side question", on: asideOpen, onPick: () => { setLookOpen(false); setAsideOpen((v) => !v); } }] : []),
+    ...(replay !== undefined && page === "chat" && conv ? [{ icon: "history", label: "Replay", on: !!scrubbing, disabled: replay, onPick: () => setScrub(scrubbing ? null : { convId: conv.id }) }] : []),
+    { icon: "mail", label: "Bot mail", on: page === "mail", extra: true, onPick: () => togglePage("mail") },
+    { icon: "kanban", label: "Bot work", on: page === "work", extra: true, onPick: () => togglePage("work") },
+    ...(page === "chat" && conv && checkpoints ? [{ icon: "flag", label: "Checkpoints", on: !!s.checkpointsOpen, extra: true, onPick: () => c.toggleCheckpoints() }] : []),
+    ...(currentRun ? [{ icon: "history", label: "Open run inspector", extra: true, onPick: () => openRun(c, currentRun.id) }] : []),
+    { icon: "gear", label: "Appearance", on: lookOpen, extra: true, onPick: () => setLookOpen((v) => !v) },
+  ];
 
   return (
     <div class={`ag-shell ag-workspace${drawer ? " list-drawer" : ""}`}>
@@ -993,13 +1012,6 @@ export function Chat({ c }: { c: Controller }) {
               <span class="ag-follow-word">{s.followRemote !== false ? "Following" : "Follow"}</span>
             </Button>
           )}
-          {!compact && <>
-            {!listOpen && <IconButton icon="list" label="Tasks" active={page === "tasks"} pressed={page === "tasks"} color={onArt} onClick={() => setPage(page === "tasks" ? "chat" : "tasks")} />}
-            <IconButton icon="book" label="Playbooks" active={page === "playbooks"} pressed={page === "playbooks"} color={onArt} onClick={() => setPage(page === "playbooks" ? "chat" : "playbooks")} />
-            <IconButton icon="agent" label="Bots" active={page === "bots"} pressed={page === "bots"} color={onArt} onClick={() => setPage(page === "bots" ? "chat" : "bots")} />
-            <IconButton icon="mail" label="Bot mail" active={page === "mail"} pressed={page === "mail"} color={onArt} onClick={() => setPage(page === "mail" ? "chat" : "mail")} />
-            <IconButton icon="kanban" label="Bot work" active={page === "work"} pressed={page === "work"} color={onArt} onClick={() => setPage(page === "work" ? "chat" : "work")} />
-          </>}
           {/* Narrow, Stop is a square button like the rest (its name is still "Stop"), so the bar holds one row. */}
           {page === "chat" && s.session.running && (compact
             ? <IconButton icon="stop" label="Stop" color={onArt} onClick={() => c.stop()} />
@@ -1012,17 +1024,9 @@ export function Chat({ c }: { c: Controller }) {
                 {s.foreignStop === foreign.runId ? "Stopping…" : "Stop"}
               </Button>
             ))}
-          {!compact && <>
-            {v2 && <IconButton icon="search" label="Command palette" haspopup="dialog" expanded={!!s.paletteOpen} color={onArt} onClick={() => c.togglePalette()} />}
-            {page === "chat" && conv && <IconButton icon="beside" label="Side question" haspopup="dialog" expanded={asideOpen} color={onArt} onClick={() => { setLookOpen(false); setAsideOpen((v) => !v); }} />}
-            <IconButton icon="gear" label="Appearance" haspopup="dialog" expanded={lookOpen} color={onArt} onClick={() => setLookOpen((v) => !v)} />
-            {page === "chat" && conv && checkpoints && <CheckpointsControl open={!!s.checkpointsOpen} color={onArt} onToggle={() => c.toggleCheckpoints()} />}
-            {replay !== undefined && page === "chat" && conv && <ReplayControl open={!!scrubbing} locked={replay} onToggle={() => setScrub(scrubbing ? null : { convId: conv.id })} />}
-            {currentRun && <IconButton icon="history" label="Open run inspector" onClick={() => openRun(c, currentRun.id)} />}
-            {v2 && <IconButton icon="info" label="Inspector" active={!!s.inspectorOpen} pressed={!!s.inspectorOpen} color={onArt} onClick={() => c.toggleInspector()} />}
-            <IconButton icon="note" label="Memory" color={onArt} onClick={() => void c.openMemory()} active={s.memory.open} pressed={s.memory.open} />
-          </>}
-          {compact && <HeaderMore items={moreItems} color={onArt} />}
+          {v2 && <IconButton icon="search" label="Command palette" haspopup="dialog" expanded={!!s.paletteOpen} color={onArt} onClick={() => c.togglePalette()} />}
+          {v2 && <IconButton icon="info" label="Inspector" active={!!s.inspectorOpen} pressed={!!s.inspectorOpen} color={onArt} onClick={() => c.toggleInspector()} />}
+          <HeaderMore items={moreItems} color={onArt} attention={moreAttention} />
           {!hero && <IconButton icon="edit" label="New chat" onClick={() => { c.newChat(); setPage("chat"); }} />}
         </header>
         {page === "tasks" ? <LazyTasks c={c} onOpenChat={() => setPage("chat")} /> : page === "playbooks" ? <LazyPlaybooksPage c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <LazyMailView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} /> : page === "work" ? <LazyWorkView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} />

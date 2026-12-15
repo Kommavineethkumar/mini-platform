@@ -44,11 +44,6 @@ export function rewoundLine(r: Extract<RewindOutcome, { ok: true }>): string {
   return parts.join(" ");
 }
 
-/** The header's control: shows and hides the picker. */
-export function CheckpointsControl({ open, onToggle, color }: { open: boolean; onToggle: () => void; color?: string | undefined }) {
-  return <IconButton icon="flag" label={open ? "Hide checkpoints" : "Checkpoints: rewind to a turn, or add a checkpoint"} active={open} pressed={open} color={color} onClick={onToggle} />;
-}
-
 type Target = { itemId: string; kept: number; label?: string; key: string };
 
 export interface CheckpointPickerProps {

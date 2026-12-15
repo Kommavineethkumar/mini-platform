@@ -6,6 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
+import { closeMore, moreRow, pickMore } from "./headerMore";
 
 function stub() {
   const data = new Map<string, unknown>();
@@ -53,7 +54,6 @@ const click = async (el: Element | null | undefined) => {
 };
 
 
-const header = (label: string) => one<HTMLButtonElement>(`header button[aria-label="${label}"]`);
 const pageButton = (name: string) => [...root.querySelectorAll<HTMLButtonElement>(".mini-empty button")].find((b) => b.textContent?.trim() === name);
 const filter = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find((b) => b.textContent?.trim() === name && !b.closest("header"));
 const listNote = () => one(".ag-list .mini-empty-panel");
@@ -68,15 +68,17 @@ async function start() {
 }
 
 describe("Mail and Work before a bot exists", () => {
-  it("are in the header from the start", async () => {
+  it("are rows of the header's More menu from the start", async () => {
     await start();
-    expect(header("Bot mail")).not.toBeNull();
-    expect(header("Bot work")).not.toBeNull();
+    expect(await moreRow("Bot mail")).toBeTruthy();
+    expect(await moreRow("Bot work")).toBeTruthy();
+    await closeMore();
   });
 
   it("Mail says what it is for and offers to make a bot", async () => {
     await start();
-    await click(header("Bot mail"));
+    await pickMore("Bot mail");
+    await settle();
     await vi.waitFor(() => { expect(one(".mini-empty .et")?.textContent?.trim()).toBe("No bots yet"); });
     expect(one(".mini-empty")?.textContent).toContain("mail");
     await click(pageButton("New bot"));
@@ -85,18 +87,20 @@ describe("Mail and Work before a bot exists", () => {
 
   it("Work says what it is for and offers to make a bot", async () => {
     await start();
-    await click(header("Bot work"));
+    await pickMore("Bot work");
+    await settle();
     await vi.waitFor(() => { expect(one(".mini-empty .et")?.textContent?.trim() ?? "").toMatch(/^(No bots yet|Team work only)$/); });
     await click(pageButton("New bot"));
     expect(sheet("New bot")).not.toBeNull();
   });
 
-  it("stay in the header once a bot exists", async () => {
+  it("stay in the header's More menu once a bot exists", async () => {
     const c = await start();
     await act(async () => { await c.createBot("Scout", "Researcher", "Be brief", { mode: "ask" }); });
     await settle();
-    expect(header("Bot mail")).not.toBeNull();
-    expect(header("Bot work")).not.toBeNull();
+    expect(await moreRow("Bot mail")).toBeTruthy();
+    expect(await moreRow("Bot work")).toBeTruthy();
+    await closeMore();
   });
 });
 
