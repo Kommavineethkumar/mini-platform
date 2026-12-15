@@ -565,6 +565,7 @@ export class Controller {
   constructor(readonly mini: Mini, readonly init: InitInfo) {
     this.mailPort = createMailPort(mini);
     const workspace = mini.context?.workspace;
+    this.storageWorkspace = workspace;
     this.selWorkspace = workspace;
     this.progressPreviewScope = this.graphContextKey();
     const platform = createUiPlatform({ mini, token: init.token, hostUrl: init.hostUrl, onEvent: (e) => this.onEvent(e), onBudget: (q, signal) => this.askBudget(q, signal), mail: this.mailPort });
@@ -1120,6 +1121,8 @@ export class Controller {
 
   /** The workspace whose selection is being kept (follows the "context" event). */
   private selWorkspace: string | undefined;
+  /** The exact workspace bound to this view's storage port. */
+  private readonly storageWorkspace: string | undefined;
 
   /**
    * The chat that was in front in this workspace, if it is still listed. A saved one that is gone (deleted meanwhile)
@@ -8744,8 +8747,8 @@ export class Controller {
   /**
    * Clear the unsent message shown. A bot's journaled one goes only while it is still there exactly as shown (admitted
    * or not, under the bot's claim): one a run admitted after this view showed it unadmitted may have been sent, so it is
-   * never erased on the strength of the stale view. What follows the clear is for its own chat and session only: the
-   * chat on screen (another one, if the person moved on meanwhile) is never touched.
+   * never erased on the strength of the stale view. An ordinary chat compares the whole reviewed saved copy atomically
+   * so a newer failure in another pane cannot be lost. Only the original review receives the result.
    */
   async discardFailedSend() {
     const id = this.state.conv?.id;
@@ -8772,9 +8775,29 @@ export class Controller {
         this.set({ failedSend: pendingOf(remaining) });
         if (changed) this.set({ error: "That message changed in the meantime (a run may have taken it), so it was not cleared. Check it again." });
       } else {
-        await this.platform.store.delete?.(K.failedSend(id));
-        sess.clearFailure();
-        if (shown()) this.set({ failedSend: undefined });
+        const workspace = this.storageWorkspace, nav = this.navSeq, session = this.state.session;
+        const here = this.stillIn(workspace);
+        const reviewed = () => here() && nav === this.navSeq && shown() && this.state.failedSend === q;
+        const changed = "That saved copy changed. Review the current copy before clearing it.";
+        const unconfirmed = "Could not confirm the clear. Reopen the chat to check the saved copy.";
+        if (!reviewed()) return;
+        const key = K.failedSend(id);
+        try {
+          const swapped = workspace ? await this.platform.store.compareExchange?.(key, q, undefined) : undefined;
+          if (!reviewed()) return;
+          if (swapped === true) {
+            if (this.state.session === session) sess.clearFailure();
+            this.set({ failedSend: undefined, ...(this.state.error === changed || this.state.error === unconfirmed ? { error: undefined } : {}) });
+          } else if (swapped === false) {
+            const latest = await this.platform.store.get<Queued>(key);
+            if (!reviewed()) return;
+            if (typeof latest?.id === "string" && !latest.id.startsWith("out_") && typeof latest.text === "string") {
+              this.set({ failedSend: latest, error: changed });
+            } else this.set({ error: unconfirmed });
+          } else this.set({ error: unconfirmed });
+        } catch {
+          if (reviewed()) this.set({ error: unconfirmed });
+        }
       }
     } catch (e) { if (shown()) this.set({ error: `Could not clear unsent message: ${errMessage(e)}` }); }
   }

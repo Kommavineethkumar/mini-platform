@@ -76,6 +76,94 @@ const lastUser = (r: CompleteRequest) => {
   return typeof m.content === "string" ? m.content : JSON.stringify(m.content);
 };
 
+describe("P3788 ordinary saved failed copy", () => {
+  const chat = { id: "conv_failed_copy", title: "Saved failed message", createdAt: 1, updatedAt: 1, history: [], items: [] };
+  const key = `failed-send:${chat.id}`;
+  const first = { id: "q1", text: "the same words", queuedAt: 10 };
+
+  async function saved() {
+    const m = await make();
+    await m.c.store.saveConversation(chat);
+    await m.mini.kv.set(key, first);
+    expect(await m.c.open(chat.id)).toBe(true);
+    expect(m.c.state.failedSend).toEqual(first);
+    return m;
+  }
+
+  it("keeps a different saved record with the same wording until a new deliberate clear", async () => {
+    const m = await saved();
+    const clear = vi.spyOn(m.c.session, "clearFailure");
+    const del = vi.spyOn(m.mini.kv, "delete");
+    const cap = vi.spyOn(m.mini, "cap");
+    try {
+      const newer = { ...first, id: "q2", queuedAt: 20 };
+      await m.mini.kv.set(key, newer);
+      await m.c.discardFailedSend();
+      expect(await m.mini.kv.get(key), "keep the newer exact saved copy").toEqual(newer);
+      expect(m.c.state.failedSend).toEqual(newer);
+      expect(m.c.state.error).toBe("That saved copy changed. Review the current copy before clearing it.");
+      expect(clear).not.toHaveBeenCalled();
+      expect(cap).toHaveBeenCalledWith("storage.kv", "compareExchange", {
+        key, expected: { present: true, value: first }, replacement: { present: false }, expectedWorkspace: "local:w",
+      });
+      await m.c.discardFailedSend();
+      expect(await m.mini.kv.get(key)).toBeUndefined();
+      expect(m.c.state.failedSend).toBeUndefined();
+      expect(m.c.state.error).toBeUndefined();
+      expect(clear).toHaveBeenCalledTimes(1);
+      expect(del).not.toHaveBeenCalledWith(key, expect.anything());
+      expect(m.requests).toHaveLength(0);
+    } finally { await m.done(); }
+  });
+
+  it("compares the whole copy even when a different pane reuses the queue ID and words during Clear", async () => {
+    const m = await saved();
+    const clear = vi.spyOn(m.c.session, "clearFailure");
+    const cap = m.mini.cap, del = m.mini.kv.delete;
+    let entered!: () => void, release!: () => void;
+    const reached = new Promise<void>((resolve) => { entered = resolve; });
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    vi.spyOn(m.mini, "cap").mockImplementation(async (service, operation, args) => {
+      if (service === "storage.kv" && operation === "compareExchange" && args.key === key) { entered(); await held; }
+      return cap(service, operation, args);
+    });
+    vi.spyOn(m.mini.kv, "delete").mockImplementation(async (k) => {
+      if (k === key) { entered(); await held; }
+      await del(k);
+    });
+    try {
+      const discarding = m.c.discardFailedSend();
+      await reached;
+      const newer = { ...first, queuedAt: 20 };
+      await m.mini.kv.set(key, newer);
+      release();
+      await discarding;
+      expect(await m.mini.kv.get(key), "keep the different record that reuses ID and text").toEqual(newer);
+      expect(m.c.state.failedSend).toEqual(newer);
+      expect(clear).not.toHaveBeenCalled();
+      expect(m.requests).toHaveLength(0);
+    } finally { release(); await m.done(); }
+  });
+
+  it("does not fall back to deleting when the Host cannot confirm atomic storage", async () => {
+    const m = await saved();
+    const clear = vi.spyOn(m.c.session, "clearFailure");
+    const cap = m.mini.cap;
+    vi.spyOn(m.mini, "cap").mockImplementation(async (service, operation, args) => {
+      if (service === "storage.kv" && operation === "compareExchange" && args.key === key) return {};
+      return cap(service, operation, args);
+    });
+    try {
+      await m.c.discardFailedSend();
+      expect(await m.mini.kv.get(key), "keep the reviewed copy on unsupported storage").toEqual(first);
+      expect(m.c.state.failedSend).toEqual(first);
+      expect(m.c.state.error).toBe("Could not confirm the clear. Reopen the chat to check the saved copy.");
+      expect(clear).not.toHaveBeenCalled();
+      expect(m.requests).toHaveLength(0);
+    } finally { await m.done(); }
+  });
+});
+
 describe("P83 pinned shared launch", () => {
   it("launches the fresh pinned revision with the teammate's data and leaves a durable receipt, but not after retirement", async () => {
     const m = await make();
