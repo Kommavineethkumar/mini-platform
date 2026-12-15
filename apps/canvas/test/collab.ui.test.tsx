@@ -2595,7 +2595,7 @@ describe("Canvas chat", () => {
     try {
       await click(button("Send"));
       await waitFor(() => expect(button("Retry cleanup")).not.toBeNull());
-      expect(host.textContent).toContain("Portal confirmed delivery");
+      expect(host.textContent).toContain("Delivered. Retry to clear the saved copy");
       expect(host.textContent).not.toContain("This send is not confirmed");
       expect(chat.posts).toHaveLength(1);
       expect(chat.messages).toHaveLength(1);

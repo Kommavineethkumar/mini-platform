@@ -624,6 +624,11 @@ it("does not save unfinished Canvas chat text while the keyboard is composing", 
   const save = [...root.querySelectorAll("button")].find(button => button.textContent === "Save draft on this device");
   if (!input || !save) throw new Error("Missing chat draft controls");
   await vi.waitFor(() => expect(input.disabled).toBe(false));
+  // Send stands alone in the composer row; the draft buttons wait in a folded "Draft options", still in the page.
+  const options = save.closest("details");
+  expect(options?.querySelector("summary")?.textContent).toBe("Draft options");
+  expect(options?.open, "with no saved draft the options stay folded").toBe(false);
+  expect([...(input.closest("form")?.querySelectorAll("button") ?? [])].filter(b => !b.closest("details")).map(b => b.textContent)).toEqual(["Send"]);
   const type = (text: string) => {
     input.value = text;
     input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -644,6 +649,8 @@ it("does not save unfinished Canvas chat text while the keyboard is composing", 
   expect(write).toHaveBeenCalledExactlyOnceWith("draft", undefined,
     expect.objectContaining({ text: "完成した文字", picked: [] }), "fixture-workspace");
   expect(send).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(options?.open, "a saved draft opens the options").toBe(true));
+  expect([...(options?.querySelectorAll("button") ?? [])].map(b => b.textContent)).toEqual(["Save draft on this device", "Discard saved draft"]);
 });
 
 it.each(["reordered", "removed with remaining suggestions", "removed with no suggestions"] as const)(

@@ -12,6 +12,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The notes under the toolbar share one slot; the rest wait behind a quiet "Show N more notes". */
 .canvas-app .canvas-notes { flex: none; display: flex; flex-direction: column; min-height: 0; }
 .canvas-app .canvas-notes .note-more { align-self: flex-start; margin: var(--sp-05) var(--sp-3); color: var(--muted); }
+/* A quiet fold for options most people skip (chat draft options, workshop decision options). */
+.canvas-app details.set-disc > summary { cursor: pointer; color: var(--muted); font-size: var(--fs-sm); }
 /* One surface (labs): where else the selected sticky lives */
 .canvas-app .surface-strip { flex: none; margin: 0; min-inline-size: 0; border: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--hair); color: var(--ink2); font-size: var(--fs-sm); }
 .canvas-app .surface-strip .grow { flex: 1; }
