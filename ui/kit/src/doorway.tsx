@@ -48,7 +48,10 @@ function sameTrack<P extends DoorPeerLike>(a: DoorTrack<P>, b: DoorTrack<P>): bo
  * Follow a presence list (a room's `presence()`, a live session's people) and keep the Doorway model of it: who is
  * arriving, here, coming back or just left, what to announce, and what changed while this frame was hidden.
  */
-export function useDoorway<P extends DoorPeerLike>(peers: readonly P[], o?: DoorOpts): Doorway<P> {
+export function useDoorway<P extends DoorPeerLike>(
+  peers: readonly P[],
+  o?: DoorOpts & { returnSource?: { freshPresence?(): readonly P[] } | null },
+): Doorway<P> {
   const [track, setTrack] = useState<DoorTrack<P>>(() => trackPresence<P>(null, peers, Date.now(), o).track);
   const ref = useRef(track);
   ref.current = track;
@@ -57,19 +60,33 @@ export function useDoorway<P extends DoorPeerLike>(peers: readonly P[], o?: Door
   const hidden = useRef(frameHidden());
   const missed = useRef<DoorEvent<P>[]>([]);
   const first = useRef(true);
+  const source = useRef(o?.returnSource);
   const opts = useRef(o);
   opts.current = o;
 
   useEffect(() => {
+    // A regular SDK presence event can race the timer that removes another, already expired peer.
+    const current = hidden.current ? peers : o?.returnSource?.freshPresence?.() ?? peers;
+    if (source.current !== o?.returnSource) {
+      source.current = o?.returnSource;
+      missed.current = [];
+      hidden.current = frameHidden();
+      const next = trackPresence<P>(null, current, Date.now(), opts.current).track;
+      ref.current = next;
+      setTrack(next);
+      setSaid("");
+      setAway(null);
+      return;
+    }
     if (first.current) { first.current = false; return; }
-    const { track: next, events } = trackPresence(ref.current, peers, Date.now(), opts.current);
+    const { track: next, events } = trackPresence(ref.current, current, Date.now(), opts.current);
     if (!events.length && sameTrack(next, ref.current)) return;
     ref.current = next;
     setTrack(next);
     if (!events.length) return;
     if (hidden.current) missed.current.push(...events);
     else { const s = doorSentence(events); if (s) setSaid(s); }
-  }, [peers]);
+  }, [peers, o?.returnSource]);
 
   // Arrivals become "here", ghosts fold away, each when it is due.
   useEffect(() => {
@@ -85,21 +102,31 @@ export function useDoorway<P extends DoorPeerLike>(peers: readonly P[], o?: Door
   // Out of sight, changes are kept, not played. Back in sight, they are told once and the arrivals replay as a wave.
   useEffect(() => onFrameHidden((h) => {
     hidden.current = h;
-    if (h || !missed.current.length) return;
+    if (h) return;
+    const src = opts.current?.returnSource;
+    if (src !== source.current) return; // Never reconcile an old room's missed events against a new room.
     const events = missed.current;
     missed.current = [];
+    const now = Date.now();
+    let next = ref.current;
+    // The SDK suspends expiry timers offscreen. Reconcile its fresh snapshot before announcing, not after timers restart.
+    const peersNow = src?.freshPresence?.();
+    if (peersNow) {
+      const resumed = trackPresence(next, peersNow, now, opts.current);
+      next = resumed.track;
+      events.push(...resumed.events);
+    }
     const text = awaySentence(events);
     if (text) { setSaid(text); setAway(text); }
     const joined = new Set(events.filter((e) => e.kind === "join").map((e) => e.peer.id));
-    if (!joined.size) return;
-    const now = Date.now();
-    const stagger = opts.current?.staggerMs ?? DOOR.staggerMs;
-    let beat = 0;
-    const next: DoorTrack<P> = {
-      items: ref.current.items.map((it) => (joined.has(it.id) && it.phase !== "leaving" ? { ...it, phase: "enter" as const, since: now, delay: Math.min(beat++, DOOR.maxBeats) * stagger } : it)),
-    };
-    ref.current = next;
-    setTrack(next);
+    if (joined.size) {
+      const stagger = opts.current?.staggerMs ?? DOOR.staggerMs;
+      let beat = 0;
+      next = {
+        items: next.items.map((it) => (joined.has(it.id) && it.phase !== "leaving" ? { ...it, phase: "enter" as const, since: now, delay: Math.min(beat++, DOOR.maxBeats) * stagger } : it)),
+      };
+    }
+    if (!sameTrack(next, ref.current)) { ref.current = next; setTrack(next); }
   }), []);
 
   useEffect(() => {

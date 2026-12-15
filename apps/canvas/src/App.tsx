@@ -198,7 +198,7 @@ export function App() {
   // their pointers fly out of their chips and glide between updates; off, the stack and pointers are as before.
   const [doorwayOn, setDoorwayOn] = useState(() => { try { return doorwayLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   useEffect(() => mini.on("settings", (s) => setDoorwayOn(doorwayLab(s))), []);
-  const door = useDoorway(rs.peers);
+  const door = useDoorway(rs.peers, { returnSource: doorwayOn ? room : undefined });
   const chipAnchors = useRef(new Map<string, HTMLElement>());
   const [commenting, setCommenting] = useState(false);
   const [composeFor, setComposeFor] = useState<ShapeId | null>(null);

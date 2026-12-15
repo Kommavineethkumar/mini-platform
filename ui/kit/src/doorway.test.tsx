@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import {
-  applyFrameHidden, awaySentence, DOOR, doorSentence, DoorwayPresence, doorwayLab, LivePeople, namesList, nextSettle, RollingCount, settleTrack, trackPresence,
+  applyFrameHidden, awaySentence, DOOR, doorSentence, DoorwayPresence, DoorwayStack, doorwayLab, LivePeople, namesList, nextSettle, RollingCount, settleTrack, trackPresence, useDoorway,
   type CollabPeerLike, type LivePersonLike, type LiveSessionLike,
 } from "./index";
 
@@ -156,6 +156,45 @@ describe("drawn", () => {
     expect(chips().slice(1)).toEqual(["Ben Ode (member):enter", "Chen Li (member):enter"]);
     act(() => { vi.advanceTimersByTime(6100); });
     expect(root.querySelector(".door-away")).toBeNull();
+  });
+
+  function RoomStack({ peers, source }: { peers: CollabPeerLike[]; source: { freshPresence(): CollabPeerLike[] } }) {
+    return <DoorwayStack door={useDoorway(peers, { returnSource: source })} />;
+  }
+
+  it("coalesces expiry on return with hidden arrivals, without announcing the expiry twice", () => {
+    const source = { freshPresence: () => [ben, chen] };
+    const show = (peers: CollabPeerLike[]) => act(() => render(<RoomStack peers={peers} source={source} />, root));
+    source.freshPresence = () => [asha, ben];
+    show([asha, ben]);
+    act(() => { applyFrameHidden(true); });
+    show([asha, ben, chen]);
+    expect(said()).toBe("");
+    // Asha timed out while the SDK's peer timers were parked. Ben and Chen are still current.
+    source.freshPresence = () => [ben, chen];
+    act(() => { applyFrameHidden(false); });
+    const text = "While you were away, Chen joined and Asha left.";
+    expect(said()).toBe(text);
+    expect(root.querySelector(".door-away")?.textContent).toBe(text);
+    // A subsequent live update can still include the old peer until the SDK's timer runs.
+    show([asha, ben, chen]);
+    show([ben, chen]);
+    expect(said()).toBe(text);
+    expect(chips().filter(c => c.startsWith("Asha"))).toEqual(["Asha Rao (member):leaving"]);
+    expect(chips().some(c => c.startsWith("Ben Ode (member):leaving"))).toBe(false);
+  });
+
+  it("never carries a hidden arrival into the next room's summary", () => {
+    const first = { freshPresence: () => [asha, ben] };
+    const next = { freshPresence: () => [chen] };
+    act(() => { render(<RoomStack peers={[asha]} source={first} />, root); });
+    act(() => { applyFrameHidden(true); });
+    act(() => { render(<RoomStack peers={[asha, ben]} source={first} />, root); });
+    act(() => { render(<RoomStack peers={[chen]} source={next} />, root); });
+    act(() => { applyFrameHidden(false); });
+    expect(said()).toBe("");
+    expect(root.querySelector(".door-away")).toBeNull();
+    expect(chips()).toEqual(["Chen Li (member):unfold"]);
   });
 
   it("moves nothing under reduced motion, and still announces", () => {

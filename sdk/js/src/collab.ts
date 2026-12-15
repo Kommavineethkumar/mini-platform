@@ -138,6 +138,8 @@ export interface CollabRoom<T, A> {
   discardUnsent(writes?: (string | Pick<CollabUnsentWrite, "op" | "id">)[]): Promise<void>;
 
   presence(): CollabPeer[];
+  /** Latest peers with locally expired heartbeats omitted, even while presence timers are paused. Read-only. */
+  freshPresence?(): CollabPeer[];
   /** `live` is ephemeral (an in-flight drag): it rides the heartbeat, is never stored, and `null` clears it. */
   setPresence(p: { selection?: string[]; cursor?: CollabCursor | null; editing?: string | null; live?: Record<string, unknown> | null }): void;
 
@@ -1677,11 +1679,12 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     if (beat) { clearInterval(beat); beat = null; }
     if (presenceTimer) { clearTimeout(presenceTimer); presenceTimer = null; }
   };
+  const peerDeadline = (s: string) => (seenAt.get(s) ?? 0) + COLLAB_LIMITS.peerSilenceMs;
   const armPeer = (s: string) => {
     const old = peerTimers.get(s);
     if (old) clearTimeout(old);
     if (!visible) return;
-    peerTimers.set(s, setTimeout(() => peerGone(s), Math.max(0, (seenAt.get(s) ?? 0) + COLLAB_LIMITS.peerSilenceMs - Date.now())));
+    peerTimers.set(s, setTimeout(() => peerGone(s), Math.max(0, peerDeadline(s) - Date.now())));
   };
   function peerSeen(p: WirePresence) {
     if (presenceMs <= 0 || p.session === session) return;
@@ -2236,6 +2239,10 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     },
 
     presence: () => [...peers.values()],
+    freshPresence() {
+      const now = Date.now();
+      return [...peers.values()].filter(p => peerDeadline(p.session) > now);
+    },
     setPresence(p) {
       if (closed || !isRecord(p)) return;
       const next = { ...mine };
