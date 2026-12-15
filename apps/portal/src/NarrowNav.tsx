@@ -119,7 +119,7 @@ export function FindPage({ items, groupLabel, onOpen }: {
   const asked = q.trim() !== "";
   const open = (h: FindHit) => { setQ(""); onOpen(h.section); };
   return (
-    <div class="portal-find" style={{ padding: "var(--sp-2) var(--sp-15)" }}
+    <div class="portal-find" role="search" style={{ padding: "var(--sp-2) var(--sp-15)" }}
       onKeyDown={(e) => { if (e.key === "Escape" && asked) { e.preventDefault(); e.stopPropagation(); setQ(""); } }}>
       <Field type="search" icon="search" ariaLabel="Find a page" placeholder="Find a page" value={q} onInput={setQ} onEnter={() => { if (hits[0]) open(hits[0]); }} />
       {asked && (hits.length ? (
