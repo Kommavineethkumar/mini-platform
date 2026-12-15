@@ -28,6 +28,7 @@ import { StartScreen, hasRecentWork } from "./StartScreen";
 import { Thread, type ThreadRun } from "./Thread";
 import { canRedo, canUndo, redo, undo, withApp } from "../core/app/history";
 import { Header, type MoreTarget } from "./Header";
+import { useShortcuts } from "./useShortcuts";
 import type { SmokeResult } from "../core/app/smoke";
 import type { StageData, StageWidth } from "./PreviewPane";
 import { FOLDER_CAP, cameBack, libraryTarget, nextTaken, type AccessWord } from "../core/accessTaken";
@@ -515,6 +516,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setProblem(undefined);
   };
   const undoTurn = () => moveTurn("undo");
+  // The header's Undo and Redo are off while a turn runs and at the ends of the history; the shortcuts follow them.
+  const turnUndoable = !running && Boolean(draft.app && canUndo(draft.app));
+  const turnRedoable = !running && Boolean(draft.app && canRedo(draft.app));
+  useShortcuts(working && !atStart, {
+    save,
+    undo: () => { if (turnUndoable) moveTurn("undo"); },
+    redo: () => { if (turnRedoable) moveTurn("redo"); },
+  });
   // A More row (or Publish, until it has its own menu) leaves the working screen for the studio at that pane; "Back to chat" returns.
   const openMore = (to: MoreTarget) => {
     setWorking(false);
@@ -574,7 +583,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     return (
       <div class={`bd bd-working${embedded ? " embedded" : ""}${narrow ? " bd-narrow" : ""}`} style={style}>
         <Header name={activeTitle} onRename={(name) => { const d = currentDraft.current; if (d) update({ ...d, name }); }}
-          canUndo={!running && Boolean(draft.app && canUndo(draft.app))} canRedo={!running && Boolean(draft.app && canRedo(draft.app))}
+          canUndo={turnUndoable} canRedo={turnRedoable}
           onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")}
           scope={{ visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop }}
           onOpen={openMore} onPublish={() => openMore("ship")} />
