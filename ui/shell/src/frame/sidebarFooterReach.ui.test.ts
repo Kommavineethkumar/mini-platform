@@ -36,6 +36,7 @@ vi.mock("../state/environments", async (orig) => {
 
 import { contexts } from "../state/store";
 import { surfaces } from "../state/surfaces";
+import { labCairn, labTape } from "../state/labs";
 import { AccountMenu } from "./sidebar/AccountMenu";
 import { SidebarStatus } from "./SidebarStatus";
 import { must } from "../testSupport";
@@ -107,6 +108,28 @@ describe("status lines", () => {
     const more = must(root.querySelector<HTMLButtonElement>('[data-testid="sidebar-status-more"]'));
     expect(more.querySelector(".quiet-dot")).not.toBeNull();
     expect(more.getAttribute("aria-label")).toBe("2 more status lines");
+  });
+
+  it("lists a live lab once: the chips keep Stones, Rehearsal and the Cue sheet, the rail's menu carries the Tape", async () => {
+    host.list = [app];
+    surfaces.value = [app];
+    labTape.value = true;
+    labCairn.value = true;
+    try {
+      act(() => { render(h(SidebarStatus, { rail: false }), root); });
+      await flush();
+      act(() => { must(root.querySelector<HTMLButtonElement>('[data-testid="sidebar-status-more"]')).click(); });
+      // The time ribbon draws the Tape beside the list, so the menu does not name it again; nor any chip's lab.
+      expect(rows().some((r) => r.includes("Tape") || r.includes("Stones") || r.includes("Rehearsal") || r.includes("Cue sheet"))).toBe(false);
+      act(() => { closeAllPopups(); render(null, root); });
+      act(() => { render(h(SidebarStatus, { rail: true }), root); });
+      await flush();
+      act(() => { must(root.querySelector<HTMLButtonElement>('[data-testid="sidebar-status-more"]')).click(); });
+      expect(rows().filter((r) => r.includes("Tape"))).toHaveLength(1);
+    } finally {
+      labTape.value = false;
+      labCairn.value = false;
+    }
   });
 
   it("has no N more with a single line", async () => {
