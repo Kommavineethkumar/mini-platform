@@ -429,17 +429,17 @@ function ReviewPane(p: ReviewPanelProps) {
       }
     } catch {
       if (scopeCurrent() && !closed.current && visibleKey.current === key) {
-        setActionError({ key, message:"Portal confirmed the reply, but Reader couldn't clear this device's check." });
+        setActionError({ key, message:"Your organisation confirmed the reply, but Reader couldn't clear this device's check." });
       }
     }
   };
   const finishConfirmedReply = async (pending: PendingReply, receipt: ReplyReceipt | undefined, client: ReviewClient) => {
-    if (!receipt || !matchesReply(pending, receipt)) throw new Error("Portal didn't confirm this exact reply. Nothing was sent again.");
+    if (!receipt || !matchesReply(pending, receipt)) throw new Error("Your organisation didn't confirm this exact reply. Nothing was sent again.");
     if (!scopeCurrent()) return;
     const current = () => scopeCurrent() && !closed.current && visibleKey.current === key;
     confirmedReplyChecks.current.set(pending.requestId, receipt);
     editReply(pending.commentId, "");
-    if (current()) setReplyStatus({ key:replyStatusKey(pending.commentId), message:"Portal confirmed this reply. Nothing was sent again." });
+    if (current()) setReplyStatus({ key:replyStatusKey(pending.commentId), message:"Your organisation confirmed this reply. Nothing was sent again." });
     await clearConfirmedReply(pending);
     if (!current()) return;
     const fresh = await readOriginalReview(client, pending.reviewId);
@@ -484,7 +484,7 @@ function ReviewPane(p: ReviewPanelProps) {
     catch (error) {
       if (error instanceof MiniApiError && error.code === "not_found" && error.status === 404
           && error.message === "Review reply request not found." && scopeCurrent() && visibleKey.current === key) {
-        setReplyStatus({ key:replyStatusKey(pending.commentId), message:"Portal has no record of this reply yet. Nothing was sent again." });
+        setReplyStatus({ key:replyStatusKey(pending.commentId), message:"Your organisation has no record of this reply yet. Nothing was sent again." });
         return;
       }
       throw error;
@@ -548,7 +548,7 @@ function ReviewPane(p: ReviewPanelProps) {
       }
     } catch {
       if (scopeCurrent() && !closed.current && visibleKey.current === key) {
-        setActionError({ key, message:"Portal confirmed the comment, but Reader couldn't clear this device's check." });
+        setActionError({ key, message:"Your organisation confirmed the comment, but Reader couldn't clear this device's check." });
       }
     }
   };
@@ -556,7 +556,7 @@ function ReviewPane(p: ReviewPanelProps) {
     if (!scopeCurrent()) return;
     const current = () => scopeCurrent() && !closed.current && visibleKey.current === key;
     confirmedCommentChecks.current.add(id);
-    if (current()) setReceiptNote({ key, message:"Portal confirmed this comment. Nothing was sent again." });
+    if (current()) setReceiptNote({ key, message:"Your organisation confirmed this comment. Nothing was sent again." });
     await clearConfirmedComment(id);
     if (!current()) return;
     const fresh = await readOriginalReview(client, originalReview);
@@ -624,7 +624,7 @@ function ReviewPane(p: ReviewPanelProps) {
       // Even Portals without request IDs return the saved note and its exact revision and page.
       if ((requestId && result?.requestId !== requestId) || typeof note?.id !== "string" || !note.id || note.revision !== d.ref.revision
           || note.contentHash !== meta.sha256 || note.anchor?.page !== d.ref.page) {
-        throw new Error("Portal didn't confirm this exact comment.");
+        throw new Error("Your organisation didn't confirm this exact comment.");
       }
       if (requestId) {
         await finishConfirmedComment(pendingId, p.client, d.ref.reviewId);
@@ -644,13 +644,13 @@ function ReviewPane(p: ReviewPanelProps) {
       if (!scopeCurrent() || visibleKey.current !== key) return;
       if (result?.requestId !== saved.requestId || typeof result.commentId !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(result.commentId)
           || result.revision !== ref.revision || result.contentHash !== saved.hash || result.page !== ref.page) {
-        throw new Error("Portal didn't confirm this exact comment. Nothing was sent again.");
+        throw new Error("Your organisation didn't confirm this exact comment. Nothing was sent again.");
       }
       await finishConfirmedComment(saved.id, p.client, ref.reviewId);
     } catch (error) {
       if (error instanceof MiniApiError && error.code === "not_found" && error.status === 404
           && error.message === "Review comment request not found." && scopeCurrent() && visibleKey.current === key) {
-        setReceiptNote({ key, message:"Portal has no record of this send yet. Nothing was sent again." });
+        setReceiptNote({ key, message:"Your organisation has no record of this send yet. Nothing was sent again." });
         return;
       }
       throw error;
@@ -723,12 +723,12 @@ function ReviewPane(p: ReviewPanelProps) {
         {saved && <section aria-label="Saved review draft">
           {saved.state === "pending"
             ? confirmedCommentChecks.current.has(saved.id)
-              ? <><p class="note-status" role="status">Portal confirmed this comment. Only the check on this device remains.</p>
+              ? <><p class="note-status" role="status">Your organisation confirmed this comment. Only the check on this device remains.</p>
                 <LinkButton size="inline" disabled={busy} onClick={() => void run(async () => {
                   if (visibleKey.current === key && saved.id === pendingComment?.id) await clearConfirmedComment(saved.id);
-                })}>Retry local cleanup</LinkButton></>
-              : <><p class="note-status" role="status">{busy ? "Waiting for Portal to confirm the send." : "A send was not confirmed. Reader will not send this saved draft again."}</p>
-              {saved.requestId && <LinkButton size="inline" disabled={busy} onClick={() => void checkReceipt()}>Check Portal</LinkButton>}
+                })}>Try clearing this device again</LinkButton></>
+              : <><p class="note-status" role="status">{busy ? "Waiting for your organisation to confirm the send." : "A send was not confirmed. Reader will not send this saved draft again."}</p>
+              {saved.requestId && <LinkButton size="inline" disabled={busy} onClick={() => void checkReceipt()}>Check again</LinkButton>}
               {!busy && <details><summary>View private copy</summary><p class="note-body">{saved.draft.body}</p></details>}</>
             : saved.draft.ref.page !== p.page
               ? <LinkButton size="inline" disabled={busy} onClick={() => returnToDraftPage(saved.draft.ref, saved.hash)}>Return to saved draft page {saved.draft.ref.page}</LinkButton>
@@ -846,7 +846,7 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
             if (body.trim()) void p.keep?.(current, body);
           }}>Keep draft on device</LinkButton>}
       </form>
-      <h3 class="notes-h">On this revision ({mine.length})</h3>
+      <h3 class="notes-h">On this revision{mine.length ? ` (${mine.length})` : ""}</h3>
       <NoteList notes={mine} {...p} />
       {older.length > 0 && <><h3 class="notes-h">On other revisions ({older.length})</h3><NoteList notes={older} {...p} /></>}
     </>
@@ -880,11 +880,11 @@ function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; busy: boo
               <input class="inp" name="reply" aria-label={`Reply to ${n.author.name}`} placeholder="Reply" value={p.getReply(n.id)} maxLength={4000} readOnly={p.busy || !p.mayEditReply(n.id)} onInput={(e) => { if (!p.busy && p.mayEditReply(n.id)) p.editReply(n.id, e.currentTarget.value); }} />
             </form>
             {pending && p.replyCleanup(pending) ? <section aria-label="Confirmed reply cleanup">
-              <p class="note-status" role="status">Portal confirmed this reply. Only the check on this device remains.</p>
+              <p class="note-status" role="status">Your organisation confirmed this reply. Only the check on this device remains.</p>
               <LinkButton size="inline" disabled={p.busy} onClick={() => p.retryReplyCleanup(pending)}>Retry reply cleanup</LinkButton>
             </section> : pending ? <section aria-label="Unconfirmed reply">
               <p class="note-status" role="status">Reply not confirmed. Reader will not send it again.</p>
-              <LinkButton size="inline" disabled={p.busy} onClick={() => p.checkReply(pending)}>Check reply in Portal</LinkButton>
+              <LinkButton size="inline" disabled={p.busy} onClick={() => p.checkReply(pending)}>Check reply again</LinkButton>
               <details><summary>View private reply</summary><p class="note-body">{pending.body}</p></details>
             </section> : !p.mayEditReply(n.id) && <p class="note-status">{p.replyBlock || "Finish an open reply before starting another."}</p>}
             {!pending && (saved ? <div aria-label="Saved reply draft">
@@ -912,7 +912,7 @@ export function Fallback({ page, text, reason }: { page: number; text?: { text: 
   return (
     <section class="fallback" aria-label={`Text of page ${page}`}>
       {reason === "passage_not_found" && <p class="note-status">The exact passage could not be marked on the page. Here is the page's text.</p>}
-      {text?.hasText ? <p class="fallback-text" tabIndex={0}>{text.text}</p> : <p class="fallback-text">Page {page} has no text layer (it looks like a scan). Comments on it apply to the whole page.</p>}
+      {text?.hasText ? <p class="fallback-text" tabIndex={0}>{text.text}</p> : <p class="fallback-text">Page {page} has no selectable text (it looks like a scan). Comments on it apply to the whole page.</p>}
     </section>
   );
 }
@@ -985,29 +985,34 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
     const expectedRevision = existing ? existing.latestRevision + 1 : 1;
     if (receipt?.projectId !== project || typeof receipt.id !== "string" || !receipt.id.trim()
         || (existing && receipt.id !== existing.id) || receipt.latestRevision !== expectedRevision) {
-      throw new Error("Reader could not confirm this share. Check the selected project in Portal before trying again.");
+      throw new Error("Reader could not confirm this share. Check the selected project with your organisation before trying again.");
     }
     p.onChanged(view);
   });
   return (
     <form class="share" onSubmit={(e) => { e.preventDefault(); if (canShare && (existing || !composingTitle.current)) void send(); }}>
-      <label for="share-project">Project</label>
-      <select id="share-project" class="inp" value={project} onChange={(e) => changeProject((e.currentTarget as HTMLSelectElement).value)} disabled={p.busy || !projects?.length}>
-        {(projects ?? []).map((c) => <option key={c.projectId} value={c.projectId}>{c.label}</option>)}
-      </select>
+      {/* A choice appears only when there is one to make: the project with two or more, the review with one to add to. */}
+      {projects && projects.length > 1 ? <>
+        <label for="share-project">Project</label>
+        <select id="share-project" class="inp" value={project} onChange={(e) => changeProject((e.currentTarget as HTMLSelectElement).value)} disabled={p.busy}>
+          {projects.map((c) => <option key={c.projectId} value={c.projectId}>{c.label}</option>)}
+        </select>
+      </> : projects?.length === 1 && <p class="note-status" role="status">Shares to {projects[0]?.label}</p>}
       {projectsFailed ? <div>
-        <p role="alert">Could not load projects from Portal.</p>
+        <p role="alert">Could not load your organisation's projects.</p>
         <LinkButton size="inline" disabled={p.busy} onClick={() => {
           setProjectsFailed(false);
           setProjectsAttempt(value => value + 1);
         }}>Retry projects</LinkButton>
       </div> : projects === null ? <p role="status">Checking projects…</p>
         : projects.length === 0 ? <p role="status">No projects available for sharing.</p> : null}
-      <label for="share-target">Share as</label>
-      <select id="share-target" class="inp" value={target} disabled={p.busy || !currentList?.reviews} onChange={(e) => { destinationRevision.current++; setTarget(e.currentTarget.value); }}>
-        <option value="new">A new review</option>
-        {reviews.map((r) => <option key={r.id} value={r.id}>Revision {r.latestRevision + 1} of “{r.title}”</option>)}
-      </select>
+      {reviews.length > 0 && <>
+        <label for="share-target">Share as</label>
+        <select id="share-target" class="inp" value={target} disabled={p.busy} onChange={(e) => { destinationRevision.current++; setTarget(e.currentTarget.value); }}>
+          <option value="new">A new review</option>
+          {reviews.map((r) => <option key={r.id} value={r.id}>Revision {r.latestRevision + 1} of “{r.title}”</option>)}
+        </select>
+      </>}
       {project && !currentList && <p role="status">Checking reviews in this project…</p>}
       {currentList?.reviews === null && <div>
         <p role="alert">Could not verify reviews in this project.</p>
@@ -1017,15 +1022,17 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
         onCompositionStart={() => { composingTitle.current = true; }}
         onCompositionEnd={e => { editTitle(e.currentTarget.value); composingTitle.current = false; }}
         onInput={e => editTitle(e.currentTarget.value)} /></>}
-      <section class="leaves" aria-label="What leaves this device">
-        <h3 class="notes-h">What leaves this device</h3>
+      <p class="note-status">Sends this one file and its text. Only people in the project can open it.</p>
+      {/* The full list folds away; it opens itself when the file is too big, so the reason sits beside the alert. */}
+      <details class="leaves" aria-label="What leaves this device" open={plan.tooBig || undefined}>
+        <summary>What leaves this device</summary>
         <ul>
           <li>This one file, named <b>{plan.fileName}</b> ({Math.ceil(plan.bytes / 1024)} KB). Not its folder, and no other file.</li>
-          <li>The text of its {plan.pages} pages ({plan.textPages ? `${plan.textChars} characters on ${plan.textPages} pages` : "it has no text layer"}), so teammates without Reader can read it.</li>
+          <li>The text of its {plan.pages} pages ({plan.textPages ? `${plan.textChars} characters on ${plan.textPages} pages` : "it has no selectable text"}), so teammates without Reader can read it.</li>
           <li>Only people who can see the chosen project can open it.</li>
         </ul>
-        {plan.tooBig && <p class="err-line" role="alert">This PDF is too large to share for review (the limit is 256 KB).</p>}
-      </section>
+      </details>
+      {plan.tooBig && <p class="err-line" role="alert">This PDF is too large to share for review (the limit is 256 KB).</p>}
       <button type="submit" class="open-primary" disabled={!canShare}>Share for review</button>
     </form>
   );
