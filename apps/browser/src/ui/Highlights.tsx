@@ -14,11 +14,12 @@ import type { Block } from "../core/reader";
 import { citedHighlightsOf } from "../core/kinCited";
 import { hostOf } from "../core/url";
 import {
-  forgetHighlight, forgetPageHighlights, highlight, HighlightNoteConflict, highlightStore, recolorHighlightWithKey, refreshHighlights, setHighlightColor, setHighlightNote, type HighlightPage,
+  forgetHighlight, forgetPageHighlights, gatheredOn, highlight, HighlightNoteConflict, highlightStore, recolorHighlightWithKey, refreshHighlights, setHighlightColor, setHighlightNote, type HighlightPage,
 } from "../highlights";
 import { copyText } from "../clipboard";
 import { quietToast } from "../live";
 import { mini } from "../mini";
+import { activeTab } from "../state";
 import { kinPageFor, openKin, type KinPageRow } from "../kinPage";
 
 const COLOR_NAMES: Record<HighlightColor, string> = { yellow: "Yellow", blue: "Blue", pink: "Pink", green: "Green" };
@@ -194,8 +195,12 @@ export function jumpTo(root: HTMLElement | null, id: string): boolean {
 
 const short = (text: string, n = 80) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
 
+type ThoughtDraft = { text: string; discarding?: boolean };
+
 /** The thought beside a highlight, read, or written in place: Enter saves, Shift+Enter starts a new line, Escape keeps it as it was. */
-export function Thought({ note, editing, onSave, onCancel, label = "Your thought on this passage", save = "Save thought" }: { note?: string; editing: boolean; onSave(text: string): Promise<boolean>; onCancel(): void; label?: string; save?: string }) {
+export function Thought({ note, editing, onSave, onCancel, draft, label = "Your thought on this passage", save = "Save thought" }: {
+  note?: string; editing: boolean; onSave(text: string): Promise<boolean>; onCancel(): void; draft?: ThoughtDraft; label?: string; save?: string;
+}) {
   const [text, setText] = useState(note ?? "");
   const box = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
@@ -217,6 +222,7 @@ export function Thought({ note, editing, onSave, onCancel, label = "Your thought
     retired.current = true;
     const current = ++attempt.current;
     const value = box.current.value;
+    if (draft) draft.text = value;
     setWorking("save"); setSaveFailed(false);
     let failure: "storage" | "conflict" = "storage";
     try { if (await onSave(value)) return; }
@@ -230,11 +236,13 @@ export function Thought({ note, editing, onSave, onCancel, label = "Your thought
     if (retired.current || composing.current) return;
     retired.current = true;
     if (!conflict.current) { onCancel(); return; }
+    if (draft) draft.discarding = true;
     const current = ++attempt.current;
     setWorking("reload");
     const reloaded = await refreshHighlights().catch(() => false);
     if (current !== attempt.current) return;
     if (reloaded) { onCancel(); return; }
+    if (draft) draft.discarding = false;
     retired.current = false;
     setWorking(false); setSaveFailed("refresh");
   };
@@ -243,9 +251,16 @@ export function Thought({ note, editing, onSave, onCancel, label = "Your thought
     <div class="hl-note-edit">
       <textarea ref={box} aria-label={label} readOnly={!!working} maxLength={LIMITS.note} rows={3} value={text}
         placeholder="Why it matters, what it reminds you of. #tags work in Notes."
-        onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
+        onInput={(e) => {
+          const value = e.currentTarget.value;
+          setText(value);
+          if (draft && !composing.current && !e.isComposing) draft.text = value;
+        }}
         onCompositionStart={() => { composing.current = true; }}
-        onCompositionEnd={() => { composing.current = false; }}
+        onCompositionEnd={(e) => {
+          composing.current = false;
+          if (draft) { draft.text = e.currentTarget.value; setText(draft.text); }
+        }}
         onKeyDown={(e) => {
           if (e.defaultPrevented) return;
           const cancel = e.key === "Escape";
@@ -346,15 +361,22 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   };
   const [view, setView] = useState<"page" | "all">("page");
   const [q, setQ] = useState("");
-  const [editing, paintEditing] = useState<{ id: string; original?: string; row: HTMLLIElement | null; scope: symbol } | null>(null);
-  const activeEdit = useRef<typeof editing>(null);
+  type ThoughtEdit = { id: string; original?: string; row: HTMLLIElement | null; scope: symbol; draft: ThoughtDraft; saving?: boolean; unavailable?: boolean };
+  const [editing, paintEditing] = useState<ThoughtEdit | null>(null);
+  const activeEdit = useRef<ThoughtEdit | null>(null);
+  type UnsavedThought = { text: string; scope: symbol };
+  const [unsavedThought, paintUnsavedThought] = useState<UnsavedThought>();
+  const currentUnsavedThought = useRef<UnsavedThought>();
+  const setUnsavedThought = (thought?: UnsavedThought) => {
+    currentUnsavedThought.current = thought;
+    paintUnsavedThought(thought);
+  };
   const [blockedEdit, setBlockedEdit] = useState<"view" | "thought">();
   const setEditing = (review: typeof editing) => {
     activeEdit.current = review;
     paintEditing(review);
     setBlockedEdit(undefined);
   };
-  useEffect(() => { if (editing && !items.some((h) => h.id === editing.id)) setEditing(null); }, [items, editing]);
   const [said, setSaid] = useState<{ n: number; text: string }>({ n: 0, text: "" });
   const hintId = useId();
   const store = highlightStore.value;
@@ -371,11 +393,32 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   const pages = useMemo(() => (view === "all" ? gatheredPages(store, q) : []), [view, store, q]);
   const total = useMemo(() => Object.values(store).reduce((n, p) => n + p.items.length, 0), [store]);
   const elsewhere = Object.keys(store).some((k) => k !== here);
-  const railScope = useMemo(() => Symbol(), [page.url, page.private, tab?.id, workspace]);
+  const contextKey = () => JSON.stringify([mini.context?.account, mini.context?.org, mini.context?.workspace, mini.context?.project]);
+  const context = contextKey();
+  const railScope = useMemo(() => Symbol(), [page.url, page.private, tab?.id, tab?.url, tab?.private, tab?.agent, context]);
   const activeRailScope = useRef<symbol>();
+  const railVisible = useRef(mini.visible !== false);
   useLayoutEffect(() => {
     activeRailScope.current = railScope;
-    return () => { activeRailScope.current = undefined; };
+    if (activeEdit.current && activeEdit.current.scope !== railScope) setEditing(null);
+    if (currentUnsavedThought.current && currentUnsavedThought.current.scope !== railScope) setUnsavedThought();
+    const retire = () => { setEditing(null); setUnsavedThought(); };
+    const offContext = mini.on("context", () => { if (contextKey() !== context) retire(); });
+    const offGathered = gatheredOn.subscribe((enabled) => { if (!enabled) retire(); });
+    const offTab = tab ? activeTab.subscribe((front) => {
+      if (!front || front.id !== tab.id || front.url !== tab.url || front.private || front.agent) retire();
+    }) : undefined;
+    const offVisibility = mini.on("visibility", (visible) => {
+      railVisible.current = visible;
+      if (!visible) retire();
+    });
+    const documentVisibility = () => { if (document.visibilityState === "hidden") retire(); };
+    document.addEventListener("visibilitychange", documentVisibility);
+    return () => {
+      activeRailScope.current = undefined;
+      document.removeEventListener("visibilitychange", documentVisibility);
+      offContext(); offGathered(); offTab?.(); offVisibility();
+    };
   }, [railScope]);
   const restoreThought = useRef<{ row: HTMLLIElement; scope: symbol }>();
   useLayoutEffect(() => {
@@ -386,6 +429,31 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
     restore.row.querySelector<HTMLButtonElement>(".hl-thought-action > button")?.focus();
   }, [editing, railScope]);
   const currentRail = () => activeRailScope.current === railScope && workspace === mini.context?.workspace;
+  const canRecover = (front = activeTab.peek()) => currentRail() && contextKey() === context && railVisible.current && mini.visible !== false &&
+    document.visibilityState !== "hidden" && gatheredOn.peek() && !page.private && !!tab && !tab.private && !tab.agent &&
+    !!front && !!here && front.id === tab.id && front.url === tab.url && !front.private && !front.agent && pageKey(front.url) === here;
+  const keepUnsavedThought = (review: ThoughtEdit) => {
+    if (activeEdit.current !== review || review.scope !== railScope || !currentRail() || contextKey() !== context || review.saving || !review.unavailable) return;
+    const { text, discarding } = review.draft;
+    if (!discarding && canRecover() && text.trim() && text !== (review.original ?? "")) {
+      setUnsavedThought({ text, scope: railScope });
+    }
+    setEditing(null);
+  };
+  const missingFromStore = (id: string) => !here || !highlightStore.peek()[here]?.items.some((item) => item.id === id);
+  useLayoutEffect(() => {
+    if (!editing || activeEdit.current !== editing || editing.scope !== railScope || items.some((h) => h.id === editing.id)) return;
+    editing.unavailable = true;
+    keepUnsavedThought(editing);
+  }, [items, editing, railScope]);
+  const retained = unsavedThought?.scope === railScope && canRecover(activeTab.value) ? unsavedThought : undefined;
+  const canUseUnsaved = (thought: UnsavedThought) =>
+    currentUnsavedThought.current === thought && thought.scope === railScope && canRecover();
+  const copyUnsaved = async (thought: UnsavedThought) => {
+    if (!canUseUnsaved(thought)) return;
+    const copied = await copyText(thought.text, () => canUseUnsaved(thought));
+    if (canUseUnsaved(thought)) quietToast(copied ? "Thought draft copied" : "Couldn't copy. Select the text and copy it instead.");
+  };
   const copy = async (text: string, what: string) => {
     const ok = await copyText(text, currentRail);
     if (currentRail()) quietToast(ok ? `${what} copied` : "Couldn't copy. Select the text and copy it instead.");
@@ -415,12 +483,24 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
     setEditing(null);
   };
   const saveNote = async (review: typeof editing, text: string) => {
-    if (!review || activeEdit.current !== review || !visible.current || workspace !== mini.context?.workspace) return false;
+    if (!review || activeEdit.current !== review || review.scope !== railScope || !visible.current || !currentRail() || contextKey() !== context) return false;
+    if (review.unavailable || missingFromStore(review.id)) {
+      review.unavailable = true;
+      keepUnsavedThought(review);
+      return false;
+    }
     const wasFocused = thoughtOwnsFocus(review);
-    const saved = await setHighlightNote(page, review.id, text, review.original);
-    if (saved) finishThought(review, wasFocused);
-    return saved;
+    review.saving = true;
+    try {
+      const saved = await setHighlightNote(page, review.id, text, review.original);
+      if (saved) finishThought(review, wasFocused);
+      return saved;
+    } finally {
+      review.saving = false;
+      keepUnsavedThought(review);
+    }
   };
+  const visibleEditing = editing?.scope === railScope && !editing.unavailable ? editing : null;
   const say = (text: string) => setSaid((p) => ({ n: p.n + 1, text }));
   /** Recolour a focused passage from the keyboard (1 to 4 pick, C and Shift+C step), and say the new colour out loud. */
   const recolorKey = (where: { url: string; title: string }, h: { id: string; color: HighlightColor }) => (e: KeyboardEvent) => {
@@ -501,6 +581,14 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
           {blockedEdit === "view" && editing?.scope === railScope && <p class="hl-empty">Save or cancel your thought before switching views.</p>}
         </div>
       </div>}
+      {retained && <section aria-label="Thought draft">
+        <p role="status">The editor closed when this highlight became unavailable. You can copy your thought draft.</p>
+        <textarea class="hl-note-edit" aria-label="Thought draft text" readOnly value={retained.text} rows={3} />
+        <div class="hl-note-acts">
+          <Button size="sm" onClick={() => void copyUnsaved(retained)}>Copy thought draft</Button>
+          <Button size="sm" onClick={() => { if (canUseUnsaved(retained)) setUnsavedThought(); }}>Dismiss thought draft</Button>
+        </div>
+      </section>}
       {view === "page" && <>
         {items.length > 0 && thisFrom && <Source from={thisFrom} onOpen={openFrom} />}
         {kinTab && kinRows.length > 0 && <KinLines tabId={kinTab} rows={kinRows} />}
@@ -516,21 +604,22 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
                 {quoteOf(h)}
               </button>
               {!h.found && <div class="hl-lost">No longer on this page</div>}
-              <Thought note={h.note} editing={editing?.id === h.id} onSave={(t) => saveNote(editing, t)} onCancel={() => finishThought(editing)} />
-              {editing?.id === h.id && editing.scope === railScope &&
+              <Thought note={h.note} editing={visibleEditing?.id === h.id} draft={visibleEditing?.id === h.id ? visibleEditing.draft : undefined}
+                onSave={(t) => saveNote(visibleEditing, t)} onCancel={() => finishThought(visibleEditing)} />
+              {visibleEditing?.id === h.id &&
                 <div class="hl-thought-blocked" aria-live="polite" aria-atomic="true">
                   {blockedEdit === "thought" && <p class="hl-empty">Save or cancel your thought before editing another.</p>}
                 </div>}
-              {editing?.id !== h.id && <div class="hl-acts">
-                <span class="hl-thought-action"><IconButton icon="edit" size={13} label={h.note ? "Edit thought" : "Add a thought"} onClick={(e) => {
-                  if (activeRailScope.current !== railScope || workspace !== mini.context?.workspace) return;
+              {visibleEditing?.id !== h.id && <div class="hl-acts">
+                <span class="hl-thought-action"><IconButton icon="edit" size={13} disabled={!!retained} label={h.note ? "Edit thought" : "Add a thought"} onClick={(e) => {
+                  if (activeRailScope.current !== railScope || workspace !== mini.context?.workspace || currentUnsavedThought.current?.scope === railScope) return;
                   const review = activeEdit.current;
                   // The editor owns unsaved text, including composing input. Do not replace it with another row.
                   if (review?.scope === railScope) {
                     if (review.id !== h.id) setBlockedEdit("thought");
                     return;
                   }
-                  setEditing({ id: h.id, original: h.note, row: (e.currentTarget as HTMLButtonElement).closest("li"), scope: railScope });
+                  setEditing({ id: h.id, original: h.note, row: (e.currentTarget as HTMLButtonElement).closest("li"), scope: railScope, draft: { text: h.note ?? "" } });
                 }} /></span>
                 <IconButton icon="copy" size={13} label="Copy" onClick={() => void copy(highlightMarkdown(h), "Highlight")} />
                 <IconButton icon="note" size={13} label="Save to Notes" onClick={() => toNotes([h])} />

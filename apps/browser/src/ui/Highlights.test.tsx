@@ -5,21 +5,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
-import { DEFAULT_SETTINGS, KV, type Settings } from "../core/types";
+import { DEFAULT_SETTINGS, KV, type Settings, type Tab } from "../core/types";
 import type { Article } from "../core/reader";
 
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
-vi.mock("../state", () => ({ settings }));
+const activeTab = signal<Tab | null>(null);
+vi.mock("../state", () => ({ settings, activeTab }));
 type IntentReply = { ok: boolean; status?: string; error?: { message: string } };
 let reply: IntentReply | Promise<IntentReply> = { ok: true };
 const sent: { intent: string; data: Record<string, unknown> }[] = [];
 const opened: { app: string; view: string; slot: string; params: Record<string, unknown> }[] = [];
 const listeners = new Map<string, (e: unknown) => void>();
+const context: { workspace: string; project?: string } = { workspace: "w1" };
+let railVisible = true;
 /** Notes' capture sheet as the rail opened it ("Save to Notes"). */
 const sheets = () => opened.filter((o) => o.app === "dev.mini.notes" && o.view === "capture");
 const sheet = (i = 0) => (sheets()[i]?.params ?? {}) as { capture?: Record<string, unknown>; kinFrom?: string; kinPage?: string };
 vi.mock("../mini", () => ({ mini: {
-  kv: {}, app: { id: "dev.mini.browser" }, context: { workspace: "w1" },
+  kv: {}, app: { id: "dev.mini.browser" }, context, get visible() { return railVisible; },
   intents: { send: async (i: { intent: string; data: Record<string, unknown> }) => { sent.push(i); return reply; } },
   ui: { openView: (v: (typeof opened)[number]) => { opened.push(v); } },
   on: (name: string, fn: (e: unknown) => void) => { listeners.set(name, fn); return () => { listeners.delete(name); }; },
@@ -86,6 +89,9 @@ beforeEach(() => {
   kv = memKv();
   S.resetHighlightsForTests(kv);
   settings.value = { ...DEFAULT_SETTINGS, labsGathered: true };
+  activeTab.value = null;
+  delete context.project;
+  railVisible = true;
   reply = { ok: true }; sent.length = 0; toasts.length = 0; copied.length = 0; opened.length = 0; openedPages.length = 0;
 });
 afterEach(() => { render(null, root); root.remove(); document.getSelection()?.removeAllRanges(); });
@@ -1080,6 +1086,152 @@ describe("what Kin knows about the page (Found in, Cited in)", () => {
   });
 });
 
+describe("unsaved thought after a highlight becomes unavailable", () => {
+  const notice = () => root.querySelector<HTMLElement>('[aria-label="Thought draft"]');
+  const copy = () => [...(notice()?.querySelectorAll("button") ?? [])].find((button) => button.textContent === "Copy thought draft");
+  const callStorageChanged = () => must(listeners.get("storage.changed"), "the highlight listener")({
+    appId: "dev.mini.browser", workspace: "w1", key: KV.highlights,
+  });
+  const removeObserved = async () => {
+    kv.m.set(KV.highlights, {});
+    await act(callStorageChanged);
+    await settle();
+  };
+  const open = async () => {
+    const tab: Tab = { id: "original-reader", url: article.url, title: article.title, pinned: false, private: false, agent: false, lastActive: 1 };
+    activeTab.value = tab;
+    await show({ url: article.url, title: article.title }, article, tab);
+    select(0, 40, 58); await mouseup(block(0)); await press("Highlight yellow");
+    await press("Add a thought");
+    return { tab, editor: must(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your thought on this passage"]'), "thought editor") };
+  };
+
+  it.each(["finished", "composing", "composition end only"] as const)("keeps only the finished private thought after passive removal (%s)", async (input) => {
+    const { tab, editor } = await open();
+    const draft = "Private thought, not published.";
+    await typeInto(editor, draft);
+    if (input !== "finished") await act(() => {
+      editor.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      editor.value = input === "composing" ? "Unfinished input" : "Final composition";
+      editor.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+      if (input === "composition end only") editor.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    });
+    const expected = input === "composition end only" ? "Final composition" : draft;
+    const write = vi.spyOn(kv, "set");
+    try {
+      await removeObserved();
+      expect(editor.isConnected).toBe(false);
+      const kept = must(notice(), "copy-only unsaved thought");
+      expect(kept.textContent).toContain("became unavailable");
+      expect(kept.textContent).not.toMatch(/deleted|wasn.t saved|unsaved/i);
+      const retained = must(kept.querySelector("textarea"), "retained unsaved text");
+      expect(retained.readOnly).toBe(true);
+      expect(retained.value).toBe(expected);
+      expect(copied).toEqual([]);
+      expect(sent).toEqual([]);
+      expect(sheets()).toEqual([]);
+      expect(write).not.toHaveBeenCalled();
+      const trigger = must(copy(), "Copy thought draft");
+      await act(() => trigger.click());
+      expect(copied).toEqual([expected]);
+
+      await act(() => {
+        activeTab.value = { ...tab, id: "different-reader" }; // before the displayed rail repaints
+        expect(trigger.isConnected).toBe(true);
+        trigger.click();
+      });
+      expect(copied).toEqual([expected]);
+      expect(notice()).toBeNull();
+      await act(() => { activeTab.value = tab; });
+      expect(notice()).toBeNull();
+      await show({ url: article.url, title: article.title }, article, { ...tab, id: "different-reader" });
+      expect(notice()).toBeNull();
+      expect(kv.m.get(KV.highlights)).toEqual({});
+      expect(write).not.toHaveBeenCalled();
+    } finally { write.mockRestore(); }
+  });
+
+  it.each(["confirmed", "unconfirmed"] as const)("waits to show a thought draft until its pending save is %s", async (outcome) => {
+    const { editor } = await open();
+    await typeInto(editor, "One deliberate save");
+    let acknowledge!: () => void;
+    const held = new Promise<void>(resolve => { acknowledge = resolve; });
+    const write = vi.spyOn(kv, "set").mockImplementationOnce(async (key, next) => {
+      kv.m.set(key, structuredClone(next));
+      await held;
+      if (outcome === "unconfirmed") throw new Error("No confirmed save reply");
+    });
+    try {
+      await key(editor, "Enter");
+      await vi.waitFor(() => expect(write).toHaveBeenCalledOnce());
+      await removeObserved();
+      expect(notice()).toBeNull();
+      await act(async () => { acknowledge(); await held; });
+      await settle();
+      if (outcome === "confirmed") expect(notice()).toBeNull();
+      else {
+        expect(notice()?.querySelector("textarea")?.value).toBe("One deliberate save");
+        expect(notice()?.textContent).not.toMatch(/deleted|wasn.t saved|unsaved/i);
+      }
+      expect(write).toHaveBeenCalledOnce();
+      expect(copied).toEqual([]);
+    } finally { acknowledge(); write.mockRestore(); }
+  });
+
+  it.each(["different project", "Gathered switch off", "hidden frame"] as const)("retires copy-only text on observed read scope change (%s)", async (lost) => {
+    const { editor } = await open();
+    await typeInto(editor, "Private draft to retire");
+    await removeObserved();
+    const oldCopy = must(copy(), "copy for the original rail");
+    await act(() => {
+      if (lost === "different project") {
+        const changed = must(listeners.get("context"), "the scope listener");
+        context.project = "another-project";
+        changed(context);
+        delete context.project;
+        changed(context);
+      } else if (lost === "Gathered switch off") {
+        settings.value = { ...settings.peek(), labsGathered: false };
+        settings.value = { ...settings.peek(), labsGathered: true };
+      } else {
+        const visibility = must(listeners.get("visibility"), "the visibility listener");
+        visibility(railVisible = false);
+        visibility(railVisible = true);
+      }
+      expect(oldCopy.isConnected).toBe(true); // still-painted control before the renderer commits
+      oldCopy.click();
+    });
+    expect(notice()).toBeNull();
+    expect(copied).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+
+  it("dismisses the copy-only thought without restoring it or blocking a different editor", async () => {
+    const { editor } = await open();
+    await typeInto(editor, "A thought to dismiss");
+    await removeObserved();
+    const kept = must(notice(), "draft to dismiss");
+    const dismiss = must([...kept.querySelectorAll("button")].find((button) => button.textContent === "Dismiss thought draft"), "dismiss draft");
+    await act(() => dismiss.click());
+    expect(notice()).toBeNull();
+    select(1, 0, 16); await mouseup(block(1)); await press("Highlight blue");
+    await press("Add a thought");
+    expect(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your thought on this passage"]')?.value).toBe("");
+    expect(copied).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+
+  it("does not keep an unchanged or explicitly canceled thought when the highlight becomes unavailable", async () => {
+    const { editor } = await open();
+    await typeInto(editor, "This thought is deliberately discarded");
+    await key(editor, "Escape");
+    await press("Add a thought"); // its new editor has never been changed
+    await removeObserved();
+    expect(notice()).toBeNull();
+    expect(copied).toEqual([]);
+  });
+});
+
 describe("reopening a conflicted highlight note", () => {
   it.each(["changed", "removed", "changed with a failed refresh"] as const)("refreshes storage after cancelling an editor for a %s highlight", async (remote) => {
     await show({ url: article.url, title: article.title });
@@ -1105,6 +1257,7 @@ describe("reopening a conflicted highlight note", () => {
     expect(root.querySelector("textarea")).toBeNull();
     if (remote === "removed") {
       expect(card()).toBeUndefined();
+      expect(root.querySelector('[aria-label="Thought draft"]')).toBeNull();
     } else {
       const edit = must(card()?.querySelector<HTMLButtonElement>('button[aria-label="Edit thought"]'), "Edit refreshed thought");
       await act(() => edit.click());
