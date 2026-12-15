@@ -1,9 +1,10 @@
-// Parts of Voice's Live view (ui/Main.tsx): the closing countdown (VOI-02), the status card with provider and shortcut, and the history
-// rows with Replay and Stop (VOI-06). Everything goes through the `voice.session` calls Voice already answers (`say`, `end`, `keep`).
+// Parts of Voice's Live view (ui/Main.tsx): the closing countdown (VOI-02) and the history rows, whose Replay, Keep and Stop sit in
+// each row's More menu (VOI-06). Everything goes through the `voice.session` calls Voice already answers (`say`, `end`, `keep`).
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Kbd, LinkButton, Pill, ago } from "@mini/kit";
+import { Button, IconButton, LinkButton, MenuItem, MenuSep, Popover, ago } from "@mini/kit";
 import { closingSeconds, type VoiceCall, type VoiceSessionState } from "@mini/sdk/voice-session";
 import { CLOSING_WARN_MS, KEEP_LABEL, closingAnnouncement, historyId, replayMessage } from "../core/liveBits";
+import "./history.css";
 
 type Call = (name: VoiceCall, args?: unknown) => Promise<unknown>;
 
@@ -47,32 +48,14 @@ export function ClosingCountdown({ closesAt, call, now = Date.now }: { closesAt:
   );
 }
 
-function statusPill(s: VoiceSessionState) {
-  if (s.phase === "off") return <Pill kind="ok" dot>Ready</Pill>;
-  if (s.phase === "error") return <Pill kind="danger" dot>{s.status || "Needs attention"}</Pill>;
-  if (s.phase === "listening") return <Pill kind="progress" dot>{s.status || "Listening"}</Pill>;
-  return <Pill dot>{s.status || "Open"}</Pill>;
-}
-
-/** Status, provider and shortcut at a glance; each of the last two opens the Voice setting that changes it. */
-export function StatusCard({ s, shortcut, onSettings }: { s: VoiceSessionState; shortcut: string; onSettings: (row: "shortcut" | "provider") => void }) {
-  return (
-    <section class="vcard vstatus" aria-label="Voice status" data-mini-region="talk/status" data-mini-region-label="Voice status">
-      <dl class="vkv">
-        <div><dt>Status</dt><dd>{statusPill(s)}</dd></div>
-        <div><dt>Provider</dt><dd><span class="vkv-v">{s.engineLabel || "Automatic"}</span><LinkButton onClick={() => onSettings("provider")}>Change provider</LinkButton></dd></div>
-        <div><dt>Shortcut</dt><dd><span class="vkv-v"><Kbd>{shortcut}</Kbd></span><LinkButton onClick={() => onSettings("shortcut")}>Change shortcut</LinkButton></dd></div>
-      </dl>
-    </section>
-  );
-}
-
 /**
- * What was asked lately. Each row: Replay (Mini's answer, spoken again through the same path as any reply, `say`), Stop (only on the
- * session that is still open, `end`) and Open Agent. The outcome is said politely in one place.
+ * What was asked lately. Each row has one quiet More button (shown on hover or focus, always on touch) with Replay answer (Mini's
+ * answer, spoken again through the same path as any reply, `say`), Keep in Notes and Stop this session (only on the session that is
+ * still open, `end`). Open Agent is said once, on the heading row. The outcome is said politely in one place.
  */
 export function HistoryList({ s, call, pill, onOpenAgent, onKeep }: { s: VoiceSessionState; call: Call; pill: (agent: string | null) => preact.ComponentChildren; onOpenAgent: () => void; onKeep?: (heard: string) => void }) {
   const [msg, setMsg] = useState("");
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   if (s.history.length === 0) return null;
   const openId = s.phase === "off" ? "" : historyId(s.n);
   const replay = async (reply: string) => {
@@ -81,23 +64,39 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep }: { s: VoiceSe
     setMsg(replayMessage(r));
   };
   const stop = async () => { await call("end"); setMsg("Stopped. The session is closed."); };
+  const pick = (run: () => void) => () => { setMenu(null); run(); };
   return (
     <>
-      <div class="cap">Recent</div>
+      <div class="hist-head"><span class="cap">Recent</span><LinkButton onClick={onOpenAgent}>Open Agent</LinkButton></div>
       <ul class="history" aria-label="Recent requests">
-        {s.history.map((h) => (
-          <li key={h.id}>
-            <div class="q">{h.text}</div>
-            {h.reply && <div class="a faint">{h.reply}</div>}
-            <div class="meta">
-              {pill(h.agent)}<span class="faint num">{ago(h.at)}</span><span style={{ flex: 1 }} />
-              {h.reply && <Button size="sm" kind="ghost" icon="speaker" label={`Replay the answer to “${h.text}”`} onClick={() => void replay(h.reply)}>Replay</Button>}
-              {h.id === openId && <Button size="sm" kind="ghost" icon="stop" label={`Stop the session for “${h.text}”`} onClick={() => void stop()}>Stop</Button>}
-              {onKeep && h.text.trim() && <Button size="sm" kind="ghost" icon="note" label={`Keep “${h.text}” in Notes`} onClick={() => onKeep(h.text)}>{KEEP_LABEL}</Button>}
-              <LinkButton onClick={onOpenAgent}>Open Agent</LinkButton>
-            </div>
-          </li>
-        ))}
+        {s.history.map((h) => {
+          const keep = onKeep && h.text.trim() ? onKeep : null;
+          const open = h.id === openId;
+          const shown = menu?.id === h.id;
+          return (
+            <li key={h.id}>
+              <div class="q">{h.text}</div>
+              {h.reply && <div class="a faint">{h.reply}</div>}
+              <div class="meta">
+                {pill(h.agent)}<span class="faint num">{ago(h.at)}</span><span style={{ flex: 1 }} />
+                {(h.reply || keep || open) && (
+                  <span class="hist-more" data-open={shown ? "" : undefined}>
+                    <IconButton icon="more" label={`More for “${h.text}”`} haspopup="menu" expanded={shown}
+                      onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu(shown ? null : { id: h.id, x: r.right - 200, y: r.bottom + 4 }); }} />
+                  </span>
+                )}
+              </div>
+              {shown && (
+                <Popover x={menu.x} y={menu.y} width={200} label={`More for “${h.text}”`} onClose={() => setMenu(null)}>
+                  {h.reply && <MenuItem icon="speaker" onClick={pick(() => void replay(h.reply))}>Replay answer</MenuItem>}
+                  {keep && <MenuItem icon="note" onClick={pick(() => keep(h.text))}>{KEEP_LABEL}</MenuItem>}
+                  {open && (h.reply || keep) && <MenuSep />}
+                  {open && <MenuItem icon="stop" onClick={pick(() => void stop())}>Stop this session</MenuItem>}
+                </Popover>
+              )}
+            </li>
+          );
+        })}
       </ul>
       <p class="hist-status faint" role="status" aria-live="polite">{msg}</p>
     </>

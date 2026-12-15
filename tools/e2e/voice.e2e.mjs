@@ -13,11 +13,12 @@ const mic = (frame) => frame.getByRole("button", { name: "Start talking" });
 try {
   const { frame } = await open();
 
-  await check("the view opens on Talk to Mini, ready, with the default Agent as target", async () => {
-    await frame.getByRole("button", { name: "Talk to Mini" }).waitFor();
-    assert.equal(await frame.getByRole("button", { name: "Talk to Mini" }).getAttribute("aria-pressed"), "true");
-    await frame.waitForSelector("text=Ready");
-    await frame.waitForSelector("text=Default Agent");
+  await check("the view opens on Talk to Mini, calm, with the main agent as target when there is a choice", async () => {
+    await frame.getByRole("tab", { name: "Talk to Mini" }).waitFor();
+    assert.equal(await frame.getByRole("tab", { name: "Talk to Mini" }).getAttribute("aria-selected"), "true");
+    await mic(frame).waitFor();
+    // The "Talk to" picker shows only when there are bots to choose from.
+    if (await frame.getByRole("button", { name: /^Talk to\b/ }).count()) await frame.waitForSelector("text=Your main agent");
     await frame.waitForSelector("text=⇧⌘Space");
   });
 
@@ -40,18 +41,21 @@ try {
   });
 
   await check("Team debrief tab opens and Talk to Mini comes back", async () => {
-    await frame.getByRole("button", { name: "Team debrief" }).click();
-    assert.equal(await frame.getByRole("button", { name: "Team debrief" }).getAttribute("aria-pressed"), "true");
-    await frame.getByRole("button", { name: "Talk to Mini" }).click();
+    await frame.getByRole("tab", { name: "Team debrief" }).click();
+    assert.equal(await frame.getByRole("tab", { name: "Team debrief" }).getAttribute("aria-selected"), "true");
+    await frame.getByRole("tab", { name: "Talk to Mini" }).click();
     await mic(frame).waitFor();
-    assert.equal(await frame.getByRole("button", { name: "Talk to Mini" }).getAttribute("aria-pressed"), "true");
+    assert.equal(await frame.getByRole("tab", { name: "Talk to Mini" }).getAttribute("aria-selected"), "true");
   });
 
-  const settings = async () => { await frame.getByRole("button", { name: "Voice settings" }).click(); await frame.waitForSelector("text=Talk shortcut"); };
+  // Settings opens on four rows; the rest are under "More voice options" (opened here, so every control can be checked).
+  const openMore = async (f) => { const more = f.getByRole("button", { name: /^More voice options/ }); if ((await more.getAttribute("aria-expanded")) !== "true") await more.click(); };
+  const settings = async () => { await frame.getByRole("button", { name: "Voice settings" }).click(); await frame.waitForSelector("text=Talk shortcut"); await openMore(frame); };
   await check("settings: every control is there and Done goes back", async () => {
     await settings();
     for (const label of ["Send after I stop talking", "Ignore noise and echo", "Say what it is doing", "Speak replies"]) await frame.getByRole("switch", { name: label }).waitFor();
-    for (const text of ["When a session starts", "After Mini answers", "Input device", "Speech recognition", "Language", "Voice"]) await frame.waitForSelector(`text=${text}`);
+    // "Input device" shows only when there is more than one microphone (or one was saved), so it is not required here.
+    for (const text of ["When a session starts", "After Mini answers", "Speech recognition", "Language", "Voice"]) await frame.waitForSelector(`text=${text}`);
     await frame.getByRole("button", { name: "Done" }).click();
     await mic(frame).waitFor();
   });
@@ -76,11 +80,12 @@ try {
     const { page, frame } = await t.open("dev.mini.voice", { fresh: true, shell: "Voice", w: 1000, h: 700 });
     await frame.getByRole("button", { name: "Voice settings" }).click();
     await frame.waitForSelector("text=Talk shortcut");
+    await openMore(frame);
     const sw = (n) => frame.getByRole("switch", { name: n });
     const was = await sw("Ignore noise and echo").getAttribute("aria-checked");
     await sw("Ignore noise and echo").click();
-    await frame.locator("select").nth(0).selectOption({ label: "Wait for a tap" });
-    await frame.locator("select").nth(1).selectOption({ label: "Keep listening" });
+    await frame.getByRole("combobox", { name: "When a session starts", exact: true }).selectOption({ label: "Wait for a tap" });
+    await frame.getByRole("combobox", { name: "After Mini answers", exact: true }).selectOption({ label: "Keep listening" });
     const now = await sw("Ignore noise and echo").getAttribute("aria-checked");
     assert.notEqual(was, now);
     await page.waitForTimeout(800);
@@ -99,8 +104,10 @@ try {
     await f2.getByRole("button", { name: "Voice settings" }).click();
     await f2.waitForSelector("text=Talk shortcut");
     assert.equal(await f2.getByRole("switch", { name: "Ignore noise and echo" }).getAttribute("aria-checked"), now);
-    assert.equal(await f2.locator("select").nth(0).inputValue(), "tap");
-    assert.equal(await f2.locator("select").nth(1).inputValue(), "listen");
+    // Changed folded settings open "More voice options" by themselves.
+    assert.equal(await f2.getByRole("button", { name: /^More voice options/ }).getAttribute("aria-expanded"), "true");
+    assert.equal(await f2.getByRole("combobox", { name: "When a session starts", exact: true }).inputValue(), "tap");
+    assert.equal(await f2.getByRole("combobox", { name: "After Mini answers", exact: true }).inputValue(), "listen");
   });
 } finally {
   await t.close();

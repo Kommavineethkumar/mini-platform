@@ -128,6 +128,52 @@ describe("debrief view", () => {
   });
 });
 
+describe("debrief draft, calm by default", () => {
+  async function draft(over: Partial<DebriefPlatform> = {}) {
+    const f = fake(over);
+    const root = await mount(f.p);
+    await type(must(root.querySelector("textarea")), TEXT);
+    await act(() => must(button(root, "Make a draft")).click());
+    await flush();
+    return { ...f, root };
+  }
+  const head = (root: HTMLElement) => must(root.querySelector<HTMLButtonElement>(".mini-disc-head"));
+  const shown = (el: Element | null | undefined) => !!el && !el.closest("[hidden]");
+
+  it("keeps a flagged line unchecked inside a closed More options", async () => {
+    const { root } = await draft();
+    expect(head(root).getAttribute("aria-expanded")).toBe("false");
+    const flagged = [...root.querySelectorAll<HTMLLabelElement>("label.excerpt")].find((l) => l.textContent?.includes("hunter2"));
+    expect(must(flagged?.querySelector<HTMLInputElement>('input[type="checkbox"]')).checked).toBe(false);
+    expect(shown(flagged)).toBe(false);
+    root.remove();
+  });
+
+  it("reaches the name fix and the transcript switch through More options", async () => {
+    const { root } = await draft();
+    for (const label of ["Heard as", "Should be"]) expect(shown(root.querySelector(`[aria-label="${label}"]`))).toBe(false);
+    await act(() => head(root).click());
+    expect(head(root).getAttribute("aria-expanded")).toBe("true");
+    for (const label of ["Heard as", "Should be"]) expect(shown(root.querySelector(`[aria-label="${label}"]`))).toBe(true);
+    expect(shown(button(root, "Replace everywhere"))).toBe(true);
+    expect(shown(root.querySelector('[role="switch"][aria-label="Include the transcript in what is shared"]'))).toBe(true);
+    root.remove();
+  });
+
+  it("leaves one Share button after a failed share", async () => {
+    const { root } = await draft({ createItem: async () => { throw new Error("offline"); } });
+    const project = must(root.querySelector<HTMLSelectElement>('select[aria-label="Project"]'));
+    await act(() => { project.value = "prj_1"; project.dispatchEvent(new Event("change", { bubbles: true })); });
+    await flush();
+    await act(() => must(button(root, "Preview what will be shared")).click());
+    await act(() => must(button(root, "Share")).click());
+    await flush();
+    const sharers = [...root.querySelectorAll("button")].filter((b) => /^(Share|Try sharing again)/.test(b.textContent?.trim() ?? ""));
+    expect(sharers.map((b) => b.textContent?.trim())).toEqual(["Share"]);
+    root.remove();
+  });
+});
+
 describe("debrief host adapter", () => {
   it("creates tasks only through Teamboard, on the named project, and has no transcriber that sends audio anywhere", async () => {
     const calls: Array<[string, any]> = [];

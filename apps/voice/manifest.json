@@ -219,7 +219,7 @@
       "key": "wake",
       "type": "enum",
       "title": "When a session starts",
-      "description": "listen: start listening at once. tap: open the island and wait until you tap the orb. (A spoken wake word is not available yet.)",
+      "description": "listen: start listening at once. tap: open Voice and wait until you tap the orb. (A spoken wake word is not available yet.)",
       "options": [
         "listen",
         "tap"
@@ -230,7 +230,7 @@
       "key": "afterReply",
       "type": "enum",
       "title": "After Mini answers",
-      "description": "close: fold the island away. listen: keep listening for a follow-up.",
+      "description": "close: close Voice. listen: keep listening for a follow-up.",
       "options": [
         "close",
         "listen"
@@ -378,7 +378,7 @@
           },
           {
             "id": "target",
-            "title": "Replies go to",
+            "title": "Talk to",
             "subtitle": "Your main agent",
             "icon": "agent",
             "open": {

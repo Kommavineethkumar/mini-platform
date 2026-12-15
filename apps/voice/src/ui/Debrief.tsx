@@ -1,7 +1,7 @@
 // The debrief view: Record (explicit, with a visible "Recording" banner) or paste → editable draft → exact preview → share.
 // Everything shown here lives in a DebriefSession, which holds it in memory only.
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Banner, Button, Pill, Spinner, Toggle } from "@mini/kit";
+import { Banner, Button, Disclosure, Pill, Spinner, Toggle } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { AccessChange } from "@mini/types/accessChange";
 import { libraryTarget, micTakenBanner } from "../accessTaken";
@@ -37,8 +37,11 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
   const [pasted, setPasted] = useState("");
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [rename, setRename] = useState({ from: "", to: "" });
+  const [more, setMore] = useState(false);
   useEffect(() => { if (st.phase === "draft" && !projects) void s.listProjects().then(setProjects).catch(() => setProjects([])); }, [st.phase]);
   const d = st.draft;
+  // The draft's rarer parts are folded; the fold opens by itself when something sensitive is about to be shared.
+  useEffect(() => { if (d?.keepTranscript || d?.excerpts.some((x) => x.flagged && !x.removed)) setMore(true); }, [d?.keepTranscript, d?.excerpts]);
   const taken = micTakenBanner(st.taken, d ? "draft" : pasted.trim() ? "typed" : null);
   const openLibrary = () => { try { mini.ui.openView(libraryTarget()); } catch { /* not hosted */ } };
 
@@ -55,7 +58,7 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
         <section class="vcard live" role="status" aria-live="polite">
           <Pill kind="danger" dot>Recording</Pill> <ElapsedTime since={st.recordingSince} />
           <p class="muted">Only this view is recording, and only until you stop. Nothing is sent anywhere.</p>
-          <Button onClick={() => void s.stop()}>Stop and make a draft</Button> <Button kind="ghost" onClick={() => s.cancel()}>Cancel</Button>
+          <Button kind="primary" onClick={() => void s.stop()}>Stop and make a draft</Button> <Button kind="ghost" onClick={() => s.cancel()}>Cancel</Button>
         </section>
       )}
 
@@ -64,8 +67,7 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
       {st.error && st.error.kind !== "taken" && (
         <section class="vcard err" role="alert">
           <p>{st.error.message}</p>
-          {st.phase === "transcribe_failed" && st.canTranscribeHere && <Button onClick={() => void s.retryTranscription()}>Try again</Button>}
-          {st.phase === "publish_failed" && <Button onClick={() => void s.publish()}>Try sharing again</Button>}
+          {st.phase === "transcribe_failed" && st.canTranscribeHere && <Button kind="primary" onClick={() => void s.retryTranscription()}>Try again</Button>}
         </section>
       )}
 
@@ -73,7 +75,7 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
         <section class="vcard">
           {st.phase === "published" && st.published && <p role="status">Shared {st.published.items} item{st.published.items === 1 ? "" : "s"} to {st.published.project}. The recording and draft are gone.</p>}
           {st.phase === "cancelled" && <p role="status">Draft discarded. Nothing was kept or shared.</p>}
-          <Button disabled={!platform.canRecord()} onClick={() => void s.start()}>Record a debrief</Button>
+          <Button kind={st.phase === "transcribe_failed" && st.canTranscribeHere ? "" : "primary"} disabled={!platform.canRecord()} onClick={() => void s.start()}>Record a debrief</Button>
           <p class="muted">Or type or paste what you want to hand off:</p>
           <textarea aria-label="Debrief text" rows={5} value={pasted} onInput={(e) => setPasted((e.target as HTMLTextAreaElement).value)} />
           <Button kind="ghost" disabled={!pasted.trim()} onClick={() => { s.submitTranscript(pasted); setPasted(""); }}>Make a draft from this text</Button>
@@ -105,23 +107,29 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
             </div>
           ))}
 
-          <h3>Transcript excerpts</h3>
-          <p class="muted">Remove anything you don't want to reach the project. Lines that look like secrets or contact details start removed.</p>
-          {d.excerpts.map((x) => (
-            <label key={x.id} class={`excerpt ${x.removed ? "removed" : ""}`}>
-              <input type="checkbox" checked={x.removed} onChange={(e) => s.setExcerptRemoved(x.id, (e.target as HTMLInputElement).checked)} />
-              <span> {x.flagged && <Pill kind="warn">Looks sensitive</Pill>} {x.text}</span>
-            </label>
-          ))}
+          <Disclosure title="More options" sub="Transcript lines, name fixes, full transcript" open={more} onToggle={setMore}>
+            {d.excerpts.length > 0 && (
+              <>
+                <h3>Transcript excerpts</h3>
+                <p class="muted">Uncheck anything you don't want to reach the project. Lines that look like secrets or contact details start unchecked.</p>
+                {d.excerpts.map((x) => (
+                  <label key={x.id} class={`excerpt ${x.removed ? "removed" : ""}`}>
+                    <input type="checkbox" checked={!x.removed} onChange={(e) => s.setExcerptRemoved(x.id, !(e.target as HTMLInputElement).checked)} />
+                    <span> {x.flagged && <Pill kind="warn">Looks sensitive</Pill>} {x.text}</span>
+                  </label>
+                ))}
+              </>
+            )}
 
-          <h3>Fix a name</h3>
-          <form onSubmit={(e) => { e.preventDefault(); if (rename.from.trim() && rename.to.trim()) { s.renameTerm(rename.from, rename.to); setRename({ from: "", to: "" }); } }}>
-            <input aria-label="Heard as" placeholder="Heard as" value={rename.from} onInput={(e) => setRename({ ...rename, from: (e.target as HTMLInputElement).value })} />
-            <input aria-label="Should be" placeholder="Should be" value={rename.to} onInput={(e) => setRename({ ...rename, to: (e.target as HTMLInputElement).value })} />
-            <Button type="submit" kind="ghost">Replace everywhere</Button>
-          </form>
+            <h3>Fix a name</h3>
+            <form onSubmit={(e) => { e.preventDefault(); if (rename.from.trim() && rename.to.trim()) { s.renameTerm(rename.from, rename.to); setRename({ from: "", to: "" }); } }}>
+              <input aria-label="Heard as" placeholder="Heard as" value={rename.from} onInput={(e) => setRename({ ...rename, from: (e.target as HTMLInputElement).value })} />
+              <input aria-label="Should be" placeholder="Should be" value={rename.to} onInput={(e) => setRename({ ...rename, to: (e.target as HTMLInputElement).value })} />
+              <Button type="submit" kind="ghost">Replace everywhere</Button>
+            </form>
 
-          <Toggle label="Include the transcript in what is shared" on={d.keepTranscript} onChange={(v: boolean) => s.setKeepTranscript(v)} />
+            <Toggle label="Include the transcript in what is shared" on={d.keepTranscript} onChange={(v: boolean) => s.setKeepTranscript(v)} />
+          </Disclosure>
 
           <label>Share to project
             <select class="inp" aria-label="Project" value={d.project?.id ?? ""} onChange={(e) => { const p = projects?.find((x) => x.id === (e.target as HTMLSelectElement).value) ?? null; void s.chooseProject(p); }}>
@@ -131,7 +139,7 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
           </label>
 
           {st.projectPending && <p class="muted" role="status">Loading project members…</p>}
-          <Button disabled={!d.project || st.projectPending} onClick={() => s.showPreview()}>Preview what will be shared</Button> <Button kind="ghost" onClick={() => s.cancel()}>Discard draft</Button>
+          <Button kind="primary" disabled={!d.project || st.projectPending} onClick={() => s.showPreview()}>Preview what will be shared</Button> <Button kind="ghost" onClick={() => s.cancel()}>Discard draft</Button>
         </section>
       )}
 
@@ -142,7 +150,7 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
             <li key={i.key}><strong>{i.kind === "handoff" ? "Handoff" : "Task"}: {i.title}</strong>{i.assignee ? ` → ${i.assignee.name}` : ""}<pre>{i.notes}</pre></li>
           ))}</ol>
           <p class="muted">{st.preview.transcriptIncluded ? "The transcript text is included." : "The transcript is not included."} The recording is never shared.</p>
-          <Button disabled={st.phase === "publishing"} onClick={() => void s.publish()}>{st.phase === "publishing" ? "Sharing…" : "Share"}</Button>{" "}
+          <Button kind="primary" disabled={st.phase === "publishing"} onClick={() => void s.publish()}>{st.phase === "publishing" ? "Sharing…" : "Share"}</Button>{" "}
           <Button kind="ghost" disabled={st.phase === "publishing"} onClick={() => s.backToDraft()}>Back to the draft</Button>
         </section>
       )}

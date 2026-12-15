@@ -17,9 +17,10 @@ it("lets the user pin a bot or return to the default agent", async () => {
   const onTarget = vi.fn();
   const root = document.createElement("div"); document.body.append(root);
   await act(() => render(<TargetSelector bots={[{ id: "scout", title: "Scout" }]} target="" onTarget={onTarget} />, root));
-  expect(field(root).textContent).toContain("Default Agent");
+  expect(field(root).textContent).toContain("Your main agent");
+  expect(root.querySelector("label.lbl")?.textContent).toBe("Talk to");
   click(field(root));
-  expect(rows().map((r) => r.textContent)).toEqual(["Default Agent", "Scout"]);
+  expect(rows().map((r) => r.textContent)).toEqual(["Your main agent", "Scout"]);
   expect(rows().map((r) => r.querySelector(".mini-bot") !== null)).toEqual([false, true]);
   click(rows()[1]);
   expect(onTarget).toHaveBeenCalledWith("scout");

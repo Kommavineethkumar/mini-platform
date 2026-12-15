@@ -28,12 +28,12 @@ export function replayMessage(r: { spoken?: boolean; reason?: string } | undefin
   }
 }
 
-// ---------------------------------------------------------------- Keep this (Notes)
-// Voice keeps nothing of what was said. "Keep this" on a history row is the person's own choice to keep one transcription:
+// ---------------------------------------------------------------- Keep in Notes
+// Voice keeps nothing of what was said. "Keep in Notes" on a history row is the person's own choice to keep one transcription:
 // Notes' "Save to Notes" sheet opens with it as a transcript, and nothing is saved until they press Save there. Only the words
 // heard go along: no recording, no answer, no session or device.
 
-export const KEEP_LABEL = "Keep this";
+export const KEEP_LABEL = "Keep in Notes";
 /** The most of a transcription the sheet keeps as text (apps/notes/src/capture/capture.ts MAX_PAGE_TEXT). */
 const KEEP_MAX = 100_000;
 
