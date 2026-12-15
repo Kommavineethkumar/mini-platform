@@ -12,7 +12,7 @@ import { COPY_LINKS_GROUP, COPY_LINKS_WINDOW, copyLinkFlags, copyRowsOf, linksOf
 import { UNDO_PLACE, atPlace, canAddPlace, canRestorePlace, canTakeBackPlace, hasSpot, isAway, isMoved, morePlaceNames, morePlaces, placeName, type Spot } from "./place";
 import { ASKING_BADGE } from "./askPulse";
 import { foundLinkOf } from "./kinFound";
-import { closedToday, type ClosedTab } from "./closed";
+import { closedToday, isTabId, type ClosedTab } from "./closed";
 import { openedByLinkOf } from "./kinOpened";
 
 export interface SidebarAction { id: string; label: string; destructive?: boolean }
@@ -40,7 +40,7 @@ export const ADD_PLACE = "addPlace";
 
 /**
  * Keep a menu within `MAX_ACTIONS`, so the host never refuses the tab's entry: the two "copy links" rows go first, then the
- * moves to other groups (from the last), then the engine choices and the tidy row, then the end of the list.
+ * moves to other groups (from the last), then the engine choices, the tidy row and "Reopen group", then the end of the list.
  */
 export function fitActions(out: SidebarAction[], max = MAX_ACTIONS): SidebarAction[] {
   if (out.length <= max) return out;
@@ -51,7 +51,7 @@ export function fitActions(out: SidebarAction[], max = MAX_ACTIONS): SidebarActi
   };
   let next = drop((a) => a.id === COPY_LINKS_GROUP || a.id === COPY_LINKS_WINDOW, out);
   next = drop((a) => a.id.startsWith("group:") && a.id !== "group:new" && a.id !== "group:none", next);
-  next = drop((a) => a.id.startsWith("site:") || a.id.startsWith("reopen:") || a.id === TIDY_ACTION, next);
+  next = drop((a) => a.id.startsWith("site:") || a.id.startsWith("reopen:") || a.id === TIDY_ACTION || a.id.startsWith(REOPEN_GROUP_PREFIX), next);
   return next.slice(0, max);
 }
 export interface SidebarEntry {
@@ -123,11 +123,36 @@ export interface EntryEnv {
   siteMuted?: (t: Tab) => boolean | undefined;
   /** True only while the "inactive tabs" setting is on and at least one tab could be tidied: then a normal tab's menu offers it. */
   tidyReady?: boolean;
+  /** The groups whose tabs can be closed together (2 to `CLOSED_CAP` that the press would take): their tabs' menus offer "Close group". Counted by the Browser, which knows the other windows. */
+  closeGroups?: ReadonlySet<string>;
+  /** The group whose tabs this view closed last (2 or more of them, see `closedGroups`): a normal tab's menu offers to reopen it. */
+  reopenGroup?: ReopenGroupOffer | null;
 }
 
 /** The tab-menu row that is Shift+Cmd+T applied to everything this Browser view closed today; offered from two tabs. */
 export const REOPEN_ALL_ACTION = "reopenClosedAll";
 export const REOPEN_ALL_MIN = 2;
+
+/** The tab-menu row "Reopen group “Trip” (3 tabs)": `reopenGroup:<group id>` brings back that group's closed tabs, in the group. */
+export const REOPEN_GROUP_PREFIX = "reopenGroup:";
+/** A closed group the menu offers to bring back: its saved id and name, and how many of its tabs are in the ring. */
+export interface ReopenGroupOffer { id: string; name: string; count: number }
+
+/**
+ * A group's name as one plain line for a label or toast: control characters and runs of spaces become one space, and a name
+ * longer than `max` is cut by whole characters (never through an emoji) with "…". Empty when the group has no name.
+ */
+export function groupNameLine(name: string, max = 40): string {
+  const chars = [...name.replace(/[\s\p{Cc}]+/gu, " ").trim()];
+  return chars.length > max ? `${chars.slice(0, max - 1).join("").trimEnd()}…` : chars.join("");
+}
+
+/** The "Reopen group" row for this offer, or none without one. At most 65 characters, inside the host's 80. */
+export function reopenGroupRow(offer: ReopenGroupOffer | null | undefined): SidebarAction | undefined {
+  if (!offer) return undefined;
+  const name = groupNameLine(offer.name);
+  return { id: `${REOPEN_GROUP_PREFIX}${offer.id}`, label: `Reopen group${name ? ` “${name}”` : ""} (${offer.count} ${offer.count === 1 ? "tab" : "tabs"})` };
+}
 
 /**
  * The tab-menu row "Rename tab…": `sidebar.action {id, action: "rename", name}` gives the tab the person's own name (an empty
@@ -143,13 +168,15 @@ export const RENAME_RESET_ACTION = "renameReset";
 
 /** The tab-menu row that closes the inactive tabs in one step (core/tidy.ts), with one "Bring back" for all of them. */
 export const TIDY_ACTION = "tidyInactive";
+/** The tab-menu row that closes every tab of the tab's group in one step (tabActions.ts `closableGroups`, `groupToClose`). */
+export const CLOSE_GROUP_ACTION = "closeGroup";
 
 const muteVerb = (muted: boolean) => (muted ? "mute" : "unmute");
 /** What the sidebar says about an unsettled mute, next to any other subtitle. */
 const muteNote = (m: TabMuteStatus) => (m.state === "pending" ? (m.muted ? "Muting…" : "Unmuting…") : `Couldn't ${muteVerb(m.muted)}`);
 
 /** Menu the sidebar shows for a tab (context menu). */
-export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = false, mute?: TabMuteStatus, closedCount = 0, siteMute?: boolean, tidyReady = false, withRename = false, copy?: CopyLinkRows): SidebarAction[] {
+export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = false, mute?: TabMuteStatus, closedCount = 0, siteMute?: boolean, tidyReady = false, withRename = false, copy?: CopyLinkRows, closeGroup = false, reopenGroup?: SidebarAction): SidebarAction[] {
   const out: SidebarAction[] = [];
   if (t.agent && t.control !== "person") out.push({ id: "pause", label: "Pause agent" });
   if (t.agent) out.push(t.control === "person" ? { id: "resume", label: t.paused ? "Resume agent" : "Hand back to agent" } : { id: "takeover", label: "Take over this tab" });
@@ -202,7 +229,9 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
   out.push({ id: "duplicate", label: "Duplicate" });
   if (!t.sleeping && t.id !== s.activeId && !t.agent && !t.snoozedUntil) out.push({ id: "sleep", label: "Put to sleep" });
   if (closedCount >= REOPEN_ALL_MIN && !t.private) out.push({ id: REOPEN_ALL_ACTION, label: "Reopen closed tabs" });
+  if (reopenGroup && !t.private) out.push(reopenGroup);
   if (tidyReady && !t.private && !t.agent) out.push({ id: TIDY_ACTION, label: "Tidy inactive tabs" });
+  if (closeGroup && !t.private && !t.agent) out.push({ id: CLOSE_GROUP_ACTION, label: "Close group", destructive: true });
   out.push({ id: "close", label: "Close tab", destructive: true });
   return fitActions(out);
 }
@@ -238,6 +267,9 @@ export const indexState = (s: TabsState): StateIndex => ({
   groups: groupMapOf(s.groups),
 });
 
+/** Whether a tab's menu offers "Close group": its group is one the shell said can be closed whole, and it is an ordinary tab. */
+const offersCloseGroup = (t: Tab, closeGroups: EntryEnv["closeGroups"]) => !!t.group && !t.private && !t.agent && !!closeGroups?.has(t.group);
+
 export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, ix: StateIndex = indexState(s), copy?: CopyLinkRows): SidebarEntry {
   const g = t.group ? ix.groups.get(t.group) : undefined;
   const parent = t.parentId && t.parentId !== t.id && ix.tabs.has(t.parentId) ? t.parentId : undefined;
@@ -249,7 +281,7 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
     order: index,
     openedAt: t.openedAt ?? t.lastActive,
     lastActiveAt: t.lastActive,
-    actions: tabActions(t, s, env.engines, !!env.inspect?.(t.id), env.mute?.[t.id], env.closedCount, env.siteMuted?.(t), env.tidyReady === true, true, copy),
+    actions: tabActions(t, s, env.engines, !!env.inspect?.(t.id), env.mute?.[t.id], env.closedCount, env.siteMuted?.(t), env.tidyReady === true, true, copy, offersCloseGroup(t, env.closeGroups), reopenGroupRow(env.reopenGroup)),
   };
   const mute = env.mute?.[t.id];
   const owner = env.owners?.[t.id];
@@ -334,6 +366,9 @@ interface CachedTabEntry {
   inspect: boolean;
   reopenAll: boolean;
   tidyReady: boolean;
+  closeGroup: boolean;
+  /** The "Reopen group" row's id and label as one string ("" for none), so an equal offer keeps the entry. */
+  reopenGroup: string;
   copyAll: boolean;
   copyGroup: boolean;
   siteMute: boolean | undefined;
@@ -364,9 +399,13 @@ interface HoistedEnv {
   readonly enginesRules: EngineMenuCtx["rules"] | undefined;
   readonly closedCount: number;
   readonly tidyReady: boolean;
+  readonly closeGroups: EntryEnv["closeGroups"];
+  readonly reopenGroup: string;
   readonly copy: CopyLinkFlags;
   readonly siteMuted: EntryEnv["siteMuted"];
 }
+
+const reopenGroupKey = (offer: EntryEnv["reopenGroup"]) => { const r = reopenGroupRow(offer); return r ? `${r.id}\n${r.label}` : ""; };
 
 function hoistEnv(s: TabsState, env: EntryEnv): HoistedEnv {
   const eng = env.engines;
@@ -389,6 +428,8 @@ function hoistEnv(s: TabsState, env: EntryEnv): HoistedEnv {
     enginesRules: eng?.rules,
     closedCount: env.closedCount ?? 0,
     tidyReady: env.tidyReady === true,
+    closeGroups: env.closeGroups,
+    reopenGroup: reopenGroupKey(env.reopenGroup),
     copy: copyLinkFlags(s),
     siteMuted: env.siteMuted,
   };
@@ -418,6 +459,8 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
   const effectiveEngine = h.eng ? h.eng.effective(tid) : undefined;
   const reopenAll = h.closedCount >= REOPEN_ALL_MIN && !t.private;
   const tidyReady = h.tidyReady && !t.private && !t.agent;
+  const closeGroup = offersCloseGroup(t, h.closeGroups);
+  const reopenGroup = t.private ? "" : h.reopenGroup;
   const copyRows = copyRowsOf(t, h.copy);
   const siteMute = h.siteMuted ? h.siteMuted(t) : undefined;
 
@@ -460,6 +503,8 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
     prev.inspect === inspect &&
     prev.reopenAll === reopenAll &&
     prev.tidyReady === tidyReady &&
+    prev.closeGroup === closeGroup &&
+    prev.reopenGroup === reopenGroup &&
     prev.copyAll === copyRows.all &&
     prev.copyGroup === copyRows.group &&
     prev.siteMute === siteMute
@@ -474,7 +519,7 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
     group: g, groupsRef: h.groupsRef, parent, openerPrivate: opener?.private,
     originalId: original?.id, originalPrivate: original?.private,
     iconsRef: h.icons, icon, enginesList: h.enginesList, enginesCurrent: h.enginesCurrent, enginesRules: h.enginesRules, effectiveEngine,
-    inspect, reopenAll, tidyReady, copyAll: copyRows.all, copyGroup: copyRows.group, siteMute, entry, thumb: undefined, withThumb: undefined,
+    inspect, reopenAll, tidyReady, closeGroup, reopenGroup, copyAll: copyRows.all, copyGroup: copyRows.group, siteMute, entry, thumb: undefined, withThumb: undefined,
   });
   return entry;
 }
@@ -951,6 +996,10 @@ export type Effect =
   | { kind: "reopenClosedAll"; id: string }
   /** Close the inactive tabs in one step (`tidyTabs`); the view works out which when it performs, so a stale menu can't close the wrong ones. */
   | { kind: "tidyInactive"; id: string }
+  /** Close every tab of a group in one step (`closeGroupTabs`); the view works out which when it performs, so a stale menu can't close the wrong ones. */
+  | { kind: "closeGroup"; id: string; groupId: string }
+  /** Bring back the tabs of one closed group (`reopenSessionGroup`); the view reads the ring when it performs. */
+  | { kind: "reopenGroup"; id: string; groupId: string }
   | { kind: "sleep"; id: string }
   | { kind: "snoozed"; id: string; until: number }
   | { kind: "takeover"; id: string }
@@ -1184,6 +1233,12 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
     if (!s.groups.some((x) => x.id === g)) throw new CommandError("not_found", "That group no longer exists.");
     return one({ type: "setGroup", id: t.id, group: g });
   }
+  if (action.startsWith(REOPEN_GROUP_PREFIX)) {
+    if (t.private) throw new CommandError("conflict", "Private tabs can't reopen closed tabs.");
+    const groupId = action.slice(REOPEN_GROUP_PREFIX.length);
+    if (!isTabId(groupId)) throw new CommandError("invalid_input", "That group can't be reopened.");
+    return { actions: [], effects: [{ kind: "reopenGroup", id: t.id, groupId }] };
+  }
   if (action.startsWith("reopen:")) {
     if (t.agent) throw new CommandError("conflict", "The agent is using this tab. Take over first, or reopen it later.");
     return { actions: [], effects: [{ kind: "reopen", id: t.id, engine: str(action.slice(7), "engine") }] };
@@ -1268,6 +1323,11 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
       if (t.private) throw new CommandError("conflict", "Private tabs can't tidy other tabs.");
       if (t.agent) throw new CommandError("conflict", "Agent tabs can't tidy other tabs.");
       return { actions: [], effects: [{ kind: "tidyInactive", id: t.id }] };
+    case CLOSE_GROUP_ACTION:
+      if (t.private) throw new CommandError("conflict", "Private tabs can't be closed as a group.");
+      if (t.agent) throw new CommandError("conflict", "Agent tabs can't be closed as a group.");
+      if (!t.group) throw new CommandError("conflict", "This tab isn't in a group.");
+      return { actions: [], effects: [{ kind: "closeGroup", id: t.id, groupId: t.group }] };
     case "sleep": return { actions: [], effects: [{ kind: "sleep", id: t.id }] };
     case "takeover": return { actions: [], effects: [{ kind: "takeover", id: t.id }] };
     case "pause": if (!t.agent) throw new CommandError("conflict", "Only the agent's tabs can be paused."); return { actions: [], effects: [{ kind: "pause", id: t.id }] };

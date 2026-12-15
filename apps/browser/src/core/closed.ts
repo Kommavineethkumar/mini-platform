@@ -180,6 +180,26 @@ export function closedToday(list: readonly ClosedTab[], now: number): { id: stri
   return list.map((tab, i) => ({ id: ids[i] ?? "", tab })).filter((x) => x.id && x.tab.closedAt >= from && x.tab.closedAt <= now);
 }
 
+/** A group whose tabs were closed: its saved id, name and colour (from the newest closed tab) and the sidebar ids of those tabs. */
+export interface ClosedGroup { id: string; name: string; color: string; ids: string[] }
+
+/**
+ * The groups with two or more closed tabs among these rows (as `closedToday` gives them, newest first), the group whose tab
+ * closed last first, each with its tabs' ids in ring order. A pinned record is left out (reopening never puts a pinned tab back in
+ * a group), and so is a group whose id is not a plain tab id, so `reopenGroup:<id>` always fits an action id.
+ */
+export function closedGroups(rows: readonly { id: string; tab: ClosedTab }[]): ClosedGroup[] {
+  const found = new Map<string, ClosedGroup>();
+  for (const { id, tab } of rows) {
+    const g = tab.group;
+    if (!id || !g || tab.pinned || !isTabId(g.id)) continue;
+    const have = found.get(g.id);
+    if (have) have.ids.push(id);
+    else found.set(g.id, { id: g.id, name: g.name, color: g.color, ids: [id] });
+  }
+  return [...found.values()].filter((g) => g.ids.length >= 2);
+}
+
 /**
  * Take the records with these sidebar ids out of the ring (one reopen each, like Shift+Cmd+T's pop). `taken` keeps the
  * ring's order (newest first); an id that is not in the ring any more is skipped, so a second press reopens nothing twice.

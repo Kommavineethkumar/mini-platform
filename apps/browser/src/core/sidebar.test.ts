@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkEntryKin } from "@mini/types";
-import { buildEntries, CommandError, diffEntries, fitActions, planAction, planCommand, tabActions, tabToEntry, wakeEntries, MAX_ACTIONS, MAX_ENTRIES, TIDY_ACTION } from "./sidebar";
+import { buildEntries, CommandError, diffEntries, fitActions, planAction, planCommand, tabActions, tabToEntry, wakeEntries, CLOSE_GROUP_ACTION, MAX_ACTIONS, MAX_ENTRIES, TIDY_ACTION } from "./sidebar";
 import { markdownLink } from "./tabsMarkdown";
 import { COPY_LINKS_GROUP, COPY_LINKS_WINDOW } from "./tabLinks";
 import { emptyTabs, restoreTabs, tabsReducer as r } from "./tabs";
@@ -726,6 +726,84 @@ describe("Tidy inactive tabs (tab menu)", () => {
     );
     expect(() => planCommand(menu(), "sidebar.action", { id: "g", action: "tidyInactive" }, env)).toThrowError(
       expect.objectContaining({ code: "conflict", message: "Agent tabs can't tidy other tabs." }),
+    );
+  });
+});
+
+describe("Close group (tab menu)", () => {
+  /** a, b and c on the web, b and c in the group g1 ("Trip"); the shell says g1 can be closed whole. */
+  const trip = () => {
+    const s = open(open(open(emptyTabs(), "a"), "b"), "c");
+    return r(r(s, { type: "createGroup", id: "g1", name: "Trip", tabId: "b" }), { type: "setGroup", id: "c", group: "g1" });
+  };
+  const entryOf = (s: TabsState, id: string, closeGroups?: ReadonlySet<string>) => {
+    const found = buildEntries(s, { now: 5000, closeGroups }).find((e) => e.id === id);
+    if (!found) throw new Error(`No entry for ${id} in the test state`);
+    return found;
+  };
+  const rows = (s: TabsState, id: string, closeGroups?: ReadonlySet<string>) => entryOf(s, id, closeGroups).actions ?? [];
+  const ids = (s: TabsState, id: string, closeGroups?: ReadonlySet<string>) => rows(s, id, closeGroups).map((a) => a.id);
+  const plan = (s: TabsState, id: string, action: string) => planCommand(s, "sidebar.action", { id, action }, env);
+  const can = new Set(["g1"]);
+
+  it("puts a destructive Close group row just above Close tab, for a tab in a group the shell says can be closed", () => {
+    const s = trip();
+    const list = rows(s, "b", can);
+    expect(list.at(-2)).toEqual({ id: CLOSE_GROUP_ACTION, label: "Close group", destructive: true });
+    expect(list.at(-1)?.id).toBe("close");
+    expect(ids(s, "c", can)).toContain(CLOSE_GROUP_ACTION);
+  });
+
+  it("has no row without the shell's say-so, for an ungrouped tab, or for a group that is not in the set", () => {
+    const s = trip();
+    expect(ids(s, "b")).not.toContain(CLOSE_GROUP_ACTION);
+    expect(ids(s, "b", new Set())).not.toContain(CLOSE_GROUP_ACTION);
+    expect(ids(s, "b", new Set(["g2"]))).not.toContain(CLOSE_GROUP_ACTION);
+    expect(ids(s, "a", can)).not.toContain(CLOSE_GROUP_ACTION);
+    const tabB = s.tabs.find((t) => t.id === "b");
+    if (!tabB) throw new Error("Tab b is missing from the test state");
+    expect(tabActions(tabB, s).map((a) => a.id)).not.toContain(CLOSE_GROUP_ACTION);
+  });
+
+  it("has no row for a private tab or an agent tab, even when its group is in the set", () => {
+    const s = trip();
+    const odd = { ...s, tabs: s.tabs.map((t) => (t.id === "b" ? { ...t, private: true } : t.id === "c" ? { ...t, agent: true } : t)) };
+    expect(ids(odd, "b", can)).not.toContain(CLOSE_GROUP_ACTION);
+    expect(ids(odd, "c", can)).not.toContain(CLOSE_GROUP_ACTION);
+  });
+
+  it("refreshes a sibling's menu when the shell's set changes, and keeps the entry when nothing changed (the entry cache)", () => {
+    const s = trip();
+    const first = entryOf(s, "b", can);
+    expect(first.actions?.map((a) => a.id)).toContain(CLOSE_GROUP_ACTION);
+    // Nothing changed: the same entry comes back.
+    expect(buildEntries(s, { now: 5000, closeGroups: new Set(["g1"]) }).find((e) => e.id === "b")).toBe(first);
+    // The other tab closed, so the group is no longer worth closing whole: the tab that did not change loses the row.
+    const left = r(s, { type: "close", id: "c" });
+    expect(left.tabs.find((t) => t.id === "b")).toBe(s.tabs.find((t) => t.id === "b"));
+    const after = entryOf(left, "b", new Set());
+    expect(after).not.toBe(first);
+    expect(after.actions?.map((a) => a.id)).not.toContain(CLOSE_GROUP_ACTION);
+    // Another tab joins: the row comes back.
+    const joined = open(left, "d", { group: "g1" });
+    expect(buildEntries(joined, { now: 5000, closeGroups: can }).find((e) => e.id === "b")?.actions?.map((a) => a.id)).toContain(CLOSE_GROUP_ACTION);
+  });
+
+  it("plans one closeGroup effect with the tab's group and no tab actions", () => {
+    expect(plan(trip(), "b", CLOSE_GROUP_ACTION)).toEqual({ actions: [], effects: [{ kind: "closeGroup", id: "b", groupId: "g1" }] });
+  });
+
+  it("refuses a private tab, an agent tab and a tab with no group in plain words", () => {
+    const s = trip();
+    const odd = { ...s, tabs: s.tabs.map((t) => (t.id === "b" ? { ...t, private: true } : t.id === "c" ? { ...t, agent: true } : t)) };
+    expect(() => plan(odd, "b", CLOSE_GROUP_ACTION)).toThrowError(
+      expect.objectContaining({ code: "conflict", message: "Private tabs can't be closed as a group." }),
+    );
+    expect(() => plan(odd, "c", CLOSE_GROUP_ACTION)).toThrowError(
+      expect.objectContaining({ code: "conflict", message: "Agent tabs can't be closed as a group." }),
+    );
+    expect(() => plan(s, "a", CLOSE_GROUP_ACTION)).toThrowError(
+      expect.objectContaining({ code: "conflict", message: "This tab isn't in a group." }),
     );
   });
 });
