@@ -14,11 +14,23 @@ export function RevokeAgentProgressAccess({ c, checkpointId, current, children }
   const presentedReview = review.current;
   const started = useRef(false);
   const checking = useRef(false);
+  const revokedStatus = useRef<HTMLParagraphElement>(null);
+  const terminalFocus = useRef<HTMLButtonElement>();
   useLayoutEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
   const active = () => mounted.current && current() && c.canPreviewTaskGraphProgress();
+  useLayoutEffect(() => {
+    if (phase !== "revoked") return;
+    const trigger = terminalFocus.current;
+    terminalFocus.current = undefined;
+    if (!trigger || !active()) return;
+    const doc = trigger.ownerDocument;
+    if (doc.activeElement === trigger || (!trigger.isConnected && doc.activeElement === doc.body)) {
+      revokedStatus.current?.focus({ preventScroll: true });
+    }
+  }, [phase]);
   const confirm = () => {
     if (phase !== "review" || !presentedReview || review.current !== presentedReview || started.current || !active()) return;
     review.current = undefined;
@@ -31,12 +43,18 @@ export function RevokeAgentProgressAccess({ c, checkpointId, current, children }
   };
   const uncertain = phase === "unknown" || phase === "check-unavailable";
   const canCheck = uncertain || phase === "not-recorded";
-  const check = () => {
+  const check = (trigger: EventTarget | null) => {
     if (checking.current || !active() || !canCheck) return;
     checking.current = true;
     setPhase("checking");
     void c.checkAgentProgressRevocation(checkpointId, active).then(
-      revoked => { if (active()) setPhase(revoked ? "revoked" : "not-recorded"); },
+      revoked => {
+        if (!active()) return;
+        if (revoked && trigger instanceof HTMLButtonElement && trigger.ownerDocument.activeElement === trigger) {
+          terminalFocus.current = trigger;
+        }
+        setPhase(revoked ? "revoked" : "not-recorded");
+      },
       () => { if (active()) setPhase("check-unavailable"); },
     ).finally(() => { checking.current = false; });
   };
@@ -58,7 +76,7 @@ export function RevokeAgentProgressAccess({ c, checkpointId, current, children }
     <Button size="sm" onClick={confirm}>Confirm revoke access</Button>
   </>;
   return <>
-    <p role={uncertain ? "alert" : "status"}>{
+    <p ref={revokedStatus} tabIndex={phase === "revoked" ? -1 : undefined} role={uncertain ? "alert" : "status"}>{
       phase === "revoking" ? "Waiting for Portal to confirm revocation…" :
       phase === "revoked" ? "Access revoked. Your teammate can no longer reopen this checkpoint." :
       phase === "checking" ? "Checking whether Portal recorded revocation…" :
@@ -66,6 +84,7 @@ export function RevokeAgentProgressAccess({ c, checkpointId, current, children }
       phase === "check-unavailable" ? "Revocation status is unavailable or could not be verified here." :
       "Portal didn’t confirm revocation. Mini didn’t retry."
     }</p>
-    {canCheck && <Button size="sm" onClick={check}>Check revocation</Button>}
+    {(canCheck || phase === "checking") && <Button size="sm" busy={phase === "checking"}
+      onClick={event => check(event.currentTarget)}>Check revocation</Button>}
   </>;
 }

@@ -133,3 +133,60 @@ it.each([false, true])("keeps exact saved checkpoint check focus without stealin
     other.remove();
   }
 });
+
+it.each([false, true])("keeps sender receipt revocation check focus without stealing newer focus (%s)", async moveFocus => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const other = document.body.appendChild(document.createElement("button"));
+  const id = "agp_" + "c".repeat(32);
+  const revokeAgentProgress = vi.fn().mockRejectedValue(new Error("Fixture lost the initial reply"));
+  let settle!: (value: boolean) => void;
+  let refuse!: (reason: Error) => void;
+  const checkAgentProgressRevocation = vi.fn((_id: string) => new Promise<boolean>((resolve, reject) => {
+    settle = resolve;
+    refuse = reject;
+  }));
+  const c = { canPreviewTaskGraphProgress: () => true, revokeAgentProgress, checkAgentProgressRevocation } as unknown as Controller;
+  const button = (label: string) => must([...root.querySelectorAll("button")].find(b => b.textContent === label), label);
+  try {
+    await act(() => render(<RevokeAgentProgressAccess c={c} checkpointId={id} current={() => true}>Ready</RevokeAgentProgressAccess>, root));
+    await act(() => button("Revoke checkpoint access").click());
+    await act(async () => { button("Confirm revoke access").click(); });
+    const check = button("Check revocation");
+    check.focus();
+    await act(() => { check.click(); check.click(); });
+    expect(check.isConnected).toBe(true);
+    expect(document.activeElement).toBe(check);
+    expect(check.getAttribute("aria-busy")).toBe("true");
+    expect(check.disabled).toBe(false);
+    expect(root.textContent).toContain("Checking whether Portal recorded revocation");
+    await act(() => { check.click(); });
+    expect(checkAgentProgressRevocation.mock.calls.map(([checkpoint]) => checkpoint)).toEqual([id]);
+    await act(async () => { settle(false); });
+    expect(button("Check revocation")).toBe(check);
+    expect(document.activeElement).toBe(check);
+    expect(check.getAttribute("aria-busy")).toBeNull();
+    expect(root.textContent).toContain("Portal has not recorded revocation");
+
+    await act(() => { check.click(); });
+    await act(async () => { refuse(new Error("Fixture status unavailable")); });
+    expect(button("Check revocation")).toBe(check);
+    expect(document.activeElement).toBe(check);
+    expect(check.getAttribute("aria-busy")).toBeNull();
+    expect(root.textContent).toContain("Revocation status is unavailable");
+
+    await act(() => { check.click(); });
+    if (moveFocus) other.focus();
+    await act(async () => { settle(true); });
+    const outcome = [...root.querySelectorAll('[role="status"]')].find(node => node.textContent?.includes("Access revoked."));
+    expect(outcome).toBeDefined();
+    expect(check.isConnected).toBe(false);
+    expect(document.activeElement).toBe(moveFocus ? other : outcome);
+    expect(checkAgentProgressRevocation.mock.calls.map(([checkpoint]) => checkpoint)).toEqual([id, id, id]);
+    expect(revokeAgentProgress).toHaveBeenCalledExactlyOnceWith(id, expect.any(Function));
+  } finally {
+    await act(async () => { settle?.(false); });
+    await act(() => render(null, root));
+    root.remove();
+    other.remove();
+  }
+});
