@@ -188,8 +188,9 @@ export function notNowNextThing(t: NextThing): void {
   // Undo takes this answer back and no other: one given since (another Not now, something opened) stays.
   const undo = () => {
     if (!nextThingWanted.peek()) return;
-    commit(undoNotNowNext(nextState.peek(), t, now, before.quietUntil));
-    nextClock.value = Date.now();
+    const undoNow = Date.now();
+    commit(undoNotNowNext(nextState.peek(), t, now, undoNow));
+    nextClock.value = undoNow;
   };
   toast("Not now. Mini remembers that on this device.", { icon: "info", action: "Undo", onAction: undo });
 }
