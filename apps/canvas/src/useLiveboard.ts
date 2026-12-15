@@ -9,19 +9,29 @@ import type { CollabScope } from "@mini/types";
 import { CANVAS_ROOM, type CanvasRoom } from "./collab";
 import type { EditConfirmation } from "./edits";
 import {
-  APPLY_ACTION, EDITS_ACTION, LIVEBOARD_ROOM, READ_ACTION, boardIsHere, detect, editBatches, focusKey, isFocusEntry, isTaskEntry, markSent,
+  APPLY_ACTION, EDITS_ACTION, LIVEBOARD_ROOM, MAX_PENDING, READ_ACTION, boardIsHere, detect, editBatches, focusKey, isFocusEntry, isTaskEntry, markSent, outline,
   planApply, readFrames, readResolves, stamp, taskKey, taskOfKey, unsent, validDoc, validEntry,
   type ApplyInput, type ApplyOutput, type FocusEntry, type LiveBoardDoc, type LiveEntry, type ReadInput, type ReadOutput,
   type Stamp, type TaskEntry,
 } from "./liveboard";
-import type { Doc, DocOp, ShapeId } from "./model";
+import { buildTree, descendants, type Doc, type DocOp, type ShapeId } from "./model";
 
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+const outlineName = (name: unknown): string => (typeof name === "string" ? name.slice(0, 160).replace(/\s+/g, " ").trim() : "") || "Someone";
 const outlineUnavailable = () => new MiniApiError("not_found", "The requested Canvas board is not open and ready.");
 const sameTeamReader = (a: CollabScope, b: CollabScope) => a.kind !== "personal" && a.kind === b.kind &&
   !!a.account?.trim() && !!a.orgId?.trim() && !!a.self?.id.trim() && a.capabilities.canRead &&
   a.key === b.key && a.account === b.account && a.orgId === b.orgId && a.workspaceId === b.workspaceId &&
   a.projectId === b.projectId && a.self?.id === b.self?.id && a.role === b.role;
+
+/** A private, disposable read of one confirmed task frame already open in Canvas. */
+export interface TaskOutline {
+  title: string;
+  lines: { depth: number; text: string }[];
+  shortened: boolean;
+  current(): boolean;
+  dispose(): void;
+}
 
 export type LiveboardRoom = CollabRoom<LiveEntry, never>;
 
@@ -110,20 +120,24 @@ export class LiveboardEngine {
   private closed = false;
   private boardGeneration = 0;
   private outlineBooksReplaced = false;
+  private checkOutline?: () => void;
 
-  constructor(private readonly room: LiveboardRoom, private readonly canvas: CanvasRoom, private readonly host: () => LiveboardHost) {
+  constructor(private readonly room: LiveboardRoom, private readonly canvas: CanvasRoom, private readonly host: () => LiveboardHost, onBookkeeping: () => void) {
     this.off.push(canvas.subscribe("change", (e) => {
       const by = e.by?.id ?? canvas.scope.self?.id ?? "";
       for (const id of e.removed) this.gone.set(id as ShapeId, { by, at: this.now() });
       if (this.gone.size > GONE_MAX) for (const id of [...this.gone.keys()].slice(0, this.gone.size - GONE_MAX)) this.gone.delete(id);
       this.changed();
+      this.checkOutline?.();
     }));
-    this.off.push(canvas.subscribe("replaced", () => { this.boardGeneration++; }));
-    this.off.push(room.subscribe("replaced", () => { this.outlineBooksReplaced = true; }));
+    this.off.push(canvas.subscribe("replaced", () => { this.boardGeneration++; this.checkOutline?.(); }));
+    this.off.push(room.subscribe("replaced", () => { this.outlineBooksReplaced = true; this.checkOutline?.(); }));
+    this.off.push(room.subscribe("change", () => { onBookkeeping(); this.checkOutline?.(); }));
   }
 
   close(): void {
     this.closed = true;
+    this.checkOutline?.();
     clearTimeout(this.quiet); clearTimeout(this.retry);
     for (const off of this.off.splice(0)) off();
   }
@@ -131,6 +145,7 @@ export class LiveboardEngine {
   private now(): number { return this.host().now?.() ?? Date.now(); }
   private next<T>(job: () => Promise<T>): Promise<T> {
     this.pendingTurns++;
+    this.checkOutline?.();
     const run = this.turn.then(job, job).finally(() => { this.pendingTurns--; });
     this.turn = run.catch(() => undefined);
     return run;
@@ -213,20 +228,97 @@ export class LiveboardEngine {
     await this.keep(key, { v: 1, kind: "focus", step: on, at: this.now() });
   }
 
-  /** `canvas.liveboard.read.v1`. */
-  read(input: ReadInput): ReadOutput {
-    const raw = (input ?? {}) as unknown as Record<string, unknown>;
+  private outlineReader(): CollabScope | undefined {
     const scope = this.host().outlineScope?.(this.canvas);
     // Either replacement can reuse IDs without proving that the two rooms still belong together.
     if (this.closed || this.pendingTurns || this.boardGeneration !== 0 || this.outlineBooksReplaced || !scope ||
         this.canvas.name !== CANVAS_ROOM || this.room.name !== LIVEBOARD_ROOM ||
         this.canvas.status !== "live" || this.room.status !== "live" ||
         !this.canvas.capabilities.canRead || !this.room.capabilities.canRead ||
-        !sameTeamReader(scope, this.canvas.scope) || !sameTeamReader(scope, this.room.scope) ||
-        !this.here(raw.board)) throw outlineUnavailable();
+        !sameTeamReader(scope, this.canvas.scope) || !sameTeamReader(scope, this.room.scope)) return;
+    return scope;
+  }
+
+  /** `canvas.liveboard.read.v1`. */
+  read(input: ReadInput): ReadOutput {
+    const raw = (input ?? {}) as unknown as Record<string, unknown>;
+    if (!this.outlineReader() || !this.here(raw.board)) throw outlineUnavailable();
     const task = typeof raw.task === "string" ? raw.task : undefined;
     const by = (id: ShapeId) => { const e = this.canvas.get(id); return e ? this.name(e.by) : "Someone"; };
     return { frames: readFrames(this.tasks(), this.host().board(), by, task) };
+  }
+
+  /** Exactly one confirmed task owns this frame. Duplicate, provisional or ordinary frames are not a task. */
+  private outlineTarget(frame: ShapeId) {
+    const scope = this.outlineReader(), shape = this.canvas.get(frame);
+    if (!scope || !shape || shape.pending || shape.seq <= 0 || shape.value.kind !== "frame") return;
+    let found: { id: string; seq: number; value: TaskEntry } | undefined;
+    for (const row of this.room.entries()) {
+      if (taskOfKey(row.id) === null || !isTaskEntry(row.value) || row.value.frame[0] !== frame) continue;
+      if (found || row.pending || row.seq <= 0) return;
+      found = { id: row.id, seq: row.seq, value: row.value };
+    }
+    return found && { scope, ...found };
+  }
+
+  canViewOutline(frame: ShapeId): boolean { return !!this.outlineTarget(frame); }
+
+  private outlineSnapshot(frame: ShapeId) {
+    const task = this.outlineTarget(frame);
+    if (!task) return;
+    const rows = new Map(this.canvas.entries().map(row => [row.id as ShapeId, row]));
+    const doc: Doc = new Map([...rows].map(([id, row]) => [id, row.value]));
+    const ids = [frame, ...descendants(buildTree(doc), frame)];
+    const subtree = new Map<ShapeId, NonNullable<ReturnType<Doc["get"]>>>();
+    const versions: [ShapeId, number][] = [];
+    for (const id of ids) {
+      const row = rows.get(id);
+      if (!row || row.pending || row.seq <= 0) return;
+      subtree.set(id, row.value);
+      versions.push([id, row.seq]);
+    }
+    return { ...task, subtree, revision: JSON.stringify([task.id, task.seq, versions]) };
+  }
+
+  openOutline(frame: ShapeId, invalidate: () => void): TaskOutline | undefined {
+    const snapshot = this.outlineSnapshot(frame);
+    if (!snapshot || this.checkOutline) return;
+    // Legacy bookkeeping can have incomplete editor details; names must never become new outline lines.
+    const edits = Object.fromEntries(Object.entries(snapshot.value.edits ?? {}).slice(0, MAX_PENDING).map(([id, record]) => [
+      id, { ...record, edit: { ...record.edit, by: { id: record.edit.by?.id ?? "", name: outlineName(record.edit.by?.name) } } },
+    ]));
+    const content = outline({ ...snapshot.value, edits }, snapshot.subtree, id => {
+      const row = this.canvas.get(id);
+      return outlineName(row ? this.name(row.by) : undefined);
+    });
+    const rows = content ? content.split("\n") : [];
+    let shortened = rows.length > 150;
+    const lines = rows.slice(0, 150).map(line => {
+      const text = line.trimStart().replace(/^- /, "");
+      const chars = Array.from(text);
+      if (chars.length > 260) shortened = true;
+      return { depth: Math.min(12, (line.length - line.trimStart().length) / 2), text: chars.length > 260 ? chars.slice(0, 259).join("") + "…" : text };
+    });
+    let live = true;
+    const current = () => {
+      if (!live) return false;
+      const now = this.outlineSnapshot(frame);
+      return !!now && now.revision === snapshot.revision && sameTeamReader(snapshot.scope, now.scope);
+    };
+    const dispose = () => {
+      if (!live) return;
+      live = false;
+      if (this.checkOutline === check) this.checkOutline = undefined;
+      for (const off of observations) off();
+    };
+    const check = () => { if (!current()) { dispose(); invalidate(); } };
+    this.checkOutline = check;
+    // A sidecar can go briefly offline without a document or Canvas UI event. Retire on the actual transition.
+    const observations = [
+      this.canvas.subscribe("status", check), this.canvas.subscribe("access", check),
+      this.room.subscribe("status", check), this.room.subscribe("access", check),
+    ];
+    return { title: snapshot.value.title, lines, shortened, current, dispose };
   }
 
   /** The board changed: once it has been quiet for `QUIET_MS`, read the running tasks' frames for edits. */
@@ -281,6 +373,8 @@ export class LiveboardEngine {
 }
 
 export interface Liveboard {
+  canViewOutline(frame: ShapeId): boolean;
+  openOutline(frame: ShapeId, invalidate: () => void): TaskOutline | undefined;
   /** Where the Agent is, for everyone on the board. */
   cursors: AgentCursor[];
   error: string | null;
@@ -305,11 +399,10 @@ export function useLiveboard(
 
   useEffect(() => {
     if (!room || !canvas) return;
-    const e = new LiveboardEngine(room, canvas, () => hostRef.current);
+    const e = new LiveboardEngine(room, canvas, () => hostRef.current, () => setRev(n => n + 1));
     engine.current = e;
-    const off = room.subscribe("change", () => setRev((n) => n + 1));
     setRev((n) => n + 1);
-    return () => { off(); e.close(); if (engine.current === e) engine.current = null; };
+    return () => { e.close(); if (engine.current === e) engine.current = null; };
   }, [room, canvas]);
 
   useEffect(() => {
@@ -329,5 +422,9 @@ export function useLiveboard(
     return () => { for (const off of offs) off(); };
   }, [handle]);
 
-  return { cursors, error };
+  return {
+    cursors, error,
+    canViewOutline: frame => !!(room && canvas && engine.current?.canViewOutline(frame)),
+    openOutline: (frame, invalidate) => room && canvas ? engine.current?.openOutline(frame, invalidate) : undefined,
+  };
 }

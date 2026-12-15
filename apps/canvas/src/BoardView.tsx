@@ -10,14 +10,14 @@ import type { DiagramFeature } from "./diagram";
 import type { DocOp } from "./model";
 import type { FrameTally, ThreadView } from "./feedback";
 import type { Input, Viewport } from "./tools";
-import type { Liveboard } from "./useLiveboard";
+import type { Liveboard, TaskOutline } from "./useLiveboard";
 import type { Mermaid } from "./mermaid";
 import type { MindMap } from "./mindmap";
 import type { Navigation } from "./navigation";
 import type { Picture, Target } from "./annotate";
 import type { Placed } from "./spatial";
 import { mini, type Kv, } from "@mini/sdk";
-import { AutoChunkSentinel, Badge, Button, CollabStatusPill, DoorCursor, DoorwayStack, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Spinner, Toast, useAutoChunk, type useCollabRoom, type useDoorway } from "@mini/kit";
+import { AutoChunkSentinel, Badge, Button, CollabStatusPill, Dialog, DoorCursor, DoorwayStack, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Spinner, Toast, useAutoChunk, type useCollabRoom, type useDoorway } from "@mini/kit";
 import { readSession, type Session, type WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import type { Note } from "./feedback";
@@ -206,6 +206,43 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   // A pane the shell has parked keeps a visible document: chat must not mark messages read that nobody can see.
   const [shown, setShown] = useState(true);
   useEffect(() => mini.onActive?.(setShown), []);
+  const outlineRoot = useRef<HTMLDivElement>(null);
+  const toolbar = useRef<HTMLElement>(null);
+  const outlineHandle = useRef<TaskOutline>();
+  const [taskOutline, setTaskOutline] = useState<{ frame: ShapeId; room: CanvasRoom; opener: HTMLButtonElement | null; review?: TaskOutline } | null>(null);
+  const outlineFrame = shown && !nav.presenting && !past.open && onlySelected && store.current.doc.get(onlySelected)?.kind === "frame" ? onlySelected : undefined;
+  const outlineTarget = useRef({ frame: outlineFrame, room });
+  outlineTarget.current = { frame: outlineFrame, room };
+  const retireOutline = (review: TaskOutline) => {
+    review.dispose();
+    if (outlineHandle.current === review) outlineHandle.current = undefined;
+    setTaskOutline(was => was?.review === review ? { ...was, review: undefined } : was);
+  };
+  const openOutline = (frame: ShapeId) => {
+    if (!room || outlineTarget.current.frame !== frame || outlineTarget.current.room !== room || taskOutline) return;
+    const review = liveboard.openOutline(frame, () => { if (review) retireOutline(review); });
+    outlineHandle.current = review;
+    const opener = toolbar.current?.querySelector<HTMLButtonElement>('button[aria-label="More"]') ?? null;
+    setTaskOutline({ frame, room, opener, review });
+  };
+  // Kit registers Escape at mount, so close against the pane and dialog that are current now.
+  const outlineCloseState = useRef({ taskOutline, room, shown });
+  outlineCloseState.current = { taskOutline, room, shown };
+  const closeOutline = () => {
+    const { taskOutline, room, shown } = outlineCloseState.current;
+    if (!taskOutline) return;
+    const { opener } = taskOutline;
+    const root = outlineRoot.current;
+    if (shown && room === taskOutline.room && opener?.isConnected && root?.contains(root.ownerDocument.activeElement)) opener.focus({ preventScroll: true });
+    outlineHandle.current?.dispose();
+    outlineHandle.current = undefined;
+    setTaskOutline(null);
+  };
+  const reviewed = taskOutline?.frame === outlineFrame && taskOutline?.room === room && taskOutline?.review?.current() ? taskOutline.review : undefined;
+  useLayoutEffect(() => {
+    if (!reviewed && taskOutline?.review) retireOutline(taskOutline.review);
+  });
+  useLayoutEffect(() => () => outlineHandle.current?.dispose(), []);
   const composingText = useRef<HTMLTextAreaElement | null>(null);
   const chatCloseRequest = useRef<() => void>();
   // The shape tab shows the shape tool in use, else the last one used (a key or the picker can choose any of them).
@@ -342,6 +379,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   if (team) moreDaily.push({ label: "Workshop", icon: "list", check: workshopOpen, run: toggleWorkshop });
   if (reviewOn && room) moreDaily.push({ label: "Inspect", icon: "edit", check: reviewOpen, run: () => setReviewOpen(!reviewOpen) });
   const moreRest: MoreRow[] = [
+    ...(outlineFrame && liveboard.canViewOutline(outlineFrame)
+      ? [{ label: "View task outline", icon: "list", run: () => openOutline(outlineFrame) }] : []),
     { label: "Zoom in", icon: "plus", run: () => zoomBy(1.25) },
     { label: "Zoom out", icon: "minus", run: () => zoomBy(1 / 1.25) },
     { label: "Board history", icon: "history", disabled: !past.available, run: past.show },
@@ -352,7 +391,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
 
   return (
     <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined} data-presenting={nav.presenting ? "" : undefined}>
-      <header class="bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
+      <header ref={toolbar} class="bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
         {!readOnly && <Segmented label="Tool" items={tabs.map((t) => ({ value: t.value, label: <span title={`${t.label} (${t.key.toUpperCase()})`}>{t.label}</span> }))} value={tool} onChange={(t) => setTool(t)} />}
         {!readOnly && <ShapePicker tool={tool} shapes={SHAPE_TOOLS} onPick={setTool} />}
         {/* While the mode is on, its button stays in the bar so it can be turned off in one step; at rest it lives in More. */}
@@ -518,6 +557,19 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {mermaid.overlay}
       {past.overlay}
       {diagram.overlay}
+      {taskOutline && (
+        <div ref={outlineRoot}>
+          <Dialog title="Task outline" sub={reviewed?.title} width={420} onClose={closeOutline} restoreFocus={false}>
+            {!reviewed ? <p role="status">This task outline is no longer available.</p>
+              : reviewed.lines.length > 0 ? (
+                <ul aria-label="Steps in this frame" style={{ margin: 0, paddingInlineStart: 20, overflowWrap: "anywhere" }}>
+                  {reviewed.lines.map((line, index) => <li key={index} style={{ marginInlineStart: Math.min(line.depth, 6) * 10 }}>{line.text}</li>)}
+                </ul>
+              ) : <p>No outline steps yet.</p>}
+            {reviewed?.shortened && <p>Some entries are shortened. View the frame for the full text.</p>}
+          </Dialog>
+        </div>
+      )}
     </div>
   );
 }

@@ -9,6 +9,7 @@ import { act } from "preact/test-utils";
 const mocks = vi.hoisted(() => ({
   collab: undefined as unknown,
   commands: new Set<(c: unknown) => void>(),
+  active: new Set<(shown: boolean) => void>(),
   handlers: new Map<string, (input: unknown) => unknown>(),
   call: undefined as unknown as (action: string, input: unknown) => Promise<unknown>,
 }));
@@ -27,6 +28,7 @@ vi.mock("@mini/sdk", async (actual) => {
         mocks.commands.add(fn);
         return () => { mocks.commands.delete(fn); };
       }, handle, duplicate: real.makeDuplicate(() => () => {}),
+      onActive(fn: (shown: boolean) => void) { mocks.active.add(fn); return () => { mocks.active.delete(fn); }; },
       call: (action: string, input: unknown) => mocks.call(action, input),
       ui: { setTitle: () => {}, toast: vi.fn() },
       activeInterval: () => () => {},
@@ -40,7 +42,8 @@ import {
   APPLY_ACTION, EDITS_ACTION, LIVEBOARD_ROOM, READ_ACTION, taskKey,
   type ApplyOutput, type BoardEdit, type LiveBoardDoc, type LiveEntry, type ReadOutput, type TaskEntry,
 } from "../src/liveboard";
-import type { BoxShape, ShapeId } from "../src/model";
+import { isShapeId, type BoxShape, type ShapeId } from "../src/model";
+import { personalCollabScope } from "@mini/types";
 import { QUIET_MS, type LiveboardRoom } from "../src/useLiveboard";
 import { linkParams } from "../src/links";
 import { fakeCollab, relay, teamScope } from "./teamNet";
@@ -452,5 +455,268 @@ describe("the live board in the app", () => {
     const out = await invoke<ApplyOutput>(APPLY_ACTION, { doc: doc(), board: { ws: "ws_2" } });
     expect(out).toEqual({ applied: false });
     await expect(invoke(READ_ACTION, { board: { ws: "ws_2" } })).rejects.toMatchObject({ code: "not_found" });
+  });
+});
+
+const localOutline = "View task outline";
+const outlineDialog = () => el.querySelector<HTMLElement>('[role="dialog"][aria-label="Task outline"]');
+const moreButton = () => el.querySelector<HTMLButtonElement>('.bar button[aria-label="More"]')!;
+const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')].find(b => b.textContent?.trim() === label);
+const click = async (b: HTMLElement | undefined | null, name?: string) => {
+  if (!b) throw new Error("expected the Canvas control: " + (name ?? "button"));
+  await act(async () => { b.click(); await Promise.resolve(); });
+};
+const showLayers = async () => { await click(moreButton()); await click(button("Layers"), "Layers"); };
+const selectLayer = async (id: string, additive = false) => {
+  const layer = [...el.querySelectorAll<HTMLButtonElement>("button[data-layer-id]")].find(row => row.dataset.layerId === id);
+  expect(layer).toBeDefined();
+  layer?.focus();
+  await act(() => { layer!.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: additive })); });
+};
+const showMore = async () => { moreButton().focus(); await click(moreButton()); await click(button("More…"), "More…"); };
+const closeMore = async () => { await click(moreButton()); };
+const fin = () => doc({ status: "complete", focus: undefined });
+const openConfirmedTask = async () => {
+  const out = await invoke<ApplyOutput>(APPLY_ACTION, { doc: fin() });
+  if (!isShapeId(out.frame)) throw new Error("no confirmed task");
+  await showLayers();
+  await selectLayer(out.frame);
+  await showMore();
+  await click(button(localOutline), localOutline);
+  expect(outlineDialog()).not.toBeNull();
+  return out.frame;
+};
+
+describe("local task outline", () => {
+  it("lets the exact team viewer read the selected task in order without contacting or writing to the board", async () => {
+    const out = await invoke<ApplyOutput>(APPLY_ACTION, { doc: fin() });
+    expect(out.applied).toBe(true);
+    const asha = await hers(), target = asha.entry()!;
+    const outside = asha.board.get(target.steps.a[0])!;
+    await asha.board.update(outside.id, { ...outside.value, parent: { id: "root", pos: "z" }, text: "Not inside the frame" } as BoxShape);
+    const viewer = fakeCollab(teamScope("viewer"), net).collab;
+    const opens = vi.spyOn(viewer, "room");
+    await remount(viewer);
+    await vi.waitFor(async () => expect((await invoke<ReadOutput>(READ_ACTION, {})).frames).toHaveLength(1));
+    await showLayers();
+    await selectLayer(target.frame[0]);
+    const before = [opens.mock.calls.length, net.log.length, net.room(LIVEBOARD_ROOM).log.length, calls.length];
+    await showMore();
+    await click(button(localOutline), localOutline);
+    expect(outlineDialog()?.textContent).toContain("Ship the report");
+    expect([...outlineDialog()!.querySelectorAll("li")].map(li => li.textContent)).toEqual(["Draft / [In progress] (Agent)", "Send / [Not started] (Agent)"]);
+    expect(outlineDialog()?.textContent).not.toContain("Not inside the frame");
+    expect(outlineDialog()?.contains(document.activeElement)).toBe(true);
+    await act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(outlineDialog()).toBeNull();
+    expect(document.activeElement).toBe(moreButton());
+    expect([opens.mock.calls.length, net.log.length, net.room(LIVEBOARD_ROOM).log.length, calls.length]).toEqual(before);
+  });
+
+  it("keeps genuinely empty frames separate from unavailable, and unrelated focus after invalidation", async () => {
+    const out = await invoke<ApplyOutput>(APPLY_ACTION, { doc: { ...fin(), steps: [] } });
+    expect(out.applied).toBe(true);
+    await showLayers();
+    await selectLayer(out.frame!);
+    await showMore();
+    await click(button(localOutline), localOutline);
+    expect(outlineDialog()?.textContent).toContain("No outline steps yet.");
+    const outside = el.querySelector<HTMLButtonElement>('button[aria-label="Export"]')!;
+    expect(outside).not.toBe(moreButton());
+    outside.focus();
+    expect(document.activeElement).toBe(outside);
+    const before = [net.log.length, net.room(LIVEBOARD_ROOM).log.length, calls.length];
+    await act(() => { net.room(LIVEBOARD_ROOM).status("offline"); net.room(LIVEBOARD_ROOM).status("live"); });
+    expect(outlineDialog()?.textContent).toContain("This task outline is no longer available.");
+    expect(outlineDialog()?.textContent).not.toMatch(/No outline steps yet|Ship the report/);
+    await click(outlineDialog()?.querySelector("button"));
+    expect(document.activeElement).toBe(outside);
+    expect([net.log.length, net.room(LIVEBOARD_ROOM).log.length, calls.length]).toEqual(before);
+    await showMore();
+    await click(button(localOutline), localOutline);
+    expect(outlineDialog()?.textContent).toContain("No outline steps yet.");
+  });
+
+  it("clears an open outline on independent bookkeeping access removal, without an open, write, or action", async () => {
+    await openConfirmedTask();
+    const opens = vi.mocked((mocks.collab as MiniCollab).room);
+    const before = [opens.mock.calls.length, net.log.length, net.room(LIVEBOARD_ROOM).log.length, calls.length];
+    expect(outlineDialog()?.textContent).toContain("Gather the numbers");
+    await act(() => { net.room(LIVEBOARD_ROOM).status("access-removed"); });
+    expect(outlineDialog()?.textContent).toContain("This task outline is no longer available.");
+    expect(outlineDialog()?.textContent).not.toMatch(/Gather the numbers|Ship the report/);
+    expect([opens.mock.calls.length, net.log.length, net.room(LIVEBOARD_ROOM).log.length, calls.length]).toEqual(before);
+  });
+
+  it("retires rather than hot-swapping the reviewed task when a teammate changes it", async () => {
+    const frame = await openConfirmedTask();
+    const asha = await hers(), step = asha.entry()!.steps.a[0], box = asha.board.get(step)!.value as BoxShape;
+    const before = [net.log.length, net.room(LIVEBOARD_ROOM).log.length, calls.length];
+    expect(outlineDialog()?.textContent).toContain("Gather the numbers");
+    await act(async () => { await asha.board.update(step, { ...box, text: "Use newer reviewer notes" }); });
+    expect(outlineDialog()?.textContent).toContain("This task outline is no longer available.");
+    expect(outlineDialog()?.textContent).not.toMatch(/Gather the numbers|Use newer reviewer notes|Ship the report/);
+    expect([net.log.length, net.room(LIVEBOARD_ROOM).log.length, calls.length]).toEqual([before[0]! + 1, before[1], before[2]]);
+    await click(outlineDialog()?.querySelector("button"));
+    await selectLayer(frame);
+    await showMore();
+    await click(button(localOutline), localOutline);
+    expect(outlineDialog()?.textContent).toContain("Use newer reviewer notes");
+  });
+
+  it.each(["board", "bookkeeping"] as const)("invalidates on independent %s replacement, even when IDs and text survive", async (which) => {
+    await openConfirmedTask();
+    const transport = (which === "board" ? net : net.room(LIVEBOARD_ROOM)) as ReturnType<typeof relay>;
+    await act(() => { transport.replace(); });
+    await vi.waitFor(() => expect(outlineDialog()?.textContent).toContain("This task outline is no longer available."));
+    expect(outlineDialog()?.textContent).not.toContain("Gather the numbers");
+    await click(outlineDialog()?.querySelector("button"));
+    await showMore();
+    expect(button(localOutline)).toBeUndefined();
+  });
+
+  it("requires an exact single recorded frame and retires the preview when the active selection changes", async () => {
+    const out = await invoke<ApplyOutput>(APPLY_ACTION, { doc: fin() });
+    const asha = await hers(), task = asha.entry()!, step = task.steps.a[0];
+    await asha.board.update("demo:1", { ...asha.board.get(out.frame!)!.value, text: "Ordinary frame" } as BoxShape);
+    await showLayers();
+    for (const id of [step, "demo:1"] as const) {
+      await selectLayer(id);
+      await showMore();
+      expect(button(localOutline)).toBeUndefined();
+      await closeMore();
+    }
+    await selectLayer(out.frame!);
+    await selectLayer(step, true);
+    await showMore();
+    expect(button(localOutline)).toBeUndefined();
+    await closeMore();
+    await selectLayer(out.frame!);
+    await showMore();
+    await click(button(localOutline), localOutline);
+    await selectLayer(step);
+    expect(outlineDialog()?.textContent).toContain("This task outline is no longer available.");
+    expect(outlineDialog()?.textContent).not.toContain("Gather the numbers");
+  });
+
+  it("retires the already-open outline on a team role change and never restores old text on its own", async () => {
+    expect((await invoke<ApplyOutput>(APPLY_ACTION, { doc: fin() })).applied).toBe(true);
+    const asha = await hers(), frame = asha.entry()!.frame[0];
+    const client = fakeCollab(teamScope("member"), net), opens = vi.spyOn(client.collab, "room");
+    await remount(client.collab);
+    await vi.waitFor(async () => expect((await invoke<ReadOutput>(READ_ACTION, {})).frames).toHaveLength(1));
+    await showLayers();
+    await selectLayer(frame);
+    const counts = () => [net.log.length, net.room(LIVEBOARD_ROOM).log.length, calls.length];
+    const before = counts(), previousOpens = opens.mock.calls.length;
+    await showMore();
+    await click(button(localOutline), localOutline);
+    expect(outlineDialog()?.textContent).toContain("Gather the numbers");
+    expect(opens.mock.calls).toHaveLength(previousOpens);
+    await act(() => { client.setScope(teamScope("viewer")); });
+    expect(outlineDialog()?.textContent).toContain("This task outline is no longer available.");
+    expect(outlineDialog()?.textContent).not.toContain("Gather the numbers");
+    // Mini itself reopens the two rooms on role changes. The outline itself sends no writes or action.
+    expect(counts()).toEqual(before);
+    await click(outlineDialog()?.querySelector("button"));
+    await vi.waitFor(async () => expect((await invoke<ReadOutput>(READ_ACTION, {})).frames).toHaveLength(1));
+    await selectLayer(frame);
+    const currentOpens = opens.mock.calls.length;
+    await showMore();
+    await click(button(localOutline), localOutline);
+    expect(outlineDialog()?.textContent).toContain("Gather the numbers");
+    expect(opens.mock.calls).toHaveLength(currentOpens);
+    expect(counts()).toEqual(before);
+  });
+
+  it("does not carry a selected team task into a personal copy even with the same frame ID and value", async () => {
+    const frame = await openConfirmedTask();
+    const asha = await hers();
+    const own = mocks.collab as MiniCollab;
+    const name = "canvas.copy.outline";
+    const copy = await own.room(name, { scope: "personal" }) as CanvasRoom;
+    await copy.update(frame, asha.board.get(frame)!.value);
+    await act(() => { for (const command of mocks.commands) command({ name: "view.params", args: linkParams([frame], name) }); });
+    // The existing link flow deliberately waits until the current dialog is closed.
+    await click(outlineDialog()?.querySelector("button"));
+    await vi.waitFor(() => expect(el.querySelector("canvas")?.getAttribute("aria-label")).toBe("Canvas with 1 shape, 1 selected"));
+    await showMore();
+    expect(button(localOutline)).toBeUndefined();
+    copy.close();
+  });
+
+  it("never offers team reasoning on a personal workspace with the same task-shaped card", async () => {
+    const out = await invoke<ApplyOutput>(APPLY_ACTION, { doc: fin() });
+    const asha = await hers(), frame = asha.entry()!.frame[0];
+    expect(out.frame).toBe(frame);
+    const personal = fakeCollab(personalCollabScope("ws_1"), net).collab;
+    const board = await personal.room("canvas") as CanvasRoom;
+    await board.update(frame, asha.board.get(frame)!.value);
+    await remount(personal);
+    await showLayers();
+    await selectLayer(frame);
+    await showMore();
+    expect(button(localOutline)).toBeUndefined();
+    board.close();
+  });
+
+  it("gives honest feedback if the exact task becomes unavailable after its menu item is visible", async () => {
+    const out = await invoke<ApplyOutput>(APPLY_ACTION, { doc: fin() });
+    await showLayers();
+    await selectLayer(out.frame!);
+    await showMore();
+    const action = button(localOutline);
+    expect(action).toBeDefined();
+    const opens = vi.mocked((mocks.collab as MiniCollab).room);
+    const before = [opens.mock.calls.length, net.log.length, net.room(LIVEBOARD_ROOM).log.length, calls.length];
+    await act(() => { net.room(LIVEBOARD_ROOM).status("offline"); action!.click(); });
+    expect(outlineDialog()?.textContent).toContain("This task outline is no longer available.");
+    expect(outlineDialog()?.textContent).not.toMatch(/Gather the numbers|Ship the report/);
+    expect([opens.mock.calls.length, net.log.length, net.room(LIVEBOARD_ROOM).log.length, calls.length]).toEqual(before);
+  });
+
+  it("does not restore the menu focus when Escape closes a parked pane's already-open outline", async () => {
+    await openConfirmedTask();
+    const dialog = outlineDialog()!;
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    await act(() => { for (const signal of mocks.active) signal(false); });
+    expect(outlineDialog()).toBe(dialog);
+    expect(dialog.textContent).toContain("This task outline is no longer available.");
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    await act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(outlineDialog()).toBeNull();
+    expect(document.activeElement).not.toBe(moreButton());
+  });
+
+  it("cannot introduce false steps or throw when stored edit attribution is incomplete or multiline", async () => {
+    const out = await invoke<ApplyOutput>(APPLY_ACTION, { doc: fin() });
+    const asha = await hers(), task = asha.entry()!;
+    const books = await fakeCollab(teamScope("member", ASHA), net).collab.room<LiveEntry, never>(LIVEBOARD_ROOM);
+    const edits = {
+      a: { mark: "new", edit: { id: "a", kind: "change", at: 1, shape: task.steps.a[0] } },
+      b: { mark: "new", edit: { id: "b", kind: "change", at: 1, shape: task.steps.b[0], by: { id: "usr_asha", name: "Asha\n- not a separate step" } } },
+    } as unknown as NonNullable<TaskEntry["edits"]>;
+    await act(async () => { await books.update(taskKey("run_1"), { ...task, edits }); });
+    await showLayers();
+    await selectLayer(out.frame!);
+    await showMore();
+    await click(button(localOutline), localOutline);
+    const rows = [...outlineDialog()!.querySelectorAll("li")].map(li => li.textContent);
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toContain("Gather the numbers / [Done] (Agent, edited by Someone)");
+    expect(rows[1]).toContain("Draft / [In progress] (Agent, edited by Asha - not a separate step)");
+    books.close();
+  });
+
+  it("does not pick between distinct recorded tasks pointing at one frame", async () => {
+    const out = await invoke<ApplyOutput>(APPLY_ACTION, { doc: fin() });
+    const asha = await hers();
+    const books = await fakeCollab(teamScope("member", ASHA), net).collab.room<LiveEntry, never>(LIVEBOARD_ROOM);
+    await act(async () => { await books.update(taskKey("other"), { ...asha.entry()!, title: "Ambiguous" }); });
+    await showLayers();
+    await selectLayer(out.frame!);
+    await showMore();
+    expect(button(localOutline)).toBeUndefined();
+    books.close();
   });
 });
