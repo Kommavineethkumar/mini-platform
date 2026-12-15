@@ -14,6 +14,7 @@ import { ReviewQueue, type ReviewQueueSource } from "./ReviewQueue";
 import { feedbackDraftKey, frameDraftPrefix, readRemovedFrameDrafts, useFeedbackDraft, type RemovedFrameDrafts } from "./frameDraft";
 import { useFeedbackRoom, type FeedbackRoom } from "./panelHooks";
 import { BoardBotsBar, TagList, tagChoices } from "./BoardBotsBar";
+import "./feedback.css";
 import { insertTag, isBotAuthor, isMyBot, statusLine, type BoardBot, type TagStatus } from "./boardBots";
 import type { BoardBotsView } from "./useBoardBots";
 export { useFeedbackRoom, type FeedbackRoom };
@@ -616,7 +617,7 @@ function SavedFeedbackComposer(p: {
       ? waiting ? "Waiting to send when Canvas reconnects. No need to send it again."
         : "Delivery not confirmed. Mini won't send this comment again from the draft."
       : !d.ready ? (d.readFailed ? "" : "Reading your local draft…") : d.saving ? "Saving on this device…"
-        : d.refused ? "Portal refused this submission. Your draft is kept on this device and won't be retried automatically."
+        : d.refused ? "This comment was not accepted. Your draft is kept on this device and won't be retried automatically."
           : d.text && !d.problem ? "Draft saved on this device only." : p.checkingCopy && !d.text ? "No saved reply on this device." : ""}</p>
   </>;
 }
@@ -715,7 +716,8 @@ function ThreadItem(p: {
       {(!p.readOnly || offerCheck) && (
         <div class="fb-actions">
           {!p.readOnly && !v.value.resolved && !p.replying && !checkingCopy && <Button size="sm" kind="ghost" class="flush fb-reply-trigger" disabled={p.resolutionPending || p.roomFull} onClick={() => p.onReplying(true)}>Reply</Button>}
-          {!p.readOnly && <Button size="sm" kind="ghost" disabled={!p.resolutionReady || p.resolutionPending} onClick={() => void p.onResolve(!v.value.resolved)}>{v.value.resolved ? "Reopen" : "Resolve"}</Button>}
+          {/* Reply is the row's one visible action; Resolve shows on hover or focus. Reopen, on a resolved thread, is always shown. */}
+          {!p.readOnly && <Button size="sm" kind="ghost" class={v.value.resolved ? "fb-resolve" : "fb-resolve fb-quiet"} disabled={!p.resolutionReady || p.resolutionPending} onClick={() => void p.onResolve(!v.value.resolved)}>{v.value.resolved ? "Reopen" : "Resolve"}</Button>}
           {offerCheck && <Button size="sm" kind="ghost" class="flush fb-check-reply" aria-expanded={checkingCopy} onClick={() => {
             if (checkingCopy) setChecked(undefined);
             else if (p.canCheckReply() && editorKey && p.localReply) setChecked({ room: p.localReply.room, key: editorKey });

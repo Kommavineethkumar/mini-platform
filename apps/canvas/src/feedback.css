@@ -1,0 +1,11 @@
+/* Comments panel: one visible action per thread at rest. Resolve and a bot chip's remove button wait for hover or focus;
+   their space is kept so nothing jumps. Touch screens, which have no hover, always show them. */
+.canvas-app .fb-quiet, .canvas-app .fb-bot .ib { transition: opacity 120ms ease; }
+.canvas-app .fb-thread:not(:hover):not(:focus-within) .fb-quiet { opacity: 0; }
+.canvas-app .fb-bot:not(:hover):not(:focus-within) .ib { opacity: 0; }
+@media (hover: none) {
+  .canvas-app .fb-thread .fb-quiet, .canvas-app .fb-bot .ib { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas-app .fb-quiet, .canvas-app .fb-bot .ib { transition: none; }
+}

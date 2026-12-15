@@ -4168,14 +4168,14 @@ describe("Comments on frames", () => {
         await tick(50);
         expect(field("Reply to Asha")).toBeNull();
       } else {
-        await waitFor(async () => { await tick(30); expect(host.textContent).toContain("Portal refused this submission."); }, { timeout: 4500 });
+        await waitFor(async () => { await tick(30); expect(host.textContent).toContain("This comment was not accepted."); }, { timeout: 4500 });
       }
       expect(await serverReplies()).toEqual([]);
       expect(outboxKey()).toBeUndefined();
       await contact("POST", `/workspaces/${workspaceId}/members`, process.env.MINI_P81_ADMIN_TOKEN ?? "", { userId: sender.self?.id, role: "member" });
       await screen();
       expect(field("Reply to Asha")?.value).toBe("Send this reply once after reconnect");
-      expect(host.textContent).toContain("Portal refused this submission.");
+      expect(host.textContent).toContain("This comment was not accepted.");
       expect(field("Reply to Asha")?.readOnly).toBe(false);
       expect(await serverReplies()).toEqual([]);
       await click(field("Reply to Asha")?.closest("form")?.querySelector('button[type="submit"]') ?? null);

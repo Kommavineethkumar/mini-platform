@@ -67,10 +67,13 @@ export function BoardBotsBar({ view, readOnly, canEdit }: { view: BoardBotsView;
     catch (error) { if (canWrite()) setProblem(error instanceof Error ? error.message : String(error)); }
     finally { writing.current = false; setPending(false); }
   };
+  const tagHint = "Type @ in a comment to tag one. Only comments you write start your bots, and each answer is posted in its thread for everyone on this board to read.";
+  // With bots on the board the chips already say how to tag them, so the longer sentence waits in the strip's title.
+  const quiet = !readOnly && view.bots.length > 0;
   return (
-    <section class="fb-bots" aria-label="Bots on this board">
+    <section class="fb-bots" aria-label="Bots on this board" title={quiet ? tagHint : undefined}>
       <div class="fb-bots-row">
-        <span class="fb-bots-title">Bots on this board</span>
+        <span class="fb-bots-title sr-only">Bots on this board</span>
         {view.bots.map((b) => (
           <span key={b.key} class="fb-bot" title={`Type @${botLabel(b)} in a comment to tag it`}>
             @{botLabel(b)}
@@ -108,11 +111,9 @@ export function BoardBotsBar({ view, readOnly, canEdit }: { view: BoardBotsView;
         </form>
       )}
       {!readOnly && <ErrorNote error={problem} />}
-      <p class="chat-note">{readOnly
+      {!quiet && <p class="chat-note">{readOnly
         ? "Your access to this canvas is view only, so you can't tag bots here."
-        : view.bots.length
-          ? "Type @ in a comment to tag one. Only comments you write start your bots, and each answer is posted in its thread for everyone on this board to read."
-          : "Add one of your bots, then tag it with @ in a frame comment and it answers in the thread."}</p>
+        : "Add one of your bots, then tag it with @ in a frame comment and it answers in the thread."}</p>}
     </section>
   );
 }
