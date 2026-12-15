@@ -379,7 +379,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [inspectionRead, setInspectionRead] = useState<{ scope: NonNullable<typeof inspectionScope>; epoch: number; data: BoardData }>();
   const nextBoardRead = useRef(0);
   const publishedBoardRead = useRef(0);
-  const confirmedBoardRead = useRef<{ read: number; data: BoardData }>();
+  const confirmedBoardRead = useRef<{ read: number; api: typeof api; data: BoardData }>();
   const nextMilestoneRead = useRef(0);
   const publishedMilestoneRead = useRef(0);
   const confirmedMilestoneRead = useRef(0);
@@ -428,7 +428,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         if (draft) setRecoveredTaskDraft(previous => previous?.api === api ? previous : { api, draft });
       }
       forLink.result = d;
-      confirmedBoardRead.current = { read, data: d };
+      confirmedBoardRead.current = { read, api, data: d };
       latestBoard.current = d;
       setData(d);
       if (read === nextBoardRead.current) {
@@ -728,6 +728,21 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const canApprove = !personal && canApproveRuns(can, mePerson);
   const canConfigure = !!data && (can.columns || !!can.levels?.org || !!can.levels?.workspace || !!can.levels?.project);
   const open = openId ? tasks.find((t) => t.id === openId) ?? null : null;
+  const confirmed = confirmedBoardRead.current;
+  const board = data?.board;
+  const confirmedBoard = confirmed?.data.board;
+  const taskIdMatches = open && confirmed?.data.tasks.filter(row => row.id === open.id);
+  const confirmedTaskId =
+    !personal && boardReadError === null && !!meId && !!ctx.account && !!ctx.org && !!ctx.workspace && !!ctx.project &&
+    activeInspectionScope(ctx) && liveBoardApi.current === api && confirmed?.api === api && confirmed.read === publishedBoardRead.current &&
+    open && /^tsk_[a-f0-9]{32}$/.test(open.id) && board?.id && !board.personal &&
+    board.orgId === bare(ctx.org) && board.workspaceId === bare(ctx.workspace) && board.projectId === bare(ctx.project) &&
+    open.boardId === board.id && open.workspaceId === board.workspaceId && open.projectId === board.projectId &&
+    confirmedBoard?.id === board.id && !confirmedBoard.personal && confirmedBoard.orgId === board.orgId &&
+    confirmedBoard.workspaceId === board.workspaceId && confirmedBoard.projectId === board.projectId &&
+    taskIdMatches && taskIdMatches.length === 1 && taskIdMatches[0].boardId === board.id &&
+    taskIdMatches[0].workspaceId === board.workspaceId && taskIdMatches[0].projectId === board.projectId
+      ? open.id : undefined;
 
   const openMention = async (id: string, active: () => boolean): Promise<boolean | "routed"> => {
     if (!active() || liveBoardApi.current !== api) return false;
@@ -1578,7 +1593,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
 
       {data && open && (
-        <TaskSheet presenceRoom={presenceRoom} blockFollowing={blockFollowing} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}
+        <TaskSheet presenceRoom={presenceRoom} blockFollowing={blockFollowing} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data} confirmedTaskId={confirmedTaskId}
           confirmedBlockerColumns={inspectionRead && inspectionRead.scope === inspectionScope && inspectionRead.epoch === openEpoch.current &&
             inspectionRead.data === data && activeInspectionScope(inspectionRead.scope.ctx) && open.boardId === data.board.id &&
             open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} linked={surface.strip(open.id)} deleteNote={surface.deleteNote(open.id)} meId={meId} api={api} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}

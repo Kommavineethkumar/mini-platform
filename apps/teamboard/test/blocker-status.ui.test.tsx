@@ -115,3 +115,115 @@ it("inspects only an exact confirmed Board blocker while preserving A's unsent N
   expect(fx.portal.mock.calls.filter(call => call[1] === "GET" && call[2] === "projects/prj/board")).toHaveLength(1);
   expect([...fx.portal.mock.calls.filter(call => call[1] !== "GET"), ...fx.fresh.mock.calls.filter(call => call[0] !== "GET")]).toEqual([]);
 });
+
+it("shows only the exact confirmed shared project task ID in the mounted read-only details", async () => {
+  const context = fx.context;
+  const a = { ...source, id: "tsk_0189a0b1c2d3e4f5a6b7c8d9e0f1a2b3", title: "Same title", blockedBy: [] };
+  const b = { ...a, id: "tsk_0189a0b1c2d3e4f5a6b7c8d9e0f1a2b4", order: 1 };
+  const malformed = ["tsk_0189a0B1c2d3e4f5a6b7c8d9e0f1a2b5", " tsk_0189a0b1c2d3e4f5a6b7c8d9e0f1a2b5 ", "tsk_011", "tsk_0189a0b1-c2d3-e4f5-a6b7-c8d9e0f1a2b5"]
+    .map((id, i) => ({ ...a, id, order: i + 2 }));
+  const shared = (tasks: Task[] = [a, b, ...malformed], write = false) => ({
+    ...rows(tasks), can: { write, delete: false, columns: false },
+  });
+  let initial = shared();
+  fx.portal.mockImplementation(async (_account: string, method: string, path: string) => {
+    if (method !== "GET") throw new Error("Unexpected write");
+    if (path === "projects/prj/board") return initial;
+    if (path === "me") return { user: { id: "viewer", name: "Viewer" } };
+    return { milestones: [], comments: [], members: [], decisions: [], references: [] };
+  });
+  fx.fresh.mockImplementation(async (_method: string, path: string) =>
+    path.endsWith("/comments") ? { comments: [] } : initial);
+  document.body.append(root);
+  await act(async () => render(<Board ctx={context} />, root));
+  const field = () => root.querySelector<HTMLInputElement>("label.kv input[readonly]");
+  const open = async (id: string) => {
+    const card = must([...root.querySelectorAll<HTMLButtonElement>("[data-task]")].find(el => el.dataset.task === id), "exact task card");
+    await act(() => card.click());
+    await vi.waitFor(() => expect(root.querySelector('[role="dialog"][aria-label="Task: Same title"]')).not.toBeNull());
+  };
+  const close = async () => {
+    const sheet = must(root.querySelector('[role="dialog"][aria-label="Task: Same title"]'), "task sheet");
+    await act(() => must(sheet.querySelector<HTMLButtonElement>('button[aria-label="Close"]'), "sheet close").click());
+  };
+  const poll = async (data: BoardData) => {
+    fx.fresh.mockResolvedValueOnce(data);
+    await act(async () => fx.poll());
+  };
+  await vi.waitFor(() => expect(root.querySelectorAll("[data-task]").length).toBe(6));
+  const beforeOpen = fx.fresh.mock.calls.filter(call => String(call[1]).endsWith("/board")).length;
+  await open(a.id);
+  expect(field()?.value, "read-only task sheet should expose the exact confirmed ID").toBe(a.id);
+  const id = must(field(), "selectable task ID");
+  expect(id.closest("label")?.textContent).toBe("Task ID");
+  expect(root.textContent).toContain("You can read this task but not change it.");
+  const beforePick = [fx.fresh.mock.calls.length, fx.portal.mock.calls.length];
+  await act(() => { id.focus(); id.select(); });
+  expect(document.activeElement).toBe(id);
+  expect([id.selectionStart, id.selectionEnd]).toEqual([0, a.id.length]);
+  expect([fx.fresh.mock.calls.length, fx.portal.mock.calls.length]).toEqual(beforePick);
+  expect(fx.fresh.mock.calls.filter(call => String(call[1]).endsWith("/board"))).toHaveLength(beforeOpen);
+  await close();
+  await open(b.id);
+  await vi.waitFor(() => expect(field()?.value).toBe(b.id));
+  await close();
+  for (const row of malformed) {
+    await open(row.id);
+    expect(field()).toBeNull();
+    await close();
+  }
+
+  await open(a.id);
+  fx.fresh.mockRejectedValueOnce(new Error("Current Board read refused"));
+  await act(async () => fx.poll());
+  await vi.waitFor(() => expect(field()).toBeNull());
+  await poll(shared());
+  await vi.waitFor(() => expect(field()?.value).toBe(a.id));
+  for (const unconfirmed of [
+    shared([a, { ...a, order: 9 }, b]),
+    shared([{ ...a, workspaceId: "elsewhere" }, b]),
+    shared([{ ...a, projectId: null }, b]),
+    shared([{ ...a, boardId: "other" }, b]),
+    { ...shared(), board: { ...shared().board, orgId: "elsewhere" } },
+    { ...shared(), board: { ...shared().board, personal: true } },
+  ]) {
+    await poll(unconfirmed);
+    await vi.waitFor(() => expect(field()).toBeNull());
+    await poll(shared());
+    await vi.waitFor(() => expect(field()?.value).toBe(a.id));
+  }
+
+  await poll(shared([b]));
+  await vi.waitFor(() => expect(root.querySelector('[role="dialog"][aria-label="Task: Same title"]')).toBeNull());
+  expect(field()).toBeNull();
+  initial = shared(undefined, true);
+  await act(async () => fx.poll());
+  await open(b.id);
+  const draft = notes();
+  await act(() => {
+    draft.value = "B's private unsent note";
+    draft.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  let old!: (data: BoardData) => void;
+  fx.fresh.mockImplementationOnce(() => new Promise(resolve => { old = resolve; }));
+  await act(() => fx.poll());
+  fx.fresh.mockRejectedValueOnce(new Error("Current Board access could not be confirmed"));
+  await act(async () => fx.poll());
+  await vi.waitFor(() => expect(field()).toBeNull());
+  expect(typeof old).toBe("function");
+  await act(async () => { old(initial); });
+  expect(field()).toBeNull();
+  await poll(initial);
+  await vi.waitFor(() => expect(field()?.value).toBe(b.id));
+  expect(notes()).toBe(draft);
+  expect(draft.value).toBe("B's private unsent note");
+
+  try {
+    fx.context = { ...context, org: "acct/another-org" };
+    await act(() => render(<Board ctx={context} />, root));
+    expect(field()).toBeNull();
+  } finally {
+    fx.context = context;
+  }
+  expect([...fx.portal.mock.calls.filter(call => call[1] !== "GET"), ...fx.fresh.mock.calls.filter(call => call[0] !== "GET")]).toEqual([]);
+});

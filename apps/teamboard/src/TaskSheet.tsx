@@ -32,7 +32,7 @@ const NEW_AGENT = "agent:+new";
 export type OpenTaskDraft = { comment?: string; notes?: string };
 export type ReadOpenTaskDraft = { api: BoardApi; boardId: string; taskId: string; read: () => OpenTaskDraft | undefined };
 
-export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, blockFollowing, openTaskDraft, confirmedBlockerColumns }: {
+export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, blockFollowing, openTaskDraft, confirmedBlockerColumns, confirmedTaskId }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   /** One surface (labs): where else this card lives, with its open buttons and "Make a separate copy". */
   linked?: ComponentChildren;
@@ -61,6 +61,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   blockFollowing?: { current: (() => boolean) | null };
   openTaskDraft?: { current?: ReadOpenTaskDraft };
   confirmedBlockerColumns?: BoardData["board"]["columns"];
+  confirmedTaskId?: string;
 }) {
   // what the portal last said, for the patch and its conflict check
   const base = useRef(task);
@@ -803,6 +804,10 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
             <><span class="grow muted"><Icon name="lock" size={12} /> You can read this task but not change it.</span>{run}<Button onClick={close}>Close</Button></>
           )
         }>
+        {confirmedTaskId && <label class="kv" style={{ marginBottom: "var(--sp-4)" }}>
+          <span class="k">Task ID</span>
+          <input class="inp" readOnly value={confirmedTaskId} spellcheck={false} />
+        </label>}
         <div class="sheet-body" onFocusCapture={e => { const el=e.target; if(el instanceof HTMLElement)presenceRoom?.setPresence({editing:`${task.id}:${el.getAttribute("aria-label")??el.id}`,selection:[task.id]}); }} onBlurCapture={()=>presenceRoom?.setPresence({editing:null})}>
           {linked}
           {unsavedCompletionEdits && <p class="gate-p" role="status">Save your edits in Review before marking this task done. Select the review status to save without closing the task.</p>}
