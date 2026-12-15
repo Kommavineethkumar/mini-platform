@@ -13,6 +13,15 @@ try {
   const { page, frame } = await t.open(APP, { w: 1180, h: 760 });
   const lane = (name) => frame.getByRole("region", { name, exact: true });
   const card = (text) => frame.locator(".card", { hasText: text });
+  // The order of the board and each card's actions sit behind a More menu: the session's in the header, a card's on the card.
+  async function sessionMenu(item) {
+    await frame.locator("header.bar").getByRole("button", { name: "More", exact: true }).click();
+    await frame.getByRole("menuitem", { name: item, exact: true }).click();
+  }
+  async function cardMenu(text, item) {
+    await card(text).getByRole("button", { name: `More for ${text}`, exact: true }).click();
+    await frame.getByRole("menuitem", { name: item, exact: true }).click();
+  }
   async function add(laneName, placeholder, text) {
     await lane(laneName).getByRole("textbox", { name: placeholder }).fill(text);
     await lane(laneName).getByRole("button", { name: placeholder }).click();
@@ -42,9 +51,9 @@ try {
     const voted = card("Hack week").getByRole("button", { name: /^Take back your vote for Hack week, 1 vote/ });
     await voted.waitFor();
     assert.equal(await voted.getAttribute("aria-pressed"), "true");
-    await frame.getByRole("tab", { name: "Most votes" }).click();
+    await sessionMenu("Most votes first");
     await frame.waitForFunction(() => document.querySelector(".lane .card .card-text")?.textContent === "Hack week");
-    await frame.getByRole("tab", { name: "In order" }).click();
+    await sessionMenu("Oldest first");
     await frame.waitForFunction(() => document.querySelector(".lane .card .card-text")?.textContent === "Team offsite in Lisbon");
     await card("Customer day").getByRole("button", { name: /^Vote for Customer day/ }).click();
     await card("Customer day").getByRole("button", { name: /^Take back your vote for Customer day/ }).click();
@@ -52,19 +61,21 @@ try {
   });
 
   await check("moves, edits and deletes a card", async () => {
-    await card("Team offsite in Lisbon").getByLabel("Move Team offsite in Lisbon to").selectOption({ label: "Shortlist" });
+    await cardMenu("Team offsite in Lisbon", "Move to Shortlist");
     await lane("Shortlist").locator(".card", { hasText: "Team offsite in Lisbon" }).waitFor();
-    await card("Customer day").getByRole("button", { name: "Edit Customer day" }).click();
+    await cardMenu("Customer day", "Edit");
     await frame.getByLabel("Card text").fill("Customer day in spring");
     await frame.getByRole("button", { name: "Save" }).click();
     await card("Customer day in spring").waitFor();
-    await card("Customer day in spring").getByRole("button", { name: "Delete Customer day in spring" }).click();
+    await cardMenu("Customer day in spring", "Delete");
     await card("Customer day in spring").waitFor({ state: "detached" });
     assert.equal(await frame.locator(".card").count(), 2);
   });
 
   await check("runs the session live: host, hand, a card on screen, a countdown", async () => {
-    assert.equal(await frame.getByRole("button", { name: /Show Hack week to everyone/ }).count(), 0);
+    await card("Hack week").getByRole("button", { name: "More for Hack week" }).click();
+    assert.equal(await frame.getByRole("menuitem", { name: "Show to everyone" }).count(), 0);
+    await page.keyboard.press("Escape");
     await frame.getByText("This session has not started.").waitFor();
     await frame.getByRole("button", { name: "Start session" }).click();
     await frame.getByRole("region", { name: "Live session: Offsite ideas" }).waitFor();
@@ -73,7 +84,7 @@ try {
     await frame.getByRole("button", { name: "Raise hand" }).click();
     await frame.getByRole("list", { name: "People in this session" }).getByText("Hand up").waitFor();
 
-    await card("Hack week").getByRole("button", { name: "Show Hack week to everyone" }).click();
+    await cardMenu("Hack week", "Show to everyone");
     const stage = frame.getByRole("region", { name: "On screen for everyone" });
     await stage.getByText("Hack week").waitFor();
     await card("Hack week").getByText("On screen").waitFor();
