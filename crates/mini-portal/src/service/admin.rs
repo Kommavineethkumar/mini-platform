@@ -247,6 +247,75 @@ pub fn delete_template_at(tx: &mut dyn Tx, user: &User, id: &str, expected: Opti
     Ok(json!({"ok": true}))
 }
 
+pub fn preview_template_removal(tx: &mut dyn Tx, user: &User, org: &str, workspace: &str, template: &str, revision: i64) -> MiniResult<Value> {
+    let missing = || MiniError::not_found("Workspace template not found.");
+    perm::require(tx, user, Perm::EditTemplates, &Target::Org(org.to_string()))?;
+    tx.workspace_by_id(workspace)?.filter(|row| row.org_id == org).ok_or_else(missing)?;
+    let templates = tx.templates_for_org(org)?;
+    let reviewed = templates.iter().find(|row|
+        row.id == template && row.org_id == org && row.scope_kind == ScopeKind::Workspace && row.scope_id == workspace
+    ).ok_or_else(missing)?;
+    if reviewed.updated_at != revision {
+        return Err(conflict("This template changed. Review its current apps before trying again."));
+    }
+
+    struct Setting<'a> {
+        rank: (bool, i64),
+        source: &'static str,
+        item: &'a TemplateItem,
+        tied: bool,
+    }
+    fn select<'a>(slot: &mut Option<Setting<'a>>, rank: (bool, i64), source: &'static str, item: &'a TemplateItem) {
+        match slot {
+            Some(current) if current.rank > rank => {}
+            Some(current) if current.rank == rank => current.tied = true,
+            _ => *slot = Some(Setting { rank, source, item, tied: false }),
+        }
+    }
+    fn display(setting: Option<Setting<'_>>) -> Value {
+        match setting {
+            None => json!({"state":"none"}),
+            Some(s) if s.tied => json!({"state":"ambiguous"}),
+            Some(s) => json!({"state":"set", "source":s.source, "required":s.item.required, "pin":s.item.version}),
+        }
+    }
+
+    // Only apps on the exact template can be affected. Workspace settings outrank org settings,
+    // then the latest stamp in a layer wins. The effective endpoint has no stable order for a top tie.
+    let mut choices: BTreeMap<&str, (Option<Setting<'_>>, Option<Setting<'_>>)> = reviewed.items.iter()
+        .map(|item| (item.package_id.as_str(), (None, None))).collect();
+    if choices.len() != reviewed.items.len() || choices.len() > 200 {
+        return Err(conflict("Portal could not compare this template's settings."));
+    }
+    for row in &templates {
+        let (workspace_layer, source) = match row.scope_kind {
+            ScopeKind::Org => (false, "org"),
+            ScopeKind::Workspace if row.scope_id == workspace => (true, if row.id == template { "selected" } else { "workspace" }),
+            _ => continue,
+        };
+        let rank = (workspace_layer, row.updated_at);
+        for item in &row.items {
+            if let Some((before, after)) = choices.get_mut(item.package_id.as_str()) {
+                select(before, rank, source, item);
+                if row.id != template {
+                    select(after, rank, source, item);
+                }
+            }
+        }
+    }
+    let changes: Vec<Value> = choices.into_iter().filter_map(|(package, (before, after))| {
+        // If a newer workspace setting already wins, omitting the reviewed template cannot affect it.
+        if before.as_ref().is_none_or(|s| s.rank != (true, revision)) {
+            return None;
+        }
+        Some(json!({"packageId": package, "before": display(before), "after": display(after)}))
+    }).collect();
+    Ok(json!({
+        "v":1, "orgId":org, "workspaceId":workspace, "templateId":template,
+        "updatedAt":revision, "checkedAt":now_ms(), "changes":changes,
+    }))
+}
+
 /// Apps a member should have for an org (and optionally a workspace): org templates, then workspace
 /// templates overriding per package, plus listings marked `required` in those scopes. Nothing is
 /// installed server-side; hosts install what this returns.

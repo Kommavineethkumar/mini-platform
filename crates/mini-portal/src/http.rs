@@ -564,6 +564,7 @@ pub fn router(state: PortalState) -> Router {
             put(update_template).delete(delete_template),
         )
         .route("/templates/{id}/reviewed", put(update_reviewed_template).delete(delete_reviewed_template))
+        .route("/orgs/{org}/workspaces/{workspace}/templates/{template}/removal-preview", get(preview_template_removal))
         .route("/orgs/{org}/policy", get(effective_policy))
         .route("/orgs/{org}/kits", get(list_kits).post(publish_kit))
         .route("/orgs/{org}/kits/{name}", get(get_kit).delete(retract_kit))
@@ -2714,6 +2715,25 @@ async fn delete_reviewed_template(
     Q(q): Q<ReviewedTemplateDelete>,
 ) -> ApiResult {
     write!(s, c, |tx, u| admin::delete_template_at(tx, u, &id, Some(q.expected_updated_at)))
+}
+
+async fn preview_template_removal(
+    State(s): State<PortalState>,
+    Path((org, workspace, template)): Path<(String, String, String)>,
+    Q(q): Q<ReviewedTemplateDelete>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(token) = bearer_token(&headers) else {
+        return private_json_response(Err(MiniError::new(ErrorCode::Unauthenticated, "Sign in to continue.")));
+    };
+    // Resolve auth and configuration in the same snapshot without a sliding-auth touch.
+    private_json_response(s.store.read(move |tx| {
+        let (caller, _) = service::authenticate(tx, &token)?;
+        if caller.device_pending() {
+            return Err(caller.pending_error());
+        }
+        admin::preview_template_removal(tx, &caller.user, &org, &workspace, &template, q.expected_updated_at)
+    }).await)
 }
 
 #[derive(Deserialize, Default)]

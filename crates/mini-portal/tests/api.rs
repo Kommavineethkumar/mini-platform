@@ -771,6 +771,111 @@ fn public_listing_goes_to_operator() {
 }
 
 #[test]
+fn template_removal_preview_keeps_exact_template_precedence_and_performs_no_write() {
+    use mini_contract::ScopeKind;
+    use mini_portal::model::{Template, TemplateItem};
+    let p = common::start();
+    let c = common::crew(&p);
+    let w = &c.w;
+    let (admin, _) = p.join(&w.op, &w.org, "preview-admin@acme.test", "admin", &[]);
+    let store = p.portal.as_ref().unwrap().state().store.clone();
+    let org = w.org.clone();
+    let workspace = w.eng.clone();
+    let sibling = w.support.clone();
+    let stamp = 30;
+    let primary = "tpl_removal_preview";
+    let app = |id: &str, version: Option<&str>, required| TemplateItem {
+        package_id: id.into(),
+        version: version.map(str::to_owned),
+        required,
+    };
+    let templates = vec![
+        (ScopeKind::Org, org.clone(), "tpl_org_fixture", 90, vec![app("dev.fixture.notes", Some("1.0.0"), false)]),
+        (ScopeKind::Workspace, workspace.clone(), "tpl_earlier_fixture", 20, vec![
+            app("dev.fixture.board", None, true),
+            app("dev.fixture.ambiguous", Some("5.0.0"), true),
+        ]),
+        (ScopeKind::Workspace, workspace.clone(), "tpl_tie_fixture", 20, vec![
+            app("dev.fixture.ambiguous", Some("6.0.0"), false),
+        ]),
+        (ScopeKind::Workspace, sibling.clone(), "tpl_sibling_fixture", 80, vec![
+            app("dev.fixture.listing", Some("9.9.9"), true),
+        ]),
+        (ScopeKind::Workspace, workspace.clone(), "tpl_newer_fixture", 40, vec![
+            app("dev.fixture.unchanged", Some("7.0.0"), false),
+        ]),
+        (ScopeKind::Workspace, workspace.clone(), primary, stamp, vec![
+            app("dev.fixture.notes", Some("2.0.0"), true),
+            app("dev.fixture.board", None, true),
+            app("dev.fixture.listing", None, true),
+            app("dev.fixture.ambiguous", None, true),
+            app("dev.fixture.unchanged", None, true),
+        ]),
+    ];
+    p.ok(p.upload(&w.op, &package("dev.fixture.listing", "1.0.0", &[]), &[
+        ("scopeKind", "org"), ("scopeId", &w.org), ("availability", "required"),
+    ]));
+    let fixture_org = org.clone();
+    p.rt.block_on(store.write(move |tx| {
+        let original = tx.workspace_by_id(&workspace)?.unwrap();
+        let mut neighbor = tx.workspace_by_id(&sibling)?.unwrap();
+        neighbor.name = original.name;
+        tx.update_workspace(&neighbor)?;
+        for (scope_kind, scope_id, id, updated_at, items) in templates {
+            tx.insert_template(&Template {
+                id: id.into(), org_id: fixture_org.clone(), scope_kind, scope_id,
+                name: "Same display name".into(), items, updated_by: "fixture".into(), updated_at,
+            })?;
+        }
+        Ok(())
+    })).unwrap();
+    let path = |org: &str, ws: &str, id: &str, stamp| {
+        format!("/orgs/{org}/workspaces/{ws}/templates/{id}/removal-preview?expectedUpdatedAt={stamp}")
+    };
+    let list = || p.ok(p.get(&format!("/orgs/{org}/templates"), &w.op));
+    let audit = || p.ok(p.get(&format!("/orgs/{org}/audit?limit=500"), &w.op));
+    let (before_templates, before_audit) = (list(), audit());
+    let preview = path(&org, &w.eng, primary, stamp);
+    let hash = mini_portal::service::hash_token(&admin);
+    let seed_hash = hash.clone();
+    let token_state = p.rt.block_on(store.write(move |tx| {
+        let t = tx.token_by_hash(&seed_hash)?.unwrap();
+        let at = mini_contract::now_ms() - 2 * mini_portal::service::TOKEN_TOUCH_MS;
+        tx.touch_token(&t.id, at, t.expires_at)?;
+        Ok((at, t.expires_at))
+    })).unwrap();
+    let (status, headers, body) = p.get_with_headers(&preview, Some(&admin), &[]);
+    assert_eq!(status, 200, "exact workspace template query should return a read-only comparison: {body}");
+    assert!(headers.iter().any(|(k, v)| k == "cache-control" && v == "no-store"));
+    assert_eq!((body["v"].as_i64(), body["orgId"].as_str(), body["workspaceId"].as_str(), body["templateId"].as_str(), body["updatedAt"].as_i64()),
+        (Some(1), Some(org.as_str()), Some(w.eng.as_str()), Some(primary), Some(stamp)));
+    assert!(body["checkedAt"].as_i64().is_some_and(|at| at > stamp));
+    let set = |source: &str, required, pin: Option<&str>| json!({"state":"set","source":source,"required":required,"pin":pin});
+    assert_eq!(body["changes"], json!([
+        {"packageId":"dev.fixture.ambiguous","before":set("selected", true, None),"after":{"state":"ambiguous"}},
+        {"packageId":"dev.fixture.board","before":set("selected", true, None),"after":set("workspace", true, None)},
+        {"packageId":"dev.fixture.listing","before":set("selected", true, None),"after":{"state":"none"}},
+        {"packageId":"dev.fixture.notes","before":set("selected", true, Some("2.0.0")),"after":set("org", false, Some("1.0.0"))},
+    ]));
+    assert_eq!(p.get(&preview, &w.op).0, 200, "existing operator access, no new bypass");
+    assert_eq!(p.get(&preview, &c.priya).0, 403, "workspace admin is insufficient");
+    assert_eq!(p.get_with_headers(&preview, None, &[]).0, 401);
+    assert_eq!(p.get(&path(&org, &w.support, primary, stamp), &admin).0, 404);
+    assert_eq!(p.get(&path(&org, &w.eng, "tpl_org_fixture", stamp), &admin).0, 404);
+    assert_eq!(p.get(&path(&org, &w.eng, primary, stamp - 1), &admin).0, 409);
+    assert_eq!(p.post(&preview, &admin, json!({})).0, 405, "the comparison is read-only");
+    assert_eq!(list(), before_templates, "no Template changed during preview");
+    assert_eq!(audit(), before_audit, "no audit action was recorded by preview");
+    let after_token = p.rt.block_on(store.read(move |tx| {
+        let t = tx.token_by_hash(&hash)?.unwrap();
+        Ok((t.last_used_at, t.expires_at))
+    })).unwrap();
+    assert_eq!(after_token, token_state, "the read does not refresh the previously valid bearer");
+    let existing = p.ok(p.get(&format!("/orgs/{org}/templates/effective?workspace={}", w.eng), &w.op));
+    assert!(existing["items"].as_array().unwrap().iter().any(|row| row["packageId"] == "dev.fixture.listing" && row["required"] == true));
+}
+
+#[test]
 fn org_required_listing_and_effective_template() {
     let p = start();
     let w = world(&p);
