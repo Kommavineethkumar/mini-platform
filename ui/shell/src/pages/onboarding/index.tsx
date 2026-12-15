@@ -454,7 +454,7 @@ function Apps(c: Ctx & { picked?: string[]; onPick: Dispatch<StateUpdater<string
     <Frame title="Pick your starter apps" sub="Every built-in app is picked for you, so Mini is complete from the start. Untick any you do not want." left={stepText(c)}
       right={<>
         <Button kind="ghost" onClick={() => leave("back")}>Back</Button>
-        <Button onClick={() => leave("skip")}>Continue without apps</Button>
+        <Button kind="ghost" onClick={() => leave("skip")}>Continue without apps</Button>
         <Button kind="primary" onClick={() => leave("next")}>{chosen.length ? `Continue with ${chosen.length}` : "Continue"}</Button>
       </>}>
       {cat.error && !cat.data ? <ErrorState error={cat.error} cause={cat.cause} onRetry={cat.reload} title="Mini cannot load the catalog" safe="Nothing was installed." />
@@ -606,7 +606,7 @@ export function BrowserEngine(c: Ctx) {
         <Button kind="ghost" disabled={act.busy || !!review} onClick={() => {
           if (!running.current && !reviewNow.current && !leaving.current) { leaving.current = true; c.back(); }
         }}>Back</Button>
-        <Button onClick={() => { if (!running.current && !reviewNow.current) advance(); }} disabled={act.busy || !!review}>Skip</Button>
+        <Button kind="ghost" onClick={() => { if (!running.current && !reviewNow.current) advance(); }} disabled={act.busy || !!review}>Skip</Button>
         <Button kind="primary" onClick={() => void go()} disabled={act.busy || (list.loading && !list.data)}>{act.busy ? "Switching browser…" : pickLabel(chosen?.engine, current)}</Button>
       </>}>
       {list.error && !list.data ? <ErrorState error={list.error} cause={list.cause} onRetry={list.reload} title="Mini cannot list the engines" safe="Your engines were not changed." />
@@ -738,6 +738,12 @@ export function ModelStep(c: Ctx) {
     : pendingEnvKeys(det.data).length && !count ? "Checking the API keys in your environment…"
     : count ? foundSummary(foundNames)
     : "Nothing found on this computer. Add a key below, or skip for now.";
+  // Setting a model up by hand and the agent's room wait under More options. The fold opens itself (it never closes itself)
+  // when the search settled with nothing usable, a form is open, or the saved mode is not the default.
+  const [more, setMore] = useState(false);
+  const foundNone = !count && !(found.loading && !d) && !(det.loading && !det.data) && !pendingAgents(det.data).length && !pendingEnvKeys(det.data).length;
+  const moreNeeded = foundNone || !!open || mode !== "ask";
+  useEffect(() => { if (moreNeeded) setMore(true); }, [moreNeeded]);
   const row = (k: string, icon: string, title: string, sub: string, a: AutoConnect, done: boolean) => (
     <div class="onb-detect" data-detect={k}>
       <span class="onb-tile" aria-hidden="true"><Icon name={icon} size={15} /></span>
@@ -748,7 +754,7 @@ export function ModelStep(c: Ctx) {
   );
   return (
     <Frame title="Give the agent a model" sub="Mini looked for models you already have. Connect one in a click, add a key, or skip; the agent waits until it has one." left={stepText(c)}
-      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button onClick={c.next} disabled={act.busy}>Skip for now</Button><Button kind="primary" onClick={() => void finish()} disabled={act.busy}>{act.busy && !open && !linking ? "Saving…" : "Continue"}</Button></>}>
+      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="ghost" onClick={c.next} disabled={act.busy}>Skip for now</Button><Button kind="primary" onClick={() => void finish()} disabled={act.busy}>{act.busy && !open && !linking ? "Saving…" : "Continue"}</Button></>}>
       <section class="onb-found" aria-labelledby="onb-found-h">
         <div class="onb-found-head">
           <span id="onb-found-h" class="onb-eyebrow">Found on this computer</span>
@@ -758,38 +764,43 @@ export function ModelStep(c: Ctx) {
         {runtimes.map((r) => row(`rt:${r.kind}`, "cpu", r.label, runtimeLabel(r), { kind: r.kind }, linked.includes(`rt:${r.kind}`) || isConnected(r.kind, have)))}
         {keys.map((k) => <EnvKeyRow key={k.id} envKey={k} />)}
       </section>
-      <div class="onb-eyebrow">Or set one up yourself</div>
-      <div class="onb-list">
-        {PROVIDER_KINDS.filter((p) => p.value !== "openai_compatible").map((p) => (
-          <div>
-            <div class="onb-prov">
-              <LeadTile><Tile icon={p.value === "ollama" ? "cpu" : p.value === "anthropic" ? "key" : "globe"} size={30} radius={8} /></LeadTile>
-              <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{p.label}</span><span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{p.value === "ollama" ? "Models on this computer" : "Paste an API key"}</span></span>
-              {kinds.has(p.value) ? <Pill kind="ok" dot>Connected</Pill>
-                : open?.kind === p.value ? null
-                : <Button size="sm" onClick={() => { setErrs({}); act.setError(undefined); setOpen({ kind: p.value, baseUrl: p.defaultUrl ?? "", apiKey: "", models: p.sample }); }}>{p.value === "ollama" ? "Add local" : "Add key"}</Button>}
-            </div>
-            {open?.kind === p.value && (
-              <div class="onb-provform">
-                {p.value === "ollama" && <Field label="Address" value={open.baseUrl} onInput={(v) => setOpen({ ...open, baseUrl: v })} mono error={errs.baseUrl} />}
-                {p.keyed && <Field label="API key" type="password" value={open.apiKey} onInput={(v) => setOpen({ ...open, apiKey: v })} mono error={errs.apiKey} autoFocus onEnter={save} />}
-                <Field label="Model" value={open.models} onInput={(v) => setOpen({ ...open, models: v })} mono error={errs.models} hint="Change it any time in Settings, Models." />
-                <ErrorNote error={act.error} />
-                <div style={{ display: "flex", gap: "var(--sp-2)" }}><Button kind="primary" size="sm" onClick={save} disabled={act.busy}>{act.busy ? "Connecting…" : "Connect"}</Button><Button size="sm" kind="ghost" onClick={() => setOpen(undefined)}>Cancel</Button></div>
+      <details class="onb-more" data-onb-more="model" open={more} onToggle={(e) => setMore((e.currentTarget as HTMLDetailsElement).open)}>
+        <summary>More options</summary>
+        <div class="onb-more-body">
+          <div class="onb-eyebrow">Or set one up yourself</div>
+          <div class="onb-list">
+            {PROVIDER_KINDS.filter((p) => p.value !== "openai_compatible").map((p) => (
+              <div>
+                <div class="onb-prov">
+                  <LeadTile><Tile icon={p.value === "ollama" ? "cpu" : p.value === "anthropic" ? "key" : "globe"} size={30} radius={8} /></LeadTile>
+                  <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{p.label}</span><span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{p.value === "ollama" ? "Models on this computer" : "Paste an API key"}</span></span>
+                  {kinds.has(p.value) ? <Pill kind="ok" dot>Connected</Pill>
+                    : open?.kind === p.value ? null
+                    : <Button size="sm" onClick={() => { setErrs({}); act.setError(undefined); setOpen({ kind: p.value, baseUrl: p.defaultUrl ?? "", apiKey: "", models: p.sample }); }}>{p.value === "ollama" ? "Add local" : "Add key"}</Button>}
+                </div>
+                {open?.kind === p.value && (
+                  <div class="onb-provform">
+                    {p.value === "ollama" && <Field label="Address" value={open.baseUrl} onInput={(v) => setOpen({ ...open, baseUrl: v })} mono error={errs.baseUrl} />}
+                    {p.keyed && <Field label="API key" type="password" value={open.apiKey} onInput={(v) => setOpen({ ...open, apiKey: v })} mono error={errs.apiKey} autoFocus onEnter={save} />}
+                    <Field label="Model" value={open.models} onInput={(v) => setOpen({ ...open, models: v })} mono error={errs.models} hint="Change it any time in Settings, Models." />
+                    <ErrorNote error={act.error} />
+                    <div style={{ display: "flex", gap: "var(--sp-2)" }}><Button kind="primary" size="sm" onClick={save} disabled={act.busy}>{act.busy ? "Connecting…" : "Connect"}</Button><Button size="sm" kind="ghost" onClick={() => setOpen(undefined)}>Cancel</Button></div>
+                  </div>
+                )}
               </div>
-            )}
+            ))}
           </div>
-        ))}
-      </div>
-      <div class="onb-mode">
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>How much room it gets</div>
-          <div class="muted onb-desc" style={{ fontSize: "var(--fs-sm)", marginTop: 1 }}>{modeInfo?.sub}</div>
+          <div class="onb-mode">
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>How much room it gets</div>
+              <div class="muted onb-desc" style={{ fontSize: "var(--fs-sm)", marginTop: 1 }}>{modeInfo?.sub}</div>
+            </div>
+            <Segmented<AgentMode> label="Agent mode" value={mode} onChange={setMode} items={AGENT_MODES.map((m) => ({ value: m.value, label: m.value === "ask" ? "Ask first" : m.title }))} />
+          </div>
+          <div class="onb-note"><Icon name="lock" size={13} />Keys go to the vault. The agent never sees them, and everything it does is in Activity.</div>
         </div>
-        <Segmented<AgentMode> label="Agent mode" value={mode} onChange={setMode} items={AGENT_MODES.map((m) => ({ value: m.value, label: m.value === "ask" ? "Ask first" : m.title }))} />
-      </div>
+      </details>
       <div class="onb-note onb-desc"><Icon name="info" size={13} />No model yet? {NO_MODEL_APPS.slice(0, -1).join(", ")} and {NO_MODEL_APPS[NO_MODEL_APPS.length - 1]} work right away without one.</div>
-      <div class="onb-note"><Icon name="lock" size={13} />Keys go to the vault. The agent never sees them, and everything it does is in Activity.</div>
       {prov.error && <ErrorNote error={prov.error} />}
       {!open && <ErrorNote error={act.error} />}
     </Frame>
