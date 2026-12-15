@@ -90,7 +90,7 @@ export const KEEP_SUB = "The outlines stay after this closes and come back on ea
 
 /** `address` is the tab's address and `loading` whether its page is still loading, both only so "What your cut changed"
  *  compares whole loads of the same page; neither is shown or kept beyond this tab's memory. */
-export function XraySection({ wvId, tabId, agentTab = false, address, loading = false, storageTab }: { wvId: string; tabId?: string; agentTab?: boolean; address?: string; loading?: boolean; storageTab?: { url: string; private?: boolean } }) {
+export function XraySection({ wvId, tabId, agentTab = false, address, loading = false, storageTab }: { wvId: string; tabId?: string; agentTab?: boolean; address?: string; loading?: boolean; storageTab: { url: string; private?: boolean } | null }) {
   const [x, setX] = useState<Xray | null>(null);
   const [raw, setRaw] = useState<OriginsResult | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -506,19 +506,20 @@ function CutPart({ page, stops, cut, everywhere, everywhereOutside, spared, letT
 /** "Kept on this device": cookie counts per site and storage sizes, as the engine counted them just now. */
 function StoredPart({ stored, agent }: { stored: StoredResult | "unsupported" | "failed" | null; agent: AgentFigure | null }) {
   const [all, setAll] = useState(false);
-  if (stored === null) return null;
-  const lines = typeof stored === "string" ? [] : storedLines(stored);
-  const sites = typeof stored === "string" ? [] : storedSites(stored);
-  const data = typeof stored === "string" ? [] : dataLines(stored);
-  // Agent storage is not the engine's, so it is its own line and is said even where the engine cannot show its own figures.
+  // Agent storage is not the engine's, so it is its own line: said where the engine cannot show its own figures, and while its read
+  // is still pending, as the copied report says it.
   const agentLine = agentFigureLine(agent);
+  if (stored === null && !agentLine) return null;
+  const lines = stored === null || typeof stored === "string" ? [] : storedLines(stored);
+  const sites = stored === null || typeof stored === "string" ? [] : storedSites(stored);
+  const data = stored === null || typeof stored === "string" ? [] : dataLines(stored);
   const shown = all ? sites : sites.slice(0, XRAY_FIRST);
   return (
     <div class="xray-stored" style={{ paddingTop: "var(--sp-15)" }}>
       <div class="sec-title" style={{ padding: "0 0 var(--sp-1)" }}>Kept on this device</div>
       {stored === "unsupported" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>This page's engine can't show this.</div>}
       {stored === "failed" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Couldn't read what's kept just now.</div>}
-      {typeof stored !== "string" && !lines.length && !data.length && !agentLine && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing Mini can see</div>}
+      {stored !== null && typeof stored !== "string" && !lines.length && !data.length && !agentLine && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing Mini can see</div>}
       {lines.map((l) => <div key={l} style={{ fontSize: "var(--fs-sm)" }}>{l}</div>)}
       {agentLine && <div class="xray-agent-storage" style={{ fontSize: "var(--fs-sm)" }}>{agentLine}</div>}
       {shown.length > 0 && (
@@ -537,7 +538,7 @@ function StoredPart({ stored, agent }: { stored: StoredResult | "unsupported" | 
           {data.map((l) => <li key={l} style={{ fontSize: "var(--fs-sm)" }}>{l}</li>)}
         </ul>
       )}
-      {typeof stored !== "string" && <div class="muted" style={{ fontSize: "var(--fs-meta)", paddingTop: "var(--sp-1)" }}>Read from this device just now: counts only, never what they hold.</div>}
+      {stored !== null && typeof stored !== "string" && <div class="muted" style={{ fontSize: "var(--fs-meta)", paddingTop: "var(--sp-1)" }}>Read from this device just now: counts only, never what they hold.</div>}
     </div>
   );
 }
