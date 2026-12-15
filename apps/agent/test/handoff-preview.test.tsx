@@ -29,6 +29,58 @@ it("shows only the recipient preview and hides it immediately when the project c
   expect(root.textContent).toContain("active project changed");
   expect(request.mock.calls).toHaveLength(1);
 });
+
+it("P3803 keeps a workspace-retired handoff closed on return until a fresh Portal opening", async () => {
+  const request = vi.fn(async () => receipt);
+  const catalog = vi.fn(), complete = vi.fn();
+  let change: (() => void) | undefined;
+  const mini = { context: { ...context }, on: (_: string, fn: () => void) => { change = fn; return () => {}; },
+    portal: { request }, model: { catalog, complete } };
+  const show = () => render(<HandoffPreview mini={mini as never} params={id} />, root);
+  const retry = () => [...root.querySelectorAll("button")].find(el => el.textContent === "Check again");
+  await act(async () => { show(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Read the release checklist"));
+  await act(() => { mini.context.workspace = "recipient/other"; change?.(); });
+  expect(root.textContent).toContain("Reopen the handoff from Portal.");
+  expect(root.textContent).not.toContain("Read the release checklist");
+  const retiredRetry = retry();
+  await act(async () => {
+    mini.context.workspace = context.workspace;
+    change?.();
+    retiredRetry?.click();
+  });
+  expect(request, "returning must not reopen a retired handoff").toHaveBeenCalledTimes(1);
+  expect(retry()).toBeUndefined();
+  expect(root.textContent).not.toContain("Read the release checklist");
+  await act(() => render(null, root));
+  await act(async () => { show(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Read the release checklist"));
+  expect(request.mock.calls).toEqual(Array.from({ length: 2 }, () => ["recipient", "GET", "/orgs/org/handoffs/accepted/continuation"]));
+  expect(catalog).not.toHaveBeenCalled();
+  expect(complete).not.toHaveBeenCalled();
+});
+
+it("P3803 refuses the old handoff Retry before the workspace transition repaints", async () => {
+  const request = vi.fn().mockRejectedValueOnce(new Error("Temporary preview failure")).mockResolvedValue(receipt);
+  const catalog = vi.fn(), complete = vi.fn();
+  let change: (() => void) | undefined;
+  const mini = { context: { ...context }, on: (_: string, fn: () => void) => { change = fn; return () => {}; },
+    portal: { request }, model: { catalog, complete } };
+  await act(async () => { render(<HandoffPreview mini={mini as never} params={id} />, root); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Temporary preview failure"));
+  const retry = need([...root.querySelectorAll("button")].find(el => el.textContent === "Check again"), "transient Retry");
+  await act(async () => {
+    mini.context.workspace = "recipient/other";
+    retry.click();
+    change?.();
+  });
+  expect(request, "a queued Retry must not read in a different workspace").toHaveBeenCalledTimes(1);
+  expect(root.textContent).toContain("Reopen the handoff from Portal.");
+  expect(root.textContent).not.toContain("Read the release checklist");
+  expect(catalog).not.toHaveBeenCalled();
+  expect(complete).not.toHaveBeenCalled();
+});
+
 it.each([true, false])("keeps handoff Retry focus local only when it was focused (%s)", async ownsFocus => {
   let finish!: (value: typeof receipt) => void;
   const held = new Promise<typeof receipt>(resolve => { finish = resolve; });
@@ -436,8 +488,14 @@ it.each(["start acknowledgment", "model result"] as const)(
     expect(complete).toHaveBeenCalledTimes(expectedCalls);
     expect(root.textContent).toContain("active project changed");
     expect(root.textContent).not.toContain("Old view result.");
-    await push("Check again");
+    expect([...root.querySelectorAll("button")].some(b => b.textContent === "Check again")).toBe(false);
+    expect(request.mock.calls.filter(([, method]) => method === "GET")).toHaveLength(1);
+    // Model/receipt checks from the old visit remain retired. Simulate a fresh, explicit Portal opening.
+    await act(() => render(null, root));
+    await act(async () => { render(<HandoffPreview mini={mini as never} params={id} />, root); });
     await vi.waitFor(() => expect(root.textContent).toContain("Portal has one start receipt and no saved result"));
+    expect(request.mock.calls.filter(([, method]) => method === "GET")).toHaveLength(2);
+    expect(complete).toHaveBeenCalledTimes(expectedCalls);
     expect(request.mock.calls.filter(([, m]) => m === "POST").map(([, , p]) => p)).toEqual([
       "/orgs/org/handoffs/accepted/continuation/start",
     ]);

@@ -242,8 +242,9 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
   const viewIsCurrent = useRef<() => boolean>(() => false);
   const [attempt, setAttempt] = useState(0);
   const page = useRef<HTMLElement>(null);
+  const canRetryPreview = () => !!state.error && actionable() && viewIsCurrent.current();
   const retryPreview = (from: EventTarget | null) => {
-    if (!actionable() || !state.error) return;
+    if (!canRetryPreview()) return;
     if (from instanceof HTMLButtonElement && from.ownerDocument.activeElement === from) page.current?.focus({ preventScroll: true });
     setState({});
     setAttempt(n => n + 1);
@@ -423,7 +424,8 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
           <textarea class="inp" rows={3} aria-label="Your instruction (preparation unconfirmed)" readOnly value={instruction} />
         </div>
       )}
-      {state.error ? <><Empty icon="agent" title="Handoff preview unavailable" sub={state.error} /><Button onClick={e => retryPreview(e.currentTarget)}>Check again</Button></>
+      {state.error ? <><Empty icon="agent" title="Handoff preview unavailable" sub={state.error} />
+          {canRetryPreview() && <Button onClick={e => retryPreview(e.currentTarget)}>Check again</Button>}</>
         : !p ? <p class="muted" role="status"><Spinner size={18} /> Checking the accepted handoff…</p> : (
           <Section title={p.task} sub="Accepted handoff · Nothing runs automatically" gap={10}>
             <p><span role="status">{stepStatus}</span> This view does not copy the original chat, approvals or local work.</p>
