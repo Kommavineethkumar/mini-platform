@@ -21,11 +21,14 @@ vi.mock("./bridge", async (importOriginal) => {
   };
 });
 
-import { labChromeOnDemand } from "../state/labSignals";
-import { focusedId, islandOpen, layout, toasts } from "../state/store";
-import { bandBackBy, bandSettled, chromeHold, chromePrefs, chromeRun, noteBusy, resetChromeOnDemandForTest, setPaneSettle, wireChromeOnDemand } from "../state/chromeOnDemand";
+import { labChromeOnDemand, labRecdo } from "../state/labSignals";
+import { apps, focusedId, islandOpen, layout, toasts } from "../state/store";
+import { bandBackBy, bandSettled, bringBandBack, chromeHold, chromePrefs, chromeRun, noteBusy, resetChromeOnDemandForTest, setPaneSettle, wireChromeOnDemand } from "../state/chromeOnDemand";
 import { PREFS_KEY, runMs } from "../state/chromeOnDemandModel";
 import { ChromeSeam } from "./ChromeSeam";
+import { RECIPES_APP } from "../state/recdo";
+import { cancelRecording, recdoDraft, recdoRecording, resetRecdoForTests, setRecdoDeps, startRecording, stopRecording, wireRecdo } from "../state/recdoStore";
+import { RecdoPill } from "./Recdo";
 import { ChromeMenuItems } from "./ChromeMenu";
 import { CHROME_BACK, CHROME_COMMANDS, CHROME_PALETTE_COMMANDS } from "./chromeCommands";
 import type { ViewItem } from "../state/layout";
@@ -257,6 +260,98 @@ describe("Chrome on demand: by itself", () => {
     frameSays(8);
     act(() => { focusedId.value = "browser"; });
     expect(bandBackBy.value).toBe("never");
+  });
+
+  it("never leaves Recipe recording active with its only Stop and Cancel controls behind the seam", () => {
+    const pane = "fictitious-paced-pane";
+    const blocked = () => { throw new Error("empty recording and local chrome must not use actions, opening, storage or fetch"); };
+    const attempts = vi.fn(blocked);
+    const transport = vi.spyOn(globalThis, "fetch").mockImplementation(blocked);
+    const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked);
+    const remove = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(blocked);
+    const clear = vi.spyOn(Storage.prototype, "clear").mockImplementation(blocked);
+    resetRecdoForTests();
+    setRecdoDeps({ invoke: attempts, actions: attempts, openRecipe: attempts, announce: () => {}, toast: () => 1, now: Date.now });
+    const previousApps = apps.peek();
+    apps.value = [{
+      id: RECIPES_APP, version: "0.0.0", scope: { kind: "user" }, enabled: true, required: false,
+      source: "fixture", sha256: "", installedAt: 0, dir: "",
+      manifest: { id: RECIPES_APP, name: "Recipes", version: "0.0.0", publisher: { id: "dev.fixture", name: "Fixture" },
+        entry: {}, views: [], actions: [], capabilities: [] },
+    }];
+    act(() => {
+      layout.value = { mode: 1, items: [{ id: pane, appId: "dev.fixture.typing", viewId: "main", slot: "pane" }] };
+      focusedId.value = pane;
+      chromePrefs.value = { panes: { [pane]: { after: 8, at: Date.now() } } };
+      labRecdo.value = true;
+      wireRecdo();
+    });
+    function RecordingShell() {
+      // Model only the real Frame seam attribute and TopBand's path to the real pill. No full shell/app boot.
+      return h("div", { class: "shell", "data-chrome": bandSettled.value ? "seam" : undefined },
+        h("header", { class: "topband" }, h("div", { class: "tb-right" }, h(RecdoPill, {}))),
+        h(ChromeSeam, { band: true, traffic: false }));
+    }
+    const pill = () => $('[data-testid="recdo-pill"]');
+    const hiddenWhileActive = () => recdoRecording.peek() !== null &&
+      !!$('.shell[data-chrome="seam"] > .topband > .tb-right [data-testid="recdo-pill"]');
+    const settleWhileIdle = () => {
+      // The unfixed case can have left a stale seam, so begin a fresh pace in either version.
+      act(() => { bringBandBack("grip"); });
+      frameSays(7, pane);
+      expect(bandSettled.value).toBe(false);
+      frameSays(1, pane);
+      expect(bandSettled.value).toBe(true);
+      expect(grip()).not.toBeNull();
+    };
+    try {
+      const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "chromeOnDemand.css"), "utf8");
+      expect(css).toContain('.shell[data-chrome="seam"] > .topband > :not(.win-caption) { opacity: 0;');
+      expect(css).toContain('.shell[data-chrome="seam"] > .topband :not(.win-caption, .win-caption *) { pointer-events: none;');
+      draw(h(RecordingShell, {}));
+      act(() => { expect(startRecording()).toBe(true); });
+      expect(pill()?.textContent).toContain("Recording a recipe · nothing yet");
+      expect(pill()?.querySelector(".rd-stop")?.textContent).toContain("Stop");
+      expect(pill()?.querySelector('[aria-label="Cancel recording"]')).not.toBeNull();
+      expect(hiddenWhileActive()).toBe(false);
+
+      frameSays(8, pane);
+      expect.soft(hiddenWhileActive(), "an ongoing recording must not lose its only controls as the band settles").toBe(false);
+      expect(recdoRecording.value?.events).toEqual([]);
+      expect.soft(chromeHold.value).toBe("needs");
+      act(() => { stopRecording(); });
+      expect(recdoDraft.value?.steps).toEqual([]);
+      expect(pill()).toBeNull();
+      expect(chromeHold.value).toBeNull();
+      settleWhileIdle();
+
+      act(() => { expect(startRecording()).toBe(true); });
+      expect.soft(hiddenWhileActive(), "starting from an existing seam must show the recording").toBe(false);
+      expect(recdoRecording.value?.events).toEqual([]);
+      expect.soft(grip()).toBeNull();
+
+      // Cancel releases only the recorder's hold, not an unrelated island hold.
+      act(() => { islandOpen.value = true; cancelRecording(); });
+      expect(chromeHold.value).toBe("needs");
+      expect(recdoDraft.value).toBeNull();
+      act(() => { islandOpen.value = false; });
+      expect(chromeHold.value).toBeNull();
+      settleWhileIdle();
+
+      act(() => { expect(startRecording()).toBe(true); });
+      expect.soft(chromeHold.value).toBe("needs");
+      draw(null);
+      expect(chromeHold.value).toBeNull();
+      expect(recdoRecording.value?.events).toEqual([]);
+      for (const attempted of [attempts, transport, write, remove, clear]) expect(attempted).not.toHaveBeenCalled();
+    } finally {
+      act(() => {
+        resetRecdoForTests();
+        labRecdo.value = false;
+        apps.value = previousApps;
+      });
+      vi.restoreAllMocks();
+    }
   });
 
   it("comes back when the lab goes off, and tells the frames to stop listening", () => {
