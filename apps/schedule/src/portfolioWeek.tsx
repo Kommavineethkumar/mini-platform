@@ -1,4 +1,4 @@
-import { Button } from "@mini/kit";
+import { Button, IconButton, Select } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 
@@ -18,6 +18,8 @@ interface Panel {
   choices: Choice[];
   selected: string;
   milestones: SharedMilestone[];
+  /** A read started from "Refresh": the button keeps saying Refresh while it runs. */
+  refreshing?: boolean;
 }
 
 const record = (v: unknown): Record<string, unknown> | null =>
@@ -94,7 +96,7 @@ export function usePortfolioWeek(scope: PortfolioWeekScope | null, ownsRoom: () 
   };
   const read = async (reviewed: Panel) => {
     if (!current(reviewed) || !reviewed.selected || (reviewed.phase !== "choose" && reviewed.phase !== "ready")) return;
-    const pending: Panel = { ...reviewed, phase: "reading", milestones: [] };
+    const pending: Panel = { ...reviewed, phase: "reading", milestones: [], refreshing: reviewed.phase === "ready" };
     update(pending);
     try {
       const rows = milestonesFor(await mini.call(ACTION, { portfolioId: pending.selected, weekStart: pending.scope.weekStart }), pending);
@@ -110,33 +112,39 @@ export function usePortfolioWeek(scope: PortfolioWeekScope | null, ownsRoom: () 
     if (!scope || ref.current !== active || !owns(scope) || !mini.visible) return;
     if (active) close(); else void list(null, scope);
   };
-  const controls = scope && owner.current.ownsRoom() && (
+  // Two portfolios may share a name: they are told apart by their place in the list, never by their id.
+  const named = (choice: Choice, index: number, all: Choice[]) => {
+    if (!all.some(other => other.id !== choice.id && other.name === choice.name)) return choice.name;
+    return `${choice.name} (${all.slice(0, index + 1).filter(other => other.name === choice.name).length})`;
+  };
+  // The row shows only while the person has it open (from the header's More menu); closed, nothing of it is drawn.
+  const controls = active && (
     <fieldset class="show-row portfolio-schedule" aria-label="Shared portfolio milestones">
-      <Button size="sm" kind="ghost" expanded={!!active} onClick={toggle}>
-        {active ? "Hide shared portfolio milestones" : "Show shared portfolio milestones"}
-      </Button>
-      {active?.phase === "listing" && <span role="status">Checking available portfolios…</span>}
-      {active?.phase === "unavailable" && <>
+      {active.phase === "listing" && <span role="status">Checking available portfolios…</span>}
+      {active.phase === "unavailable" && <>
         <span role="status">{UNAVAILABLE}</span>
-        <Button size="sm" onClick={() => void list(active, scope)}>Check portfolios again</Button>
+        <Button size="sm" onClick={() => { if (scope) void list(active, scope); }}>Check portfolios again</Button>
       </>}
-      {active?.phase === "choose" && active.choices.length === 0 && <span role="status">No portfolios shared with you.</span>}
-      {active && active.choices.length > 0 && <>
-        <label>Portfolio <select class="inp sm" aria-label="Shared milestones portfolio" value={active.selected}
-          disabled={reading} onChange={event => select(event.currentTarget.value, active)}>
-          <option value="">Choose a portfolio</option>
-          {active.choices.map(choice => <option key={choice.id} value={choice.id}>
-            {active.choices.some(other => other.id !== choice.id && other.name === choice.name) ? `${choice.name} (${choice.id})` : choice.name}
-          </option>)}
-        </select></label>
+      {active.phase === "choose" && active.choices.length === 0 && <span role="status">No portfolios shared with you.</span>}
+      {active.choices.length > 0 && <>
+        <Select ariaLabel="Shared milestones portfolio" value={active.selected} disabled={reading} onChange={value => select(value, active)}
+          options={[{ value: "", label: "Choose a portfolio" }, ...active.choices.map((choice, i, all) => ({ value: choice.id, label: named(choice, i, all) }))]} />
+        {/* aria-disabled, not disabled, while reading: the button keeps focus, and a second press is ignored by `read`. */}
         <button type="button" class="btn sm" disabled={!active.selected}
           aria-disabled={reading || undefined} aria-busy={reading || undefined} onClick={() => void read(active)}>
-          {reading ? "Checking shared milestones…" : active.phase === "ready" ? "Refresh shared milestones" : "Show milestones for this week"}
+          {active.phase === "ready" || (reading && active.refreshing) ? "Refresh shared milestones" : "Show milestones for this week"}
         </button>
         {reading && <span role="status">Checking this week's shared milestones…</span>}
         {active.phase === "ready" && <span role="status">{active.milestones.length ? "Read-only dates. Refresh to check for changes." : "No shared milestones in this week."}</span>}
       </>}
+      <span class="grow" />
+      <IconButton icon="x" label="Hide shared portfolio milestones" onClick={toggle} />
     </fieldset>
   );
-  return { controls, close, milestones: active?.milestones };
+  return {
+    controls, close, milestones: active?.milestones, toggle,
+    /** Whether the panel can be offered at all: a team week this app instance still owns. */
+    applies: !!scope && owner.current.ownsRoom(),
+    open: !!active,
+  };
 }

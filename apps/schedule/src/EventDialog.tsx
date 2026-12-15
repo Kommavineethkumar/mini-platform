@@ -1,9 +1,9 @@
 // One event, to read or to change. The dialog holds a draft of text fields; the event it would save is worked out
 // from that draft on every keystroke, so what is wrong is said next to the field before anything is written.
 import type { ComponentChildren } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CollabConflictError } from "@mini/sdk";
-import { Button, Checkbox, Dialog, ErrorNote, Field, Icon, Segmented, Select, TextArea } from "@mini/kit";
+import { Button, Checkbox, Dialog, Disclosure, ErrorNote, Field, Icon, Segmented, Select, TextArea } from "@mini/kit";
 import { endsNextDay, eventOf, minuteOfInput, untilProblem, type Draft, type Visibility } from "./form";
 import { meetingLinks, type MeetingLinks } from "./meetingLinks";
 import { openLinksMessage, type OpenedLinks } from "./openLinks";
@@ -73,11 +73,18 @@ const linksSaid = (r: OpenedLinks, name: string): string | null =>
     : openLinksMessage(r) ?? (r.opened > 0 ? `Opened ${r.opened} ${r.opened === 1 ? "tab" : "tabs"} in “${name}”`
       : "Couldn't open any of the links. Try again, or open them yourself.");
 
+/** Whether a draft has anything in the fields under "More options": then the fold starts open. */
+const hasExtras = (d: Draft): boolean =>
+  d.repeat !== "none" || !!d.people.trim() || !!d.link.trim() || d.live || !!d.notes.trim();
+const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
+
 export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks }: EventDialogProps) {
   const [draft, setDraft] = useState(initial);
   const currentDraft = useRef(initial);
   const openingDraft = useRef(initial);
   const [tried, setTried] = useState(false);
+  // "More options": open from the start when what it holds has a value, and it never closes by itself.
+  const [moreOpen, setMoreOpen] = useState(() => hasExtras(initial));
   const [busy, setBusy] = useState<"save" | "delete" | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -227,6 +234,9 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   const wasPrivate = audienceOf(initial.visibility).startsWith("Only");
   // A missing title is the state of every new event: say so only once they have tried to save.
   const titleProblem = tried && !draft.title.trim() ? "Give the event a title." : undefined;
+  // A message about a field under "More options" opens it, so the field is seen; a refused save does the same in save().
+  const needsMore = !!(repeatProblem || linkProblem || leavesSkippedDates);
+  useEffect(() => { if (needsMore) setMoreOpen(true); }, [needsMore]);
 
   const submit = async (kind: "save" | "delete", write: () => Promise<QueuedEditCheck | undefined> | Promise<void>) => {
     if (readOnly || writing.current || currentDiscard.current || !active.current) return;
@@ -256,6 +266,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     const exact = currentDraft.current;
     const event = eventFor(exact);
     if (event && !clockProblem(exact, event) && !eventProblem(event)) void submit("save", () => onSave(event, exact.visibility));
+    else if (hasExtras(exact)) setMoreOpen(true);
   };
   const remove = (which: "one" | "all") => {
     if (!composing.current && reviewingDeletion.current && onDelete) void submit("delete", () => onDelete(which));
@@ -283,7 +294,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   const title = readOnly ? draft.title || "Event" : mode === "new" ? "New event" : series ? "Edit repeating event" : "Edit event";
   const when = value && !clockError ? rangeLabel(value.start, value.end, hour12) : null;
   const endHint = value && (keepsTimes(draft) || keepsClockDates(draft)) && dayKey(value.end) !== dayKey(value.start)
-    ? `Ends on ${dayKey(value.end)}`
+    ? `Ends on ${new Date(value.end).toLocaleDateString(undefined, DAY_WORDS)}`
     : endsNextDay(draft) ? "The next day" : undefined;
 
   return (
@@ -351,9 +362,9 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
               ? <span class="kind-item"><Icon name={KIND_ICON[draft.kind]} size={12} />{KIND_LABEL[draft.kind]}</span>
               : <Segmented label="Kind" items={KIND_ITEMS} value={draft.kind} onChange={(kind) => patch({ kind })} />}
           </div>
-          {readOnly && selectedOccurrence && <section aria-label="Selected occurrence" class="when-said" role="status">
-            {selectedOccurrence === "unavailable" ? "The selected occurrence’s time can’t be confirmed here." :
-              <>Selected occurrence: <SavedTimeRange value={selectedOccurrence} hour12={hour12} /></>}
+          {readOnly && selectedOccurrence && <section aria-label="This date" class="when-said" role="status">
+            {selectedOccurrence === "unavailable" ? "This date’s time can’t be confirmed here." :
+              <>This date: <SavedTimeRange value={selectedOccurrence} hour12={hour12} /></>}
           </section>}
           <div class="when-row">
             <Field label={readOnly && selectedOccurrence ? "Series starts" : "Date"} type="date" value={draft.date} onInput={(date) => patch({ date })} disabled={readOnly} />
@@ -368,40 +379,43 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
               <div>Latest seen in Schedule: <SavedTimeRange value={savedTiming.after} hour12={hour12} /></div>
             </>}
           </section>}
-          <div class="repeat-row">
-            <Select label="Repeat" value={draft.repeat} options={REPEAT_OPTIONS} onChange={(repeat) => patch({ repeat })} disabled={readOnly} />
-            {draft.repeat !== "none" && (
-              <Field label="Until" type="date" value={draft.until} onInput={(until) => patch({ until })} disabled={readOnly} error={repeatProblem} hint={draft.until ? undefined : "Leave empty to repeat for ever"} />
-            )}
-          </div>
-          {series && <p class="when-said">{readOnly && selectedOccurrence ? "The fields above describe the start of the whole series." :
-            "This repeats, so a change here applies to the whole series. The date is its first day."}</p>}
-          {leavesSkippedDates && <p class="when-said" role="status" aria-label="Weekly cancellations">
-            Previously skipped dates stay on their original dates. They won’t move to the new weekday.
-          </p>}
           {chooseVisibility && (
             <div class="kind-row">
               <span class="lbl">Who can see it</span>
               {readOnly
                 ? <span class="kind-item"><Icon name={draft.visibility === "me" ? "lock" : "users"} size={12} />{draft.visibility === "me" ? "Only me" : "Everyone here"}</span>
                 : <Segmented label="Who can see it" items={VISIBILITY_ITEMS} value={draft.visibility} onChange={(visibility) => patch({ visibility })} />}
-              <p class="when-said">{draft.visibility === "me" ? "Stays on this device. It is not shared and not synced to anyone." : `${audience} can see it.`}</p>
+              {/* "Everyone here" needs no sentence: the dialog's sub line already names who can see it. */}
+              {draft.visibility === "me" && <p class="when-said">Stays on this device. It is not shared and not synced to anyone.</p>}
             </div>
           )}
-          <Field label="People" name="schedule-people" value={draft.people} onInput={(people) => patch({ people })} placeholder="Names, separated by commas" hint={`Hosted by ${host.name}`} disabled={readOnly} />
-          <Field label="Join link" name="schedule-link" value={draft.link} onInput={(link) => patch({ link })} placeholder="https://" icon="link" error={linkProblem} disabled={readOnly} />
-          <div class="live-row">
-            <Checkbox
-              checked={draft.live && !liveBlocked}
-              onChange={(live) => patch({ live })}
-              disabled={readOnly || liveBlocked}
-              label={<span class="kind-item"><Icon name="play" size={12} />Live in Mini</span>}
-              sub={liveBlocked
-                ? "An Only me event cannot be live: nobody else could join it. Choose Everyone here to make it live."
-                : "Held as a live session in the Creative app. People join from here with one button; it needs Creative installed."}
-            />
-          </div>
-          <TextArea label="Notes" value={draft.notes} onInput={(notes) => patch({ notes })} rows={3} maxLength={LIMITS.notes} disabled={readOnly} placeholder="Agenda, what to bring, what to read first" />
+          <Disclosure title="More options" sub={moreOpen ? undefined : "Repeat, people, join link, live session, notes"} open={moreOpen} onToggle={setMoreOpen}>
+            <div class="repeat-row">
+              <Select label="Repeat" value={draft.repeat} options={REPEAT_OPTIONS} onChange={(repeat) => patch({ repeat })} disabled={readOnly} />
+              {draft.repeat !== "none" && (
+                <Field label="Until" type="date" value={draft.until} onInput={(until) => patch({ until })} disabled={readOnly} error={repeatProblem} hint={draft.until ? undefined : "Leave empty to repeat for ever"} />
+              )}
+            </div>
+            {series && <p class="when-said">{readOnly && selectedOccurrence ? "The fields above describe the start of the whole series." :
+              "This repeats, so a change here applies to the whole series. The date is its first day."}</p>}
+            {leavesSkippedDates && <p class="when-said" role="status" aria-label="Weekly cancellations">
+              Previously skipped dates stay on their original dates. They won’t move to the new weekday.
+            </p>}
+            <Field label="People" name="schedule-people" value={draft.people} onInput={(people) => patch({ people })} placeholder="Names, separated by commas" hint={`Hosted by ${host.name}`} disabled={readOnly} />
+            <Field label="Join link" name="schedule-link" value={draft.link} onInput={(link) => patch({ link })} placeholder="https://" icon="link" error={linkProblem} disabled={readOnly} />
+            <div class="live-row">
+              <Checkbox
+                checked={draft.live && !liveBlocked}
+                onChange={(live) => patch({ live })}
+                disabled={readOnly || liveBlocked}
+                label={<span class="kind-item"><Icon name="play" size={12} />Live in Mini</span>}
+                sub={liveBlocked
+                  ? "An Only me event cannot be live: nobody else could join it. Choose Everyone here to make it live."
+                  : "People join from Schedule with one button. Needs the Creative app."}
+              />
+            </div>
+            <TextArea label="Notes" value={draft.notes} onInput={(notes) => patch({ notes })} rows={3} maxLength={LIMITS.notes} disabled={readOnly} placeholder="Agenda, what to bring, what to read first" />
+          </Disclosure>
           {links && links.urls.length > 0 && !asking && (
             <button ref={linksButton} type="button" class="btn ghost sm" aria-disabled={opening} onClick={askLinks}>
               <Icon name="link" size={12} /> {opening ? "Opening…" : `Open ${links.urls.length} ${links.urls.length === 1 ? "link" : "links"} in a new group`}
