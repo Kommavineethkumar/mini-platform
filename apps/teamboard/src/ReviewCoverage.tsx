@@ -16,8 +16,10 @@ type Preview = TaskReview & { reviewedRevision: string };
 export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, controls, readTask, writable, defaultReviewer,
   manage = false, receiptStore, enabled = true }: Props) {
   const [available, setAvailable] = useState(false);
-  const [availabilityError, setAvailabilityError] = useState(false);
-  const retryAvailability = useRef<() => void>();
+  const [availability, setAvailability] = useState<"idle" | "failed" | "retrying">("idle");
+  const retryAvailability = useRef<(control: HTMLButtonElement) => void>();
+  const retryFocus = useRef<{ control: HTMLButtonElement; offer: CoverageOffer }>();
+  const openOfferControl = useRef<HTMLButtonElement>(null);
   const [recipientId, setRecipientId] = useState("");
   const currentRecipientId = useRef("");
   const [uncertainSend, setUncertainSend] = useState<CoverageSubmission>();
@@ -26,6 +28,15 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
   const [receiptError, setReceiptError] = useState("");
   const retryReceipt = useRef<() => void>();
   const [offer, setOffer] = useState<CoverageOffer | null>(null);
+  useLayoutEffect(() => {
+    const source = retryFocus.current;
+    retryFocus.current = undefined;
+    const target = openOfferControl.current;
+    if (source && source.offer === offer && target && !target.disabled &&
+        (document.activeElement === source.control || (!source.control.isConnected && document.activeElement === document.body))) {
+      target.focus({ preventScroll: true });
+    }
+  });
   const [preview, paintPreview] = useState<Preview | null>(null);
   const currentPreview = useRef<Preview | null>(null);
   const setPreview = (value: Preview | null) => { currentPreview.current = value; paintPreview(value); };
@@ -97,24 +108,33 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
   useEffect(() => {
     if (!enabled) return;
     let current = true, reading = false, failed = false;
-    const load = async () => {
+    const load = async (control?: HTMLButtonElement) => {
       if (!current || !open.current || reading) return;
       reading = true; failed = false;
-      setAvailabilityError(false); setAvailable(false); setOffer(null);
+      setAvailability(control ? "retrying" : "idle");
+      setAvailable(false); setOffer(null);
       try {
         const reply = await controls.read(taskId);
-        if (!current || !open.current || !reply) return;
+        if (!current || !open.current) return;
+        setAvailability("idle");
+        if (!reply) return;
         setAvailable(true);
-        if (matches(reply.offer) && (reply.offer.offeredTo === meId || reply.offer.offeredBy === meId || manage)) setOffer(reply.offer);
+        if (matches(reply.offer) && (reply.offer.offeredTo === meId || reply.offer.offeredBy === meId || manage)) {
+          if (control && document.activeElement === control && reply.offer.offeredTo === meId && reply.offer.status === "offered") {
+            retryFocus.current = { control, offer: reply.offer };
+          }
+          setOffer(reply.offer);
+        }
       } catch {
-        if (current && open.current) { failed = true; setAvailabilityError(true); }
+        if (current && open.current) { failed = true; setAvailability("failed"); }
       } finally { reading = false; }
     };
-    const retry = () => { if (failed) void load(); };
+    const retry = (control: HTMLButtonElement) => { if (failed) void load(control); };
     retryAvailability.current = retry;
     void load();
     return () => {
       current = false;
+      retryFocus.current = undefined;
       if (retryAvailability.current === retry) retryAvailability.current = undefined;
     };
   }, [controls, taskId, meId, workflow, manage, enabled]);
@@ -328,9 +348,12 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
       </>}
     </section>;
   }
-  if (availabilityError) return <section class="decision-panel" aria-label="Review coverage">
-    <p role="alert">Could not check review coverage. Nothing was changed.</p>
-    <Button size="sm" onClick={() => retryAvailability.current?.()}>Retry review coverage</Button>
+  if (availability !== "idle") return <section class="decision-panel" aria-label="Review coverage">
+    {availability === "retrying"
+      ? <p role="status">Checking review coverage…</p>
+      : <p role="alert">Could not check review coverage. Nothing was changed.</p>}
+    <button type="button" class="btn sm" aria-disabled={availability === "retrying" || undefined}
+      onClick={event => retryAvailability.current?.(event.currentTarget)}>Retry review coverage</button>
   </section>;
   if (invalidatedSentOffer) return <section class="decision-panel" aria-label="Review coverage">
     <p role="status">This review offer is no longer valid. Reopen the current task before offering coverage again.</p>
@@ -396,7 +419,7 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
       ? <Button size="sm" disabled={busy} onClick={check}>Check review offer</Button>
       : <>
           {preview ? <Button size="sm" kind="primary" disabled={busy || !writable} onClick={() => decide("accept")}>Accept review</Button>
-            : <Button size="sm" disabled={busy || !writable} onClick={reviewOffer}>Open review offer</Button>}
+            : <button type="button" class="btn sm" ref={openOfferControl} disabled={busy || !writable} onClick={reviewOffer}>Open review offer</button>}
           <Button size="sm" disabled={busy || !writable} onClick={() => decide("decline")}>Decline review</Button>
         </>)}
     {note && <p class="muted" role="status">{note}</p>}

@@ -829,6 +829,54 @@ it("retries an unavailable Team Board coverage read without accepting or resendi
   expect(request.mock.calls.map(([method, path]) => [method, path])).toEqual(Array.from({ length: 2 }, () => ["GET", "/tasks/task/review-coverage"]));
 });
 
+it.each(["keeps focus", "moves focus outside"] as const)(
+  "recovers keyboard focus and status while a backup reviewer retries coverage: %s", async mode => {
+    const outside = document.createElement("input");
+    document.body.append(outside);
+    let failRetry!: (error: Error) => void;
+    let completeRetry!: (response: { reviewCoverage: number; offer: CoverageOffer }) => void;
+    const failed = new Promise<never>((_, reject) => { failRetry = reject; });
+    const complete = new Promise<{ reviewCoverage: number; offer: CoverageOffer }>(resolve => { completeRetry = resolve; });
+    const request = vi.fn().mockRejectedValueOnce(new Error("Fixture coverage read unavailable"))
+      .mockReturnValueOnce(failed).mockReturnValueOnce(complete);
+    const lead = { reviewer: "lead", people: [{ id: "lead", name: "Sending teammate", email: "lead@fixture.test", role: "member" }] };
+    try {
+      outside.focus();
+      await mount({ request }, "backup", task, "rule", lead);
+      await vi.waitFor(() => expect(find("Retry review coverage")).toBeDefined());
+      expect(document.activeElement).toBe(outside);
+      const retry = find("Retry review coverage")!;
+      retry.focus();
+      await act(() => { retry.click(); retry.click(); });
+      expect.soft(find("Retry review coverage"), "retry must keep its focused control mounted while checking")
+        .toBe(retry);
+      expect.soft(document.activeElement).toBe(retry);
+      expect.soft(root.querySelector('[role="status"]')?.textContent).toContain("Checking review coverage…");
+      expect(find("Open review offer")).toBeUndefined();
+      expect(request).toHaveBeenCalledTimes(2);
+
+      await act(() => { failRetry(new Error("Fixture retry still unavailable")); });
+      await vi.waitFor(() => expect(root.textContent).toContain("Could not check review coverage."));
+      expect.soft(find("Retry review coverage")).toBe(retry);
+      expect.soft(document.activeElement).toBe(retry);
+      const recheck = find("Retry review coverage")!;
+      recheck.focus();
+      await act(() => { recheck.click(); });
+      if (mode === "moves focus outside") outside.focus();
+      await act(() => { completeRetry({ reviewCoverage: 2, offer }); });
+      await vi.waitFor(() => expect(find("Open review offer")?.disabled).toBe(false));
+      expect(root.textContent).toContain("Sending teammate asked you to cover this review.");
+      expect(root.textContent).not.toContain("Checking review coverage");
+      expect(find("Retry review coverage")).toBeUndefined();
+      expect.soft(document.activeElement).toBe(mode === "keeps focus" ? find("Open review offer") : outside);
+      expect(request.mock.calls).toEqual(Array.from({ length: 3 }, () => ["GET", "/tasks/task/review-coverage"]));
+    } finally {
+      completeRetry({ reviewCoverage: 2, offer });
+      outside.remove();
+    }
+  },
+);
+
 it("recovers an unreadable private coverage check without asking Portal or rewriting the receipt", async () => {
   const receipt = { toUserId: "backup", requestId: "review_request_fixture", reviewedTaskRevision: revision, workflowRevision: "rule" };
   const storage: CoverageReceiptStore = {
