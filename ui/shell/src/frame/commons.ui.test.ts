@@ -158,6 +158,22 @@ describe("Standing in the Commons", () => {
     expect(focusedId.value).toBe(BROWSER.id);
   });
 
+  it("fine keyboard turns between cards keep DOM focus and Enter on the current pane's tab stop", () => {
+    open();
+    key(card(0), "End");
+    const terminal = card(2);
+    expect(document.activeElement).toBe(terminal);
+    for (let step = 0; step < 5; step++) key(terminal, "ArrowRight", { shiftKey: true });
+    expect(commonsYaw.value).toBe(65);
+    expect(checked()).toBeNull();
+    expect(front()).toBe(TERM.id);
+    expect(cards().filter((candidate) => candidate.tabIndex === 0)).toEqual([terminal]);
+    expect(document.activeElement).toBe(terminal);
+    key(must(document.activeElement), "Enter");
+    expect(checked()).toBe("Terminal");
+    expect(front()).toBe(TERM.id);
+  });
+
   it("a drag across the dial pulls the world round and settles on the nearest card", () => {
     open();
     const dial = must(q(".cm-dial"));
@@ -418,6 +434,21 @@ describe("Standing in the Commons: a split pair, kept per Room, its own key, pic
     expect(commonsYaw.value).toBe(70);
     expect(focusedId.value).toBe(NOTES.id);
     expect(say()).toBe("Between cards. The focus stays on Notes until you face another card.");
+  });
+
+  it("reopens a remembered between-card angle with DOM focus on the current pane's tab stop", () => {
+    open();
+    key(card(0), "End");
+    key(window, "Escape");
+    localStorage.setItem(COMMONS_KEY, JSON.stringify({ screen: { arr: "arc", yaw: 70, at: 2 } }));
+    act(() => { window.dispatchEvent(new StorageEvent("storage", { key: COMMONS_KEY })); });
+    open();
+    const terminal = card(2);
+    expect(commonsYaw.value).toBe(70);
+    expect(checked()).toBeNull();
+    expect(front()).toBe(TERM.id);
+    expect(cards().filter((candidate) => candidate.tabIndex === 0)).toEqual([terminal]);
+    expect(document.activeElement).toBe(terminal);
   });
 
   it("has a key of its own, ⌘⇧H (Ctrl+Shift+H), shown in the palette; it goes in and out, and does nothing with the lab off", () => {
