@@ -28742,3 +28742,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a task still links a milestone but the current list has no title for that exact milestone, say its linked name is unavailable. A truly unlinked task keeps its dash. Never show raw IDs or stale names, and keep existing reads, writes and Refresh behavior unchanged.
 
 **Verification:** Old UI used a dash for both cases. Candidate passed 112 offline checks and Team Board TypeScript, two opt-ins skipped. No real workspace access.
+
+## Prompt 3395: Ignore page steps from a closed Reader Find bar
+
+**Status:** Verified on main (3737eb96b6c1d314c1f9f400a82b5679617f2028). Not deployed.
+
+**Prompt:** Next, Previous and Enter should step only within the exact current Reader Find layer, query and document. Ignore a same-turn old control after Close and preserve normal intentional stepping after reopening. Do not add reads or change focus behavior.
+
+**Verification:** Two old-source stale page jumps reproduced; 112 focused offline tests and Reader TypeScript passed with synthetic documents.
+
+## Prompt 3396: Restore Back after an unavailable Portal Goal Review
+
+**Status:** Verified on main (3be8521c43c4af6724b45c882fd8ac66f2bb1548). Not deployed.
+
+**Prompt:** If an ordinary exact Goal Review becomes unavailable, keep withdrawn content and actions hidden but offer the same local Back action. Restore focus to the exact list row without additional requests. A pending submitted-response check must keep its existing exact recovery path.
+
+**Verification:** Old UI lacked Back. All 29 focused offline tests and scoped Portal TypeScript passed. No live review, read replay or repost.
+
+## Prompt 3397: Run one historical Agent context review rebuild at a time
+
+**Status:** Verified on main (beeb966e0607893a588496fcd05ca7bc107d7bd2). Not deployed.
+
+**Prompt:** Show immediate progress for Review again on the exact historical blocked receipt. Coalesce rapid same-receipt clicks even before repaint, let another receipt proceed independently, and enable a fresh deliberate retry after settlement. Do not change current editable review, launch or access rules.
+
+**Verification:** Old same-turn double clicks rebuilt twice. All 38 focused offline tests and Agent TypeScript passed; no actual launch or provider.
