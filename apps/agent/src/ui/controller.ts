@@ -83,6 +83,7 @@ import { createUiPlatform } from "../platform/ui";
 import { createMailPort, type BotMailPort } from "../platform/mail";
 import type { ControllerMail } from "./controllerMail";
 import type { ControllerWork } from "./controllerWork";
+import type { HeldWorkRow } from "./heldWorkReview";
 import { HealthActions, type NoticeRead } from "./controllerHealth";
 import type { BackgroundActions } from "./controllerBackground";
 import type { IssueChange } from "../core/run-health-issues";
@@ -7780,6 +7781,10 @@ export class Controller {
   /** The Work page: each bot's tasks on the team's boards and where their work is. */
   loadWork(): Promise<void> {
     return this.withWork((work) => work.load());
+  }
+
+  checkHeldWorkReport(row: HeldWorkRow, signal: AbortSignal): Promise<string | undefined> {
+    return this.withWork(work => work.checkHeldWorkReport(row, signal));
   }
 
   /**

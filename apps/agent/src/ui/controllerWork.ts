@@ -8,7 +8,8 @@ import type { AgentStore } from "../core/store";
 import type { AgentPlatform, BotMemberInfo, Conversation, ConversationSummary, RunOptions } from "../core/types";
 import { resolveRules, syncWorkSettings, workChat, workChatId, type AcceptsFrom, type WorkTask } from "../core/work";
 import { declineWaiting, detailKey, heldReport, postHeld, startWaiting, type HeldReportReview, type WorkDetail, type WorkHost, type WorkOutcome } from "../core/work-run";
-import { assignPort, membersOf, mirrorColleagues, registerBot, unregisterBot, workPortal, type PortalCall } from "../platform/work";
+import { assignPort, membersOf, mirrorColleagues, ownerWorkQueuePath, registerBot, unregisterBot, workPortal, workQueueTasks, type PortalCall } from "../platform/work";
+import { checkedHeldWorkBody, heldWorkRows, heldWorkScope, type HeldWorkRow, type HeldWorkScope } from "./heldWorkReview";
 import type { UiState, WorkViewState } from "./uiState";
 import { teamScope, type TeamScope } from "./workScope";
 
@@ -30,6 +31,7 @@ const newHostId = () => `v2:vw:${globalThis.crypto.randomUUID().replace(/-/g, ""
 export class ControllerWork {
   private loading: { key: string; request: Promise<void>; invalidated?: boolean } | undefined;
   private loadRevision = 0;
+  private reportGeneration = 0;
   private displayedKey: string | undefined;
   private offs: (() => void)[] = [];
 
@@ -78,6 +80,15 @@ export class ControllerWork {
       try { this.offs.push(this.h.mini.on(type, refresh)); } catch { /* outside Mini */ }
     }
     try { this.offs.push(this.h.mini.collab.onScope(refresh)); } catch { /* outside Mini */ }
+    try {
+      this.offs.push(this.h.mini.on("context", () => {
+        const work = this.h.state.work;
+        const scope = heldWorkScope(this.h.mini);
+        if (!work?.reports || work.reports.scopeKey === scope?.key) return;
+        this.reportGeneration++;
+        this.h.set({ work: { ...work, reports: undefined } });
+      }));
+    } catch { /* outside Mini */ }
   }
 
   stop() {
@@ -120,13 +131,24 @@ export class ControllerWork {
       h.set({ work: { loading: false, team: false, bots: bots.map((b) => ({ id: b.id, title: b.title, tasks: [] })) } });
       return;
     }
-    h.set({ work: { ...(keepRows ? h.state.work ?? { bots: [] } : { bots: [] }), loading: true, team: true } as WorkViewState });
+    const review = heldWorkScope(h.mini);
+    const reportGeneration = this.reportGeneration;
+    const reviewCurrent = () => review && this.reportGeneration === reportGeneration && heldWorkScope(h.mini)?.key === review.key;
+    h.set({ work: { ...(keepRows ? h.state.work ?? { bots: [] } : { bots: [] }), loading: true, team: true,
+      reports: review && { scopeKey: review.key, at: "checking" } } as WorkViewState });
     try {
-      const [queue, members] = await Promise.all([workPortal(this.call(sc), sc.org).queue(), this.members(sc).catch(() => undefined)]);
+      const path = ownerWorkQueuePath(sc.org);
+      const [reply, members] = await Promise.all([
+        review ? this.readReport(review, path) : this.call(sc)("GET", path), this.members(sc).catch(() => undefined),
+      ]);
       if (!current()) return;
+      const queue = workQueueTasks(reply);
+      const reportRows = review && reviewCurrent() ? heldWorkRows(reply, review, new Set(bots.map(b => b.id))) : undefined;
+      const localAddresses = new Set<string | null>(bots.map(b => botAddress(sc.owner, b.id)));
       const held: Record<string, string> = {};
       const details: Record<string, string> = {};
       for (const t of queue) {
+        if (!t.assignee || !localAddresses.has(t.assignee)) continue;
         if (t.work?.held) {
           const report = await heldReport(h.platform.store, t);
           if (!current()) return;
@@ -148,13 +170,36 @@ export class ControllerWork {
         const member = members?.find((m) => m.address === address);
         return { id: b.id, title: b.title, ...(address ? { address } : {}), ...(tag ? { tag } : {}), ...(members ? { registered: !!member } : {}), ...(member ? { acceptsFrom: member.acceptsFrom } : {}), tasks, held: Object.fromEntries(tasks.filter((t) => held[t.id] !== undefined).map((t) => [t.id, held[t.id]!])), details: Object.fromEntries(tasks.filter((t) => details[t.id]).map((t) => [t.id, details[t.id]!])) };
       });
-      if (current()) h.set({ work: { loading: false, team: true, bots: rows } });
+      if (current()) h.set({ work: { loading: false, team: true, bots: rows,
+        reports: review && reviewCurrent() ? reportRows
+          ? { scopeKey: review.key, at: "ready", rows: reportRows }
+          : { scopeKey: review.key, at: "unavailable" } : undefined } });
     } catch (e) {
       const failure = e as { code?: string; status?: number } | undefined;
       const denied = [401, 403, 404].includes(failure?.status ?? 0)
         || ["unauthorized", "forbidden", "not_found"].includes(failure?.code ?? "");
-      if (current(denied)) h.set({ work: { loading: false, team: true, bots: denied ? [] : h.state.work?.bots ?? [], error: errText(e) } });
+      if (current(denied)) h.set({ work: { loading: false, team: true, bots: denied ? [] : h.state.work?.bots ?? [],
+        error: review ? "Couldn’t check work in this project." : errText(e),
+        reports: review && reviewCurrent() ? { scopeKey: review.key, at: "unavailable" } : undefined } });
     }
+  }
+
+  private readReport(scope: HeldWorkScope, path: string, signal?: AbortSignal): Promise<unknown> {
+    if (this.h.disposed || heldWorkScope(this.h.mini)?.key !== scope.key) throw new Error("The report’s project changed.");
+    return this.h.mini.request<unknown>("GET", `/api/v1/portal/${encodeURIComponent(scope.account)}/${path}`, undefined,
+      { cache: "no-store", ...(signal ? { signal } : {}) });
+  }
+
+  async checkHeldWorkReport(row: HeldWorkRow, signal: AbortSignal): Promise<string | undefined> {
+    const reports = this.h.state.work?.reports, scope = heldWorkScope(this.h.mini);
+    if (reports?.at !== "ready" || !scope || reports.scopeKey !== scope.key || !reports.rows.includes(row)) return;
+    const generation = this.reportGeneration;
+    const current = () => !signal.aborted && !this.h.disposed && !this.loading && this.h.state.work?.reports === reports
+      && generation === this.reportGeneration && heldWorkScope(this.h.mini)?.key === scope.key
+      && !this.h.state.convs.some(b => b.bot && b.id === row.botId);
+    if (!current()) return;
+    const reply = await this.readReport(scope, `tasks/${encodeURIComponent(row.taskId)}/work`, signal);
+    if (current()) return checkedHeldWorkBody(reply, scope, row);
   }
 
   private async members(sc: TeamScope): Promise<BotMemberInfo[] | undefined> {

@@ -4,6 +4,7 @@ import type { FollowUp, Queued, SessionState } from "../core/session";
 import type { BotVersion } from "../core/bot-history";
 import type { BotMailRecord, MailOffReason } from "../core/mail";
 import type { AcceptsFrom, WorkTask } from "../core/work";
+import type { HeldWorkList } from "./heldWorkReview";
 import type { Commit, MemoryContext, MemoryFile, MemoryItem } from "../core/memory";
 import type { ActionInfo, BotPastChatSummary, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, InteractionMode, Mode, ModelInfo, PromptTemplate, ProviderGroup, QueuedMessage, Run, RunOwnerView, RunSummary, SkillInfo, Thinking } from "../core/types";
 import type { EffortLevel } from "@mini/kit";
@@ -36,7 +37,7 @@ export interface MailViewState { loading: boolean; bots: MailBotView[] }
  */
 export interface WorkBotView { id: string; title: string; address?: string; /** AGT-50 · its owner's tag for board tasks. */ tag?: string; registered?: boolean; acceptsFrom?: AcceptsFrom; tasks: WorkTask[]; held?: Record<string, string>; details?: Record<string, string> }
 /** The Work page, once opened. `team`: in a team workspace (a personal one has no portal queue). */
-export interface WorkViewState { loading: boolean; team?: boolean; bots: WorkBotView[]; error?: string }
+export interface WorkViewState { loading: boolean; team?: boolean; bots: WorkBotView[]; error?: string; reports?: HeldWorkList }
 /** Run health's Issues as last read. `unread` is set only when the first read of the book failed: the tab then shows no list text. */
 export interface HealthViewState { loading: boolean; on: boolean; issues: IssueView[]; unread?: true }
 

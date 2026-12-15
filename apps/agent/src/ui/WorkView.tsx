@@ -3,12 +3,14 @@
 // or Turn down for what waits for the owner.
 import { Button, Empty, Icon, Pill, Skeleton, ago } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
+import { HeldWorkReports } from "./HeldWorkReports";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ACCEPTS_FROM, MAX_AT_ONCE_LIMIT, REMOTE_SOURCES, RESULTS_RULES, START_RULES, WORK_SOURCES, appIdOf, normTag, resolveRules, taskHasTag, type AcceptsFrom, type ResolvedRules, type ResultsRule, type StartRule, type WorkRule, type WorkSourceId, type WorkTask } from "../core/work";
 import { MAX_REPORT, workLine } from "../core/work-run";
 import type { Conversation } from "../core/types";
 import type { ScheduledRun } from "../core/schedule-queue";
 import type { Controller, UiState } from "./controller";
+import { heldWorkScope } from "./heldWorkReview";
 
 const ACCEPTS_TEXT: Record<AcceptsFrom, string> = {
   owner: "Only me",
@@ -515,6 +517,12 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
     void c.loadWork().catch(() => undefined);
   };
   const rows = work?.bots.filter(b => botIds.includes(b.id)) ?? [];
+  const reportScope = work?.team ? heldWorkScope(c.mini) : undefined;
+  const reportList = reportScope && (work?.reports?.scopeKey === reportScope.key ? work.reports
+    : { at: "unavailable" as const, scopeKey: reportScope.key });
+  const reports = reportList && (
+    <HeldWorkReports list={reportList} localBots={botIds} check={(row, signal) => c.checkHeldWorkReport(row, signal)} refresh={checkLatest} />
+  );
   const scheduled = <ScheduledRunsList key={JSON.stringify(botIds)} c={c} bots={botIds.length} />;
   // Making a bot is offered wherever the page is empty for want of one.
   const make = onNewBot && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onNewBot}>New bot</Button>;
@@ -524,14 +532,15 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
     <p role="alert">Could not open Agent Work. Checking again will not move any assignment.</p>
     <Button size="sm" disabled={opening.checking} onClick={() => checkWork.current()}>Retry Agent Work</Button>
   </div></div>;
-  if (!work || (work.loading && !rows.length)) return <div class="ag-scroll"><div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /></div></div>;
+  if (!work || (work.loading && !rows.length && !reports)) return <div class="ag-scroll"><div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /></div></div>;
   if (!work.team) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="Team work only" sub="Bots take tasks on team boards in a team workspace. On a personal board, assign a task to a bot from Board." action={noBots ? make : undefined} /></div>;
-  if (!rows.length && !work.error) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="No bots yet" sub="This is where the tasks bots took from team boards show. Make a bot and turn on Can take work." action={make} /></div>;
+  if (!rows.length && !work.error) return <div class="ag-scroll"><div class="ag-mail">{scheduled}{reports}</div><Empty icon="kanban" title="No bots yet" sub="This is where the tasks bots took from team boards show. Make a bot and turn on Can take work." action={make} /></div>;
   const lastConfirmed = work.loading || !!work.error;
   return (
     <div class="ag-scroll">
       <div class="ag-mail">
         {scheduled}
+        {reports}
         <div class="ag-mail-bar">
           <span class="muted">Tasks your bots were given on the team's boards. They run in the background; a task from someone your bot does not start for, or a report to someone else, waits for you here.</span>
           <Button size="sm" icon="refresh" disabled={work.loading} onClick={checkLatest}>{work.loading ? "Checking…" : "Check now"}</Button>

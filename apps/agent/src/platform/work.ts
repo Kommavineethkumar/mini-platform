@@ -35,10 +35,18 @@ function asTask(x: unknown): WorkTask {
   return x as unknown as WorkTask;
 }
 
+export const ownerWorkQueuePath = (org: string) => `orgs/${enc(org)}/work?owner=me`;
+
+export function workQueueTasks(reply: unknown): WorkTask[] {
+  const tasks = isObj(reply) ? reply.tasks ?? [] : [];
+  if (!Array.isArray(tasks)) throw Object.assign(new Error("The portal sent a work queue Mini cannot read."), { code: "upstream_error" });
+  return tasks.map(asTask);
+}
+
 export function workPortal(call: PortalCall, org: string): WorkPortal {
   return {
     task: async (id) => asTask((await call("GET", `tasks/${enc(id)}/work`))?.task),
-    queue: async () => ((await call("GET", `orgs/${enc(org)}/work?owner=me`))?.tasks ?? []).map(asTask),
+    queue: async () => workQueueTasks(await call("GET", ownerWorkQueuePath(org))),
     move: async (id, m) => asTask((await call("POST", `tasks/${enc(id)}/work`, m))?.task),
     declineReport: async (id, host, reviewed) => asTask((await call("POST", `tasks/${enc(id)}/work/decline-report`, {
       host, run: reviewed.run, reportHash: reviewed.hash,
