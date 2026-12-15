@@ -2837,6 +2837,42 @@ fn provider_public(p: &Value) -> Value {
     v
 }
 
+/// The largest context window a provider may state, in tokens: far above any model's, low enough to catch a typo.
+const MAX_CONTEXT_WINDOW: u64 = 100_000_000;
+
+/// Checks a provider's `contextWindow` (tokens for every model it does not name): a positive whole number, or null for none.
+fn provider_window(v: &Value) -> Result<Value, ApiError> {
+    if v.is_null() {
+        return Ok(Value::Null);
+    }
+    v.as_u64()
+        .filter(|n| (1..=MAX_CONTEXT_WINDOW).contains(n))
+        .map(|n| json!(n))
+        .ok_or_else(|| err(ErrorCode::InvalidInput, "contextWindow must be a whole number of tokens, from 1 to 100000000"))
+}
+
+/// Checks a provider's `contextWindows` (`{"<model>": tokens}`) and drops null entries. Null when nothing is stated.
+fn provider_windows(v: &Value) -> Result<Value, ApiError> {
+    if v.is_null() {
+        return Ok(Value::Null);
+    }
+    let o = v.as_object().ok_or_else(|| err(ErrorCode::InvalidInput, "contextWindows must be an object of model names"))?;
+    if o.len() > 500 {
+        return Err(err(ErrorCode::InvalidInput, "contextWindows names at most 500 models"));
+    }
+    let mut out = serde_json::Map::new();
+    for (model, n) in o {
+        if model.trim().is_empty() || model.len() > 200 || model.chars().any(char::is_control) {
+            return Err(err(ErrorCode::InvalidInput, "contextWindows model names are 1 to 200 characters"));
+        }
+        let n = provider_window(n)?;
+        if !n.is_null() {
+            out.insert(model.clone(), n);
+        }
+    }
+    Ok(if out.is_empty() { Value::Null } else { Value::Object(out) })
+}
+
 /// Checks a provider's declared speech models (`{transcribe?, speak?, voice?}`) and drops blank
 /// fields. Null when nothing is declared. Only OpenAI-style providers have speech endpoints.
 fn provider_speech(kind: &str, v: &Value) -> Result<Value, ApiError> {
@@ -2978,6 +3014,16 @@ async fn upsert_provider(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Va
         None => existing.and_then(|i| list[i].get("speech").cloned()).unwrap_or(Value::Null),
         Some(v) => provider_speech(kind, v)?,
     };
+    // The context windows the person states (mini-caps model/context.rs), the same way: the catalog reports them
+    // and Ollama is sent them as `num_ctx`, so a long prompt is not cut short at the server's default window.
+    let window = match b.get("contextWindow") {
+        None => existing.and_then(|i| list[i].get("contextWindow").cloned()).unwrap_or(Value::Null),
+        Some(v) => provider_window(v)?,
+    };
+    let windows = match b.get("contextWindows") {
+        None => existing.and_then(|i| list[i].get("contextWindows").cloned()).unwrap_or(Value::Null),
+        Some(v) => provider_windows(v)?,
+    };
     let mut key_item = existing.and_then(|i| list[i].get("apiKeyItem").cloned()).unwrap_or(Value::Null);
     if let Some(key) = b["apiKey"].as_str().filter(|k| !k.is_empty()) {
         let vault = s.vault()?.clone();
@@ -3006,6 +3052,12 @@ async fn upsert_provider(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Va
     });
     if !speech.is_null() {
         entry["speech"] = speech;
+    }
+    if !window.is_null() {
+        entry["contextWindow"] = window;
+    }
+    if !windows.is_null() {
+        entry["contextWindows"] = windows;
     }
     match existing {
         Some(i) => list[i] = entry.clone(),
