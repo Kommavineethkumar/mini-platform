@@ -4,7 +4,7 @@ import { render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { Empty, readerTitle } from "../src/App";
-import { Bar, Menu, type BarProps } from "../src/Chrome";
+import { Appearance, Bar, Menu, type BarProps } from "../src/Chrome";
 import { DEFAULT_PREFS } from "../src/core";
 import { ariaKeys, type CommandId } from "../src/keys";
 import { stepPage } from "../src/view/layout";
@@ -341,6 +341,51 @@ describe("arrow keys in the bar's menus", () => {
     await click(zoomTool());
     expect(host.querySelector('[role="menu"]')).toBeNull();
     expect(document.activeElement).toBe(find);
+  });
+});
+
+describe("Reader Appearance Escape focus", () => {
+  function Live() {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <Bar {...barProps()} />
+        <div class="reader">
+          <Bar {...barProps({ appearanceOpen: open, onAppearance: () => setOpen(!open) })} />
+          {open && <Appearance prefs={DEFAULT_PREFS} view="page" onClose={() => setOpen(false)} onChange={noop} />}
+          <button type="button" data-outside="">Reading surface</button>
+        </div>
+      </>
+    );
+  }
+
+  const open = async () => {
+    await act(async () => { render(<Live />, host); });
+    const opener = host.querySelector<HTMLButtonElement>('.reader button[aria-label="Appearance"]')!;
+    opener.focus();
+    await click(opener);
+    const dialog = host.querySelector<HTMLElement>('[role="dialog"][aria-label="Appearance"]')!;
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    return { opener, dialog };
+  };
+  const escape = (target: EventTarget) => act(async () => {
+    target.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  });
+
+  it("returns owned focus to the exact local opener", async () => {
+    const { opener, dialog } = await open();
+    await escape(document.activeElement!);
+    expect(dialog.isConnected).toBe(false);
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("leaves newer outside focus alone when a late Escape reaches the dialog", async () => {
+    const { dialog } = await open();
+    const outside = host.querySelector<HTMLButtonElement>("[data-outside]")!;
+    outside.focus();
+    await escape(dialog);
+    expect(dialog.isConnected).toBe(false);
+    expect(document.activeElement).toBe(outside);
   });
 });
 

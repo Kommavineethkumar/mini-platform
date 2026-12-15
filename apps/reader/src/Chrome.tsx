@@ -245,11 +245,22 @@ const MODES: { id: ReadingMode; label: string; swatch: string }[] = [
 ];
 
 export function Appearance({ prefs, view, onChange, onClose }: { prefs: Prefs; view: "page" | "reflow"; onChange: (patch: Partial<Prefs> | ((p: Prefs) => Partial<Prefs>)) => void; onClose: () => void }) {
-  // Move focus into the dialog (Glass is a function component, so it takes no ref: find the node by its class).
-  useEffect(() => { document.querySelector<HTMLElement>(".appearance [aria-checked='true']")?.focus(); }, []);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => { root.current?.querySelector<HTMLElement>(".pop-sec [aria-checked='true']")?.focus(); }, []);
   const lineIndex = LINE_STEPS.findIndex((s) => Math.abs(s - prefs.lineHeight) < 0.02);
   return (
-    <Glass class="pop appearance" role="dialog" aria-label="Appearance" onKeyDown={(e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
+    <Glass root={root} class="pop appearance" role="dialog" aria-label="Appearance" onKeyDown={(e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      const dialog = root.current;
+      if (dialog?.isConnected && dialog === e.currentTarget && dialog.contains(dialog.ownerDocument.activeElement)) {
+        const opener = dialog.parentElement?.querySelector<HTMLButtonElement>(
+          ':scope > [role="toolbar"][data-mini-region="toolbar"] button[aria-label="Appearance"]',
+        );
+        if (opener && !opener.disabled) opener.focus({ preventScroll: true });
+      }
+      onClose();
+    }}>
       <div class="pop-sec" role="radiogroup" aria-label="Reading mode">
         {MODES.map((m) => (
           <button type="button" key={m.id} role="radio" aria-checked={prefs.mode === m.id} class={`mode ${m.swatch}${prefs.mode === m.id ? " on" : ""}`} onClick={() => onChange({ mode: m.id })}>
