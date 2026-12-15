@@ -11,7 +11,7 @@ import { RoutineSheet } from "../src/ui/RoutineSheet";
 
 /** The Bot / Chat select: the kit's Select names itself with a visible label, not an aria-label. */
 const chatSelect = (root: ParentNode) => {
-  const label = [...root.querySelectorAll("label")].find((l) => l.textContent === "Bot / Chat selector");
+  const label = [...root.querySelectorAll("label")].find((l) => l.textContent === "Bot or chat");
   return label ? root.querySelector<HTMLSelectElement>(`select[id="${label.getAttribute("for")}"]`) : null;
 };
 

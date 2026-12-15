@@ -122,7 +122,7 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
     if (stripPref && ctl.slot !== "dock") { onExpand = () => setStripPref(false); expandLabel = "Show control deck"; }
     else { onExpand = openWindow; expandLabel = "Open control deck"; }
   } else if (inMini && layout === "deck") {
-    onExpand = () => setStripPref(true); expandLabel = "Strip mode";
+    onExpand = () => setStripPref(true); expandLabel = "Use compact bar";
     if (ctl.slot !== "window") onDetach = openWindow;
   }
 

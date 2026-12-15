@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ProfileDialog } from "../src/ProfileDialog";
+import type { Profile } from "../src/profiles";
 
 it("keeps Terminal profile edits open when saving fails and retries only when asked", async () => {
   const root = document.body.appendChild(document.createElement("div"));
@@ -178,7 +179,10 @@ it("saves an SSH host as a profile that shares one connection", async () => {
   };
   try {
     await act(() => render(<ProfileDialog profiles={[]} onSave={onSave} onClose={() => {}} />, root));
-    await act(() => button("New SSH host").click());
+    await act(() => button("New profile").click());
+    const runsOn = [...document.querySelectorAll<HTMLLabelElement>("label.pfield")].find((l) => l.firstElementChild?.textContent === "Runs on")?.querySelector("select");
+    if (!runsOn) throw new Error("Missing Runs on");
+    await act(() => { runsOn.value = "ssh"; runsOn.dispatchEvent(new Event("change", { bubbles: true })); });
     await act(() => type("Build server", "Build box"));
     await act(() => type("deploy@build.example.com, or a name from your ssh config", "-oProxyCommand=x"));
     expect(root.textContent).toContain("not starting with a dash");
@@ -253,4 +257,99 @@ it("keeps literal spaces and equals signs in Terminal profile environment values
     await act(() => render(null, root));
     root.remove();
   }
+});
+
+describe("profile form, simple first", () => {
+  const button = (label: string) => {
+    const el = [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!el) throw new Error(`Missing profile control: ${label}`);
+    return el;
+  };
+  const fieldLabel = (title: string) => [...document.querySelectorAll<HTMLLabelElement>("label.pfield")].find((l) => l.firstElementChild?.textContent === title);
+  const visible = (el: Element | null | undefined) => !!el && !el.closest("[hidden]");
+  const mount = async (profiles: Profile[]) => {
+    const root = document.body.appendChild(document.createElement("div"));
+    const onSave = vi.fn();
+    await act(() => render(<ProfileDialog profiles={profiles} onSave={onSave} onClose={() => {}} />, root));
+    return { root, onSave, done: () => { render(null, root); root.remove(); } };
+  };
+
+  it("New profile can make an SSH host via Runs on", async () => {
+    const { onSave, done } = await mount([]);
+    try {
+      expect([...document.querySelectorAll("button")].some((b) => b.textContent?.trim() === "New SSH host")).toBe(false);
+      await act(() => button("New profile").click());
+      const select = fieldLabel("Runs on")?.querySelector("select");
+      if (!select) throw new Error("Missing Runs on");
+      expect([...select.options].map((o) => o.textContent)).toEqual(["This computer", "Another computer (SSH)"]);
+      expect(fieldLabel("Program")).toBeTruthy();
+      expect(fieldLabel("Host")).toBeUndefined();
+      await act(() => { select.value = "ssh"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+      expect(fieldLabel("Host")).toBeTruthy();
+      expect(fieldLabel("Program")).toBeUndefined();
+      const name = document.querySelector<HTMLInputElement>('input[placeholder="Build server"]');
+      const host = fieldLabel("Host")?.querySelector("input");
+      if (!name || !host) throw new Error("Missing SSH fields");
+      await act(() => { name.value = "Box"; name.dispatchEvent(new Event("input", { bubbles: true })); host.value = "box.example.com"; host.dispatchEvent(new Event("input", { bubbles: true })); });
+      await act(() => button("Keep").click());
+      await act(() => button("Save").click());
+      expect(onSave.mock.calls[0]?.[0]?.[0]).toMatchObject({ name: "Box", shell: "ssh" });
+    } finally { done(); }
+  });
+
+  it("Runs on shows only for a new profile", async () => {
+    const { done } = await mount([{ id: "p1", name: "Node", shell: "node", args: [], cwd: "", env: {}, scheme: "" }]);
+    try {
+      await act(() => button("Edit").click());
+      expect(fieldLabel("Runs on")).toBeUndefined();
+    } finally { done(); }
+  });
+
+  it("More options is closed for a new profile and open when Arguments, Environment or Colours has a value", async () => {
+    const plain: Profile = { id: "plain", name: "Plain", shell: "", args: [], cwd: "", env: {}, scheme: "" };
+    const filled: Profile[] = [
+      { ...plain, id: "args", name: "With args", args: ["-l"] },
+      { ...plain, id: "env", name: "With env", env: { A: "1" } },
+      { ...plain, id: "scheme", name: "With colours", scheme: "paper" },
+    ];
+    const more = () => button("More options");
+    let m = await mount([plain]);
+    try {
+      await act(() => button("New profile").click());
+      expect(more().getAttribute("aria-expanded")).toBe("false");
+      expect(visible(fieldLabel("Arguments"))).toBe(false);
+      expect(visible(fieldLabel("Environment"))).toBe(false);
+      expect(visible(fieldLabel("Colours"))).toBe(false);
+      await act(() => more().click());
+      expect(visible(fieldLabel("Arguments"))).toBe(true);
+      expect(visible(fieldLabel("Environment"))).toBe(true);
+      expect(visible(fieldLabel("Colours"))).toBe(true);
+      await act(() => button("Back").click());
+      await act(() => button("Edit").click());
+      expect(more().getAttribute("aria-expanded")).toBe("false");
+    } finally { m.done(); }
+    for (const p of filled) {
+      m = await mount([p]);
+      try {
+        await act(() => button("Edit").click());
+        expect(more().getAttribute("aria-expanded"), p.id).toBe("true");
+      } finally { m.done(); }
+    }
+  });
+
+  it("Delete is still a button in every row", async () => {
+    const { root, done } = await mount([
+      { id: "a", name: "One", shell: "", args: [], cwd: "", env: {}, scheme: "" },
+      { id: "b", name: "Two", shell: "", args: [], cwd: "", env: {}, scheme: "" },
+    ]);
+    try {
+      const rows = [...root.querySelectorAll(".plist .prow")].slice(1);
+      expect(rows).toHaveLength(2);
+      for (const row of rows) {
+        const del = [...row.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Delete");
+        expect(del?.classList.contains("pdel")).toBe(true);
+        expect(del?.hasAttribute("disabled")).toBe(false);
+      }
+    } finally { done(); }
+  });
 });

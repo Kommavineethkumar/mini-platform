@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Field, MenuItem, TextArea } from "@mini/kit";
+import { Button, Dialog, Field, MenuItem, MenuSep, TextArea } from "@mini/kit";
 import { backlinks, fromMarkdown, newSnippet, toMarkdown, type Page, type SnippetKind } from "../core/notebook";
 import type { Services, SurfaceProps } from "../services";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -61,12 +61,13 @@ export function NotebookPage({ page, pages, services, inspect, onChange, onOpenT
             <MenuItem onClick={() => { close(); setSnippets([...page.snippets, newSnippet(kind)]); }}>{label}</MenuItem>
           ))}
         </MenuButton>
-        <MenuButton icon="more" label="Page actions" iconOnly>
+        <MenuButton icon="more" label="More" iconOnly>
           {(close) => (
             <>
-              <MenuItem icon="copy" onClick={() => { close(); void exportMarkdown(); }}>Export markdown</MenuItem>
+              <MenuItem icon="copy" onClick={() => { close(); void exportMarkdown(); }}>Copy as markdown</MenuItem>
               {services.keepInNotes && <MenuItem icon="note" onClick={() => { close(); void keepInNotes(); }}>Keep in Notes</MenuItem>}
-              <MenuItem icon="download" onClick={() => { close(); setDialog("import"); }}>Import markdown</MenuItem>
+              <MenuItem icon="upload" onClick={() => { close(); setDialog("import"); }}>Import markdown…</MenuItem>
+              <MenuSep />
               <MenuItem icon="trash" danger onClick={() => { close(); setDialog("delete"); }}>Delete page</MenuItem>
             </>
           )}
@@ -80,11 +81,12 @@ export function NotebookPage({ page, pages, services, inspect, onChange, onOpenT
             onMove={(by) => move(i, by)} onDelete={() => remove(i)} onOpenTitle={onOpenTitle} />
         ))}
       </div>
-      <nav class="sf-back" aria-label="Linked from">
-        <h4>Linked from</h4>
-        {linked.length ? linked.map((b) => <Button size="sm" kind="ghost" onClick={() => onOpenPage(b.id)}>{b.title || "Untitled"}</Button>)
-          : <p class="sf-muted">No page links here yet. Write [[{page.title || "Untitled"}]] on another page.</p>}
-      </nav>
+      {linked.length > 0 && (
+        <nav class="sf-back" aria-label="Linked from">
+          <h4>Linked from</h4>
+          {linked.map((b) => <Button size="sm" kind="ghost" onClick={() => onOpenPage(b.id)}>{b.title || "Untitled"}</Button>)}
+        </nav>
+      )}
       {dialog === "delete" && <ConfirmDialog title="Delete this page?" message={`"${page.title || "Untitled"}" and its snippets will be removed.`} confirm="Delete page" onConfirm={onDelete} onCancel={() => setDialog(undefined)} />}
       {dialog === "import" && (
         <Dialog title="Import markdown" onClose={() => setDialog(undefined)}

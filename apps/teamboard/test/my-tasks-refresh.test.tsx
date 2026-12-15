@@ -266,7 +266,7 @@ it.each(["empty", "completed only", "cached open task"] as const)(
       expect(badge()?.textContent).toBe("1");
     } else {
       expect(root.textContent).toContain(previous === "empty" ? "Nothing assigned to you" : "No open tasks assigned to you");
-      expect(badge()?.textContent).toBe("0");
+      expect(badge()).toBeNull(); // no "0" readout when nothing is open
     }
     if (previous === "empty") await act(() => { window.dispatchEvent(new Event("focus")); });
     await refresh();
@@ -292,7 +292,7 @@ it.each(["empty", "completed only", "cached open task"] as const)(
     expect(root.textContent).not.toContain("Checking for assigned tasks…");
     if (previous === "completed only") {
       expect(root.textContent).toContain("Nothing assigned to you");
-      expect(badge()?.textContent).toBe("0");
+      expect(badge()).toBeNull(); // no "0" readout when nothing is open
     } else expect(listText()).toBe("New teammate assignment");
     expect(fixture.read).toHaveBeenCalledTimes(previous === "empty" ? 3 : 2);
     expect(fixture.sidebar.mock.calls.map(([rows]) => rows)).toEqual([first, latest]);

@@ -11,6 +11,29 @@ import type { PageProps } from "../common/shell";
 import { AGENT_APP, BUILTIN, HARNESS_LINES, RUNTIME_PRESETS, builtinModel, currentHarness, harnessKind, harnessReady, modelForHarness, type RuntimePreset } from "./harnessLogic";
 import { Choice, ChoiceGroup, Setting, SettingGroup } from "./SettingsUi";
 
+/** The one "Enable {name} in Agent?" confirmation, shared by Settings › Models (Agent providers) and the assistant picker,
+ *  so the trust warning reads the same wherever a runtime is turned on. */
+export function EnableRuntimeDialog({ name, busy, error, confirm, note, onCancel, onConfirm }: {
+  name: string;
+  busy: boolean;
+  error: Parameters<typeof ErrorNote>[0]["error"];
+  /** The confirm button's words: "Enable", or "Enable and use" when it also becomes the assistant. */
+  confirm: string;
+  /** An extra line under the warning, when confirming does more than enable. */
+  note?: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return <Dialog title={`Enable ${name} in Agent?`} width={500}
+    onClose={() => { if (!busy) onCancel(); }}
+    footer={<><Button disabled={busy} onClick={onCancel}>Cancel</Button>
+      <Button kind="primary" disabled={busy} onClick={onConfirm}>{confirm}</Button></>}>
+    <p>Mini will send the conversation to this runtime. Enable commands you trust. The runtime can have its own tools, permissions, and billing.</p>
+    {note && <p class="muted">{note}</p>}
+    <ErrorNote error={error} />
+  </Dialog>;
+}
+
 export function AgentHarness({ providers, registrations, onChanged, onSetUp, toast }: Pick<PageProps, "toast"> & {
   providers: readonly ModelProvider[] | undefined;
   registrations: readonly AcpRegistration[] | undefined;
@@ -77,13 +100,8 @@ export function AgentHarness({ providers, registrations, onChanged, onSetUp, toa
         if (preset) onSetUp(preset);
       }} options={[{ value: "", label: "Choose an assistant…" }, ...RUNTIME_PRESETS.map((p) => ({ value: p.label, label: p.label }))]} />} />
     <ErrorNote error={!enabling ? action.error ?? settings.error : undefined} />
-    {enabling && <Dialog title={`Enable ${enabling.name} in Agent?`} width={500}
-      onClose={() => { if (!action.busy) setEnabling(undefined); }}
-      footer={<><Button disabled={action.busy} onClick={() => setEnabling(undefined)}>Cancel</Button>
-        <Button kind="primary" disabled={action.busy} onClick={() => void choose(enabling.id, enabling)}>Enable and use</Button></>}>
-      <p>Mini will send the conversation to this runtime. Enable commands you trust. The runtime can have its own tools, permissions, and billing.</p>
-      <p class="muted">New chats in Agent then run through {enabling.name}. You can pick another model in the chat as before.</p>
-      <ErrorNote error={action.error} />
-    </Dialog>}
+    {enabling && <EnableRuntimeDialog name={enabling.name} busy={action.busy} error={action.error} confirm="Enable and use"
+      note={`New chats in Agent then run through ${enabling.name}. You can pick another model in the chat as before.`}
+      onCancel={() => setEnabling(undefined)} onConfirm={() => void choose(enabling.id, enabling)} />}
   </SettingGroup>;
 }

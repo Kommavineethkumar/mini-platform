@@ -17,8 +17,8 @@ export function PageList({ pages, selectedId, query, onQuery, onSelect, onNew }:
   return (
     <nav class="sf-pages" aria-label="Pages">
       <Button kind="primary" icon="plus" onClick={onNew}>New page</Button>
-      <Field placeholder="Search pages" icon="search" value={query} onInput={onQuery} />
-      <div role="listbox" aria-label="Pages" onKeyDown={roving.onKeyDown}>
+      {(pages.length > 1 || query) && <Field placeholder="Search pages" icon="search" value={query} onInput={onQuery} />}
+      <div role="listbox" aria-label="Page list" onKeyDown={roving.onKeyDown}>
         {rows.slice(0, limit).map((r, i) => (
           <div key={r.key} role="option" class="sf-opt" aria-selected={r.page.id === selectedId} {...roving.item(i)} {...press(() => onSelect(r.page.id))}>
             <span class="sf-opt-title">{r.page.title || "Untitled"}</span>

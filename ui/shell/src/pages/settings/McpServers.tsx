@@ -99,6 +99,8 @@ export function McpServers(props: PageProps) {
 
 function ServerDialog({ editing, draft, others, onClose, onSaved }: { editing: boolean; draft: McpDraft; others: string[]; onClose: () => void; onSaved: (name: string) => void }) {
   const [d, setD] = useState<McpDraft>(draft);
+  // Decided once, so clearing a field while typing does not fold it away; a save error in it opens it again.
+  const [moreOpen] = useState(!!(draft.cwd || draft.env));
   const [errs, setErrs] = useState<Record<string, string>>({});
   const act = useAction();
   const save = async () => {
@@ -117,8 +119,13 @@ function ServerDialog({ editing, draft, others, onClose, onSaved }: { editing: b
         <>
           <Field label="Command" value={d.command} onInput={(v) => setD({ ...d, command: v })} placeholder="npx" mono error={errs.command} />
           <Field label="Arguments" value={d.args} onInput={(v) => setD({ ...d, args: v })} placeholder='-y @modelcontextprotocol/server-filesystem "/Users/me/docs"' mono />
-          <Field label="Folder" value={d.cwd} onInput={(v) => setD({ ...d, cwd: v })} placeholder="Optional" mono />
-          <Field label="Environment" value={d.env} onInput={(v) => setD({ ...d, env: v })} placeholder="API_KEY=vault:vi_123" mono error={errs.env} hint="One NAME=value per line." />
+          {/* Simple first (docs/dev/SIMPLE_FIRST.md): the optional fields wait under one fold, open whenever one is filled in
+              or has a problem, so nothing set is ever hidden. */}
+          <details class="set-disc" open={moreOpen || !!errs.env}>
+            <summary>More options · folder, environment</summary>
+            <Field label="Folder" value={d.cwd} onInput={(v) => setD({ ...d, cwd: v })} placeholder="Optional" mono />
+            <Field label="Environment" value={d.env} onInput={(v) => setD({ ...d, env: v })} placeholder="API_KEY=vault:vi_123" mono error={errs.env} hint="One NAME=value per line." />
+          </details>
         </>
       ) : (
         <>

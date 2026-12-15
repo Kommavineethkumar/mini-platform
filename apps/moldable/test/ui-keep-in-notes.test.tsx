@@ -29,7 +29,7 @@ describe("Keep in Notes", () => {
     current = mount(<App services={{ ...f.services, keepInNotes }} open={{ page: "p_orders", seq: 1 }} />);
     await untilPage();
     expect(current.q("article")?.getAttribute("aria-label")).toBe("Orders");
-    await click(must(current.q('button[aria-label="Page actions"]')));
+    await click(must(current.q('article .sf-toolbar button[aria-label="More"]')));
     await click(menu("Keep in Notes"));
     await settle();
     expect(keepInNotes).toHaveBeenCalledTimes(1);
@@ -44,8 +44,8 @@ describe("Keep in Notes", () => {
     await loadSamplePages(f.store);
     current = mount(<App services={f.services} open={{ page: "p_orders", seq: 1 }} />);
     await untilPage();
-    await click(must(current.q('button[aria-label="Page actions"]')));
-    expect(menu("Export markdown")).toBeTruthy();
+    await click(must(current.q('article .sf-toolbar button[aria-label="More"]')));
+    expect(menu("Copy as markdown")).toBeTruthy();
     expect(menu("Keep in Notes")).toBeUndefined();
   });
 });

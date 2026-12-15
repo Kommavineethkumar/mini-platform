@@ -875,10 +875,10 @@ it("checks required apps read-only in the exact opened team workspace", async ()
   await change(b); await ready(2);
   await change(a); await ready(3);
   const needed = (packageId:string) => ({packageId,version:"1.2.3",required:true,sha256:hash});
-  const respond = (n:number, value:unknown, status=200) => act(async () => { templates[n]!.respond(json(value,status)); });
+  const respond = (n:number, value:unknown, status=200) => act(async () => { need(templates[n], `template ${n}`).respond(json(value,status)); });
   await respond(2,{orgId:org,workspaceId:a,items:["ready","missing","disabled","wrong-version","unverified"].map(name=>needed(`dev.acme.${name}`))});
   await vi.waitFor(() => expect(section()?.textContent).toContain("dev.acme.missing · Not installed"));
-  const row = (name:string) => need([...section()!.querySelectorAll("li")].find(li=>li.querySelector("strong")?.textContent===`dev.acme.${name}`),name);
+  const row = (name:string) => need([...need(section(), "the required-apps section").querySelectorAll("li")].find(li=>li.querySelector("strong")?.textContent===`dev.acme.${name}`),name);
   expect(row("ready").textContent).toContain("Installed version matches");
   expect(row("ready").textContent).not.toContain("Ask an admin");
   expect(row("disabled").textContent).toContain("Unavailable in this Mini");

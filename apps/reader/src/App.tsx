@@ -2,7 +2,7 @@ import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
-import { Button, Dialog, Icon, inShell, Kbd, Sheet, Spinner, Toggle } from "@mini/kit";
+import { Button, Dialog, Icon, inShell, Kbd, LinkButton, Sheet, Spinner, Toggle } from "@mini/kit";
 import { activeContext, api, explain, sameWorkspace } from "./api";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
@@ -28,6 +28,7 @@ import type { LinkTarget } from "./view/links";
 import { PageScroller, type PageScrollerHandle, type ScrollerFind } from "./view/PageScroller";
 import { usePageFind } from "./view/usePageFind";
 import { useSaveCopy } from "./view/useSaveCopy";
+import { orderNotices } from "./notices";
 import { usePrint } from "./view/usePrint";
 import type { DocProperties } from "./view/docinfo";
 import { stepPage } from "./view/layout";
@@ -123,10 +124,15 @@ export function App() {
   const [presented, setPresented] = useState<{ generation: number; visit: number } | null>(null);
   const presentVisit = useRef(0);
   const [settledFind, setQuery] = useState("");
-  const [popover, renderPopover] = useState<"" | "appearance" | "more" | "zoom" | "view">("");
+  const [popover, renderPopover] = useState<"" | "appearance" | "more" | "zoom">("");
   const menuVisit = useRef(0);
   const reviewedMenuVisit = menuVisit.current;
   const setPopover = (next: typeof popover) => { menuVisit.current++; renderPopover(next); };
+  // The More menu's fold: shut each time the menu closes, and when opened it moves focus to its first row (Print).
+  const [moreAll, setMoreAll] = useState(false);
+  const moreFirst = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (popover !== "more") setMoreAll(false); }, [popover]);
+  useEffect(() => { if (moreAll) moreFirst.current?.focus(); }, [moreAll]);
   // The bar's percent as PageScroller last measured it (box.scale / CSS_PER_PT), tagged with the document generation it was
   // measured in. Display only: the zoom itself lives in prefs.
   const [measuredZoom, setMeasuredZoom] = useState<{ gen: number; zoom: number } | null>(null);
@@ -959,6 +965,12 @@ export function App() {
   // Page view finds in the pages' own text as they are read, and marks the hits on the pages. Its options are not saved.
   const [matchCase, setMatchCase] = useState(false);
   const [wholeWord, setWholeWord] = useState(false);
+  // The options show while the field has text or one of them is on. Turning the last one off with the field empty hides
+  // them, so focus goes back to the field instead of falling to the page.
+  const setFindOption = (set: (v: boolean) => void, other: boolean) => (v: boolean) => {
+    set(v);
+    if (!v && !other && !findText) findRef.current?.focus();
+  };
   const pageFindOn = ready && view === "page" && findOpen;
   const searchPages = useCallback((q: string, o: { matchCase: boolean; wholeWord: boolean }) => session.findInPages(q, o), []);
   const pf = usePageFind({ search: searchPages, on: pageFindOn, query, matchCase, wholeWord, extracted: s.extracted, pages: s.pages, generation: s.generation, page: s.page });
@@ -997,9 +1009,9 @@ export function App() {
       return;
     }
     change({ view: to });
-    // The zoom and View menus belong to the page view; leaving it closes them rather than keeping the bar up with nothing open.
+    // The zoom menu belongs to the page view; leaving it closes it rather than keeping the bar up with nothing open.
     const L = layers.current;
-    if (L.popover === "zoom" || L.popover === "view") { L.popover = ""; setPopover(""); }
+    if (L.popover === "zoom") { L.popover = ""; setPopover(""); }
     say(to === "page" ? "Page view" : "Reading view");
   };
   // Rotation is per document, so it lives in the session (saved with the reading position), not in prefs.
@@ -1126,7 +1138,7 @@ export function App() {
       }
     }
   };
-  // "Save PDF to Notes" and "Kept about this PDF": Notes' own views, for a workspace PDF (a picked file has no path to name).
+  // "Save PDF to Notes" and "Notes about this PDF": Notes' own views, for a workspace PDF (a picked file has no path to name).
   const openInNotes = (target: { app: string; view: string; slot: "pane" | "sidebar-panel"; params: Record<string, unknown> } | null) => {
     if (!target || !currentMenuPage()) return;
     setPopover("");
@@ -1160,13 +1172,13 @@ export function App() {
     gotoPage: () => { reveal(true); pageInput.current?.focus(); },
     toggleView,
     cycleMode,
-    toggleHdr: () => { change((p) => ({ hdr: !p.hdr })); say(prefsRef.current.hdr ? "HDR on" : "HDR off"); },
+    toggleHdr: () => { change((p) => ({ hdr: !p.hdr })); say(prefsRef.current.hdr ? "Extra contrast on" : "Extra contrast off"); },
     sizeUp: () => sizeStep(1),
     sizeDown: () => sizeStep(-1),
     zoomReset: () => { change({ zoom: 1 }); say("Zoom reset"); },
     rotateRight: () => rotate(1),
     rotateLeft: () => rotate(-1),
-    // The same flip as the View menu's item, announced as HDR's is.
+    // The same flip as the Appearance popover's Hand tool switch, announced as Extra contrast's is.
     toggleHand: () => { change((p) => ({ tool: p.tool === "hand" ? "select" : "hand" })); say(prefsRef.current.tool === "hand" ? "Hand tool on" : "Hand tool off"); },
     lineHeight: () => change((p) => ({ lineHeight: nextLineHeight(p.lineHeight) })),
     toggleSidebar: () => { const L = layers.current; L.sidebar = !L.sidebar; setSidebar(L.sidebar); },
@@ -1270,10 +1282,31 @@ export function App() {
   const pagesPanel = session.doc
     ? <Thumbnails doc={session.doc} pages={s.pages} current={s.page} labels={pageLabels} rotation={s.rotation} queue={queue} gen={s.generation} onPick={onSidePage} />
     : undefined;
+  // One notice at a time, the most important first; "N more" shows the rest until the waiting list changes.
+  const waiting = orderNotices({
+    alert: !!notice && s.status !== "idle",
+    taken: !!session.folder.taken,
+    copy: ready && copy.preparing !== null,
+    partial: reflowOn && !!s.textFailed,
+  });
+  const waitingKey = waiting.join(" ");
+  const [allNoticesFor, setAllNoticesFor] = useState<string | null>(null);
+  useEffect(() => { setAllNoticesFor((k) => (k === waitingKey ? k : null)); }, [waitingKey]);
+  const shownNotices = allNoticesFor === waitingKey ? waiting : waiting.slice(0, 1);
+  // The "N more" link goes away once pressed, so focus moves on to the first notice it brought back.
+  const noticesRef = useRef<HTMLDivElement>(null);
+  const focusMoreNotices = useRef(false);
+  const showAllNotices = () => { focusMoreNotices.current = true; setAllNoticesFor(waitingKey); };
+  useEffect(() => {
+    if (!focusMoreNotices.current || allNoticesFor !== waitingKey) return;
+    focusMoreNotices.current = false;
+    const next = noticesRef.current?.children[1] ?? rootRef.current?.querySelector(".notice.partial");
+    (next?.querySelector("button") ?? (next instanceof HTMLElement ? next : null))?.focus();
+  }, [allNoticesFor, waitingKey]);
   const side = {
     tab, onTab: setTab, outline: s.outline, outlineRead: s.outlineRead, textFailed: s.textFailed,
     chapter, query, textReady: !!model || s.textless, progress: progress || "Reading the text…",
-    onPage: onSidePage, onClose: () => setSidebar(false), pagesPanel,
+    onPage: onSidePage, onClose: () => setSidebar(false), onFind: () => ui.current.focusFind(), pagesPanel,
   };
   const barHidden = !chrome && ready && !popover && !sidebar && !findOpen;
 
@@ -1299,7 +1332,7 @@ export function App() {
     }
     if (view === "reflow") {
       if (reflowModel) return <>
-        {s.textFailed && <div class="notice"><span role="status">Reader could prepare only part of the text.</span><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>}
+        {s.textFailed && shownNotices.includes("partial") && <div class="notice partial"><span role="status">Reader could prepare only part of the text.</span><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>}
         <Reflow model={reflowModel} title={s.title} query={query} fontPx={prefs.fontPx} lineHeight={prefs.lineHeight} incomplete={s.textFailed} />
       </>;
       if (s.textFailed) return <div class="center"><Icon name="doc" size={22} /><p role="status">Reader couldn't prepare the text for this PDF.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
@@ -1329,11 +1362,11 @@ export function App() {
       <input ref={fileInput} type="file" accept="application/pdf,.pdf" class="sr" tabIndex={-1} aria-hidden="true" onChange={(e) => { const i = e.currentTarget as HTMLInputElement; void openFromInput(i.files?.[0]); i.value = ""; }} />
       {ready && !presenting && <div class="reveal" onPointerEnter={() => reveal()} aria-hidden="true" />}
       {ready && !presenting && (
-        <Bar hidden={barHidden} onReveal={() => reveal()} page={s.page} pages={s.pages} view={view} prefs={prefs} effective={reading} sidebar={sidebar} findOpen={findOpen} appearanceOpen={popover === "appearance"} moreOpen={popover === "more"}
-          zoomOpen={popover === "zoom"} viewOpen={popover === "view"} shownZoom={shownZoom} spreadsAllowed={spreadsAllowed({ w: width, h: height }, false)} onZoomMenu={() => setPopover(popover === "zoom" ? "" : "zoom")}
-          onViewMenu={() => setPopover(popover === "view" ? "" : "view")} onChange={change} onRotate={rotate} canReflow={!s.textless} onPage={go} stepTo={stepTo} onSidebar={() => setSidebar((v) => !v)} onFind={() => (findOpen ? closeFind() : ui.current.focusFind())}
+        <Bar hidden={barHidden} onReveal={() => reveal()} page={s.page} pages={s.pages} view={view} prefs={prefs} sidebar={sidebar} findOpen={findOpen} appearanceOpen={popover === "appearance"} moreOpen={popover === "more"}
+          zoomOpen={popover === "zoom"} shownZoom={shownZoom} onZoomMenu={() => setPopover(popover === "zoom" ? "" : "zoom")}
+          onChange={change} canReflow={!s.textless} onPage={go} stepTo={stepTo} onSidebar={() => setSidebar((v) => !v)} onFind={() => (findOpen ? closeFind() : ui.current.focusFind())}
           onAppearance={() => setPopover(popover === "appearance" ? "" : "appearance")} onMore={() => setPopover(popover === "more" ? "" : "more")} onView={toggleView}
-          onSizeStep={sizeStep} onHdr={() => change((p) => ({ hdr: !p.hdr }))} onOpen={() => fileInput.current?.click()} pageInput={pageInput}
+          onSizeStep={sizeStep} pageInput={pageInput}
           onLeavePageField={() => scroller.current?.focus({ preventScroll: true })} />
       )}
       {ready && !presenting && findOpen && (
@@ -1361,47 +1394,62 @@ export function App() {
             {view === "page"
               ? <span class="count" aria-live="polite" aria-busy={findPending || pf.searching ? "true" : undefined}>{pf.count}</span>
               : <span class="count" aria-live="polite">{query && model ? (found.total ? `${cursor + 1} of ${reflowMatchCount}` : "No matches") : ""}</span>}
-            <button type="button" class="tool plain" aria-label="Previous match" onClick={() => stepFind(-1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="up" size={14} /></button>
-            <button type="button" class="tool plain" aria-label="Next match" onClick={() => stepFind(1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="down" size={14} /></button>
+            {/* At rest the bar is the field and Close. The steps arrive with a query; the count above stays mounted (and
+                empty) so its live region is in place before the first result is announced. */}
+            {findText && <>
+              <button type="button" class="tool plain" aria-label="Previous match" onClick={() => stepFind(-1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="up" size={14} /></button>
+              <button type="button" class="tool plain" aria-label="Next match" onClick={() => stepFind(1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="down" size={14} /></button>
+            </>}
             <button type="button" class="tool plain" aria-label="Close find" onClick={closeFind}><Icon name="x" size={14} /></button>
             {findPending && <span class="searching">Searching…</span>}
-            {view === "page" && <div class="opts">
-              <label class="opt"><Toggle on={matchCase} onChange={setMatchCase} label="Match case" /><span aria-hidden="true">Match case</span></label>
-              <label class="opt"><Toggle on={wholeWord} onChange={setWholeWord} label="Whole words" /><span aria-hidden="true">Whole words</span></label>
+            {view === "page" && (findText || matchCase || wholeWord) && <div class="opts">
+              <label class="opt"><Toggle on={matchCase} onChange={setFindOption(setMatchCase, wholeWord)} label="Match case" /><span aria-hidden="true">Match case</span></label>
+              <label class="opt"><Toggle on={wholeWord} onChange={setFindOption(setWholeWord, matchCase)} label="Whole words" /><span aria-hidden="true">Whole words</span></label>
               {/* Outside the count's live region: progress is not announced as it goes. */}
               {pf.searching && <span class="searching">{pf.searching}</span>}
             </div>}
           </div>
         </div>
       )}
-      {ready && !presenting && popover === "appearance" && <Appearance prefs={prefs} view={view} onChange={change} onClose={() => setPopover("")} />}
+      {ready && !presenting && popover === "appearance" && <Appearance prefs={prefs} view={view} spreadsAllowed={spreadsAllowed({ w: width, h: height }, false)} onChange={change} onRotate={rotate} onClose={() => setPopover("")} />}
       {ready && !presenting && popover === "more" && (
         <Menu name="more" label="More" opener='button[aria-label="More"]'>
           <button type="button" role="menuitem" onClick={() => { setPopover(""); fileInput.current?.click(); }}><Icon name="folder" size={14} />Open file…</button>
           <button type="button" role="menuitem" disabled={!model || sendingToAgent} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
           <button type="button" role="menuitem" disabled={!model || savingToNotes} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {notesHasSelection ? "selection" : "page"} to Notes</button>
-          {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(documentCapture({ title: s.title, path: s.path, page: s.page }))}><Icon name="bookmark" size={14} />Save PDF to Notes</button>}
-          {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(keptAboutView({ title: s.title, path: s.path, page: s.page }))}><Icon name="note" size={14} />Kept about this PDF</button>}
           <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
-          {places.pinStatus === "checking" && <button type="button" role="menuitem" disabled><Icon name="pin" size={14} />Checking saved places…</button>}
-          {places.pinStatus === "unavailable" && <button type="button" role="menuitem" onClick={() => void places.retryPins()}>
-            <Icon name="refresh" size={14} />Retry reading saved places
-          </button>}
-          {places.canPin && <button type="button" role="menuitem" onClick={() => changePlaceFromMenu(places.togglePin)}><Icon name="pin" size={14} />{places.pinned ? "Unpin from the sidebar" : "Pin to the sidebar"}</button>}
-          {places.canPin && places.pinned && <button type="button" role="menuitem" onClick={() => changePlaceFromMenu(places.rememberSpot)}><Icon name="bookmark" size={14} />Remember this spot</button>}
-          {places.canAddPlace && <button type="button" role="menuitem" onClick={() => changePlaceFromMenu(places.addPlace)}><Icon name="bookmark" size={14} />Keep another place here</button>}
-          {view === "page" && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("present")} onClick={() => present("more")}><Icon name="play" size={14} />Present</button>}
-          <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("properties")} onClick={openProperties}><Icon name="info" size={14} />Properties</button>
-          <button type="button" role="menuitem" disabled={!ready} aria-keyshortcuts={ariaKeys("print")} onClick={openPrint}><Icon name="file" size={14} />Print</button>
-          <button type="button" role="menuitem" disabled={copy.preparing !== null} onClick={() => {
-            if (menuVisit.current === reviewedMenuVisit && s.generation === session.state.generation) saveACopy();
-          }}><Icon name="download" size={14} />{copy.preparing !== null ? "Preparing copy…" : "Save a copy"}</button>
-          <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("shortcuts")} onClick={openShortcuts}><Icon name="keyboard" size={14} />Keyboard shortcuts</button>
           <button type="button" role="menuitem" onClick={() => {
             if (menuVisit.current !== reviewedMenuVisit) return;
             setPopover("");
             openReviewTools("document", () => session.state.generation === s.generation && commentsContextVisit.current === reviewToolbarContextVisit);
           }}><Icon name="send" size={14} />{activeReview ? "Review comments" : "Share for review…"}</button>
+          <button type="button" role="menuitem" disabled={copy.preparing !== null} onClick={() => {
+            if (menuVisit.current === reviewedMenuVisit && s.generation === session.state.generation) saveACopy();
+          }}><Icon name="download" size={14} />{copy.preparing !== null ? "Preparing copy…" : "Save a copy"}</button>
+          {places.pinStatus === "unavailable" && <button type="button" role="menuitem" onClick={() => void places.retryPins()}>
+            <Icon name="refresh" size={14} />Retry reading saved places
+          </button>}
+          {/* The rest of the menu folds behind More…, which shows it in place and moves focus to its first row; the fold
+              closes again with the menu. */}
+          {moreAll ? (
+            <>
+              <hr />
+              <button type="button" role="menuitem" ref={moreFirst} disabled={!ready} aria-keyshortcuts={ariaKeys("print")} onClick={openPrint}><Icon name="file" size={14} />Print</button>
+              {view === "page" && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("present")} onClick={() => present("more")}><Icon name="play" size={14} />Present</button>}
+              {(places.pinStatus === "checking" || places.canPin || places.canAddPlace) && <hr />}
+              {places.pinStatus === "checking" && <button type="button" role="menuitem" disabled><Icon name="pin" size={14} />Checking saved places…</button>}
+              {places.canPin && <button type="button" role="menuitem" onClick={() => changePlaceFromMenu(places.togglePin)}><Icon name="pin" size={14} />{places.pinned ? "Unpin from the sidebar" : "Pin to the sidebar"}</button>}
+              {places.canPin && places.pinned && <button type="button" role="menuitem" onClick={() => changePlaceFromMenu(places.rememberSpot)}><Icon name="bookmark" size={14} />Remember this spot</button>}
+              {places.canAddPlace && <button type="button" role="menuitem" onClick={() => changePlaceFromMenu(places.addPlace)}><Icon name="bookmark" size={14} />Keep another place in this PDF</button>}
+              {s.path && <hr />}
+              {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(documentCapture({ title: s.title, path: s.path, page: s.page }))}><Icon name="bookmark" size={14} />Save PDF to Notes</button>}
+              {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(keptAboutView({ title: s.title, path: s.path, page: s.page }))}><Icon name="note" size={14} />Notes about this PDF</button>}
+              <hr />
+              <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("properties")} onClick={openProperties}><Icon name="info" size={14} />Properties</button>
+              <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("shortcuts")} onClick={openShortcuts}><Icon name="keyboard" size={14} />Keyboard shortcuts</button>
+            </>
+          ) : <button type="button" role="menuitem" aria-expanded={false} onClick={() => setMoreAll(true)}><Icon name="more" size={14} />More…</button>}
+          <hr />
           <button type="button" role="menuitem" onClick={event => {
             if (menuVisit.current !== reviewedMenuVisit || s.generation !== session.state.generation) return;
             const ownsFocus = event.currentTarget.ownerDocument.activeElement === event.currentTarget;
@@ -1431,7 +1479,7 @@ export function App() {
               }} />
       )}
       {visibleReviewTools && (ReviewPanel ? (
-        <ReviewPanel client={activeReview && (review?.account !== mini.context?.account || review?.workspace !== mini.context?.workspace) ? null : reviewClient()} unavailable="Reviews need this workspace to be connected to a Portal, and Reader to be allowed to reach it (app settings). Reading PDFs works without either."
+        <ReviewPanel client={activeReview && (review?.account !== mini.context?.account || review?.workspace !== mini.context?.workspace) ? null : reviewClient()} unavailable="Reviews need this workspace to be connected to an organisation, and Reader to be allowed to reach it (app settings). Reading PDFs works without either."
           active={activeReview} page={s.page} commentRefresh={commentRefresh} earlierRevisions={earlierRevisions} matchingPage={{ forNote: matchingPage, go: gotoMatchingPage }}
           draftKv={mini.kv} draftWorkspace={mini.context?.workspace ?? undefined}
           isDraftScopeCurrent={(account, workspace) => mini.context?.account === account && mini.context?.workspace === workspace}
@@ -1497,18 +1545,21 @@ export function App() {
         {ready && view === "page" && !s.textless && <button type="button" class="sr skip" onClick={() => change({ view: "reflow" })}>Switch to the reading view, which works with screen readers</button>}
         {stageBody()}
       </main>
-      {ready && progress && view === "page" && <div class="extract" role="status" data-mini-region="progress-note" data-mini-region-label="Progress note"><Spinner size={10} />{progress}</div>}
-      {/* The copy strip and an alert stack, the strip above, so Cancel stays reachable while an alert shows. */}
-      {((ready && copy.preparing !== null) || (notice && s.status !== "idle") || session.folder.taken) && (
-        <div class="notices">
-          <TakenNote taken={session.folder.taken} heldName={session.heldOpen?.name}
+      {ready && progress && view === "page" && (findOpen || (sidebar && tab === "results")) && <div class="extract" role="status" data-mini-region="progress-note" data-mini-region-label="Progress note"><Spinner size={10} />{progress}</div>}
+      {/* The first waiting notice; the partial-text one draws over the reading view itself (stageBody). */}
+      {waiting.some((k) => k !== "partial") && (
+        <div class="notices" ref={noticesRef}>
+          {shownNotices.includes("alert") && <div class="notice" role="alert">{notice}{retryReview && <Button size="sm" onClick={retryReview}>Retry opening review</Button>}<button type="button" class="tool plain" aria-label="Dismiss" onClick={() => setNotice("")}><Icon name="x" size={12} /></button></div>}
+          {shownNotices.includes("taken") && <TakenNote taken={session.folder.taken} heldName={session.heldOpen?.name}
             shown={s.status === "ready" && s.path ? (s.transfer === "ranged" ? "slices" : "whole") : "none"}
-            openLibrary={() => { try { mini.ui.openView(libraryTarget()); } catch { /* not hosted */ } }} />
-          {ready && copy.preparing !== null && (
+            openLibrary={() => { try { mini.ui.openView(libraryTarget()); } catch { /* not hosted */ } }} />}
+          {shownNotices.includes("copy") && (
             <div class="notice copying" role="status">Preparing copy…<span class="pct" aria-hidden="true">{copy.preparing}%</span>
               <Button kind="ghost" size="sm" onClick={copy.cancel}>Cancel</Button></div>
           )}
-          {notice && s.status !== "idle" && <div class="notice" role="alert">{notice}{retryReview && <Button size="sm" onClick={retryReview}>Retry opening review</Button>}<button type="button" class="tool plain" aria-label="Dismiss" onClick={() => setNotice("")}><Icon name="x" size={12} /></button></div>}
+          {waiting.length > 1 && allNoticesFor !== waitingKey && (
+            <LinkButton class="notices-more" expanded={false} onClick={showAllNotices}>{waiting.length - 1} more</LinkButton>
+          )}
         </div>
       )}
       {dryRun && !presenting && <BarDryRunView run={dryRun} />}
@@ -1536,26 +1587,20 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
     }
   }, [focusInitialPath]);
   const composingPath = useRef(false);
+  const openPrimary = useRef<HTMLButtonElement>(null);
+  // The path field and the shortcuts sit under More options, which opens itself (and stays open) once there is a path,
+  // a notice, or the field is to take focus. Once open it is the person's to close.
+  const moreOpen = useRef(false);
+  if (path || notice || focusInitialPath) moreOpen.current = true;
   const shell = inShell();
   return (
     <div class={`empty-state${shell ? " in-shell" : ""}`}>
       {shell
         ? <><h1 class="sr">Open a PDF</h1><span class="empty-icon" aria-hidden="true"><Icon name="book" size={22} /></span><p class="empty-heading">Open a document</p></>
         : <><div class="hero" aria-hidden="true"><Icon name="book" size={22} /></div><h1>{APP_NAME}</h1></>}
-      <p class="lead">Read, search, and cite PDFs in page or reflow view.</p>
+      <p class="lead">Read, search and cite your PDFs.</p>
       <div class="open-row">
-        <button type="button" class="open-primary" onClick={onPick}><Icon name="folder" size={14} />Open a PDF…</button>
-        <form class="path-field" onSubmit={(e) => {
-          e.preventDefault();
-          if (composingPath.current) return;
-          const current = pathField.current?.value.trim();
-          if (current) onOpen(current);
-        }}>
-          <Icon name="search" size={14} />
-          <input ref={pathField} class="inp" value={path} onInput={(e) => setPath(e.currentTarget.value)}
-            onCompositionStart={() => { composingPath.current = true; }} onCompositionEnd={() => { composingPath.current = false; }}
-            placeholder="Workspace path, e.g. notes/a.pdf" aria-label="Workspace PDF path" spellcheck={false} />
-        </form>
+        <button ref={openPrimary} type="button" class="open-primary" onClick={onPick}><Icon name="folder" size={14} />Open a PDF…</button>
       </div>
       {notice && <div class="err-line"><p role="alert">{notice}</p>{onRetryReview && <Button size="sm" onClick={onRetryReview}>Retry opening review</Button>}</div>}
       {(recentLoading || onRetryRecent) && <section aria-label="Continue reading">
@@ -1563,19 +1608,36 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
         {recentLoading ? <p role="status">Checking recent PDFs…</p> : <>
           <p class="err-line" role="alert">Could not load recent PDFs.</p>
           <Button onClick={(event) => {
-            const pathInput = pathField.current;
-            const focused = pathInput?.ownerDocument.activeElement === event.currentTarget;
-            if (onRetryRecent?.() && focused) pathInput?.focus({ preventScroll: true });
+            // The button goes once the retry starts: focus moves to Open a PDF…, always on screen.
+            const primary = openPrimary.current;
+            const focused = primary?.ownerDocument.activeElement === event.currentTarget;
+            if (onRetryRecent?.() && focused) primary?.focus({ preventScroll: true });
           }}>Retry recent PDFs</Button>
         </>}
       </section>}
       {recent.length > 0 && (
         <section aria-label="Continue reading">
           <h2>Continue reading</h2>
-          <ul class="recent">{recent.map((d) => <li key={d.path}><button type="button" onClick={() => (onOpenRecent ?? onOpen)(d.path)}><span class="doc-badge" aria-hidden="true"><Icon name="doc" size={15} /></span><span class="rbody"><span class="rt">{d.title}</span><span class="rm">{d.path} · page {d.page} of {d.pages}</span><span class="bar" aria-hidden="true"><i style={{ width: `${Math.round(d.progress * 100)}%` }} /></span></span><span class="pct" aria-hidden="true">{Math.round(d.progress * 100)}%</span></button></li>)}</ul>
+          <ul class="recent">{recent.map((d) => <li key={d.path}><button type="button" title={d.path} onClick={() => (onOpenRecent ?? onOpen)(d.path)}><span class="doc-badge" aria-hidden="true"><Icon name="doc" size={15} /></span><span class="rbody"><span class="rt">{d.title}</span><span class="rm">page {d.page} of {d.pages}</span><span class="bar" aria-hidden="true"><i style={{ width: `${Math.round(d.progress * 100)}%` }} /></span></span></button></li>)}</ul>
         </section>
       )}
-      {onShortcuts && <button type="button" class="shortcuts-open" onClick={onShortcuts}>Keyboard shortcuts{shownKeys("shortcuts").map((k) => <Kbd key={k}>{k}</Kbd>)}</button>}
+      <details class="more-opts" open={moreOpen.current || undefined}>
+        <summary>More options</summary>
+        <div class="more-opts-body">
+          <form class="path-field" onSubmit={(e) => {
+            e.preventDefault();
+            if (composingPath.current) return;
+            const current = pathField.current?.value.trim();
+            if (current) onOpen(current);
+          }}>
+            <Icon name="search" size={14} />
+            <input ref={pathField} class="inp" value={path} onInput={(e) => setPath(e.currentTarget.value)}
+              onCompositionStart={() => { composingPath.current = true; }} onCompositionEnd={() => { composingPath.current = false; }}
+              placeholder="Path in your workspace, like notes/a.pdf" aria-label="Workspace PDF path" spellcheck={false} />
+          </form>
+          {onShortcuts && <button type="button" class="shortcuts-open" onClick={onShortcuts}>Keyboard shortcuts{shownKeys("shortcuts").map((k) => <Kbd key={k}>{k}</Kbd>)}</button>}
+        </div>
+      </details>
     </div>
   );
 }

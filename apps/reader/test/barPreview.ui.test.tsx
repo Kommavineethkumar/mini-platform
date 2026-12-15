@@ -86,8 +86,12 @@ const status = () => host.querySelector(".reader")?.getAttribute("data-status");
 async function open(path: string) {
   await act(async () => { must(fx.listeners.get("command"))({ name: "view.params", args: { path } } as never); });
   await vi.waitFor(() => expect(status()).toBe("ready"), { timeout: 10_000 });
-  // The search waits for the whole text, so wait until the Reader has read it.
+  // The search waits for the whole text, so wait until the Reader has read it. Its reading note shows only while
+  // Find is open, so open Find to watch it, then close Find again.
+  await act(async () => { must(host.querySelector<HTMLButtonElement>('button[aria-label^="Find in PDF"]')).click(); });
+  await vi.waitFor(() => expect(host.querySelector(".findbar")).not.toBeNull());
   await vi.waitFor(() => expect(host.querySelector(".extract")).toBeNull(), { timeout: 10_000 });
+  await act(async () => { must(host.querySelector<HTMLButtonElement>('button[aria-label="Close find"]')).click(); });
   await flush();
 }
 const ask = async (action: string, input: Record<string, string | number | boolean> = {}) => {

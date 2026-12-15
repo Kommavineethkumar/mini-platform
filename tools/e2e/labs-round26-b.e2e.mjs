@@ -24,7 +24,7 @@ import { chromePath } from "../chrome-path.mjs";
 
 process.env.CHROME ||= chromePath();
 
-const { check, done, snap, startRealHost } = await import("./lib.mjs");
+const { check, done, snap, startRealHost, openLabsMore } = await import("./lib.mjs");
 
 const arg = (flag, fallback) => { const i = process.argv.indexOf(flag); return i > 0 ? process.argv[i + 1] : fallback; };
 const only = (process.env.LABS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -141,6 +141,7 @@ try {
   const openLabs = async () => {
     await page.getByRole("button", { name: "Settings", exact: true }).first().click();
     await page.getByText("Labs", { exact: true }).first().click();
+    await openLabsMore(page);
     await page.waitForSelector('[data-setting="lab-cuesheet"] [role=switch]');
   };
   const labSwitch = (id) => page.locator(`[data-setting="lab-${id}"] [role=switch]`);

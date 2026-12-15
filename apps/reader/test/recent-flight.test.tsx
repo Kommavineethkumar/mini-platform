@@ -143,7 +143,8 @@ it.each(["retry", "elsewhere"] as const)("keeps keyboard focus usable while retr
     });
     expect(recentStatus()).toBe("Checking recent PDFs…");
     expect(root.contains(retry)).toBe(false);
-    expect(document.activeElement === (initialFocus === "retry" ? path : open)).toBe(true);
+    // From the retry button focus goes to Open a PDF…, which is always on screen (the path field may be folded away).
+    expect(document.activeElement).toBe(open);
     expect(path.value).toBe("typed-before-retry.pdf");
     await act(() => open.focus());
     await act(async () => { complete(recovered); await held; });

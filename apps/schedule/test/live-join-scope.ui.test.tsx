@@ -104,6 +104,7 @@ it("shows Opening in Mini only for the Schedule occurrence actually being opened
     get(id: string) { return this.entries.find((item: CollabEntry<ScheduleEvent>) => item.id === id); },
   }));
   const root = document.body.appendChild(document.createElement("div"));
+  // Agenda shows one join per event: the Up next band stays out of Agenda.
   const joins = (title: string) => [...root.querySelectorAll(".next .card, .agenda .row")].flatMap(row => {
     const label = row.querySelector(".t, .row-title")?.textContent;
     const button = row.querySelector<HTMLButtonElement>("button.join");
@@ -114,13 +115,15 @@ it("shows Opening in Mini only for the Schedule occurrence actually being opened
     const agenda = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Agenda");
     await vi.waitFor(() => expect(agenda()).toBeTruthy());
     await act(() => { need(agenda(), "Agenda button").click(); });
-    await vi.waitFor(() => expect(joins(first.value.title)).toHaveLength(2));
-    expect(joins(second.value.title)).toHaveLength(2);
+    await vi.waitFor(() => expect(joins(first.value.title)).toHaveLength(1));
+    expect(joins(second.value.title)).toHaveLength(1);
+    expect(root.querySelector(".next")).toBeNull();
+    expect(root.querySelector("button.join.primary, a.join.primary")).toBeNull();
 
-    await act(() => { need(joins(first.value.title)[1], "second join button").click(); });
+    await act(() => { need(joins(first.value.title)[0], "join button").click(); });
     expect(fx.request).toHaveBeenCalledTimes(1);
-    expect(joins(first.value.title).map(b => b.textContent?.trim())).toEqual(["Opening in Mini…", "Opening in Mini…"]);
-    expect(joins(second.value.title).map(b => b.textContent?.trim())).toEqual(["Join in Mini", "Join in Mini"]);
+    expect(joins(first.value.title).map(b => b.textContent?.trim())).toEqual(["Opening in Mini…"]);
+    expect(joins(second.value.title).map(b => b.textContent?.trim())).toEqual(["Join in Mini"]);
     expect([...joins(first.value.title), ...joins(second.value.title)].every(b => b.disabled)).toBe(true);
     await act(() => { need(joins(second.value.title)[0], "join button").click(); });
     expect(fx.request).toHaveBeenCalledTimes(1);
@@ -298,6 +301,7 @@ it.each([
       await act(() => agenda()?.click());
     }
     await vi.waitFor(() => expect(joinLink()?.href).toBe(oldHref));
+    expect(root.querySelector("button.join.primary, a.join.primary")).toBeNull();
     const old = need(joinLink(), "join link");
     if (change === "switched workspace") fx.workspace = "team:next";
     else original = change === "skipped occurrence"

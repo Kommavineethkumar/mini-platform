@@ -40,8 +40,9 @@ const assert = require('node:assert/strict');
     await page.locator('.pane-term:not(.hidden)').waitFor();
     await page.waitForTimeout(300);
 
-    // Split right from the toolbar: two panes side by side with a divider between them.
-    await page.getByRole('button', { name: /Split right/ }).click();
+    // Split right from the bar's More menu: two panes side by side with a divider between them.
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('menuitem', { name: /Split right/ }).click();
     await page.locator('.divider.row').waitFor();
     await page.waitForFunction(() => document.querySelectorAll('.pane-term:not(.hidden)').length === 2);
     assert.equal(await page.locator('.divider.row').count(), 1, 'one vertical divider');

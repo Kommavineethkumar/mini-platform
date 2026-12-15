@@ -197,8 +197,9 @@ export function ActivityPage(props: PageProps) {
   return (
     <Page>
       <Body max={1180}>
-        <PageHead icon="chart" title="Activity" sub="Everything people, agents and apps did" right={<Pill>Kept 90 days</Pill>} />
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: "var(--sp-3)" }}>
+        <PageHead icon="chart" title="Activity" sub="Everything people, agents and apps did. Mini keeps 90 days." />
+        {/* The summary shows once there is something to sum: an empty or loading log shows the list's own state alone. */}
+        {all.length > 0 && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: "var(--sp-3)" }}>
           <div class="card" style={{ padding: "var(--sp-4)" }}>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}><span>Actions</span><span class="muted" style={{ fontWeight: "var(--fw-regular)", fontSize: "var(--fs-sm)" }}>Last 20 weeks</span></div>
             <div style={{ marginTop: "var(--sp-2)" }}><Stat n={sum.actions.toLocaleString()} unit="actions" label={busy ? `Busiest weekday: ${busy}` : "No busy weekday yet"} /></div>
@@ -213,7 +214,7 @@ export function ActivityPage(props: PageProps) {
             <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Runs</div>
             <div style={{ marginTop: "var(--sp-2)" }}><Stat n={sum.runs} label="agent runs in this list" /></div>
           </div>
-        </div>
+        </div>}
 
         <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center", flexWrap: "wrap" }}>
           <Field width={240} icon="search" value={q} onInput={setQ} placeholder="Search activity" />
@@ -222,7 +223,7 @@ export function ActivityPage(props: PageProps) {
           <Select width={150} ariaLabel="Time range" value={range} onChange={setRange} options={[{ value: "today", label: "Today" }, { value: "7d", label: "Last 7 days" }, { value: "30d", label: "Last 30 days" }, { value: "90d", label: "Last 90 days" }]} />
           <span style={{ flex: 1 }} />
           {callOn && <Button icon="term" pressed={callsShown} title={`Show each action call's command line (${formatShortcut(SHOW_CALLS_KEY)})`} onClick={() => { toggleCalls(); }}>{callsShown ? "Hide calls" : "Show calls"}</Button>}
-          <Button icon="download" disabled={!rows.length} onClick={doExport}>Export JSON</Button>
+          <Button icon="download" disabled={!rows.length} title="Save the events shown as a JSON file" onClick={doExport}>Export list</Button>
         </div>
 
         {/* A failed refresh is said above the list, where it is seen, not below the last row. */}

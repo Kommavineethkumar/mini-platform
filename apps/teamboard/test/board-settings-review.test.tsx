@@ -525,9 +525,9 @@ it.each(["finished change", "reserved name", "unfinished composition"] as const)
 );
 
 it.each([
-  { change: "Hide Impact", footer: "Save", initiallyHidden: false, ids: ["impact", "priority"], hidden: true },
-  { change: "Show Impact", footer: "Close", initiallyHidden: true, ids: ["impact", "priority"], hidden: false },
-  { change: "Move Impact down", footer: "Save", initiallyHidden: false, ids: ["priority", "impact"], hidden: false },
+  { change: "Hide on cards and sheet", footer: "Save", initiallyHidden: false, ids: ["impact", "priority"], hidden: true },
+  { change: "Show again", footer: "Close", initiallyHidden: true, ids: ["impact", "priority"], hidden: false },
+  { change: "Move down", footer: "Save", initiallyHidden: false, ids: ["priority", "impact"], hidden: false },
 ] as const)(
   "keeps the latest shared custom field draft when $change is followed by an old $footer", async mode => {
     const { put, close, saved } = mount(data({ ...board, fields: [
@@ -539,7 +539,9 @@ it.each([
       await act(() => { rename.value = "Draft review label"; rename.dispatchEvent(new Event("input", { bubbles: true })); });
     }
     const previous = footerButton(mode.footer);
-    const field = must(root.querySelector<HTMLButtonElement>(`button[aria-label="${mode.change}"]`), mode.change);
+    // The move, hide and remove actions live in the field row's More menu.
+    await act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="More for Impact"]'), "More for Impact").click());
+    const field = must([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent?.trim() === mode.change), mode.change);
     expect(previous.disabled).toBe(false);
     expect(field.disabled).toBe(false);
     await act(async () => { field.click(); previous.click(); });
@@ -548,7 +550,8 @@ it.each([
     const fieldRows = () => [...root.querySelectorAll(".bs-list .bs-name")];
     const expectDraft = () => {
       expect(fieldRows().map(row => row.querySelector(".n")?.textContent)).toEqual(mode.ids.map(id => id === "impact" ? "Impact" : "Priority"));
-      expect(root.querySelector(`button[aria-label="${mode.hidden ? "Show" : "Hide"} Impact"]`)).not.toBeNull();
+      const impact = must([...root.querySelectorAll(".bs-list .bs-name")].find(row => row.querySelector(".n")?.textContent === "Impact"), "Impact row");
+      expect(impact.textContent?.includes("Hidden")).toBe(mode.hidden);
     };
     expectDraft();
 

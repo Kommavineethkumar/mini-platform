@@ -32,6 +32,8 @@ import { apps, contexts, handleEvent, onboarded, toasts } from "../../state/stor
 import { joinAppsFor, templateResults } from "../../state/orgJoinStore";
 import { labDoor } from "../../state/labSignals";
 
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
+
 const root = document.createElement("div");
 const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setTimeout(r, 0)); };
 const mount = async (vnode: Parameters<typeof render>[0]) => { render(vnode, root); await settle(); };
@@ -203,7 +205,7 @@ describe("after joining (ACC-03, ACC-04, ACC-06)", () => {
       await click("Add Notes");
       expect(text()).toContain("Who is this for?");
     }
-    const tree = contexts.peek()!;
+    const tree = must(contexts.peek());
     const dest = "acct_1/art";
     host.catalog = [entry("dev.mini.sketch", "Sketch", true)];
     contexts.value = {

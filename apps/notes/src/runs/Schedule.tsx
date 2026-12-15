@@ -105,12 +105,18 @@ export function ScheduleForm({ recipe, inputs, current, shared, busy, onSave, on
       )}
       <ul class="run-sched-facts" aria-label="What will run">
         <li>{`Runs ${scheduleWords(form)}, while Mini is open. A run missed while Mini was closed runs once when it opens.`}</li>
-        <li>{`What runs: a copy of ${parts} as the note is now. Editing the note changes nothing until you update the schedule.`}</li>
-        <li>{`${mode.name} mode: ${mode.what}`}</li>
-        {asking.length > 0 && <li>{asking.length === 1 ? `Step ${asking[0]} asks you first, so it is skipped when the note runs on its own.` : `Steps ${asking.join(", ")} ask you first, so they are skipped when the note runs on its own.`}</li>}
-        {recipe.prompt && <li>The Agent part runs in the background; its answer shows under Recent runs.</li>}
-        {given.length > 0 && <li>{`With ${given.map((i) => `${i.label}: ${inputs[i.name]}`).join(", ")}.`}</li>}
       </ul>
+      {/* The rest of what will run, folded; open by itself when a step will be skipped, which a person must not miss. */}
+      <details class="set-disc run-sched-more" open={asking.length > 0}>
+        <summary>More about this schedule</summary>
+        <ul class="run-sched-facts">
+          <li>{`What runs: a copy of ${parts} as the note is now. Editing the note changes nothing until you update the schedule.`}</li>
+          <li>{`${mode.name} mode: ${mode.what}`}</li>
+          {asking.length > 0 && <li>{asking.length === 1 ? `Step ${asking[0]} asks you first, so it is skipped when the note runs on its own.` : `Steps ${asking.join(", ")} ask you first, so they are skipped when the note runs on its own.`}</li>}
+          {recipe.prompt && <li>The Agent part runs in the background; its answer shows under Recent runs.</li>}
+          {given.length > 0 && <li>{`With ${given.map((i) => `${i.label}: ${inputs[i.name]}`).join(", ")}.`}</li>}
+        </ul>
+      </details>
       {shared && (
         <div class="run-note warn">
           <Icon name="users" size={12} />

@@ -22,7 +22,7 @@ import { politeText, resetAnnouncements } from "../../state/announce";
 import { labKin, resetLabsForTest } from "../../state/labs";
 import { __resetRoomsForTests } from "../../state/roomsStore";
 import { folded, now, setSidebarLayout, sidebarEntries } from "../../state/sidebar";
-import { type SbEntry } from "../../state/sidebarModel";
+import type { SbEntry } from "../../state/sidebarModel";
 import { isNoHandler } from "../../state/uiFrames";
 import { apps, focusedId, layout, paletteOpen, sidebarSheet, toasts, winW } from "../../state/store";
 import { paletteCommands, runCommand } from "../commands";

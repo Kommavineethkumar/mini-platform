@@ -65,7 +65,7 @@ function useVersions(e: RichEntry) {
   const flight = useRef<VersionRead>();
   const [checking, setChecking] = useState<VersionRead>();
   const retrying = !!current && checking === current && current.visit === shown;
-  const retry = e.source.startsWith("portal:") && !!sourceFrom(e.source) && current?.unavailable && current.visit === shown && !versions.loading
+  const retry = e.source.startsWith("portal:") && sourceFrom(e.source) && current?.unavailable && current.visit === shown && !versions.loading
     ? async () => {
       const stillHere = () => mounted.current && visit.current === shown && contextKey(activeContext.peek()) === shown.context && reviewed.current === current;
       if (!stillHere() || flight.current?.visit === shown) return;

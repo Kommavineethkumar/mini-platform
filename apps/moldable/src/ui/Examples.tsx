@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Empty, Icon, Toggle } from "@mini/kit";
+import { Button, Empty, Icon, IconButton, Toggle } from "@mini/kit";
 import type { ExampleRow, ExampleStatus } from "../core/examples";
 import { listPages } from "../pages";
 import type { SurfaceProps } from "../services";
@@ -43,7 +43,7 @@ export function Examples(p: SurfaceProps) {
     <div class="sf sf-ex">
       <div class="sf-toolbar">
         <Button kind="primary" icon="play" onClick={() => void session.examples.runAll()}>Run all examples</Button>
-        <label class="sf-switch"><Toggle on={failedOnly} onChange={setFailedOnly} label="Failed only" /><span aria-hidden="true">Failed only</span></label>
+        {(failed.length > 0 || failedOnly) && <label class="sf-switch"><Toggle on={failedOnly} onChange={setFailedOnly} label="Failed only" /><span aria-hidden="true">Failed only</span></label>}
         <p role="status" class="sf-grow sf-summary">{summary}</p>
       </div>
       <div class="sf-scroll">
@@ -69,8 +69,8 @@ export function Examples(p: SurfaceProps) {
                 <td>{r.after.join(", ")}</td>
                 <td>{pageOf.get(r.origin ?? "")}</td>
                 <td class="sf-actions">
-                  <Button size="sm" label={`Run ${r.name}`} icon="play" onClick={() => void session.examples.run(r.name)}>Run</Button>
-                  <Button size="sm" label={`Inspect result of ${r.name}`} disabled={r.status !== "pass"} onClick={() => p.inspect(r.value, r.name)}>Inspect result</Button>
+                  <IconButton icon="play" label={`Run ${r.name}`} onClick={() => void session.examples.run(r.name)} />
+                  {r.status === "pass" && <IconButton icon="eye" label={`Inspect result of ${r.name}`} onClick={() => p.inspect(r.value, r.name)} />}
                 </td>
               </tr>
             ))}

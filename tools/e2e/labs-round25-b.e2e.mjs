@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, snap, startRealHost } from "./lib.mjs";
+import { check, done, snap, startRealHost, openLabsMore } from "./lib.mjs";
 
 const arg = (flag, fallback) => { const i = process.argv.indexOf(flag); return i > 0 ? process.argv[i + 1] : fallback; };
 const only = (process.env.LABS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -58,6 +58,7 @@ try {
   const openLabs = async () => {
     await page.getByRole("button", { name: "Settings", exact: true }).first().click();
     await page.getByText("Labs", { exact: true }).first().click();
+    await openLabsMore(page);
     await page.waitForSelector('[data-setting="lab-kin"] [role=switch]:not([disabled])');
   };
   const labSwitch = (id) => page.locator(`[data-setting="lab-${id}"] [role=switch]`);

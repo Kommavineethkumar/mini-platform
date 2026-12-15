@@ -10,7 +10,8 @@ type SkillRef = Pick<SkillInfo, "id" | "name" | "source" | "version" | "scope" |
 /** Adds `use` of `skill` to the run's record. A version already recorded for the id is kept: the first one governed. */
 export function noteSkill(run: Pick<Run, "skills">, skill: SkillRef, use: SkillUseKind): void {
   if (!skill.id || !skill.name) return;
-  const list = (run.skills ??= []);
+  run.skills ??= [];
+  const list = run.skills;
   const known = list.find((s) => s.id === skill.id && (s.version === skill.version || skill.version === undefined || s.version === undefined));
   if (known) {
     if (!known.uses.includes(use)) known.uses.push(use);

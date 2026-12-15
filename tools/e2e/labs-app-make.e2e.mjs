@@ -1,5 +1,5 @@
-// Labs owned by the making apps, in a real Mini: Canvas (Tag a bot on the board, Comments to the Agent, Review round, Doorway),
-// Builder (Set up by talking, First look, From sentence to app) and Creative (Doorway in Creative). For each: the feature is absent
+// Labs owned by the making apps, in a real Mini: Canvas (Tag a bot on the board, Comments to the Agent, Inspect and comment on shapes, People arriving and leaving),
+// Builder (Set up by talking, First look, From sentence to app) and Creative (People arriving and leaving in Creative). For each: the feature is absent
 // with the switch off, appears when the switch is turned on in Settings > Labs the way a person does it, and goes again when it is
 // turned off. The two Doorway labs need a teammate on a shared board, so here they are checked as far as one person can see: the
 // switch is honest about a missing app, flips once the app is installed, and the app opens clean with it on.
@@ -12,7 +12,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
-import { check, done, snap, startRealHost } from "./lib.mjs";
+import { check, done, snap, startRealHost, openLabsMore } from "./lib.mjs";
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
 const packages = resolve(arg("--packages-dir", "packages/.local"));
@@ -59,6 +59,7 @@ try {
   const openLabs = async () => {
     await page.getByRole("button", { name: "Settings", exact: true }).first().click();
     await page.getByText("Labs", { exact: true }).first().click();
+    await openLabsMore(page);
     await row("annotate").waitFor();
   };
   /** Flip a lab in Settings > Labs. The switch reads off and disabled until the app's settings have loaded, so wait for it first. */
@@ -150,7 +151,7 @@ try {
     assert.equal(await button("Comment for the Agent").count(), 0);
   });
 
-  await check("Review round: on, Inspect opens the shape's fields and its comments; off, there is no Inspect", async () => {
+  await check("Inspect and comment on shapes: on, Inspect opens the shape's fields and its comments; off, there is no Inspect", async () => {
     await setLab("review", true);
     await reopenCanvas();
     await click(220, 200);
@@ -184,7 +185,7 @@ try {
     await button(/^Comments/).first().click();
   });
 
-  await check("Doorway and Doorway in Creative: the switches flip once their apps are installed, and both apps open clean", async () => {
+  await check("People arriving and leaving, in Canvas and in Creative: the switches flip once their apps are installed, and both apps open clean", async () => {
     for (const id of ["doorway", "doorwaycreative"]) await setLab(id, true);
     await reopenCanvas();
     await board().waitFor();

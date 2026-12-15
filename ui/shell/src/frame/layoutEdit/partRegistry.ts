@@ -5,6 +5,7 @@
 import { ROW_IDS } from "../../pages/settings/search";
 import { TOPBAR_ACTION_PREFIX } from "../../state/layoutEdit";
 import { REMOTE_LABEL } from "../../pages";
+import { LAYOUTS } from "../../state/sidebarModel";
 
 /** One Settings row that styles a part: where it lives, and the words the popover shows for it. */
 export interface PartSetting {
@@ -28,6 +29,9 @@ export interface Part {
 /** The section names the popover's "Open … settings" uses, as the Settings page's list words them. */
 export const SECTION_LABELS: Record<string, string> = { appearance: "Appearance", general: "General", notifications: "Notifications" };
 
+/** "A, B or C." from the current layout names, so the sub-label follows renames in LAYOUTS. */
+const LAYOUT_NAMES = ((names: string[]) => `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}.`)(LAYOUTS.map((l) => l.label));
+
 // The rows, worded once and shared by the parts that use them.
 const S = {
   look: { section: "appearance", row: "look", title: "Look", sub: "Classic, or Liquid Glass for the bars and surfaces." },
@@ -38,7 +42,7 @@ const S = {
   contrast: { section: "appearance", row: "contrast", title: "Increase contrast", sub: "Stronger borders and secondary text." },
   transparency: { section: "appearance", row: "transparency", title: "Reduce transparency", sub: "Glass and menus turn solid." },
   appLooks: { section: "appearance", row: "app-looks", title: "Per-app looks", sub: "An app's own accent on its pane." },
-  sidebarLayout: { section: "appearance", row: "sidebar-layout", title: "Sidebar layout", sub: "Thread, Browser, Day or Stacks." },
+  sidebarLayout: { section: "appearance", row: "sidebar-layout", title: "Sidebar layout", sub: LAYOUT_NAMES },
   sidebar: { section: "appearance", row: "sidebar", title: "Sidebar", sub: "Collapse the sidebar for more room." },
   sidebarHover: { section: "appearance", row: "sidebar-hover", title: "Sidebar hover reveal", sub: "Show it when the pointer rests at the edge. Off while presenting, locked or in Glance-safe." },
   sidebarColor: { section: "appearance", row: "sidebar-color", title: "Sidebar color", sub: "Tint the sidebar's glass." },

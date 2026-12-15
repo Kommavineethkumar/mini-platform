@@ -239,7 +239,7 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
           <p>Portal has not confirmed this proposal. The original send could still arrive.</p>
           {!missing.dismiss ? <Button disabled={busy} onClick={() => {
             if (!lock.current && current() && currentMissing.current === missing) setMissing({ ...missing, dismiss: true });
-          }}>Dismiss local check</Button> : <>
+          }}>Forget on this device</Button> : <>
             <p>This does not cancel the original send.</p>
             <Button disabled={busy} onClick={() => {
               if (currentMissing.current !== missing) return;
@@ -283,8 +283,9 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
               }}>Remove</Button>
           </li>)}</ul>
         </section>}
-        {options && <ul aria-label="Work orders available to review">{options.orders.map(row => <li key={row.workOrderId}>
-          <Checkbox label={`${row.label} · ${row.recipient.name} · ${row.status} · ${row.workOrderId.slice(-8)}`}
+        {options && <ul aria-label="Work orders available to review">{options.orders.map(row => <li key={row.workOrderId} title={row.workOrderId}>
+          {/* The short id only shows when two orders on the page would otherwise read the same. */}
+          <Checkbox label={<>{row.label} · {row.recipient.name} <span class="muted">· {row.status}{options.orders.some(o => o !== row && o.label === row.label && o.recipient.name === row.recipient.name) ? ` · ${row.workOrderId.slice(-8)}` : ""}</span></>}
             checked={selected.some(r => r.workOrderId === row.workOrderId)} disabled={busy || !!discard}
             onChange={on => changeSelection(row, on)} />
         </li>)}</ul>}

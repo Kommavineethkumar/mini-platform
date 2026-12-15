@@ -5,7 +5,7 @@ import { TOOL_TEMPLATES } from "../src/core/samples";
 import { requestNav } from "../src/ui/nav";
 import { Tools } from "../src/ui/Tools";
 import { makeProps } from "./surface-fixtures";
-import { click, mount, settle } from "./ui-helpers";
+import { click, menuItem, mount, must, settle } from "./ui-helpers";
 
 let current: ReturnType<typeof mount> | undefined;
 afterEach(() => current?.unmount());
@@ -26,14 +26,21 @@ describe("Tools", () => {
     const t = await open();
     expect(t.ui.host.textContent).toContain("A view is a custom tab for a kind of object.");
     expect(t.ui.host.textContent).toContain("No views yet. Start from a template.");
-    expect(t.ui.qa("select option").map((o) => o.textContent)).toEqual(TOOL_TEMPLATES.map((x) => x.title));
+    await click(t.ui.byText("button", "New view"));
+    const rows = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(rows).toHaveLength(TOOL_TEMPLATES.length);
+    for (const [i, row] of rows.entries()) expect(row.textContent?.startsWith(must(TOOL_TEMPLATES[i]).title)).toBe(true);
   });
 
   it("creates a view from the chosen template with a unique id, and a second one does not collide", async () => {
     const t = await open();
-    await click(t.ui.byText("button", "New view"));
-    await click(t.ui.byText("button", "New view"));
-    await settle();
+    const fromFirstTemplate = async () => {
+      await click(t.ui.byText("button", "New view"));
+      await click(document.querySelector<HTMLElement>('[role="menuitem"]'));
+      await settle();
+    };
+    await fromFirstTemplate();
+    await fromFirstTemplate();
     expect(t.services.session.listTools().map((x) => x.id)).toEqual([TOOL_TEMPLATES[0].id, `${TOOL_TEMPLATES[0].id}-2`]);
     expect(t.services.session.views.list().filter((d) => d.origin === "tool")).toHaveLength(2);
   });
@@ -61,9 +68,18 @@ describe("Tools", () => {
       await services.session.run("const letters = ['a', 'b']; const n = 5;");
       await services.session.saveTool({ id: "l", title: "L", source: VIEW("L"), enabled: true });
     });
-    const select = t.ui.q('section[aria-label="Preview"] select') as HTMLSelectElement;
-    expect([...select.options].map((o) => o.value)).toEqual(["letters"]);
+    expect(t.ui.q('section[aria-label="Preview"] select')).toBeNull();
+    expect(must(t.ui.q('section[aria-label="Preview"]')).textContent).toContain("Shows letters from Play.");
     expect(t.ui.q('section[aria-label="Preview"] [role="listbox"]')!.textContent).toContain("a");
+  });
+
+  it("lets a person pick which variable to preview when several fit", async () => {
+    const t = await open(async ({ services }) => {
+      await services.session.run("const letters = ['a', 'b']; const more = ['c'];");
+      await services.session.saveTool({ id: "l", title: "L", source: VIEW("L"), enabled: true });
+    });
+    const select = t.ui.q('section[aria-label="Preview"] select') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(["letters", "more"]);
   });
 
   it("says so when no variable fits", async () => {
@@ -73,14 +89,28 @@ describe("Tools", () => {
 
   it("duplicates, and deletes after confirming", async () => {
     const t = await open(async ({ services }) => { await services.session.saveTool({ id: "a", title: "A", source: VIEW("A"), enabled: true }); });
-    await click(t.ui.byText("button", "Duplicate"));
+    const more = () => click(t.ui.q('.sf-tool-edit .sf-toolbar button[aria-label="More"]'));
+    await more();
+    await click(menuItem("Duplicate"));
     await settle();
     expect(titles(t.ui)).toEqual(["A", "A copy"]);
-    await click(t.ui.byText("button", "Delete"));
+    await more();
+    await click(menuItem("Delete view"));
     expect(document.querySelector('[role="dialog"]')!.textContent).toContain("Delete this view?");
     await click([...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].find((b) => b.textContent === "Delete view")!);
     await settle();
     expect(t.services.session.listTools().map((x) => x.id)).toEqual(["a"]);
+  });
+
+  it("has one primary: New view while there is no view, then Save", async () => {
+    const empty = await open();
+    expect(must(empty.ui.byText("button", "New view")).classList.contains("primary")).toBe(true);
+    empty.ui.unmount();
+    const t = await open(async ({ services }) => { await services.session.saveTool({ id: "a", title: "A", source: VIEW("A"), enabled: true }); });
+    expect(must(t.ui.byText("button", "New view")).classList.contains("primary")).toBe(false);
+    expect(must(t.ui.byText("button", "Save")).classList.contains("primary")).toBe(true);
+    expect(t.ui.host.textContent).not.toContain("Priority");
+    expect(must(t.ui.q(".sf-tool-title")).getAttribute("title")).toBe("Tab order: 3");
   });
 
   it("selects the view a navigation request names", async () => {

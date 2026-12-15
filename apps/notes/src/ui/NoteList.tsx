@@ -3,13 +3,14 @@
 // Four pieces rather than one component: test/pointParts.test.ts reads App.tsx for the regions the part map names
 // (`note-list`, `note-list/header`, `note-list/items`), so the three elements that carry those marks stay in App.tsx and
 // these are what goes inside and between them. Every piece takes the same `NoteListProps`.
-import type { Dispatch, StateUpdater } from "preact/hooks";
+import { useEffect, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import { Badge, Button, Chip, Empty, ErrorNote, Field, Icon, IconButton, Skeleton, type CollabRoomState } from "@mini/kit";
 import { scopeName, type NotesArrangement, type NotesRoom } from "../collab";
 import type { Note, NoteKind, NoteView, SearchHit } from "../core";
 import { ALL_KINDS_LABEL, KIND_PLURAL, type KindFilter } from "../kinds";
+import { TAG_LIMIT, visibleTags } from "./tagChips";
 import { NoteRow } from "../NoteRow";
 import type { PurgeChoice, Ref, Sel } from "./types";
 
@@ -64,6 +65,19 @@ export function TrashListHead({ closeTrash, setConfirmPurge, trash, purging, tra
 
 /** Between the header and the rows: the kind and tag chips, and whatever could not be read (with its retry). */
 export function NoteListNotices({ inTrash, railOn, kinds, kind, setKind, tags, tag, pickTag, setTag, error, setError, load, loadTrash, listError, setListError, notes, hits, query, retryableSearch, workspace, setHits, setSearchAttempt, trashError }: NoteListProps) {
+  // The most-used tags show; "+N more" opens the rest in place.
+  const [allTags, setAllTags] = useState(false);
+  const { shown: shownTags, hidden: hiddenTags } = visibleTags(tags, tag, allTags);
+  // The chip that was pressed goes away, so the keyboard moves on: to the first tag that came into view, or back to "+N more".
+  const tagsRef = useRef<HTMLDivElement>(null);
+  const moved = useRef(false);
+  useEffect(() => {
+    if (!moved.current) return;
+    moved.current = false;
+    const group = tagsRef.current;
+    (allTags ? group?.querySelectorAll<HTMLElement>("button[aria-pressed]")[TAG_LIMIT] : group?.querySelector<HTMLElement>('button[aria-expanded="false"]'))?.focus();
+  }, [allTags]);
+  const foldTags = (all: boolean) => { moved.current = true; setAllTags(all); };
   return (
     <>
       {!inTrash && !railOn && kinds.length > 0 && (
@@ -76,10 +90,12 @@ export function NoteListNotices({ inTrash, railOn, kinds, kind, setKind, tags, t
         </div>
       )}
       {!inTrash && tags.length > 0 && (
-        <div class="tags" role="group" aria-label="Filter by tag" data-mini-region="note-list/tags" data-mini-region-label="Tag filters">
-          {tags.map((t) => (
+        <div ref={tagsRef} class="tags" role="group" aria-label="Filter by tag" data-mini-region="note-list/tags" data-mini-region-label="Tag filters">
+          {shownTags.map((t) => (
             <Chip key={t.tag} pressed={tag === t.tag} count={t.count > 0 ? t.count : undefined} onClick={() => pickTag(t.tag)}>#{t.tag}</Chip>
           ))}
+          {hiddenTags > 0 && <Chip expanded={false} title={`Show all ${tags.length} tags`} onClick={() => foldTags(true)}>+{hiddenTags} more</Chip>}
+          {allTags && tags.length > TAG_LIMIT + 1 && <Chip expanded onClick={() => foldTags(false)}>Show fewer</Chip>}
           {tag && <Chip icon="x" onClick={() => setTag(null)}>Clear filter</Chip>}
         </div>
       )}

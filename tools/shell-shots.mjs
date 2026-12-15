@@ -556,9 +556,13 @@ try {
     await page.keyboard.press("Escape");
 
     await openCore("library");
-    await page.waitForSelector(".kind-chips");
-    check((await page.locator(".kind-chip").allTextContents()).map((t) => t.replace(/\s*\d+$/, "")).join(",") === "All,Apps,Add-ons,Services,Packs,Extensions", "the Library has the kind chips");
-    check((await page.locator(`.upd-btn[data-app="${FIXTURE}"]`).count()) >= 1, "the Library card has the update icon");
+    await page.waitForSelector(".lib-card");
+    // Kind chips show only for kinds that have apps (the row hides when there is just one kind); the order stays.
+    const kindChips = (await page.locator(".kind-chip").allTextContents()).map((t) => t.replace(/\s*\d+$/, ""));
+    const KIND_ORDER = ["All", "Apps", "Add-ons", "Services", "Packs", "Extensions"];
+    check(kindChips.length === 0 || (kindChips[0] === "All" && kindChips.every((t, i) => KIND_ORDER.indexOf(t) > (i === 0 ? -1 : KIND_ORDER.indexOf(kindChips[i - 1])))), "the Library kind chips are in order and only for kinds it has");
+    // The card offers one update control: the "Update" button (review flow); the one-click icon stays on the launcher tile.
+    check((await page.locator(`.lib-card:has(.upd-btn[data-app="${FIXTURE}"]), .lib-card:has(button[aria-label^="Update "])`).count()) >= 1, "the Library card offers the update");
     await snap("22-library-kinds-and-update-card");
 
     await openCore("library", { appId: FIXTURE });

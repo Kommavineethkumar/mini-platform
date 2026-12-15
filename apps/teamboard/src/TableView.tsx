@@ -13,6 +13,8 @@ import { isDay, shortDay } from "./plan";
 /** The most custom fields shown as their own columns; the rest are in the task. */
 const MAX_FIELD_COLUMNS = 4;
 
+// Words for the built-in sort keys, so the table caption never reads a raw key.
+const BUILT_IN_SORT_NAMES: Record<string, string> = { column: "Status", due: "Due", title: "Title", assignee: "Assignee", milestone: "Milestone" };
 /** A dense, sortable list of the tasks on the board. Rows open the task; the status can be changed in place. */
 export function TableView(p: {
   tasks: Task[]; columns: Column[]; defs: FieldDef[]; people: Person[]; today: string; sort: Sort | null; canWrite: boolean; selected: string | null;
@@ -29,7 +31,7 @@ export function TableView(p: {
   const rows = useMemo(() => sortTasks(p.tasks, sort, { columns: p.columns, defs: p.defs, people: p.people, milestones: p.milestones }), [p.tasks, sort, p.columns, p.defs, p.people, p.milestones]);
   const msName = (t: Task) => (t.milestoneId ? p.milestones?.find((m) => m.id === t.milestoneId)?.title ?? null : null);
   const showMs = (p.milestones?.length ?? 0) > 0 || p.tasks.some((t) => t.milestoneId);
-  const colName = (id: string) => p.columns.find((c) => c.id === id)?.name ?? id;
+  const colName = (id: string) => p.columns.find((c) => c.id === id)?.name ?? "Unknown column";
   const head = (key: string, title: string, cls = "") => {
     const direction = sort?.key === key ? sort.dir : undefined;
     return (
@@ -45,7 +47,7 @@ export function TableView(p: {
     <div class="tv-wrap">
       {p.addSlot}
       <table class="tv">
-        <caption class="tb-sr">Tasks{sort ? `, sorted by ${sortedField?.name ?? sort.key} ${sort.dir === "asc" ? "ascending" : "descending"}` : ""}</caption>
+        <caption class="tb-sr">Tasks{sort ? `, sorted by ${sortedField?.name ?? BUILT_IN_SORT_NAMES[sort.key] ?? sort.key} ${sort.dir === "asc" ? "ascending" : "descending"}` : ""}</caption>
         <thead>
           <tr>
             {head("title", "Title", "tv-c-title")}

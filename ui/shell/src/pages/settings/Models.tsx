@@ -13,7 +13,7 @@ import { ConfirmDialog, ErrorState, Loading, useStagedFix } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { PROVIDER_KINDS, ROUTING_TASKS, detectedActions, detectedChip, detectedSub, kindLabel, modelOptions, hasSpeech, providerBody, validateProvider, type ProviderForm, type ProviderKind } from "./modelsLogic";
 import { AcpRegistry } from "./AcpRegistry";
-import { AgentHarness } from "./AgentHarness";
+import { AgentHarness, EnableRuntimeDialog } from "./AgentHarness";
 import { HARNESS_LINES, RUNTIME_PRESETS, protocolOf, type RuntimePreset } from "./harnessLogic";
 import { Choice, ChoiceGroup, MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { QuotaMeters } from "./QuotaMeters";
@@ -377,13 +377,8 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
       </details>}
     </div>)}
     <ErrorNote error={registrations.error ?? (!adding && !enabling ? action.error : undefined)} />
-    {enabling && <Dialog title={`Enable ${enabling.name} in Agent?`} width={500}
-      onClose={() => { if (!action.busy) setEnabling(undefined); }}
-      footer={<><Button disabled={action.busy} onClick={() => setEnabling(undefined)}>Cancel</Button>
-        <Button kind="primary" disabled={action.busy} onClick={() => void setTurns(enabling, true)}>Enable</Button></>}>
-      <p>Mini will send the conversation to this runtime. Enable commands you trust. The runtime can have its own tools, permissions, and billing.</p>
-      <ErrorNote error={action.error} />
-    </Dialog>}
+    {enabling && <EnableRuntimeDialog name={enabling.name} busy={action.busy} error={action.error} confirm="Enable"
+      onCancel={() => setEnabling(undefined)} onConfirm={() => void setTurns(enabling, true)} />}
     {adding && <Dialog title="Register agent provider" width={520} onClose={() => setAdding(false)} footer={<>
       <Button onClick={() => setAdding(false)} disabled={action.busy}>Cancel</Button>
       <Button kind="primary" onClick={add} disabled={action.busy || !name.trim() || !command.trim()}>Register</Button>

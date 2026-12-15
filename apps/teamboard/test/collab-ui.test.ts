@@ -116,6 +116,18 @@ const type = async (el: HTMLInputElement, value: string) => { el.value = value; 
 const key = async (k: string, target: Element = document.body, init: KeyboardEventInit = {}) => { await act(async () => { target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...init })); }); };
 const titles = () => [...host.querySelectorAll("[data-task]")].map((n) => n.querySelector(".t-title")?.textContent ?? n.textContent);
 const button = (text: string, root: ParentNode = document) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith(text)) as HTMLButtonElement;
+// The board's More menu (⋯, last in the toolbar) holds Share snapshot, Milestones, Board settings, Mentions, Keyboard shortcuts and Refresh board.
+const viaMore = async (row: string) => {
+  await act(() => must(host.querySelector<HTMLButtonElement>('[data-mini-region="toolbar"] button[aria-label="More"]'), "More").click());
+  const rows = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="Board actions"] [role="menuitem"]')];
+  await act(() => must(rows.find((b) => b.textContent?.trim().startsWith(row)), row).click());
+};
+const refreshBoard = () => viaMore("Refresh board");
+// Mentions opens from More as a disclosure under the toolbar, already open.
+const openMentions = async () => {
+  await viaMore("Mentions");
+  return must([...host.querySelectorAll("details")].find(node => node.querySelector("summary")?.textContent === "Mentions"), "Mentions");
+};
 
 async function mount(context = ctx) {
   const { Board } = await import("../src/Board");
@@ -199,7 +211,7 @@ describe("organisation board", () => {
     const original = must(tasks.find(t => t.id === "completed"));
     tasks = tasks.map(t => t === original ? { ...t, column:"todo", updatedAt:t.updatedAt + 1 } : t);
     const reads = boardCalls;
-    await act(() => must(host.querySelector<HTMLButtonElement>('button[aria-label="Refresh board"]')).click());
+    await refreshBoard();
     await vi.waitFor(() => expect(badge("completed")?.classList.contains("overdue")).toBe(true));
     expect(badge("completed")?.textContent).toMatch(/^Overdue /);
     expect(badge("open")?.classList.contains("overdue")).toBe(true);
@@ -256,7 +268,7 @@ describe("organisation board", () => {
     expect(host.querySelector("thead .tv-c-due")?.getAttribute("aria-sort")).toBe("descending");
     const reads = boardCalls;
     tasks = tasks.map(t => t.id === "completed" ? { ...t, column: "todo", updatedAt: t.updatedAt + 1 } : t);
-    await act(() => must(host.querySelector<HTMLButtonElement>('button[aria-label="Refresh board"]')).click());
+    await refreshBoard();
     await vi.waitFor(() => expect(row("completed").querySelector("select")?.value).toBe("todo"));
     assertOverdue("completed");
     assertOverdue("open");
@@ -486,10 +498,10 @@ describe("organisation board", () => {
       await flush();
       expect(title()).toBe("Fix login redirect");
       expect(select().value).toBe("");
-      expect(host.textContent).toContain("Choose the teammate again to resume following.");
+      expect(host.textContent).toContain("Choose them again to keep following.");
       await act(() => choose(returned.session));
       await vi.waitFor(() => expect(title()).toBe("Write release notes"));
-      expect(host.textContent).not.toContain("Choose the teammate again to resume following.");
+      expect(host.textContent).not.toContain("Choose them again to keep following.");
       expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
     } finally {
       await act(() => render(null, host));
@@ -550,11 +562,11 @@ describe("organisation board", () => {
       } else {
         expect(task()).toBe("Fix login redirect");
         expect(follow().value).toBe("");
-        expect(host.textContent).toContain("Choose the teammate again to resume following.");
+        expect(host.textContent).toContain("Choose them again to keep following.");
         await act(() => pick());
         await vi.waitFor(() => expect(task()).toBe("Write release notes"));
       }
-      expect(host.textContent).not.toContain("Choose the teammate again to resume following.");
+      expect(host.textContent).not.toContain("Choose them again to keep following.");
       expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
     } finally {
       await act(() => render(null, host));
@@ -650,7 +662,7 @@ describe("organisation board", () => {
       expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
 
       tasks.push(mk("new-task", "Teammate's new card", "todo", 2));
-      await act(() => must(host.querySelector<HTMLButtonElement>('[aria-label="Refresh board"]')).click());
+      await refreshBoard();
       await vi.waitFor(() => expect(host.querySelector('[data-task="new-task"]')).not.toBeNull());
       expect(title()).toBe("Fix login redirect");
       await act(() => publishSelection("new-task"));
@@ -930,7 +942,7 @@ describe("organisation board", () => {
         expect(column()).toMatch(/^Done,/);
         expect(reads()).toHaveLength(0);
         expect(checks()).not.toContain("task-1");
-        expect(button("Check Portal")).toBeUndefined();
+        expect(button("Check again")).toBeUndefined();
         expect(host.querySelector(".tb-undo")).not.toBeNull();
         return;
       }
@@ -944,7 +956,7 @@ describe("organisation board", () => {
       // Later the already-sent move is recorded. The saved exact check recovers it without replay.
       recorded = true;
       task.column = "done";
-      await act(async () => { must(button("Check Portal"), "saved completion check").click(); });
+      await act(async () => { must(button("Check again"), "saved completion check").click(); });
       await flush();
       expect(reads()).toHaveLength(2);
       expect(writes()).toHaveLength(1);
@@ -987,19 +999,19 @@ describe("organisation board", () => {
     await act(async () => render(null, host));
     reviewer = "u2";
     await mount();
-    expect(button("Check Portal")).toBeUndefined();
+    expect(button("Check again")).toBeUndefined();
     expect(reads()).toBe(1);
     await act(async () => render(null, host));
     reviewer = "u1";
     online = true;
     await mount();
     expect(reads()).toBe(1);
-    await act(async () => { must(button("Check Portal"), "reopened completion check").click(); });
+    await act(async () => { must(button("Check again"), "reopened completion check").click(); });
     await flush();
     expect(reads()).toBe(2);
     expect(sdk.mini.portal.request.mock.calls.filter(([, method, route]) => method === "PATCH" && route === "tasks/t5")).toHaveLength(1);
     expect(sdk.mini.ui.toast).toHaveBeenCalledWith("Portal recorded your review of this task version.");
-    expect(button("Check Portal")).toBeUndefined();
+    expect(button("Check again")).toBeUndefined();
     expect(host.querySelector(".tb-undo")).toBeNull();
   });
 
@@ -1247,7 +1259,7 @@ describe("organisation board", () => {
         expect(moves()).toHaveLength(1);
         if (scenario !== "no newer board read") {
           tasks = tasks.map(task => task.id === before.id ? { ...task, title: latestTitle, column: nextColumn, updatedAt: 3 } : task);
-          await act(() => must(host.querySelector<HTMLButtonElement>('button[aria-label="Refresh board"]')).click());
+          await refreshBoard();
           await vi.waitFor(() => expect(title(before.id)).toBe(latestTitle));
           expect(column(before.id)).toContain(nextColumn === "review" ? "Review" : "Doing");
         }
@@ -1373,7 +1385,7 @@ describe("organisation board", () => {
   it("reloads when a teammate changes a task, and polls slowly while live", async () => {
     await mount();
     const before = boardCalls;
-    expect(host.textContent).toContain("Live");
+    expect(host.querySelector(".tb-sync")?.getAttribute("aria-label")).toMatch(/^Live/);
     tasks.push(mk("t9", "Added by a teammate", "todo", 5));
     await act(async () => { for (const cb of must(sdk.handlers.get("portal.invalidate"), "sdk.handlers.get(\"portal.invalidate\")")) cb({ type: "portal.invalidate", account: "acct", orgId: "org_1", scopes: ["tasks"], workspaceIds: ["ws_1"], projectIds: ["prj_1"], seq: 3 }); });
     await wait(400);
@@ -1435,7 +1447,7 @@ describe("organisation board", () => {
     });
     expect([...host.querySelectorAll("[data-task]")].map(row => row.getAttribute("data-task"))).toEqual(ids);
     const reads = sdk.mini.portal.request.mock.calls.length;
-    await act(() => must(button("Share snapshot", host)).click());
+    await viaMore("Share snapshot");
     const dialog = must(document.querySelector('[role="dialog"][aria-label="Share a snapshot"]'));
     expect(dialog.querySelector(".tb-share-sum")?.textContent).toBe(`${ids.length} of 4 tasks, filtered by ${description}. It does not change when the board does.`);
     expect(dialog.querySelector<HTMLInputElement>('input[type="text"]')?.value)
@@ -1447,7 +1459,7 @@ describe("organisation board", () => {
   it("shares a snapshot of the filtered board through the portal", async () => {
     await mount();
     await act(async () => { ([...host.querySelectorAll('[aria-label="Quick filters"] button')].find((c) => c.textContent?.startsWith("Overdue")) as HTMLButtonElement).click(); });
-    await act(async () => { button("Share snapshot", host).click(); });
+    await viaMore("Share snapshot");
     const dialog = must(document.querySelector('[role="dialog"]'), "document.querySelector('[role=\"dialog\"]'");
     expect(dialog.textContent).toContain("1 of 4 tasks, filtered by Overdue");
     await act(async () => { button("Share snapshot", dialog).click(); });
@@ -1465,7 +1477,7 @@ describe("organisation board", () => {
 
   it("does not share a board snapshot after Cancel even before the dialog repaints", async () => {
     await mount();
-    await act(() => { button("Share snapshot", host).click(); });
+    await viaMore("Share snapshot");
     const dialog = must(document.querySelector('[role="dialog"]'));
     await act(async () => {
       const priorShare = button("Share snapshot", dialog);
@@ -1478,7 +1490,7 @@ describe("organisation board", () => {
     expect(sdk.mini.ui.toast).not.toHaveBeenCalled();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
 
-    await act(() => { button("Share snapshot", host).click(); });
+    await viaMore("Share snapshot");
     const reopened = must(document.querySelector('[role="dialog"]'));
     await act(async () => { const share = button("Share snapshot", reopened); share.click(); share.click(); });
     await flush();
@@ -1495,7 +1507,7 @@ describe("organisation board", () => {
       if (method === "POST" && path.endsWith("/snapshots")) await gate;
       return base(a, method, path, body);
     });
-    await act(async () => { button("Share snapshot", host).click(); });
+    await viaMore("Share snapshot");
     const dialog = must(document.querySelector('[role="dialog"]'));
     const title = must(dialog.querySelector<HTMLInputElement>('input[type="text"]'));
     const notes = must(dialog.querySelector<HTMLInputElement>('input[type="checkbox"]'));
@@ -1526,7 +1538,7 @@ describe("organisation board", () => {
   it("shows which task holds a secret when the portal refuses the snapshot", async () => {
     refuse = Object.assign(new Error("invalid input"), { code: "invalid_input", detail: { reason: "secret_detected", paths: ["body.tasks[0].notes"] } });
     await mount();
-    await act(async () => { button("Share snapshot", host).click(); });
+    await viaMore("Share snapshot");
     const dialog = must(document.querySelector('[role="dialog"]'), "document.querySelector('[role=\"dialog\"]'");
     await act(async () => { button("Share snapshot", dialog).click(); });
     await flush();
@@ -1585,9 +1597,8 @@ describe("organisation board", () => {
 
   it("the refresh button is labelled", async () => {
     await mount();
-    const b = host.querySelector('button[aria-label="Refresh board"]') as HTMLButtonElement;
     const before = boardCalls;
-    await act(async () => { b.click(); });
+    await refreshBoard();
     await flush();
     expect(boardCalls).toBe(before + 1);
   });
@@ -2585,12 +2596,11 @@ it.each(["stale data", "stale error"] as const)("does not let an older Board ref
     }
     return response;
   });
-  const refresh = must(host.querySelector<HTMLButtonElement>('button[aria-label="Refresh board"]'), "Refresh board");
   try {
-    await act(() => refresh.click());
+    await refreshBoard();
     await vi.waitFor(() => expect(boardReads).toBe(1));
     tasks.push(mk("newer", "Teammate's latest task", "todo", 10));
-    await act(() => refresh.click());
+    await refreshBoard();
     await vi.waitFor(() => expect(titles()).toContain("Teammate's latest task"));
     await act(async () => { release(); await held; });
     await flush();
@@ -2704,8 +2714,7 @@ it("keeps a task draft and leaves another task's mention unread until deliberate
     return initial(account, method, path, body);
   });
   await mount();
-  const details = must([...host.querySelectorAll("details")].find(node => node.querySelector("summary")?.textContent === "Mentions inbox"));
-  await act(() => { details.open = true; details.dispatchEvent(new Event("toggle")); });
+  const details = await openMentions();
   const openMention = () => must([...details.querySelectorAll("button")].find(b => b.textContent?.trim() === "Open task"));
   await vi.waitFor(() => expect(details.textContent).toContain("Unread"));
   await act(() => must(host.querySelector<HTMLElement>('[data-task="t1"]')).click());
@@ -2752,12 +2761,10 @@ it.each([true, false])("keeps mention readback honest when the read update ackno
     return initial(account, method, path, body);
   });
   await mount();
-  const details = must([...host.querySelectorAll("details")]
-    .find(node => node.querySelector("summary")?.textContent === "Mentions inbox"));
+  const details = await openMentions();
   const row = (body: string) => must([...details.querySelectorAll("p")]
     .find(el => el.textContent?.includes(body)), body);
   const openMention = () => must(button("Open task", row(mention.body)), "exact open mention");
-  await act(() => { details.open = true; details.dispatchEvent(new Event("toggle")); });
   await vi.waitFor(() => expect(row(mention.body).textContent).toContain("Unread"));
   const firstListCount = list.mock.calls.length;
   await act(() => openMention().click());
@@ -2810,14 +2817,13 @@ it.each(["present", "removed"] as const)("uses the latest confirmed board when a
   });
   await mount();
   const card = () => host.querySelector('[data-task="newly-mentioned"]');
-  const details = must([...host.querySelectorAll("details")].find(node => node.querySelector("summary")?.textContent === "Mentions inbox"));
-  const refresh = must(host.querySelector<HTMLButtonElement>('button[aria-label="Refresh board"]'));
+  let details: HTMLDetailsElement;
   const taskNotes = () => host.querySelector<HTMLTextAreaElement>("#ts-notes")?.value;
   try {
     expect(card()).toBeNull();
     await act(() => must(host.querySelector<HTMLElement>('[data-task="t1"]')).click());
     await vi.waitFor(() => expect(taskNotes()).toBe("Bounces to sign-in"));
-    await act(() => { details.open = true; details.dispatchEvent(new Event("toggle")); });
+    details = await openMentions();
     await vi.waitFor(() => expect(details.textContent).toContain("Unread"));
     await act(() => must(button("Open task", details)).click());
     expect(lookup).toHaveBeenCalledTimes(1);
@@ -2825,11 +2831,11 @@ it.each(["present", "removed"] as const)("uses the latest confirmed board when a
 
     const reads = boardCalls;
     tasks.push(target);
-    await act(() => refresh.click());
+    await refreshBoard();
     await vi.waitFor(() => expect(card()).not.toBeNull());
     if (state === "removed") {
       tasks = tasks.filter(task => task !== target);
-      await act(() => refresh.click());
+      await refreshBoard();
       await vi.waitFor(() => expect(card()).toBeNull());
     }
     await act(async () => { release(); await held; });
@@ -2867,8 +2873,7 @@ it("keeps an off-board mention unread after requesting the exact board route", a
     return initial(account, method, path, body);
   });
   await mount();
-  const details = must([...host.querySelectorAll("details")].find(node => node.querySelector("summary")?.textContent === "Mentions inbox"));
-  await act(() => { details.open = true; details.dispatchEvent(new Event("toggle")); });
+  const details = await openMentions();
   const openMention = () => must([...details.querySelectorAll("button")].find(button => button.textContent?.trim() === "Open task"));
   await vi.waitFor(() => expect(details.textContent).toContain("Unread"));
   await act(() => openMention().click());
@@ -2903,8 +2908,7 @@ it("keeps an open milestone draft through a failed board refresh", async () => {
     return initial(account, method, path, body);
   });
   await mount();
-  const manage = must(host.querySelector<HTMLButtonElement>('button[aria-label="Manage milestones"]'));
-  await act(() => manage.click());
+  await viaMore("Milestones");
   await vi.waitFor(() => expect(host.querySelector(".ms-row")).not.toBeNull());
   await act(() => must(host.querySelector<HTMLButtonElement>(".ms-row")).click());
   const description = must(host.querySelector<HTMLTextAreaElement>("#ms-desc"), "milestone description");
@@ -2935,7 +2939,8 @@ it.each([true, false])("marks a shared Board as last confirmed after a failed te
   const original = must(sdk.mini.portal.request.getMockImplementation());
   tasks = hasCard ? [mk("existing", "Already confirmed", "todo", 0)] : [];
   await mount();
-  const status = () => must(host.querySelector(".tb-sync"), "Board sync status").textContent;
+  // The sync state is a dot; its words (and the time of the last good read) are its label and tooltip.
+  const status = () => must(host.querySelector(".tb-sync"), "Board sync status").getAttribute("aria-label");
   const liveStatus = status();
   expect(liveStatus).toMatch(/^Live/);
   const oldTitles = titles();
@@ -2961,7 +2966,7 @@ it.each([true, false])("marks a shared Board as last confirmed after a failed te
     await vi.waitFor(() => expect(reads).toBe(1));
     await flush();
     expect(host.textContent).toContain(`Showing the last confirmed board. ${mightFail}`);
-    expect(status()).toBe(liveStatus?.replace(/^Live/, "Last confirmed"));
+    expect(status()).toBe(liveStatus?.replace(/^Live: changes from your team appear as they happen/, "Last confirmed: the board could not refresh"));
     expect(titles()).toEqual(oldTitles);
     if (!hasCard) expect(host.querySelector(".tb-empty")?.textContent).toContain("Current task list unavailable");
 
@@ -2994,13 +2999,12 @@ it("keeps last confirmed Team Board cards visible and reports a failed deliberat
     if (method === "GET" && path.endsWith("/board") && unavailable) throw Error("Board temporarily unavailable");
     return original(account, method, path, body);
   });
-  const refresh = () => must(host.querySelector<HTMLButtonElement>('[aria-label="Refresh board"]'));
-  await act(() => refresh().click());
+  await refreshBoard();
   await vi.waitFor(() => expect(host.textContent).toContain("Board temporarily unavailable"));
   expect(host.textContent).toContain("Showing the last confirmed board.");
   expect(host.querySelector('[data-task="t1"]')).not.toBeNull();
   unavailable = false;
-  await act(() => refresh().click());
+  await refreshBoard();
   await vi.waitFor(() => expect(host.textContent).not.toContain("Board temporarily unavailable"));
   expect(host.querySelector('[data-task="t1"]')).not.toBeNull();
   expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "POST")).toEqual([]);
@@ -3009,7 +3013,6 @@ it("keeps last confirmed Team Board cards visible and reports a failed deliberat
 it("does not call the last empty Team Board current after a failed refresh", async () => {
   tasks = [];
   await mount();
-  const refresh = () => must(host.querySelector<HTMLButtonElement>('[aria-label="Refresh board"]'));
   const empty = () => must(host.querySelector(".tb-empty"));
   expect(empty().textContent).toContain("No tasks yet");
   expect(empty().textContent).toContain("Add the first task for your team");
@@ -3026,7 +3029,7 @@ it("does not call the last empty Team Board current after a failed refresh", asy
   });
   // A teammate adds work while our last confirmed board still has no tasks.
   tasks = [mk("teammate-add", "Review the rollout", "todo", 0, { createdBy: { id: "u2", name: "Teammate" } })];
-  await act(() => refresh().click());
+  await refreshBoard();
   await vi.waitFor(() => expect(host.textContent).toContain("Board temporarily unavailable"));
   expect(empty().textContent).not.toContain("No tasks yet");
   expect(empty().textContent).not.toContain("Add the first task for your team");
@@ -3038,14 +3041,14 @@ it("does not call the last empty Team Board current after a failed refresh", asy
   expect(reads).toHaveBeenCalledTimes(1);
 
   available = true;
-  await act(() => refresh().click());
+  await refreshBoard();
   await vi.waitFor(() => expect(titles()).toEqual(["Review the rollout"]));
   expect(host.querySelector(".tb-empty")).toBeNull();
   expect(host.textContent).not.toContain("Board temporarily unavailable");
   expect(reads).toHaveBeenCalledTimes(2);
 
   tasks = [];
-  await act(() => refresh().click());
+  await refreshBoard();
   await vi.waitFor(() => expect(empty().textContent).toContain("No tasks yet"));
   expect(empty().textContent).toContain("Add the first task for your team");
   expect(reads).toHaveBeenCalledTimes(3);
@@ -3082,7 +3085,7 @@ it("shows confirmed shared milestone dates in Timeline before the first task is 
 
   await act(() => must(description.closest('[role="dialog"]')?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')).click());
   milestones = [{ ...first, dueDate: null }, { ...second, dueDate: null }];
-  await act(() => must(host.querySelector<HTMLButtonElement>('button[aria-label="Refresh board"]')).click());
+  await refreshBoard();
   await vi.waitFor(() => expect(host.querySelector(".tb-empty")?.textContent).toContain("No tasks yet"));
   expect(host.querySelectorAll("button.tl-marker")).toHaveLength(0);
   expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
@@ -3116,7 +3119,7 @@ it("distinguishes a linked milestone with no available name from an unlinked Tab
   expect(cell("t2").textContent).toBe("—");
   expect(cell("t3").textContent).toBe(previous.title);
   const initialBoards = boardCalls, initialMilestones = reads.mock.calls.length;
-  const refresh = () => act(() => must(host.querySelector<HTMLButtonElement>('button[aria-label="Refresh board"]')).click());
+  const refresh = refreshBoard;
 
   tasks = tasks.map(t => t.id === "t1" ? { ...t, milestoneId: exact.id, updatedAt: 2 } : t);
   unavailable = true;
@@ -3155,7 +3158,7 @@ it("distinguishes an unavailable milestone list from an empty list and retries o
   });
   await mount();
   const boardReads = () => sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "GET" && path.endsWith("/board")).length;
-  await act(() => must(host.querySelector<HTMLButtonElement>('button[aria-label="Manage milestones"]')).click());
+  await viaMore("Milestones");
   expect(host.textContent).toContain("Milestone list temporarily unavailable");
   expect(host.textContent).not.toContain("No milestones yet.");
   const previous = boardReads();

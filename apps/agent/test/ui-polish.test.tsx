@@ -60,7 +60,7 @@ beforeEach(() => { root = document.createElement("div"); document.body.append(ro
 afterEach(async () => {
   await act(() => render(null, root));
   root.remove();
-  controllers.splice(0).forEach((c) => c.dispose());
+  controllers.splice(0).forEach((c) => { c.dispose(); });
   vi.useRealTimers();
 });
 

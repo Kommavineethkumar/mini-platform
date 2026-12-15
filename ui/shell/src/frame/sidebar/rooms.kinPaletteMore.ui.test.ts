@@ -154,7 +154,7 @@ describe("the palette's Reopen rows ask the Browser first", () => {
   it("the palette itself asks as it opens, and drops the row once the Browser answers", async () => {
     // The Browser answers only once the palette has drawn its list.
     let answer: () => void = () => {};
-    vi.mocked(sidebarQuery).mockImplementationOnce((appId, cmd, args) => new Promise((r) => { answer = () => { r({ ok: true, kept: keptClosedIds(RING, args.ids, new Set(["t2"])) }); }; }));
+    vi.mocked(sidebarQuery).mockImplementationOnce((_appId, _cmd, args) => new Promise((r) => { answer = () => { r({ ok: true, kept: keptClosedIds(RING, args.ids, new Set(["t2"])) }); }; }));
     paletteOpen.value = true;
     act(() => render(h(Palette, {}), host));
     const field = must(host.querySelector<HTMLInputElement>('[role="combobox"]'), "field");

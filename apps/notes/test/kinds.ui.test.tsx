@@ -76,6 +76,9 @@ const pressed = () => kindChips().filter((b) => b.getAttribute("aria-pressed") =
 const tagChip = (name: string) => [...host.querySelectorAll('[role="group"][aria-label="Filter by tag"] button')].find((b) => (b.textContent ?? "").startsWith(name));
 const kindButton = () => [...host.querySelectorAll<HTMLButtonElement>(".editor .bar button")].find((b) => /Change kind/.test(b.getAttribute("aria-label") ?? ""));
 const menuItems = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="Change kind"] [role="menuitem"]')];
+/** The toolbar's More button, and a row of the menu it opens (portalled, so looked up in `document`). */
+const more = () => host.querySelector<HTMLButtonElement>('.editor .bar [aria-label="More"]');
+const moreRow = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More"] [role="menuitem"]')].find((b) => b.querySelector(".t")?.firstChild?.textContent === name);
 
 describe("the kind filter", () => {
   it("is not shown for a library of plain notes", async () => {
@@ -244,13 +247,25 @@ describe("the editor's Change kind", () => {
     sdk.params = { noteId: "n_2" };
     await mount();
     expect(kindGroup()).toBeNull();
-    const button = must(kindButton());
-    expect([button.getAttribute("aria-label"), button.textContent]).toEqual(["Change kind", ""]);
-    await click(button);
+    // A plain note names no kind in the bar: its kind is changed from More.
+    expect(kindButton()).toBeUndefined();
+    await click(more());
+    await click(moreRow("Change kind…"));
     await click(menuItems().find((m) => m.textContent === "Clip"));
     expect(apiMocks.update).toHaveBeenCalledWith("n_2", { kind: "clip" }, "local:ws_1");
+    expect(kindButton()?.textContent).toBe("Clip");
     expect(kindChips().map(chipName)).toEqual(["All", "Notes", "Clips"]);
     expect(row("Idea").querySelector(".kind")?.getAttribute("aria-label")).toBe("Clip");
+  });
+
+  it("turning a clip back into a plain note takes the named kind away and leaves the keyboard on More", async () => {
+    sdk.params = { noteId: "n_3" };
+    await mount();
+    await click(kindButton());
+    await click(menuItems().find((m) => m.textContent === "Note"));
+    expect(apiMocks.update).toHaveBeenCalledWith("n_3", { kind: "note" }, "local:ws_1");
+    expect(kindButton()).toBeUndefined();
+    expect(document.activeElement).toBe(more());
   });
 
   it("picking the kind the note already has saves nothing", async () => {

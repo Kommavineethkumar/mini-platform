@@ -15,6 +15,8 @@ import { updateFailures, updateOffers } from "../../state/updates";
 import { entryByline, type RichEntry } from "../library/logic";
 import { contextKey, mergeSave, SAVED_KEY, writeSaved } from "../library/savedCatalog";
 
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
+
 const entry = (name: string, o: Partial<CatalogEntry> = {}): RichEntry => ({
   packageId: `dev.test.${name.toLowerCase()}`, version: "1.0.0", name, publisher: "Test", description: `${name} does one thing`, category: "productivity",
   scopeKind: "public", availability: "available", installed: false, updateAvailable: false, source: "local", ...o,
@@ -43,7 +45,7 @@ function mount(entries = ENTRIES, cols = 3) {
 }
 const key = (k: string, init: KeyboardEventInit = {}) => {
   const ev = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...init });
-  act(() => { document.activeElement!.dispatchEvent(ev); });
+  act(() => { must(document.activeElement).dispatchEvent(ev); });
   return ev;
 };
 const focused = () => (document.activeElement as HTMLElement).textContent;
@@ -53,14 +55,14 @@ const open = (name: string) => [...root.querySelectorAll<HTMLElement>(".lib-open
 describe("the Library's catalogue grid", () => {
   it("is a list of cards, each opened by a button that names the app and says it opens its details", () => {
     mount();
-    const list = root.querySelector('[role="list"]')!;
+    const list = must(root.querySelector('[role="list"]'));
     expect(list.getAttribute("aria-label")).toBe("Apps");
     expect(list.querySelectorAll('[role="listitem"]').length).toBe(7);
     const button = open("Agent");
     expect(button.tagName).toBe("BUTTON");
     expect(button.getAttribute("aria-haspopup")).toBe("dialog");
-    const described = button.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)?.textContent);
-    expect(described).toEqual([entryByline(ENTRIES[0]!, undefined), "Agent does one thing"]);
+    const described = must(button.getAttribute("aria-describedby")).split(" ").map((id) => document.getElementById(id)?.textContent);
+    expect(described).toEqual([entryByline(must(ENTRIES[0]), undefined), "Agent does one thing"]);
   });
 
   it("marks an installed copy of a blocked version Blocked, with Update still offered when a newer allowed version exists", () => {
@@ -70,7 +72,7 @@ describe("the Library's catalogue grid", () => {
       entry("Notes", { installed: true, updateAvailable: true, blocked } as Partial<RichEntry>),
       entry("Reader", { blocked } as Partial<RichEntry>),
     ]);
-    const card = (name: string) => open(name).closest<HTMLElement>(".lib-card")!;
+    const card = (name: string) => must(open(name).closest<HTMLElement>(".lib-card"));
     const pills = (name: string) => [...card(name).querySelectorAll(".lib-top > span")].map((p) => p.textContent).filter(Boolean);
     expect(pills("Term")).toEqual(["Blocked"]);
     expect(card("Term").querySelector(".lib-top .btn")).toBeNull();
@@ -117,7 +119,7 @@ describe("the Library's catalogue grid", () => {
 
   it("gets an app without opening its card, and arrows on from the Get button", () => {
     mount();
-    const get = root.querySelector<HTMLButtonElement>('[aria-label="Get Docs"]')!;
+    const get = must(root.querySelector<HTMLButtonElement>('[aria-label="Get Docs"]'));
     act(() => get.click());
     expect(calls).toEqual(["get Docs"]);
     act(() => get.focus());
@@ -171,7 +173,7 @@ describe("Library update accuracy", () => {
     const catalogue = vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ ...verified, entries: [first, second, filteredOut] });
     const install = vi.spyOn(api, "install").mockRejectedValue(new Error("No installation expected"));
     const update = vi.spyOn(api, "updateApp").mockRejectedValue(new Error("No update expected"));
-    const control = () => root.querySelector<HTMLSelectElement>(".lib-bar select")!;
+    const control = () => must(root.querySelector<HTMLSelectElement>(".lib-bar select"));
     const choose = async (id: string) => { await act(async () => {
       control().value = `org:${id}`;
       control().dispatchEvent(new Event("change", { bubbles: true }));
@@ -261,7 +263,7 @@ describe("Library update accuracy", () => {
     await show();
     expect(root.textContent).toContain("Couldn’t check updates for Private notes");
     expect(root.querySelector('[aria-label="Update Calendar"]')).not.toBeNull();
-    const search = root.querySelector<HTMLInputElement>('input[placeholder="Search library"]')!;
+    const search = must(root.querySelector<HTMLInputElement>('input[placeholder="Search library"]'));
     await act(async () => { search.value = "Missing"; search.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(root.textContent).toContain("No updates match");
     expect(root.textContent).not.toContain("Everything is up to date");
@@ -275,7 +277,7 @@ describe("Library update accuracy", () => {
     vi.spyOn(api, "updates").mockResolvedValue({ updates: [] });
     vi.spyOn(api, "catalogWithStatus").mockResolvedValueOnce({ ...verified, entries: [offer] }).mockResolvedValue({ ...verified, entries: [newer] });
     await show();
-    const button = root.querySelector<HTMLButtonElement>('button[data-app="dev.test.calendar"]')!;
+    const button = must(root.querySelector<HTMLButtonElement>('button[data-app="dev.test.calendar"]'));
     await act(async () => button.click());
     expect(update.mock.calls).toEqual([[offer.packageId, { version: "1.1.0", expectedSource: "portal:exact", expectedSha256: "a".repeat(64) }]]);
   });
@@ -302,19 +304,19 @@ describe("Library update accuracy", () => {
     try {
       await show("apps");
       await vi.waitFor(() => expect(root.textContent).toContain("Catalogue mirror only"));
-      const card = root.querySelector('[data-grid-cell]')!;
+      const card = must(root.querySelector('[data-grid-cell]'));
       expect(card.querySelector('[aria-label="Update Browser"]')).toBeNull();
       expect(card.querySelector('button[data-app="dev.mini.browser"]')).toBeNull();
       expect(send).not.toHaveBeenCalled();
 
       await click("Review updates");
-      const row = root.querySelector('[data-update-row="dev.mini.browser"]')!;
+      const row = must(root.querySelector('[data-update-row="dev.mini.browser"]'));
       expect(row.textContent).toContain("1.0.0 → 1.1.0");
       expect(row.textContent).toContain("Built-in release notes");
       expect(row.textContent).toContain("+ host.process");
       expect(row.textContent).not.toContain("Mirror notes");
       expect(root.textContent).not.toContain("2.0.0");
-      const icon = row.querySelector<HTMLButtonElement>('button[data-app="dev.mini.browser"]')!;
+      const icon = must(row.querySelector<HTMLButtonElement>('button[data-app="dev.mini.browser"]'));
       await act(async () => { icon.click(); });
       expect(send.mock.calls).toEqual([["dev.mini.browser", {
         version: "1.1.0", expectedSource: "local", expectedSha256: "a".repeat(64),
@@ -366,7 +368,7 @@ describe("Library update accuracy", () => {
     const send = vi.spyOn(api, "updateApp").mockRejectedValue(new Error("Fixture stopped before install"));
     try {
       await show();
-      const icon = root.querySelector<HTMLButtonElement>('button[data-app="dev.mini.browser"]')!;
+      const icon = must(root.querySelector<HTMLButtonElement>('button[data-app="dev.mini.browser"]'));
       expect(icon).not.toBeNull();
       await act(async () => { activate("local:fixture-b"); icon.click(); });
       await vi.waitFor(() => expect(reply).toBeTypeOf("function"));
@@ -394,7 +396,7 @@ describe("Library update accuracy", () => {
     const request = (e: RichEntry) => [e.packageId, { version: e.version, expectedSource: e.source, expectedSha256: e.sha256 }];
     const batchButton = () => root.querySelector<HTMLButtonElement>('[data-testid="updates-list"] button.btn.primary');
     const ready = async (e: RichEntry) => {
-      await vi.waitFor(() => expect(root.querySelector('[data-update-row="' + e.packageId + '"]')).not.toBeNull());
+      await vi.waitFor(() => expect(root.querySelector(`[data-update-row="${e.packageId}"]`)).not.toBeNull());
     };
 
     it.each(["away", "away and back"])("stops a held Update all when changing workspace %s", async (journey) => {
@@ -411,22 +413,22 @@ describe("Library update accuracy", () => {
       const toast = vi.fn();
       try {
         await show("updates", toast);
-        await ready(fromA[0]!);
+        await ready(must(fromA[0]));
         await click("Update all");
-        expect(send.mock.calls).toEqual([request(fromA[0]!)]);
+        expect(send.mock.calls).toEqual([request(must(fromA[0]))]);
         await act(async () => { activate(b); });
-        await ready(fromB[0]!);
+        await ready(must(fromB[0]));
         if (journey === "away and back") {
           await act(async () => { activate(a); });
-          await ready(fromA[0]!);
+          await ready(must(fromA[0]));
         }
         await act(async () => { finish(completed); await pending; });
-        expect(send.mock.calls).toEqual([request(fromA[0]!)]);
+        expect(send.mock.calls).toEqual([request(must(fromA[0]))]);
         expect(toast).not.toHaveBeenCalled();
         expect(rereadApps).not.toHaveBeenCalled();
         if (journey === "away") {
           await click("Update all");
-          expect(send.mock.calls).toEqual([request(fromA[0]!), ...fromB.map(request)]);
+          expect(send.mock.calls).toEqual([request(must(fromA[0])), ...fromB.map(request)]);
           await vi.waitFor(() => expect(toast).toHaveBeenCalledExactlyOnceWith("Updated Files and Focus."));
         }
       } finally {
@@ -447,7 +449,7 @@ describe("Library update accuracy", () => {
       const toast = vi.fn();
       try {
         await show("updates", toast);
-        await ready(fromA[0]!);
+        await ready(must(fromA[0]));
         const drawnInA = batchButton()!;
         expect(drawnInA.textContent).toBe("Update all");
         if (clickWhen === "before repaint") {
@@ -460,7 +462,7 @@ describe("Library update accuracy", () => {
         expect(send).not.toHaveBeenCalled();
         expect(toast).not.toHaveBeenCalled();
         await act(async () => { reply({ ...verified, entries: fromB }); });
-        await ready(fromB[0]!);
+        await ready(must(fromB[0]));
         await click("Update all");
         expect(send.mock.calls).toEqual(fromB.map(request));
         await vi.waitFor(() => expect(toast).toHaveBeenCalledExactlyOnceWith("Updated Files and Focus."));
@@ -515,7 +517,7 @@ describe("Library update accuracy", () => {
     try {
       await show();
       await click("Update");
-      const permissions = () => root.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+      const permissions = () => must(root.querySelector<HTMLInputElement>('input[type="checkbox"]'));
       expect(permissions().checked).toBe(true);
       await act(async () => permissions().click());
       expect(permissions().checked).toBe(false);
@@ -581,11 +583,11 @@ it("keeps installed inventory visible independently of a failed catalogue read",
     await act(async () => failCatalogue(new HostError(503, { code:"internal", message:"The disposable catalogue is offline." })));
     await vi.waitFor(() => expect(root.textContent).toContain("Mini could not check the catalogue"));
     expect(root.textContent).toContain("Fixture Calendar");
-    const retry = [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Check catalogue again")!;
+    const retry = must([...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Check catalogue again"));
     await act(async () => retry.click());
     expect(read).toHaveBeenCalledTimes(2);
     expect(root.textContent).not.toContain("Mini could not check the catalogue");
-    const installedApp = [...root.querySelectorAll("tr")].find(row => row.textContent?.includes("Fixture Calendar"))!;
+    const installedApp = must([...root.querySelectorAll("tr")].find(row => row.textContent?.includes("Fixture Calendar")));
     await act(() => installedApp.click());
     expect(navigate).toHaveBeenCalledWith("library", { appId: app.id });
   } finally {
@@ -598,7 +600,7 @@ it("keeps installed inventory visible independently of a failed catalogue read",
 });
 
 const inventoryTree = (account: string): ContextsTree => {
-  const org = "org_fixture", workspace = account + "/ws_fixture";
+  const org = "org_fixture", workspace = `${account}/ws_fixture`;
   return {
     active: { account, org, workspace }, local: [],
     accounts: [{ id: account, portalUrl: "https://portal.fixture.invalid",
@@ -608,7 +610,7 @@ const inventoryTree = (account: string): ContextsTree => {
   };
 };
 const inventoryApp = (name: string): InstalledApp => {
-  const id = "dev.test.inventory-" + name.toLowerCase().replaceAll(" ", "-");
+  const id = `dev.test.inventory-${name.toLowerCase().replaceAll(" ", "-")}`;
   return { id, source: "local", enabled: true, scope: { kind: "user" }, version: "1.0.0", sha256: "a".repeat(64),
     installedAt: 1, dir: "/fixture", required: false,
     manifest: { schema: "mini.app/v1", id, version: "1.0.0", entry: { ui: "index.html" }, name,

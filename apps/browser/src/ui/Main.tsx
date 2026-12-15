@@ -822,7 +822,7 @@ export function Main() {
   }
   const bookmarkAskInScope = (ask: NonNullable<typeof bookmarkAsk>) =>
     ask.scope === bookmarkReviewScope() && ask.visit === bookmarkVisit.current;
-  async function removeBookmarkAsked(ask: NonNullable<typeof bookmarkAsk>): Promise<void | BookmarkRemoveProblem> {
+  async function removeBookmarkAsked(ask: NonNullable<typeof bookmarkAsk>): Promise<BookmarkRemoveProblem | undefined> {
     const edit = ask.edit;
     if (!edit) return;
     const inScope = () => bookmarkAskInScope(ask);

@@ -7,9 +7,9 @@ import { botLabel, loadBotPictures, loadBots, myBotAddress } from "./bots";
 import { applyDecisionTemplate, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "./decisions";
 import type { BotInfo } from "./bots";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Avatar, BotAvatar, Button, CollabAvatarStack, CollabFieldLock, DateField, Dialog, EmptyPanel, ErrorNote, Icon, Listbox, Pill, Sheet, Skeleton, ago, useCollabRoom } from "@mini/kit";
+import { Avatar, BotAvatar, Button, CollabAvatarStack, CollabFieldLock, DateField, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, Listbox, MenuItem, Pill, Popover, Sheet, Skeleton, ago, useCollabRoom } from "@mini/kit";
 import { botLookOf, userAddress } from "@mini/types";
-import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, canForce, explain, fieldsPatch, labelKind, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
+import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, canForce, explain, fieldsPatch, isEmptyValue, labelKind, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
 import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValue, FieldValues, Milestone, Risk, Task } from "./core";
 import type { BoardApi, TaskDeletionReview, TaskPatch } from "./portal";
 import { AssigneeMark, BlockedPill, RiskPills, focusOnMount } from "./parts";
@@ -251,6 +251,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const decisionDraftDirty = useRef(false);
   const setDiscard = (review?: typeof discard) => { currentDiscard.current = review; renderDiscard(review); };
   const [showProposals, setShowProposals] = useState(false);
+  const [sheetMenu, setSheetMenu] = useState<{ x: number; y: number } | null>(null);
   const [reviewDraft, setReviewDraft] = useState<Pick<TaskPatch, "title" | "notes">>();
   useEffect(() => { if (!canEdit) setReviewDraft(undefined); }, [canEdit]);
   const [comments, setComments] = useState<Comment[] | null>(null);
@@ -703,8 +704,12 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     ...(kind === "agent" && (bots.some((b) => b.title === task.assigneeLabel) || !agents.includes(task.assigneeLabel!)) ? [{ value: current, label: `Agent: ${task.assigneeLabel}` }] : []),
     ...(canEdit ? [{ value: NEW_AGENT, label: "Another agent…" }] : []),
   ];
-  const colName = data.board.columns.find((c) => c.id === task.column)?.name ?? task.column;
+  const colName = data.board.columns.find((c) => c.id === task.column)?.name ?? "Unknown column";
   const ready = orderMilestones(milestones.filter((m) => m.status === "open" || m.id === task.milestoneId));
+  // Milestone, risk, labels and custom fields sit behind "More details" while they are all empty. Any saved or typed value,
+  // a required field or a cleared required field opens it, so nothing that needs the person is ever folded away.
+  const moreDetailsOpen = !!task.milestoneId || !!milestoneId || !!task.risk || !!risk || task.labels.length > 0 || !!labels.trim()
+    || cleared.length > 0 || shownFields.some((d) => d.required || !isEmptyValue(task.fields?.[d.id]) || !isEmptyValue(values[d.id]));
   const msProgress = (m: Milestone) => milestoneProgress(m, data.tasks, boardDoneColumn(data.board));
   // a high risk task needs an approver's yes before an agent or bot runs it (organisation boards only)
   const run = gate === "open"
@@ -722,8 +727,32 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
           ? <Button icon="shield" onClick={() => void decide("request")} disabled={decisionBlocked}>Request approval</Button>
           : null;
 
+  // The less used task actions sit in one More menu at the end of the footer; it is only there when it has a row.
+  const draftProposal = !personal && !!task.projectId && canEdit && gate === "open";
+  const compareProposals = !personal && !!task.projectId && !!api.proposals;
+  const reviewEdits = canEdit && canReview;
+  const closeSheetMenu = () => setSheetMenu(null);
+  const moreButton = (reviewEdits || draftProposal || compareProposals) && !discard
+    ? <IconButton icon="more" label="More task actions" haspopup="menu" expanded={!!sheetMenu}
+        onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setSheetMenu((m) => m ? null : { x: Math.max(8, r.right - 240), y: r.top - 6 }); }} />
+    : null;
+
   return (
     <>
+      {sheetMenu && moreButton && (
+        <Popover x={sheetMenu.x} y={sheetMenu.y} up width={240} label="Task actions" onClose={closeSheetMenu}>
+          {reviewEdits && <MenuItem icon="eye" disabled={invalid || saving || !!reviewDraft || unfinishedTaskText}
+            onClick={() => { closeSheetMenu(); if (sheet.open && !currentDiscard.current && draftReviewed()) setReviewDraft({ title: patch.title, notes: patch.notes }); }}>Review edits</MenuItem>}
+          {draftProposal && <MenuItem icon="agent" disabled={dirty || saving} onClick={() => {
+            closeSheetMenu();
+            const ctx = mini.context;
+            if (!ctx?.account || !ctx.org || !ctx.project || bare(ctx.project) !== task.projectId) return;
+            mini.ui.openView({ app: "dev.mini.agent", view: "task-proposal", slot: "pane",
+              params: { account: ctx.account, org: bare(ctx.org), project: bare(ctx.project), taskId: task.id } });
+          }}>Draft proposal with Agent</MenuItem>}
+          {compareProposals && <MenuItem icon="layers" disabled={dirty || saving} onClick={() => { closeSheetMenu(); setShowProposals(true); }}>Compare proposals</MenuItem>}
+        </Popover>
+      )}
       <Sheet label={`Task: ${task.title}`} width={440} onClose={close}
         title={<input class="sheet-title" aria-label="Task title" value={title} readOnly={!canEdit || saving} maxLength={200} onInput={(e) => editDraft(() => setTitle(e.currentTarget.value))}
           onCompositionStart={() => startTaskComposition("title")} onCompositionEnd={e => finishTaskComposition("title", e.currentTarget.value)} />}
@@ -737,13 +766,13 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
               {canDelete && <Button kind="danger" icon="trash" disabled={saving || !!deletionHere} onClick={() => void beginDelete()}>Delete</Button>}
               <span class="grow" />
               {run}
+              {moreButton}
               <Button disabled={saving} onClick={close}>{dirty ? "Cancel" : "Close"}</Button>
-              {canReview && <Button size="sm" disabled={invalid || saving || !!reviewDraft || unfinishedTaskText} onClick={() => { if (sheet.open && !currentDiscard.current && draftReviewed()) setReviewDraft({ title: patch.title, notes: patch.notes }); }}>Review edits</Button>}
               <Button kind="primary" onClick={() => void save()} disabled={!dirty || invalid || saving || !!reviewDraft || unfinishedTaskText || unsavedCompletionEdits || (completingReview && !onReviewCompletion)}>
                 {saving ? "Saving…" : completingReview ? "Review completion" : "Save"}</Button>
             </>
           ) : (
-            <><span class="grow muted"><Icon name="lock" size={12} /> You can read this task but not change it.</span>{run}<Button onClick={close}>Close</Button></>
+            <><span class="grow muted"><Icon name="lock" size={12} /> You can read this task but not change it.</span>{run}{moreButton}<Button onClick={close}>Close</Button></>
           )
         }>
         <div class="sheet-body" onFocusCapture={e => { const el=e.target; if(el instanceof HTMLElement)presenceRoom?.setPresence({editing:`${task.id}:${el.getAttribute("aria-label")??el.id}`,selection:[task.id]}); }} onBlurCapture={()=>presenceRoom?.setPresence({editing:null})}>
@@ -751,15 +780,6 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
           {unsavedCompletionEdits && <p class="gate-p" role="status">Save your edits in Review before marking this task done. Select the review status to save without closing the task.</p>}
           <CollabAvatarStack peers={presence.peers.filter(p=>p.selection?.includes(task.id))}/>
           <CollabFieldLock peers={presence.peers} field={`${task.id}:ts-notes`} />
-          {!personal && task.projectId && canEdit && gate === "open" && <Button size="sm" disabled={dirty || saving} onClick={() => {
-            const ctx = mini.context;
-            if (!ctx?.account || !ctx.org || !ctx.project || bare(ctx.project) !== task.projectId) return;
-            mini.ui.openView({ app: "dev.mini.agent", view: "task-proposal", slot: "pane",
-              params: { account: ctx.account, org: bare(ctx.org), project: bare(ctx.project), taskId: task.id } });
-          }}>Draft proposal with Agent</Button>}
-          {!personal && task.projectId && api.proposals && <Button size="sm" disabled={dirty || saving} onClick={() => setShowProposals(true)}>
-            Compare proposals
-          </Button>}
           {(task.labels.length > 0 || blockedByServer(task)) && (
             <div class="t-labels">
               <BlockedPill task={task} />
@@ -810,7 +830,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
               <>
                 <span class="k">Bot work</span>
                 <span class="v" role="status"><Pill kind={workTone(task.work)} icon="agent">{workLabel(task.work)}</Pill>{task.work.error ? <span class="muted"> {task.work.error}</span> : null}
-                  {onStartWork && task.work.state === "waiting_owner" && task.work.wait === "start" ? <> <Button size="sm" kind="primary" onClick={() => onStartWork(task)} title="Read the task first: the bot runs on it as it is">Start</Button></> : null}
+                  {onStartWork && task.work.state === "waiting_owner" && task.work.wait === "start" ? <> <Button size="sm" onClick={() => onStartWork(task)} title="Read the task first: the bot runs on it as it is">Start</Button></> : null}
                   {onDeclineWork && task.work.state === "waiting_owner" && task.work.wait !== "result" ? <> <Button size="sm" onClick={() => onDeclineWork(task)}>Turn down</Button></> : null}
                 </span>
                 {heldReadError && task.work.state === "waiting_owner" && task.work.wait === "result" && <>
@@ -828,7 +848,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                         onCompositionStart={() => { composingHeld.current = true; }}
                         onCompositionEnd={e => { composingHeld.current = false; setHeldText(e.currentTarget.value); }} aria-describedby="ts-held-hint" />
                       <span id="ts-held-hint" class="muted">As it will be posted on the task as the bot; you can edit it.</span>
-                      {onPostReport && <Button size="sm" kind="primary" disabled={!heldText.trim() || !!discard} onClick={() => {
+                      {onPostReport && <Button size="sm" disabled={!heldText.trim() || !!discard} onClick={() => {
                         const text = heldInput.current?.value;
                         if (sheet.open && !currentDiscard.current && heldReview && !composingHeld.current && text?.trim()) onPostReport(task, text, heldReview);
                       }}>Post report</Button>}
@@ -843,6 +863,11 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
               <DateField ariaLabel="Due" value={displayedDue} disabled={!canEdit || saving} min="1970-01-01" max="2200-12-31" onInput={(value) => editDraft(() => setDue(value))} />
               {due && canEdit && <button type="button" class="btn ghost sm" disabled={saving} onClick={() => editDraft(() => setDue(""))}>Clear</button>}
             </div>
+            <span class="k">Created by</span>
+            <span class="v">{task.createdBy.name}{task.via ? <> <Pill kind="agent" icon="agent">via {task.via}</Pill></> : null} <span class="muted">· {ago(task.createdAt)}</span></span>
+            <details class="set-disc kv-more" open={moreDetailsOpen || undefined}>
+            <summary>More details</summary>
+            <div class="kv">
             {(ready.length > 0 || task.milestoneId) && (
               <>
                 <label for="ts-ms">Milestone</label>
@@ -879,17 +904,17 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                 </Fragment>
               );
             })}
-            <span class="k">Created by</span>
-            <span class="v">{task.createdBy.name}{task.via ? <> <Pill kind="agent" icon="agent">via {task.via}</Pill></> : null} <span class="muted">· {ago(task.createdAt)}</span></span>
+            </div>
+            </details>
           </div>
 
           <div class="notes-field">
             {canEdit && (
               <div class="t-labels" role="group" aria-label="Decision record">
                 <Button size="sm" icon="check" aria-pressed={decision} disabled={saving || composingTaskText.current.has("labels")} onClick={() => editDraft(toggleDecision)}>{decision ? "Unmark decision" : "Mark as decision"}</Button>
-                <Button size="sm" disabled={!decision || saving || composingTaskText.current.has("notes")} onClick={() => editDraft(() => {
+                {decision && <Button size="sm" disabled={saving || composingTaskText.current.has("notes")} onClick={() => editDraft(() => {
                   if (!composingTaskText.current.has("notes")) setNotes(applyDecisionTemplate);
-                })}>Insert decision template</Button>
+                })}>Insert decision template</Button>}
               </div>
             )}
             {reviewDate && <div class="approval pending" role="status">Review date {reviewDate} has passed. Revisit this decision.</div>}
@@ -921,7 +946,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                   <div class="cm-head">{c.from && c.fromName ? <><b>{c.fromName}</b><span class="muted">bot of {c.author.name}</span></> : <b>{c.author.name}</b>}{c.via && <Pill kind="agent" icon="agent">via {c.via}</Pill>}<span class="muted">{ago(c.createdAt)}</span></div>
                   {c.thread?.parentId && <small class="muted">Reply to {savedParentAuthors.get(c.thread.parentId) || "a comment"}</small>}
                   <div class="cm-body">{c.body.replace(/@\{([^}]+)\}/g,(_,id)=>`@${data.people.find(p=>p.id===id)?.name??id}`)}</div>
-                  {!personal && canEdit && <div style={{display:"flex",gap:"var(--sp-1)"}}><button class="btn ghost sm" disabled={posting || !!discard || unfinishedComment || (!!replyTo && replyTo !== c.id && !!text.trim())} onClick={() => chooseReply(c.id)}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button class="btn ghost sm" aria-label={`React ${emoji}`} disabled={reactionLocked(c.id, emoji)} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={() => void reactToComment(c.id, emoji)}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}
+                  {!personal && canEdit && <div class="cm-acts" style={{display:"flex",gap:"var(--sp-1)"}}><button class="btn ghost sm" disabled={posting || !!discard || unfinishedComment || (!!replyTo && replyTo !== c.id && !!text.trim())} onClick={() => chooseReply(c.id)}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button class={`btn ghost sm${c.thread?.reactions.some(r=>r.emoji===emoji) ? " has" : ""}`} aria-label={`React ${emoji}`} disabled={reactionLocked(c.id, emoji)} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={() => void reactToComment(c.id, emoji)}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}
                 </div>
               </div>
             ))}
@@ -943,10 +968,10 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
               </div>{replyTo && <p><span id="ts-reply-context" role="status">Replying to a comment{typeof parentAuthor === "string" && parentAuthor.trim() && parentExcerpt
                 ? ` by ${parentAuthor} · “${parentExcerpt}”` : ". Parent context isn’t confirmed."}</span>{" "}
                 <button class="btn ghost sm" disabled={posting || !!discard} onClick={() => { if (!postingComment.current && !currentDiscard.current) setReplyTo(null); }}>Cancel reply</button>
-              </p>}{!personal && <label class="muted">Mention a teammate <select class="inp sm" aria-label="Mention teammate" value=""
+              </p>}{!personal && <details class="set-disc"><summary>Mention someone</summary><label class="muted">Mention a teammate <select class="inp sm" aria-label="Mention teammate" value=""
                 disabled={posting || !!discard || unfinishedComment} onChange={e => chooseCommentMention(e.currentTarget)}>
                 <option value="">Choose a person…</option>{data.people.map(person => <option value={person.id}>{person.name}</option>)}
-              </select></label>}</div>
+              </select></label></details>}</div>
             )}
           </div>
         </div>

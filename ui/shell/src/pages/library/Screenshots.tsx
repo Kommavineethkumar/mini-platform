@@ -16,6 +16,7 @@ export function Screenshots({ shots }: { shots: Screenshot[] }) {
   if (!shots.length) return null;
   return (
     <div class="shots" data-testid="screenshots">
+      {/* biome-ignore lint/a11y/noRedundantRoles: Safari and VoiceOver drop list semantics from a list with list-style none; the role keeps it a list. */}
       <ul class="shots-strip" role="list" aria-label="App screenshots">
         {shots.map((s) => (
           <li class="shot-item">

@@ -5,6 +5,7 @@ import * as api from "../portal";
 import { mini } from "../host";
 import { Async, EmptyState, Note, Page, SearchBox, confirmDialog, copyText, run, toast, useBusy, useResource, PageHead, type Resource } from "../kitx";
 import { useSession } from "../session";
+import { Fold } from "../fold";
 import { bare, fmtTime } from "../util";
 import { LIMITS, MODES, TEAM_BOT_IDENTITY, addToMyAgent, botAccessLine, blankBot, botFace, botInput, filterBots, formFromBot, modeLabel, newLookSeed, oneLine, openInAgent, validateBot, type BotForm, type FormLook } from "../bots";
 import type { TeamBot, Workspace } from "../types";
@@ -142,7 +143,7 @@ export function BotCard({ bot, scope, access, onAdd, onEdit, onDelete }: { bot: 
       <div style={{ flex: 1 }} />
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <span class="muted" style={{ fontSize: 11.5, flex: 1, minWidth: 0 }}>{bot.createdByUser?.name ? `By ${bot.createdByUser.name} · ` : ""}{fmtTime(bot.updatedAt)}</span>
-        <Button kind="primary" icon="plus" disabled={busy} label={`Add ${bot.name} to my agent`} onClick={add}>Add to My Agent</Button>
+        <Button icon="plus" disabled={busy} label={`Add ${bot.name} to my agent`} onClick={add}>Add to My Agent</Button>
       </div>
       {added !== null && (
         <div role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
@@ -234,12 +235,18 @@ export function BotSheet({ org, bot, workspaces, roster, onClose, onSaved }: {
           <Segmented<BotForm["mode"]> label="How it acts by default" value={f.mode} onChange={(v) => set("mode", v)} items={MODES.map((m) => ({ value: m.value, label: m.label }))} />
           <div class="hint">{MODES.find((m) => m.value === f.mode)?.sub} Members can change this in their agent.</div>
         </div>
-        <Field label="Recommended model (optional)" mono value={f.model} placeholder="claude-sonnet-5-5" onInput={(v) => set("model", v)} error={e("model")} hint={hint("model", "A suggestion; the member's agent may use another.")} />
-        <Field label="Schedule hint (optional)" value={f.schedule} placeholder="Every weekday at 9:00" onInput={(v) => set("schedule", v)} error={e("schedule")} hint={hint("schedule", "Text only. The member sets up the schedule in their agent.")} />
-        <div>
-          <TextArea label="Allowed actions (optional, one per line)" rows={4} mono value={f.actions} onInput={(v) => set("actions", v)} placeholder={"notes.*\nteamboard.*"} />
-          <div class="hint" style={{ color: e("actions") ? "var(--danger-ink)" : undefined }} role={e("actions") ? "alert" : undefined}>{e("actions") ?? "The bot may only use these actions. Empty leaves it to the member's agent rules."}</div>
-        </div>
+        {/* Most bots need none of these: they open by themselves when the bot already uses one or one needs fixing. */}
+        <Fold id="teambot-sheet-more" title="More options" sub="Model, schedule and allowed actions"
+          autoOpen={!!(initial.current.model || initial.current.schedule || initial.current.actions || e("model") || e("schedule") || e("actions"))}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
+            <Field label="Recommended model (optional)" mono value={f.model} placeholder="Leave empty to use the member's choice" onInput={(v) => set("model", v)} error={e("model")} hint={hint("model", "A suggestion; the member's agent may use another.")} />
+            <Field label="Schedule hint (optional)" value={f.schedule} placeholder="Every weekday at 9:00" onInput={(v) => set("schedule", v)} error={e("schedule")} hint={hint("schedule", "Text only. The member sets up the schedule in their agent.")} />
+            <div>
+              <TextArea label="Allowed actions (optional, one per line)" rows={4} mono value={f.actions} onInput={(v) => set("actions", v)} placeholder="One action per line" />
+              <div class="hint" style={{ color: e("actions") ? "var(--danger-ink)" : undefined }} role={e("actions") ? "alert" : undefined}>{e("actions") ?? "The bot may only use these actions. Empty leaves it to the member's agent rules."}</div>
+            </div>
+          </div>
+        </Fold>
         <div>
           {roster?.loading && <p role="status">Checking workspaces…</p>}
           {roster?.error && <p role="alert">Could not check workspaces.{" "}

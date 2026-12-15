@@ -73,7 +73,7 @@ export interface CondenseResult {
 /** One step: `in` makes more room for each item (towards full), `out` makes everything smaller (towards one line). */
 export function stepZoom(level: ZoomLevel, dir: "in" | "out"): ZoomLevel {
   const i = ZOOM_LEVELS.indexOf(level);
-  const next = Math.min(ZOOM_LEVELS.length - 1, Math.max(0, (i < 0 ? 0 : i) + (dir === "out" ? 1 : -1)));
+  const next = Math.min(ZOOM_LEVELS.length - 1, Math.max(0, Math.max(0, i) + (dir === "out" ? 1 : -1)));
   return ZOOM_LEVELS[next]!;
 }
 

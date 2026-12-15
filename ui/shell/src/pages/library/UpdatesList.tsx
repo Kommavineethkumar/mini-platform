@@ -80,7 +80,9 @@ export function UpdatesList(props: {
                   <span class="muted" style={{ fontSize: textPx(11.5) }}>{entryByline(e, props.tree)}</span>
                 </div>
                 <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
-                  {r.added.map((a) => <Pill kind="warn" key={a}>+ {a}</Pill>)}
+                  {/* The first three new permissions; the rest are named in the title and listed in full in the review. */}
+                  {r.added.slice(0, 3).map((a) => <Pill kind="warn" key={a}>+ {a}</Pill>)}
+                  {r.added.length > 3 && <span title={r.added.slice(3).join(", ")}><Pill kind="warn">+{r.added.length - 3} more</Pill></span>}
                   {r.same && <Pill kind="ok">No new access</Pill>}
                 </div>
                 {r.notes && <div class="muted" data-testid="update-notes" style={{ fontSize: textPx(12.5), whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{r.notes}</div>}

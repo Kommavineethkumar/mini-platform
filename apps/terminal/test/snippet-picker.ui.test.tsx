@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SnippetPicker } from "../src/SnippetPicker";
 
 it("selects only the current snippet and ignores composing or held Enter", async () => {
@@ -95,4 +95,68 @@ it("does not insert a snippet from an unfinished search composition", async () =
     await act(() => render(null, root));
     root.remove();
   }
+});
+
+describe("one new-snippet control", () => {
+  const buttons = (root: Element, label: string) => [...root.querySelectorAll("button")].filter((b) => b.textContent?.trim() === label);
+  const fillAndSave = async (root: Element, name: string, text: string) => {
+    const form = root.querySelector("form");
+    const nameField = form?.querySelector<HTMLInputElement>('input[placeholder="Run the tests"]');
+    const textField = form?.querySelector("textarea");
+    if (!form || !nameField || !textField) throw new Error("Missing snippet form");
+    await act(() => {
+      nameField.value = name; nameField.dispatchEvent(new Event("input", { bubbles: true }));
+      textField.value = text; textField.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(() => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  };
+
+  it("with no snippets the list has one primary New snippet and the bar has no New", async () => {
+    const root = document.body.appendChild(document.createElement("div"));
+    const onSave = vi.fn();
+    try {
+      await act(() => render(<SnippetPicker snippets={[]} ended={false} onPick={() => {}} onSave={onSave} onClose={() => {}} />, root));
+      expect(buttons(root, "New")).toHaveLength(0);
+      const make = buttons(root, "New snippet");
+      expect(make).toHaveLength(1);
+      expect(make[0]?.className).toContain("primary");
+      expect(root.textContent).toContain("No snippets yet. Save commands you run often.");
+      await act(() => make[0]?.click());
+      await fillAndSave(root, "Tests", "npm test");
+      expect(onSave).toHaveBeenCalledExactlyOnceWith([{ id: expect.any(String), name: "Tests", text: "npm test", run: false }]);
+    } finally {
+      await act(() => render(null, root));
+      root.remove();
+    }
+  });
+
+  it("with snippets the bar shows New", async () => {
+    const root = document.body.appendChild(document.createElement("div"));
+    const onSave = vi.fn();
+    const first = { id: "first", name: "First fixture", text: "first fixture text", run: false };
+    try {
+      await act(() => render(<SnippetPicker snippets={[first]} ended={false} onPick={() => {}} onSave={onSave} onClose={() => {}} />, root));
+      expect(buttons(root, "New snippet")).toHaveLength(0);
+      const bar = buttons(root, "New");
+      expect(bar).toHaveLength(1);
+      await act(() => bar[0]?.click());
+      await fillAndSave(root, "Second", "echo two");
+      expect(onSave).toHaveBeenCalledExactlyOnceWith([first, { id: expect.any(String), name: "Second", text: "echo two", run: false }]);
+    } finally {
+      await act(() => render(null, root));
+      root.remove();
+    }
+  });
+
+  it("an ended session with no snippets offers no New snippet", async () => {
+    const root = document.body.appendChild(document.createElement("div"));
+    try {
+      await act(() => render(<SnippetPicker snippets={[]} ended onPick={() => {}} onSave={() => {}} onClose={() => {}} />, root));
+      expect(buttons(root, "New snippet")).toHaveLength(0);
+      expect(buttons(root, "New")).toHaveLength(0);
+    } finally {
+      await act(() => render(null, root));
+      root.remove();
+    }
+  });
 });

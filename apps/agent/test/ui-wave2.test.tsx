@@ -30,6 +30,7 @@ import { RunView } from "../src/ui/RunView";
 import { Tasks } from "../src/ui/Tasks";
 import { REFRESH_MIN_MS, UNSENT_EVENT, UnsentStore } from "../src/ui/unsent";
 import { action } from "./fake";
+import { closeMore, moreRow, pickMore } from "./headerMore";
 import { applyLook } from "../src/ui/look";
 
 type KvCapArg = { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown }; context?: { project?: string; [k: string]: unknown } };
@@ -2320,8 +2321,12 @@ describe("the hero card of a new chat", () => {
     await show(c);
     await seed(c, chat([user("m1", "first"), runItem("i1", "r1")], [{ role: "user", content: "first" }, assistant("A")], { lastRunId: "r1", lastStatus: "done" }), [run("r1", { prompt: "first" })]);
     await act(() => byLabel<HTMLButtonElement>("Hide chats")!.click());
-    const glyph = (label: string) => root.querySelector(`.ag-head [aria-label="${label}"] svg`)!.innerHTML;
-    expect(glyph("Tasks")).not.toBe(glyph("Open run inspector"));
+    // Both are rows of the header's More menu, the inspector behind its "More…".
+    const glyph = async (label: string) => (await moreRow(label))?.querySelector("svg")?.innerHTML;
+    const tasks = await glyph("Tasks");
+    expect(tasks).toBeTruthy();
+    expect(tasks).not.toBe(await glyph("Open run inspector"));
+    await closeMore();
   });
 
   it("reads a hyphenated model name as words and leaves ids alone", () => {
@@ -2412,7 +2417,7 @@ describe("the chat hosted in Mini's shell", () => {
     const titles = vi.spyOn(mini.ui, "setTitle");
     await show(c);
     expect(titles).toHaveBeenLastCalledWith("New chat", "Agent");
-    await act(() => byLabel<HTMLButtonElement>("Tasks")!.click());
+    await pickMore("Tasks");
     expect(titles).toHaveBeenLastCalledWith("Tasks", "Agent");
     await seed(c, chat([user("m1", "first"), runItem("i1", "r1")], [{ role: "user", content: "first" }, assistant("A")], { lastRunId: "r1", lastStatus: "done" }), [run("r1", { prompt: "first" })]);
     expect(titles).toHaveBeenLastCalledWith("Notes", "Agent");

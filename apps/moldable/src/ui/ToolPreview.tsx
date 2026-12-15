@@ -38,7 +38,9 @@ export function ToolPreview({ tool, session, inspect, talk }: { tool: Tool; sess
   if (!names.length) return <p class="sf-muted">No variable in Play fits this view. Run a script that creates one, then come back.</p>;
   return (
     <section class="sf-preview" aria-label="Preview">
-      <Select label="Preview with" value={name} options={names.map((n) => ({ value: n, label: n }))} onChange={setName} hint="Shows the saved view." />
+      {names.length > 1
+        ? <Select label="Preview with" value={name} options={names.map((n) => ({ value: n, label: n }))} onChange={setName} hint="Shows the saved view." />
+        : <p class="sf-muted">Shows {name} from Play.</p>}
       {shown && ("error" in shown ? <p role="alert" class="sf-error">This view failed: {shown.error}.</p> : <ViewHost spec={shown.spec} onInspect={inspect} />)}
       {talk && <MoldTalk tool={tool} session={session} spec={shown && "spec" in shown ? shown.spec : undefined} />}
     </section>

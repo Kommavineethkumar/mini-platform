@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Flows LIB-05 and LIB-08 in the Library (portal.html). LIB-05: the ⋯ menu next to Search holds Install from file…, Publish…
-// and Catalog sources (then My listings and Developer settings), and Catalog sources lists every source. LIB-08: a card or
+// and Catalogue sources (then My listings and Developer settings), and Catalogue sources lists every source. LIB-08: a card or
 // Updates row says "Updating … to …" while an update runs, "Update failed · Retry" with "You are still on …" after a failed
 // try (Retry is the same one-click update), and "Updated" for a while after it worked.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -36,16 +36,16 @@ const press = (label: string) => act(() => { must(button(label), label).click();
 const items = () => [...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent?.trim());
 
 describe("the Library's ⋯ menu (LIB-05)", () => {
-  it("lists Install from file…, Publish… and Catalog sources first, and each row opens its own thing", () => {
+  it("lists Install from file…, Publish… and Catalogue sources first, and each row opens its own thing", () => {
     const acts = { installFile: vi.fn(), publish: vi.fn(), sources: vi.fn(), listings: vi.fn(), developer: vi.fn() };
     act(() => { render(h(LibraryMenu, acts), root); });
     const more = must(button("More Library actions"));
     expect(more.getAttribute("aria-haspopup")).toBe("menu");
     expect(document.querySelector('[role="menu"]')).toBeNull();
     act(() => { more.click(); });
-    expect(items()).toEqual(["Install from file…", "Publish…", "Catalog sources", "My listings", "Developer settings"]);
+    expect(items()).toEqual(["Install from file…", "Publish…", "Catalogue sources", "My listings", "Developer settings"]);
     expect(items()).toEqual(LIBRARY_MENU.map((i) => i.text));
-    press("Catalog sources");
+    press("Catalogue sources");
     expect(acts.sources).toHaveBeenCalledTimes(1);
     expect(document.querySelector('[role="menu"]')).toBeNull();
     act(() => { more.click(); });
@@ -68,7 +68,7 @@ describe("the Library's ⋯ menu (LIB-05)", () => {
     expect(document.querySelector('[data-testid="pkg-drop"]')).not.toBeNull();
     press("Cancel");
     press("More Library actions");
-    press("Catalog sources");
+    press("Catalogue sources");
     const dlg = must(document.querySelector('[data-testid="catalog-sources-dialog"]'));
     expect(dlg.querySelector('[data-source="local"]')?.textContent).toContain("Works offline");
     press("Accounts…");
@@ -76,7 +76,7 @@ describe("the Library's ⋯ menu (LIB-05)", () => {
   });
 });
 
-describe("Catalog sources (LIB-05)", () => {
+describe("Catalogue sources (LIB-05)", () => {
   const rows: SourceRow[] = [
     { source: "local", label: "Mini", state: "builtin", count: 4, line: "4 built-in apps. They still list and install." },
     { source: "portal:acme", label: "Acme", state: "online", count: 2, line: "Up to date." },

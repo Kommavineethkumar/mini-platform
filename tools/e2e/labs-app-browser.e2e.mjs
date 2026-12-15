@@ -10,7 +10,7 @@ import { mkdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, setup } from "./lib.mjs";
+import { check, done, setup, openLabsMore } from "./lib.mjs";
 
 process.env.MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM ??= chromePath();
 const argOf = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
@@ -80,6 +80,7 @@ let shellPage = await t.browser.newPage({ viewport: { width: 1440, height: 960 }
 const toLabs = async () => {
   await shellPage.locator('.sb-foot button[aria-label="Settings"]').click({ timeout: 5000 });
   await shellPage.getByRole("button", { name: "Labs", exact: true }).first().click();
+  await openLabsMore(shellPage);
   await shellPage.getByRole("switch", { name: LABS.labsLens }).waitFor({ timeout: 8000 });
 };
 const labSwitch = (k) => shellPage.getByRole("switch", { name: LABS[k] }).first();

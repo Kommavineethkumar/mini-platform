@@ -228,6 +228,11 @@ describe("model and done screens", () => {
     expect(document.querySelector('[data-detect="agent:claude"] button')).toBeNull();
     expect(text()).toContain("Found Claude Code, ready to use.");
     expect(text()).toContain("Or set one up yourself");
+    // With a model found, setting one up by hand waits, folded, under More options.
+    const more = need(document.querySelector<HTMLDetailsElement>('details[data-onb-more="model"]'), "the More options fold");
+    expect(more.querySelector("summary")?.textContent).toBe("More options");
+    expect(more.open).toBe(false);
+    expect(more.textContent).toContain("How much room it gets");
   });
 
   it("shows an environment key as ready where it was found, with its source, and no Connect button", async () => {
@@ -260,6 +265,8 @@ describe("model and done screens", () => {
     await settle();
     expect(document.querySelector('[data-detect^="agent:"]')).toBeNull();
     expect(text()).toContain("Nothing found on this computer. Add a key below, or skip for now.");
+    // Nothing found: the keys the line points at are open, not folded.
+    expect(need(document.querySelector<HTMLDetailsElement>('details[data-onb-more="model"]'), "the More options fold").open).toBe(true);
   });
 
   it("the done screen names the connected tool instead of saying no model is connected", async () => {

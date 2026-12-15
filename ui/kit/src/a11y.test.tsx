@@ -68,7 +68,7 @@ describe("Sheet", () => {
     act(() => opener.click());
     const input = must(root.querySelector<HTMLInputElement>("#name"));
     input.value = "設計レビュー";
-    const escape = (composing: boolean, fallback = false) => {
+    const pressEscape = (composing: boolean, fallback = false) => {
       const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, isComposing: composing });
       if (fallback) Object.defineProperty(event, "keyCode", { value: 229 });
       act(() => { input.dispatchEvent(event); });
@@ -77,8 +77,8 @@ describe("Sheet", () => {
       expect(document.activeElement).toBe(input);
       expect(input.value).toBe("設計レビュー");
     };
-    escape(true);
-    escape(false, true);
+    pressEscape(true);
+    pressEscape(false, true);
     key(input, "Escape");
     expect(root.querySelector(".mini-sheet")).toBeNull();
     expect(document.activeElement).toBe(opener);

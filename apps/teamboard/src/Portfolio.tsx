@@ -187,7 +187,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
         <div class="tb-head-row">
           {listing && listing.length > 1 ? (
             <select class="pf-pick" aria-label="Portfolio" value={id} onChange={(e) => selectPortfolio(e.currentTarget.value)}>
-              {listing.map((p) => <option value={p.id}>{denied.has(p.id) ? "Unavailable portfolio" : p.name}</option>)}
+              {listing.map((p) => <option value={p.id}>{denied.has(p.id) ? "Portfolio not available" : p.name}</option>)}
             </select>
           ) : <h1 class="pf-title">{data?.portfolio.name ?? (error ? "Portfolio" : <Skeleton width={160} height={16} />)}</h1>}
           <span class="tb-head-sub muted">{data ? (lead ? reviewLine(data) : "Shared commitments only") : ""}</span>
@@ -203,8 +203,8 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
             {detailPhase ? <span class="muted">{detailPhase === "checking"
               ? "Checking current portfolio summary. Showing the last confirmed commitments."
               : "Current portfolio summary unavailable. Showing the last confirmed commitments."}</span> : <>
-              <Pill kind={sum.atRisk ? "danger" : "ok"} icon={sum.atRisk ? "warn" : "check"}>{sum.atRisk ? `${sum.atRisk} at risk` : "Nothing at risk"}</Pill>
-              {data?.review && <Pill kind={sum.changed || sum.removed ? "warn" : "neutral"}>{sum.changed} changed{sum.removed ? `, ${sum.removed} removed` : ""} since review</Pill>}
+              {sum.atRisk ? <Pill kind="danger" icon="warn">{`${sum.atRisk} at risk`}</Pill> : <span class="muted">Nothing at risk</span>}
+              {data?.review && sum.changed + sum.removed > 0 && <Pill kind="warn">{sum.changed} changed{sum.removed ? `, ${sum.removed} removed` : ""} since review</Pill>}
             </>}
           </div>
         )}
@@ -226,7 +226,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
           <section class="pf-removed" aria-label="Removed since the last review">
             <h2>Removed since the last review</h2>
             <ul>
-              {data.removedSince.items.map((r) => <li key={`${r.kind}:${r.itemId}`}>{r.title} <span class="muted">({r.kind}, no longer shared or deleted)</span></li>)}
+              {data.removedSince.items.map((r) => <li key={`${r.kind}:${r.itemId}`}>{r.title} <span class="muted">· {r.kind === "task" ? "Task" : "Milestone"}, no longer shared, or deleted</span></li>)}
               {data.removedSince.dependencies.length > 0 && <li>{data.removedSince.dependencies.length} dependency link{data.removedSince.dependencies.length === 1 ? "" : "s"} gone</li>}
             </ul>
           </section>

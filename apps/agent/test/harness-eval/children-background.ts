@@ -10,7 +10,7 @@ export const scenarios: Scenario[] = [
     const release = deferred<ModelChunk[]>(); const progressed = deferred();
     const p = Object.assign(new FakePlatform(), { asyncChildren: true });
     let parentCalls = 0;
-    p.complete = async function* (req, signal?: AbortSignal) {
+    p.complete = async function* (req) {
       this.requests.push(req);
       if (req.messages.some(m => m.role === "user" && m.content === "child task")) {
         for (const c of await release.promise) yield c;
@@ -52,7 +52,7 @@ export const scenarios: Scenario[] = [
     const release = deferred<ModelChunk[]>();
     const p = Object.assign(new FakePlatform(), { asyncChildren: true });
     let parentCalls = 0;
-    p.complete = async function* (req, signal?: AbortSignal) {
+    p.complete = async function* (req) {
       this.requests.push(req);
       if (req.messages.some(m => m.role === "user" && typeof m.content === "string" && m.content.startsWith("child-"))) {
         for (const c of await release.promise) yield c;

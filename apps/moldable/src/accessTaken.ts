@@ -63,23 +63,23 @@ export function whenWords(at: number, now: number): string {
 
 export interface TakenBanner {
   title: string;
-  /** Plain sentences: what stopped, what stays, and where to allow it again. */
+  /** Plain sentences: what stopped, and where to allow it again. */
   body: string;
 }
 
 /**
- * The one banner Moldable shows while it may not read the workspace folder. The notebook, saved views and whatever is on
- * screen stay; only reading more of the folder waits.
+ * The one banner Moldable shows while it may not read the workspace folder: what stopped and where to allow it again. The
+ * notebook, saved views and whatever is on screen stay; each place that waits for the folder says so where it waits (the
+ * Code view's files, a script's read), so the banner does not repeat it.
  */
 export function takenBanner(t: Taken, now: number): TakenBanner {
   const title = t.by === "word" ? "Moldable can no longer read your workspace folder" : "Moldable is not allowed to read your workspace folder";
   const stopped = t.by === "word" ? `You took it back ${whenWords(t.at, now)}, so it stopped reading it.` : "Mini did not allow it, so it stopped reading it.";
-  const kept = " Your notebook, your views and what is on screen stay here; scripts that read files and the Code view's files wait until access comes back.";
   const looked = t.lookedAt ? ` It looked again at ${hhmm(t.lookedAt)} and it is still not allowed.` : "";
   const again = t.by === "word"
     ? " You can allow it again on Moldable's page in the Library."
     : " You can allow it on Moldable's page in the Library.";
-  return { title, body: `${stopped}${kept}${looked}${again}` };
+  return { title, body: `${stopped}${looked}${again}` };
 }
 
 /** What a read or a listing says while the folder is taken, in place of the host's refusal. Nothing was asked of the host. */

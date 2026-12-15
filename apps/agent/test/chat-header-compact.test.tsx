@@ -67,14 +67,25 @@ const menu = () => document.querySelector<HTMLElement>('[role="menu"][aria-label
 const menuItems = () => [...(menu()?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
 
 describe("the chat's header", () => {
-  it("is the full bar at a wide width, with no More", async () => {
+  it("keeps the pages and the rarer tools under More at a wide width too", async () => {
     setWidth(1280);
     const c = await setup();
     await act(() => render(<Chat c={c} />, root));
     const n = names();
-    expect(n).toEqual(expect.arrayContaining(["Playbooks", "Bots", "Bot mail", "Bot work", "Appearance", "Memory", "New chat"]));
-    expect(n).not.toContain("More");
+    expect(n[0]).toMatch(/chats$/);
+    expect(n.indexOf("More")).toBeGreaterThan(0);
+    expect(n.at(-1)).toBe("New chat");
+    for (const gone of ["Tasks", "Playbooks", "Bots", "Bot mail", "Bot work", "Appearance", "Memory", "Side question", "Replay"]) expect(n).not.toContain(gone);
     expect(header().classList.contains("ag-topbar-compact")).toBe(false);
+    const more = [...header().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === "More");
+    await act(() => { more?.click(); });
+    const labels = () => menuItems().map((b) => b.textContent?.trim());
+    // The daily rows first, the rarer ones behind "More…", which shows them in place.
+    expect(labels()).toEqual(expect.arrayContaining(["Playbooks", "Bots", "Memory", "Side question", "More…"]));
+    for (const rare of ["Bot mail", "Bot work", "Appearance"]) expect(labels()).not.toContain(rare);
+    await act(() => { menuItems().find((b) => b.textContent?.trim() === "More…")?.click(); });
+    expect(labels()).toEqual(expect.arrayContaining(["Playbooks", "Bots", "Memory", "Side question", "Bot mail", "Bot work", "Appearance"]));
+    expect(labels()).not.toContain("More…");
   });
 
   it("keeps its essentials on one row at 360px and puts the rest under More", async () => {
@@ -98,12 +109,27 @@ describe("the chat's header", () => {
     await act(() => { more?.click(); });
     expect(more?.getAttribute("aria-expanded")).toBe("true");
     const labels = menuItems().map((b) => b.textContent?.trim());
-    expect(labels).toEqual(expect.arrayContaining(["Playbooks", "Bots", "Bot mail", "Bot work", "Side question", "Appearance", "Memory"]));
+    expect(labels).toEqual(expect.arrayContaining(["Playbooks", "Bots", "Side question", "Memory", "More…"]));
     // A row does what the wide bar's button did: Bots opens the Bots page, and the menu closes.
     await act(() => { menuItems().find((b) => b.textContent?.trim() === "Bots")?.click(); });
     expect(menu()).toBeNull();
     await act(() => { more?.click(); });
     expect(menuItems().find((b) => b.textContent?.trim() === "Bots")?.getAttribute("aria-current")).toBe("true");
+  });
+
+  it("carries Tasks and the count of running tasks while the chat list is closed", async () => {
+    setWidth(360);
+    const c = await setup();
+    await act(() => c.set({ sessions: { a: { conversationId: "a", running: true, queue: [] }, b: { conversationId: "b", running: true, queue: [] } } as never }));
+    await act(() => render(<Chat c={c} />, root));
+    const toggle = header().querySelector<HTMLButtonElement>("button");
+    if (toggle?.getAttribute("aria-label") === "Hide chats") await act(() => { toggle.click(); });
+    expect(names()[0]).toBe("Show chats");
+    const more = [...header().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === "More");
+    expect(more?.getAttribute("title")).toBe("More (2 tasks running)");
+    expect(header().querySelector(".ag-more-dot")).not.toBeNull();
+    await act(() => { more?.click(); });
+    expect(menuItems()[0]?.textContent?.trim()).toBe("Tasks");
   });
 
   it("opens More from the keyboard and closes it with Escape", async () => {

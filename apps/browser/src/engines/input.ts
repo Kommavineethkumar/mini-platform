@@ -175,7 +175,7 @@ export class InputQueue {
       this.q.push(ev);
       if (this.q.length > this.max) {
         const i = this.q.findIndex((x) => x.type === "mouse" && x.action === "move");
-        this.q.splice(i < 0 ? 0 : i, 1); // lose a move before anything the person typed
+        this.q.splice(Math.max(0, i), 1); // lose a move before anything the person typed
       }
     }
     if (immediate) void this.flush();

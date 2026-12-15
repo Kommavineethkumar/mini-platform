@@ -46,6 +46,8 @@ const buttons = (re: RegExp) => [...document.querySelectorAll("button")].filter(
 const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 const click = async (el: Element | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); }); await tick(); };
 const mount = async () => { await act(async () => { render(<App />, host); }); await tick(); };
+/** Opens the note toolbar's More menu, where "Delete note" is a row. */
+const more = () => click(host.querySelector<HTMLButtonElement>('.editor .bar [aria-label="More"]') ?? undefined);
 const tab = (name: string) => [...host.querySelectorAll('[role="tab"]')].find((t) => t.textContent === name);
 
 describe("Write / Split / Preview", () => {
@@ -263,6 +265,7 @@ describe("Trash", () => {
 
   it.each(["cancel", "switch"] as const)("does not delete a Notes item after %s retires its review", async action => {
     await mount();
+    await more();
     await click(buttons(/^Delete note$/)[0]);
     const old = buttons(/^Delete$/)[0] as HTMLButtonElement;
     const leave = (action === "cancel" ? buttons(/^Cancel$/)[0] : [...host.querySelectorAll<HTMLButtonElement>("button.item")].find(b => b.querySelector(".title")?.textContent === "Roadmap")) as HTMLButtonElement;
@@ -270,6 +273,7 @@ describe("Trash", () => {
     await tick();
     expect(apiMocks.remove).not.toHaveBeenCalled();
     expect([...host.querySelectorAll(".item .title")].map(t => t.textContent)).toEqual(["Plan", "Roadmap"]);
+    await more();
     await click(buttons(/^Delete note$/)[0]);
     await click(buttons(/^Delete$/)[0]);
     expect(apiMocks.remove).toHaveBeenCalledExactlyOnceWith(action === "cancel" ? "n_1" : "n_2", "local:ws_1");
@@ -282,6 +286,7 @@ describe("Trash", () => {
     const input = host.querySelector("textarea");
     if (!input) throw new Error("Missing Notes editor");
     await act(() => { input.value = `${PLAN_TEXT}\nNew words`; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await more();
     await click(buttons(/^Delete note$/)[0]);
     await act(() => { buttons(/^Delete$/)[0]?.click(); });
     await vi.waitFor(() => expect(apiMocks.update).toHaveBeenCalledTimes(1));
@@ -291,6 +296,7 @@ describe("Trash", () => {
     await vi.waitFor(() => expect(host.querySelector(".bar .grow")?.textContent).toBe("Roadmap"));
     expect(apiMocks.remove).not.toHaveBeenCalled();
     expect([...host.querySelectorAll(".item .title")].map(t => t.textContent)).toEqual(["Plan", "Roadmap"]);
+    await more();
     await click(buttons(/^Delete note$/)[0]);
     await click(buttons(/^Delete$/)[0]);
     expect(apiMocks.remove).toHaveBeenCalledExactlyOnceWith("n_2", "local:ws_1");
@@ -301,6 +307,7 @@ describe("Trash", () => {
     await mount();
     const before = host.querySelector("textarea")?.value;
     expect(before).toBe(PLAN_TEXT);
+    await more();
     await click(buttons(/^Delete note$/)[0]);
     await click(buttons(/^Delete$/)[0]);
     expect(apiMocks.remove).toHaveBeenCalledExactlyOnceWith("n_1", "local:ws_1");
@@ -316,6 +323,7 @@ describe("Trash", () => {
 
   it("delete moves the note to Trash and the toast's Undo restores it", async () => {
     await mount();
+    await more();
     await click(buttons(/^Delete note$/)[0]);
     expect(document.body.textContent).toContain("It moves to Trash");
     await click(buttons(/^Delete$/)[0]);

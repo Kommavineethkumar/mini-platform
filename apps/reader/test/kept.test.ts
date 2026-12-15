@@ -157,7 +157,7 @@ describe("manifest", () => {
     for (const id of ["reader.kept.list.v1", "reader.kept.about.v1"]) expect(manifest.actions.find((a) => a.id === id), id).toMatchObject({ sideEffect: "none", handler: "worker" });
     expect((manifest as { provides?: unknown }).provides).toEqual([{ id: "kept.items", version: "1.0.0", features: ["list", "about"] }]);
   });
-  it("declares shell.views because Save PDF to Notes and Kept about this PDF open Notes views", () => {
+  it("declares shell.views because Save PDF to Notes and Notes about this PDF open Notes views", () => {
     const doc = { title: "a", path: "a.pdf", page: 1 };
     const targets = [documentCapture(doc), keptAboutView(doc)];
     expect(targets.every((t) => t?.app === NOTES_APP)).toBe(true);

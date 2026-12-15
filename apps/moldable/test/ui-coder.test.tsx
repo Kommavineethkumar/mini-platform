@@ -5,7 +5,7 @@ import { Coder } from "../src/ui/Coder";
 import { indexedSymbols } from "../src/ui/codeIndex";
 import { requestNav } from "../src/ui/nav";
 import { makeProps, memoryWorkspace, wait } from "./surface-fixtures";
-import { click, key, mount, settle } from "./ui-helpers";
+import { click, key, menuItem, mount, must, settle } from "./ui-helpers";
 
 let current: ReturnType<typeof mount> | undefined;
 afterEach(() => current?.unmount());
@@ -29,6 +29,7 @@ async function open(files: Record<string, string> = FILES, git = { code: 0 as nu
 }
 const item = (ui: NonNullable<typeof current>, name: string) => ui.qa('[role="treeitem"]').find((n) => n.textContent === name)!;
 const tab = (ui: NonNullable<typeof current>, name: string) => ui.qa('[role="tab"]').find((n) => n.textContent === name)!;
+const more = (ui: NonNullable<typeof current>) => ui.q('.sf-toolbar button[aria-label="More"]');
 
 describe("Coder", () => {
   it("says so when there is no workspace folder", async () => {
@@ -163,16 +164,45 @@ describe("Coder", () => {
     const t = await open(FILES, undefined, { surface: "code", path: "src/a.ts" });
     await click(t.ui.byText("button", "Inspect file"));
     expect(t.inspect).toHaveBeenCalledWith(expect.objectContaining({ path: "src/a.ts", language: "typescript", lines: 4 }), "src/a.ts");
-    await click(t.ui.byText("button", "Copy path"));
+    await click(more(t.ui));
+    await click(menuItem("Copy path"));
     expect(t.services.copy).toHaveBeenCalledWith("src/a.ts");
-    await click(t.ui.byText("button", "Open in Play"));
+    await click(more(t.ui));
+    await click(menuItem("Open in Play"));
     expect(t.openInPlay).toHaveBeenCalledWith('await fs.read("src/a.ts")');
   });
 
   it("draws a size map of the files", async () => {
     const t = await open();
-    await click(t.ui.q('button[aria-label="Size map"]')!);
+    await click(more(t.ui));
+    await click(menuItem("Size map"));
     await settle();
     expect(t.ui.q('[aria-label="Files"][role="tabpanel"] svg')).not.toBeNull();
+  });
+
+  it("picking a file turns the size map off", async () => {
+    const t = await open();
+    await click(more(t.ui));
+    await click(menuItem("Size map"));
+    await settle();
+    expect(t.ui.q(".sf-viewer svg")).not.toBeNull();
+    await click(item(t.ui, "README.md"));
+    await settle();
+    expect(t.ui.q(".sf-viewer svg")).toBeNull();
+    expect(must(t.ui.q(".sf-viewer")).textContent).toContain("# Title");
+  });
+
+  it("the toolbar shows no file actions until a file is open", async () => {
+    const t = await open();
+    const toolbar = () => must(t.ui.q(".sf-toolbar"));
+    expect(t.ui.byText("button", "Inspect file")).toBeUndefined();
+    expect(toolbar().querySelectorAll("button:disabled")).toHaveLength(0);
+    await click(more(t.ui));
+    expect(menuItem("Size map")).not.toBeUndefined();
+    expect(menuItem("Copy path")).toBeUndefined();
+    await click(tab(t.ui, "Imports"));
+    expect(t.ui.byText("button", "Inspect file")).toBeUndefined();
+    expect(more(t.ui)).toBeNull();
+    expect(t.ui.qa(".btn.primary").map((b) => b.textContent)).toEqual(["Scan imports"]);
   });
 });

@@ -506,8 +506,8 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .imp-choice { flex: 1; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 
 
-:root[data-motion="reduced"] .starter-pin-ic { transform: none !important; filter: none !important; }
-@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .starter-pin-ic { transform: none !important; filter: none !important; } }
+:root[data-motion="reduced"] .starter-pin-ic { transform: none; filter: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .starter-pin-ic { transform: none; filter: none; } }
 
 /* Pane chrome stays usable at the shell's 280px minimum. */
 .br-bar { min-width: 0; box-sizing: border-box; }

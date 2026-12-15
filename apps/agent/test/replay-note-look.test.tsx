@@ -11,6 +11,7 @@ import type { WorldStep } from "../src/core/replay-world";
 import type { Conversation, ConvItem, ModelMessage, Run, Step } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
+import { moreOn, pickMore } from "./headerMore";
 
 interface KvSwap { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown } }
 interface InvokeArg { action: string; input: unknown }
@@ -107,14 +108,13 @@ const show = async (c: Controller) => { await act(() => render(<Chat c={c} />, r
 const settle = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 const settleUntil = async (ready: () => boolean, tries = 100) => { for (let i = 0; i < tries && !ready(); i++) await settle(); };
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
-const btn = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 const world = () => root.querySelector<HTMLElement>(".ag-replay-world");
 const heading = () => world()?.querySelector("#ag-replay-world-h")?.textContent ?? "";
 const steps = () => [...(world()?.querySelectorAll<HTMLButtonElement>(".ag-replay-world-step") ?? [])];
 const panel = () => world()?.querySelector<HTMLElement>(".ag-replay-inverse");
 const inPanel = (text: string) => [...(panel()?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim().startsWith(text));
 const openReplay = async () => {
-  await click(btn("Replay"));
+  await pickMore("Replay");
   await settleUntil(() => steps().some((s) => s.textContent?.includes("Edit Standup")));
 };
 const pickStep = async (title: string) => {
@@ -172,7 +172,7 @@ describe("Replay: a note's take-back drawn over the note in Notes", () => {
     expect(c.replayNoteLook(conv, scope)).toEqual({ ok: false, error: "Replay is off." });
     expect(opened).toEqual([]);
     await show(c);
-    expect(btn("Replay")).toBeUndefined();
+    expect(await moreOn("Replay")).toBeUndefined();
   });
 });
 

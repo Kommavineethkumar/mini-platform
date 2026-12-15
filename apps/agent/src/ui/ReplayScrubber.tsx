@@ -47,16 +47,6 @@ export function appsStatus(n: number): string {
   return `; ${plural(n, "step")} ${n === 1 ? "goes back through its app" : "go back through their apps"}`;
 }
 
-/** The header's "Replay" control: opens and closes the scrubber; disabled while a run goes. */
-export function ReplayControl({ open, locked, onToggle }: { open: boolean; locked: boolean; onToggle: () => void }) {
-  return (
-    <Button size="sm" kind="ghost" icon="history" class="ag-replay-control" pressed={open} disabled={locked} onClick={onToggle}
-      title={locked ? "Replay: wait for the run to finish first" : "Replay: scrub back through this chat's turns and preview them, read only"}>
-      Replay
-    </Button>
-  );
-}
-
 /** Props for an item of the thread that comes after the previewed turn: dimmed and not interactive. Plain otherwise. */
 export function replayLaterProps(later: boolean): { style: JSX.CSSProperties; inert?: boolean; "data-replay-later"?: string } {
   if (!later) return { style: { display: "contents" } };

@@ -7,7 +7,7 @@
 // Files shows the same notes laid out as the folder the agent reads; History shows what changed and when, with a tidy
 // pass taken back as a whole, and the tidy setting itself (Apply, Propose or Off, flow AGT-28), which writes the same
 // `memoryDream` setting as the Agent's settings page.
-import { Banner, Button, Empty, ErrorNote, Field, Icon, Pill, Select, Sheet, Spinner, Tabs, ago } from "@mini/kit";
+import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, MenuItem, Pill, Popover, Select, Sheet, Spinner, Tabs, ago } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { roomWords } from "../core/memory/rooms";
 import { broughtWords } from "../core/memory/customs";
@@ -22,6 +22,7 @@ import { Notebook } from "./Notebook";
 import { Confirm } from "./bots/Confirm";
 
 type Tab = "notebook" | "items" | "suggested" | "tasks" | "faded" | "files" | "history";
+const MORE_VIEWS_WIDTH = 200;
 /** The Items tab shows every kept item, or one type of them. */
 type Kind = "all" | "fact" | "preference" | "procedure";
 const KINDS: { value: Kind; label: string }[] = [
@@ -315,6 +316,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   // Notebook (labs): with the lab on, the sheet opens on the notebook.
   const notebookOn = readSettings(c.mini.settings).labsNotebook;
   const [tab, setTab] = useState<Tab>(notebookOn ? "notebook" : "items");
+  const [moreAt, setMoreAt] = useState<{ x: number; y: number } | null>(null);
   const [note, setNote] = useState("");
   const noteText = useRef("");
   const noteRevision = useRef(0);
@@ -430,23 +432,38 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
         })}
       </div>
     );
+  // Notebook, Items and Episodes are always tabs; Suggested and Faded only when they hold something. The rest are rows
+  // of "More memory views", and the open one is a tab while it is open.
+  const views: { value: Tab; label: string; shown: boolean }[] = [
+    ...(notebookOn ? [{ value: "notebook" as const, label: "Notebook", shown: true }] : []),
+    { value: "items", label: `Items${live.length ? ` · ${live.length}` : ""}`, shown: true },
+    { value: "tasks", label: `Episodes${tasks.length ? ` · ${tasks.length}` : ""}`, shown: true },
+    { value: "suggested", label: `Suggested${proposed.length ? ` · ${proposed.length}` : ""}`, shown: proposed.length > 0 },
+    { value: "faded", label: `Faded${faded.length ? ` · ${faded.length}` : ""}`, shown: faded.length > 0 },
+    { value: "files", label: "Files", shown: false },
+    { value: "history", label: "History", shown: false },
+  ];
+  const moreViews = views.filter((v) => !v.shown && v.value !== tab);
   return (
     <Sheet title="Memory" sub="What the agent knows, and where it learned it." width={560} onClose={close} label="Agent memory">
       {off && <div class="muted" style={{ fontSize: 12.5 }}>Memory is off in the Agent's settings, so the agent does not see these and cannot change them.</div>}
-      <Tabs<Tab>
-        label="Memory"
-        value={tab}
-        onChange={setTab}
-        items={[
-          ...(notebookOn ? [{ value: "notebook" as const, label: "Notebook" }] : []),
-          { value: "items", label: `Items${live.length ? ` · ${live.length}` : ""}` },
-          { value: "tasks", label: `Episodes${tasks.length ? ` · ${tasks.length}` : ""}` },
-          { value: "suggested", label: `Suggested${proposed.length ? ` · ${proposed.length}` : ""}` },
-          { value: "faded", label: `Faded${faded.length ? ` · ${faded.length}` : ""}` },
-          { value: "files", label: "Files" },
-          { value: "history", label: "History" },
-        ]}
-      />
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <Tabs<Tab> label="Memory" value={tab} onChange={setTab} items={views.filter((v) => v.shown || v.value === tab)} />
+        </div>
+        {moreViews.length > 0 && (
+          <IconButton icon="more" size={14} label="More memory views" haspopup="menu" expanded={!!moreAt}
+            onClick={(e) => {
+              const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+              setMoreAt(moreAt ? null : { x: Math.max(0, r.right - MORE_VIEWS_WIDTH), y: r.bottom + 4 });
+            }} />
+        )}
+        {moreAt && (
+          <Popover x={moreAt.x} y={moreAt.y} width={MORE_VIEWS_WIDTH} label="More memory views" onClose={() => setMoreAt(null)}>
+            {moreViews.map((v) => <MenuItem key={v.value} onClick={() => { setMoreAt(null); setTab(v.value); }}>{v.label}</MenuItem>)}
+          </Popover>
+        )}
+      </div>
       {m.readFailed && <Banner tone="warn" role="alert" action={<Button size="sm" disabled={m.loading} onClick={() => void c.retryMemoryRead()}>Retry memory</Button>}>
         Could not load memory.
       </Banner>}

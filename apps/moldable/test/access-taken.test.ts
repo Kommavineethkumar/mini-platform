@@ -68,10 +68,10 @@ describe("what Moldable follows", () => {
 describe("the words", () => {
   const word: Taken = { by: "word", at: at(15, 32), context: "local:one" };
 
-  it("say what stopped, what stays and where to allow it again, with no ids", () => {
+  it("say what stopped and where to allow it again, with no ids", () => {
     const b = takenBanner(word, at(15, 40));
     expect(b.title).toBe("Moldable can no longer read your workspace folder");
-    expect(b.body).toBe("You took it back today at 15:32, so it stopped reading it. Your notebook, your views and what is on screen stay here; scripts that read files and the Code view's files wait until access comes back. You can allow it again on Moldable's page in the Library.");
+    expect(b.body).toBe("You took it back today at 15:32, so it stopped reading it. You can allow it again on Moldable's page in the Library.");
     expect(`${b.title} ${b.body}`).not.toMatch(/host\.fs|capability|dev\.mini/);
   });
 

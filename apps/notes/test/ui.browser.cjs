@@ -41,7 +41,7 @@ const assert = require('node:assert/strict');
  for(const width of [320,375]) {
    await page.setViewportSize({width,height:700});
    const actions=await page.locator('.editor-actions button').evaluateAll(bs=>bs.map(b=>{const r=b.getBoundingClientRect();return {label:b.getAttribute('aria-label'),x:r.x,right:r.right,top:r.top,width:r.width,height:r.height}}));
-   assert.ok(actions.length>=4 && actions.every(b=>b.width>=44 && b.height>=44 && b.x>=0 && b.right<=width),`usable touch targets: ${JSON.stringify(actions)}`);
+   assert.ok(actions.length>=3 && actions.every(b=>b.width>=44 && b.height>=44 && b.x>=0 && b.right<=width),`usable touch targets: ${JSON.stringify(actions)}`);
    assert.ok(actions.every(b=>Math.abs(b.top-actions[0].top)<3),`touch actions stay together: ${JSON.stringify(actions)}`);
  }
  await cdp.detach();

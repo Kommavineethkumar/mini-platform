@@ -19,7 +19,7 @@ import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, snap, startRealHost } from "./lib.mjs";
+import { check, done, snap, startRealHost, openLabsMore } from "./lib.mjs";
 
 const opt = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const binary = opt("binary") ?? process.env.MINI_E2E_BINARY;
@@ -129,6 +129,7 @@ try {
     await openShell(p);
     await p.locator('.sb-foot button[aria-label="Settings"]').click();
     await p.getByRole("button", { name: "Labs", exact: true }).first().click();
+    await openLabsMore(p);
     await p.locator('[data-setting^="lab-"] button[role="switch"]:not([disabled])').first().waitFor();
   };
   const setLab = async (id, on, p = side) => {

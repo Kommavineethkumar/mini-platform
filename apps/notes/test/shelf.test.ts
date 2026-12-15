@@ -55,7 +55,7 @@ describe("the rail", () => {
   it("an app that did not answer, or named no source, has no entry; a kind in use is offered even with none", () => {
     const g = railGroups([], "transcript", [{ provider: agentP, sources: null }, { provider: browserP, sources: [] }]);
     expect(g.map((x) => x.id)).toEqual(["all", "written", "captured"]);
-    expect(g[2]?.entries.map((e) => e.label)).toEqual(["Clips", "Transcripts"]);
+    expect(g[2]?.entries.map((e) => e.label)).toEqual(["Transcripts"]);
   });
 });
 
@@ -106,13 +106,17 @@ describe("the client's item call (kept.items 1.1)", () => {
 describe("which entries the rail holds (one rule for Notes' own and every app's)", () => {
   const agentSources = [{ id: "memory", label: "Memory", count: 0, private: true }, { id: "skills", label: "Skills", count: 0 }, { id: "plans", label: "Plans" }];
   const labels = (g: ReturnType<typeof railGroups>) => g.map((x) => [x.id, x.entries.map((e) => `${e.label}:${e.count ?? "-"}`)]);
-  it("Notes and Clips always, with 0; any other entry only while it holds something or has no count; an app with none left has no group", () => {
+  it("Notes always, with 0; any other entry only while it holds something or has no count; a group with none left is not drawn", () => {
     expect(labels(railGroups([], null, [{ provider: agentP, sources: agentSources }, { provider: browserP, sources: [{ id: "bookmarks", label: "Bookmarks", count: 0 }] }]))).toEqual([
       ["all", ["All notes:0"]],
       ["written", ["Notes:0"]],
-      ["captured", ["Clips:0"]],
       ["app:dev.mini.agent", ["Plans:-"]],
     ]);
+  });
+  it("Clips appears with the first clip, and while it is the filter in use", () => {
+    expect(labels(railGroups([{ kind: "note" }], null, [])).map(([id]) => id)).toEqual(["all", "written"]);
+    expect(labels(railGroups([{ kind: "clip" }], null, []))).toContainEqual(["captured", ["Clips:1"]]);
+    expect(labels(railGroups([{ kind: "note" }], "clip", []))).toContainEqual(["captured", ["Clips:0"]]);
   });
   it("the entry in view stays whatever its count, so what is shown is never missing from the rail", () => {
     const g = railGroups([], null, [{ provider: agentP, sources: agentSources }], { appId: "dev.mini.agent", source: "skills" });
@@ -120,7 +124,7 @@ describe("which entries the rail holds (one rule for Notes' own and every app's)
     expect(findKept(g, { appId: "dev.mini.agent", source: "skills" })?.count).toBe(0);
   });
   it("while Notes' own list is not loaded, its entries carry no number rather than a 0 that is not true", () => {
-    expect(labels(railGroups(null, null, []))).toEqual([["all", ["All notes:-"]], ["written", ["Notes:-"]], ["captured", ["Clips:-"]]]);
+    expect(labels(railGroups(null, null, []))).toEqual([["all", ["All notes:-"]], ["written", ["Notes:-"]]]);
   });
 });
 

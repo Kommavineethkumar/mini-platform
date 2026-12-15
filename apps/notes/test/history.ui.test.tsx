@@ -103,7 +103,7 @@ describe("Notes history", () => {
     await act(async () => { render(<App />, host); });
     await tick();
     expect((host.querySelector('textarea[aria-label="Note text"]') as HTMLTextAreaElement).value).toBe(NOTE.text);
-    expect(host.querySelector('[aria-label="Copy note Markdown"]')).toBeTruthy();
+    expect(host.querySelector('.editor .bar [aria-label="More"]')).toBeTruthy();
 
     const toggle = must(button(/^History$/));
     expect(toggle.getAttribute("aria-pressed")).toBe("false");

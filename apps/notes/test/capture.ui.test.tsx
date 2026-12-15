@@ -59,6 +59,8 @@ const group = (legend: string) => [...host.querySelectorAll("fieldset")].find((f
 const radios = (legend: string) => [...(group(legend)?.querySelectorAll("label.mini-radio") ?? [])].map((l) => (l.querySelector("span:last-child")?.firstChild?.textContent ?? "").trim());
 const radio = (legend: string, name: string) => [...(group(legend)?.querySelectorAll<HTMLLabelElement>("label.mini-radio") ?? [])].find((l) => (l.textContent ?? "").startsWith(name))?.querySelector("input");
 const type = async (input: HTMLInputElement, value: string) => { await act(async () => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); }); await tick(); };
+/** With one way to save, there is no "Save as" choice, only the words for that way. */
+const onlyWay = () => { expect(group("Save as")).toBeUndefined(); return host.querySelector(".capture-one")?.firstElementChild?.textContent; };
 const lineField = () => must(host.querySelector<HTMLInputElement>('input[placeholder="Optional"]'));
 const writes = () => sdk.call.mock.calls.filter(([a]) => a !== "notes.list.v1" && a !== "notes.search.v1");
 
@@ -72,6 +74,13 @@ describe("the sheet", () => {
     expect(host.querySelector("blockquote.capture-preview")?.textContent).toBe("A ring buffer is a queue.");
     expect(radios("Add to")).toEqual(["New note", "Existing note"]);
     expect(radio("Add to", "New note")?.checked).toBe(true);
+    // The line, the place and "Existing note" wait under "More options", closed at rest, in this order.
+    const more = must(host.querySelector<HTMLDetailsElement>("details.capture-more"));
+    expect(more.open).toBe(false);
+    expect(more.querySelector("summary")?.textContent).toBe("More options");
+    expect(more.contains(lineField())).toBe(true);
+    expect(more.contains(group("Add to") ?? null)).toBe(true);
+    expect(group("Save as")?.compareDocumentPosition(more)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     // A personal workspace has one place to keep it, so the choice is not shown.
     expect(group("Keep it in")).toBeUndefined();
     expect(host.textContent).toContain("The page address and title are kept as the source. Private tabs cannot be saved.");
@@ -85,12 +94,12 @@ describe("the sheet", () => {
   it("leaves out Clip with no selection and Bookmark with no address", async () => {
     sdk.params = { intent: "share.url", data: { url: URL_A, title: "Ring buffers" }, from: "dev.mini.browser" };
     await mount();
-    expect(radios("Save as")).toEqual(["Bookmark"]);
+    expect(onlyWay()).toBe("Bookmark");
     expect(host.querySelector(".capture-bookmark")?.textContent).toContain(URL_A);
     render(null, host);
     sdk.params = { intent: "share.text", data: { text: "just words" }, from: "dev.acme.pad" };
     await mount();
-    expect(radios("Save as")).toEqual(["Clip"]);
+    expect(onlyWay()).toBe("Clip");
     expect(host.querySelector(".capture-from")).toBeNull();
   });
 
@@ -163,6 +172,24 @@ describe("the sheet", () => {
     expect(writes()).toHaveLength(0);
     await click(button("Back to the capture"));
     expect(button("Save")).toBeTruthy();
+    // With nothing typed, "More options" is still closed, so the cursor waits on its summary rather than a hidden field.
+    expect(host.querySelector<HTMLDetailsElement>("details.capture-more")?.open).toBe(false);
+    expect(document.activeElement).toBe(host.querySelector(".capture-more > summary"));
+  });
+
+  it("keeps \"More options\" open while one of its choices is in use", async () => {
+    await mount();
+    const more = () => must(host.querySelector<HTMLDetailsElement>("details.capture-more"));
+    await click(radio("Add to", "Existing note"));
+    expect(more().open).toBe(true);
+    // It does not snap shut under the person's hand when they go back to "New note".
+    await click(radio("Add to", "New note"));
+    expect(more().open).toBe(true);
+    render(null, host);
+    await mount();
+    expect(more().open).toBe(false);
+    await type(lineField(), "a line");
+    expect(more().open).toBe(true);
   });
 
   it("Done closes the sheet after a save", async () => {
@@ -199,7 +226,7 @@ describe("the sheet", () => {
   it("keeps what Voice heard as a transcript", async () => {
     sdk.params = { capture: { title: "Said to Voice", text: "remind me about the ring buffer", app: "Voice", kind: "transcript", prefer: "page" } };
     await mount();
-    expect(radios("Save as")).toEqual(["Transcript"]);
+    expect(onlyWay()).toBe("Transcript");
     expect(host.querySelector("blockquote.capture-preview")?.textContent).toBe("remind me about the ring buffer");
     await click(button("Save"));
     expect(writes()[0]?.[1]).toMatchObject({ text: "Said to Voice\n\nremind me about the ring buffer", kind: "transcript", app: "Voice" });
@@ -217,7 +244,7 @@ describe("the sheet", () => {
     sdk.params = { intent: "share.text", data: { text: "fn wrap(i) { i % n }", title: "ring.rs", sourceTitle: "ring.rs", app: "Editor" }, from: "dev.mini.editor" };
     await mount();
     expect(host.querySelector(".capture-from")?.textContent).toBe("From the Editor");
-    expect(radios("Save as")).toEqual(["Clip"]);
+    expect(onlyWay()).toBe("Clip");
     expect(host.textContent).toContain("Where it came from is kept as the source.");
     expect(host.textContent).not.toContain("Private tabs");
     expect(host.textContent).not.toContain("page address");
@@ -231,8 +258,9 @@ describe("the sheet", () => {
     // A Reader document: a bookmark is a file and a page, not an address.
     sdk.params = { capture: { title: "Paper", path: "papers/a.pdf", page: 3, app: "Reader", prefer: "bookmark" } };
     await mount();
-    expect(group("Save as")?.textContent).toContain("The title, file and page only");
-    expect(group("Save as")?.textContent).not.toContain("address");
+    expect(onlyWay()).toBe("Bookmark");
+    expect(host.querySelector(".capture-one")?.textContent).toContain("The title, file and page only");
+    expect(host.querySelector(".capture-one")?.textContent).not.toContain("address");
   });
 
   it("shows why a save failed and keeps the sheet", async () => {
@@ -248,7 +276,7 @@ describe("the sheet", () => {
     await act(async () => { sdk.listeners.get("command")?.({ name: "view.params", args: { intent: "share.url", data: { url: "https://example.org/a", title: "Another" }, from: "dev.mini.reader" } }); });
     await tick();
     expect(host.querySelector(".capture-from")?.textContent).toBe("From the Reader · example.org");
-    expect(radios("Save as")).toEqual(["Bookmark"]);
+    expect(onlyWay()).toBe("Bookmark");
   });
 });
 
@@ -323,6 +351,7 @@ describe("a team workspace", () => {
     await mount();
     expect(radios("Keep it in")).toEqual(["Mine", "Design"]);
     expect(radio("Keep it in", "Mine")?.checked).toBe(true);
+    expect(host.querySelector(".capture-more")?.contains(group("Keep it in") ?? null)).toBe(true);
     await click(button("Save"));
     expect(writes()[0]?.[0]).toBe("notes.create.v1");
     expect(r.raw.batch).not.toHaveBeenCalled();

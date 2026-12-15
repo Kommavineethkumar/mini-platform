@@ -26,11 +26,12 @@ export default async function notebook(t) {
     // Anything else about memory just gets a plain answer, so the request can be read.
     model.scripts.push((_body, ctx) => (/^NBASK/.test(ctx.user) ? { text: "Here is what I know." } : undefined));
 
-    const memory = () => agent.getByRole("button", { name: "Memory", exact: true }).first();
     const sheet = () => agent.locator('[aria-label="Agent memory"]').first();
     const nbTab = () => sheet().getByRole("tab", { name: "Notebook", exact: true });
+    // Memory is a row of the header's More menu.
     const openMemory = async () => {
-      await memory().click();
+      await agent.getByRole("button", { name: "More", exact: true }).first().click();
+      await agent.getByRole("menuitem", { name: "Memory", exact: true }).click();
       await sheet().waitFor();
     };
     const closeMemory = async () => {

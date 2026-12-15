@@ -15,6 +15,7 @@ import { ReplayPanel } from "../src/ui/Replay";
 import type { ReplayPreview } from "../src/ui/replayModel";
 import { paletteCommands } from "../src/ui/CommandPalette";
 import { Controller, type RestoreFilesResult } from "../src/ui/controller";
+import { pickMore } from "./headerMore";
 
 it("does not undo receipt files after Keep changes, and confirms a fresh review only once", async () => {
   const el = document.createElement("div");
@@ -299,7 +300,7 @@ const turns = () => [...(picker()?.querySelectorAll<HTMLElement>(".ag-cp-turn") 
 const within = (el: Element | null | undefined, text: string) => [...(el?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim() === text);
 const ids = (c: Controller) => (c.state.conv?.items ?? []).map((i) => i.id);
 const openPicker = async () => {
-  await click(root.querySelector('button[aria-label="Checkpoints: rewind to a turn, or add a checkpoint"]'));
+  await pickMore("Checkpoints");
   expect(picker()).toBeTruthy();
 };
 

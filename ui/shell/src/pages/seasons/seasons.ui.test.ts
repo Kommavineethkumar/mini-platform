@@ -94,7 +94,14 @@ describe("the Seasons editor", () => {
     input(work.querySelector<HTMLInputElement>("input:not([type=time])")!, "");
     expect(seasonsState.value.seasons[0]!.name).toBe("Day job");
 
+    // Rooms at the top and Do Not Disturb wait under the season's "More options" fold, which opens once one is set.
+    const fold = work.querySelector("details.set-disc") as HTMLDetailsElement;
+    expect(fold.querySelector("summary")?.textContent).toBe("More options");
+    expect(fold.open).toBe(false);
+    expect(fold.contains(button("Keep Day job's own rooms at the top of Rooms") ?? null)).toBe(true);
+    expect(fold.contains(button("Do Not Disturb while Day job is on") ?? null)).toBe(true);
     click(button("Keep Day job's own rooms at the top of Rooms"));
+    expect(fold.open).toBe(true);
     click([...work.querySelectorAll<HTMLButtonElement>(".ss-row button")].find((b) => b.textContent === "Atlas"));
     expect(seasonsState.value.seasons[0]!.pins).toEqual(["rm_atlas"]);
     click(button("Do Not Disturb while Day job is on"));

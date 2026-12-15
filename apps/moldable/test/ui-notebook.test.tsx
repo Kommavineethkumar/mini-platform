@@ -6,7 +6,7 @@ import { savePage } from "../src/pages";
 import { Notebook } from "../src/ui/Notebook";
 import { requestNav } from "../src/ui/nav";
 import { makeProps } from "./surface-fixtures";
-import { click, key, mount, settle } from "./ui-helpers";
+import { click, key, menuItem, mount, settle } from "./ui-helpers";
 
 let current: ReturnType<typeof mount> | undefined;
 afterEach(() => { current?.unmount(); vi.useRealTimers(); });
@@ -67,11 +67,15 @@ describe("Notebook", () => {
   it("offers to create a page that does not exist", async () => {
     const t = await open(false);
     await click(t.ui.byText("button", "New page"));
+    await act(async () => { (t.ui.q("textarea") as HTMLElement).blur(); });
+    expect(t.ui.q("section.sf-snip")!.textContent).toContain("Empty. Click to write. Link a page with [[Title]].");
+    expect(t.ui.q('input[placeholder="Search pages"]')).toBeNull();
     await click(t.ui.q('[role="group"][aria-label="Text"], textarea')!);
     await typeInto(t.ui.q("textarea")!, "see [[Ghost]]");
     await act(async () => { (t.ui.q("textarea") as HTMLElement).blur(); });
     await click(t.ui.byText("button", "Ghost"));
     expect(t.ui.q('[aria-live="assertive"]')!.textContent).toContain("Page 'Ghost' does not exist. Create it?");
+    expect(t.ui.qa(".btn.primary")).toHaveLength(1);
     await click(t.ui.byText("button", "Create page"));
     await settle();
     expect(t.ui.q("article")!.getAttribute("aria-label")).toBe("Ghost");
@@ -144,25 +148,53 @@ describe("Notebook", () => {
     expect(count()).toBe(4);
     const second = () => t.ui.qa("section.sf-snip")[1];
     const before = second().getAttribute("aria-label");
-    await click(second().querySelector<HTMLElement>('button[aria-label="Snippet actions"]')!);
+    await click(second().querySelector<HTMLElement>('button[aria-label="More"]'));
     await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Move up")!);
     expect(t.ui.qa("section.sf-snip")[0].querySelector("pre, .mo-editor, textarea")).not.toBeNull();
     expect(before).toContain("snippet 2");
-    await click(t.ui.qa("section.sf-snip")[0].querySelector<HTMLElement>('button[aria-label="Snippet actions"]')!);
+    await click(t.ui.qa("section.sf-snip")[0].querySelector<HTMLElement>('button[aria-label="More"]'));
     await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Delete snippet")!);
     expect(count()).toBe(3);
+  });
+
+  it("a snippet menu offers only the moves that apply", async () => {
+    const t = await open();
+    await click(t.ui.byText('[role="option"]', "Welcome"));
+    const snips = () => t.ui.qa("section.sf-snip");
+    const openMenu = (i: number) => click(snips()[i]!.querySelector<HTMLElement>('button[aria-label="More"]'));
+    await openMenu(0);
+    expect(menuItem("Move up")).toBeUndefined();
+    expect(menuItem("Move down")).not.toBeUndefined();
+    const rows = [...document.querySelectorAll<HTMLElement>('[role="menuitem"], [role="separator"]')];
+    expect(rows.map((r) => r.getAttribute("role"))).toEqual(["menuitem", "separator", "menuitem"]);
+    expect(rows[2]!.textContent).toBe("Delete snippet");
+    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    await openMenu(snips().length - 1);
+    expect(menuItem("Move down")).toBeUndefined();
+    expect(menuItem("Move up")).not.toBeUndefined();
+  });
+
+  it("Linked from shows only when a page links here", async () => {
+    const t = await open();
+    await click(t.ui.byText("button", "New page"));
+    await settle();
+    expect(t.ui.q("article")!.getAttribute("aria-label")).toBe("Untitled");
+    expect(t.ui.q('nav[aria-label="Linked from"]')).toBeNull();
+    expect(t.ui.host.textContent).not.toContain("No page links here yet");
+    await click(t.ui.byText('[role="option"]', "Orders"));
+    expect(t.ui.q('nav[aria-label="Linked from"]')).not.toBeNull();
   });
 
   it("exports markdown through copy and imports it as a new page", async () => {
     const t = await open();
     await click(t.ui.byText('[role="option"]', "Orders"));
-    await click(t.ui.q('button[aria-label="Page actions"]')!);
-    await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Export markdown")!);
+    await click(t.ui.q('article .sf-toolbar button[aria-label="More"]'));
+    await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Copy as markdown"));
     await settle();
     expect(t.services.copy).toHaveBeenCalledWith(expect.stringContaining("# Orders"));
     expect(t.ui.host.textContent).toContain("Copied the page as markdown.");
-    await click(t.ui.q('button[aria-label="Page actions"]')!);
-    await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Import markdown")!);
+    await click(t.ui.q('article .sf-toolbar button[aria-label="More"]'));
+    await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Import markdown…"));
     typeInto(document.querySelector('[role="dialog"] textarea')!, "# Imported\n\nHello");
     await click([...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].find((b) => b.textContent === "Import as new page")!);
     await settle();
@@ -173,7 +205,7 @@ describe("Notebook", () => {
   it("asks before deleting a page, then selects a neighbour", async () => {
     const t = await open();
     await click(t.ui.byText('[role="option"]', "Orders"));
-    await click(t.ui.q('button[aria-label="Page actions"]')!);
+    await click(t.ui.q('article .sf-toolbar button[aria-label="More"]'));
     await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Delete page")!);
     expect(document.querySelector('[role="dialog"]')!.textContent).toContain("Delete this page?");
     await click([...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].find((b) => b.textContent === "Delete page")!);

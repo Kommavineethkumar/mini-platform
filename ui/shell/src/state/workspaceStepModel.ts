@@ -28,7 +28,7 @@ export function adjacentWorkspace(tree: ContextsTree | null | undefined, delta: 
   if (list.length <= 1) return null;
   const activeWs = tree?.active?.workspace;
   const idx = list.findIndex((w) => w.context.workspace === activeWs);
-  const start = idx >= 0 ? idx : 0;
+  const start = Math.max(0, idx);
   return list[(start + delta + list.length) % list.length] ?? null;
 }
 

@@ -35,6 +35,11 @@
 .sf-snip { border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); padding: var(--sp-1) var(--sp-2) var(--sp-2); }
 .sf-snip-head { display: flex; gap: var(--sp-15); align-items: center; justify-content: flex-end; }
 .sf-kind { margin-right: auto; font-size: var(--fs-meta); color: var(--muted); }
+/* A snippet's More waits for a pointer or focus on the snippet; always there on touch and in forced colours. Opacity, not
+   display/visibility, so it stays in the tab order. */
+.sf-snip-more { display: inline-flex; opacity: 0; }
+.sf-snip:hover .sf-snip-more, .sf-snip:focus-within .sf-snip-more, .sf-snip-more:has([aria-expanded="true"]) { opacity: 1; }
+@media (hover: none), (forced-colors: active) { .sf-snip-more { opacity: 1; } }
 .sf-prose { min-height: 28px; padding: var(--sp-05) var(--sp-1); border-radius: var(--c-row-r, var(--r-sm)); font-size: var(--fs-body); line-height: 1.5; }
 .sf-prose:hover { background: var(--c-row-hov-c, var(--hover)); }
 .sf-prose p, .sf-prose ul, .sf-prose ol, .sf-prose blockquote { margin: var(--sp-1) 0; }
@@ -44,7 +49,6 @@
 .sf-ex-list li { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
 .sf-back { padding: var(--sp-2) var(--sp-3) var(--sp-4); display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; border-top: 1px solid var(--hair); }
 .sf-back h4 { margin: 0 var(--sp-2) 0 0; font-size: var(--fs-meta); color: var(--muted); font-weight: var(--fw-semibold); }
-.sf-back .sf-muted { margin: 0; }
 @container (max-width: 640px) {
   .sf-nb, .sf-tools, .sf-files, .sf-outline { grid-template-columns: minmax(0, 1fr); }
   .sf-pages { border-right: 0; border-bottom: 1px solid var(--hair); max-height: 40%; }

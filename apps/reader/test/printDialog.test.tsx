@@ -172,10 +172,10 @@ describe("PrintDialog: choosing", () => {
     const input = field(), original = dialog();
     input.focus();
     await act(() => { input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
-    const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
-    await act(() => { input.dispatchEvent(escape); });
+    const escapeEvent = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    await act(() => { input.dispatchEvent(escapeEvent); });
     expect(onClose).not.toHaveBeenCalled();
-    expect(escape.defaultPrevented).toBe(false);
+    expect(escapeEvent.defaultPrevented).toBe(false);
     expect(dialog()).toBe(original);
     expect(document.activeElement).toBe(input);
     expect(onPrint).not.toHaveBeenCalled();

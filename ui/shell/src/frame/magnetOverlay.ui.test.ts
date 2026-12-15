@@ -38,7 +38,7 @@ const offer = (m: Partial<MagnetState> = {}) => act(() => { magnet.value = { rol
 const q = (s: string) => root.querySelector<HTMLElement>(s);
 const button = (text: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === text || b.getAttribute("aria-label") === text);
 const click = (text: string) => act(() => { button(text)!.click(); });
-const escape = () => act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+const pressEscape = () => act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
 
 describe("the receiving window", () => {
   it("shows nothing without an offer", () => { expect(q(".magnet")).toBeNull(); });
@@ -219,7 +219,7 @@ describe("dismissing", () => {
   });
   it("Escape does the same, on either window", () => {
     offer({ role: "target", gap: 10 });
-    escape();
+    pressEscape();
     expect(q(".magnet")).toBeNull();
     offer({ role: "target", gap: 5 });
     expect(q(".magnet")).toBeNull();

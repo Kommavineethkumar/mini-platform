@@ -356,7 +356,9 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   const heldLines = useRef<TrustLine[] | undefined>(undefined);
   const all = useMemo(() => {
     const every = trust.data ? hostLedgerLines(trust.data.lines, now, orgNameOf) : ledgerLines(rules, struck, now, orgNameOf);
-    return (heldLines.current = keepHeld(heldLines.current, forApp ? appLedgerLines(every, forApp) : every));
+    const kept = keepHeld(heldLines.current, forApp ? appLedgerLines(every, forApp) : every);
+    heldLines.current = kept;
+    return kept;
   }, [trust.data, rules, struck, forAppKey]);
   // Last used needs the host's counts; an older host's lines built from rules have none, so its ledger keeps Ends soonest.
   const sortBy: LedgerSort = sort === "used" && !fromHost ? "expiry" : sort;
@@ -928,13 +930,14 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   };
   const menuFor = (l: TrustLine) => {
     const items: { text: string; icon?: string; danger?: boolean; run: () => void }[] = [];
+    // Renew is offered once: on a line the leash shortened it goes to the proposal card, else it starts a renewal.
     if (wasShortened(l, now) && proposalFor(l, now)) items.push({ text: "Renew", icon: "refresh", run: () => focusCard(l.id) });
     // A line that ended, or ended while struck, shows Renew as its button, so the menu doesn't offer it twice.
-    if (renewable(l) && l.status === "expiring") items.push({ text: "Renew", icon: "refresh", run: () => void startRenew(l) });
-    const target = disconnectTarget(l);
-    // A guest's connection line has Disconnect as its own button, so the menu doesn't offer it twice.
-    if (target && !isConnectionLine(l)) items.push({ text: `Disconnect ${target.name}`, icon: "logout", danger: true, run: () => openDisconnect({ ...target, from: l.id }) });
+    else if (renewable(l) && l.status === "expiring") items.push({ text: "Renew", icon: "refresh", run: () => void startRenew(l) });
     items.push({ text: detailsOpen(l.id) ? "Hide details" : "Details", icon: "info", run: () => toggleDetails(l.id, l) });
+    const target = disconnectTarget(l);
+    // A guest's connection line has Disconnect as its own button, so the menu doesn't offer it twice. Destructive, so last.
+    if (target && !isConnectionLine(l)) items.push({ text: `Disconnect ${target.name}`, icon: "logout", danger: true, run: () => openDisconnect({ ...target, from: l.id }) });
     return items;
   };
 
@@ -1046,6 +1049,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
             )
             : <div class="muted" style={{ padding: "var(--sp-3) 0" }}>{query ? "Nothing matches." : "No blocks."}</div>
       ) : (
+        // biome-ignore lint/a11y/noStaticElementInteractions: the box only hears focus and Tab bubbling up from its rows; any role would add a node to the accessibility tree.
         <div class="tl-groups" onFocusIn={allDrawn ? undefined : enterList} onKeyDown={allDrawn ? undefined : tabInList}>
           {drawnGroups.map((g) => (
             <section key={g.who} aria-label={g.who}>

@@ -102,7 +102,7 @@ export function replyReceiptStore(kv: DraftKv, account: string, workspace: strin
       if (before && exact) await replace(before, before.filter(r => r !== exact));
     },
     async confirm(reply: PendingReply, receipt: ReplyReceipt | undefined) {
-      if (!matchesReply(reply, receipt)) throw new Error("Portal didn't confirm this exact reply. Nothing was sent again.");
+      if (!matchesReply(reply, receipt)) throw new Error("Your organisation didn't confirm this exact reply. Nothing was sent again.");
       const before = await read();
       const matching = before?.find(r => sameThread(r, reply) && matchesReply(r, receipt));
       if (before && matching) await replace(before, before.filter(r => r !== matching));

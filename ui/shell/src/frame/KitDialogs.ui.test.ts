@@ -32,13 +32,14 @@ vi.mock("../api/client", async (importOriginal) => {
     const parts = route.split("/");
     const name = decodeURIComponent(parts[parts.indexOf("kits") + 1] ?? "");
     if (method === "POST") {
-      host.posts.push(structuredClone(body!));
-      const list = host.kits.get(body!.name) ?? [];
+      if (body == null) throw new Error("a kit POST needs a body");
+      host.posts.push(structuredClone(body));
+      const list = host.kits.get(body.name) ?? [];
       const last = list[list.length - 1];
-      if (last && JSON.stringify(last.body) === JSON.stringify(body!.body)) return { kit: { name: body!.name, version: last.version } };
-      list.push({ version: list.length + 1, description: body!.description, body: structuredClone(body!.body) });
-      host.kits.set(body!.name, list);
-      return { kit: { name: body!.name, version: list.length } };
+      if (last && JSON.stringify(last.body) === JSON.stringify(body.body)) return { kit: { name: body.name, version: last.version } };
+      list.push({ version: list.length + 1, description: body.description, body: structuredClone(body.body) });
+      host.kits.set(body.name, list);
+      return { kit: { name: body.name, version: list.length } };
     }
     if (!name) {
       return { kits: [...host.kits].map(([n, l]) => ({ name: n, ...l[l.length - 1], body: undefined, bytes: 1, publishedBy: { name: "Dana" }, publishedAt: 0 })) };

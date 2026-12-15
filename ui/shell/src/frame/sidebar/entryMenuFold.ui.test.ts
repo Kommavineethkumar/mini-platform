@@ -59,6 +59,14 @@ describe("a Browser tab's row menu", () => {
     expect(shown.at(-1)).toBe("Close");
   });
 
+  it("after More…, the keyboard lands on the first row it showed, not on the page", () => {
+    open(tab());
+    const more = row(MORE_LABEL);
+    more?.focus();
+    act(() => more?.click());
+    expect(document.activeElement).toBe(row("Pin tab"));
+  });
+
   it("says Snooze and Close once: the app's own snooze times and Close tab are behind the shell's rows", () => {
     open(tab());
     act(() => row(MORE_LABEL)?.click());

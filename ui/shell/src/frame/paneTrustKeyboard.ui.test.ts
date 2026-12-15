@@ -72,7 +72,7 @@ const until = async (ready: () => boolean) => { for (let i = 0; i < 300 && !read
 const sheetRow = () => document.body.querySelector<HTMLElement>("[data-testid=pane-trust] li.tl-row:not(.static)");
 const button = (text: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === text);
 const press = async (el: HTMLElement | null | undefined) => { await act(async () => { must(el).focus(); must(el).click(); await Promise.resolve(); }); await flush(); };
-const escape = async () => {
+const pressEscape = async () => {
   await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
   await flush();
 };
@@ -87,7 +87,7 @@ describe("Escape in the Trust ledger sheet", () => {
   it("closes the sheet and gives the keyboard back to what opened it", async () => {
     await openSheet();
     expect(must(document.querySelector("[role=dialog]")).contains(document.activeElement)).toBe(true);
-    await escape();
+    await pressEscape();
     expect(paneTrustFor.value).toBeNull();
     expect(document.activeElement).toBe(opener);
   });
@@ -100,7 +100,7 @@ describe("Escape in the Trust ledger sheet", () => {
     await press(button("Open the Trust ledger"));
     await until(() => !!sheetRow());
     expect(paneTouchFor.value).toBeNull();
-    await escape();
+    await pressEscape();
     expect(paneTrustFor.value).toBeNull();
     expect(document.activeElement).toBe(opener);
   });
@@ -110,12 +110,12 @@ describe("Escape in the Trust ledger sheet", () => {
     await press(document.querySelector<HTMLElement>("[data-testid=pane-trust] .tl-renew-soon"));
     const renewing = must(document.querySelector<HTMLElement>(".tl-renew-line"));
     expect(renewing.contains(document.activeElement)).toBe(true);
-    await escape();
+    await pressEscape();
     expect(document.querySelector(".tl-renew-line")).toBeNull();
     expect(paneTrustFor.value).not.toBeNull();
     // The renewal came from the banner's Renew, so the keyboard goes back to it, named by its line.
     expect(document.activeElement).toBe(document.querySelector(".tl-renew-soon"));
-    await escape();
+    await pressEscape();
     expect(paneTrustFor.value).toBeNull();
     expect(document.activeElement).toBe(opener);
     expect(renew).not.toHaveBeenCalled();
@@ -128,11 +128,11 @@ describe("Escape in the Trust ledger sheet", () => {
     expect(strike.getAttribute("aria-label")).toBe(`Strike: ${must(sheetRow()).querySelector(".tl-sentence")?.textContent}`);
     await press(strike);
     expect(must(document.querySelector(".tl-end")).contains(document.activeElement)).toBe(true);
-    await escape();
+    await pressEscape();
     expect(document.querySelector(".tl-end")).toBeNull();
     expect(paneTrustFor.value).not.toBeNull();
     expect(document.activeElement).toBe(must(sheetRow()).querySelector(".tl-strike"));
-    await escape();
+    await pressEscape();
     expect(paneTrustFor.value).toBeNull();
     expect(revoke).not.toHaveBeenCalled();
   });
@@ -145,10 +145,10 @@ describe("Escape in the Trust ledger sheet", () => {
     expect(document.querySelector(".tl-renew-line")).not.toBeNull();
     // An Escape pressed outside the renewal is not its own: it stays open.
     opener.focus();
-    await escape();
+    await pressEscape();
     expect(document.querySelector(".tl-renew-line")).not.toBeNull();
     must(document.querySelector<HTMLElement>(".tl-renew-line button")).focus();
-    await escape();
+    await pressEscape();
     expect(document.querySelector(".tl-renew-line")).toBeNull();
   });
 });

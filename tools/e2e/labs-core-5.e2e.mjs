@@ -15,7 +15,7 @@ import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, snap, openLibrary, startRealHost } from "./lib.mjs";
+import { check, done, snap, openLibrary, startRealHost, openLabsMore } from "./lib.mjs";
 
 const arg = (flag, fallback) => { const i = process.argv.indexOf(flag); return i > 0 ? process.argv[i + 1] : fallback; };
 const host = await startRealHost(resolve(arg("--binary", "target/debug/mini")));
@@ -69,6 +69,7 @@ const labIs = async (id) => (await labSwitch(id).getAttribute("aria-checked")) =
 /** Flip a lab the way a person does: Settings › Labs, its own switch. */
 const setLab = async (id, on) => {
   await settings("Labs");
+  await openLabsMore(page);
   await labSwitch(id).scrollIntoViewIfNeeded();
   if ((await labIs(id)) !== on) await labSwitch(id).click();
   await until(`labs.${id} to read ${on ? "on" : "off"}`, async () => (await labIs(id)) === on);

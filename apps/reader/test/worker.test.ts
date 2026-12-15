@@ -80,7 +80,7 @@ describe("manifest and code agree", () => {
     expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.fs", "storage.kv", "portal.api", "shell.views", "shell.sidebar"]);
     expect(manifest.capabilities[2]!.reason).toMatch(/reading PDFs works without it/);
     expect(manifest.capabilities[0]).toMatchObject({ roots: ["${workspace}"], mode: "r" });
-    // Save PDF to Notes and Kept about this PDF open Notes, which needs the person's say-so like any other view.
+    // Save PDF to Notes and Notes about this PDF open Notes, which needs the person's say-so like any other view.
     expect(manifest.capabilities[3]?.reason).toMatch(/Open Notes when you choose/);
     // Pinned PDFs (Pins as places) are the person's own rows, private like the Editor's pinned files.
     expect(manifest.capabilities[4]).toMatchObject({ id: "shell.sidebar", privacy: "private" });

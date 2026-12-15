@@ -1926,7 +1926,9 @@ async function messagesOwnBots() {
     else { await page.getByRole("button", { name: /All apps/ }).first().click(); await page.getByRole("dialog").getByRole("button", { name: "Agent", exact: true }).first().click({ timeout: 15000 }); }
     const frame = await until("the Agent frame", () => page.frames().filter((x) => x !== page.mainFrame() && !x.isDetached() && x.url().includes(`/apps/${AGENT}/`)).at(-1), 30000, 100);
     await frame.waitForSelector("#ag-input", { timeout: 30000 });
-    await frame.getByRole("button", { name: "Bot mail" }).click({ timeout: 15000 });
+    // Bot mail is a row of the chat header's More menu.
+    await frame.getByRole("button", { name: "More", exact: true }).first().click({ timeout: 15000 });
+    await frame.getByRole("menuitem", { name: "Bot mail", exact: true }).click({ timeout: 15000 });
     const shown = await frame.waitForSelector(`code:has-text("${b2}")`, { timeout: 15000 }).then(() => true).catch(() => false);
     stage("view", { addressShown: shown });
     if (!shown) await page.screenshot({ path: join(out, "messages-own-bots-view.png") });
@@ -2940,7 +2942,9 @@ async function fedBotRemote() {
     // The view may still be opening the bot it just made: a click that lands then is lost, so try again.
     let shown = false;
     for (let i = 0; i < 3 && !shown; i++) {
-      await frame.getByRole("button", { name: "Bot mail" }).click({ timeout: 15000 });
+      // Bot mail is a row of the chat header's More menu.
+      await frame.getByRole("button", { name: "More", exact: true }).first().click({ timeout: 15000 });
+      await frame.getByRole("menuitem", { name: "Bot mail", exact: true }).click({ timeout: 15000 });
       shown = await frame.waitForSelector(`code:has-text("${local}")`, { timeout: 7000 }).then(() => true).catch(() => false);
     }
     stage("view", { addressShown: shown });

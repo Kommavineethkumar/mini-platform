@@ -1,13 +1,17 @@
 // One object in the inspector: a tab per view that applies to it, and the selected view's content.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, ErrorNote, Icon, IconButton, Pill, Skeleton } from "@mini/kit";
+import { Banner, ErrorNote, Icon, IconButton, MenuItem, Skeleton } from "@mini/kit";
 import { RAW_ID, typeName, type ViewDef, type ViewSpec } from "../core/views";
 import type { Services } from "../services";
 import type { Inspect } from "./BasicViews";
+import { MenuButton } from "./MenuButton";
 import type { PaneState } from "./panes";
 import { ViewHost } from "./ViewHost";
 
 type Built = { spec: ViewSpec } | { error: string };
+
+/** Most view tabs a pane shows; the rest wait under "More views". */
+const MAX_TABS = 5;
 
 /** The remembered tab for this type of object, else the first view a person wrote, else Raw. */
 export function defaultView(views: ViewDef[], remembered: string | undefined): ViewDef | undefined {
@@ -65,32 +69,54 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
     setNotice(false);
     void store.set(`pref:tab:${type}`, v.title);
   };
+  const tabId = (v: ViewDef) => `mo-${pane.id}-tab-${v.id}`;
+  const shownAt = views.findIndex((v) => v.id === shown?.id);
   const onTabKey = (e: KeyboardEvent) => {
-    const at = views.findIndex((v) => v.id === shown?.id);
-    const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: views.length - 1 }[e.key];
+    const to = { ArrowRight: shownAt + 1, ArrowLeft: shownAt - 1, Home: 0, End: views.length - 1 }[e.key];
     if (to === undefined) return;
     e.preventDefault();
     const next = (to + views.length) % views.length;
-    select(views[next]!);
-    (e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
+    const view = views[next]!;
+    select(view);
+    // The tab may only be drawn after this render (it was under "More views"), so focus it by id once it is.
+    requestAnimationFrame(() => document.getElementById(tabId(view))?.focus());
   };
 
-  const tabId = (v: ViewDef) => `mo-${pane.id}-tab-${v.id}`;
+  // Past MAX_TABS: the first four, plus the shown view when it sits further along; the rest fold under "More views".
+  const folds = views.length > MAX_TABS;
+  const tabs = folds ? views.filter((_, i) => i < MAX_TABS - 1 || i === shownAt) : views;
+  const folded = folds ? views.filter((v) => !tabs.includes(v)) : [];
   return (
     <section class="mo-pane" aria-label={`${pane.label}, pane ${index + 1} of ${count}`} tabIndex={-1} data-pane={pane.id}>
       <header class="mo-pane-head">
         <h2 class="mo-pane-title" title={pane.label}>{pane.label}</h2>
-        <Pill>{type}</Pill>
+        <span class="mo-pane-type">{type}</span>
+        {pane.pinned && <span class="mo-pane-pinned"><Icon name="pin" size={12} /><span class="mo-sr">Kept open</span></span>}
         <span class="mo-spacer" />
-        <IconButton icon="pin" label={pane.pinned ? "Unpin this pane" : "Keep this pane open"} active={pane.pinned} onClick={onPin} />
-        {count > 1 && <IconButton icon="columns" label="Close other panes" onClick={onCloseOthers} />}
-        <IconButton icon="x" label="Close pane" onClick={onClose} />
+        <span class="mo-pane-more">
+          <MenuButton iconOnly icon="more" label="More">
+            {(close) => (
+              <>
+                <MenuItem icon="pin" shortcut="Alt+P" onClick={() => { close(); onPin(); }}>{pane.pinned ? "Unpin this pane" : "Keep this pane open"}</MenuItem>
+                {count > 1 && <MenuItem icon="columns" onClick={() => { close(); onCloseOthers(); }}>Close other panes</MenuItem>}
+              </>
+            )}
+          </MenuButton>
+        </span>
+        <IconButton icon="x" label="Close pane" shortcut="Alt+W" onClick={onClose} />
       </header>
-      <div class="mo-tabs" role="tablist" aria-label="Views" onKeyDown={onTabKey}>
-        {views.map((v) => (
-          <button type="button" role="tab" id={tabId(v)} aria-selected={v.id === shown?.id} aria-controls={`mo-${pane.id}-panel`}
-            tabIndex={v.id === shown?.id ? 0 : -1} onClick={() => select(v)}>{v.title}</button>
-        ))}
+      <div class="mo-tabbar">
+        <div class="mo-tabs" role="tablist" aria-label="Views" onKeyDown={onTabKey}>
+          {tabs.map((v) => (
+            <button type="button" role="tab" id={tabId(v)} aria-selected={v.id === shown?.id} aria-controls={`mo-${pane.id}-panel`}
+              tabIndex={v.id === shown?.id ? 0 : -1} onClick={() => select(v)}>{v.title}</button>
+          ))}
+        </div>
+        {folded.length > 0 && (
+          <MenuButton iconOnly icon="more" label="More views">
+            {(close) => folded.map((v) => <MenuItem key={v.id} onClick={() => { close(); select(v); }}>{v.title}</MenuItem>)}
+          </MenuButton>
+        )}
       </div>
       <div class="mo-panel" role="tabpanel" id={`mo-${pane.id}-panel`} aria-labelledby={shown && tabId(shown)} aria-busy={!built}>
         {notice && <Banner tone="warn" role="alert">This view failed. Showing Raw instead.</Banner>}

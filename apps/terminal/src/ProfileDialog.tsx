@@ -1,6 +1,6 @@
 // Manage profiles: what a new terminal runs, where it starts, extra environment and its colour scheme.
 import { useRef, useState } from "preact/hooks";
-import { Button, Dialog, LinkButton } from "@mini/kit";
+import { Button, Dialog, Disclosure, LinkButton } from "@mini/kit";
 import { DEFAULT_PROFILE, isSshHost, readProfile, sshArgs, sshHost, splitArgs, type Profile } from "./profiles";
 import { SCHEME_IDS, SCHEME_NAMES } from "./theme";
 
@@ -35,16 +35,20 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
     draft.current = next;
     showEdit(next);
   };
-  const beginEdit = (id?: string, ssh = false) => {
+  const beginEdit = (id?: string) => {
     if (closed.current || saving.current || draft.current) return;
     const profile = id === undefined ? { ...DEFAULT_PROFILE, id: "", name: "" } : currentList.current.find(p => p.id === id);
-    if (profile) setEdit({ ...toDraft(profile), host: ssh ? "" : sshHost(profile) });
+    if (profile) setEdit(toDraft(profile));
   };
   const remove = (id: string) => {
     if (!draft.current) setList(list => list.filter(p => p.id !== id));
   };
   const patch = (key: keyof Draft, value: string) => {
     if (draft.current) setEdit({ ...draft.current, [key]: value });
+  };
+  // A new profile picks where it runs ("Runs on"); an existing one keeps its kind. An empty host shows the SSH form.
+  const runsOn = (ssh: boolean) => {
+    if (draft.current) setEdit({ ...draft.current, host: ssh ? (draft.current.host ?? "") : null });
   };
 
   const endComposition = (key: keyof Draft, value: string) => {
@@ -86,20 +90,27 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
   );
 
   return (
-    <Dialog title="Terminal profiles" sub="New tabs and splits can start from a profile. Values here are stored on this computer; don't put passwords in them." width={560}
+    <Dialog title="Terminal profiles" sub="New tabs and splits can start from a profile; values stay on this computer, so don't put passwords in them." width={560}
       onClose={() => finish(false)}
       footer={edit
         ? <><span style={{ flex: 1 }} /><Button onClick={() => setEdit(null)}>Back</Button><Button kind="primary" onClick={commit} disabled={!edit.name.trim() || (edit.host !== null && !isSshHost(edit.host.trim()))}>Keep</Button></>
-        : <><Button disabled={busy} onClick={() => beginEdit()}>New profile</Button><Button disabled={busy} onClick={() => beginEdit(undefined, true)}>New SSH host</Button><span style={{ flex: 1 }} /><Button disabled={busy} onClick={() => void finish(false)}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void finish(true)}>{busy ? "Saving…" : "Save"}</Button></>}
+        : <><Button disabled={busy} onClick={() => beginEdit()}>New profile</Button><span style={{ flex: 1 }} /><Button disabled={busy} onClick={() => void finish(false)}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void finish(true)}>{busy ? "Saving…" : "Save"}</Button></>}
     >
       {saveFailed && <p role="alert">Couldn’t save Terminal profiles. Your edits are still here. Try saving again.</p>}
       {edit ? (
         <div class="pform" onCompositionStart={() => { composing.current = true; }}>
           {field("name", "Name", edit.host === null ? "Node REPL" : "Build server")}
+          {!edit.id && (
+            <label class="pfield"><span>Runs on</span>
+              <select class="inp" value={edit.host === null ? "local" : "ssh"} onChange={(e) => runsOn(e.currentTarget.value === "ssh")}>
+                <option value="local">This computer</option>
+                <option value="ssh">Another computer (SSH)</option>
+              </select>
+            </label>
+          )}
           {edit.host === null ? (
             <>
               {field("shell", "Program", "Empty for your login shell, or e.g. fish, /usr/local/bin/bash, node")}
-              {field("args", "Arguments", "-l")}
               {field("cwd", "Start in", "Empty for the workspace folder, or e.g. ~/projects/api")}
             </>
           ) : (
@@ -110,13 +121,16 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
               <span class="muted">Tabs to the same host share one connection, so only the first asks you to sign in.</span>
             </label>
           )}
-          {field("env", "Environment", "NODE_ENV=development (one per line)", true)}
-          <label class="pfield"><span>Colours</span>
-            <select class="inp" value={edit.scheme} onChange={(e) => patch("scheme", e.currentTarget.value)}>
-              <option value="">Use the Terminal setting</option>
-              {SCHEME_IDS.map((s) => <option key={s} value={s}>{SCHEME_NAMES[s]}</option>)}
-            </select>
-          </label>
+          <Disclosure title="More options" defaultOpen={!!(edit.args || edit.env || edit.scheme)}>
+            {edit.host === null && field("args", "Arguments", "-l")}
+            {field("env", "Environment", "NODE_ENV=development (one per line)", true)}
+            <label class="pfield"><span>Colours</span>
+              <select class="inp" value={edit.scheme} onChange={(e) => patch("scheme", e.currentTarget.value)}>
+                <option value="">Use the Terminal setting</option>
+                {SCHEME_IDS.map((s) => <option key={s} value={s}>{SCHEME_NAMES[s]}</option>)}
+              </select>
+            </label>
+          </Disclosure>
         </div>
       ) : (
         <div class="plist">
@@ -126,7 +140,7 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
               <b>{p.name}</b><span class="muted">{[sshHost(p) ? "ssh" : p.shell || "login shell", sshHost(p) ?? p.args.join(" "), p.cwd && `in ${p.cwd}`, p.scheme && SCHEME_NAMES[p.scheme]].filter(Boolean).join(" · ")}</span>
               <span style={{ flex: 1 }} />
               <LinkButton disabled={busy} onClick={() => beginEdit(p.id)}>Edit</LinkButton>
-              <LinkButton tone="danger" disabled={busy} onClick={() => remove(p.id)}>Delete</LinkButton>
+              <LinkButton tone="danger" class="pdel" disabled={busy} onClick={() => remove(p.id)}>Delete</LinkButton>
             </div>
           ))}
           {!list.length && <p class="muted" style={{ fontSize: "12.5px" }}>No custom profiles yet.</p>}

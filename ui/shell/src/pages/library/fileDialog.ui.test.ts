@@ -5,12 +5,13 @@ import { act } from "preact/test-utils";
 import { FileDialog } from "./FileDialog";
 
 let root: HTMLElement;
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
 const onInstall = vi.fn();
 const zone = () => root.ownerDocument.querySelector<HTMLElement>('[data-testid="pkg-drop"]')!;
 const PASCAL: Record<string, string> = { dragover: "DragOver", drop: "Drop", dragenter: "DragEnter" };
 function dispatchDrop(type: string, data: Record<string, string>, files: unknown[] = []) {
   const el = zone();
-  const ev = new Event(`on${type}` in el ? type : PASCAL[type]!, { bubbles: true, cancelable: true });
+  const ev = new Event(`on${type}` in el ? type : must(PASCAL[type]), { bubbles: true, cancelable: true });
   Object.defineProperty(ev, "dataTransfer", { value: { getData: (t: string) => data[t] ?? "", files, dropEffect: "" } });
   el.dispatchEvent(ev);
 }
@@ -96,7 +97,7 @@ it.each(["being checked", "missing a path"] as const)("does not continue the pre
     };
   });
   try {
-    await drop("drop", { "text/uri-list": "file://" + previous });
+    await drop("drop", { "text/uri-list": `file://${previous}` });
     expect(pathField().value).toBe(previous);
     expect(root.ownerDocument.body.textContent).toContain("Ready to install previous.minipkg.");
     const file = new File(["fixture"], "replacement.minipkg");
@@ -125,7 +126,7 @@ it.each(["being checked", "missing a path"] as const)("does not continue the pre
         enter();
       });
     } else {
-      await drop("drop", { "text/uri-list": "file://" + next });
+      await drop("drop", { "text/uri-list": `file://${next}` });
       await act(() => go().click());
     }
     expect(onInstall).toHaveBeenCalledExactlyOnceWith(next);

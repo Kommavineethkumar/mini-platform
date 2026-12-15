@@ -50,14 +50,15 @@ export const WRITTEN: readonly NoteKind[] = ["note", "notebook", "recipe"];
 export const CAPTURED: readonly NoteKind[] = ["clip", "bookmark", "transcript"];
 /**
  * When an entry is in the rail, one rule for Notes' own entries and every app's sources alike:
- *  - "All notes" and the two kinds a person meets first, Notes and Clips, are always there, with "0" when there are none
- *    (they are where a new note or a first clip lands, so they are not taken away);
+ *  - "All notes" and Notes, the kind a person meets first, are always there, with "0" when there are none (a new note
+ *    lands there, so it is not taken away); Clips follows the next rule and appears with the first clip saved;
  *  - any other entry is there while it holds something: a count above 0, or no count given (an app need not count);
  *  - and the entry in view stays, whatever its count, so what is shown is never missing from the rail.
  * So a Notes bookmark with none kept does not sit as "Bookmarks 0" beside the Browser's own bookmarks, and an app's
- * empty source ("Skills 0", "Notebook pages 0") waits until it holds something. An app with no entry left has no group.
+ * empty source ("Skills 0", "Notebook pages 0") waits until it holds something. A group with no entry left (an app, or
+ * Captured before anything is captured) is not drawn.
  */
-const ALWAYS: ReadonlySet<NoteKind> = new Set(["note", "clip"]);
+const ALWAYS: ReadonlySet<NoteKind> = new Set(["note"]);
 
 export const ALL_NOTES_LABEL = "All notes";
 
@@ -92,7 +93,7 @@ export function railGroups(notes: readonly { kind?: unknown }[] | null, activeKi
       })),
     });
   }
-  return groups;
+  return groups.filter((g) => g.id === "all" || g.entries.length > 0);
 }
 
 /** The entry of `key` in the rail, when that app answered with that source. */

@@ -17,14 +17,14 @@ it.skipIf(!process.env.MINI_P211_BASE)("keeps an earlier report draft private an
   expect(base.port).not.toBe("");
   const id = env.MINI_P211_TASK!, owner = env.MINI_P211_OWNER!, reader = env.MINI_P211_READER!;
   const taskPath = "tasks/" + encodeURIComponent(id);
-  const workPath = taskPath + "/work";
-  const declinePath = workPath + "/decline-report";
+  const workPath = `${taskPath}/work`;
+  const declinePath = `${workPath}/decline-report`;
   const decline = env.MINI_P211_DECISION === "decline";
   const requester = async (token: string, method: string, path: string, body?: unknown) => {
-    const allowed = new Set(["me", workPath, declinePath, taskPath, taskPath + "/comments"]);
+    const allowed = new Set(["me", workPath, declinePath, taskPath, `${taskPath}/comments`]);
     if (!allowed.has(path)) throw new Error("Unexpected fixture path");
-    const response = await fetch(base.toString().replace(/\/$/, "") + "/" + path, {
-      method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    const response = await fetch(`${base.toString().replace(/\/$/, "")}/${path}`, {
+      method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(3000),
     });
     return { status: response.status, body: await response.json() };
@@ -94,7 +94,7 @@ it.skipIf(!process.env.MINI_P211_BASE)("keeps an earlier report draft private an
     expect(writes).toEqual(decline ? [{ path: declinePath, body: {
       host: "fixture-host", run: a.reviewed.run, reportHash: a.reviewed.hash,
     } }] : []);
-    expect((await requester(reader, "GET", taskPath + "/comments")).body.comments).toEqual([]);
+    expect((await requester(reader, "GET", `${taskPath}/comments`)).body.comments).toEqual([]);
 
     expect((await loadView())?.reviewed.run).toBe("fixture_b");
     expect(root.querySelector<HTMLTextAreaElement>('textarea[id$="-private"]')?.value).toBe("Private edits for fixture A");
@@ -111,14 +111,14 @@ it.skipIf(!process.env.MINI_P211_BASE)("keeps an earlier report draft private an
       expect(current.body.task.work.held).toBeUndefined();
       expect(writes).toHaveLength(2);
       expect(writes[1]).toEqual({ path: declinePath, body: { host: "fixture-host", run: "fixture_b", reportHash: a.reviewed.hash } });
-      expect((await requester(reader, "GET", taskPath + "/comments")).body.comments).toEqual([]);
+      expect((await requester(reader, "GET", `${taskPath}/comments`)).body.comments).toEqual([]);
     } else {
       await edit("Edited and reviewed fixture B.");
       await click("Post report");
       await vi.waitFor(() => expect(writes).toHaveLength(1));
       expect(writes[0]).toMatchObject({ path: workPath, body: { run: "fixture_b", reportHash: a.reviewed.hash } });
       await vi.waitFor(async () => {
-        const comments = await requester(reader, "GET", taskPath + "/comments");
+        const comments = await requester(reader, "GET", `${taskPath}/comments`);
         expect(comments.status).toBe(200);
         expect(comments.body.comments).toMatchObject([{ body: "Edited and reviewed fixture B." }]);
         expect(comments.body.comments).toHaveLength(1);

@@ -48,7 +48,9 @@
 
 .mb-metrics {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  /* One to three tiles share the width: a tile at 0 is left out. */
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   gap: var(--sp-15);
 }
 

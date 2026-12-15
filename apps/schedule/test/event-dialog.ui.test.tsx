@@ -560,3 +560,69 @@ it("closing the dialog while opening stops further tabs and shows nothing on a l
   await act(async () => { second.resolve(); });
   expect(said()).toBe("");
 });
+
+const found = <T,>(v: T | null | undefined, what: string): T => {
+  if (v == null) throw new Error(`Missing ${what}`);
+  return v;
+};
+const moreHead = () => found(root.querySelector<HTMLButtonElement>(".event-form .mini-disc-head"), "More options");
+const moreBody = () => found(root.querySelector<HTMLElement>(".event-form .mini-disc-body"), "More options body");
+const typeInto = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => act(() => {
+  field.value = value;
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+});
+
+it("folds Repeat, People, Join link, Live and Notes under More options for a new event", async () => {
+  await show({});
+  expect(moreHead().textContent).toContain("More options");
+  expect(moreHead().getAttribute("aria-expanded")).toBe("false");
+  expect(moreHead().textContent).toContain("Repeat, people, join link, live session, notes");
+  expect(moreBody().hidden).toBe(true);
+  for (const field of ['input[name="schedule-people"]', 'input[name="schedule-link"]', "textarea"]) {
+    expect(moreBody().querySelector(field), field).not.toBeNull();
+  }
+});
+
+it("opens More options when the event already uses them", async () => {
+  const day = new Date(2026, 11, 8, 10).getTime();
+  for (const [key, extra] of [["people", { people: "Ana" }], ["link", { link: "https://example.test/room" }], ["repeat", { repeat: "weekly" as const }]] as const) {
+    await show({ mode: "edit", initial: { ...newDraft(day), title: "Planning", ...extra } }, key);
+    expect(moreHead().getAttribute("aria-expanded"), key).toBe("true");
+    expect(moreBody().hidden, key).toBe(false);
+    expect(moreHead().textContent, key).not.toContain("Repeat, people");
+  }
+});
+
+it("opens More options to show a join link problem, and again after a refused save", async () => {
+  const onSave = vi.fn(async () => {});
+  await show({ onSave });
+  await act(() => moreHead().click());
+  await typeInto(found(root.querySelector<HTMLInputElement>('input[name="schedule-link"]'), "Join link"), "example.test/room");
+  expect(moreBody().hidden).toBe(false);
+  expect(moreBody().textContent).toContain("The join link must start with https://");
+  await act(() => moreHead().click());
+  expect(moreBody().hidden).toBe(true);
+  await act(() => button("Create event").click());
+  expect(onSave).not.toHaveBeenCalled();
+  expect(moreBody().hidden).toBe(false);
+  expect(moreBody().textContent).toContain("The join link must start with https://");
+});
+
+it("says only what a private event means under Who can see it", async () => {
+  const day = new Date(2026, 11, 8, 10).getTime();
+  await show({ initial: { ...newDraft(day), title: "Shared" } }, "everyone");
+  expect(root.textContent).not.toContain("can see it.");
+  expect(root.textContent).not.toContain("Stays on this device");
+  await show({ initial: { ...newDraft(day, undefined, "me"), title: "Private" } }, "me");
+  expect(root.textContent).toContain("Stays on this device. It is not shared and not synced to anyone.");
+});
+
+it("saves notes typed after opening More options", async () => {
+  const onSave = vi.fn(async () => {});
+  await show({ onSave });
+  await act(() => moreHead().click());
+  expect(moreBody().hidden).toBe(false);
+  await typeInto(found(moreBody().querySelector("textarea"), "Notes"), "Bring the draft");
+  await act(() => button("Create event").click());
+  expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ notes: "Bring the draft" }), "everyone");
+});

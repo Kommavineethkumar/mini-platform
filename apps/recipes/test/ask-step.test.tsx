@@ -71,7 +71,8 @@ it("checks the exact required Notes action before any recipe step starts and ask
   const inventory = vi.mocked(mini.cap).mockResolvedValueOnce({ actions: [CREATE, noteAction("notes.update.v2", UPDATE.title)] })
     .mockResolvedValue({ actions: [CREATE, UPDATE] });
   await showNoteRecipe();
-  expect(root.textContent).toContain("Connected");
+  expect(byText("Get Notes")).toBeUndefined();
+  expect(document.querySelector('.rc-tile[title="Notes"]')).toBeTruthy();
   await press("Run");
   expect(inventory).not.toHaveBeenCalled();
   expect(run).not.toHaveBeenCalled();

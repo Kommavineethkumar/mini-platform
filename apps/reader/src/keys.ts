@@ -28,15 +28,15 @@ export const BINDINGS: readonly KeyBinding[] = [
   { id: "last", keys: ["End"], label: "Last page", group: "Navigate" },
   { id: "gotoPage", keys: ["g"], label: "Go to page", group: "Navigate" },
   { id: "toggleView", keys: ["r"], label: "Reading view", group: "View" },
-  { id: "cycleMode", keys: ["t"], label: "Next appearance mode", group: "View" },
-  { id: "toggleHdr", keys: ["h"], label: "HDR contrast", group: "View" },
+  { id: "cycleMode", keys: ["t"], label: "Next colour mode", group: "View" },
+  { id: "toggleHdr", keys: ["h"], label: "Extra contrast", group: "View" },
   { id: "sizeUp", keys: ["+", "="], label: "Zoom in, or larger text", group: "View" },
   { id: "sizeDown", keys: ["-", "_"], label: "Zoom out, or smaller text", group: "View" },
   { id: "zoomReset", keys: ["0"], label: "Reset zoom", group: "View", view: "page" },
   // Plain R is the reading view, so rotating takes Shift.
   { id: "rotateRight", keys: ["Shift+R"], label: "Rotate right", group: "View", view: "page" },
   { id: "rotateLeft", keys: [], label: "Rotate left", group: "View", view: "page" },
-  // Plain H is HDR contrast, so the hand tool takes Shift.
+  // Plain H is Extra contrast, so the hand tool takes Shift.
   { id: "toggleHand", keys: ["Shift+H"], label: "Hand tool", group: "View", view: "page" },
   // Shift+P: plain P is the previous page.
   { id: "present", keys: ["Shift+P"], label: "Present", group: "View", view: "page" },

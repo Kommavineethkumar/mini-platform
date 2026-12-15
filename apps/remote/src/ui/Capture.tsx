@@ -74,18 +74,16 @@ export function Capture({ land, say, haptic, now = () => new Date(), speech = gl
 
   const shown = [...land.queue].reverse().slice(0, 8);
   return (
-    <section class="sl" aria-label="Say it, land it">
-      <div class="sl-row">
-        <span class="sl-tag">{kind === "device" ? "Speech: on this phone" : "Typing (your keyboard's mic works too)"}</span>
-        <span class={`sl-tag${land.online ? " ok" : " wait"}`}>{land.online ? "online" : "offline: captures wait here"}</span>
-      </div>
+    <section class="sl" aria-label="Capture">
+      {!land.online && <p class="sl-note" role="status">Offline: captures wait here</p>}
       {!land.on && (
         <p class="sl-note">Say it, land it is off on {MAC}, or {MAC} has not been reached yet. Turn it on in Settings › Labs there; until then what you capture waits on this phone.</p>
       )}
       <label class="sl-heard">
         <span class="sl-lbl">{kind === "device" ? "Heard" : "Your thought"}</span>
-        <textarea rows={3} maxLength={400} value={text} placeholder="Add to the weekly plan: review the contrast on Friday" onInput={(e) => edit((e.currentTarget as HTMLTextAreaElement).value)} />
+        <textarea rows={3} maxLength={400} value={text} placeholder="Add to the weekly plan: review the contrast on Friday" aria-describedby={kind === "device" ? undefined : "sl-hint"} onInput={(e) => edit((e.currentTarget as HTMLTextAreaElement).value)} />
       </label>
+      {kind !== "device" && <p id="sl-hint" class="sl-note">Your keyboard's mic works too.</p>}
       {kind === "device" && (
         <button type="button" class={`tb-btn sl-mic${listening ? " on" : ""}`} aria-pressed={listening} aria-label={listening ? "Stop listening and review" : "Start listening"} onClick={mic}>
           <Icon name="mic" size={16} />{listening ? "Done" : "Speak"}

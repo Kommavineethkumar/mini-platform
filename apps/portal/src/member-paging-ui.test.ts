@@ -83,6 +83,14 @@ const root = document.createElement("div");
 const findText = async (text: string) => vi.waitFor(() => expect(root.textContent).toContain(text));
 const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label);
 const click = (label: string) => act(() => need(button(label), label).click());
+/** A row of an open menu: menus render through a portal into `document.body`. */
+const menuRow = (label: string) => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.trim() === label);
+/** Opens the head's More actions menu and picks a row. */
+const pick = async (label: string) => {
+  await act(() => need(root.querySelector<HTMLButtonElement>("button[aria-label='More actions']"), "More actions").click());
+  await vi.waitFor(() => need(menuRow(label), label));
+  await act(() => need(menuRow(label), label).click());
+};
 const search = (value: string) => act(() => {
   const input = need(root.querySelector<HTMLInputElement>("[placeholder='Search by name or email']"), "search input");
   input.value = value;
@@ -535,12 +543,32 @@ it("keeps every Members control and fact reachable after the simpler layout", as
   await findText("Open members");
   await click("Open members");
   await findText("alpha-first@example.test");
-  // One primary action, the four views, search and the role filter labelled plainly.
+  // One primary action, two views, search and the role filter labelled plainly; the rest is one menu away.
   expect(button("Invite")).toBeDefined();
-  for (const view of ["Members", "Removed", "Access reviews"]) expect(button(view), view).toBeDefined();
+  const views = () => [...root.querySelectorAll('[role="tablist"][aria-label^="Members"] [role="tab"]')].map((t) => t.textContent?.replace(/\s*\d+$/, "").trim());
+  expect(views()).toEqual(["Members", "Invited"]);
   expect(root.querySelector("[placeholder='Search by name or email']")).not.toBeNull();
   expect(root.querySelector("select[aria-label='Role']")).not.toBeNull();
-  expect(root.querySelector("button[aria-label='What each role can do']")).not.toBeNull();
+  // What each role can do: a checked row in More actions that shows the list.
+  await pick("What each role can do");
+  expect(root.querySelector("dl[aria-label='What each role can do']")).not.toBeNull();
+  await vi.waitFor(() => expect(menuRow("What each role can do")).toBeUndefined());
+  await act(() => need(root.querySelector<HTMLButtonElement>("button[aria-label='More actions']"), "More actions").click());
+  await vi.waitFor(() => expect(menuRow("What each role can do")?.getAttribute("aria-current")).toBe("true"));
+  await act(() => need(menuRow("What each role can do"), "role help row").click());
+  expect(root.querySelector("dl[aria-label='What each role can do']")).toBeNull();
+  // Removed people: shown as a selected third view while open.
+  await pick("Removed people");
+  await vi.waitFor(() => expect(views()).toEqual(["Members", "Invited", "Removed"]));
+  expect(root.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Removed");
+  // Access reviews: the same.
+  await pick("Access reviews");
+  await vi.waitFor(() => expect(views()).toEqual(["Members", "Invited", "Access reviews"]));
+  expect(root.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Access reviews");
+  // Back on Members, the extra view leaves the bar.
+  await act(() => need([...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((t) => t.textContent === "Members"), "Members view").click());
+  await vi.waitFor(() => expect(views()).toEqual(["Members", "Invited"]));
+  await findText("alpha-first@example.test");
   // The table has four columns; the date that had its own column now rides on the person's second line.
   expect([...root.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual(["Person", "Role", "Status", ""]);
   await act(() => need([...root.querySelectorAll("button")].find((b) => (b.textContent ?? "").startsWith("Invited")), "Invited tab").click());

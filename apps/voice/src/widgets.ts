@@ -1,6 +1,6 @@
 // The Voice widget: how voice requests are set up right now, from what Voice really keeps (its settings and the chosen bot in
 // storage.kv). What was said is never kept by Voice, so it is not here; nothing is made up.
-import { DEFAULTS } from "./core/settings";
+import { DEFAULTS, LANGUAGES } from "./core/settings";
 
 export const VOICE_APP = "dev.mini.voice";
 const open = { app: VOICE_APP, view: "main" };
@@ -33,8 +33,8 @@ export function voiceWidget(input: VoiceWidgetInput, now = Date.now()) {
     updatedAt: now,
     items: [
       { id: "shortcut", title: "Talk shortcut", subtitle: shortcut, icon: "keyboard", open },
-      { id: "target", title: "Replies go to", subtitle: bot ? "A bot you chose" : "Your main agent", icon: "agent", open },
-      { id: "language", title: "Language", subtitle: lang || "Automatic", icon: "globe", open },
+      { id: "target", title: "Talk to", subtitle: bot ? "A bot you chose" : "Your main agent", icon: "agent", open },
+      { id: "language", title: "Language", subtitle: lang ? (LANGUAGES.find((l) => l.value === lang)?.label ?? lang) : "Automatic", icon: "globe", open },
       { id: "send", title: auto ? "Sends when you stop talking" : "Waits for you to press Done", subtitle: speak ? "Answers are read aloud" : "Answers are silent", icon: "mic", open },
     ],
     footer: { text: "Open Voice", open },

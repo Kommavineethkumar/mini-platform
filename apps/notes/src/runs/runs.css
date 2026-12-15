@@ -63,6 +63,13 @@
 .notes .run-sched-when > * { flex: 1 1 140px; min-width: 0; }
 .notes .run-sched-days { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-25, 10px); }
 .notes .run-sched-facts { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; color: var(--ink2); font-size: var(--fs-sm); overflow-wrap: anywhere; } /* style-ok: no exact token for 18px and 3px */
+/* "More about this schedule": the shell's settings disclosure (.set-disc in settingsUi.css), copied because Notes does not load it. */
+.notes .run-sched-more > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); cursor: default; min-height: var(--row); color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-medium); border-radius: var(--r-xs); }
+.notes .run-sched-more > summary::-webkit-details-marker { display: none; }
+.notes .run-sched-more > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); transition: transform var(--dur-fast) var(--ease); }
+.notes .run-sched-more[open] > summary::before { transform: rotate(45deg); }
+.notes .run-sched-more > summary:hover { color: var(--ink); }
+.notes .run-sched-more > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .notes .run-examples { list-style: none; margin: 0; padding: 0; font-size: var(--fs-sm); display: flex; flex-direction: column; gap: var(--sp-05); overflow-wrap: anywhere; }
 .notes .run-answer { padding: var(--sp-2); border-radius: var(--r-md); background: var(--agent-wash); color: var(--ink); overflow-wrap: anywhere; }
 .notes .run-answer .run-out { padding: 0; background: none; }

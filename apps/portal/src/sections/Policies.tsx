@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Button, Checkbox, Dialog, IconButton, NumberField, Pill, Select, TextArea, Toggle } from "@mini/kit";
+import { Button, Checkbox, Dialog, IconButton, NumberField, Select, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, ErrorState, Note, Page, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import type { PageHeadMoreItem } from "../kitx";
@@ -146,13 +146,17 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
   const fieldRows = FIELDS[area].map((f, i) => <FieldRow key={f.key} area={area} f={f} first={i === 0} value={values[f.key]} onChange={(v) => set(f.key, v)} error={showErrors ? errors[f.key] : undefined} disabled={!editable || busy} hideNote />);
   // Only the long Data list is shortened, and never while a field needs fixing.
   const fieldsShort = area === "data" && !(showErrors && Object.keys(errors).length > 0);
+  const pending = (dirty || !!draft) && changes.length > 0;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-        {published ? <Pill kind="ok" dot>Published v{published.version}{published.publishedAt ? ` · ${fmtTime(published.publishedAt)}` : ""}</Pill> : <Pill kind="neutral">Not published · defaults apply</Pill>}
-        {(dirty || draft) && changes.length > 0 && <Pill kind="warn">Draft · {plural(changes.length, "change")}</Pill>}
-        {dirty && <Pill kind="agent">Unsaved</Pill>}
+        <span class="muted" role="status" style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-15)", fontSize: "var(--fs-sm)" }}>
+          <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: "var(--r-round)", flex: "none", background: pending ? "var(--warn)" : published ? "var(--ok)" : "var(--faint)" }} />
+          {published ? `Published v${published.version}${published.publishedAt ? ` · ${fmtTime(published.publishedAt)}` : ""}` : "Not published · defaults apply"}
+          {pending ? ` · Draft: ${plural(changes.length, "change")}` : ""}
+          {dirty ? " · Unsaved edits" : ""}
+        </span>
         <span style={{ flex: 1 }} />
         {editable && <>
           <Button disabled={busy || !dirty} onClick={saveDraft}>Save draft</Button>

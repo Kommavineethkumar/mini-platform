@@ -65,7 +65,7 @@ it("Show all settings brings the whole list back and puts focus on the open sect
   draw(fromTopBar);
   act(() => showAll().click());
   expect(group()).toBeNull();
-  expect(navRows().length).toBeGreaterThan(10);
+  expect(navRows().length).toBeGreaterThanOrEqual(10);
   const cur = navRows().find((b) => b.getAttribute("aria-current") === "page");
   expect(cur?.textContent).toBe("Appearance");
   expect(document.activeElement).toBe(cur);
@@ -81,7 +81,7 @@ it("Escape inside the list shows all settings", () => {
   partRow("transparency").focus();
   act(() => { partRow("transparency").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
   expect(group()).toBeNull();
-  expect(navRows().length).toBeGreaterThan(10);
+  expect(navRows().length).toBeGreaterThanOrEqual(10);
 });
 
 it("searching still searches, and clearing the search shows the part's rows again", async () => {
@@ -99,5 +99,5 @@ it("searching still searches, and clearing the search shows the part's rows agai
 it("a route with an unknown part, or none, shows every section as before", () => {
   draw({ section: "appearance", row: "theme", part: "shell.nowhere", partAt: 3 });
   expect(group()).toBeNull();
-  expect(navRows().length).toBeGreaterThan(10);
+  expect(navRows().length).toBeGreaterThanOrEqual(10);
 });

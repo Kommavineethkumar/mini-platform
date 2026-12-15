@@ -143,10 +143,25 @@ describe("the Hyper key", () => {
     expect(mapKeepLit.value).toBe(true);
   });
 
+  it("keeps one Record button per row and does not repeat it in More", async () => {
+    const rows = [...root.querySelectorAll<HTMLElement>(".sc-row")];
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) expect([...row.querySelectorAll("button")].filter((b) => b.textContent === "Record" || b.textContent === "Hyper").map((b) => b.textContent)).toEqual(["Record"]);
+    const more = [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label")?.startsWith("More for "));
+    if (!more) throw new Error("no row menu");
+    act(() => more.click());
+    expect([...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent?.trim())).not.toContain("Record a key");
+  });
+
   it("records a Hyper chord from a single key", async () => {
     labHyper.value = true;
     await flush();
-    click("Record a Hyper chord for Open inbox");
+    // The Hyper chord is recorded from the row's More menu; the row's one button stays Record.
+    expect(btn("Record a Hyper chord for Open inbox")).toBeUndefined();
+    click("More for Open inbox");
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.trim() === "Record a Hyper chord");
+    if (!item) throw new Error("no Record a Hyper chord row");
+    act(() => item.click());
     press("KeyJ", "j");
     expect(shortcutPrefs.value.overrides).toEqual({ openInbox: { hyper: "Hyper+J" } });
   });

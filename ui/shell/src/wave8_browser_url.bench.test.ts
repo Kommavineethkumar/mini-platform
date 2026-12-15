@@ -25,7 +25,8 @@ describe("Wave 8 Shell external-browser URL rendering & event batching guards", 
       WebSocketImpl: FakeWS as unknown as typeof WebSocket,
       onEvent: () => { counter.value++; },
     });
-    const sock = sockets[0]!;
+    const sock = sockets[0];
+    if (!sock) throw new Error("expected a socket");
     sock.onopen?.();
 
     const t0 = performance.now();

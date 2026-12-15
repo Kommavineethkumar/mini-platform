@@ -120,3 +120,34 @@ it("waits for finished composition before adding or saving an agent command", as
   expect(onSave).toHaveBeenCalledExactlyOnceWith([{ pattern: "agent-finished", agent: "codex" }]);
   expect(onClose).toHaveBeenCalledTimes(1);
 });
+
+it("the title is Agent commands", async () => {
+  await act(() => render(<AgentCommandsDialog patterns={[]} onSave={() => {}} onClose={() => {}} />, root));
+  expect(document.body.textContent).toContain("Agent commands");
+  expect(document.body.textContent).not.toContain("Also treat these commands as agents");
+});
+
+it("Matching rules is closed until the pattern contains * or ?", async () => {
+  await act(() => render(<AgentCommandsDialog patterns={[]} onSave={() => {}} onClose={() => {}} />, root));
+  const rules = button("Matching rules");
+  const sentence = () => [...document.querySelectorAll("p.muted")].find((p) => p.textContent?.startsWith("Use * for any text"));
+  expect(rules.getAttribute("aria-expanded")).toBe("false");
+  expect(sentence()?.closest("[hidden]")).toBeTruthy();
+  await type("my-agent");
+  expect(rules.getAttribute("aria-expanded")).toBe("false");
+  await type("my-agent*");
+  expect(rules.getAttribute("aria-expanded")).toBe("true");
+  expect(sentence()?.closest("[hidden]")).toBeNull();
+  await act(() => rules.click());
+  expect(rules.getAttribute("aria-expanded")).toBe("false");
+  await type("my-agent*x");
+  expect(rules.getAttribute("aria-expanded")).toBe("false");
+  await act(() => rules.click());
+  expect(sentence()?.textContent).toBe("Use * for any text and ? for any one character; the pattern then has to match the whole command.");
+});
+
+it("the field is labelled Command starts with", async () => {
+  await act(() => render(<AgentCommandsDialog patterns={[]} onSave={() => {}} onClose={() => {}} />, root));
+  const input = field<HTMLInputElement>('input[placeholder="my-agent"]');
+  expect(input.closest("label")?.firstElementChild?.textContent).toBe("Command starts with");
+});

@@ -57,6 +57,8 @@ describe("Diagnostics opened on an app's add-ons", () => {
     expect([...host.querySelectorAll("tr[data-addon-mark]")].map((r) => r.getAttribute("data-group"))).toEqual(["webview:dev.x.blame"]);
     // Marked in words too, not by colour alone.
     expect(host.querySelector("tr[data-addon-mark] th")?.textContent).toContain("add-on in Editor");
+    // The rows are under Technical details, which opens itself for the hand-off.
+    expect(host.querySelector<HTMLDetailsElement>("details.sm-disc")?.open).toBe(true);
     await act(() => { host.querySelector<HTMLButtonElement>('[aria-label="Close add-on note"]')?.click(); });
     expect(note()).toBeNull();
     expect(host.querySelector("tr[data-addon-mark]")).toBeNull();

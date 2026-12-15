@@ -42,7 +42,7 @@ const SORTS: Record<LedgerSort, true> = { expiry: true, newest: true, used: true
 const VIEWS: Record<LedgerView, true> = { yes: true, blocks: true };
 const SOURCES: Record<SourceFilter, true> = { all: true, you: true, task: true, harness: true, guest: true, org: true, app: true, vouch: true };
 const known = <K extends string>(set: Record<K, true>, v: unknown): v is K =>
-  typeof v === "string" && Object.prototype.hasOwnProperty.call(set, v);
+  typeof v === "string" && Object.hasOwn(set, v);
 
 /** What this window's storage held when a ledger last opened with the lab on; `undefined` until then, and nothing is written. */
 let stored: Partial<Record<LedgerPlace, Partial<StoredPick>>> | undefined;

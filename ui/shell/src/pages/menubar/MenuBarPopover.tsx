@@ -124,17 +124,19 @@ export function MenuBarPopover() {
         </div>
       ) : (
         <>
-          <div class="mb-metrics">
-            <button
+          {/* A count shows only when it is above 0 (a tile that says 0 needs nothing); with all three at 0 the row is left out.
+              Open Mini below and Background tasks still reach the same places. */}
+          {(snap.pendingApprovals > 0 || snap.services > 0 || snap.routines > 0) && <div class="mb-metrics">
+            {snap.pendingApprovals > 0 && <button
               type="button"
-              class={`mb-stat${snap.pendingApprovals > 0 ? " attn" : ""}`}
+              class="mb-stat attn"
               aria-label={`Pending approvals: ${snap.pendingApprovals}`}
               onClick={() => sendMenubarAction("open")}
             >
               <span class="v">{snap.pendingApprovals}</span>
               <span class="k">Approvals</span>
-            </button>
-            <button
+            </button>}
+            {snap.services > 0 && <button
               type="button"
               class="mb-stat"
               aria-label={`Running services: ${snap.services}`}
@@ -142,8 +144,8 @@ export function MenuBarPopover() {
             >
               <span class="v">{snap.services}</span>
               <span class="k">Services</span>
-            </button>
-            <button
+            </button>}
+            {snap.routines > 0 && <button
               type="button"
               class="mb-stat"
               aria-label={`Scheduled routines: ${snap.routines}`}
@@ -151,15 +153,14 @@ export function MenuBarPopover() {
             >
               <span class="v">{snap.routines}</span>
               <span class="k">Routines</span>
-            </button>
-          </div>
+            </button>}
+          </div>}
 
           <div class="mb-list" role="group" aria-label="Quick actions">
             <ListRow icon="zap" title="Command palette" meta={<Kbd>{formatChord(GLOBAL_PALETTE_CHORD, os)}</Kbd>} onClick={() => sendMenubarAction("palette")} />
             <ListRow icon="mic" title="Start voice" onClick={() => sendMenubarAction("voice")} />
             <ListRow icon="server" title="Background tasks" onClick={() => sendMenubarAction("running")} />
-            {/* No key hint: Settings' key is the person's own (Settings › Shortcuts), which this window cannot read. */}
-            <ListRow icon="gear" title="Settings…" onClick={() => sendMenubarAction("settings")} />
+            {/* Settings is the gear in the head above; a row here would say it twice. */}
           </div>
         </>
       )}

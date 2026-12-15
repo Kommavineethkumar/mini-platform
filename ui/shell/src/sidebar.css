@@ -185,6 +185,7 @@
 /* In the dark theme the brand orange is bright enough on its own, so the fill stays bright and the bolt goes dark (8:1); in light the fill is deepened so the white bolt holds. */
 .dark .sb-fb, .mini.dark .sb-fb { background: var(--agent); --on-fb: var(--on-upd-tip); }
 .sb-fb svg { width: 7px !important; height: 7px !important; }
+.sb-fb > svg { position: relative; z-index: 1; }
 .sb-disc { position: absolute; left: calc(var(--l) * 16px - 6px); top: 50%; transform: translateY(-50%); width: 14px; height: 16px; border: 0; background: transparent; padding: 0; display: grid; place-items: center; color: var(--sb-label3); z-index: 1; }
 /* The drawn triangle stays 14×16, but the press target reaches the kit's small hit height (24px) above and below and
    a step further into the row's left gutter. It stops at the row icon on the right (the icon starts where the triangle
@@ -192,6 +193,7 @@
 .sb-disc:not(.in)::before { content: ""; position: absolute; inset: calc((100% - var(--hit-sm, 24px)) / 2) 0 calc((100% - var(--hit-sm, 24px)) / 2) calc(-1 * var(--sp-05, 2px)); }
 .sb-disc.in { position: static; transform: none; margin-right: -4px; width: 14px; }
 .sb-disc svg { transition: transform var(--dur-base) var(--ease); }
+.sb-dusk svg { margin-top: 1px; }
 .sb-fstack { display: flex; gap: 3px; flex: none; }
 .sb-empty { margin: var(--sp-2) 18px; font-size: var(--fs-meta); line-height: 1.45; color: var(--sb-label3); }
 
@@ -219,7 +221,6 @@
 .sb-now .ln { height: 1.5px; background: var(--sb-red); position: relative; margin-right: var(--sp-25); border-radius: 1px; }
 .sb-now .ln::before { content: ""; position: absolute; left: -4px; top: -3.25px; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--sb-red); }
 .sb-dusk { margin: var(--sp-15) var(--sp-4) 0; display: flex; gap: 7px; align-items: flex-start; font-size: var(--fs-meta); line-height: 1.4; color: var(--sb-label3); }
-.sb-dusk svg { margin-top: 1px; }
 .l-day .sb-sechead.static { gap: 3px; }
 
 /* Stacks (07) */
@@ -370,7 +371,6 @@
 
 /* Agent presence on app buttons and favicons: the live dot breathes (kit keyframes; stops under reduced motion). */
 .app-btn .dot::after, .sb-fb::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-round); background: var(--agent); opacity: .45; animation: mini-breathe 2.2s var(--ease) infinite; will-change: transform, opacity; pointer-events: none; }
-.sb-fb > svg { position: relative; z-index: 1; }
 :root[data-motion="reduced"] .app-btn .dot::after, :root[data-motion="reduced"] .sb-fb::after { animation: none; opacity: 0; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .app-btn .dot::after, :root:not([data-motion="full"]) .sb-fb::after { animation: none; opacity: 0; } }
 
@@ -416,7 +416,6 @@
    the installed one will sit, dimmed, with a download mark in the update badge's corner; the mark turns to a spinner
    while that app downloads. */
 .sidebar[data-locked] { cursor: default; }
-.sidebar[data-locked] .ctx-btn .t { transition: color var(--dur-fast) var(--ease); }
 .sb-pending { animation: sb-pending-in var(--dur-enter) var(--ease-pop) backwards; }
 .sb-pending > .app-btn { cursor: default; }
 .sb-pending > .app-btn > :first-child { opacity: .5; transition: opacity var(--dur-base) var(--ease); }
@@ -427,6 +426,7 @@
 
 /* A row shown as a neutral placeholder while Presenting or locked (CONTRACT § 3.4 "Privacy of rows"). */
 .sb-item.redacted .t { color: var(--sb-label2); }
+.sidebar[data-locked] .ctx-btn .t { transition: color var(--dur-fast) var(--ease); }
 /* The selected row reads at full ink; placed after the dim and redacted rules so the later, lower-specificity rules never follow it. */
 .sb-item.sel .sb-r .t { color: var(--sb-label); font-weight: var(--fw-medium); }
 

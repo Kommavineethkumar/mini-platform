@@ -11,7 +11,7 @@ try {
   await page.route("**/apps/dev.mini.browser/**", route => route.fulfill({ contentType: "text/html", body: "<p>Page</p>" }));
   await page.route("**/api/v1/**", route => route.fulfill({ status: 404, json: {} }));
   await page.route("**/api/v1/dev/shell-token", route => route.fulfill({ json: { token: "lab" } }));
-  await page.goto(process.env.TEST_BASE_URL + "/lab/band/index.html");
+  await page.goto(`${process.env.TEST_BASE_URL}/lab/band/index.html`);
   await page.waitForSelector(".shell");
   await page.evaluate(async () => {
     const { store, toolbar, parseToolbarState } = window.__lab;

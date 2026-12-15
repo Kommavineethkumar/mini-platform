@@ -3,19 +3,16 @@
 // action under that surface's claim), only while the window is shown and Mini is not locked. Turning a surface off in the picker
 // drops the line and its timer. Model and ticker: state/surfacesModel.ts.
 // Show it when it applies (docs/dev/SIMPLE_FIRST.md): only the top line shows, plus a quiet "N more" button whose pop-up lists
-// every other line (with its own menu rows) and the live labs (Stones, Rehearsal, Cue sheet, Tape). In the rail it is a dot.
+// every other line (with its own menu rows), plus the Tape in the rail, where its time ribbon is not drawn. Stones, Rehearsal
+// and the Cue sheet keep their own chips in .sb-chips, so they are not listed twice. In the rail it is a dot.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { StatusData } from "@mini/types";
 import { Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { api, HostError } from "../api/client";
 import { protection, showsLock } from "../state/lock";
-import { isRuntimeWindow, openView } from "../state/store";
-import { labCairn, labTape } from "../state/labs";
-import { labRehearse } from "../state/labSignals";
-import { stones, stonesOpen } from "../state/cairnStore";
-import { cueOpen, cueRoom, startCueSheet } from "../state/cueSheetStore";
+import { openView } from "../state/store";
+import { labTape } from "../state/labs";
 import { openTape } from "../state/deskTapeStore";
-import { rehearseMemory, rehearseOpen } from "./Rehearse";
 import { statusAt, statusKey, createTicker, readStatus, surfaces, wireSurfaces, loadSurfaces, type Placed } from "../state/surfaces";
 import { EnvironmentBadge } from "./EnvironmentMenu";
 import "./sidebarStatus.css";
@@ -90,13 +87,12 @@ function StatusRows({ p, close }: { p: Placed; close: () => void }) {
   );
 }
 
-/** The labs that are live right now, each with the action its sidebar chip runs. */
-function liveLabs(): { id: string; label: string; icon: string; run: () => void }[] {
+/** The live labs whose sidebar chip is not drawn, each with the action its chip runs. Stones, Rehearsal and the Cue sheet
+ *  always draw their chip in .sb-chips (in the rail too), so they are not listed again; only the Tape's time ribbon is
+ *  left out of the rail, so the rail's menu carries it. Each live lab shows once. */
+function liveLabs(rail: boolean): { id: string; label: string; icon: string; run: () => void }[] {
   const out: { id: string; label: string; icon: string; run: () => void }[] = [];
-  if (labCairn.value && stones.value.length) out.push({ id: "stones", label: "Stones", icon: "bookmark", run: () => { stonesOpen.value = true; } });
-  if (labRehearse.value && !rehearseMemory.value.hidden) out.push({ id: "rehearse", label: "Rehearsal", icon: "check", run: () => { rehearseOpen.value = true; } });
-  if (cueRoom.value && !isRuntimeWindow) out.push({ id: "cue", label: "Cue sheet", icon: "list", run: () => { if (!cueOpen.peek()) startCueSheet(); cueOpen.value = true; } });
-  if (labTape.value) out.push({ id: "tape", label: "Tape", icon: "clock", run: openTape });
+  if (rail && labTape.value) out.push({ id: "tape", label: "Tape", icon: "clock", run: openTape });
   return out;
 }
 
@@ -108,7 +104,7 @@ export function SidebarStatus({ rail }: { rail?: boolean }) {
   const badge = rail ? <EnvironmentBadge rail /> : null;
   if (!lines.length) return badge;
   const [top, ...rest] = lines;
-  const labs = rest.length ? liveLabs() : [];
+  const labs = rest.length ? liveLabs(!!rail) : [];
   const close = () => setMore(null);
   const words = `${rest.length} more`;
   const onMore = (e: MouseEvent) => {

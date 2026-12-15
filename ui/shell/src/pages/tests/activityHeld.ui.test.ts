@@ -210,7 +210,7 @@ describe("Activity when new events arrive after older ones were read", () => {
     // Each older chunk is read from the oldest event held (59, 119, 179, ...), never from the head's own length, which moved.
     const older = reads.filter((r) => r.before !== undefined);
     expect(older.length).toBeGreaterThanOrEqual(3);
-    older.forEach((r, k) => expect(r).toMatchObject({ before: ev(60 * k + 59).at, beforeId: ev(60 * k + 59).id }));
+    older.forEach((r, k) => { expect(r).toMatchObject({ before: ev(60 * k + 59).at, beforeId: ev(60 * k + 59).id }); });
     expect(lines()).toEqual(shown(pool.slice(0, rows().length)));
   }, 30_000);
 

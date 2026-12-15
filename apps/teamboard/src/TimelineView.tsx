@@ -70,7 +70,7 @@ export function TimelineView(p: {
           items={[{ value: "milestone", label: "Milestone" }, { value: "status", label: "Status" }]} />}
         <span class="grow" />
         {!narrow && !nothing && tl.todayOffset < 0 && <span class="muted">Today is outside the displayed dates.</span>}
-        <span class="muted num tl-sum">{scheduled} scheduled · {tl.unscheduled.length} unscheduled</span>
+        <span class="muted num tl-sum">{scheduled} scheduled{tl.unscheduled.length ? ` · ${tl.unscheduled.length} unscheduled` : ""}</span>
       </div>
 
       {(nothing || noMatches) && <EmptyPanel size="compact" icon={null} title={noMatches ? "No tasks match the filters." : "No tasks yet."} />}

@@ -995,7 +995,7 @@ describe("using the person's own tabs", () => {
 
   it("asks on first use; a yes covers the whole run and the tab is then snapshotted", async () => {
     await open("mine", "https://mine.example/");
-    await vi.waitFor(() => expect(P.pages.value["mine"]?.wvId).toBeTruthy());
+    await vi.waitFor(() => expect(P.pages.value.mine?.wvId).toBeTruthy());
     resetOps();
     const p = call("browser.snapshot.v1", { tabId: "mine", runId: "run-1" });
     await vi.waitFor(() => expect(Acc.accessRequests.value).toHaveLength(1));
@@ -1006,7 +1006,7 @@ describe("using the person's own tabs", () => {
     expect(Acc.accessRequests.value).toHaveLength(0);
     // the same run is not asked again, not even for another personal tab
     await open("mine2", "https://mine2.example/");
-    await vi.waitFor(() => expect(P.pages.value["mine2"]?.wvId).toBeTruthy());
+    await vi.waitFor(() => expect(P.pages.value.mine2?.wvId).toBeTruthy());
     await expect(call("browser.snapshot.v1", { tabId: "mine2", runId: "run-1" })).resolves.toMatchObject({ tabId: "mine2" });
     expect(Acc.accessRequests.value).toHaveLength(0);
   });

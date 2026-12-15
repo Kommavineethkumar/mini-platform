@@ -259,17 +259,36 @@ const conv = (bot?: true): Conversation => ({ id: "c1", title: "Chat", createdAt
 const inspect = (c: ReturnType<typeof fake> | Record<string, unknown>, tab: string, issues: IssueView[], over: Record<string, unknown> = {}, cv: Conversation = conv()) =>
   act(() => render(<Inspector c={{ mini: { context: {} }, ...c } as unknown as Controller} s={state(issues, {}, { inspectorOpen: true, inspectorTab: tab, conv: cv, session: { running: false }, runs: {}, ...over })} />, root));
 const tabLabels = () => [...root.querySelectorAll('[role="tab"]')].map((t) => t.textContent);
+const sectionsButton = () => root.querySelector<HTMLButtonElement>('button[aria-label="More sections"]');
+const sectionRows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More sections"] [role="menuitem"]')];
+/** The names of the "More sections" rows (the sections that are not tabs), leaving the menu open. */
+const sections = async () => {
+  if (!sectionRows().length) await act(() => { sectionsButton()?.click(); });
+  return sectionRows().map((r) => r.textContent?.trim());
+};
 
-it("adds the tab after Context with the open count, and opens it", async () => {
+it("lists the section under More sections with the open count, marks More sections, and opens it", async () => {
   const c = fake();
   await inspect(c, "run", [view({ fp: "a" }), view({ fp: "b" }), view({ fp: "c", group: "muted" })]);
-  const labels = tabLabels();
-  expect(labels[labels.indexOf("Context") + 1]).toBe("Issues (2 open)");
-  const tab = [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent === "Issues (2 open)");
-  await act(() => { tab?.click(); });
+  expect(tabLabels()).not.toContain("Issues (2 open)");
+  expect(sectionsButton()?.getAttribute("title")).toBe("More sections (Issues (2 open))");
+  expect(root.querySelector(".ag-more-dot")).not.toBeNull();
+  const rows = await sections();
+  expect(rows[rows.indexOf("Timeline") + 1]).toBe("Issues (2 open)");
+  await act(() => { sectionRows().find((r) => r.textContent?.trim() === "Issues (2 open)")?.click(); });
   expect(c.toggleInspector).toHaveBeenCalledWith(true, "issues");
   await inspect(c, "run", [view({ fp: "c", group: "muted" })]);
-  expect(tabLabels()).toContain("Issues");
+  expect(await sections()).toContain("Issues");
+  expect(sectionsButton()?.getAttribute("title")).toBe("More sections");
+  expect(root.querySelector(".ag-more-dot")).toBeNull();
+});
+
+it("is a tab while it is open", async () => {
+  await inspect(fake(), "issues", [view({ fp: "a" })]);
+  const labels = tabLabels();
+  expect(labels).toContain("Issues (1 open)");
+  expect(await sections()).not.toContain("Issues (1 open)");
+  expect(root.querySelector(".ag-more-dot")).toBeNull();
 });
 
 it("shows the rows in the body, and the off words with Clear when health is off", async () => {
@@ -285,12 +304,12 @@ it("has no Issues tab on a controller without run health, and falls back to Run"
   const c = { todoItems: () => [], canPreviewTaskGraphProgress: () => false };
   await inspect(c, "issues", [view()]);
   expect(tabLabels()).not.toContain("Issues");
+  expect(await sections()).not.toContain("Issues");
   expect(tabLabels()).toContain("Run");
   expect(root.textContent).not.toContain("No issues");
 });
 
 it("sits before Bot on a bot chat", async () => {
   await inspect(fake(), "run", [], {}, conv(true));
-  const labels = tabLabels();
-  expect(labels.slice(-4)).toEqual(["Issues", "Rules", "Health", "Bot"]);
+  expect((await sections()).slice(-4)).toEqual(["Issues", "Rules", "Health", "Bot"]);
 });
