@@ -282,6 +282,9 @@ body { overflow: hidden; }
 .plist { display: flex; flex-direction: column; gap: var(--sp-05); }
 .plist .prow { display: flex; align-items: baseline; gap: var(--sp-25); padding: var(--sp-2) var(--sp-15); border-bottom: 1px solid var(--hair); font-size: calc(12.5px * var(--text-scale)); }
 .plist .prow .muted { font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* Delete stays a real button in the tab order; it shows on row hover or when focus is inside the row. */
+.plist .prow .pdel { opacity: 0; }
+.plist .prow:is(:hover, :focus-within) .pdel { opacity: 1; }
 
 /* Labs: Co-pilot terminal (copilot.ts, copilotOverlay.ts). The ghost sits on the cursor's row in the terminal's own font and
    cell height; the plain line sits on the row below (above at the bottom). Pointer events pass through to the terminal. */
