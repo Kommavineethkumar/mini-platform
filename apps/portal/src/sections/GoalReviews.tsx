@@ -249,7 +249,11 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
     {responseCheck && <p role="status">{recheck === "refused"
       ? "This goal review is not available. The team response remains unconfirmed."
       : "Portal has not confirmed the team response. Checking does not send it again."}</p>}
-    {!responseCheck && open && recheck === "refused" && <p role="status">This goal review is not available. No team response was sent by this check.</p>}
+    {!responseCheck && open && recheck === "refused" && <>
+      <p role="status">This goal review is not available. No team response was sent by this check.</p>
+      <Button size="sm" disabled={busy} onClick={event => backToList(open,
+        event.detail === 0 && document.activeElement === event.currentTarget)}>Back to reviews</Button>
+    </>}
     {!responseCheck && open && recheck !== "refused" && <section aria-label="Exact team goal review">
       <Button size="sm" disabled={busy} onClick={event => {
         if (!current() || lock.current || pendingResponse.current) return;

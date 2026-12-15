@@ -308,6 +308,39 @@ it.each(["same", "changed", "refused", "unavailable"] as const)("rechecks the ex
     { decisionBinding: outcome === "changed" ? changed : original, choice: "changes_requested", reason: "Keep our deadline" }]]);
 });
 
+it("offers keyboard Back to the exact list row after an ordinary Goal Review refusal", async () => {
+  const workspace = "support", path = "/workspaces/support/goal-reviews";
+  const row = { shareId: "selected", proposalRevision: 2, portfolioName: "Pilot", requesterName: "Engineering",
+    currentProposal: true, decision: null };
+  request.mockImplementation(async (_account, method, target) => {
+    expect(method).toBe("GET");
+    if (target === path) return { workspaceId: workspace, next: null, reviews: [{ ...row, shareId: "other" }, row] };
+    if (target !== `${path}/selected`) throw new Error("Unexpected fixture read");
+    return { shareId: "selected", currentProposal: true, decision: null, decisionBinding: "a".repeat(64),
+      proposal: { portfolio: { name: row.portfolioName }, requester: { name: row.requesterName }, recipient: { id: workspace },
+        proposalRevision: 2, proposedGoal: "Fixture withdrawn proposal details", changesApplied: false, impact: [] } };
+  });
+  fresh.mockRejectedValueOnce({ status: 403, code: "forbidden", message: "Review access refused." });
+  const rows = () => [...root.querySelectorAll<HTMLButtonElement>('ul[aria-label="Received goal reviews"] button')];
+  await show(workspace);
+  await vi.waitFor(() => expect(rows()).toHaveLength(2));
+  await act(() => rows()[1]?.click());
+  await vi.waitFor(() => expect(root.textContent).toContain("Fixture withdrawn proposal details"));
+  await click("Recheck this review");
+  await vi.waitFor(() => expect(root.textContent).toContain("This goal review is not available."));
+  expect(root.textContent).not.toContain("Fixture withdrawn proposal details");
+  expect(button("Review acknowledgement")).toBeUndefined();
+  const back = button("Back to reviews");
+  expect(back, "An unavailable Goal Review must still allow local Back").toBeDefined();
+  back?.focus();
+  await act(() => { back?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })); });
+  expect(rows()).toHaveLength(2);
+  expect(document.activeElement).toBe(rows()[1]);
+  expect(root.textContent).not.toContain("Fixture withdrawn proposal details");
+  expect(request.mock.calls.map(([, method, target]) => [method, target])).toEqual([["GET", path], ["GET", `${path}/selected`]]);
+  expect(fresh).toHaveBeenCalledTimes(1);
+});
+
 it.each(["recorded", "refused", "left"] as const)("can check the exact goal response after both replies fail: %s", async outcome => {
   const account = "recipient-fixture", workspace = "support", shareId = "fixture-response";
   const path = "/workspaces/support/goal-reviews";
