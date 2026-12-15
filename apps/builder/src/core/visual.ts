@@ -130,6 +130,8 @@ export function reviveVisual(value: unknown): VisualProject | undefined {
 }
 /** Visual edits compile into the files used by export and interactive preview. */
 export function applyVisual(draft: Draft, visual: VisualProject): Draft {
+  // A draft is a visual project or an html app, never both (core/app/history.ts `withApp`).
+  if (draft.app) throw new Error("This draft is an html app, so the visual studio cannot change it.");
   const skill = `---\nname: ${
     draft.name
       .toLowerCase()

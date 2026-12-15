@@ -1,5 +1,6 @@
 // Small, pure edits to a draft: what each control in the studio does. Kept apart from the UI so they can be tested.
 import { reviveVisual } from "./visual";
+import { reviveApp } from "./app/history";
 import { blueprint, draftOf, tailoredFiles } from "./blueprints";
 import { newCapability } from "./capabilities";
 import { reviveIntro } from "./intro";
@@ -56,10 +57,14 @@ export function revive(raw: unknown, fallback: string): Draft {
   const tailor = reviveTailor(r.tailor);
   const intro = reviveIntro(r.intro); // drafts kept before First look have none
   const widgetDesign = reviveWidgetDesign(r.widgetDesign);
+  // A draft is a visual project or an html app, never both: if storage somehow holds both, the app wins.
+  const app = reviveApp(r.app);
+  const visual = app ? undefined : reviveVisual(r.visual);
   return {
     blueprint: base.blueprint,
     ...(typeof r.projectId === "string" ? { projectId: r.projectId } : {}),
-    ...(reviveVisual(r.visual) ? { visual: reviveVisual(r.visual) } : {}),
+    ...(visual ? { visual } : {}),
+    ...(app ? { app } : {}),
     id: str(r.id, base.id), name: str(r.name, base.name), version: str(r.version, base.version), description: str(r.description, base.description),
     publisherId: str(r.publisherId, base.publisherId), publisherName: str(r.publisherName, base.publisherName),
     surfaces, capabilities: caps,

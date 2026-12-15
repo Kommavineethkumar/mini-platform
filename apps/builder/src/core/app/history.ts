@@ -1,0 +1,190 @@
+// Draft state, snapshots and undo for the html app engine (build plan §1.11, with plan-review items 11
+// and 14). Every finished turn stores the html it left under its sha-256, so the same source is kept
+// once however many turns return to it. Undo and redo only move `head` through `turns`: they never
+// call the model. A new turn after an undo drops the redo tail.
+//
+// The whole draft is one storage.kv value, and the host refuses values over 1 MiB
+// (`crates/mini-caps/src/kv.rs` MAX_VALUE_BYTES). So the history is pruned to at most
+// MAX_SNAPSHOTS sources and APP_BUDGET_BYTES of JSON, and a single source over MAX_SOURCE_BYTES is
+// refused before it is ever stored. The first and the current sources are never pruned.
+// Pure apart from `commit`, which hashes with Web Crypto. No DOM, no Preact.
+import type { AppHeader, AppPermission } from "./format";
+import type { AppDraft, Draft, Turn, TurnStatus } from "../types";
+
+/** Most distinct sources kept. */
+export const MAX_SNAPSHOTS = 30;
+/** Most turns kept. The first turn and the newest ones stay. */
+export const MAX_TURNS = 100;
+/** The most the serialised `app` may take, leaving room under the 1 MiB kv value for the rest of the draft. */
+export const APP_BUDGET_BYTES = 600 * 1024;
+/** Matches check.ts's `html.size` error: a source this large is never stored. */
+export const MAX_SOURCE_BYTES = 48 * 1024;
+
+/** What one finished turn adds. `header` is required for the first turn and replaces the old one when given. */
+export interface TurnInput {
+  html: string;
+  header?: AppHeader;
+  ask: string;
+  say?: string;
+  status: TurnStatus;
+  fixes?: number;
+  added?: readonly string[];
+  /** The model's raw reply, kept as `lastReply`. */
+  reply?: string;
+  at?: number;
+}
+
+const encoder = new TextEncoder();
+const byteLength = (text: string) => encoder.encode(text).length;
+
+/** Bytes `app` takes once stored. */
+export const appBytes = (app: AppDraft): number => byteLength(JSON.stringify(app));
+
+export async function snapshotSha(html: string): Promise<string> {
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", encoder.encode(html));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Record a finished turn. Starts the history when `app` is undefined. After an undo, the turns past
+ * `head` are dropped first. Throws when the source is too large to store.
+ */
+export async function commit(app: AppDraft | undefined, input: TurnInput): Promise<AppDraft> {
+  const bytes = byteLength(input.html);
+  if (bytes > MAX_SOURCE_BYTES) {
+    throw new Error(`The app is too large to save (${Math.ceil(bytes / 1024)} KB). Keep it under ${MAX_SOURCE_BYTES / 1024} KB.`);
+  }
+  const header = input.header ?? app?.header;
+  if (!header) throw new Error("The first turn of an app needs its header.");
+  const sha = await snapshotSha(input.html);
+  const kept = app ? app.turns.slice(0, app.head + 1) : [];
+  const parent = kept[kept.length - 1]?.sha;
+  const turn: Turn = {
+    id: globalThis.crypto.randomUUID(),
+    at: input.at ?? Date.now(),
+    ask: input.ask,
+    ...(input.say ? { say: input.say } : {}),
+    sha,
+    ...(parent ? { parent } : {}),
+    status: input.status,
+    fixes: input.fixes ?? 0,
+    added: [...(input.added ?? [])],
+  };
+  const turns = [...kept, turn];
+  const reply = input.reply ?? app?.lastReply;
+  return prune({
+    html: input.html,
+    header,
+    turns,
+    head: turns.length - 1,
+    snapshots: { ...app?.snapshots, [sha]: input.html },
+    ...(reply !== undefined ? { lastReply: reply } : {}),
+  });
+}
+
+/** The nearest turn before (`step` -1) or after (+1) `head` whose source is still kept, or -1. */
+function nextHead(app: AppDraft, step: -1 | 1): number {
+  for (let i = app.head + step; i >= 0 && i < app.turns.length; i += step) {
+    if (app.snapshots[app.turns[i].sha] !== undefined) return i;
+  }
+  return -1;
+}
+
+function moveTo(app: AppDraft, i: number): AppDraft {
+  return i < 0 ? app : { ...app, head: i, html: app.snapshots[app.turns[i].sha] };
+}
+
+export const canUndo = (app: AppDraft): boolean => nextHead(app, -1) >= 0;
+export const canRedo = (app: AppDraft): boolean => nextHead(app, 1) >= 0;
+/** Back one turn. Turns whose source was pruned are skipped. */
+export const undo = (app: AppDraft): AppDraft => moveTo(app, nextHead(app, -1));
+/** Forward one turn after an undo. */
+export const redo = (app: AppDraft): AppDraft => moveTo(app, nextHead(app, 1));
+
+/**
+ * Keep the history inside its limits: at most MAX_TURNS turns (the first and the newest), only the
+ * sources a turn still names, at most MAX_SNAPSHOTS of them, and APP_BUDGET_BYTES in all. The
+ * least recently used sources go first; the first and the current one always stay. Past that,
+ * `lastReply` is dropped.
+ */
+export function prune(app: AppDraft): AppDraft {
+  let turns = app.turns;
+  let head = app.head;
+  if (turns.length > MAX_TURNS) {
+    // The first turn, the head and the newest turns stay; the oldest of the rest go.
+    const keep = new Set([0, Math.max(head, 0)]);
+    for (let i = turns.length - 1; keep.size < MAX_TURNS; i -= 1) keep.add(i);
+    const kept = [...keep].sort((a, b) => a - b);
+    turns = kept.map((i) => app.turns[i]);
+    head = kept.indexOf(head);
+  }
+  const first = turns[0]?.sha;
+  const current = turns[head]?.sha;
+  /** Each kept source, by the last turn that names it: oldest first. */
+  const lastUse = new Map<string, number>();
+  turns.forEach((t, i) => {
+    if (app.snapshots[t.sha] !== undefined) lastUse.set(t.sha, i);
+  });
+  const droppable = [...lastUse.entries()]
+    .filter(([sha]) => sha !== first && sha !== current)
+    .sort((a, b) => a[1] - b[1])
+    .map(([sha]) => sha);
+  const snapshots: Record<string, string> = {};
+  for (const sha of lastUse.keys()) snapshots[sha] = app.snapshots[sha];
+  let next: AppDraft = { ...app, turns, head, snapshots };
+  let count = lastUse.size;
+  while (droppable.length && (count > MAX_SNAPSHOTS || appBytes(next) > APP_BUDGET_BYTES)) {
+    delete snapshots[droppable.shift() as string];
+    count -= 1;
+  }
+  if (next.lastReply !== undefined && appBytes(next) > APP_BUDGET_BYTES) {
+    const { lastReply: _dropped, ...rest } = next;
+    next = rest;
+  }
+  return next;
+}
+
+/** Put an html app on a draft. A draft is either a visual project or an html app, never both. */
+export function withApp(draft: Draft, app: AppDraft): Draft {
+  if (draft.visual) throw new Error("This draft was made in the visual studio, so it cannot also hold an html app.");
+  return { ...draft, app };
+}
+
+const PERMISSIONS: ReadonlySet<string> = new Set<AppPermission>(["storage.kv", "notify"]);
+const STATUSES: ReadonlySet<string> = new Set<TurnStatus>(["done", "failed", "stopped"]);
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const isString = (v: unknown): v is string => typeof v === "string";
+
+function reviveHeader(raw: unknown): AppHeader | undefined {
+  if (!isRecord(raw) || !isString(raw.name) || !isString(raw.description) || !isString(raw.icon)) return undefined;
+  const permissions = Array.isArray(raw.permissions) ? raw.permissions.filter((p): p is AppPermission => isString(p) && PERMISSIONS.has(p)) : [];
+  return { name: raw.name, description: raw.description, icon: raw.icon, permissions: [...new Set(permissions)] };
+}
+
+function reviveTurn(raw: unknown): Turn | undefined {
+  if (!isRecord(raw) || !isString(raw.id) || !isString(raw.ask) || !isString(raw.sha) || !isString(raw.status) || !STATUSES.has(raw.status)) return undefined;
+  return {
+    id: raw.id,
+    at: typeof raw.at === "number" && Number.isFinite(raw.at) ? raw.at : 0,
+    ask: raw.ask,
+    ...(isString(raw.say) ? { say: raw.say } : {}),
+    sha: raw.sha,
+    ...(isString(raw.parent) ? { parent: raw.parent } : {}),
+    status: raw.status as TurnStatus,
+    fixes: typeof raw.fixes === "number" && Number.isInteger(raw.fixes) && raw.fixes >= 0 ? raw.fixes : 0,
+    added: Array.isArray(raw.added) ? raw.added.filter(isString) : [],
+  };
+}
+
+/** An html app from storage that may be old or damaged. Undefined when there is no usable source or header. */
+export function reviveApp(raw: unknown): AppDraft | undefined {
+  if (!isRecord(raw) || !isString(raw.html)) return undefined;
+  const header = reviveHeader(raw.header);
+  if (!header) return undefined;
+  const turns = Array.isArray(raw.turns) ? raw.turns.map(reviveTurn).filter((t): t is Turn => !!t) : [];
+  const snapshots = isRecord(raw.snapshots)
+    ? Object.fromEntries(Object.entries(raw.snapshots).filter((e): e is [string, string] => isString(e[1])))
+    : {};
+  const head = typeof raw.head === "number" && Number.isInteger(raw.head) ? Math.min(Math.max(raw.head, 0), turns.length - 1) : turns.length - 1;
+  return { html: raw.html, header, turns, head, snapshots, ...(isString(raw.lastReply) ? { lastReply: raw.lastReply } : {}) };
+}
