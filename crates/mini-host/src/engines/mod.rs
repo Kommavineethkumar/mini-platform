@@ -342,7 +342,12 @@ async fn cef_page_op(eng: &Engines, id: &str, app: &str, op: &str, args: &Value)
             json!({})
         }
         "show" => { eng.cef.set_visible(id, true).await?; json!({}) }
-        "hide" => { eng.cef.set_visible(id, false).await?; json!({}) }
+        // `reason: "occluded"` says the window went off screen or behind another: throttled, never put to sleep for that.
+        "hide" => {
+            let occluded = args.get("reason").and_then(Value::as_str) == Some("occluded");
+            eng.cef.set_visible_because(id, false, occluded).await?;
+            json!({})
+        }
         "back" => { eng.cef.simple_op(id, "back").await?; json!({}) }
         "forward" => { eng.cef.simple_op(id, "forward").await?; json!({}) }
         "reload" => { eng.cef.simple_op(id, "reload").await?; json!({}) }

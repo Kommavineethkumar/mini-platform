@@ -1212,15 +1212,80 @@ struct CefTab {
     agent: bool,
     /// Audible or holding unsent form input (set by the owning app): spared unless RAM is critical.
     keep_alive: bool,
+    /// The rarely used parts of a tab, made on first use so thousands of sleeping tabs stay small (one pointer each).
+    extra: Option<Box<TabExtra>>,
+}
+
+#[derive(Clone, Default)]
+struct TabExtra {
     /// What the page is waiting on a person for: today the JavaScript dialogs (`alert`, `confirm`, `prompt`) it has
     /// open. The helper keeps the engine's side of each one; this keeps the request id the app sees, the backstop timer
-    /// and the owner checks. It is made when the first dialog opens (a tab that never shows one costs 8 bytes, which keeps
-    /// thousands of sleeping tabs small) and is shared, not copied, when a tab is cloned. A tab that is asleep, closed or
-    /// removed forgets its requests (see [`CefTab::forget_prompts`]), so a store here only ever holds a live page's.
+    /// and the owner checks. It is made when the first dialog opens and is shared, not copied, when a tab is cloned. A
+    /// tab that is asleep, closed or removed forgets its requests (see [`CefTab::forget_prompts`]), so a store here
+    /// only ever holds a live page's.
     auto: Option<Arc<PageAuto>>,
+    /// What to put back when a sleeping tab wakes (scroll place and the address it belongs to).
+    restore: Option<TabRestore>,
+    /// Milliseconds on the runtime's clock (see [`CefRuntime::now_ms`]) when the tab was last hidden; 0 while visible.
+    hidden_ms: u32,
+    /// Hidden only because its window went off screen or behind another (Stage Manager, minimise): the page is
+    /// throttled but never put to sleep for that alone.
+    occluded: bool,
+    /// The last load ended in an error, so the same address is worth trying again.
+    load_failed: bool,
+}
+
+/// What a page had when it went to sleep, to bring back the way the person left it. The address itself is the tab's
+/// `url`, which follows redirects and `#` changes; it is only a GET address, so a page that was the answer to a form
+/// post comes back as a fresh load of that address.
+#[derive(Clone, Debug, PartialEq)]
+struct TabRestore {
+    /// The address the scroll place belongs to; it is only put back when the page loads at this address.
+    url: Box<str>,
+    scroll_x: i32,
+    scroll_y: i32,
+    /// Set when the page was woken and the scroll place is waiting for its load to end.
+    waiting: bool,
 }
 
 impl CefTab {
+    fn extra_mut(&mut self) -> &mut TabExtra {
+        self.extra.get_or_insert_with(Default::default)
+    }
+
+    fn auto(&self) -> Option<&Arc<PageAuto>> {
+        self.extra.as_ref().and_then(|e| e.auto.as_ref())
+    }
+
+    fn hidden_ms(&self) -> u32 {
+        self.extra.as_ref().map_or(0, |e| e.hidden_ms)
+    }
+
+    fn occluded(&self) -> bool {
+        self.extra.as_ref().is_some_and(|e| e.occluded)
+    }
+
+    fn load_failed(&self) -> bool {
+        self.extra.as_ref().is_some_and(|e| e.load_failed)
+    }
+
+    fn restore(&self) -> Option<&TabRestore> {
+        self.extra.as_ref().and_then(|e| e.restore.as_ref())
+    }
+
+    /// Records the load outcome; clearing costs nothing for a tab that never failed.
+    fn set_load_failed(&mut self, failed: bool) {
+        if failed || self.extra.is_some() {
+            self.extra_mut().load_failed = failed;
+        }
+    }
+
+    fn set_restore(&mut self, restore: Option<TabRestore>) {
+        if restore.is_some() || self.extra.is_some() {
+            self.extra_mut().restore = restore;
+        }
+    }
+
     #[inline]
     fn bounds_f64(&self) -> (f64, f64, f64, f64) {
         (self.bounds[0] as f64, self.bounds[1] as f64, self.bounds[2] as f64, self.bounds[3] as f64)
@@ -1231,7 +1296,7 @@ impl CefTab {
     /// a late answer from the app come back as "not found". The helper cancels the held callbacks itself when it closes
     /// the browser, so the page's script is released too. Returns how many were dropped.
     fn forget_prompts(&self) -> usize {
-        self.auto.as_ref().map_or(0, |auto| auto.take_all().len())
+        self.auto().map_or(0, |auto| auto.take_all().len())
     }
 }
 
@@ -1380,6 +1445,12 @@ fn dialog_backstop_answer(prompt: &Prompt) -> Answer {
 
 /// How long the host waits for a script's answer. The helper gives up on a script at 15 s (`MINI_EVAL_DEADLINE_MS`)
 /// and says so by name, so this longer wait only matters when the helper is too stuck to answer at all.
+/// A tab hidden for less than this is not put to sleep under normal pressure, so flipping between a few tabs never
+/// closes the one just left. Under critical RAM it is a sixth of this; under the system's critical signal it is zero.
+const MIN_HIDDEN_DWELL_MS: u32 = 45_000;
+/// How long the scroll place is given to be read when a tab is hidden.
+const SCROLL_READ_SCRIPT: &str = "Math.round(scrollX)+','+Math.round(scrollY)";
+const SCROLL_CAPTURE_TIMEOUT: Duration = Duration::from_millis(1500);
 const EVAL_REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// The most a script's answer may weigh as JSON (1 MiB). The helper applies the same limit to the raw DevTools text
@@ -1463,6 +1534,10 @@ pub struct CefRuntime {
     /// Held while a sleeping tab is brought back, so two revives of one tab never open it twice. Never held across an
     /// await.
     reviving: Mutex<()>,
+    /// Zero point of [`CefRuntime::now_ms`].
+    epoch: Instant,
+    /// How long a tab stays hidden before normal pressure may put it to sleep (shorter under pressure).
+    min_dwell_ms: AtomicU32,
     /// Tests start a fake helper here instead of the real process.
     #[cfg(test)]
     test_helper_start: Mutex<Option<TestHelperStart>>,
@@ -1505,6 +1580,9 @@ impl CefRuntime {
             next_req_id: AtomicU64::new(1),
             starting: tokio::sync::Mutex::new(()),
             reviving: Mutex::new(()),
+            epoch: Instant::now(),
+            // Unit tests that count evictions exercise the policy without waiting; dwell has its own tests.
+            min_dwell_ms: AtomicU32::new(if cfg!(test) { 0 } else { MIN_HIDDEN_DWELL_MS }),
             #[cfg(test)]
             test_helper_start: Mutex::new(None),
             pool: Mutex::new(CefTabTable::default()),
@@ -1566,6 +1644,21 @@ impl CefRuntime {
         self.dynamic_max_live.load(Ordering::Relaxed).max(1)
     }
 
+    /// Milliseconds since this runtime started, never 0 (0 means "not hidden" in [`CefTab::hidden_ms`]).
+    fn now_ms(&self) -> u32 {
+        (self.epoch.elapsed().as_millis().min(u32::MAX as u128 - 1) as u32).saturating_add(1)
+    }
+
+    /// How long a tab must have been hidden before `reach` may put it to sleep.
+    fn dwell_ms(&self, reach: EvictReach) -> u32 {
+        let base = self.min_dwell_ms.load(Ordering::Relaxed);
+        match reach {
+            EvictReach::Normal => base,
+            EvictReach::RamCritical => base / 6,
+            EvictReach::SystemCritical => 0,
+        }
+    }
+
     /// Current active OSR target FPS, dynamically paced under CPU/RAM load.
     #[inline]
     pub fn effective_target_fps(&self) -> u32 {
@@ -1609,9 +1702,15 @@ impl CefRuntime {
         let prev_fps = self.dynamic_target_fps.swap(desired.target_fps, Ordering::Relaxed);
         let prev_pressure = self.last_pressure.swap(desired.trim_level, Ordering::Relaxed);
 
+        // High-water mark is the cap itself; once above it, sleep down to a low-water mark a little below so the next
+        // tab opened does not immediately push it over again. Critical RAM goes straight to the cap.
         let evicted = if self.live_count.load(Ordering::Relaxed) > next_cap {
-            let reach = if desired.ram_critical { EvictReach::RamCritical } else { EvictReach::Normal };
-            self.enforce_live_budget(next_cap, None, reach)
+            let (reach, low_water) = if desired.ram_critical {
+                (EvictReach::RamCritical, next_cap)
+            } else {
+                (EvictReach::Normal, next_cap - next_cap / 4)
+            };
+            self.enforce_live_budget(low_water.max(1).min(next_cap), None, reach)
         } else {
             0
         };
@@ -2163,8 +2262,18 @@ impl CefRuntime {
                             t.title = title.into();
                         }
                     }
-                    "loading" => t.loading = true,
-                    "loaded" | "loadError" => t.loading = false,
+                    "loading" => {
+                        t.loading = true;
+                        t.set_load_failed(false);
+                    }
+                    "loaded" => {
+                        t.loading = false;
+                        t.set_load_failed(false);
+                    }
+                    "loadError" => {
+                        t.loading = false;
+                        t.set_load_failed(true);
+                    }
                     // The browser ended on its own, and the helper let go of its dialogs with it. A late `closed` from
                     // an old browser could in theory land after the tab was revived under the same id (the helper only
                     // sends it for a browser that ended by itself, and events come in socket order, so the window is
@@ -2180,6 +2289,9 @@ impl CefRuntime {
             });
             app_sym.map(|sym| pool.resolve_arc(sym))
         };
+        if ev_name == "loaded" {
+            self.restore_scroll_after_load(id);
+        }
         let Some(app_id) = found else {
             // A dialog from a page this host does not know (closed or removed a moment ago): do not leave its script
             // waiting. The helper answers "gone" if it let go of the dialog already.
@@ -2228,14 +2340,19 @@ impl CefRuntime {
                 return 0;
             }
             let mut candidates: Vec<(u64, String, u64)> = Vec::with_capacity(live_count);
+            let (now, dwell) = (self.now_ms(), self.dwell_ms(reach));
             for id in &pool.live_ids {
                 if exclude_id == Some(id.as_str()) {
                     continue;
                 }
                 if let Some(t) = pool.tabs.get(id) {
-                    let spared = reach == EvictReach::Normal && (t.agent || t.keep_alive);
-                    let waiting = reach != EvictReach::SystemCritical && t.auto.as_ref().is_some_and(|a| a.dialog_open());
-                    if t.lifecycle == TabLifecycle::Live && !t.visible && !t.inspected && !spared && !waiting {
+                    let spared = reach == EvictReach::Normal && (t.agent || t.keep_alive || t.loading);
+                    let waiting = reach != EvictReach::SystemCritical && t.auto().is_some_and(|a| a.dialog_open());
+                    // A window that is only off screen or behind another keeps its pages; only the system's critical
+                    // signal reaches them.
+                    let off_stage = reach != EvictReach::SystemCritical && t.occluded();
+                    let rested = t.hidden_ms() == 0 || now.saturating_sub(t.hidden_ms()) >= dwell;
+                    if t.lifecycle == TabLifecycle::Live && !t.visible && !t.inspected && !spared && !waiting && !off_stage && rested {
                         candidates.push((t.last_active_seq, id.clone(), t.page_key));
                     }
                 }
@@ -2246,8 +2363,10 @@ impl CefRuntime {
             }
             let need = live_count - target_live;
             if candidates.len() > need {
-                candidates.select_nth_unstable_by_key(need, |c| c.0);
+                // Least recently used first; the page key breaks a tie so the pick never depends on map order.
+                candidates.select_nth_unstable_by(need, |a, b| a.0.cmp(&b.0).then(a.2.cmp(&b.2)));
                 candidates.truncate(need);
+                candidates.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.2.cmp(&b.2)));
             }
             let mut out = Vec::with_capacity(candidates.len());
             for (_, id, key) in candidates {
@@ -2257,6 +2376,10 @@ impl CefRuntime {
                     t.loading = false;
                     // Closing the browser lets go of its dialogs (the helper cancels them), so drop their requests too.
                     t.forget_prompts();
+                    // A scroll place read at another address (the page moved on since) is no use on the next wake.
+                    if t.restore().is_some_and(|r| *r.url != *t.url) {
+                        t.set_restore(None);
+                    }
                     t.app_id
                 });
                 if let Some(app_sym) = app_sym {
@@ -2381,12 +2504,29 @@ impl CefRuntime {
         {
             let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
             let mut became_live = false;
+            let mut vanished = false;
             if let Some(t) = pool.tabs.get_mut(id) {
                 if t.lifecycle != TabLifecycle::Live {
                     t.lifecycle = TabLifecycle::Live;
                     became_live = true;
                 }
                 t.loading = true;
+                t.set_load_failed(false);
+                if let Some(r) = t.extra.as_mut().and_then(|e| e.restore.as_mut()) {
+                    r.waiting = true;
+                }
+            } else {
+                vanished = true;
+            }
+            if vanished {
+                // The tab was closed while its browser was being opened: close that browser too, or it would live on
+                // with nobody to own it.
+                drop(pool);
+                if let Some(p) = &presenter {
+                    p.close_surface(id);
+                }
+                helper.send_bin(encode_bin_cmd(CEF_BIN_CLOSE, 0, 0, snap.page_key, 0, 0, 0, 0, 0));
+                return Err(MiniError::not_found("That page was closed."));
             }
             if became_live {
                 pool.live_ids.insert(id.to_owned());
@@ -2471,7 +2611,7 @@ impl CefRuntime {
                 inspected: false,
                 agent: false,
                 keep_alive: false,
-                auto: None,
+                extra: if visible { None } else { Some(Box::new(TabExtra { hidden_ms: self.now_ms(), ..Default::default() })) },
             },
         );
         (id, page_key, lifecycle)
@@ -2528,8 +2668,17 @@ impl CefRuntime {
             let Some(t) = pool.tabs.get_mut(id) else {
                 return Err(MiniError::not_found("That page is not open."));
             };
-            t.url = url.into();
+            let same = *t.url == *url;
             t.last_active_seq = self.activity_seq.fetch_add(1, Ordering::Relaxed);
+            if same && t.lifecycle == TabLifecycle::Live && !t.loading && !t.load_failed() {
+                // Already showing this address: a second load would only throw the page's state away. A reload is its
+                // own command (`reload`).
+                return Ok(());
+            }
+            if !same {
+                t.url = url.into();
+                t.set_restore(None);
+            }
             if t.lifecycle == TabLifecycle::Live {
                 t.loading = true;
                 (TabLifecycle::Live, false)
@@ -2593,7 +2742,14 @@ impl CefRuntime {
     }
 
     pub async fn set_visible(self: &Arc<Self>, id: &str, visible: bool) -> MiniResult<()> {
+        self.set_visible_because(id, visible, false).await
+    }
+
+    /// Shows or hides a tab. `occluded` says the hide is only because the tab's window went off screen or behind another
+    /// (Stage Manager, minimise): the page is throttled like any hidden one, but never put to sleep for that alone.
+    pub async fn set_visible_because(self: &Arc<Self>, id: &str, visible: bool, occluded: bool) -> MiniResult<()> {
         let (page_key, lifecycle, changed) = {
+            let now = self.now_ms();
             let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
             let Some(t) = pool.tabs.get_mut(id) else {
                 return Err(MiniError::not_found("That page is not open."));
@@ -2602,6 +2758,17 @@ impl CefRuntime {
             t.visible = visible;
             if visible {
                 t.last_active_seq = self.activity_seq.fetch_add(1, Ordering::Relaxed);
+                if let Some(e) = t.extra.as_mut() {
+                    e.hidden_ms = 0;
+                    e.occluded = false;
+                }
+            } else {
+                let stale = t.hidden_ms() == 0;
+                let e = t.extra_mut();
+                if changed || stale {
+                    e.hidden_ms = now;
+                }
+                e.occluded = occluded;
             }
             (t.page_key, t.lifecycle, changed)
         };
@@ -2620,7 +2787,67 @@ impl CefRuntime {
             let fps = self.effective_target_fps() as i32;
             h.send_bin(encode_bin_cmd(CEF_BIN_VISIBILITY, if visible { 1 } else { 0 }, 0, page_key, 0, 0, fps, 0, 0));
         }
+        if !visible && !occluded {
+            self.capture_scroll_place(id);
+        }
         Ok(())
+    }
+
+    /// Reads where a page is scrolled to as it goes out of sight, so a later sleep can put it back. A hidden page does
+    /// not scroll, so this one read stays true until it is shown. It runs on its own task and never delays the hide.
+    fn capture_scroll_place(self: &Arc<Self>, id: &str) {
+        let (page_key, url) = {
+            let pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(t) = pool.tabs.get(id) else { return };
+            // A page that is loading or failed has no place worth keeping.
+            if t.lifecycle != TabLifecycle::Live || t.loading || t.load_failed() || t.restore().is_some_and(|r| r.waiting) {
+                return;
+            }
+            (t.page_key, t.url.clone())
+        };
+        let (me, id) = (Arc::downgrade(self), id.to_owned());
+        self.spawn_task(async move {
+            let Some(rt) = me.upgrade() else { return };
+            let reply = rt
+                .request("eval", json!({ "id": id, "script": SCROLL_READ_SCRIPT }), SCROLL_CAPTURE_TIMEOUT)
+                .await;
+            let Ok(reply) = reply else { return };
+            let Ok(value) = eval_outcome(reply) else { return };
+            let Some(text) = value.as_str() else { return };
+            let mut parts = text.split(',').map(|n| n.trim().parse::<i32>());
+            let (Some(Ok(x)), Some(Ok(y))) = (parts.next(), parts.next()) else { return };
+            let mut pool = rt.pool.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(t) = pool.tabs.get_mut(&id) {
+                // Only keep it when it is still the same page: not shown again, not moved to another address.
+                if t.page_key == page_key && !t.visible && *t.url == *url {
+                    t.set_restore((x > 0 || y > 0).then(|| TabRestore { url, scroll_x: x.max(0), scroll_y: y.max(0), waiting: false }));
+                }
+            }
+        });
+    }
+
+    /// When a woken page finishes loading at the address its scroll place was read at, scrolls it back.
+    fn restore_scroll_after_load(self: &Arc<Self>, id: &str) {
+        let (x, y) = {
+            let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(t) = pool.tabs.get_mut(id) else { return };
+            let Some(r) = t.extra.as_mut().and_then(|e| e.restore.take()) else { return };
+            if !r.waiting {
+                t.set_restore(Some(r));
+                return;
+            }
+            if *r.url != *t.url {
+                return;
+            }
+            (r.scroll_x, r.scroll_y)
+        };
+        let script = format!("(function(){{var x={x},y={y};scrollTo(x,y);setTimeout(function(){{scrollTo(x,y)}},300)}})()");
+        let (me, id) = (Arc::downgrade(self), id.to_owned());
+        self.spawn_task(async move {
+            if let Some(rt) = me.upgrade() {
+                let _ = rt.request("eval", json!({ "id": id, "script": script }), SCROLL_CAPTURE_TIMEOUT).await;
+            }
+        });
     }
 
     /// Zero-alloc 32-byte binary navigation (`back`, `forward`, `reload`, `reloadIgnoreCache`, `stop`).
@@ -2843,7 +3070,7 @@ impl CefRuntime {
     fn with_live_auto<T>(&self, id: &str, f: impl FnOnce(&Arc<PageAuto>) -> T) -> Option<T> {
         let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
         let tab = pool.tabs.get_mut(id).filter(|t| t.lifecycle == TabLifecycle::Live)?;
-        let auto = tab.auto.get_or_insert_with(|| {
+        let auto = tab.extra_mut().auto.get_or_insert_with(|| {
             // The nonce only has to look different from another page's; it ends the request ids (`rq_3_ab12`).
             Arc::new(PageAuto::new(
                 &new_id("n").chars().filter(|c| c.is_ascii_alphanumeric()).rev().take(14).collect::<String>(),
@@ -2884,7 +3111,7 @@ impl CefRuntime {
     /// The engine let go of these dialogs itself (the page navigated or crashed), so nobody can answer them: forget
     /// their requests. The helper has already dropped its callbacks. A late answer from the app gets "not found".
     fn forget_dialogs(&self, id: &str, v: &Value) {
-        let auto = self.pool.lock().unwrap_or_else(|e| e.into_inner()).tabs.get(id).and_then(|t| t.auto.clone());
+        let auto = self.pool.lock().unwrap_or_else(|e| e.into_inner()).tabs.get(id).and_then(|t| t.auto().cloned());
         let Some(auto) = auto else { return };
         for cb_id in v.get("cbIds").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_u64) {
             auto.take_dialog_of(&cb_id.to_string());
@@ -2935,7 +3162,7 @@ impl CefRuntime {
         match pool.tabs.get(id) {
             None => Err(MiniError::not_found("That page is not open.")),
             Some(t) if pool.resolve(t.app_id) != app => Err(MiniError::forbidden("That page belongs to another app.")),
-            Some(t) => Ok(t.auto.clone()),
+            Some(t) => Ok(t.auto().cloned()),
         }
     }
 
@@ -3386,7 +3613,7 @@ mod tests {
                 inspected: false,
                 agent: false,
                 keep_alive: false,
-                auto: None,
+                extra: None,
             },
         );
     }
@@ -4103,6 +4330,8 @@ mod tests {
             hi_ids.push(id);
         }
         assert_eq!(rt_hi.stats().live_tabs, 6);
+        // Every page has finished loading: a page still loading is spared under ordinary pressure.
+        rt_hi.pool.lock().unwrap().tabs.values_mut().for_each(|t| t.loading = false);
         let cpu_spike = ResourceSample {
             total_mem_bytes: 16 * 1024 * MIB,
             available_mem_bytes: 12 * 1024 * MIB,
@@ -4142,6 +4371,179 @@ mod tests {
         assert_eq!(evicted_crit, 2);
         assert_eq!(rt_hi.stats().live_tabs, 1);
         assert_eq!(lifecycle_of(&rt_hi, &hi_ids[0]), Some(TabLifecycle::Live));
+    }
+
+    // ---- Eviction policy, restore of slept pages, needless reloads ----
+
+    mod page_lifecycle {
+        use super::*;
+
+        const URL: &str = "https://example.com/";
+
+        fn open(rt: &CefRuntime, visible: bool) -> String {
+            let (id, _, life) = rt.register_tab_in_pool("cef", "app", "v1", "main", URL, (0.0, 0.0, 800.0, 600.0), 2.0, visible);
+            assert_eq!(life, TabLifecycle::Live);
+            rt.pool.lock().unwrap().tabs.get_mut(&id).unwrap().loading = false;
+            id
+        }
+
+        fn lifecycle_of(rt: &CefRuntime, id: &str) -> TabLifecycle {
+            rt.pool.lock().unwrap().tabs[id].lifecycle
+        }
+
+        fn assert_counts_agree(rt: &CefRuntime) {
+            let pool = rt.pool.lock().unwrap();
+            let live = pool.tabs.values().filter(|t| t.lifecycle == TabLifecycle::Live).count();
+            assert_eq!(pool.live_ids.len(), live, "live_ids matches the tabs that are live");
+            assert_eq!(rt.live_count.load(Ordering::Relaxed), live, "live_count matches too");
+        }
+
+        async fn next_op(rx: &std::sync::mpsc::Receiver<CefTxMsg>, op: &str) -> Value {
+            loop {
+                let cmd = next_cmd(rx).await;
+                if cmd["op"] == op {
+                    return cmd;
+                }
+            }
+        }
+
+        #[test]
+        fn a_tab_hidden_a_moment_ago_is_not_put_to_sleep_by_ordinary_pressure() {
+            let rt = CefRuntime::new(PathBuf::new());
+            rt.min_dwell_ms.store(60_000, Ordering::Relaxed);
+            let shown = open(&rt, true);
+            let hidden: Vec<String> = (0..3).map(|_| open(&rt, false)).collect();
+            assert_eq!(rt.enforce_live_budget(1, None, EvictReach::Normal), 0);
+            // Critical RAM waits a sixth of the time; the system's critical signal does not wait.
+            assert_eq!(rt.enforce_live_budget(1, None, EvictReach::RamCritical), 0);
+            assert_eq!(rt.enforce_live_budget(1, None, EvictReach::SystemCritical), 3);
+            assert_eq!(lifecycle_of(&rt, &shown), TabLifecycle::Live);
+            assert!(hidden.iter().all(|id| lifecycle_of(&rt, id) == TabLifecycle::Hibernated));
+            assert_counts_agree(&rt);
+        }
+
+        #[test]
+        fn a_tab_that_rested_long_enough_goes_and_the_least_recently_used_goes_first() {
+            let rt = CefRuntime::new(PathBuf::new());
+            let _shown = open(&rt, true);
+            let ids: Vec<String> = (0..4).map(|_| open(&rt, false)).collect();
+            // Same last use for the first two: the page key decides, never the map order.
+            {
+                let mut pool = rt.pool.lock().unwrap();
+                for (id, seq) in ids.iter().zip([50u64, 10, 10, 30]) {
+                    pool.tabs.get_mut(id).unwrap().last_active_seq = seq;
+                }
+            }
+            assert_eq!(rt.enforce_live_budget(3, None, EvictReach::Normal), 2);
+            let slept: Vec<bool> = ids.iter().map(|id| lifecycle_of(&rt, id) == TabLifecycle::Hibernated).collect();
+            assert_eq!(slept, [false, true, true, false]);
+            assert_counts_agree(&rt);
+        }
+
+        #[tokio::test]
+        async fn an_occluded_window_keeps_its_pages_awake_except_for_the_system_critical_signal() {
+            let (rt, _helper, _rx) = runtime_with_fake_helper();
+            let shown = open(&rt, true);
+            let off_stage = open(&rt, true);
+            rt.set_visible_because(&off_stage, false, true).await.unwrap();
+            assert_eq!(rt.enforce_live_budget(1, None, EvictReach::Normal), 0);
+            assert_eq!(rt.enforce_live_budget(1, None, EvictReach::RamCritical), 0);
+            // Showing it again clears the mark: the next time it is hidden for real it can rest and sleep.
+            rt.set_visible(&off_stage, true).await.unwrap();
+            rt.set_visible(&off_stage, false).await.unwrap();
+            assert!(!rt.pool.lock().unwrap().tabs[&off_stage].occluded());
+            assert_eq!(rt.enforce_live_budget(1, None, EvictReach::Normal), 1);
+            assert_eq!(lifecycle_of(&rt, &shown), TabLifecycle::Live);
+            assert_counts_agree(&rt);
+        }
+
+        #[test]
+        fn a_tab_still_loading_is_spared_by_ordinary_pressure_but_not_by_critical_ram() {
+            let rt = CefRuntime::new(PathBuf::new());
+            let _shown = open(&rt, true);
+            let loading = open(&rt, false);
+            rt.pool.lock().unwrap().tabs.get_mut(&loading).unwrap().loading = true;
+            assert_eq!(rt.enforce_live_budget(1, None, EvictReach::Normal), 0);
+            assert_eq!(rt.enforce_live_budget(1, None, EvictReach::RamCritical), 1);
+            assert_counts_agree(&rt);
+        }
+
+        #[tokio::test]
+        async fn navigating_to_the_address_the_page_already_shows_does_not_load_it_again() {
+            let (rt, _helper, rx) = runtime_with_fake_helper();
+            let id = open(&rt, true);
+            rt.navigate(&id, URL).await.unwrap();
+            assert!(rx.try_recv().is_err(), "nothing is sent for the same address");
+            rt.navigate(&id, "https://example.com/other").await.unwrap();
+            let cmd = next_op(&rx, "navigate").await;
+            assert_eq!(cmd["url"], "https://example.com/other");
+            // A page whose load failed is worth trying again at the same address.
+            rt.on_helper_event(json!({ "event": "loadError", "id": id }));
+            rt.navigate(&id, "https://example.com/other").await.unwrap();
+            assert_eq!(next_op(&rx, "navigate").await["url"], "https://example.com/other");
+        }
+
+        #[tokio::test]
+        async fn the_scroll_place_is_read_when_a_page_is_hidden_and_put_back_after_it_wakes() {
+            let (rt, _helper, rx) = runtime_with_fake_helper();
+            let id = open(&rt, true);
+            rt.set_visible(&id, false).await.unwrap();
+            let read = next_op(&rx, "eval").await;
+            assert!(read["script"].as_str().unwrap().contains("scrollY"));
+            rt.on_helper_event(json!({ "event": "evalResult", "reqId": read["reqId"], "ok": true, "value": "12,480" }));
+            for _ in 0..100 {
+                if rt.pool.lock().unwrap().tabs[&id].restore().is_some() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            assert_eq!(rt.pool.lock().unwrap().tabs[&id].restore().map(|r| (r.scroll_x, r.scroll_y)), Some((12, 480)));
+
+            assert_eq!(rt.enforce_live_budget(0, None, EvictReach::Normal), 1);
+            assert_counts_agree(&rt);
+            assert!(rt.pool.lock().unwrap().tabs[&id].restore().is_some(), "the place survives the sleep");
+
+            rt.set_visible(&id, true).await.unwrap();
+            assert_eq!(next_op(&rx, "create").await["url"], URL);
+            assert_counts_agree(&rt);
+            // Nothing is scrolled before the load ends.
+            assert!(rx.try_recv().is_err());
+            rt.on_helper_event(json!({ "event": "loaded", "id": id }));
+            let put_back = next_op(&rx, "eval").await;
+            let script = put_back["script"].as_str().unwrap();
+            assert!(script.contains("x=12") && script.contains("y=480"), "{script}");
+            assert!(rt.pool.lock().unwrap().tabs[&id].restore().is_none(), "used once");
+        }
+
+        #[tokio::test]
+        async fn a_scroll_place_from_another_address_is_dropped_when_the_page_goes_to_sleep() {
+            let (rt, _helper, _rx) = runtime_with_fake_helper();
+            let id = open(&rt, false);
+            {
+                let mut pool = rt.pool.lock().unwrap();
+                let t = pool.tabs.get_mut(&id).unwrap();
+                t.set_restore(Some(TabRestore { url: "https://example.com/old".into(), scroll_x: 0, scroll_y: 90, waiting: false }));
+            }
+            assert_eq!(rt.enforce_live_budget(0, None, EvictReach::Normal), 1);
+            assert!(rt.pool.lock().unwrap().tabs[&id].restore().is_none());
+        }
+
+        #[tokio::test]
+        async fn showing_resizing_and_rescaling_a_live_page_never_reopens_it() {
+            let (rt, _helper, rx) = runtime_with_fake_helper();
+            let id = open(&rt, true);
+            rt.set_visible(&id, true).await.unwrap();
+            rt.set_bounds(&id, (0.0, 0.0, 900.0, 500.0), Some(1.0), 0.0).unwrap();
+            rt.set_bounds(&id, (0.0, 0.0, 900.0, 500.0), Some(2.0), 0.0).unwrap();
+            while let Ok(msg) = rx.try_recv() {
+                if let CefTxMsg::Json(s) = msg {
+                    let v: Value = serde_json::from_str(s.trim()).unwrap();
+                    assert!(!matches!(v["op"].as_str(), Some("create" | "navigate" | "reload")), "{v}");
+                }
+            }
+            assert_eq!(lifecycle_of(&rt, &id), TabLifecycle::Live);
+            assert_eq!(rt.stats().revivals, 0);
+        }
     }
 
     // ---- Helper start and shutdown (C2) ----
@@ -4306,12 +4708,12 @@ mod tests {
 
         /// The tab's request store. A tab only has one once a dialog was raised on it.
         fn auto_of_tab(rt: &CefRuntime, id: &str) -> Arc<PageAuto> {
-            rt.pool.lock().unwrap().tabs[id].auto.clone().expect("a dialog was raised on this tab")
+            rt.pool.lock().unwrap().tabs[id].auto().cloned().expect("a dialog was raised on this tab")
         }
 
         /// How many dialog requests the tab holds; none when it never had a store.
         fn pending_dialogs(rt: &CefRuntime, id: &str) -> usize {
-            let auto = rt.pool.lock().unwrap().tabs.get(id).and_then(|t| t.auto.clone());
+            let auto = rt.pool.lock().unwrap().tabs.get(id).and_then(|t| t.auto().cloned());
             auto.map_or(0, |auto| auto.pending_of(PromptKind::Dialog))
         }
 
