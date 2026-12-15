@@ -105,7 +105,10 @@ export function replyReceiptStore(kv: DraftKv, account: string, workspace: strin
       if (!matchesReply(reply, receipt)) throw new Error("Portal didn't confirm this exact reply. Nothing was sent again.");
       const before = await read();
       const matching = before?.find(r => sameThread(r, reply) && matchesReply(r, receipt));
-      if (before && matching) await replace(before, before.filter(r => r !== matching));
+      if (!before || !matching) return before ?? [];
+      const after = before.filter(r => r !== matching);
+      await replace(before, after);
+      return after;
     },
   };
 }

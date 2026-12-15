@@ -1667,6 +1667,89 @@ describe("review panel", () => {
     await vi.waitFor(() => expect(field.value).toBe("Separate private draft"));
   });
 
+  it.each(["direct", "recovered", "replaced"] as const)("uses the exact local pending-reply cleanup result without rereading (%s)", async confirmation => {
+    const hash = "a".repeat(64);
+    const note: Note = { id:"note_cleanup", revision:1, contentHash:hash, body:"Original figures", author:meta.createdBy, createdAt:1,
+      anchor:{ kind:"page", page:2, quote:null, prefix:null, suffix:null }, outdated:false,
+      onLatest:{ revision:2, state:"same_page", pages:[2] },
+      cites:{ revision:1, contentHash:hash, page:2, quote:null, text:"Revision 1, page 2" },
+      reference:{ reviewId:"drv_1", revision:1, page:2 }, replies:[] };
+    const reviewed = { ...view, replyReceipts:1 as const, revisions:[{ ...meta, sha256:hash }, must(view.revisions[1])],
+      comments:[note, { ...note, id:"note_sibling", body:"Separate discussion" }] };
+    const device = draftDevice();
+    const get = device.get.bind(device), exchange = device.compareExchange.bind(device);
+    const key = "reader.pending-replies.v1:acct", workspace = "fixture";
+    const sibling = { reviewId:"drv_1", commentId:"note_sibling", revision:1, contentHash:hash, page:2,
+      body:"A different private reply", requestId:"sibling-request-000001" };
+    const replacement = { ...sibling, commentId:note.id, body:"A newer private reply", requestId:"replacement-request-1" };
+    await exchange(key, undefined, [sibling], workspace);
+    let cleared = false, readsAfterClear = 0;
+    device.get = async <T,>(name: string, scope?: string) => {
+      if (name === key && cleared) {
+        readsAfterClear++;
+        throw new Error("Fixture cannot reread the pending replies after their exact cleanup");
+      }
+      return get<T>(name, scope);
+    };
+    const writes = vi.spyOn(device, "compareExchange").mockImplementation(async (...args) => {
+      const result = await exchange(...args);
+      if (result && args[0] === key && Array.isArray(args[1]) && args[1].length === 2 &&
+          Array.isArray(args[2]) && args[2].length === 1) cleared = true;
+      return result;
+    });
+    let requestId = "";
+    const request = vi.fn(async (_a: string, method: string, path: string, body?: unknown) => {
+      if (method === "POST") {
+        requestId = (body as {requestId: string}).requestId;
+        if (confirmation === "recovered") throw new Error("Fixture dropped a successful reply");
+        if (confirmation === "replaced") {
+          const rows: unknown = await get(key, workspace);
+          expect(await exchange(key, rows, [sibling, replacement], workspace)).toBe(true);
+        }
+        return { requestId, reply:{ id:"reply-confirmed", cites:note.cites } };
+      }
+      if (path.endsWith("/reply-requests/" + requestId)) {
+        return { requestId, replyId:"reply-confirmed", commentId:note.id, revision:1, contentHash:hash, page:2 };
+      }
+      return reviewed;
+    });
+    const c = new ReviewClient({ request } as unknown as PortalApi, "acct");
+    await act(() => render(<ReviewPanel {...base} client={c} draftKv={device} draftWorkspace={workspace}
+      active={active({ view:reviewed })} selection={() => ""} />, host));
+    const row = (description: string) => must(Array.from(host.querySelectorAll<HTMLLIElement>(".notes li"))
+      .find(el => el.querySelector(".note-body")?.textContent?.includes(description)));
+    const original = row("Original figures");
+    const field = must(original.querySelector<HTMLInputElement>("input"));
+    await vi.waitFor(() => expect(field.readOnly).toBe(false));
+    await type(field, "The exact confirmed reply");
+    await submit(must(field.form));
+    if (confirmation === "recovered") {
+      const check = must(original.querySelector<HTMLButtonElement>('section[aria-label="Unconfirmed reply"] button'));
+      await act(() => check.click());
+    }
+    await vi.waitFor(() => expect(original.textContent).toContain("Portal confirmed this reply"));
+    expect(host.textContent).not.toContain("couldn't clear this device's check");
+    expect(control("Retry reply cleanup")).toBeUndefined();
+    expect(row("Separate discussion").textContent).toContain(sibling.body);
+    expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
+    expect(request.mock.calls.filter(([, , path]) => path.includes("/reply-requests/")))
+      .toHaveLength(confirmation === "recovered" ? 1 : 0);
+    if (confirmation === "replaced") {
+      expect(cleared).toBe(false);
+      expect(original.textContent).toContain(replacement.body);
+      expect(field.readOnly).toBe(true);
+      expect(await get(key, workspace)).toEqual([sibling, replacement]);
+      expect(writes).toHaveBeenCalledTimes(1);
+    } else {
+      expect(cleared).toBe(true);
+      expect(readsAfterClear).toBe(0);
+      expect(original.querySelector('section[aria-label="Unconfirmed reply"]')).toBeNull();
+      expect(field.readOnly).toBe(false);
+      expect(await get(key, workspace)).toEqual([sibling]);
+      expect(writes).toHaveBeenCalledTimes(2);
+    }
+  });
+
   it.each([false, true])("P164 checks one exact saved reply after reopening and never posts it again (replacement: %s)", async (replacement) => {
     const hash = "a".repeat(64);
     const note: Note = { id:"note_receipt", revision:1, contentHash:hash, body:"Original figures", author:meta.createdBy, createdAt:1,

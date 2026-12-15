@@ -423,8 +423,7 @@ function ReviewPane(p: ReviewPanelProps) {
     if (!exact || !replyStorage || !scopeCurrent()) return;
     try {
       if (pending.savedDraftId) await clearSentDraft({ ...pending, id:pending.savedDraftId }, true);
-      await replyStorage.confirm(pending, exact);
-      const rows = await replyStorage.list();
+      const rows = await replyStorage.confirm(pending, exact);
       if (scopeCurrent() && !closed.current) {
         confirmedReplyChecks.current.delete(pending.requestId);
         setPendingReplies(rows);
