@@ -170,7 +170,7 @@ fn a_stale_claim_is_taken_back_by_another_host() {
     let tid = id.clone();
     p.rt.block_on(p.portal.as_ref().unwrap().state().store.write(move |tx| {
         let old = mini_portal::mini_contract::now_ms() - 16 * 60_000;
-        let w = TaskWork { state: WorkState::Running, wait: None, host: Some("host-a".into()), claimed_at: Some(old), error: None, held: None, deferred_until: None };
+        let w = TaskWork { state: WorkState::Running, wait: None, host: Some("host-a".into()), claimed_at: Some(old), reported_phase_at: None, error: None, held: None, deferred_until: None };
         tx.task_work_swap(&tid, WorkState::Running, WorkFence::Any, &w, old)
     }))
     .unwrap();
@@ -193,7 +193,7 @@ fn a_second_attempt_on_the_same_device_excludes_the_first_report() {
     let tid = id.clone();
     p.rt.block_on(p.portal.as_ref().unwrap().state().store.write(move |tx| {
         let old = mini_portal::mini_contract::now_ms() - 16 * 60_000;
-        let w = TaskWork { state: WorkState::Running, wait: None, host: Some("v2:device:first".into()), claimed_at: Some(old), error: None, held: None, deferred_until: None };
+        let w = TaskWork { state: WorkState::Running, wait: None, host: Some("v2:device:first".into()), claimed_at: Some(old), reported_phase_at: None, error: None, held: None, deferred_until: None };
         tx.task_work_swap(&tid, WorkState::Running, WorkFence::Any, &w, old)
     }))
     .unwrap();

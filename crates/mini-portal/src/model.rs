@@ -1556,6 +1556,8 @@ pub struct TaskWork {
     pub wait: Option<WorkWait>,
     pub host: Option<String>,
     pub claimed_at: Option<i64>,
+    /// Recorded only when the exact current attempt reported Running or Waiting for owner.
+    pub reported_phase_at: Option<i64>,
     /// Set only when `state` is `failed`.
     pub error: Option<WorkError>,
     /// Set exactly when it waits for the owner's yes on a report.

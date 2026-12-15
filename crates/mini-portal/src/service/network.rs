@@ -498,7 +498,7 @@ mod tests {
             approval_status: String::new(),
             approved_by: None,
             approved_at: None,
-            work: state.map(|state| TaskWork { state, wait: None, host: None, claimed_at: None, error: None, held: None, deferred_until: None }),
+            work: state.map(|state| TaskWork { state, wait: None, host: None, claimed_at: None, reported_phase_at: None, error: None, held: None, deferred_until: None }),
             assigned_by: None,
             assigned_via: false,
             assigned_app: None,

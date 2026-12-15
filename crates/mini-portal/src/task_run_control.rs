@@ -15,7 +15,7 @@ use crate::model::*;
 use crate::perm::{self, Perm, Target};
 use crate::store::Tx;
 use mini_contract::{now_ms, ErrorCode, MiniError, MiniResult};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use WorkState::*;
@@ -66,6 +66,58 @@ pub fn outcome(w: &TaskWork, now: i64) -> Outcome {
             _ => Outcome::Unknown,
         },
     }
+}
+
+/// The checked run reports neither the device identifier nor the attempt nonce.
+#[derive(Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+enum WorkerContact {
+    Recent { at: i64 },
+    Expired { at: i64 },
+    Reported { at: i64 },
+    Unconfirmed,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ReportedPhase {
+    Running,
+    WaitingOwner,
+}
+
+#[derive(Serialize)]
+struct PhaseReceipt {
+    phase: ReportedPhase,
+    at: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Progress {
+    worker_contact: WorkerContact,
+    last_reported_phase: Option<PhaseReceipt>,
+}
+
+fn progress(w: &TaskWork, now: i64) -> Progress {
+    let exact = w.host.as_deref().is_some_and(super::work::names_exact_attempt);
+    let bounded = |at: Option<i64>| at.filter(|&at| exact && at > 0 && at <= now);
+    let last_reported_phase = bounded(w.reported_phase_at)
+        .and_then(|at| match w.state {
+            Running => Some(PhaseReceipt { phase: ReportedPhase::Running, at }),
+            WaitingOwner => Some(PhaseReceipt { phase: ReportedPhase::WaitingOwner, at }),
+            _ => None,
+        });
+    let worker_contact = match w.state {
+        Claimed | Running => match bounded(w.claimed_at) {
+            Some(at) if now - at <= super::work::RECLAIM_AFTER_MS => WorkerContact::Recent { at },
+            Some(at) => WorkerContact::Expired { at },
+            None => WorkerContact::Unconfirmed,
+        },
+        WaitingOwner => last_reported_phase.as_ref()
+            .map_or(WorkerContact::Unconfirmed, |phase| WorkerContact::Reported { at: phase.at }),
+        _ => WorkerContact::Unconfirmed,
+    };
+    Progress { worker_contact, last_reported_phase }
 }
 
 fn outcome_note(o: Outcome, paused: bool, w: &TaskWork) -> String {
@@ -180,8 +232,7 @@ fn counts_json(c: &HashMap<&'static str, i64>) -> Value {
 }
 
 /// The work orders of an org that have runs the caller can see (only `only` when given), most urgent first.
-fn orders(tx: &mut dyn Tx, user: &User, org_id: &str, only: Option<&str>) -> MiniResult<Vec<Value>> {
-    let now = now_ms();
+fn orders(tx: &mut dyn Tx, user: &User, org_id: &str, only: Option<&str>, now: i64) -> MiniResult<Vec<Value>> {
     let all = tx.tasks_for_org(org_id, None)?;
     let by_id: HashMap<&str, &TaskRow> = all.iter().map(|t| (t.id.as_str(), t)).collect();
     let mut groups: Vec<(String, Vec<&TaskRow>)> = Vec::new();
@@ -224,8 +275,8 @@ fn orders(tx: &mut dyn Tx, user: &User, org_id: &str, only: Option<&str>) -> Min
                 continue;
             }
             let o = outcome(w, now);
-            let progress = if matches!(w.state, Claimed | Running) { w.claimed_at.unwrap_or(t.updated_at) } else { t.updated_at };
-            latest = latest.max(progress);
+            let legacy_progress = if matches!(w.state, Claimed | Running) { w.claimed_at.unwrap_or(t.updated_at) } else { t.updated_at };
+            latest = latest.max(legacy_progress);
             let team = tx.workspace_by_id(&t.workspace_id)?.map(|w| json!({"id": w.id, "name": w.name}));
             let decision = if w.state == WaitingOwner {
                 Some(json!({"kind": "owner", "text": w.wait.map(|x| x.message()).unwrap_or("It waits for its owner.")}))
@@ -242,7 +293,8 @@ fn orders(tx: &mut dyn Tx, user: &User, org_id: &str, only: Option<&str>) -> Min
                 "taskId": t.id, "title": t.title, "team": team, "assignee": assignee_label(tx, user, &mut names, t)?,
                 "parentId": parent_seen, "state": w.state, "step": step_text(w), "outcome": o.as_str(),
                 "note": outcome_note(o, paused, w), "pendingDecision": decision,
-                "lastProgressAt": progress, "heldByDevice": matches!(w.state, Claimed | Running),
+                "lastProgressAt": legacy_progress, "heldByDevice": matches!(w.state, Claimed | Running),
+                "progress": progress(w, now),
             }));
         }
         if seen.is_empty() || (!active && !paused) {
@@ -268,7 +320,8 @@ fn orders(tx: &mut dyn Tx, user: &User, org_id: &str, only: Option<&str>) -> Min
 pub fn room(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = crate::service::find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
-    Ok(json!({"orders": orders(tx, user, &org.id, None)?, "at": now_ms()}))
+    let now = now_ms();
+    Ok(json!({"orders": orders(tx, user, &org.id, None, now)?, "at": now}))
 }
 
 /// `GET /tasks/{id}/control`: the work order `id` belongs to, to review before pausing or resuming.
@@ -280,7 +333,7 @@ fn view(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
     let t = find_task(tx, id)?;
     perm::require(tx, user, Perm::ReadTasks, &Scope::of_task(&t).target())?;
     let root = root_of(tx, &t)?;
-    let mut list = orders(tx, user, &t.org_id, Some(&root.id))?;
+    let mut list = orders(tx, user, &t.org_id, Some(&root.id), now_ms())?;
     match list.pop() {
         Some(o) => Ok(json!({"order": o})),
         None => Err(MiniError::not_found("No bot runs in this work order that you can see.")),
@@ -334,7 +387,7 @@ fn tree_has_runs(tx: &mut dyn Tx, root: &TaskRow) -> MiniResult<bool> {
 }
 
 fn in_flight_detail(tx: &mut dyn Tx, user: &User, org_id: &str, root: &str) -> MiniResult<Value> {
-    let o = orders(tx, user, org_id, Some(root))?.pop().unwrap_or(Value::Null);
+    let o = orders(tx, user, org_id, Some(root), now_ms())?.pop().unwrap_or(Value::Null);
     Ok(o["counts"].clone())
 }
 
@@ -404,7 +457,7 @@ mod tests {
     use super::*;
 
     fn work(state: WorkState, claimed_at: Option<i64>) -> TaskWork {
-        TaskWork { state, wait: None, host: Some("h".into()), claimed_at, error: None, held: None, deferred_until: None }
+        TaskWork { state, wait: None, host: Some("h".into()), claimed_at, reported_phase_at: None, error: None, held: None, deferred_until: None }
     }
 
     #[test]

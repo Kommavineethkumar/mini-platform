@@ -697,10 +697,10 @@ async fn seed_network(
                 let host = Some(format!("dev_{}", bot.owner));
                 let claimed_at = Some(if j.fate == Fate::Running { now - 20 * 60_000 } else { created_at + 60_000 });
                 let work = match j.fate {
-                    Fate::Queued => TaskWork { state: WorkState::Queued, wait: None, host: None, claimed_at: None, error: None, held: None, deferred_until: None },
-                    Fate::Running => TaskWork { state: WorkState::Running, wait: None, host, claimed_at, error: None, held: None, deferred_until: None },
-                    Fate::Done => TaskWork { state: WorkState::Done, wait: None, host, claimed_at, error: None, held: None, deferred_until: None },
-                    Fate::Failed => TaskWork { state: WorkState::Failed, wait: None, host, claimed_at, error: Some(WorkError::RunFailed), held: None, deferred_until: None },
+                    Fate::Queued => TaskWork { state: WorkState::Queued, wait: None, host: None, claimed_at: None, reported_phase_at: None, error: None, held: None, deferred_until: None },
+                    Fate::Running => TaskWork { state: WorkState::Running, wait: None, host, claimed_at, reported_phase_at: None, error: None, held: None, deferred_until: None },
+                    Fate::Done => TaskWork { state: WorkState::Done, wait: None, host, claimed_at, reported_phase_at: None, error: None, held: None, deferred_until: None },
+                    Fate::Failed => TaskWork { state: WorkState::Failed, wait: None, host, claimed_at, reported_phase_at: None, error: Some(WorkError::RunFailed), held: None, deferred_until: None },
                 };
                 let (created_by, assigned_by, writers) = match j.parent {
                     Some(p) => {

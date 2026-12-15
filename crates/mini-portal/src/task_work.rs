@@ -12,6 +12,14 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
+/// The normal host gives each v2 claim a fresh, 24-hex nonce. A legacy device name alone
+/// does not identify the attempt; do not attribute phase provenance to it.
+pub(super) fn names_exact_attempt(host: &str) -> bool {
+    host.strip_prefix("v2:")
+        .and_then(|value| value.rsplit_once(':'))
+        .is_some_and(|(device, nonce)| !device.is_empty() && nonce.len() == 24 && nonce.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
 /// A claim (or a run) that has not moved or renewed for this long is taken to be dead: another of the owner's hosts may claim it
 /// again. The claiming host renews it while its run goes on, waiting on approvals too (`renew`).
 pub const RECLAIM_AFTER_MS: i64 = 15 * 60_000;
@@ -38,7 +46,7 @@ pub fn expire_held_reports(tx: &mut dyn Tx, now: i64) -> MiniResult<usize> {
         let waiting = tx.task_by_id(task_id)?.filter(|t| t.work.as_ref().is_some_and(|w| w.state == WaitingOwner && w.wait == Some(WorkWait::Result) && w.held.as_ref() == Some(&held)));
         if let Some(t) = waiting {
             let w = t.work.clone().expect("checked above");
-            let next = TaskWork { state: Failed, wait: None, held: None, error: Some(WorkError::ReportExpired), deferred_until: None, ..w };
+            let next = TaskWork { state: Failed, wait: None, held: None, error: Some(WorkError::ReportExpired), deferred_until: None, reported_phase_at: None, ..w };
             if tx.task_work_swap(&t.id, WaitingOwner, WorkFence::Held(&held), &next, now)? {
                 let owner = t.assignee.as_ref().map(|a| a.owner().into_owned());
                 let mut detail = json!({
@@ -88,7 +96,7 @@ pub fn allowed(from: WorkState, to: WorkState) -> bool {
 
 /// The work a new assignee starts: a bot's task is queued, anyone else's has none.
 pub fn starts(assignee: Option<&Address>) -> Option<TaskWork> {
-    assignee.filter(|a| a.is_bot()).map(|_| TaskWork { state: Queued, wait: None, host: None, claimed_at: None, error: None, held: None, deferred_until: None })
+    assignee.filter(|a| a.is_bot()).map(|_| TaskWork { state: Queued, wait: None, host: None, claimed_at: None, reported_phase_at: None, error: None, held: None, deferred_until: None })
 }
 
 /// A task's work as anyone who reads the board sees it: why it failed or waits is a code's fixed message, never free text.
@@ -573,7 +581,12 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
     } else {
         WorkFence::Any
     };
+    // Only a worker holding the exact current attempt can report one of these phases.
+    // Claims, requeues and other transitions retire the old phase instead of carrying it.
+    let reported_phase_at = (matches!(input.to, Running | WaitingOwner)
+        && matches!(fence, WorkFence::Host(exact) if names_exact_attempt(exact))).then_some(now);
     let next = TaskWork {
+        reported_phase_at,
         held,
         deferred_until,
         state: input.to,

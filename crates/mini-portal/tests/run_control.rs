@@ -153,6 +153,118 @@ fn a_pending_decision_and_last_confirmed_progress_are_shown_with_the_run() {
     assert_eq!(o["counts"]["waiting"], 1);
 }
 
+/// Observe one named run from a test-only Portal snapshot; no actions are taken by this read.
+fn provenance(r: &Room, id: &str) -> (Value, i64) {
+    let room = r.p.ok(r.p.get(&format!("/orgs/{}/control-room", r.org), &r.c.priya));
+    let order = room["orders"].as_array().unwrap().iter().find(|o| o["id"] == r.root).unwrap();
+    (run(order, id).clone(), room["at"].as_i64().unwrap())
+}
+
+fn later_than(at: i64) {
+    while mini_portal::mini_contract::now_ms() <= at {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn provenance_a_worker_check_in_or_title_edit_is_not_a_phase_report() {
+    let r = room();
+    let rahul = &r.c.rahul;
+    let attempt = "v2:device:ffeeddccbbaa001122334455";
+    p_ok(work(&r, rahul, &r.a, "queued", "claimed", attempt));
+    let (claimed, checked) = provenance(&r, &r.a);
+    let first_contact = claimed["progress"]["workerContact"]["at"].as_i64().expect("the exact claim declares a worker contact, not a reported phase");
+    assert!(0 < first_contact && first_contact <= checked);
+    assert_eq!(claimed["progress"]["workerContact"]["state"], "recent");
+    assert_eq!(claimed["progress"]["lastReportedPhase"], Value::Null);
+    later_than(first_contact);
+    p_ok(work(&r, rahul, &r.a, "claimed", "running", attempt));
+    let (running, checked) = provenance(&r, &r.a);
+    let phase = running["progress"]["lastReportedPhase"].clone();
+    let started = phase["at"].as_i64().expect("the worker reported Running on this exact attempt");
+    assert!(first_contact < started && started <= checked);
+    assert_eq!(phase["phase"], "running");
+    let mut last_contact = started;
+    for _ in 0..2 {
+        later_than(last_contact);
+        let reply = p_ok(r.p.post(&format!("/tasks/{}/work/renew", r.a), rahul, json!({"host": attempt})));
+        let (current, checked) = provenance(&r, &r.a);
+        let at = current["progress"]["workerContact"]["at"].as_i64().unwrap();
+        assert_eq!(reply["claimedAt"], at);
+        assert!(last_contact < at && at <= checked);
+        assert_eq!(current["progress"]["lastReportedPhase"], phase);
+        last_contact = at;
+    }
+    later_than(last_contact);
+    r.p.ok(r.p.patch(&format!("/tasks/{}", r.a), rahul, json!({"title": "Unrelated manual edit"})));
+    let (edited, _) = provenance(&r, &r.a);
+    assert_eq!(edited["title"], "Unrelated manual edit");
+    assert_eq!(edited["progress"], json!({
+        "workerContact": {"state": "recent", "at": last_contact},
+        "lastReportedPhase": phase,
+    }));
+    later_than(last_contact);
+    p_ok(r.p.post(&format!("/tasks/{}/work", r.a), rahul, json!({"from": "running", "to": "waiting_owner", "host": attempt, "wait": "approval"})));
+    let (waiting, checked) = provenance(&r, &r.a);
+    let waited = waiting["progress"]["lastReportedPhase"]["at"].as_i64().unwrap();
+    assert!(last_contact < waited && waited <= checked);
+    assert_eq!(waiting["progress"], json!({
+        "workerContact": {"state": "reported", "at": waited},
+        "lastReportedPhase": {"phase": "waiting_owner", "at": waited},
+    }));
+    assert_eq!(waiting["pendingDecision"]["kind"], "owner");
+    assert!(waiting["pendingDecision"]["text"].as_str().unwrap().contains("approval"));
+    assert!(!waiting.to_string().contains(attempt), "attempt identities are never returned");
+    let audit = audit_actions(&r);
+    let (reopened, _) = provenance(&r, &r.a);
+    assert_eq!(reopened["progress"], waiting["progress"]);
+    assert_eq!(audit_actions(&r), audit, "reopening or checking is read-only");
+}
+
+#[test]
+fn provenance_expired_replaced_legacy_and_hidden_runs_are_not_current_reporters() {
+    let r = room();
+    let rahul = &r.c.rahul;
+    let attempt = "v2:device:ffeeddccbbaa001122334455";
+    let replacement = "v2:device:001122334455ffeeddccbbaa";
+    p_ok(work(&r, rahul, &r.a, "queued", "claimed", attempt));
+    p_ok(work(&r, rahul, &r.a, "claimed", "running", attempt));
+    let (started, _) = provenance(&r, &r.a);
+    assert_eq!(started["progress"]["lastReportedPhase"]["phase"], "running");
+    // A same-title sibling must not inherit the selected run's progress.
+    r.p.ok(r.p.patch(&format!("/tasks/{}", r.b), rahul, json!({"title": run(&control(&r, &r.c.priya), &r.a)["title"]})));
+    let (sibling, _) = provenance(&r, &r.b);
+    assert_eq!(sibling["title"], started["title"]);
+    assert_eq!(sibling["progress"]["lastReportedPhase"], Value::Null);
+    age_claim(&r, &r.a, 20);
+    let (expired, checked) = provenance(&r, &r.a);
+    assert_eq!(expired["outcome"], "unknown");
+    assert_eq!(expired["progress"]["workerContact"]["state"], "expired");
+    assert!(expired["progress"]["workerContact"]["at"].as_i64().unwrap() < checked - 19 * 60_000);
+    assert_eq!(expired["progress"]["lastReportedPhase"], started["progress"]["lastReportedPhase"]);
+
+    p_ok(work(&r, rahul, &r.a, "running", "claimed", replacement));
+    let (claimed_again, _) = provenance(&r, &r.a);
+    assert_eq!(claimed_again["progress"]["lastReportedPhase"], Value::Null);
+    assert_eq!(claimed_again["progress"]["workerContact"]["state"], "recent");
+    p_ok(work(&r, rahul, &r.a, "claimed", "running", replacement));
+    let (new_running, _) = provenance(&r, &r.a);
+    assert_eq!(new_running["progress"]["lastReportedPhase"]["phase"], "running");
+    r.p.ok(r.p.patch(&format!("/tasks/{}", r.a), rahul, json!({"assignee": format!("bot:{}/writer", r.c.rahul_id)})));
+    let (reassigned, _) = provenance(&r, &r.a);
+    assert_eq!(reassigned["progress"], json!({"workerContact": {"state": "unconfirmed"}, "lastReportedPhase": null}));
+    p_ok(work(&r, rahul, &r.a, "queued", "claimed", "legacy-device"));
+    p_ok(work(&r, rahul, &r.a, "claimed", "running", "legacy-device"));
+    let (legacy, _) = provenance(&r, &r.a);
+    assert_eq!(legacy["outcome"], "in_flight", "the old dispatch contract still accepts legacy hosts");
+    assert_eq!(legacy["progress"], reassigned["progress"]);
+
+    let path = format!("/tasks/{}/control", r.a);
+    assert_eq!(r.p.get(&path, &r.olga).0, 404, "a different workspace cannot read this exact run");
+    let outside = r.p.ok(r.p.get(&format!("/orgs/{}/control-room", r.org), &r.olga));
+    assert!(outside["orders"].as_array().unwrap().iter().flat_map(|o| o["runs"].as_array().unwrap()).all(|item| item["taskId"] != r.a));
+}
+
 fn p_ok(r: (u16, Value)) -> Value {
     assert_eq!(r.0, 200, "{}", r.1);
     r.1

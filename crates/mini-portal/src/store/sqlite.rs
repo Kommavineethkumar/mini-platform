@@ -1537,6 +1537,7 @@ CREATE INDEX IF NOT EXISTS collab_entries_tomb
   ON collab_entries(org_id, scope_kind, scope_id, app_id, room, at) WHERE tomb = 1;
 CREATE INDEX IF NOT EXISTS users_name_compact ON users(REPLACE(name, ' ', ''));
 "# },
+    Migration { name: "task_reported_phase", hooks: &[task_reported_phase_column], sql: "SELECT 1;" },
 ];
 
 fn perf_collab_and_mentions_columns(c: &Connection) -> MiniResult<()> {
@@ -1882,6 +1883,10 @@ fn notifications_shape(c: &Connection) -> MiniResult<()> {
          CREATE UNIQUE INDEX IF NOT EXISTS org_notifications_per_task ON org_notifications(kind, task_id, recipient_id) WHERE {ONE_PER_TASK};"
     ))
     .map_err(db_err)
+}
+
+fn task_reported_phase_column(c: &Connection) -> MiniResult<()> {
+    ensure_columns(c, &[("tasks", "reported_phase_at", "ALTER TABLE tasks ADD COLUMN reported_phase_at INTEGER NULL")])
 }
 
 /// The `user_version` of a database with every migration applied: how many it applied. Branches append migrations, so
@@ -2713,7 +2718,7 @@ fn board_row(r: &Row) -> rusqlite::Result<Board> {
 }
 const TASK_COLS: &str = "id, board_id, org_id, workspace_id, project_id, title, notes, column_id, position, assignee, \
     assignee_label, due, labels_json, created_by, via, created_at, updated_at, updated_by, fields_json, milestone_id, risk, approval_status, approved_by, approved_at, \
-    work_state, work_wait, claimed_by_host, claimed_at, work_error, assigned_by, parent_task_id, content_by_json, held_run, held_hash, deferred_until, assigned_via, assigned_app";
+    work_state, work_wait, claimed_by_host, claimed_at, work_error, assigned_by, parent_task_id, content_by_json, held_run, held_hash, deferred_until, assigned_via, assigned_app, reported_phase_at";
 fn opt_col<T>(r: &Row, idx: usize, f: fn(&str) -> MiniResult<T>) -> rusqlite::Result<Option<T>> {
     match r.get::<_, Option<String>>(idx)? {
         Some(_) => parse_col(r, idx, f).map(Some),
@@ -2749,7 +2754,7 @@ fn task_row(r: &Row) -> rusqlite::Result<TaskRow> {
                 (Some(run), Some(hash)) => Some(HeldReport { run, hash }),
                 _ => None,
             };
-            Some(TaskWork { state, wait: opt_col(r, 25, WorkWait::parse)?, host: r.get(26)?, claimed_at: r.get(27)?, error, held, deferred_until: r.get(34)? })
+            Some(TaskWork { state, wait: opt_col(r, 25, WorkWait::parse)?, host: r.get(26)?, claimed_at: r.get(27)?, reported_phase_at: r.get(37)?, error, held, deferred_until: r.get(34)? })
         }
         None => None,
     };
@@ -5228,7 +5233,7 @@ impl Tx for SqliteTx<'_> {
     fn insert_task(&mut self, t: &TaskRow) -> MiniResult<()> {
         let w = t.work.as_ref();
         self.exec(
-            &format!("INSERT INTO tasks({TASK_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?36,?37)"),
+            &format!("INSERT INTO tasks({TASK_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?36,?37,?38)"),
             params![
                 t.id, t.board_id, t.org_id, t.workspace_id, t.project_id, t.title, t.notes, t.column_id, t.position,
                 t.assignee.as_ref().map(Address::to_string), t.assignee_label, t.due, js(&t.labels), t.created_by, t.via, t.created_at, t.updated_at, t.updated_by,
@@ -5236,7 +5241,7 @@ impl Tx for SqliteTx<'_> {
                 w.map(|w| w.state.as_str()), w.and_then(|w| w.wait).map(WorkWait::as_str), w.and_then(|w| w.host.clone()), w.and_then(|w| w.claimed_at),
                 w.and_then(|w| w.error).map(WorkError::as_str), t.assigned_by.as_ref().map(Address::to_string), t.parent_id, writers_json(&t.content_by),
                 w.and_then(|w| w.held.as_ref()).map(|h| h.run.clone()), w.and_then(|w| w.held.as_ref()).map(|h| h.hash.clone()),
-                w.and_then(|w| w.deferred_until), t.assigned_via as i64, t.assigned_app
+                w.and_then(|w| w.deferred_until), t.assigned_via as i64, t.assigned_app, w.and_then(|w| w.reported_phase_at)
             ],
         )?;
         Ok(())
@@ -5244,7 +5249,7 @@ impl Tx for SqliteTx<'_> {
     fn set_task_assignment(&mut self, id: &str, assigned_by: Option<&Address>, assigned_via: bool, assigned_app: Option<&str>, work: Option<&TaskWork>) -> MiniResult<()> {
         self.exec(
             "UPDATE tasks SET assigned_by = ?2, work_state = ?3, work_wait = ?4, claimed_by_host = ?5, claimed_at = ?6, work_error = ?7, \
-             held_run = ?8, held_hash = ?9, deferred_until = ?10, assigned_via = ?11, assigned_app = ?12 WHERE id = ?1",
+             held_run = ?8, held_hash = ?9, deferred_until = ?10, assigned_via = ?11, assigned_app = ?12, reported_phase_at = NULL WHERE id = ?1",
             params![
                 id, assigned_by.map(Address::to_string), work.map(|w| w.state.as_str()), work.and_then(|w| w.wait).map(WorkWait::as_str),
                 work.and_then(|w| w.host.clone()), work.and_then(|w| w.claimed_at), work.and_then(|w| w.error).map(WorkError::as_str),
@@ -5287,14 +5292,14 @@ impl Tx for SqliteTx<'_> {
         };
         let n = self.exec(
             "UPDATE tasks SET work_state = ?2, work_wait = ?3, claimed_by_host = ?4, claimed_at = ?5, work_error = ?6, updated_at = ?7, \
-               held_run = ?12, held_hash = ?13, deferred_until = ?16 \
+               held_run = ?12, held_hash = ?13, deferred_until = ?16, reported_phase_at = ?17 \
              WHERE id = ?1 AND work_state = ?8 \
                AND (?9 = 0 OR (?9 = 1 AND claimed_by_host = ?10) OR (?9 = 2 AND COALESCE(claimed_at, 0) < ?11) \
                  OR (?9 = 3 AND held_run = ?14 AND held_hash = ?15) OR (?9 = 4 AND COALESCE(deferred_until, 0) <= ?11))",
             params![
                 id, next.state.as_str(), next.wait.map(WorkWait::as_str), next.host, next.claimed_at, next.error.map(WorkError::as_str), at,
                 from.as_str(), mode, host, before, next.held.as_ref().map(|h| h.run.clone()), next.held.as_ref().map(|h| h.hash.clone()),
-                held.map(|h| h.run.clone()), held.map(|h| h.hash.clone()), next.deferred_until
+                held.map(|h| h.run.clone()), held.map(|h| h.hash.clone()), next.deferred_until, next.reported_phase_at
             ],
         )?;
         Ok(n == 1)
