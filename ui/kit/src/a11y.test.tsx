@@ -6,7 +6,7 @@ import { render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { readFileSync } from "node:fs";
-import { Checkbox, CollabStatusPill, Field, IconButton, PeerCursor, PeerSelection, PresenceStack, Segmented, Sheet, Tabs, Toggle, rovingNext, type CollabPeerLike, type CollabScopeLike } from "./index";
+import { Checkbox, CollabStatusPill, Field, IconButton, PeerCursor, PeerSelection, PresenceStack, Segmented, Sheet, Table, Tabs, Toggle, rovingNext, type CollabPeerLike, type CollabScopeLike } from "./index";
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
@@ -172,6 +172,37 @@ describe("fields and controls", () => {
     const ib = root.querySelector<HTMLElement>('button[aria-label="Memory"]')!;
     expect(ib.getAttribute("aria-pressed")).toBe("false");
     expect(ib.dataset.active).toBe("1");
+  });
+});
+
+describe("Table selection", () => {
+  type Row = { id: string };
+  const rows: Row[] = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  const columns = [{ key: "id", title: "Id", render: (r: Row) => r.id }];
+  const trs = () => [...root.querySelectorAll("tbody tr")];
+  it("announces the open row of a clickable table with aria-current, and only that row", () => {
+    mount(<Table columns={columns} rows={rows} rowKey={(r) => r.id} label="Items" onRowClick={() => {}} selected={(r) => r.id === "b"} />);
+    expect(trs().map(t => t.getAttribute("aria-current"))).toEqual([null, "true", null]);
+  });
+  it("moves aria-current to the row opened from the keyboard", () => {
+    const opened: string[] = [];
+    function Host() {
+      const [sel, setSel] = useState("b");
+      return <Table columns={columns} rows={rows} rowKey={(r) => r.id} label="Items" onRowClick={(r) => { opened.push(r.id); setSel(r.id); }} selected={(r) => r.id === sel} />;
+    }
+    mount(<Host />);
+    key(trs()[1], "ArrowDown");
+    expect(document.activeElement).toBe(trs()[2]);
+    key(trs()[2], "Enter");
+    expect(opened).toEqual(["c"]);
+    expect(trs().map(t => t.getAttribute("aria-current"))).toEqual([null, null, "true"]);
+  });
+  it("adds no aria-current to a table people cannot open rows in", () => {
+    mount(<Table columns={columns} rows={rows} rowKey={(r) => r.id} label="Items" selected={(r) => r.id === "b"} />);
+    expect(trs().every(t => !t.hasAttribute("aria-current"))).toBe(true);
+  });
+  it("keeps the open row visible in forced colours", () => {
+    expect(tokens).toMatch(/@media \(forced-colors:\s*active\)\s*\{\s*\.tbl tr\.sel td\s*\{[^}]*outline:\s*2px solid Highlight/);
   });
 });
 

@@ -701,7 +701,7 @@ export function Table<T>({ columns, rows, rowKey, onRowClick, selected, compact,
       <thead><tr>{columns.map((c) => <th key={c.key} style={{ width: c.width, textAlign: c.align }}>{c.title}</th>)}</tr></thead>
       <tbody ref={body}>
         {visibleRows.map((r, i) => (
-          <tr key={rowKey ? rowKey(r, i) : i} class={selected?.(r) ? "sel" : ""} data-clickable={keyed ? "" : undefined} onClick={() => onRowClick?.(r)} style={{ cursor: onRowClick ? "default" : undefined }}
+          <tr key={rowKey ? rowKey(r, i) : i} class={selected?.(r) ? "sel" : ""} aria-current={keyed && selected?.(r) ? "true" : undefined} data-clickable={keyed ? "" : undefined} onClick={() => onRowClick?.(r)} style={{ cursor: onRowClick ? "default" : undefined }}
             tabIndex={keyed ? (i === stop ? 0 : -1) : undefined} onKeyDown={keyed ? (e) => onKey(e, r, i) : undefined} onFocus={keyed ? () => setCursor(i) : undefined}>
             {columns.map((c) => <td key={c.key} style={{ height: compact ? 34 : undefined, textAlign: c.align }}>{c.render(r)}</td>)}
           </tr>

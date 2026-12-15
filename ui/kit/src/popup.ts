@@ -105,6 +105,8 @@ export function createPopupManager(env: PopupEnv) {
   const onKey = (ev: Event) => {
     const k = ev as KeyboardEvent;
     if (k.key !== "Escape" || !entries.length) return;
+    // Escape during IME composition cancels only the candidate text; closing the menu here would lose what was typed.
+    if (k.isComposing || k.keyCode === 229) return;
     // A field inside a menu that answers Escape itself (an inline rename, marked `data-own-escape`) cancels its own edit and
     // the menu stays open; the next Escape, from anywhere else, closes the menu as usual.
     const t = k.target as FocusableLike | null;

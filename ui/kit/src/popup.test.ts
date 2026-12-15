@@ -81,6 +81,19 @@ describe("popup manager: every way a menu ends", () => {
     expect(a.reasons).toEqual(["escape"]);
   });
 
+  it.each([
+    ["isComposing", { isComposing: true }],
+    ["keyCode 229", { keyCode: 229 }],
+  ])("leaves Escape that ends a text composition (%s) to the field, and closes on the next one", (_name, extra) => {
+    const s = setup();
+    const a = s.open();
+    const ev = s.fire("keydown", { key: "Escape", ...extra });
+    expect(a.reasons).toEqual([]);
+    expect(ev.defaultPrevented).toBe(false);
+    s.fire("keydown", { key: "Escape" });
+    expect(a.reasons).toEqual(["escape"]);
+  });
+
   it("ignores other keys", () => {
     const s = setup();
     const a = s.open();

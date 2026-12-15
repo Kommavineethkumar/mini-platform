@@ -406,6 +406,8 @@ button, input, textarea, select {
 .tbl tbody tr td { transition: background-color var(--dur-fast) var(--ease); }
 .tbl tr:last-child td{border-bottom-color:transparent}
 .tbl tr.sel td{background:var(--sel)}
+/* Forced colours drop the --sel background, so the open row keeps a system-colour outline instead. */
+@media (forced-colors:active){.tbl tr.sel td{outline:2px solid Highlight;outline-offset:-2px}}
 .tbl td>*{vertical-align:middle}
 .tbl td:first-child,.tbl th:first-child{padding-left:12px}
 .tbl tbody tr td:first-child{border-radius:var(--r-sm) 0 0 var(--r-sm)}
