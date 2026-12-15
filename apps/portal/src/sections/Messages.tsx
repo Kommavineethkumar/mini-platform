@@ -336,7 +336,12 @@ export function Messages() {
   const thread = openId ? (
     <Thread key={openId} id={openId} summary={open} msgs={msgs} me={me} names={names} learn={learn} directory={directory} focus={focus}
       onFocused={() => setFocus(null)} onRead={markedRead} onBack={narrow ? () => setOpenId(null) : undefined} onDm={dm}
-      onLeft={() => { setOpenId(null); void load(); }} onChanged={load} />
+      onLeft={() => {
+        if (activeReadScope.current !== confirmedReads) return;
+        setOpenId((current) => current === openId ? null : current);
+        void load();
+      }}
+      onChanged={() => { if (activeReadScope.current === confirmedReads) void load(); }} />
   ) : (
     <div class="msg-thread msg-thread-empty"><Empty icon="mail" title="Pick a conversation" sub="Or start one: a direct message, a channel or mail." action={<Button onClick={() => setCreating("dm")}>New conversation</Button>} /></div>
   );

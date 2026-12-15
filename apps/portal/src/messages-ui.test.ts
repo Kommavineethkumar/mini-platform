@@ -29,6 +29,7 @@ const world = vi.hoisted(() => ({
   previewGate: null as Promise<void> | null,
   readMark: null as (() => Promise<void>) | null,
   createGate: null as Promise<void> | null,
+  membersGate: null as Promise<void> | null,
   liveMessages: null as import("@mini/sdk").MiniMessages | null,
 }));
 
@@ -93,6 +94,7 @@ vi.mock("./host", async (orig) => {
         async markRead(o: any) { call("markRead", id, o); await world.readMark?.(); },
         async members(o: any) {
           call("members", id, o);
+          if (world.membersGate) await world.membersGate;
           const c = convOf(id);
           c.members = [...new Set([...c.members, ...(o.add ?? [])])].filter((a: string) => !(o.remove ?? []).includes(a));
           return { ...c, names: { "user:amy": "Amy", "user:bea": "Bea Lund", "user:cal": "Cal" } };
@@ -125,6 +127,7 @@ const stored = (conversation: string, seq: number, o: Partial<Message> = {}): Me
 
 function reset() {
   world.similarNames = false;
+  world.membersGate = null;
   world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.linkHistoryGate = null; world.linkHistoryFailure = false; world.listError = null; world.blockedList = null; world.previewGate = null; world.readMark = null; world.createGate = null; world.liveMessages = null;
   world.convs = [
     { id: "c1", org: "org1", kind: "channel", title: "design", scope: { kind: "workspace", id: "ws1" }, members: ["user:amy", "user:bea", "user:cal", "bot:bea/scout"], createdBy: "amy", createdAt: 1, head: 60, lastAt: 3000, mine: [{ address: me, readSeq: 57, unread: 3 }], unread: 3 },
@@ -164,8 +167,8 @@ function session(params: Record<string, string> = {}, role = "member"): Session 
 async function mount(s = session()) {
   const { SessionProvider } = await import("./session");
   const { Messages } = await import("./sections/Messages");
-  const { ToastHost } = await import("./kitx");
-  await act(async () => { render(h(SessionProvider, { session: s }, h(Messages, {}), h(ToastHost, {})), root); });
+  const { ToastHost, ConfirmHost } = await import("./kitx");
+  await act(async () => { render(h(SessionProvider, { session: s }, h(Messages, {}), h(ToastHost, {}), h(ConfirmHost, {})), root); });
   await settle();
 }
 const settle = async () => { for (let i = 0; i < 5; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
@@ -990,6 +993,54 @@ describe("members and links", () => {
     await settle();
     expect(world.calls).toContainEqual(["members", "c1", { add: ["user:cal"] }]);
   });
+
+  it.each(["same channel", "new conversation"] as const)(
+    "P3804 closes only the departed channel after a held Leave (%s)", async (destination) => {
+      let complete!: () => void;
+      world.membersGate = new Promise<void>(resolve => { complete = resolve; });
+      try {
+        await mount();
+        await open(/^Channel: design/);
+        await act(async () => button(/^Members$/).click());
+        await act(async () => button(/^Leave$/).click());
+        const dialog = document.querySelector('[role="dialog"][aria-label="Leave this channel?"]');
+        if (!dialog) throw new Error("Missing channel leave confirmation");
+        const confirm = [...dialog.querySelectorAll("button")].find(b => b.textContent === "Leave");
+        if (!confirm) throw new Error("Missing Leave confirmation button");
+        await act(async () => { confirm.click(); });
+        const calls = (verb: string) => world.calls.filter(([name]) => name === verb);
+        expect(calls("members")).toEqual([["members", "c1", { remove: [me] }]]);
+        expect(rowFor(/^Channel: design/).getAttribute("aria-current")).toBe("true");
+        const before = calls("conversations").length;
+        const reply = () => root.querySelector<HTMLTextAreaElement>(".msg-compose textarea");
+        if (destination === "new conversation") {
+          const close = root.querySelector<HTMLButtonElement>('.mini-sheet button[aria-label="Close"]');
+          if (!close) throw new Error("Missing Members sheet Close");
+          await act(async () => { close.click(); });
+          await open(/^Direct message: Bea Lund/);
+          const draft = reply();
+          if (!draft) throw new Error("Missing new conversation composer");
+          await type(draft, "Private reply still in progress");
+          expect(draft.value).toBe("Private reply still in progress");
+        }
+        complete();
+        await settle();
+        expect(calls("conversations").length).toBeGreaterThan(before);
+        expect(calls("members")).toEqual([["members", "c1", { remove: [me] }]]);
+        expect(calls("send")).toEqual([]);
+        expect(rowFor(/^Channel: design/).hasAttribute("aria-current")).toBe(false);
+        if (destination === "new conversation") {
+          expect(reply()?.value, "Leaving Design must preserve the newer DM draft").toBe("Private reply still in progress");
+          expect(rowFor(/^Direct message: Bea Lund/).getAttribute("aria-current")).toBe("true");
+          expect(items()).toContain("Lunch?");
+        } else {
+          expect(root.querySelector(".msg-thread-empty")).not.toBeNull();
+        }
+      } finally {
+        complete();
+      }
+    },
+  );
 
   it("opens a thread at the message a notification links to, paging back to find it", async () => {
     await mount(session({ conversation: "c1", message: "c1-m3" }));
