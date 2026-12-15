@@ -256,7 +256,9 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") { e.preventDefault(); save(); }
   };
 
-  const update = useCallback((d: Draft) => {
+  const update = useCallback((d: Draft, expected?: Draft) => {
+    // Reviewed proposals must not overwrite a newer edit or an in-flight project switch.
+    if (expected && expected !== currentDraft.current) return;
     switchSeq.current += 1;
     if (currentDraft.current?.projectId !== d.projectId) history.current.reset(d);
     else history.current.push(d);

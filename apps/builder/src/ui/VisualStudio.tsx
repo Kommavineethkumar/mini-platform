@@ -1,7 +1,7 @@
 import { Inspector } from "./Inspector";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useEdgeCue } from "./edgeCue";
-import { Field, Icon, Segmented, Select, Toolbar, ToolbarButton } from "@mini/kit";
+import { Button, Dialog, Field, Icon, Segmented, Select, Toolbar, ToolbarButton } from "@mini/kit";
 import { CopyButton } from "./CopyButton";
 import {
   applyVisual,
@@ -16,6 +16,7 @@ import {
 import type { Draft } from "../core/types";
 import type { Store, ProjectInfo } from "../core/persist";
 import { draftOf } from "../core/blueprints";
+import { canReplaceVisualLayout, layoutFromDescription } from "../core/draftCreate";
 import { suggestId } from "../core/validate";
 
 export function VisualStudio({
@@ -27,7 +28,7 @@ export function VisualStudio({
   onEditCode,
 }: {
   draft: Draft;
-  set(d: Draft): void;
+  set(d: Draft, expected?: Draft): void;
   store: Store;
   actions?: InstalledAction[];
   onPreview(snapshot: Draft): void;
@@ -39,6 +40,13 @@ export function VisualStudio({
   const [projects, setProjects] = useState<ProjectInfo[]>([]);
   const [error, setError] = useState("");
   const [prompt, setPrompt] = useState("");
+  const [switching, setSwitching] = useState(false);
+  const projectPending = useRef(false);
+  const layoutSequence = useRef(0);
+  const [layout, setLayout] = useState<{ source: Draft; blocks: VisualBlock[]; sequence: number } | null>(null);
+  const pending = !switching && draft === layout?.source ? layout : null;
+  const closeLayout = () => { layoutSequence.current += 1; setLayout(null); };
+  useEffect(() => { if (layout && !pending) closeLayout(); }, [layout, pending]);
   const [pan, setPan] = useState(false);
   // BLD-06: the generated code beside the canvas, and which of its files is shown.
   const [showCode, setShowCode] = useState(false);
@@ -99,23 +107,21 @@ export function VisualStudio({
     set(applyVisual(next, { ...visual, intent, blocks }));
     select(null);
   };
-  const newProject = async () => {
+  const switchProject = async (load: () => Promise<Draft>) => {
+    if (projectPending.current) return;
+    projectPending.current = true;
+    setSwitching(true);
+    closeLayout();
+    setError("");
     try {
       await store.save(draft);
-      const next = await store.create("Untitled project");
-      set(next);
+      set(await load());
       select(null);
     } catch (e) {
       setError(String(e));
-    }
-  };
-  const openProject = async (id: string) => {
-    try {
-      await store.save(draft);
-      set(await store.project(id));
-      select(null);
-    } catch (e) {
-      setError(String(e));
+    } finally {
+      projectPending.current = false;
+      setSwitching(false);
     }
   };
   return (
@@ -131,9 +137,10 @@ export function VisualStudio({
               .filter((p) => p.id !== (draft.projectId ?? `legacy:${draft.blueprint}`))
               .map((p) => ({ value: p.id, label: p.name })),
           ]}
-          onChange={(id) => void openProject(id)}
+          disabled={switching}
+          onChange={(id) => void switchProject(() => store.project(id))}
         />
-        <button type="button" class="btn" onClick={() => void newProject()}>
+        <button type="button" class="btn" disabled={switching} onClick={() => void switchProject(() => store.create("Untitled project"))}>
           New project
         </button>
         <Field
@@ -173,6 +180,17 @@ export function VisualStudio({
         class="studio-helper"
         onSubmit={(e) => {
           e.preventDefault();
+          if (projectPending.current) return;
+          if (visual.intent === "app") {
+            if (!canReplaceVisualLayout(draft)) {
+              setError("This draft’s files differ from Builder’s generated version. No files were changed. Use New project to try a suggested layout.");
+              return;
+            }
+            setError("");
+            const blocks = layoutFromDescription(prompt);
+            if (blocks.length) setLayout({ source: draft, blocks, sequence: ++layoutSequence.current });
+            return;
+          }
           const title = prompt.trim().slice(0, 40);
           if (!title) return;
           const next = {
@@ -199,14 +217,29 @@ export function VisualStudio({
             label="Describe it in plain English"
             width="100%"
             value={prompt}
-            onInput={setPrompt}
+            onInput={(text) => { closeLayout(); setPrompt(text); }}
             placeholder="A weekly team dashboard with goals and a check-in button"
           />
-          <button class="btn" type="submit" disabled={!prompt.trim()}>
-            Use this idea
+          <button class="btn" type="submit" disabled={switching || !prompt.trim()}>
+            {visual.intent === "app" ? "Suggest layout" : "Use this idea"}
           </button>
         </div>
       </form>
+      {pending && <Dialog title="Review suggested layout" sub="Local template, not AI. None of these blocks has a connected action."
+        onClose={closeLayout} footer={<>
+          <Button onClick={closeLayout}>Back to editing</Button>
+          <Button kind="danger" onClick={() => {
+            if (projectPending.current || pending.sequence !== layoutSequence.current) return;
+            closeLayout();
+            set(applyVisual(pending.source, { ...visual, blocks: pending.blocks }), pending.source);
+            select(null);
+          }}>Replace layout</Button>
+        </>}>
+        <p>Applying this replaces your current blocks and their connections, and rebuilds the draft’s generated view, worker, skill and bot files. You can undo it in one step.</p>
+        <ol class="stack" aria-label="Proposed blocks">
+          {pending.blocks.map(b => <li key={b.id} style={{ overflowWrap: "anywhere" }}><b>{b.kind}:</b> {b.text}</li>)}
+        </ol>
+      </Dialog>}
       {error && <p role="alert">{error}</p>}
       <div class="studio-panes">
         <aside class="studio-left" aria-label="Layers and blocks">
