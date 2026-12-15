@@ -46,12 +46,19 @@ export function PatternsView({weekly, sentences}: {weekly: Weekly; sentences?: S
     setSelected(s ? s.id : null);
     show(s ? sentenceRows(s).map((r) => r.ref) : []);
   };
+  // Row highlights belong to the Lab, not the ordinary numbers view or the saved Show choice.
   useEffect(() => {
-    if (!lit.length) return;
+    if (!words) {
+      setLit([]);
+      setSelected(null);
+    }
+  }, [words]);
+  useEffect(() => {
+    if (!words || !lit.length) return;
     const el = [...(root.current?.querySelectorAll<HTMLElement>("[data-ref]") ?? [])].find((e) => e.dataset.ref === lit[0]);
     el?.scrollIntoView?.({ block: "nearest" });
-  }, [lit, unfolded]);
-  const on = (r: string) => lit.includes(r);
+  }, [words, lit, unfolded]);
+  const on = (r: string) => words && lit.includes(r);
   const ref = (r: string) => ({ "data-ref": r, class: on(r) ? "cw-lit" : undefined });
   const split = (label: string, value: number, r: string) => <li {...ref(r)}>{label} <b>{value}</b></li>;
   const kpi = (r: string) => `kpi${on(r) ? " cw-lit" : ""}`;
