@@ -40,8 +40,15 @@ const assert = require('node:assert/strict');
   const bounds = await page.locator('.settings').evaluate(e => ({scroll:e.scrollWidth,client:e.clientWidth}));
   console.log('settings bounds',bounds);
   assert.equal(bounds.scroll,bounds.client,'settings must fit the sidebar');
+  // Four rows at rest; the rest sit under "More voice options".
+  const more = page.getByRole('button',{name:/^More voice options/});
+  assert.equal(await more.getAttribute('aria-expanded'),'false');
+  await more.click();
+  assert.equal(await more.getAttribute('aria-expanded'),'true');
   const wake = page.getByRole('combobox',{name:'When a session starts'});
-  for (const name of ['After Mini answers','Input device','Recognition','Language','Voice','Speaking rate']) assert.equal(await page.getByRole('combobox',{name,exact:true}).count(),1);
+  for (const name of ['After Mini answers','Speech recognition','Language','Voice','Speaking rate']) assert.equal(await page.getByRole('combobox',{name,exact:true}).count(),1);
+  // A single microphone is not a choice: the device row shows only when there is more than one (or one was saved).
+  assert.ok(await page.getByRole('combobox',{name:'Input device',exact:true}).count() <= 1);
   const overflow = await page.locator('.settings').evaluate(root => [...root.querySelectorAll('select,button')].filter(el => el.getBoundingClientRect().right > root.getBoundingClientRect().right + 1).map(el => el.outerHTML));
   console.log('clipped settings controls', overflow.length);
   assert.deepEqual(overflow,[]);

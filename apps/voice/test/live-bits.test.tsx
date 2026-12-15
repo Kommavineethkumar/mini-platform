@@ -2,9 +2,10 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { setOverlayHold, setOverlayReady } from "@mini/kit";
 import { closingSeconds, emptyVoiceSession, type VoiceSessionState } from "@mini/sdk/voice-session";
 import { CLOSING_WARN_MS, closingAnnouncement, historyId, keepView, replayMessage } from "../src/core/liveBits";
-import { ClosingCountdown, HistoryList, StatusCard } from "../src/ui/LiveBits";
+import { ClosingCountdown, HistoryList } from "../src/ui/LiveBits";
 /** The value, or a failed test when it is missing (in place of a non-null assertion). */
 const must = <T,>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("missing"); return v; };
 
@@ -16,7 +17,10 @@ const mount = async (node: preact.ComponentChild) => {
   await act(() => render(node, el));
   return el;
 };
-afterEach(async () => { const el = root; if (el) { await act(() => render(null, el)); el.remove(); root = null; } vi.useRealTimers(); });
+afterEach(async () => {
+  const el = root; if (el) { await act(() => render(null, el)); el.remove(); root = null; } vi.useRealTimers();
+  document.getElementById("mini-overlay-root")?.remove(); setOverlayHold(null); setOverlayReady(null);
+});
 const button = (r: HTMLElement, text: string) => [...r.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 const state = (o: Partial<VoiceSessionState>): VoiceSessionState => ({ ...emptyVoiceSession(), ...o });
 
@@ -63,64 +67,71 @@ describe("ClosingCountdown", () => {
   });
 });
 
-describe("StatusCard (VOI-06)", () => {
-  it("shows status, provider and shortcut, and each Change link opens its setting", async () => {
-    const onSettings = vi.fn();
-    const r = await mount(<StatusCard s={state({ engineLabel: "OpenAI · gpt-4o-transcribe" })} shortcut="⌥Space" onSettings={onSettings} />);
-    expect(r.querySelector('[aria-label="Voice status"]')).not.toBeNull();
-    expect(r.textContent).toContain("Ready");
-    expect(r.textContent).toContain("OpenAI · gpt-4o-transcribe");
-    expect(r.textContent).toContain("⌥Space");
-    await act(() => { must(button(r, "Change provider")).click(); });
-    await act(() => { must(button(r, "Change shortcut")).click(); });
-    expect(onSettings.mock.calls).toEqual([["provider"], ["shortcut"]]);
-  });
-});
-
 describe("HistoryList (VOI-06)", () => {
   const history = [
     { id: historyId(4), text: "what's on today?", at: Date.now(), agent: "done", reply: "Design crit at 3:00." },
     { id: historyId(3), text: "open the release dashboard", at: Date.now() - 60_000, agent: "running", reply: "" },
   ];
+  const more = (r: HTMLElement, text: string) => r.querySelector<HTMLButtonElement>(`button[aria-label="More for “${text}”"]`);
+  /** Opens a row's More menu (drawn in the overlay root, outside the row). */
+  const openMore = async (r: HTMLElement, text: string) => { await act(() => { must(more(r, text)).click(); }); };
+  const menuItem = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((t) => t.textContent?.trim() === label);
+  const menuLabels = () => [...document.querySelectorAll('[role="menuitem"]')].map((t) => t.textContent?.trim());
+
   it("replays a row's answer through say and says what happened", async () => {
     const call = vi.fn(async (name: string) => (name === "say" ? { spoken: true } : { ok: true }));
     const r = await mount(<HistoryList s={state({ history })} call={call as never} pill={() => null} onOpenAgent={vi.fn()} />);
-    const replays = [...r.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Replay");
-    expect(replays).toHaveLength(1); // a row with no answer yet has nothing to replay
-    expect(must(replays[0]).getAttribute("aria-label")).toBe("Replay the answer to “what's on today?”");
-    await act(async () => { must(replays[0]).click(); await Promise.resolve(); });
+    // A row with no answer, no open session and no place to keep it has nothing in a More menu, so no button.
+    expect(more(r, "open the release dashboard")).toBeNull();
+    expect(must(more(r, "what's on today?")).getAttribute("aria-haspopup")).toBe("menu");
+    await openMore(r, "what's on today?");
+    expect(menuLabels()).toEqual(["Replay answer"]); // no session is open: no Stop
+    await act(async () => { must(menuItem("Replay answer")).click(); await Promise.resolve(); });
     expect(call).toHaveBeenCalledWith("say", { text: "Design crit at 3:00." });
     expect(must(r.querySelector(".hist-status")).textContent).toBe("Replaying the answer.");
-    expect(button(r, "Stop")).toBeUndefined(); // no session is open
+    expect(document.querySelector('[role="menu"]')).toBeNull(); // the menu closed on the pick
   });
-  it("Keep this hands what was heard, and only that, to Notes' sheet as a transcript", async () => {
+  it("Keep in Notes hands what was heard, and only that, to Notes' sheet as a transcript", async () => {
     const onKeep = vi.fn();
     const r = await mount(<HistoryList s={state({ history })} call={vi.fn() as never} pill={() => null} onOpenAgent={vi.fn()} onKeep={onKeep} />);
-    const keeps = [...r.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Keep this");
-    expect(keeps).toHaveLength(2);
-    expect(must(keeps[0]).getAttribute("aria-label")).toBe("Keep “what's on today?” in Notes");
-    await act(async () => { must(keeps[0]).click(); });
+    expect(more(r, "open the release dashboard")).not.toBeNull(); // it can be kept
+    await openMore(r, "what's on today?");
+    expect(menuLabels()).toEqual(["Replay answer", "Keep in Notes"]);
+    await act(async () => { must(menuItem("Keep in Notes")).click(); });
     expect(onKeep).toHaveBeenCalledWith("what's on today?");
     expect(keepView("  what's on today? ")).toEqual({ app: "dev.mini.notes", view: "capture", slot: "pane", params: { capture: { title: "Said to Voice", text: "what's on today?", app: "Voice", kind: "transcript", prefer: "page" } } });
     expect(keepView("   ")).toBeNull();
-    // Without a place to keep it (an older host view), there is no button.
+  });
+  it("has no Keep in Notes without a place to keep it (an older host view)", async () => {
     const bare = await mount(<HistoryList s={state({ history })} call={vi.fn() as never} pill={() => null} onOpenAgent={vi.fn()} />);
-    expect(button(bare, "Keep this")).toBeUndefined();
+    await openMore(bare, "what's on today?");
+    expect(menuItem("Keep in Notes")).toBeUndefined();
   });
   it("says why a replay was not spoken", () => {
     expect(replayMessage({ spoken: false, reason: "busy" })).toMatch(/listening/);
     expect(replayMessage({ spoken: false, reason: "replies_off" })).toMatch(/Speak replies is off/);
     expect(replayMessage(undefined)).toMatch(/did not answer/);
   });
-  it("offers Stop only on the session that is still going, and ends it", async () => {
+  it("offers Stop this session only on the session that is still going, and ends it", async () => {
     const call = vi.fn(async () => ({ ok: true }));
-    const r = await mount(<HistoryList s={state({ phase: "answering", n: 4, history })} call={call} pill={() => null} onOpenAgent={vi.fn()} />);
-    const stops = [...r.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Stop");
-    expect(stops).toHaveLength(1);
-    expect(must(must(stops[0]).closest("li")).textContent).toContain("what's on today?");
-    await act(async () => { must(stops[0]).click(); await Promise.resolve(); });
+    const onOpenAgent = vi.fn();
+    const r = await mount(<HistoryList s={state({ phase: "answering", n: 4, history })} call={call} pill={() => null} onOpenAgent={onOpenAgent} />);
+    expect(more(r, "open the release dashboard")).toBeNull(); // not the open session, no answer
+    await openMore(r, "what's on today?");
+    expect(menuLabels()).toEqual(["Replay answer", "Stop this session"]);
+    expect(document.querySelectorAll('[role="menu"] [role="separator"]')).toHaveLength(1);
+    await act(async () => { must(menuItem("Stop this session")).click(); await Promise.resolve(); });
     expect(call).toHaveBeenCalledWith("end");
     expect(must(r.querySelector(".hist-status")).textContent).toMatch(/Stopped/);
-    expect([...r.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Open Agent")).toHaveLength(2);
+  });
+  it("says Open Agent once, on the heading row, and keeps each row to one button", async () => {
+    const onOpenAgent = vi.fn();
+    const r = await mount(<HistoryList s={state({ phase: "answering", n: 4, history })} call={vi.fn() as never} pill={() => null} onOpenAgent={onOpenAgent} onKeep={vi.fn()} />);
+    const open = [...r.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Open Agent");
+    expect(open).toHaveLength(1);
+    expect(must(open[0]).closest("li")).toBeNull();
+    await act(() => { must(open[0]).click(); });
+    expect(onOpenAgent).toHaveBeenCalledTimes(1);
+    for (const li of r.querySelectorAll("li")) expect(li.querySelectorAll("button").length).toBeLessThanOrEqual(1);
   });
 });
