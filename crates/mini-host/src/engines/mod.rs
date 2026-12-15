@@ -327,7 +327,7 @@ fn create_route(wants_cef: bool, cef_enabled: bool, args: &Value) -> MiniResult<
 async fn cef_page_op(eng: &Engines, id: &str, app: &str, op: &str, args: &Value) -> MiniResult<Value> {
     Ok(match op {
         "navigate" => {
-            eng.cef.navigate(id, &validate_nav_url(arg_str(args, "url")?)?)?;
+            eng.cef.navigate(id, &validate_nav_url(arg_str(args, "url")?)?).await?;
             json!({})
         }
         "setBounds" => {
@@ -341,12 +341,12 @@ async fn cef_page_op(eng: &Engines, id: &str, app: &str, op: &str, args: &Value)
             eng.cef.set_bounds(id, (x, y, w, h), scale, radius)?;
             json!({})
         }
-        "show" => { eng.cef.set_visible(id, true)?; json!({}) }
-        "hide" => { eng.cef.set_visible(id, false)?; json!({}) }
-        "back" => { eng.cef.simple_op(id, "back")?; json!({}) }
-        "forward" => { eng.cef.simple_op(id, "forward")?; json!({}) }
-        "reload" => { eng.cef.simple_op(id, "reload")?; json!({}) }
-        "stop" => { eng.cef.simple_op(id, "stop")?; json!({}) }
+        "show" => { eng.cef.set_visible(id, true).await?; json!({}) }
+        "hide" => { eng.cef.set_visible(id, false).await?; json!({}) }
+        "back" => { eng.cef.simple_op(id, "back").await?; json!({}) }
+        "forward" => { eng.cef.simple_op(id, "forward").await?; json!({}) }
+        "reload" => { eng.cef.simple_op(id, "reload").await?; json!({}) }
+        "stop" => { eng.cef.simple_op(id, "stop").await?; json!({}) }
         "close" => { eng.cef.close(id)?; json!({}) }
         "zoom" => {
             let f = args.get("factor").and_then(Value::as_f64).unwrap_or(1.0).clamp(0.25, 5.0);
@@ -2110,7 +2110,7 @@ impl WebviewRouter {
                     (Some(x), Some(y)) if x.is_finite() && y.is_finite() => Some((x.round() as i32, y.round() as i32)),
                     _ => None,
                 };
-                eng.cef.inspect(&id, mode, point)?;
+                eng.cef.inspect(&id, mode, point).await?;
                 return Ok(CapOutput::Json(json!({ "ok": true, "nativeCef": true })));
             }
             if !Chromium::is_ours(&id) {

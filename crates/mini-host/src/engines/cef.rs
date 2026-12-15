@@ -1445,6 +1445,10 @@ impl Drop for PendingGuard<'_> {
     }
 }
 
+/// How a test starts a fake helper in place of the real process (see [`CefRuntime::ensure_helper`]).
+#[cfg(test)]
+type TestHelperStart = Arc<dyn Fn() -> MiniResult<Arc<HelperProc>> + Send + Sync>;
+
 pub struct CefRuntime {
     profile: PathBuf,
     state: OnceLock<Weak<HostState>>,
@@ -1454,7 +1458,14 @@ pub struct CefRuntime {
     pending: Mutex<PendingRequests>,
     /// Source of `reqId` values. Starts at 1 so that 0 never names a request.
     next_req_id: AtomicU64,
+    /// Held while a helper starts, so callers that race in [`CefRuntime::ensure_helper`] share one helper.
     starting: tokio::sync::Mutex<()>,
+    /// Held while a sleeping tab is brought back, so two revives of one tab never open it twice. Never held across an
+    /// await.
+    reviving: Mutex<()>,
+    /// Tests start a fake helper here instead of the real process.
+    #[cfg(test)]
+    test_helper_start: Mutex<Option<TestHelperStart>>,
     pool: Mutex<CefTabTable>,
     preconnect_seen: Mutex<HashMap<String, Instant>>,
     budget: Mutex<MemoryBudget>,
@@ -1493,6 +1504,9 @@ impl CefRuntime {
             pending: Mutex::new(HashMap::new()),
             next_req_id: AtomicU64::new(1),
             starting: tokio::sync::Mutex::new(()),
+            reviving: Mutex::new(()),
+            #[cfg(test)]
+            test_helper_start: Mutex::new(None),
             pool: Mutex::new(CefTabTable::default()),
             preconnect_seen: Mutex::new(HashMap::new()),
             budget: Mutex::new(budget),
@@ -1678,11 +1692,12 @@ impl CefRuntime {
     }
 
     pub fn is_running(&self) -> bool {
-        self.helper
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .is_some_and(|h| h.alive.load(Ordering::Relaxed))
+        self.live_helper().is_some()
+    }
+
+    /// The helper, if one is running and still connected.
+    fn live_helper(&self) -> Option<Arc<HelperProc>> {
+        self.helper.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|h| h.alive.load(Ordering::Relaxed))
     }
 
     pub async fn ensure_ready(self: &Arc<Self>) -> MiniResult<()> {
@@ -1898,21 +1913,30 @@ impl CefRuntime {
         }
     }
 
-    #[cfg(unix)]
+    /// The running helper, started first when there is none. Callers that race here share one start: the second waits
+    /// on `starting` and then finds the helper the first one started.
     async fn ensure_helper(self: &Arc<Self>) -> MiniResult<Arc<HelperProc>> {
-        if let Some(h) = self.helper.lock().unwrap_or_else(|e| e.into_inner()).clone() {
-            if h.alive.load(Ordering::Relaxed) {
-                return Ok(h);
-            }
+        if let Some(h) = self.live_helper() {
+            return Ok(h);
         }
         let _guard = self.starting.lock().await;
         // The thread that reads the helper's events has no async runtime; it borrows this one to time dialogs.
         let _ = self.runtime.set(tokio::runtime::Handle::current());
-        if let Some(h) = self.helper.lock().unwrap_or_else(|e| e.into_inner()).clone() {
-            if h.alive.load(Ordering::Relaxed) {
-                return Ok(h);
-            }
+        if let Some(h) = self.live_helper() {
+            return Ok(h);
         }
+        #[cfg(test)]
+        if let Some(start) = self.test_helper_start.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            let proc = start()?;
+            *self.helper.lock().unwrap_or_else(|e| e.into_inner()) = Some(proc.clone());
+            return Ok(proc);
+        }
+        self.spawn_helper().await
+    }
+
+    /// Starts the helper process and connects to it. Only [`CefRuntime::ensure_helper`] calls this, holding `starting`.
+    #[cfg(unix)]
+    async fn spawn_helper(self: &Arc<Self>) -> MiniResult<Arc<HelperProc>> {
         let presenter = self.presenter().ok_or_else(|| MiniError::internal("No CEF surface presenter registered."))?;
         let mach_name = presenter.mach_service_name().unwrap_or_default();
         let profile = self.profile.clone();
@@ -2108,7 +2132,7 @@ impl CefRuntime {
     }
 
     #[cfg(not(unix))]
-    async fn ensure_helper(self: &Arc<Self>) -> MiniResult<Arc<HelperProc>> {
+    async fn spawn_helper(self: &Arc<Self>) -> MiniResult<Arc<HelperProc>> {
         Err(MiniError::internal("CEF helper Unix IPC is not available on this OS."))
     }
 
@@ -2307,34 +2331,51 @@ impl CefRuntime {
         Ok(())
     }
 
-    /// Revive a hibernated tab if a running helper is available.
-    fn revive_if_hibernated(&self, id: &str) -> MiniResult<Option<u64>> {
-        let max_live = self.effective_max_live_tabs();
+    /// Brings a sleeping tab back and returns its page key. When the helper is not running (it was never started, or it
+    /// went away), it is started first, so reload, show and navigate on a page whose engine crashed work again. If the
+    /// helper cannot start, the page is told with a `loadError` and the error is returned; the tab stays asleep and
+    /// never shows as loading.
+    async fn revive_if_hibernated(self: &Arc<Self>, id: &str) -> MiniResult<u64> {
         let seq = self.activity_seq.fetch_add(1, Ordering::Relaxed);
-        let (snap, window) = {
+        {
             let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
-            let (snap, win_sym) = {
-                let Some(t) = pool.tabs.get_mut(id) else {
-                    return Err(MiniError::not_found("That page is not open."));
-                };
-                t.last_active_seq = seq;
-                if t.lifecycle == TabLifecycle::Live {
-                    return Ok(Some(t.page_key));
-                }
-                (t.clone(), t.window)
+            let Some(t) = pool.tabs.get_mut(id) else {
+                return Err(MiniError::not_found("That page is not open."));
             };
-            (snap, pool.resolve_arc(win_sym))
-        };
-        let Some(helper) = self.helper.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
-            return Ok(None);
-        };
-        if !helper.alive.load(Ordering::Relaxed) {
-            return Ok(None);
+            t.last_active_seq = seq;
+            if t.lifecycle == TabLifecycle::Live {
+                return Ok(t.page_key);
+            }
         }
+        let helper = match self.ensure_helper().await {
+            Ok(h) => h,
+            Err(e) => {
+                self.tell_page_load_failed(id, &e.message);
+                return Err(e);
+            }
+        };
+        self.materialize_sleeping_tab(id, &helper)
+    }
+
+    /// Opens a sleeping tab in `helper` and marks it live and loading. The tab is read again here, after any wait for
+    /// the helper, so a navigation made meanwhile is the one that opens. `reviving` makes the check and the open one
+    /// step: when two revives of a tab race, the second finds it live and does nothing.
+    fn materialize_sleeping_tab(&self, id: &str, helper: &Arc<HelperProc>) -> MiniResult<u64> {
+        let _reviving = self.reviving.lock().unwrap_or_else(|e| e.into_inner());
+        let (snap, window) = {
+            let pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(t) = pool.tabs.get(id) else {
+                return Err(MiniError::not_found("That page is not open."));
+            };
+            if t.lifecycle == TabLifecycle::Live {
+                return Ok(t.page_key);
+            }
+            (t.clone(), pool.resolve_arc(t.window))
+        };
         // Make room inside the dynamic RAM+CPU live pool before materializing this tab.
-        self.enforce_live_budget(max_live.saturating_sub(1), Some(id), EvictReach::Normal);
+        self.enforce_live_budget(self.effective_max_live_tabs().saturating_sub(1), Some(id), EvictReach::Normal);
         let presenter = self.presenter();
-        self.materialize_tab(id, &snap, &window, &helper, presenter.as_ref())?;
+        self.materialize_tab(id, &snap, &window, helper, presenter.as_ref())?;
         {
             let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
             let mut became_live = false;
@@ -2351,7 +2392,21 @@ impl CefRuntime {
             }
         }
         self.revivals.fetch_add(1, Ordering::Relaxed);
-        Ok(Some(snap.page_key))
+        Ok(snap.page_key)
+    }
+
+    /// Tells the app that owns a page that the page could not open, so it never waits on a load that will not come.
+    fn tell_page_load_failed(&self, id: &str, error: &str) {
+        let app_id = {
+            let pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(t) = pool.tabs.get(id) else { return };
+            pool.resolve(t.app_id).to_owned()
+        };
+        if let Some(state) = self.state.get().and_then(Weak::upgrade) {
+            state.emit(
+                Event::new("webview.event", json!({ "id": id, "event": "loadError", "error": error })).for_app(&app_id),
+            );
+        }
     }
 
     /// Register a tab directly in memory (used by both production `create` and 10,000+ tab stress tests).
@@ -2465,7 +2520,7 @@ impl CefRuntime {
         Ok(id)
     }
 
-    pub fn navigate(&self, id: &str, url: &str) -> MiniResult<()> {
+    pub async fn navigate(self: &Arc<Self>, id: &str, url: &str) -> MiniResult<()> {
         let (lifecycle, should_revive) = {
             let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
             let Some(t) = pool.tabs.get_mut(id) else {
@@ -2481,7 +2536,7 @@ impl CefRuntime {
             }
         };
         if should_revive {
-            let _ = self.revive_if_hibernated(id)?;
+            self.revive_if_hibernated(id).await?;
             return Ok(());
         }
         if lifecycle == TabLifecycle::Live {
@@ -2535,7 +2590,7 @@ impl CefRuntime {
         Ok(())
     }
 
-    pub fn set_visible(&self, id: &str, visible: bool) -> MiniResult<()> {
+    pub async fn set_visible(self: &Arc<Self>, id: &str, visible: bool) -> MiniResult<()> {
         let (page_key, lifecycle, changed) = {
             let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
             let Some(t) = pool.tabs.get_mut(id) else {
@@ -2550,7 +2605,7 @@ impl CefRuntime {
         };
 
         if visible && lifecycle == TabLifecycle::Hibernated {
-            let _ = self.revive_if_hibernated(id)?;
+            self.revive_if_hibernated(id).await?;
             return Ok(());
         }
         if !changed || lifecycle == TabLifecycle::Hibernated {
@@ -2567,7 +2622,7 @@ impl CefRuntime {
     }
 
     /// Zero-alloc 32-byte binary navigation (`back`, `forward`, `reload`, `reloadIgnoreCache`, `stop`).
-    pub fn simple_op(&self, id: &str, op: &str) -> MiniResult<()> {
+    pub async fn simple_op(self: &Arc<Self>, id: &str, op: &str) -> MiniResult<()> {
         let sub: u8 = match op {
             "back" => 1,
             "forward" => 2,
@@ -2585,7 +2640,7 @@ impl CefRuntime {
         };
         if !live {
             if matches!(op, "reload" | "reloadIgnoreCache") {
-                let _ = self.revive_if_hibernated(id)?;
+                self.revive_if_hibernated(id).await?;
             }
             return Ok(());
         }
@@ -2654,7 +2709,7 @@ impl CefRuntime {
     }
 
     /// Open, pick-at-point, or close native Chrome DevTools for a CEF tab (zero-alloc 32-byte binary packet).
-    pub fn inspect(&self, id: &str, mode: &str, point: Option<(i32, i32)>) -> MiniResult<()> {
+    pub async fn inspect(self: &Arc<Self>, id: &str, mode: &str, point: Option<(i32, i32)>) -> MiniResult<()> {
         let close = mode == "close";
         let page_key = if close {
             let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
@@ -2670,16 +2725,13 @@ impl CefRuntime {
             }
             key
         } else {
-            let key = self.revive_if_hibernated(id)?;
-            {
-                let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
-                if let Some(t) = pool.tabs.get_mut(id) {
-                    t.inspected = true;
-                    pool.inspected_ids.insert(id.to_owned());
-                }
+            let key = self.revive_if_hibernated(id).await?;
+            let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(t) = pool.tabs.get_mut(id) {
+                t.inspected = true;
+                pool.inspected_ids.insert(id.to_owned());
             }
-            let Some(k) = key else { return Ok(()) };
-            k
+            key
         };
         let sub: u8 = if close { 1 } else if mode == "pick" || point.is_some() { 2 } else { 0 };
         let (x, y) = point.unwrap_or((0, 0));
@@ -3095,6 +3147,113 @@ mod tests {
     ) -> tokio::task::JoinHandle<MiniResult<Value>> {
         let rt = rt.clone();
         tokio::spawn(async move { rt.request(op, cmd, timeout).await })
+    }
+
+    /// A runtime whose helper has just died with one page open. The next helper start hands out a fresh fake helper
+    /// (or fails, when `start_fails`); the returned counter says how many times a helper was started, and the
+    /// receiver gets the new helper's commands.
+    fn runtime_after_helper_crash(
+        visible: bool,
+        start_fails: bool,
+    ) -> (Arc<CefRuntime>, String, Arc<AtomicUsize>, std::sync::mpsc::Receiver<CefTxMsg>) {
+        let (rt, old, _old_rx) = runtime_with_fake_helper();
+        let (id, _, life) = rt.register_tab_in_pool(
+            "cef", "dev.mini.browser", "v1", "main", "https://example.com/", (0.0, 0.0, 800.0, 600.0), 2.0, visible,
+        );
+        assert_eq!(life, TabLifecycle::Live);
+        rt.on_helper_disconnected(&old);
+        assert!(rt.live_helper().is_none());
+        assert_eq!(rt.pool.lock().unwrap().tabs[&id].lifecycle, TabLifecycle::Hibernated);
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        let fresh = Arc::new(HelperProc { child: Mutex::new(None), tx, sock_path: PathBuf::new(), alive: AtomicBool::new(true) });
+        let starts = Arc::new(AtomicUsize::new(0));
+        let counter = starts.clone();
+        *rt.test_helper_start.lock().unwrap() = Some(Arc::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+            // Long enough that a second revive arrives while this start is still under way.
+            std::thread::sleep(Duration::from_millis(50));
+            if start_fails {
+                Err(MiniError::internal("The browser engine could not start."))
+            } else {
+                Ok(fresh.clone())
+            }
+        }));
+        (rt, id, starts, rx)
+    }
+
+    /// Reads commands from the new helper until the one that opens page `id`, and returns it.
+    async fn next_create(rx: &std::sync::mpsc::Receiver<CefTxMsg>, id: &str) -> Value {
+        loop {
+            let cmd = next_cmd(rx).await;
+            if cmd["op"] == "create" && cmd["id"] == id {
+                return cmd;
+            }
+        }
+    }
+
+    fn assert_page_back(rt: &CefRuntime, id: &str, starts: &AtomicUsize) {
+        assert_eq!(starts.load(Ordering::SeqCst), 1, "exactly one new helper starts");
+        assert!(rt.live_helper().is_some());
+        let pool = rt.pool.lock().unwrap();
+        assert_eq!(pool.tabs[id].lifecycle, TabLifecycle::Live);
+        assert!(pool.live_ids.contains(id));
+    }
+
+    #[tokio::test]
+    async fn reload_after_the_helper_crashed_starts_a_new_helper_and_brings_the_page_back() {
+        let (rt, id, starts, rx) = runtime_after_helper_crash(true, false);
+        rt.simple_op(&id, "reload").await.unwrap();
+        next_create(&rx, &id).await;
+        assert_page_back(&rt, &id, &starts);
+        assert!(rt.pool.lock().unwrap().tabs[&id].loading);
+    }
+
+    #[tokio::test]
+    async fn navigate_after_the_helper_crashed_opens_the_new_address_in_a_new_helper() {
+        let (rt, id, starts, rx) = runtime_after_helper_crash(true, false);
+        rt.navigate(&id, "https://example.com/next").await.unwrap();
+        let create = next_create(&rx, &id).await;
+        assert_eq!(create["url"], "https://example.com/next");
+        assert_page_back(&rt, &id, &starts);
+    }
+
+    #[tokio::test]
+    async fn showing_a_crashed_page_starts_a_new_helper_and_brings_the_page_back() {
+        let (rt, id, starts, rx) = runtime_after_helper_crash(false, false);
+        rt.set_visible(&id, true).await.unwrap();
+        next_create(&rx, &id).await;
+        assert_page_back(&rt, &id, &starts);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn two_revives_at_once_start_one_helper_and_open_the_page_once() {
+        let (rt, id, starts, rx) = runtime_after_helper_crash(true, false);
+        let (a, b) = tokio::join!(rt.simple_op(&id, "reload"), rt.set_visible(&id, true));
+        a.unwrap();
+        b.unwrap();
+        next_create(&rx, &id).await;
+        assert_page_back(&rt, &id, &starts);
+        let mut creates = 0;
+        while let Ok(msg) = rx.try_recv() {
+            if let CefTxMsg::Json(s) = msg {
+                let cmd: Value = serde_json::from_str(s.trim()).unwrap();
+                creates += usize::from(cmd["op"] == "create");
+            }
+        }
+        assert_eq!(creates, 0, "the page is opened once");
+        assert_eq!(rt.revivals.load(Ordering::Relaxed), 1);
+    }
+
+    #[tokio::test]
+    async fn when_no_helper_can_start_the_page_is_not_left_loading() {
+        let (rt, id, starts, _rx) = runtime_after_helper_crash(true, true);
+        assert!(rt.simple_op(&id, "reload").await.is_err());
+        assert!(rt.navigate(&id, "https://example.com/next").await.is_err());
+        assert_eq!(starts.load(Ordering::SeqCst), 2, "each try starts the helper again");
+        let pool = rt.pool.lock().unwrap();
+        assert_eq!(pool.tabs[&id].lifecycle, TabLifecycle::Hibernated);
+        assert!(!pool.tabs[&id].loading);
     }
 
     #[tokio::test]
@@ -3518,8 +3677,8 @@ mod tests {
         assert!(args.iter().any(|a| a.contains("BackForwardCache") && a.contains("AsyncDns") && a.contains("MemorySaverMode")));
     }
 
-    #[test]
-    fn larger_machines_keep_a_working_set_beyond_sixteen_pages() {
+    #[tokio::test]
+    async fn larger_machines_keep_a_working_set_beyond_sixteen_pages() {
         const GIB: u64 = 1024 * 1024 * 1024;
         assert_eq!(budget_for_ram(GIB).max_live_tabs, 2);
         assert_eq!(budget_for_ram(8 * GIB).max_live_tabs, 16);
@@ -3534,8 +3693,8 @@ mod tests {
             ids.push(id);
         }
         for id in ids.iter().cycle().take(120) {
-            rt.set_visible(id, true).unwrap();
-            rt.set_visible(id, false).unwrap();
+            rt.set_visible(id, true).await.unwrap();
+            rt.set_visible(id, false).await.unwrap();
         }
         assert_eq!(rt.stats().live_tabs, 24);
         assert_eq!(rt.stats().evictions, 0);
@@ -3566,8 +3725,8 @@ mod tests {
         assert!(rt.ids_for_instance("vi-unknown").is_empty());
     }
 
-    #[test]
-    fn handles_600_tabs_on_1gb_ram_with_strict_live_pool_and_pressure_eviction() {
+    #[tokio::test]
+    async fn handles_600_tabs_on_1gb_ram_with_strict_live_pool_and_pressure_eviction() {
         use std::time::Instant;
 
         let rt = CefRuntime::new(PathBuf::from("/tmp/mini-cef-1gb-test"));
@@ -3597,7 +3756,7 @@ mod tests {
         assert_eq!(s.hibernated_tabs, 598);
 
         // Simulate rapid visibility toggles + bounds dedup + memory pressure
-        rt.set_visible(&ids[0], false).unwrap();
+        rt.set_visible(&ids[0], false).await.unwrap();
         let evicted = rt.on_memory_pressure("critical");
         assert_eq!(evicted, 2);
         assert_eq!(rt.stats().live_tabs, 0);
@@ -3694,8 +3853,8 @@ mod tests {
         assert!(bin_ns < json_ns);
     }
 
-    #[test]
-    fn bounds_dedup_devtools_protection_and_warning_vs_critical_pressure() {
+    #[tokio::test]
+    async fn bounds_dedup_devtools_protection_and_warning_vs_critical_pressure() {
         let rt = CefRuntime::new(PathBuf::from("/tmp/mini-cef-devtools-test"));
         rt.set_memory_budget(MemoryTier::Balanced.budget()); // max_live_tabs = 6
 
@@ -3722,11 +3881,11 @@ mod tests {
         rt.set_bounds(&ids[0], (0.0, 0.0, 1200.0, 800.0), Some(2.0), 0.0).unwrap();
         rt.zoom(&ids[1], 1.25).unwrap();
         rt.set_muted(&ids[1], true).unwrap();
-        rt.navigate(&ids[2], "https://example.com/updated").unwrap();
+        rt.navigate(&ids[2], "https://example.com/updated").await.unwrap();
 
         // Mark tab 1 as inspected: must be protected from memory pressure eviction
-        rt.inspect(&ids[1], "open", None).unwrap();
-        rt.inspect(&ids[1], "pick", Some((120, 240))).unwrap();
+        rt.inspect(&ids[1], "open", None).await.unwrap();
+        rt.inspect(&ids[1], "pick", Some((120, 240))).await.unwrap();
 
         for _ in 0..3 {
             assert_eq!(rt.on_memory_pressure("warning"), 0);
@@ -3747,14 +3906,14 @@ mod tests {
         assert_eq!(rt.stats().live_tabs, 1);
 
         // Hide tab 0 and evict everything; verify subsequent pressure hits the O(1) zero-live fast path
-        rt.set_visible(&ids[0], false).unwrap();
+        rt.set_visible(&ids[0], false).await.unwrap();
         assert_eq!(rt.on_memory_pressure("critical"), 1);
         assert_eq!(rt.stats().live_tabs, 0);
         assert_eq!(rt.on_memory_pressure("critical"), 0);
     }
 
-    #[test]
-    fn handles_5000_tabs_on_1gb_ram_with_o_live_eviction_compact_ram_and_preconnect() {
+    #[tokio::test]
+    async fn handles_5000_tabs_on_1gb_ram_with_o_live_eviction_compact_ram_and_preconnect() {
         let rt = CefRuntime::new(PathBuf::from("/tmp/mini-cef-5000-1gb-test"));
         rt.set_memory_budget(MemoryTier::UltraLow.budget()); // 1 GB RAM: max_live_tabs = 2
 
@@ -3785,12 +3944,12 @@ mod tests {
         assert_eq!(s.hibernated_tabs, 4998);
 
         // O(live) memory pressure & DevTools close over 5,000 tabs must stay microsecond-tier
-        rt.inspect(&ids[1], "open", None).unwrap();
+        rt.inspect(&ids[1], "open", None).await.unwrap();
         let t_dev = Instant::now();
         rt.close_all_devtools();
         let dev_ns = t_dev.elapsed().as_nanos();
 
-        rt.set_visible(&ids[0], false).unwrap();
+        rt.set_visible(&ids[0], false).await.unwrap();
         let t_press = Instant::now();
         let evicted = rt.on_memory_pressure("critical");
         let press_ns = t_press.elapsed().as_nanos();
@@ -3824,8 +3983,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn handles_10000_tabs_on_1gb_ram_under_1mb_struct_footprint() {
+    #[tokio::test]
+    async fn handles_10000_tabs_on_1gb_ram_under_1mb_struct_footprint() {
         let rt = CefRuntime::new(PathBuf::from("/tmp/mini-cef-10k-1gb-test"));
         rt.set_memory_budget(MemoryTier::UltraLow.budget()); // 1 GB RAM: max_live_tabs = 2
 
@@ -3854,12 +4013,12 @@ mod tests {
         assert_eq!(s.hibernated_tabs, 9_998);
 
         // O(inspected) DevTools close & O(live) critical memory pressure across 10,000 tabs
-        rt.inspect(&ids[1], "open", None).unwrap();
+        rt.inspect(&ids[1], "open", None).await.unwrap();
         let t_dev = Instant::now();
         rt.close_all_devtools();
         let dev_ns = t_dev.elapsed().as_nanos();
 
-        rt.set_visible(&ids[0], false).unwrap();
+        rt.set_visible(&ids[0], false).await.unwrap();
         let t_press = Instant::now();
         let evicted = rt.on_memory_pressure("critical");
         let press_ns = t_press.elapsed().as_nanos();
