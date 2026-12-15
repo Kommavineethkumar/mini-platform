@@ -1316,6 +1316,55 @@ fn rendered_exact_delivery_revisions_do_not_substitute_other_orders_or_reports()
         let response = p.agent.get(format!("{}{}",p.base,url)).header("Authorization",format!("Bearer {token}")).call().unwrap();
         assert_eq!(response.headers().get("Cache-Control").unwrap(), "no-store");
     }
+    if std::env::var_os("MINI_P3425_WIRE_MODE").is_some() {
+        let w = &t.c.w;
+        let (nonmember, _) = p.join(&w.op, &w.org, "wire-admin@acme.test", "admin", &[]);
+        let decoy_project = p.ok(p.post(&format!("/workspaces/{}/projects", w.support), &w.op,
+            json!({"name":"Mini 1.4"})))["project"]["id"].as_str().unwrap().to_string();
+        let title = "Follow-up wire fixture";
+        let task = |project: &str, notes: &str| {
+            p.ok(p.post(&format!("/projects/{project}/tasks"), &w.op,
+                json!({"title":title,"notes":notes})))["task"]["id"].as_str().unwrap().to_string()
+        };
+        let target = task(&w.project, "Private requesting-task fixture notes.");
+        let neighbor = task(&decoy_project, "Private providing-task fixture notes.");
+        assert_ne!(target, neighbor);
+        let approval = &accepted["revision"];
+        let preview = |destination: &str| format!(
+            "/orgs/{}/work-orders/{order}/deliverable/revisions/2/follow-up-task-preview?taskId={destination}&expectedBinding={}",
+            w.org, approval["binding"].as_str().unwrap());
+        assert_eq!(p.get(&preview(&neighbor), &t.c.priya).0, 404);
+        let snapshot = || {
+            let tokens = [&t.c.priya, &t.omar, &nonmember].map(|token| mini_portal::service::hash_token(token));
+            let sessions = p.rt.block_on(p.portal.as_ref().unwrap().state().store.read(move |tx| {
+                let mut times = Vec::new();
+                for hash in tokens {
+                    let token = tx.token_by_hash(&hash)?.unwrap();
+                    times.push((token.last_used_at, token.expires_at));
+                }
+                Ok(times)
+            })).unwrap();
+            (p.ok(p.get(&format!("/tasks/{target}"), &w.op)), p.ok(p.get(&format!("/tasks/{neighbor}"), &w.op)),
+                p.ok(p.get(&exact(2), &w.op)), p.ok(p.get(&format!("/work-orders/{order}"), &w.op)),
+                p.ok(p.get(&format!("/work-orders/{order}/timeline"), &w.op)),
+                p.ok(p.get(&format!("/orgs/{}/audit?limit=500", w.org), &w.op)), sessions)
+        };
+        let before = snapshot();
+        let status = std::process::Command::new("corepack")
+            .args(["pnpm","--filter","@mini-app/portal","exec","vitest","run","--maxWorkers=2","--reporter=verbose",
+                "src/work-order-deliverable.test.ts","-t","checks the real accepted follow-up preview"])
+            .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+            .env("COREPACK_ENABLE_NETWORK","0")
+            .env("MINI_P3425_PORTAL", &p.base).env("MINI_P3425_ORG", &w.org)
+            .env("MINI_P3425_FROM", &w.eng).env("MINI_P3425_TO", &w.support)
+            .env("MINI_P3425_ORDER", &order).env("MINI_P3425_TASK", &target)
+            .env("MINI_P3425_REQUESTER", &t.c.priya).env("MINI_P3425_PROVIDER", &t.omar)
+            .env("MINI_P3425_NONMEMBER", &nonmember)
+            .status().unwrap();
+        assert!(status.success());
+        assert_eq!(snapshot(), before, "the real preview changed a report, task, audit or session");
+        return;
+    }
     let status = std::process::Command::new("corepack")
         .args(["pnpm","--filter","@mini-app/portal","exec","vitest","run","src/work-order-deliverable.test.ts"])
         .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))

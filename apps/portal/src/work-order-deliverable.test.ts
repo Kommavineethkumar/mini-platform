@@ -183,7 +183,7 @@ it("does not substitute the other revision or fall back to the full report on a 
 });
 
 const base = process.env.MINI_P55_EXACT_PORTAL;
-function local<T = unknown>(portal:URL,token:string,path:string,method = "GET",input?:unknown): Promise<T> {
+function local<T = unknown>(portal:URL,token:string,path:string,method = "GET",input?:unknown,observe?: (status:number,cache:string | undefined) => void): Promise<T> {
   if (portal.protocol !== "http:" || portal.hostname !== "127.0.0.1" || !path.startsWith("/") || path.startsWith("//")) throw new Error("Expected isolated loopback Portal");
   return new Promise<T>((resolve,reject) => {
     const payload = input === undefined ? undefined : JSON.stringify(input);
@@ -195,6 +195,7 @@ function local<T = unknown>(portal:URL,token:string,path:string,method = "GET",i
       res.on("end",() => {
         try {
           const body=JSON.parse(Buffer.concat(chunks).toString());
+          observe?.(res.statusCode ?? 500, res.headers["cache-control"]);
           if ((res.statusCode ?? 500) >= 400) reject({...body.error,status:res.statusCode}); else resolve(body);
         } catch(e) { reject(e); }
       });
@@ -989,3 +990,85 @@ it.each([
   expect(followUpSection()).toBeNull();
   expect(fx.fresh).not.toHaveBeenCalled();
 });
+
+const followUpPortal = process.env.MINI_P3425_PORTAL;
+if (followUpPortal) it("checks the real accepted follow-up preview across two teams without writing", async () => {
+  const portal = new URL(followUpPortal);
+  const org = env("MINI_P3425_ORG"), from = env("MINI_P3425_FROM"), to = env("MINI_P3425_TO");
+  const order = env("MINI_P3425_ORDER"), task = env("MINI_P3425_TASK");
+  const requester = env("MINI_P3425_REQUESTER"), provider = env("MINI_P3425_PROVIDER"), outsider = env("MINI_P3425_NONMEMBER");
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(portal.origin) || followUpPortal !== portal.origin + "/portal/v1" ||
+      ![org, from, to, order].every(value => /^[A-Za-z0-9_-]{1,128}$/.test(value)) || from === to ||
+      !/^tsk_[a-f0-9]{32}$/.test(task) || new Set([requester, provider, outsider]).size !== 3) {
+    throw new Error("Expected an isolated loopback Portal and distinct synthetic sessions.");
+  }
+  const exact = `/work-orders/${order}/deliverable/revisions/2`;
+  type Who = { user: { id: string }; orgs: { id: string; role: string; workspaces: {id: string; role: string | null}[] }[] };
+  type Accepted = { revision: { binding: string; hash: string; verdict: { decision: string; at: number } } };
+  const observed: [number, string | undefined][] = [];
+  const look = (status: number, cache: string | undefined) => observed.push([status, cache]);
+  const localGet = <T,>(token: string, path: string) => local<T>(portal, token, path);
+  const who = async (token: string) => {
+    const me = await localGet<Who>(token,"/me");
+    return { actor: me.user.id, org: need(me.orgs.find(x => x.id === org),"fixture organisation") };
+  };
+  const lead = await who(requester), supplier = await who(provider), inherited = await who(outsider);
+  expect(new Set([lead.actor, supplier.actor, inherited.actor]).size).toBe(3);
+  expect(lead.org.role).toBe("member");
+  expect(lead.org.workspaces.find(w => w.id === from)?.role).toBe("admin");
+  expect(supplier.org.workspaces.find(w => w.id === to)?.role).toBe("member");
+  expect(inherited.org.role).toBe("admin");
+  expect(inherited.org.workspaces.some(w => w.id === from && w.role)).toBe(false);
+  let source: Accepted | undefined;
+  const expected = () => `/orgs/${org}/work-orders/${order}/deliverable/revisions/2/follow-up-task-preview?` +
+    new URLSearchParams({taskId: task, expectedBinding: need(source,"accepted report").revision.binding});
+  const openAs = async (account: string, token: string, workspace: string, actor: string, allowPreview: boolean) => {
+    const allowed = [`/workspaces/${workspace}/work-orders`, `/work-orders/${order}/timeline`, exact];
+    fx.request.mockImplementation(async (a, method, path, body) => {
+      expect([a, method, body]).toEqual([account,"GET",undefined]);
+      expect(allowed).toContain(path);
+      const record = await localGet<Accepted>(token,path);
+      if (path === exact && allowPreview) source = record;
+      return record;
+    });
+    await paintFollowUp(account, actor, allowPreview ? { org, actor, workspace, origin: portal.origin } : null, workspace);
+    await click(`View timeline for Summarise refund tickets for 1.4 (${order})`);
+    await choose(2);
+    await vi.waitFor(() => expect(text()).toContain("Accepted fixture report · revision 2"));
+  };
+
+  const initialWrites = fx.kv.compareExchange.mock.calls.length;
+  fx.fresh.mockImplementation(async (method,path,body,opts) => {
+    const endpoint = expected();
+    expect([method,path,body,opts]).toEqual(["GET","/api/v1/portal/requester"+endpoint,undefined,{cache:"no-store",signal:expect.any(AbortSignal)}]);
+    return local(portal,requester,endpoint,"GET",undefined,look);
+  });
+  await openAs("requester",requester,from,lead.actor,true);
+  const accepted = need(source,"accepted report").revision;
+  expect(accepted.verdict.decision).toBe("accepted");
+  expect(fx.fresh).not.toHaveBeenCalled();
+  await editTask(task);
+  await click("Check follow-up task");
+  await vi.waitFor(() => expect(followUpText()).toContain("Follow-up wire fixture · Mini 1.4"));
+  expect(followUpText()).toContain("Accepted report revision 2");
+  expect(followUpSection()?.querySelector("time")?.dateTime).toBe(new Date(accepted.verdict.at).toISOString());
+  expect(followUpText()).toContain("No link was created.");
+  expect(followUpSection()?.querySelector("a")).toBeNull();
+  expect(followUpText()).not.toContain(accepted.hash);
+  expect(followUpText()).not.toContain(accepted.binding);
+  expect(followUpText()).not.toMatch(/Private (requesting|providing)-task fixture notes|Forty tickets in three themes/);
+  expect(observed).toEqual([[200,"no-store"]]);
+
+  await openAs("provider",provider,to,supplier.actor,false);
+  expect(followUpSection()).toBeNull();
+  expect(text()).not.toContain("Follow-up wire fixture");
+  await openAs("inherited-admin",outsider,from,inherited.actor,false);
+  expect(followUpSection()).toBeNull();
+  expect(text()).not.toContain("Follow-up wire fixture");
+  await expect(local(portal,outsider,expected(),"GET",undefined,look)).rejects.toEqual({
+    status:404, code:"not_found", message:"The accepted result or destination task is unavailable.",
+  });
+  expect(observed).toEqual([[200,"no-store"],[404,"no-store"]]);
+  expect(fx.fresh).toHaveBeenCalledTimes(1);
+  expect(fx.kv.compareExchange.mock.calls).toHaveLength(initialWrites);
+}, 15_000);
