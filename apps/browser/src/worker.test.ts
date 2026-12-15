@@ -337,10 +337,23 @@ describe("browser.tabs.group.v1", () => {
     const c = ctx({ [KV.tabs]: many });
     const out = await worker["browser.tabs.group.v1"]({}, c);
     expect(out.tabs.map((t) => t.id)).toEqual(["a", "b", "c"]);
-    expect(out.tabs[0]).toEqual({ id: "a", title: "A", host: "a.example", group: "Research", pinned: false, agent: false });
+    expect(out.tabs[0]).toEqual({ id: "a", title: "A", host: "a.example", group: "Research", pinned: false, agent: false, duplicateOf: null });
     expect(JSON.stringify(out)).not.toMatch(/token=1|secret\.example|s\.example/);
     expect(out.applied).toEqual({ grouped: 0, ungrouped: 0, skipped: [] });
     expect(c.kv.get(KV.tabs)).toBe(many); // nothing written
+  });
+  it("names the twin a duplicate tab could close in favour of, by id only", async () => {
+    const twins: TabsState = {
+      rev: 1, activeId: "b", groups: [],
+      tabs: [
+        { id: "a", url: "https://a.example/doc?token=9&utm_source=x", title: "Doc", group: null, pinned: false, private: false, agent: false, lastActive: 1 },
+        { id: "b", url: "https://a.example/doc?token=9#part", title: "Doc", group: null, pinned: false, private: false, agent: false, lastActive: 2 },
+        { id: "p", url: "https://a.example/doc?token=9", title: "Doc", group: null, pinned: false, private: true, agent: false, lastActive: 3 },
+      ],
+    };
+    const out = await worker["browser.tabs.group.v1"]({}, ctx({ [KV.tabs]: twins }));
+    expect(out.tabs.map((t) => [t.id, t.duplicateOf])).toEqual([["a", "b"], ["b", null]]);
+    expect(JSON.stringify(out)).not.toMatch(/token=9|\/doc/);
   });
   it("files tabs into a new group and an existing one, and says what it skipped", async () => {
     const c = ctx({ [KV.tabs]: many });

@@ -8,6 +8,7 @@ import { wakeEntries, type SidebarEntry } from "./core/sidebar";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
 import { emptyTabs, tabsReducer } from "./core/tabs";
 import { EXPORT_CHARS_AGENT, EXPORT_CHARS_PERSON, tabsMarkdown } from "./core/tabsMarkdown";
+import { duplicateOf } from "./core/sameTabs";
 import { KV, type BookmarksState, type HistoryEntry, type TabsState } from "./core/types";
 import { hostOf, normalizeWebUrl } from "./core/url";
 import { recentPagesWidget, tabsWidget } from "./widgets";
@@ -138,7 +139,8 @@ export default {
 
   /**
    * The agent tidies the person's tabs. Without `groups` it only lists what it may plan with: for each open tab its id, title,
-   * host and group name, never the full address, so a path or query string with a token in it stays out of the model's hands.
+   * host and group name, and `duplicateOf` (the id of a tab already showing the same page, as "Close duplicate tabs" decides it),
+   * never the full address, so a path or query string with a token in it stays out of the model's hands.
    * With `groups` it files tabs into named groups (an existing group of that name is reused) and with `ungroup` takes tabs out.
    * Private tabs are not in storage the worker reads; pinned and snoozed tabs are left where they are.
    */
@@ -201,12 +203,14 @@ export default {
     });
     const names = new Map(state.groups.map((x) => [x.id, x.name]));
     const groupCounts = new Map<string, number>();
-    const tabs: { id: string; title: string; host: string; group: string | null; pinned: boolean; agent: boolean }[] = [];
+    const twins = duplicateOf(state.tabs, state.activeId);
+    const tabs: { id: string; title: string; host: string; group: string | null; pinned: boolean; agent: boolean; duplicateOf: string | null }[] = [];
     for (const t of state.tabs) {
       if (t.group) groupCounts.set(t.group, (groupCounts.get(t.group) ?? 0) + 1);
       if (!t.private && !t.snoozedUntil) {
         tabs.push({
           id: t.id, title: (t.title || hostOf(t.url)).slice(0, 120), host: hostOf(t.url), group: t.group ? names.get(t.group) ?? null : null, pinned: t.pinned, agent: t.agent,
+          duplicateOf: twins.get(t.id) ?? null,
         });
       }
     }

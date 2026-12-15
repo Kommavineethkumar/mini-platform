@@ -1752,7 +1752,7 @@
     {
       "id": "browser.tabs.group.v1",
       "title": "Tidy tabs into groups",
-      "description": "Lists the person's open tabs by id, title and host only (call it with no input), or files tabs into named groups and takes tabs out of groups. Pinned and snoozed tabs stay where they are; private tabs are never included.",
+      "description": "Lists the person's open tabs by id, title and host only, with duplicateOf naming a tab that already shows the same page (call it with no input), or files tabs into named groups and takes tabs out of groups. Pinned and snoozed tabs stay where they are; private tabs are never included.",
       "input": {
         "type": "object",
         "properties": {
@@ -1822,6 +1822,9 @@
                 },
                 "agent": {
                   "type": "boolean"
+                },
+                "duplicateOf": {
+                  "description": "The id of a tab that already shows the same page, so this one could be closed; null when it is the only one"
                 }
               }
             }

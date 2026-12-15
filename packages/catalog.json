@@ -5069,8 +5069,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.8.0",
-    "sha256": "643f6fe4d429adbb9b16a9b8e13731a1df56b1bd652dce0595ae6b512c1a5411",
-    "size": 645396,
+    "sha256": "758631df0e76261fc5dbabeb1d9e50d49a80db812ca42e9ddf0a9c653f50c810",
+    "size": 647031,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -6924,7 +6924,7 @@
         {
           "id": "browser.tabs.group.v1",
           "title": "Tidy tabs into groups",
-          "description": "Lists the person's open tabs by id, title and host only (call it with no input), or files tabs into named groups and takes tabs out of groups. Pinned and snoozed tabs stay where they are; private tabs are never included.",
+          "description": "Lists the person's open tabs by id, title and host only, with duplicateOf naming a tab that already shows the same page (call it with no input), or files tabs into named groups and takes tabs out of groups. Pinned and snoozed tabs stay where they are; private tabs are never included.",
           "input": {
             "type": "object",
             "properties": {
@@ -6994,6 +6994,9 @@
                     },
                     "agent": {
                       "type": "boolean"
+                    },
+                    "duplicateOf": {
+                      "description": "The id of a tab that already shows the same page, so this one could be closed; null when it is the only one"
                     }
                   }
                 }

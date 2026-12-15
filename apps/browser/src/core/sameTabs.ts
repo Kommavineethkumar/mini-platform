@@ -69,6 +69,23 @@ export function duplicatesToClose(tabs: readonly Tab[], activeId: string | null,
   return { ids: picked.slice(0, CLOSED_CAP).map((t) => t.id), left: Math.max(0, picked.length - CLOSED_CAP) };
 }
 
+/**
+ * For the agent's tab list: each tab "Close duplicate tabs" would close, mapped to the id of a twin that stays open (the first
+ * kept one in strip order). Only ids go out, so the agent can find duplicates without ever seeing an address. A private tab in
+ * front counts as no tab in front, so it changes nothing here and says nothing about itself.
+ */
+export function duplicateOf(tabs: readonly Tab[], activeId: string | null): Map<string, string> {
+  const front = activeIsPrivate(tabs, activeId) ? null : activeId;
+  const sources = forkSources(tabs);
+  const out = new Map<string, string>();
+  for (const g of groups(tabs, front)) {
+    const close = extras(g, front, sources);
+    const keep = g.find((t) => !close.includes(t));
+    if (keep) for (const t of close) out.set(t.id, keep.id);
+  }
+  return out;
+}
+
 /** Whether `duplicatesToClose` would return something, without building the sorted list (for the menu). */
 export function canCloseDuplicates(tabs: readonly Tab[], activeId: string | null, eligible?: (t: Tab) => boolean): boolean {
   if (activeIsPrivate(tabs, activeId)) return false;
