@@ -78,6 +78,14 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
     onClose();
   };
   const [error, setError] = useState<string | null>(null);
+  // "More options" opens by itself when something inside it already differs from its default.
+  const [moreOpen, setMoreOpen] = useState(() =>
+    (catchUp !== undefined && catchUp !== defaultCatchUp(sug)) || respectFocus || !!trigger || mode !== (bot ? "read" : "ask"));
+  // A save error about a field inside "More options" opens it, so the person can see what to fix.
+  const showError = (message: string) => {
+    setError(message);
+    if (/\b(event|cooldown)\b/i.test(message)) setMoreOpen(true);
+  };
 
   // A new routine reads its times in the device's IANA zone; one made before zones keeps its fixed offset.
   const zone = routine ? (validZone(routine.schedule.timeZone) ? routine.schedule.timeZone : undefined) : deviceZone();
@@ -88,7 +96,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
     if (!active.current || saving.current || postingBot.current) return;
     setError(null);
     const conversationId = currentChat.current.trim();
-    if (!conversationId) { setError("Say which chat to continue. Its id is in the chat's menu."); return; }
+    if (!conversationId) { setError(unavailable ? "Enter the chat's ID. You can copy it from the chat's menu." : "Pick a Bot or chat to continue."); return; }
     if (!prompt.trim()) { setError("Write the message to send each time."); return; }
     const bad = validateSchedule(form);
     if (bad) { setError(bad); return; }
@@ -129,18 +137,18 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
       mini.ui.toast(`Routine saved · ${describeSchedule(form)}`);
       onSaved();
       close();
-    } catch (e) { if (active.current) setError(explain(e)); }
+    } catch (e) { if (active.current) showError(explain(e)); }
     finally { saving.current = false; if (active.current) setBusy(false); }
   };
 
   return (
-    <Sheet title={routine ? "Edit routine" : "Continue a chat on a schedule"} sub="Sends a message into an agent chat while Mini is open" width={440} onClose={() => { if (!saving.current) close(); }} label="Heartbeat routine"
+    <Sheet title={routine ? "Edit routine" : "Continue a chat on a schedule"} sub="Sends a message into an agent chat while Mini is open" width={440} onClose={() => { if (!saving.current) close(); }} label="Chat routine"
       footer={<>
         <span style={{ flex: 1 }} />
         <Button kind="primary" onClick={save} disabled={busy || botPending}>{busy ? "Saving…" : "Save"}</Button>
       </>}>
       <Field label="Name" value={label} onInput={setLabel} placeholder="Morning check-in" />
-      {!unavailable && <Select<string> label="Bot / Chat selector" value={chat} disabled={botPending}
+      {!unavailable && <Select<string> label="Bot or chat" value={chat} disabled={botPending}
         options={[
           { value: "", label: "Select a Bot or chat" },
           ...(conversations ?? []).filter((c) => c.bot).map((c) => ({ value: c.id, label: `${c.title} · Bot` })),
@@ -154,7 +162,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
       <TextArea label="Message to send" value={prompt} onInput={setPrompt} rows={4} placeholder="Check what changed since yesterday and tell me." />
       <div>
         <div class="lbl">Runs</div>
-        <Segmented<Kind> label="How often" value={kind} onChange={setKind} items={[{ value: "weekdays", label: "Weekdays" }, { value: "daily", label: "Daily" }, { value: "days", label: "On days" }, { value: "interval", label: "Every…" }, ...(sug.kind === "cron" ? [{ value: "cron" as const, label: "Cron" }] : [])]} />
+        <Segmented<Kind> label="How often" value={kind} onChange={setKind} items={[{ value: "weekdays", label: "Weekdays" }, { value: "daily", label: "Daily" }, { value: "days", label: "On days" }, { value: "interval", label: "Every…" }, ...(kind === "cron" ? [{ value: "cron" as const, label: "Custom" }] : [])]} />
       </div>
       {kind === "days" && <DayPicker days={days} onChange={setDays} />}
       {kind === "interval" ? (
@@ -162,15 +170,25 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
           <NumberField label="Every" value={every === "" ? null : Number(every)} onInput={(v) => setEvery(v == null ? "" : String(v))} steppers />
           <Select<"minutes" | "hours"> label="Unit" value={unit} onChange={setUnit} options={[{ value: "minutes", label: "Minutes" }, { value: "hours", label: "Hours" }]} />
         </div>
-      ) : kind === "cron" ? <Field label="Cron (minute hour day month weekday)" value={cron} onInput={setCron} mono /> : <TimeField label="At" value={at} onInput={setAt} />}
-      <div class="rc-sub" aria-label="Time zone">Time zone: {tzName(tz, form.timeZone)}</div>
-      <Checkbox checked={catchUp ?? defaultCatchUp(form)} onChange={setCatchUp} label="Run missed check-in when Mini wakes" sub="Catches up once if Mini or your Mac was asleep at the scheduled time" />
-      <Checkbox checked={respectFocus} onChange={setRespectFocus} label="Wait for Focus to end" sub="If a Focus session is on when it is due, hold this message and try again after the session ends (never past the next scheduled run). Run now always runs." />
-      <EventTrigger value={trigger} onChange={setTrigger} />
-      {trigger && <NumberField label="Cooldown (seconds)" value={cooldown === "" ? null : Number(cooldown)} onInput={(v) => setCooldown(v == null ? "" : String(v))} steppers />}
-      <Select<Mode> label="The agent may" value={mode} onChange={setMode} options={[{ value: "read", label: "Read only (safe unattended)" }, { value: "ask", label: "Ask before acting" }]} />
-      <div class="rc-sub">Ask before acting queues approvals in Needs You when allowed on the Bot.</div>
-      <div class="rc-sub">Your Agent mode setting still applies: this can only lower it. After 5 failed runs in a row the routine pauses itself. If the chat is deleted it pauses too.</div>
+      ) : kind === "cron" ? (
+        <div>
+          <Field label="Custom schedule" value={cron} onInput={setCron} mono />
+          <div class="rc-sub">Cron format: minute hour day month weekday</div>
+        </div>
+      ) : <TimeField label="At" value={at} onInput={setAt} />}
+      <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
+        <summary>More options</summary>
+        <div class="rc-more-body">
+          <div class="rc-sub" aria-label="Time zone">Time zone: {tzName(tz, form.timeZone)}</div>
+          <Checkbox checked={catchUp ?? defaultCatchUp(form)} onChange={setCatchUp} label="Run missed check-in when Mini wakes" sub="Catches up once if Mini or your Mac was asleep at the scheduled time" />
+          <Checkbox checked={respectFocus} onChange={setRespectFocus} label="Wait for Focus to end" sub="If a Focus session is on when it is due, hold this message and try again after the session ends (never past the next scheduled run). Run now always runs." />
+          <EventTrigger value={trigger} onChange={setTrigger} />
+          {trigger && <NumberField label="Wait between event runs (seconds)" value={cooldown === "" ? null : Number(cooldown)} onInput={(v) => setCooldown(v == null ? "" : String(v))} steppers />}
+          <Select<Mode> label="The agent may" value={mode} onChange={setMode} options={[{ value: "read", label: "Read only (safe unattended)" }, { value: "ask", label: "Ask before acting" }]} />
+          <div class="rc-sub">Ask before acting sends approvals to Needs You when the Bot allows it. Your Agent mode still applies and this can only lower it. After 5 failed runs in a row, or if the chat is deleted, the routine pauses.</div>
+          {kind !== "cron" && <LinkButton onClick={() => setKind("cron")}>Use a custom schedule</LinkButton>}
+        </div>
+      </details>
       {error && <div class="rc-err" role="alert">{error}</div>}
     </Sheet>
   );

@@ -330,7 +330,7 @@ it("can turn off waiting for Focus on an existing heartbeat schedule", async () 
   const root = document.createElement("div"); document.body.append(root);
   try {
     await act(() => render(<HeartbeatSheet routine={routine} onSaved={vi.fn()} onClose={vi.fn()} />, root));
-    const dialog = must(document.querySelector('[role="dialog"][aria-label="Heartbeat routine"]'));
+    const dialog = must(document.querySelector('[role="dialog"][aria-label="Chat routine"]'));
     const focus = [...dialog.querySelectorAll("label")].find(label => label.textContent?.includes("Wait for Focus to end"))?.querySelector('input[type="checkbox"]') as HTMLInputElement | undefined;
     expect(must(focus).checked).toBe(true);
     await click(focus);
@@ -357,7 +357,7 @@ it.each(["known", "manual"] as const)("does not label a replacement heartbeat ch
   const root = document.createElement("div"); document.body.append(root);
   try {
     await act(() => render(<HeartbeatSheet routine={routine} onSaved={vi.fn()} onClose={vi.fn()} />, root));
-    const dialog = must(document.querySelector('[role="dialog"][aria-label="Heartbeat routine"]'));
+    const dialog = must(document.querySelector('[role="dialog"][aria-label="Chat routine"]'));
     if (replacement === "known") {
       const picker = () => [...dialog.querySelectorAll("select")].find(select => Array.from(select.options).some(o => o.value === "new-chat"));
       await vi.waitFor(() => expect(picker()).toBeTruthy());
