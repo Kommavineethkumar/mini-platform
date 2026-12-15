@@ -183,6 +183,7 @@ export function App() {
   const riverRef = useRef(river);
   // Which way the river runs, remembered on this device (a narrow pane always runs down, whatever is chosen).
   const [riverLayout, setRiverLayout] = useState<RiverLayout>("vertical");
+  const riverLayoutChosen = useRef(false);
   const [planned, renderPlanned] = useState<Planned | null>(null);
   const latestPlan = useRef<Planned | null>(null);
   const setPlanned = (next: Planned | null) => { latestPlan.current = next; renderPlanned(next); };
@@ -337,11 +338,13 @@ export function App() {
   useEffect(() => {
     let alive = true;
     mini.cap<{ value?: unknown }>("storage.kv", "get", { key: LAYOUT_KEY })
-      .then((r) => { if (alive) setRiverLayout(parseLayout(r?.value)); })
+      // A saved starting value must not replace a choice made while it was loading.
+      .then((r) => { if (alive && !riverLayoutChosen.current) setRiverLayout(parseLayout(r?.value)); })
       .catch(() => { /* nothing remembered, or no storage: the river runs down */ });
     return () => { alive = false; };
   }, []);
   const chooseRiverLayout = (l: RiverLayout) => {
+    riverLayoutChosen.current = true;
     setRiverLayout(l);
     mini.cap("storage.kv", "set", { key: LAYOUT_KEY, value: l }).catch(() => { /* kept for this session only */ });
   };

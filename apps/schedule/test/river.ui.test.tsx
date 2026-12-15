@@ -851,6 +851,54 @@ describe("buoys, the river across and the next two islands", () => {
     expect(mineRemove).toHaveBeenCalledExactlyOnceWith(need(mineUpdate.mock.calls[0], "update")[0], { ifSeq: 7 });
   });
 
+  it.each([["Across", "horizontal", "vertical"], ["Down", "vertical", "horizontal"]])(
+    "keeps the chosen direction when the initial layout read finishes late (%s) and remembers it after reopening",
+    async (choice, layout, stale) => {
+      restoreWidth = frameWidth(1000);
+      mock.installed = [];
+      mock.account = "";
+      mock.workspace = "local:fixture";
+      mock.room.mockResolvedValue({ scope: { key: "local:fixture", kind: "personal", label: { workspace: "Fixture" } }, status: "connected", close: vi.fn() });
+      let saved = stale;
+      let finishRead: ((result: { value: string }) => void) | undefined;
+      const initialRead = new Promise<{ value: string }>((resolve) => { finishRead = resolve; });
+      let reads = 0;
+      mock.cap.mockImplementation(async (_cap, action, input) => {
+        const slot = input as { key?: string; value?: string };
+        if (slot.key !== LAYOUT_KEY) return {};
+        if (action === "get") return ++reads === 1 ? initialRead : { value: saved };
+        if (action === "set" && slot.value) saved = slot.value;
+        return {};
+      });
+      const openLocalRiver = async () => {
+        await act(async () => render(<App />, root));
+        await vi.waitFor(() => expect(button("River")).toBeTruthy());
+        await act(() => need(button("River"), "River").click());
+      };
+      const selected = () => root.querySelector('.river-direction [role="tab"][aria-selected="true"]')?.textContent;
+
+      await openLocalRiver();
+      expect(reads).toBe(1);
+      expect(selected()).toBe("Down");
+      await act(() => need(button(choice), choice).click());
+      expect(selected()).toBe(choice);
+      expect(saved).toBe(layout);
+
+      await act(async () => { need(finishRead, "initial layout read")({ value: stale }); await initialRead; });
+      expect(selected()).toBe(choice);
+      expect(!!root.querySelector(".river-view.across")).toBe(layout === "horizontal");
+
+      await act(() => render(null, root));
+      await openLocalRiver();
+      expect(reads).toBe(2);
+      expect(selected()).toBe(choice);
+      expect(mock.cap.mock.calls.filter(([, action]) => action === "set")).toEqual([
+        ["storage.kv", "set", { key: LAYOUT_KEY, value: layout }],
+      ]);
+      expect(mock.call).not.toHaveBeenCalled();
+    },
+  );
+
   it("opens across when this device remembers it", async () => {
     mock.cap.mockImplementation(async (...args: unknown[]) => ((args[2] as { key?: string })?.key === LAYOUT_KEY ? { value: "horizontal" } : {}));
     await openRiver();
