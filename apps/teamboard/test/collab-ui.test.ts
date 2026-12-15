@@ -672,9 +672,14 @@ describe("organisation board", () => {
       await flush();
       expect(title()).toBe("Fix login redirect");
       expect(host.querySelector<HTMLTextAreaElement>("#ts-notes")?.value).toBe("Private unsaved notes");
+      const pause = () => [...host.querySelectorAll('[role="status"]')].find(status => status.textContent?.startsWith("Following paused"));
+      expect.soft(pause()?.textContent, "dirty task explains why Follow is paused")
+        .toBe("Following paused while an edit or action is in progress.");
+      expect(pause()?.textContent).not.toContain("Private unsaved notes");
       await act(() => write(original));
       await act(() => pick("t2"));
       await vi.waitFor(() => expect(title()).toBe("Write release notes"));
+      expect(pause()).toBeUndefined();
       expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "PATCH" || method === "POST")).toHaveLength(0);
     } finally {
       await act(() => render(null, host));
@@ -717,8 +722,12 @@ describe("organisation board", () => {
       await act(() => { follow.value = peer.session; follow.dispatchEvent(new Event("change", { bubbles: true })); });
       await vi.waitFor(() => expect(title()).toBe("Fix login redirect"));
       const readsBefore = boardCalls;
+      const pause = () => [...host.querySelectorAll('[role="status"]')].find(status => status.textContent?.startsWith("Following paused"));
       await act(() => publishSelection("new-task"));
       await flush();
+      expect.soft(pause()?.textContent, "an unavailable task explains why Follow is paused")
+        .toBe("Following paused. The teammate’s selected task isn’t available on this board yet.");
+      expect(pause()?.textContent).not.toContain("new-task");
       expect(title()).toBe("Fix login redirect");
       expect(follow.value).toBe(peer.session);
       expect(boardCalls).toBe(readsBefore);
@@ -728,8 +737,26 @@ describe("organisation board", () => {
       await act(() => must(host.querySelector<HTMLButtonElement>('[aria-label="Refresh board"]')).click());
       await vi.waitFor(() => expect(host.querySelector('[data-task="new-task"]')).not.toBeNull());
       expect(title()).toBe("Fix login redirect");
+      expect.soft(pause()).toBeDefined();
       await act(() => publishSelection("new-task"));
       await vi.waitFor(() => expect(title()).toBe("Teammate's new card"));
+      expect(pause()).toBeUndefined();
+
+      const pick = (session: string) => { follow.value = session; follow.dispatchEvent(new Event("change", { bubbles: true })); };
+      await act(() => publishSelection("still-unavailable-task"));
+      expect.soft(pause()).toBeDefined();
+      await act(() => pick(""));
+      expect(pause()).toBeUndefined();
+      expect(title()).toBe("Teammate's new card");
+      await act(() => pick(peer.session));
+      expect.soft(pause()).toBeDefined();
+      await act(() => {
+        for (const notify of [...listeners]) notify({ peers: [], joined: [], left: [peer] });
+      });
+      expect(pause()).toBeUndefined();
+      expect(host.textContent).toContain("Following stopped.");
+      expect(title()).toBe("Teammate's new card");
+      expect(boardCalls).toBe(readsBefore + 1);
       expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
     } finally {
       await act(() => render(null, host));

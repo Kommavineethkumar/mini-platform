@@ -48,7 +48,8 @@ export function useBoardPresence(enabled: boolean, selected: string | null) {
 }
 type BoardRoom = Pick<CollabRoom<unknown, unknown>, "scope" | "readOnly" | "status" | "entries" | "arrangement" | "presence" | "subscribe">;
 
-type OpenFollowedTask = (id: string) => boolean;
+type FollowPause = "editing" | "unavailable";
+type OpenFollowedTask = (id: string) => boolean | FollowPause;
 
 export function BoardCollaboration({ room, onOpen }: { room: BoardRoom | null; onOpen: OpenFollowedTask }) {
   if (!room) return null;
@@ -62,16 +63,20 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: O
   const [following, follow] = useState("");
   const currentFollow = useRef("");
   const handledSelection = useRef<string>();
+  const [paused, setPaused] = useState<FollowPause>();
   const followSelection = useCallback((id?: string) => {
     // Presence snapshots also repeat the peer's current selection on unrelated updates.
-    if (id === handledSelection.current) return;
+    if (id && id === handledSelection.current) return;
     // A dirty task or an unloaded target can be retried on a later presence update.
-    handledSelection.current = id && onOpen(id) ? id : undefined;
+    const result = id ? onOpen(id) : undefined;
+    handledSelection.current = result === true ? id : undefined;
+    setPaused(result === "editing" || result === "unavailable" ? result : undefined);
   }, [onOpen]);
   const [followEnded, setFollowEnded] = useState(false);
   const [activity, setActivity] = useState<string[]>([]);
   useLayoutEffect(() => {
     activeRoom.current = room;
+    setPaused(undefined);
     // A replacement can have the same scope key without carrying the old room's departure event.
     const session = currentFollow.current;
     const peer = session ? room.presence().find(peer => peer.session === session) : undefined;
@@ -100,6 +105,7 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: O
           currentFollow.current = "";
           handledSelection.current = undefined;
           follow("");
+          setPaused(undefined);
           setFollowEnded(true);
         }
         if (peer) followSelection(peer.selection?.[0]);
@@ -183,6 +189,9 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: O
         ))}
       </select>
       {followEnded && <span class="muted" role="status">Following stopped. Choose the teammate again to resume following.</span>}
+      {following && paused && <span class="muted" role="status">{paused === "editing"
+        ? "Following paused while an edit or action is in progress."
+        : "Following paused. The teammate’s selected task isn’t available on this board yet."}</span>}
       <details class="collab-disclosure">
         <summary>Activity stream</summary>
         {activity.length ? (

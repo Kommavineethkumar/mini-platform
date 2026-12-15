@@ -199,10 +199,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
   latestBoard.current = data;
   const followTask = useCallback((id: string) => {
     if (id === openIdNow.current) return true;
-    if (blockFollowing.current?.()) return false;
+    if (blockFollowing.current?.()) return "editing" as const;
     // Presence can arrive before the board read for a teammate's new card.
     const board = latestBoard.current;
-    if (!board?.tasks.some(task => task.id === id && task.boardId === board.board.id)) return false;
+    if (!board?.tasks.some(task => task.id === id && task.boardId === board.board.id)) return "unavailable" as const;
     setOpenId(id);
     return true;
   }, [setOpenId]);
