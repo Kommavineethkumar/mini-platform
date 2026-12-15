@@ -159,8 +159,8 @@ export function boardIsHere(board: unknown, here: { workspace: string; project?:
 // ---------------------------------------------------------------- the bookkeeping room
 
 /**
- * One shape the live board wrote: its id, the board room's sequence number of that write, a checksum of what was
- * written (`sumOf`), and 1 once a person has moved it (it then stays where they put it).
+ * One shape the live board wrote: its id, the last sequence number written or read, a checksum of the content
+ * at that sequence (`sumOf`), and 1 once a person has moved it (it then stays where they put it).
  */
 export type Wrote = [id: ShapeId, seq: number, sum: number, pinned?: 1];
 export type EditMark = "new" | "seen" | "owner";
@@ -409,6 +409,10 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
   const pending = done ? [] : Object.entries(edits);
   const held = new Set<ShapeId>();
   for (const [, p] of pending) if (HOLDS.has(p.edit.kind) && isShapeId(p.edit.shape)) held.add(p.edit.shape);
+  // A peer can rewrite a held step while the look for edits is being saved. In that case even a colour
+  // update would replace their author and sequence before the next look, so leave that shape alone.
+  const heldSums = new Map<ShapeId, number>();
+  if (old && held.size) for (const [id, , sum] of everyWrote(old)) if (held.has(id)) heldSums.set(id, sum);
   /** A written shape that is on the board, or is held away from it by an unsettled edit. */
   const kept = (w: Wrote | undefined): ShapeId | undefined => (w && (board.has(w[0]) || held.has(w[0])) ? w[0] : undefined);
 
@@ -595,6 +599,7 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
       creates.push({ op: "create", id, shape: inFrame ? { ...shape, parent: { id: frameId, pos: front(frameId) } } : shape });
       continue;
     }
+    if (heldSums.has(id) && heldSums.get(id) !== sumOf(cur)) continue;
     const patch = patchOf(cur, shape, {
       place: id === frameId ? false : stays.has(id) || held.has(id), text: held.has(id), kind: adopted.has(id) || held.has(id),
     });
@@ -607,7 +612,8 @@ export function planApply(doc: LiveBoardDoc, resolves: readonly Resolve[], ctx: 
   // The entry: what is written carries the checksum of this write; `stamp` gives it the write's sequence number.
   const wrote = (id: ShapeId, was: Wrote | undefined, pin = false): Wrote => {
     const shape = want.get(id), same = was?.[0] === id;
-    const w3: Wrote = [id, same ? was[1] : 0, held.has(id) && same ? was[2] : shape ? sumOf(held.has(id) ? board.get(id) ?? shape : shape) : 0];
+    const sum = heldSums.get(id) ?? (shape ? sumOf(held.has(id) ? board.get(id) ?? shape : shape) : 0);
+    const w3: Wrote = [id, same ? was[1] : 0, sum];
     if (pin) w3.push(1);
     return w3;
   };
@@ -717,9 +723,12 @@ export function detect(entry: TaskEntry, ctx: DetectContext): Detected {
     const now = ctx.info(id);
     if (!now || now.seq <= seq) return w;
     changed = true;
-    const keep = (pin: boolean): Wrote => (pin ? [id, now.seq, sum, 1] : [id, now.seq, sum]);
+    // A held step may be recoloured without changing the person's words. Stamp that redraw against the
+    // text seen here, not the previous Agent text or a newer rewrite that might arrive before the redraw.
+    const observed = sumOf(s);
+    const keep = (pin: boolean): Wrote => (pin ? [id, now.seq, observed, 1] : [id, now.seq, observed]);
     // Still as written: it was only moved, and a box a person moved stays where they put it.
-    if (sumOf(s) === sum) return keep(!about.line || w[3] === 1);
+    if (observed === sum) return keep(!about.line || w[3] === 1);
     if (!about.quiet) {
       const step = about.step ? lastStep.get(about.step) : undefined;
       const near = about.line && isConnector(s) ? [s.from, s.to].flatMap((e) => (attached(e) ? stepsAt(e.shape) : [])) : about.near;
