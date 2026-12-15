@@ -229,7 +229,7 @@ export function AgentSendChecks({ mini }: { mini: CheckMini }) {
   const [rows, paintRows] = useState<SendCheck[]>([]);
   const currentRows = useRef<SendCheck[]>([]);
   const setRows = (next: SendCheck[]) => { currentRows.current = next; paintRows(next); };
-  const [listState, setListState] = useState<"loading" | "retrying" | "ready" | "failed" | "unavailable">("loading");
+  const [listState, setListState] = useState<"loading" | "retrying" | "ready" | "partial" | "failed" | "unavailable">("loading");
   const retryList = useRef<(from: HTMLButtonElement) => void>();
   const retryFocus = useRef<HTMLButtonElement>();
   const [notice, setNotice] = useState("");
@@ -274,16 +274,27 @@ export function AgentSendChecks({ mini }: { mini: CheckMini }) {
         if (!owner) { setListState("unavailable"); setNotice("Open a signed-in Portal workspace to find your checks."); return; }
         const entries = await readRecoveryIndex(mini, await recoveryKey(owner), owner.hostWorkspace);
         const visible: SendCheck[] = [];
+        let readFailed = false;
         for (const row of entries ?? []) {
           if (!live()) return;
           let ref: Assignment;
           try { ref = recoveryRef(mini, row.ref); } catch { continue; }
           if (ref.assigneeId !== owner.assigneeId || await digest(ref) !== row.id) continue;
-          if ((await readPending(mini, ref))?.reviewSend) visible.push({ entry: row, ref });
+          try {
+            if ((await readPending(mini, ref))?.reviewSend) visible.push({ entry: row, ref });
+          } catch {
+            readFailed = true;
+          }
         }
         if (live()) {
-          if (from && from.ownerDocument.activeElement === from) retryFocus.current = from;
-          setRows(visible.sort((a, b) => b.entry.at - a.entry.at)); setListState("ready");
+          setRows(visible.sort((a, b) => b.entry.at - a.entry.at));
+          if (readFailed) {
+            setNotice(visible.length ? "Some saved checks could not be read. You can still check the ones shown." : "Agent could not load your checks.");
+            setListState(visible.length ? "partial" : "failed");
+          } else {
+            if (from && from.ownerDocument.activeElement === from) retryFocus.current = from;
+            setListState("ready");
+          }
         }
       } catch {
         if (live()) { setNotice("Agent could not load your checks."); setListState("failed"); }
@@ -333,8 +344,8 @@ export function AgentSendChecks({ mini }: { mini: CheckMini }) {
       <p>Check sends from this workspace and project without generating or sending another plan.</p>
       {(listState === "loading" || listState === "retrying") && <p role="status">Looking for saved checks…</p>}
       {notice && <p role="status">{notice}</p>}
-      {(listState === "failed" || listState === "retrying") && <Button size="sm" busy={listState === "retrying"} onClick={event => {
-        if (listState === "failed" && event.currentTarget instanceof HTMLButtonElement) retryList.current?.(event.currentTarget);
+      {(listState === "failed" || listState === "partial" || listState === "retrying") && <Button size="sm" busy={listState === "retrying"} onClick={event => {
+        if ((listState === "failed" || listState === "partial") && event.currentTarget instanceof HTMLButtonElement) retryList.current?.(event.currentTarget);
       }}>Retry Agent send list</Button>}
       {listState === "ready" && !rows.length && <p ref={empty} tabIndex={-1}>No saved Agent sends to check here.</p>}
       {rows.length > 0 && <ul ref={list}>{rows.map(row => <li key={row.entry.id}>

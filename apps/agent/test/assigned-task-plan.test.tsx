@@ -594,6 +594,86 @@ it.each(["retry", "outside"] as const)("recovers the private Agent send list wit
   expect(f.complete).not.toHaveBeenCalled();
 });
 
+it.each(["first row unreadable", "second row unreadable", "all fail", "workspace changes"] as const)(
+  "keeps independently verified send checks (%s)", async scenario => {
+    const marker = "fixture-private-journal-error";
+    const portal = vi.fn(async (_account, method, route) => {
+      expect([method, route]).toEqual(["GET", "/me"]);
+      return { user: { id: seed.assigneeId } };
+    });
+    const f = fixture(seed, portal);
+    const hash = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
+    const index = `assigned-review-checks.v1.${hash([seed.account, seed.orgId, seed.hostWorkspace, seed.projectId, seed.assigneeId])}`;
+    const refs = [seed, { ...seed, taskId: "other-task" }, { ...seed, taskId: "foreign-task", assigneeId: "other-author" }];
+    const entries = refs.map((ref, i) => ({ id: hash(ref), at: 1000 + i, ref }));
+    const keys = entries.map(row => `assigned-plan.v1.${row.id}`);
+    f.journal.set(index, entries);
+    keys.forEach((key, i) => f.journal.set(key, { v: 1, operationId: "d54f97e8-7414-4fae-9c99-e2e6bd40ce86",
+      intentDigest: "a".repeat(64), planSave: { admissionId: "held", digest: "b".repeat(64) },
+      reviewSend: { admissionId: "held", resultId: `result-${i}`, reviewerId: "reviewer", reviewColumn: "review",
+        previewDigest: "c".repeat(64), workflowRevision: "workflow" } }));
+    const before = structuredClone([...f.journal]);
+    const original = f.mini.kv.get;
+    const writes = vi.spyOn(f.mini.kv, "compareExchange");
+    let finish = () => {};
+    const held = new Promise<void>(resolve => { finish = resolve; });
+    const partialLoad = scenario === "first row unreadable" || scenario === "second row unreadable";
+    const failingKeys = scenario === "all fail" ? keys.slice(0, 2) : [keys[scenario === "first row unreadable" ? 0 : 1]];
+    const failed = new Set<string>();
+    let failReads = true;
+    const read = vi.fn(async (key: string, workspace?: string) => {
+      if (failReads && failingKeys.includes(key)) {
+        failed.add(key);
+        if (scenario === "workspace changes") await held;
+        throw new Error(marker);
+      }
+      return original(key, workspace);
+    });
+    f.mini.kv.get = read as typeof original;
+    const checks = () => [...root.querySelectorAll("button")].filter(b => b.textContent?.trim() === "Check Agent send");
+    const retry = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry Agent send list");
+    const partial = "Some saved checks could not be read. You can still check the ones shown.";
+    try {
+      await act(async () => render(h(AgentSendChecks, { mini: f.mini }), root));
+      if (scenario === "workspace changes") {
+        await vi.waitFor(() => expect(failed.has(keys[1])).toBe(true));
+        await act(async () => { f.switchWorkspace(); finish(); await held; });
+        await waitText("The workspace changed. Reopen Agent send checks.");
+        expect(checks()).toHaveLength(0);
+        expect(root.textContent).not.toContain(partial);
+        expect(retry()).toBeUndefined();
+      } else {
+        await waitText(partialLoad ? partial : "Agent could not load your checks.");
+        expect(checks()).toHaveLength(partialLoad ? 1 : 0);
+        if (partialLoad) {
+          expect(checks()[0]?.disabled).toBe(false);
+          expect(read.mock.calls.map(([key]) => key)).toEqual([index, keys[0], keys[1]]);
+        }
+        failReads = false;
+        const completedReads = read.mock.calls.length;
+        expect(root.textContent).not.toContain("No saved Agent sends to check here.");
+        const button = need(retry(), "Retry Agent send list");
+        await act(() => { button.click(); button.click(); });
+        await vi.waitFor(() => expect(checks()).toHaveLength(2));
+        expect(read.mock.calls.slice(completedReads).map(([key]) => key)).toEqual([index, keys[0], keys[1]]);
+        expect(root.textContent).not.toContain(partial);
+        expect(root.textContent).not.toContain("Agent could not load your checks.");
+        expect(retry()).toBeUndefined();
+      }
+      expect(root.textContent).not.toContain(marker);
+      expect(root.textContent).not.toContain("foreign-task");
+      const visits = scenario === "workspace changes" ? 1 : 2;
+      expect(read.mock.calls.filter(([key]) => key === index)).toHaveLength(visits);
+      expect(read.mock.calls.some(([key]) => key === keys[2])).toBe(false);
+      expect(portal.mock.calls).toEqual(Array.from({ length: visits }, () => [seed.account, "GET", "/me"]));
+      expect(writes).not.toHaveBeenCalled();
+      expect(f.complete).not.toHaveBeenCalled();
+      expect(f.mini.model.catalog).not.toHaveBeenCalled();
+      expect([...f.journal]).toEqual(before);
+    } finally { finish(); }
+  },
+);
+
 it("hides the private send checks immediately when the Agent workspace changes", async () => {
   const calls = vi.fn(async (_account, method, path) => {
     expect(method).toBe("GET");
