@@ -6,13 +6,15 @@ import { mini } from "@mini/sdk";
 import type { IslandModeEvent } from "@mini/sdk";
 import { isDown, isUp, shortcutLabel } from "@mini/sdk/shortcut";
 import { closingSeconds, type VoiceCall, type VoiceFace } from "@mini/sdk/voice-session";
-import { isEndKey, isMuteKey } from "../core/keys";
+import { isEndKey, isMuteKey, keyLabels } from "../core/keys";
 import type { ModeClient } from "../core/modes";
 import { tailStart } from "../core/words";
 import type { VoiceFeed } from "../model/voiceFeed";
+import { voiceSlot } from "../model/voiceSlot";
 import { Scene } from "./scene";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+const keys = keyLabels(isMac);
 
 export interface VoiceProps {
   feed: VoiceFeed;
@@ -138,6 +140,13 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
   const start = tailStart(words, barMax);
   const act = s.action;
   const runAction = () => (act?.id === "settings" ? openSettings() : call("retry"));
+  // The one button beside Done, the same in the bar and on the stage.
+  const slot = voiceSlot({ action: !!act, closing: closingIn !== null, face: f });
+  const slotButton = (cls: string) =>
+    slot === "action" ? <button type="button" class={cls} onClick={runAction}>{act?.label}</button>
+      : slot === "keep" ? <button type="button" class={cls} onClick={() => call("keep")}><Mic />Keep listening</button>
+      : slot === "mute" ? <button type="button" class={cls} aria-pressed={s.muted} title={`${s.muteLabel} (${keys.mute})`} aria-keyshortcuts={keys.muteAria} onClick={() => call("mute")}><Mic off={s.muted} />{s.muteLabel}</button>
+      : null;
   const listening = f === "listening";
   const doneLabel = listening ? "Send" : "Done";
   const toggleStage = () => void modes.request(stage ? "bar" : "stage").catch(() => {});
@@ -156,9 +165,7 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
           <span class="vi-text"><Words words={words.slice(start)} from={start} /></span>
         </div>
         <div class="vi-bar-btns">
-          {act ? <button type="button" class="vi-btn" onClick={runAction}>{act.label}</button>
-            : closingIn !== null ? <button type="button" class="vi-btn" onClick={() => call("keep")}><Mic />Keep listening</button>
-            : f !== "off" && <button type="button" class="vi-btn" aria-pressed={s.muted} onClick={() => call("mute")}><Mic off={s.muted} />{s.muteLabel}</button>}
+          {slotButton("vi-btn")}
           <button type="button" class="vi-btn vi-primary" onClick={() => call("done")}>{doneLabel}</button>
         </div>
       </div>
@@ -169,15 +176,13 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
           <p class="vi-st-words"><Words words={words} /></p>
         </div>
         <div class="vi-st-btns">
-          {act && <button type="button" class="vi-btn vi-big" onClick={runAction}>{act.label}</button>}
-          {closingIn !== null && <button type="button" class="vi-btn vi-big" onClick={() => call("keep")}><Mic />Keep listening</button>}
-          <button type="button" class="vi-btn vi-big" aria-pressed={s.muted} onClick={() => call("mute")}><Mic off={s.muted} />{s.muteLabel}</button>
+          {slotButton("vi-btn vi-big")}
           <button type="button" class="vi-btn vi-big vi-primary" onClick={() => call("done")}>{doneLabel}</button>
         </div>
-        <div class="vi-st-hint"><kbd>{label}</kbd> hold to talk <span aria-hidden="true">·</span> <kbd>esc</kbd> fold back <span aria-hidden="true">·</span> <kbd>{isMac ? "⌘." : "Ctrl+."}</kbd> end</div>
+        <div class="vi-st-hint"><kbd>{label}</kbd> hold to talk <span aria-hidden="true">·</span> <kbd>{keys.end}</kbd> end voice</div>
       </div>
 
-      <button type="button" class="vi-toggle" aria-label={stage ? "Fold back into the bar" : "Open the full window"} title={stage ? "Fold back" : "Open full window"} onClick={toggleStage}>
+      <button type="button" class="vi-toggle" aria-label={stage ? "Back to the bar" : "Open full window"} title={stage ? "Back to the bar (esc)" : "Open full window"} aria-keyshortcuts={stage ? "Escape" : undefined} onClick={toggleStage}>
         <Expand stage={stage} />
       </button>
       <div class="vi-sr" role="status" aria-live="polite">{closingIn !== null ? "Voice closes soon for silence. Choose Keep listening to stay." : s.status ? `${s.status}. ${s.text}` : ""}</div>
