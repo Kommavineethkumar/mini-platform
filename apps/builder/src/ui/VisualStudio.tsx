@@ -68,6 +68,16 @@ export function VisualStudio({
     const t = setTimeout(read, 450);
     return () => { live = false; clearTimeout(t); };
   }, [draft.projectId, draft.name]);
+  const reviewLayout = (makeBlocks: () => VisualBlock[]) => {
+    if (projectPending.current) return;
+    if (!canReplaceVisualLayout(draft)) {
+      setError("This draft’s files differ from Builder’s generated version. No files were changed. Use New project to try a suggested layout.");
+      return;
+    }
+    setError("");
+    const blocks = makeBlocks();
+    if (blocks.length) setLayout({ source: draft, blocks, sequence: ++layoutSequence.current });
+  };
   const change = (patch: Partial<VisualProject>) =>
     set(applyVisual(draft, { ...visual, ...patch }));
   const current = visual.blocks.find((b) => b.id === selected);
@@ -182,13 +192,7 @@ export function VisualStudio({
           e.preventDefault();
           if (projectPending.current) return;
           if (visual.intent === "app") {
-            if (!canReplaceVisualLayout(draft)) {
-              setError("This draft’s files differ from Builder’s generated version. No files were changed. Use New project to try a suggested layout.");
-              return;
-            }
-            setError("");
-            const blocks = layoutFromDescription(prompt);
-            if (blocks.length) setLayout({ source: draft, blocks, sequence: ++layoutSequence.current });
+            reviewLayout(() => layoutFromDescription(prompt));
             return;
           }
           const title = prompt.trim().slice(0, 40);
@@ -248,15 +252,16 @@ export function VisualStudio({
             (title, i) => (
               <button type="button"
                 class="studio-layer"
-                onClick={() => {
+                disabled={switching}
+                onClick={() => reviewLayout(() => {
                   const blocks = [
                     block("Hero"),
                     block(i === 0 ? "Metric" : i === 1 ? "List" : "Card"),
                     block("Button"),
                   ];
                   blocks[0]!.text = title;
-                  change({ blocks });
-                }}
+                  return blocks;
+                })}
               >
                 <Icon name="grid" size={14} />
                 {title}

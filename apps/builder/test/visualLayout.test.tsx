@@ -76,6 +76,58 @@ it("reviews exact blocks, cancels unchanged, replaces deliberately as one Undo s
   } finally { act(() => render(null, root)); root.remove(); }
 });
 
+it("reviews a template before replacing a customized app and restores it with one Undo", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const store = new Store(null), save = vi.spyOn(store, "save");
+  const action = "canvas.widget.boards.v1";
+  const host: Host = { store, fs: null, fsState: Promise.resolve("standalone"), theme: () => "light",
+    onTheme: () => {}, setTitle: () => {},
+    actionsPromise: Promise.resolve([{ id: action, appName: "Canvas", title: "Canvas widget", sideEffect: "none" }]) };
+  const start = draftOf("focus");
+  const initial = applyVisual(start, { ...visualOf(start), blocks: [
+    { ...block("Hero"), text: "Product review" }, { ...block("Button"), text: "Current check in", action },
+  ] });
+  const button = (title: string, base: ParentNode = root) => [...base.querySelectorAll("button")].find(b => b.textContent?.trim() === title)!;
+  const click = (title: string, base?: ParentNode) => act(async () => { const b = button(title, base); b.focus(); b.click(); });
+  const review = () => root.querySelector<HTMLElement>('[aria-label="Review suggested layout"]')!;
+  const oldHero = () => root.querySelector('[aria-label="Hero: Product review"]');
+  const retainedSelection = async () => {
+    await act(async () => root.querySelector<HTMLElement>('[aria-label="Button: Current check in"]')!.click());
+    const field = [...root.querySelectorAll("label")].find(l => l.textContent === "When this block runs")!;
+    expect(root.querySelector<HTMLSelectElement>("#" + field.htmlFor)?.value).toBe(action);
+  };
+  try {
+    await act(async () => render(<App initial={initial} host={host} />, root));
+    await click("Visual");
+    await retainedSelection();
+    const prompt = root.querySelector<HTMLInputElement>(".studio-helper input")!;
+    await act(async () => { prompt.value = "Unsent plan"; prompt.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click("Team dashboard");
+    expect(review()).not.toBeNull();
+    expect(oldHero()).not.toBeNull();
+    expect([...review().querySelectorAll("ol li")].map(e => e.textContent)).toEqual(["Hero: Team dashboard", "Metric: Metric", "Button: Button"]);
+    expect(button("Undo").disabled).toBe(true);
+    expect(save).not.toHaveBeenCalled();
+    const retired = button("Replace layout", review());
+    await click("Back to editing", review());
+    expect(document.activeElement).toBe(button("Team dashboard"));
+    expect(prompt.value).toBe("Unsent plan");
+    expect(oldHero()).not.toBeNull();
+
+    await click("Team dashboard");
+    await act(async () => retired.click());
+    expect(oldHero()).not.toBeNull();
+    await click("Replace layout", review());
+    expect(review()).toBeNull();
+    expect(oldHero()).toBeNull();
+    expect(root.querySelector('[aria-label="Hero: Team dashboard"]')).not.toBeNull();
+    await click("Undo");
+    expect(oldHero()).not.toBeNull();
+    await retainedSelection();
+    expect(button("Undo").disabled).toBe(true);
+  } finally { act(() => render(null, root)); root.remove(); }
+});
+
 it("keeps the local proposal deterministic, bounded, and disconnected", () => {
   const description = "A dashboard with goals, a chart, a feedback form and a button";
   const blocks = layoutFromDescription(description + " " + "x".repeat(900));
@@ -108,6 +160,11 @@ it.each([false, true])("does not replace hand-edited files (already visual: %s)"
     });
     expect(root.querySelector('[aria-label="Review suggested layout"]')).toBeNull();
     expect(root.querySelector('[role="alert"]')?.textContent).toContain("No files were changed");
+    for (const template of ["Team dashboard", "Personal tracker", "Welcome screen"]) {
+      await click(template);
+      expect(root.querySelector('[aria-label="Review suggested layout"]')).toBeNull();
+      expect(root.querySelector('[role="alert"]')?.textContent).toContain("No files were changed");
+    }
     await click("Code");
     await vi.waitFor(() => expect(root.querySelector<HTMLTextAreaElement>(".editor textarea")?.value).toBe(customView));
   } finally { act(() => render(null, root)); root.remove(); }
@@ -141,6 +198,7 @@ it("ignores a layout request and any retired approval while a different project 
     const retired = button("Replace layout");
     await click("New project");
     expect(button("Suggest layout").disabled).toBe(true);
+    expect(button("Team dashboard").disabled).toBe(true);
     expect(review()).toBeNull();
     await submit();
     await act(async () => retired.click());
@@ -150,6 +208,7 @@ it("ignores a layout request and any retired approval while a different project 
     await act(async () => finish(next));
     expect(root.querySelector<HTMLInputElement>('.studio-projects input')?.value).toBe(next.name);
     expect(button("Suggest layout").disabled).toBe(false);
+    expect(button("Team dashboard").disabled).toBe(false);
     expect(review()).toBeNull();
   } finally { act(() => render(null, root)); root.remove(); }
 });
