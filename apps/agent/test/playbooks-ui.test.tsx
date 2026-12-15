@@ -1234,6 +1234,109 @@ describe("P83 recipient Portal library", () => {
     expect(started).toEqual([]);
   });
 
+  it.each(["replacement first", "late retired reply", "late failed reply", "left and reopened", "same opening"] as const)(
+    "P3858 keeps a retirement read with its exact preview: %s", async (scenario) => {
+      const author = "member_author";
+      const original = await createMethod(PROJECT, "Original fixture method");
+      const replacement = await createMethod(PROJECT, "Neighboring fixture method");
+      const row = (data: typeof original, id: string) => ({
+        projectId: PROJECT, publisherId: author, playbookId: id, revision: data.revision,
+        methodHash: data.methodHash, title: data.method.title, publishedAt: 1,
+      });
+      const a = row(original, "fixture-original"), b = row(replacement, "fixture-neighbor");
+      const base = `projects/${PROJECT}/playbooks`;
+      const path = (r: typeof a) => `${base}/${r.publisherId}/${r.playbookId}/${r.revision}`;
+      const label = (r: typeof a) => `Open ${r.title}, revision ${r.revision}`;
+      const activeA = { playbook: { ...a, retiredAt: null, method: original.method } };
+      const activeB = { playbook: { ...b, retiredAt: null, method: replacement.method } };
+      let oldRetirementAttempted = false;
+      let finish!: (available: boolean) => void;
+      const held = new Promise<boolean>((resolve) => { finish = resolve; });
+      const request = vi.fn(async (_account: string, verb: string, route: string) => {
+        if (verb === "DELETE" && route === path(a)) {
+          oldRetirementAttempted = true;
+          throw new Error("The reply to the fixture retirement was lost.");
+        }
+        if (verb !== "GET") throw new Error("Unexpected fixture mutation");
+        if (route === base) return { playbooks: [a, b], hasMore: false };
+        if (route === path(b)) return activeB;
+        if (route === path(a)) {
+          if (!oldRetirementAttempted) return activeA;
+          if (!await held) throw new Error("Held fixture check failed.");
+          return { playbook: { ...a, retiredAt: 100 } };
+        }
+        throw new Error("Unexpected fixture path");
+      });
+      const publisher = host({ role: "member", kv: new MemoryKv(), portal: { projectId: PROJECT, author, request } });
+      const peer = host({ role: "member", kv: new MemoryKv(), portal: { projectId: PROJECT, author: "member_teammate", request } });
+      const both = await mount(<><section aria-label="Publisher profile"><PlaybooksPage c={publisher.c} /></section>
+        <section aria-label="Teammate profile"><PlaybooksPage c={peer.c} /></section></>);
+      const owner = el(both, "Publisher profile"), teammate = el(both, "Teammate profile");
+      const checks = () => request.mock.calls.filter(([, verb, route]) => verb === "GET" && route === path(a)).length;
+      const method = (r: Element) => r.querySelector('[aria-label="Published method"]')?.textContent;
+      try {
+        await click(teammate, label(b));
+        expect(JSON.parse(method(teammate) ?? "")).toEqual(replacement.method);
+        await click(owner, label(a));
+        await click(owner, "Retire this revision");
+        await click(owner, "Confirm retirement");
+        expect(checks()).toBe(1);
+        const check = must(button(owner, "Check retirement"), "original retirement check");
+        const openA = must(button(owner, label(a)), "original row");
+        const openB = must(button(owner, label(b)), "neighbor row");
+        expect(check.disabled).toBe(false);
+        expect(openB.disabled).toBe(false);
+
+        await act(() => {
+          if (scenario === "replacement first") { openB.click(); check.click(); }
+          else {
+            check.click();
+            if (scenario !== "same opening") openB.click();
+            if (scenario === "left and reopened") openA.click();
+          }
+        });
+        await flush();
+
+        if (scenario === "replacement first") {
+          expect(checks(), "an old Check must not start a read after selection moved").toBe(1);
+        } else {
+          expect(checks()).toBe(2);
+        }
+        if (scenario !== "left and reopened" && scenario !== "same opening") {
+          expect(JSON.parse(method(owner) ?? "")).toEqual(replacement.method);
+        }
+
+        await act(async () => { finish(scenario !== "late failed reply"); await held; });
+        await flush();
+
+        const preview = el(owner, "Shared playbook preview");
+        if (scenario === "same opening") {
+          expect(preview.textContent).toContain("Portal confirmed this exact retirement.");
+          expect(preview.textContent).toContain("This revision was retired.");
+          expect(method(owner)).toBeUndefined();
+        } else {
+          expect(preview.textContent, "an old result must not replace the selected preview").not.toContain("Portal confirmed this exact retirement.");
+          expect(preview.textContent).not.toContain("This revision was retired.");
+          expect(owner.textContent).not.toContain("Could not check this revision.");
+          if (scenario === "left and reopened") {
+            expect(preview.textContent).toContain(a.playbookId);
+            expect(button(owner, "Check retirement")?.disabled).toBe(false);
+            await click(owner, "Check retirement");
+            expect(checks()).toBe(3);
+            expect(preview.textContent).toContain("Portal confirmed this exact retirement.");
+          } else {
+            expect(preview.textContent).toContain(b.playbookId);
+            expect(JSON.parse(method(owner) ?? "")).toEqual(replacement.method);
+          }
+        }
+        expect(JSON.parse(method(teammate) ?? "")).toEqual(replacement.method);
+        expect(request.mock.calls.filter(([, verb]) => verb !== "GET")).toEqual([["a", "DELETE", path(a)]]);
+        expect(publisher.started).toEqual([]);
+        expect(peer.started).toEqual([]);
+      } finally { finish(true); }
+    },
+  );
+
   it("searches the full Portal library and does not present an older Portal's unfiltered list as matches", async () => {
     const payload = await createMethod(PROJECT);
     const entry = { projectId: PROJECT, publisherId: "member_author", playbookId: payload.playbookId,

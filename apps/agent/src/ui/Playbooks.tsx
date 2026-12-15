@@ -6,7 +6,7 @@
 //  - `PlaybookRunPanel`: on a run, the playbook revision it used, how it went, and what changed if a newer one is out;
 //    on a finished run that is not a playbook run, "Save as playbook" for people who may publish.
 import { Banner, Button, Checkbox, Empty, ErrorNote, Field, Pill, Section, Select, Spinner, TextArea, ago } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Mini } from "@mini/sdk";
 import { attachSharedAction, type PlaybookDraft, type PlaybookIndex, type PlaybookInputValue, type PlaybookParamType, type PlaybookProblem, type PlaybookReview, type PlaybookRevision, type PreparedPlaybookRun } from "../core/playbooks";
 import type { PlaybookRef, Run, SideEffect } from "../core/types";
@@ -175,7 +175,17 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
 }) {
   const [library, setLibrary] = useState<Awaited<ReturnType<PlaybookActions["listPortalPlaybooks"]>>>();
   const [error, setError] = useState<string>();
-  const [selected, select] = useState<PortalPlaybookEntry>();
+  const [selected, paintSelection] = useState<PortalPlaybookEntry>();
+  const activePreview = useRef<PortalPlaybookEntry>();
+  // A fresh opening gets a fresh object, even when returning to the same revision.
+  const select = (entry?: PortalPlaybookEntry) => { activePreview.current = entry; paintSelection(entry); };
+  useLayoutEffect(() => {
+    const scope = c.playbooks.libraryScopeKey();
+    const unwatch = c.playbooks.onPortalScopeChange(() => {
+      if (c.playbooks.libraryScopeKey() !== scope) activePreview.current = undefined;
+    });
+    return () => { activePreview.current = undefined; unwatch(); };
+  }, [c]);
   const [failedPreview, setFailedPreview] = useState<PortalPlaybookEntry>();
   const retryPreview = useRef<PortalPlaybookEntry>();
   const [method, setMethod] = useState<string>();
@@ -220,6 +230,7 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
   const [pageReadFailed, setPageReadFailed] = useState(false);
   const retryPage = useRef<() => void>();
   const setPages = (next: string[] | ((was: string[]) => string[])) => {
+    activePreview.current = undefined;
     retryPage.current = undefined;
     setPageReadFailed(false);
     paintPages(next);
@@ -342,12 +353,13 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
     }
   };
   const lookUpRetirement = async (clearActive = false) => {
-    if (!selected || !checkRetirement || retirementInFlight.current || (clearActive && !canClearRetirement)) return;
+    const ownsPreview = () => libraryOpen.current && activePreview.current === selected;
+    if (!selected || !ownsPreview() || !checkRetirement || retirementInFlight.current || (clearActive && !canClearRetirement)) return;
     retirementInFlight.current = true;
     setRetiring(true); setError(undefined); setCanClearRetirement(false);
     try {
       const { current, pending, exact } = await c.playbooks.checkPortalRetirement(target, selected, clearActive);
-      if (!libraryOpen.current) return;
+      if (!ownsPreview()) return;
       if (current.kind === "retired") {
         hideRetired(selected, current.successor);
         setRetirementMessage(exact ? "Portal confirmed this exact retirement. Nothing was sent again."
@@ -362,7 +374,7 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
           : "Portal still lists this revision as active. Mini did not send another retirement.");
       }
     } catch (e) {
-      if (libraryOpen.current) setError(`Could not check this revision. ${msg(e)}`);
+      if (ownsPreview()) setError(`Could not check this revision. ${msg(e)}`);
     } finally {
       retirementInFlight.current = false;
       if (libraryOpen.current) setRetiring(false);
@@ -401,7 +413,10 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
     sub={archive ? `Retired revisions you published for ${target.projectName}. They cannot be run.`
       : `Published methods for ${target.projectName}. Opening one does not run it.`}
     right={<div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
-      {switchView && <Button size="sm" kind="ghost" disabled={retiring} onClick={switchView}>
+      {switchView && <Button size="sm" kind="ghost" disabled={retiring} onClick={() => {
+        activePreview.current = undefined;
+        switchView();
+      }}>
         {archive ? "Active shared playbooks" : "My retired revisions"}
       </Button>}
       <Button size="sm" disabled={retiring} onClick={() => { setPages([]); refresh((n) => n + 1); }}>
