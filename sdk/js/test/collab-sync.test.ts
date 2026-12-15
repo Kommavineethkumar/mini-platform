@@ -34,6 +34,362 @@ function deltaPortal() {
   return { portal, request, cursors };
 }
 
+describe("opt-in live Portal snapshot", () => {
+  const snapshotIds = ["meta", "access", "step"] as const;
+  const opts = { presenceMs: 0, liveSnapshotIds: snapshotIds };
+  const seed = (portal: ReturnType<typeof fakePortal>, step: string) => {
+    portal.set("meta", { title: "Plan" });
+    portal.set("access", { title: "Invited" });
+    portal.set("step", { title: step });
+  };
+  const request = (portal: ReturnType<typeof fakePortal>, legacy = false, hold?: () => Promise<void> | undefined) =>
+    async (method: string, path: string, body?: unknown) => {
+      const result = await portal.request(method, path, body);
+      if (method !== "GET") return result;
+      const wire = result as { doc: object; roomGeneration?: string; head: number; restoreEpoch: number };
+      // Ordinary Portal full reads name the exact room, unlike the generic test driver's wrapped stub.
+      const response = { ...wire.doc, room: "board", head: wire.head, restoreEpoch: wire.restoreEpoch,
+        ...(!legacy ? { roomGeneration: wire.roomGeneration } : {}) };
+      await hold?.();
+      return response;
+    };
+
+  it("pairs only adopted rows after an observed replacement with the same ids and sequences", async () => {
+    const portal = fakePortal();
+    seed(portal, "A");
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const h = fakeCollabHost(teamScope("member"), { request: request(portal, false, () => portal.gets() === 2 ? held : undefined) });
+    const room = await createCollabRoom<Card>(h.host, "board", opts);
+    try {
+      const reader = room.liveSnapshot;
+      expect(reader, "an opted-in room has a snapshot reader").toBeDefined();
+      const original = reader!.read()!;
+      expect(original.generation).toBe("initial");
+      expect(original.rows.map(row => [row.id, row.seq, row.value.title])).toEqual([["meta", 1, "Plan"], ["access", 2, "Invited"], ["step", 3, "A"]]);
+      expect(Object.isFrozen(original.rows[2]!.value)).toBe(true);
+      const seen: (string | undefined)[] = [];
+      reader!.subscribe(() => seen.push(reader!.read()?.rows[2]?.value.title));
+      const calls = portal.gets();
+      h.hostEmit("portal.resync", { orgId: "org_1", data: { restored: true } });
+      expect(reader!.read()).toBeUndefined(); // While ordinary async restore/reload has not begun.
+      expect(original.current()).toBe(false);
+      expect(room.get("step")?.value.title).toBe("A"); // No change to ordinary reads/status.
+      await vi.waitFor(() => expect(portal.gets()).toBe(calls + 1));
+      portal.drop();
+      seed(portal, "B");
+      h.hostEmit("portal.collab.ops", { room: "board", scopeKey: TEAM_KEY, data: { deleted: true, head: 0 } });
+      expect(reader!.read()).toBeUndefined();
+      release();
+      await vi.waitFor(() => expect(reader!.read()?.rows[2]?.value.title).toBe("B"));
+      const replacement = reader!.read()!;
+      expect(replacement.rows[2]?.seq).toBe(original.rows[2]?.seq);
+      expect(replacement.generation).toBe(portal.roomGeneration);
+      expect(replacement.era).not.toBe(original.era);
+      expect(original.current()).toBe(false);
+      expect(seen).toEqual([undefined, "B"]);
+      expect(portal.gets()).toBe(calls + 2);
+      expect(portal.opsPosted()).toEqual([]);
+    } finally { release(); room.close(); }
+  });
+
+  it("will not attest a held full snapshot after an already observed watched Portal row", async () => {
+    const portal = fakePortal();
+    seed(portal, "A");
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const h = fakeCollabHost(teamScope("member"), { request: request(portal, false, () => portal.gets() === 2 ? held : undefined) });
+    const room = await createCollabRoom<Card>(h.host, "board", opts);
+    try {
+      const reader = room.liveSnapshot;
+      expect(reader?.read()?.rows[2]?.value.title, "the initial full snapshot is the control").toBe("A");
+      const seen: string[] = [];
+      reader!.subscribe(() => {
+        const title = reader!.read()?.rows[2]?.value.title;
+        if (title) seen.push(title);
+      });
+      h.hostEmit("portal.resync", { orgId: "org_1" });
+      await vi.waitFor(() => expect(portal.gets()).toBe(2));
+      const later = portal.set("step", { title: "B" });
+      h.hostEmit("portal.collab.ops", { room: "board", scopeKey: TEAM_KEY, data: {
+        roomGeneration: portal.roomGeneration, session: "peer", head: later.seq,
+        ops: [{ op: "set", id: "step", ...later }],
+      } });
+      expect(room.get("step")?.value.title).toBe("B");
+      expect(reader!.read()).toBeUndefined();
+      release();
+      await tick(30);
+      expect(seen).not.toContain("A");
+      h.hostEmit("portal.resync", { orgId: "org_1" });
+      await vi.waitFor(() => expect(reader!.read()?.rows[2]?.value.title).toBe("B"));
+      expect(seen).not.toContain("A");
+      expect(portal.opsPosted()).toEqual([]);
+    } finally { release(); room.close(); }
+  });
+
+  it.each(["other window generation", "compact queue resync", "Portal rejected an old write"] as const)(
+    "retires a held full snapshot before ordinary reload coalescing (%s)", async signal => {
+      const portal = fakePortal();
+      seed(portal, "A");
+      let release!: () => void;
+      const held = new Promise<void>(resolve => { release = resolve; });
+      const h = fakeCollabHost(teamScope("member"), { request: request(portal, false, () => portal.gets() === 2 ? held : undefined) });
+      const room = await createCollabRoom<Card>(h.host, "board", opts);
+      try {
+        const reader = room.liveSnapshot;
+        expect(reader?.read()?.rows[2]?.value.title, "initial confirmed rows").toBe("A");
+        const seen: string[] = [];
+        reader!.subscribe(() => {
+          const title = reader!.read()?.rows[2]?.value.title;
+          if (title) seen.push(title);
+        });
+        h.hostEmit("portal.resync", { orgId: "org_1" });
+        await vi.waitFor(() => expect(portal.gets()).toBe(2));
+        portal.drop();
+        seed(portal, "Replacement");
+        if (signal === "other window generation") {
+          h.local("board", TEAM_KEY, { k: "ops", head: portal.head, session: "other-window", roomGeneration: portal.roomGeneration,
+            ops: [{ op: "set", id: "step", ...portal.entries.step }] });
+        } else if (signal === "compact queue resync") {
+          h.local("board", TEAM_KEY, { k: "queue-result", session: "other-window", roomGeneration: portal.roomGeneration,
+            ids: [], applied: [], rejected: [], reload: true });
+        } else {
+          portal.reject = () => ({ code: "room_replaced" });
+          await expect(room.update("unrelated", { title: "User's ordinary update" })).rejects.toThrow("deleted or replaced");
+        }
+        expect(reader!.read()).toBeUndefined();
+        release();
+        await tick(35);
+        expect(seen, "a resync must not reattest the pre-replacement document").not.toContain("A");
+        h.hostEmit("portal.resync", { orgId: "org_1" });
+        await vi.waitFor(() => expect(reader!.read()?.rows[2]?.value.title).toBe("Replacement"));
+        expect(seen).not.toContain("A");
+        expect(portal.opsPosted()).toHaveLength(signal === "Portal rejected an old write" ? 1 : 0);
+      } finally { release(); room.close(); }
+    },
+  );
+
+  it("retires old access on an exact compact Portal head advance before catch-up finishes", async () => {
+    const portal = fakePortal();
+    seed(portal, "A");
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const full = request(portal);
+    const h = fakeCollabHost(teamScope("member"), { request: async (method, path, body) => {
+      const since = Number(new URL(path, "http://mini.test").searchParams.get("since"));
+      if (method !== "GET" || !since) return full(method, path, body);
+      const head = portal.head;
+      await portal.request(method, path, body);
+      await held;
+      const ops = Object.entries(portal.entries).filter(([, row]) => row.seq > since).map(([id, row]) => ({ op: "set", id, ...row }));
+      return { head, roomGeneration: portal.roomGeneration, since, ops };
+    } });
+    const room = await createCollabRoom<Card>(h.host, "board", opts);
+    try {
+      const old = room.liveSnapshot?.read();
+      expect(old?.rows[1]?.value.title, "accepted initial guest access").toBe("Invited");
+      const calls = portal.gets();
+      const revoked = portal.set("access", { title: "Not invited" });
+      h.hostEmit("portal.collab.ops", { room: "board", scopeKey: TEAM_KEY, data: {
+        roomGeneration: portal.roomGeneration, session: "presenter", head: revoked.seq,
+      } });
+      expect(room.get("access")?.value.title).toBe("Invited");
+      expect(old!.current(), "compact head must retire evidence before access delta").toBe(false);
+      expect(room.liveSnapshot?.read()).toBeUndefined();
+      await vi.waitFor(() => expect(portal.gets()).toBe(calls + 1));
+      release();
+      await vi.waitFor(() => expect(room.get("access")?.value.title).toBe("Not invited"));
+      expect(old!.current()).toBe(false);
+      expect(room.liveSnapshot?.read()).toBeUndefined();
+      expect(portal.gets()).toBe(calls + 1);
+      expect(portal.opsPosted()).toEqual([]);
+    } finally { release(); room.close(); }
+  });
+
+  it("retires evidence on a recognized non-reloading peer queue receipt from a different generation", async () => {
+    vi.useFakeTimers();
+    const portal = fakePortal();
+    seed(portal, "A");
+    const kv = fakeKv("ws_1");
+    const draftId = "witness-queued-unrelated";
+    await kv.set(SLOTS + draftId, { id: draftId, roomGeneration: portal.roomGeneration,
+      op: { op: "set", id: "unrelated", value: { title: "Private offline draft" } },
+    }, "ws_1");
+    const h = fakeCollabHost(teamScope("member"), { kv, request: request(portal) });
+    const room = await createCollabRoom<Card>(h.host, "board", opts);
+    try {
+      const original = room.liveSnapshot?.read();
+      expect(original?.current(), "the unrelated queued draft does not block the three witnessed rows").toBe(true);
+      expect(room.get("unrelated")?.pending).toBe(true);
+      portal.drop();
+      seed(portal, "Replacement");
+      const receipt = { k: "queue-result", session: "another-window", head: 3,
+        roomGeneration: portal.roomGeneration, ids: [draftId], applied: [{ i: 0, seq: 3 }], rejected: [] };
+      h.local("board", "different-scope", receipt);
+      h.local("board", TEAM_KEY, { ...receipt, ids: ["unrecognized-draft"] });
+      expect(original!.current()).toBe(true);
+      h.local("board", TEAM_KEY, receipt);
+      expect(room.get("unrelated")).toBeUndefined(); // Existing room_changed settlement, not a replay.
+      expect(original!.current(), "a recognized non-reload queue receipt must retire the observed generation").toBe(false);
+      expect(room.liveSnapshot?.read()).toBeUndefined();
+      expect(room.get("step")?.value.title).toBe("A");
+      expect(room.status).toBe("live");
+      expect(portal.gets()).toBe(1);
+      expect(portal.opsPosted()).toEqual([]);
+    } finally { room.close(); }
+  });
+
+  it.each([401, 403] as const)("retires evidence on this room's own Portal authentication or access denial (%s)", async status => {
+    const portal = fakePortal();
+    seed(portal, "A");
+    const full = request(portal);
+    const denial = new MiniApiError(status === 401 ? "unauthenticated" : "forbidden", "Portal refused this request.", status);
+    const h = fakeCollabHost(teamScope("member"), { request(method, path, body) {
+      if (method === "POST") return Promise.reject(denial);
+      return full(method, path, body);
+    } });
+    const room = await createCollabRoom<Card>(h.host, "board", opts);
+    try {
+      const old = room.liveSnapshot?.read();
+      expect(old?.current(), "initial authorized witness").toBe(true);
+      const write = room.update("unrelated", { title: "Regular write attempt" });
+      if (status === 401) await expect(write).resolves.toMatchObject({ pending: true });
+      else await expect(write).rejects.toBeInstanceOf(MiniApiError);
+      expect(old!.current(), "own Portal auth denial must revoke the old evidence").toBe(false);
+      expect(room.liveSnapshot?.read()).toBeUndefined();
+      expect(room.get("step")?.value.title).toBe("A");
+      expect(room.status).toBe("live"); // Do not change the ordinary SDK's existing status policy.
+      expect(h.requests.map(entry => entry.method)).toEqual(["GET", "POST"]);
+    } finally { room.close(); }
+  });
+
+  it("retires evidence before stopping on a direct different-generation write receipt", async () => {
+    const portal = fakePortal();
+    seed(portal, "A");
+    const full = request(portal), kv = fakeKv("ws_1");
+    const set = kv.set;
+    let savingRefusal = false;
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    kv.set = async (key, value, ws) => {
+      if (key.startsWith("collab/v1/u/")) { savingRefusal = true; await held; }
+      return set(key, value, ws);
+    };
+    const h = fakeCollabHost(teamScope("member"), { kv, request: full });
+    const room = await createCollabRoom<Card>(h.host, "board", opts);
+    let settlement: Promise<unknown> = Promise.resolve();
+    try {
+      const old = room.liveSnapshot?.read();
+      expect(old?.current(), "initial authorized write context").toBe(true);
+      portal.drop();
+      seed(portal, "Replacement");
+      settlement = room.update("unrelated", { title: "Original review" }).catch(error => error);
+      await vi.waitFor(() => expect(savingRefusal).toBe(true));
+      expect(old!.current(), "generation from a direct settled receipt must retire evidence before local refusal storage").toBe(false);
+      expect(room.liveSnapshot?.read()).toBeUndefined();
+      expect(portal.gets()).toBe(1);
+      expect(portal.opsPosted()).toHaveLength(1);
+      release();
+      await settlement;
+    } finally { release(); room.close(); await settlement; }
+  });
+
+  it("does not attest cached or legacy rows but recovers from the next ordinary modern full load", async () => {
+    const portal = fakePortal();
+    seed(portal, "A");
+    const h = fakeCollabHost(teamScope("member"), { request: request(portal) });
+    let room = await createCollabRoom<Card>(h.host, "board", opts);
+    expect(room.liveSnapshot?.read()?.rows[2]?.value.title, "modern snapshot establishes the control").toBe("A");
+    await tick();
+    room.close();
+    portal.up = false;
+    room = await createCollabRoom<Card>(h.host, "board", opts);
+    try {
+      expect(room.status).toBe("offline");
+      expect(room.get("step")?.value.title).toBe("A");
+      expect(room.liveSnapshot?.read()).toBeUndefined();
+    } finally { room.close(); }
+    portal.up = true;
+    const hOld = fakeCollabHost(teamScope("member"), { request: request(portal, true) });
+    const old = await createCollabRoom<Card>(hOld.host, "board", opts);
+    try {
+      expect(old.status).toBe("live");
+      expect(old.get("step")?.value.title).toBe("A");
+      expect(old.liveSnapshot?.read()).toBeUndefined();
+    } finally { old.close(); }
+    room = await createCollabRoom<Card>(h.host, "board", opts);
+    try {
+      expect(room.liveSnapshot?.read()?.rows[2]?.value.title).toBe("A");
+      expect(portal.opsPosted()).toEqual([]);
+    } finally { room.close(); }
+  });
+
+  it("retires a local mutation, watched peer delta or access loss without adding requests", async () => {
+    const portal = fakePortal();
+    seed(portal, "A");
+    const make = () => fakeCollabHost(teamScope("member"), { request: request(portal) });
+    const mutable = make(), delta = make(), access = make();
+    const [a, b, c] = await Promise.all([mutable, delta, access].map(h => createCollabRoom<Card>(h.host, "board", opts)));
+    try {
+      const first = a.liveSnapshot?.read(), second = b.liveSnapshot?.read(), third = c.liveSnapshot?.read();
+      expect(first?.rows[2]?.value.title, "each genuine adoption has a witness").toBe("A");
+      expect(second?.current()).toBe(true);
+      expect(third?.current()).toBe(true);
+      a.get("step")!.value.title = "Local-only object mutation";
+      expect(first!.rows[2]?.value.title).toBe("A");
+      expect(first!.current()).toBe(false);
+      expect(a.liveSnapshot?.read()).toBeUndefined();
+      const confirmed = portal.set("step", { title: "B" });
+      // An exact tagged forward updates ordinary rows but does not acquire a full-snapshot witness.
+      delta.hostEmit("portal.collab.ops", { room: "board", scopeKey: TEAM_KEY, data: {
+        roomGeneration: portal.roomGeneration, session: "peer", head: confirmed.seq,
+        ops: [{ op: "set", id: "step", ...confirmed }],
+      } });
+      expect(b.get("step")?.value.title).toBe("B");
+      expect(second!.current()).toBe(false);
+      expect(b.liveSnapshot?.read()).toBeUndefined();
+      const denied = teamScope("member");
+      access.setScope({ ...denied, capabilities: { ...denied.capabilities, canRead: false, canWrite: false } });
+      expect(third!.current()).toBe(false);
+      expect(c.liveSnapshot?.read()).toBeUndefined();
+      expect(c.get("step")).toBeUndefined();
+      expect(portal.gets()).toBe(3);
+      expect(portal.opsPosted()).toEqual([]);
+    } finally { a.close(); b.close(); c.close(); }
+  });
+
+  it.each([{ by: 17 }, { at: "untrusted" }])("does not attest a server row with malformed metadata (%j)", async malformed => {
+    const portal = fakePortal();
+    seed(portal, "A");
+    Object.assign(portal.entries.step, malformed);
+    const h = fakeCollabHost(teamScope("member"), { request: request(portal) });
+    const room = await createCollabRoom<Card>(h.host, "board", opts);
+    try {
+      expect(room.get("step")?.value.title).toBe("A");
+      expect(room.liveSnapshot?.read(), "normalized malformed server row must not become evidence").toBeUndefined();
+      expect(portal.gets()).toBe(1);
+      expect(portal.opsPosted()).toEqual([]);
+    } finally { room.close(); }
+  });
+
+  it("leaves ordinary, custom and personal rooms unchanged", async () => {
+    const portal = fakePortal();
+    seed(portal, "A");
+    const h = fakeCollabHost(teamScope("member"), { request: request(portal) });
+    const normal = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    const custom = await createCollabRoom<Card>(h.host, "board", { ...opts, driver: fakeCollabDriver({ step: { title: "A" } }).factory });
+    const personal = await createCollabRoom<Card>(h.host, "board", { ...opts, scope: "personal" });
+    try {
+      expect(normal.get("step")?.value.title).toBe("A");
+      expect(normal.liveSnapshot).toBeUndefined();
+      expect(custom.liveSnapshot).toBeUndefined();
+      expect(personal.liveSnapshot).toBeUndefined();
+      expect(portal.gets()).toBe(1);
+      expect(portal.opsPosted()).toEqual([]);
+    } finally { normal.close(); custom.close(); personal.close(); }
+  });
+});
+
 describe("sync", () => {
   it("keeps delayed window echoes out of a replacement room", async () => {
     const portal = fakePortal();
