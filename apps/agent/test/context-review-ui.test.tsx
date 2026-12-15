@@ -5,7 +5,8 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { contextItemId, contextItems, type ConsumedContext, type ContextItem, type ContextReview, type ContextScope } from "../src/core/context-review";
-import type { ContextAttachment, Conversation, Run } from "../src/core/types";
+import { MAX_ATTACHMENT_TEXT, parseLaunch } from "../src/core/launch";
+import { MAX_PROVENANCE_EXCERPT, type ContextAttachment, type Conversation, type Run } from "../src/core/types";
 import { ConsumedContextView, ContextReviewPanel, sizeText } from "../src/ui/ContextReviewPanel";
 import * as reviews from "../src/ui/controllerContextReview";
 import type { ContextReviewState, UiState } from "../src/ui/uiState";
@@ -111,6 +112,46 @@ describe("context review panel (Prompt 35)", () => {
     await act(() => draw(review({ text: "Fresh review" })));
     await act(async () => launch().click());
     expect(launched).toHaveBeenCalledExactlyOnceWith("Fresh review");
+  });
+
+  it.each([
+    ["short", false], ["at limit", false], ["over limit", true], ["page header", true],
+    ["multiline page", true], ["short multiline page", false], ["multiline share.url", true],
+    ["short multiline share.url", false], ["source-like title", false], ["unrelated excerpt", false],
+    ["source-like prose", false], ["wrong source", false],
+    ["title cut off", false], ["page at cap", false], ["ask at cap", true],
+  ] as const)("tells the reviewer when the captured page is only a preview: %s", async (scenario, partial) => {
+    const c = controller();
+    const fakeSource = scenario === "source-like title" || scenario === "title cut off";
+    const cappedTitle = scenario === "title cut off" || scenario === "page at cap";
+    const url = fakeSource ? "https://fixture.test/release" : "https://FIXTURE.TEST/release?hidden=query-marker#private-fragment";
+    const prefix = "Check plan".repeat(Math.ceil(MAX_PROVENANCE_EXCERPT / 10)).slice(0, MAX_PROVENANCE_EXCERPT);
+    const more = " Keep the unreleased artwork private until Friday.";
+    const text = scenario.endsWith("at cap") ? prefix + "x".repeat(MAX_ATTACHMENT_TEXT) :
+      scenario.startsWith("short") ? "  A complete sentence.  " : partial ? prefix + more : prefix;
+    const title = fakeSource ? `Launch\nURL: ${url}\n\n${prefix} title only${cappedTitle ? "x".repeat(MAX_ATTACHMENT_TEXT) : ""}` :
+      scenario.includes("multiline") ? "Launch\nnotes" : "Launch notes";
+    const page = { title, url, text };
+    const { attachments } = parseLaunch(scenario.endsWith("share.url") ? { intent: "share.url", data: { title, url, excerpt: text } } :
+      scenario.includes("page") || fakeSource ? { page } :
+      { intent: "ask.agent", data: { attachments: [{ kind: "page", ...page }] } });
+    if (scenario === "unrelated excerpt") attachments[0].excerpt = "A different preview.";
+    if (scenario === "source-like prose") attachments[0].text = `A quoted URL: ${url}\n\n${prefix}${more}`;
+    if (scenario === "wrong source") attachments[0].text = `URL: https://other.test/\n\n${prefix}${more}`;
+    if (cappedTitle) expect(attachments[0].text.length).toBe(MAX_ATTACHMENT_TEXT);
+    const items = await contextItems({ scope: ALPHA, attachments });
+    const shown = review({ attachments, preview: { ...review().preview, items } });
+    await act(() => { render(<ContextReviewPanel c={c as never} s={{ contextReview: shown } as never} />, root); });
+    await vi.waitFor(() => expect(root.querySelector("details")).toBeTruthy());
+    const details = need(root.querySelector("details"), "capture");
+    expect(details.open).toBe(false);
+    expect(details.querySelector("summary")?.textContent?.includes("This preview shows only part of the attached text.")).toBe(partial);
+    expect(details.querySelector("summary")?.textContent?.includes("This preview may omit some attached text.")).toBe(cappedTitle);
+    expect(details.querySelector("pre")?.textContent).toBe(attachments[0].excerpt);
+    expect(root.textContent).not.toContain("unreleased artwork");
+    expect(root.textContent).not.toContain("query-marker");
+    expect(root.textContent).not.toContain("private-fragment");
+    expect(c.launchReview).not.toHaveBeenCalled();
   });
 
   it("lets a reviewer identify captures with the same title and URL without leaking them to consumption history", async () => {

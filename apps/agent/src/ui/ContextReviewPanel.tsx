@@ -7,6 +7,8 @@ import { Button, ErrorNote, Pill } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { attachmentKey, attachmentRevision, contextItemId,
   type ConsumedContext, type ContextItem, type ContextItemKind, type ContextProblem, type LeftOutReason } from "../core/context-review";
+import { MAX_ATTACHMENT_TEXT } from "../core/launch";
+import { MAX_PROVENANCE_EXCERPT, type ContextAttachment } from "../core/types";
 import { redactSecrets } from "../core/memory/safety";
 import type { DraftItemState } from "../core/context-preview";
 import type { Controller, UiState } from "./controller";
@@ -55,7 +57,7 @@ function destinationText(d: { provider?: string; model?: string; fallbackModel?:
   return d.fallbackModel ? `${main} (falls back to ${d.fallbackModel})` : main;
 }
 
-type CapturePreview = { revision: string; source: string; excerpt: string };
+type CapturePreview = { revision: string; source: string; excerpt: string; note?: string };
 
 function captureSource(url: string): string {
   try {
@@ -63,6 +65,27 @@ function captureSource(url: string): string {
     return parsed.protocol === "http:" || parsed.protocol === "https:"
       ? redactSecrets((parsed.host + parsed.pathname).slice(0, 240)).text : "";
   } catch { return ""; }
+}
+
+// launch.ts stores the original URL in the text and its normalized href as provenance.
+// A page title may span lines. Only count extra body text after a matching source and
+// unredacted excerpt; a second plausible boundary makes this interpretation ambiguous.
+function pagePreviewNote({ text, url, excerpt }: ContextAttachment): string | undefined {
+  if (!url || excerpt?.length !== MAX_PROVENANCE_EXCERPT) return;
+  let matched = false;
+  for (const line of text.matchAll(/^URL: ([^\n]+)\n\n/gm)) {
+    if (line.index !== 0 && !text.startsWith("Title: ")) break;
+    try { if (new URL(line[1]).href !== url) continue; } catch { continue; }
+    const body = text.slice(line.index + line[0].length).trim();
+    if (!body.startsWith(excerpt)) continue;
+    if (matched || body.length === excerpt.length) return;
+    matched = true;
+  }
+  if (!matched) return;
+  // A clipped multiline title can contain the apparent boundary and hide the real one.
+  return text.length === MAX_ATTACHMENT_TEXT && text.startsWith("Title: ")
+    ? "This preview may omit some attached text."
+    : "This preview shows only part of the attached text.";
 }
 
 function useCapturePreviews(review: UiState["contextReview"]) {
@@ -81,9 +104,10 @@ function useCapturePreviews(review: UiState["contextReview"]) {
       const id = contextItemId("attachment", preview.scope, attachmentKey(a, i));
       const revision = await attachmentRevision(a);
       if (revision !== revisions.get(id)) return undefined;
+      const note = pagePreviewNote(a);
       const excerpt = redactSecrets(a.excerpt ?? "").text;
       const source = a.url ? captureSource(a.url) : "";
-      return source || excerpt ? [id, { revision, source, excerpt }] as const : undefined;
+      return source || excerpt ? [id, { revision, source, excerpt, note }] as const : undefined;
     });
     void Promise.allSettled(captures).then(rows => {
       if (active) show({ input, captures: new Map(rows.flatMap(row => row.status === "fulfilled" && row.value ? [row.value] : [])) });
@@ -112,7 +136,10 @@ function ItemRow({ toggle, item, removed, state, capture, disabled }: {
           {item.reason}{typeof item.tokens === "number" ? <> · <span title={TOKEN_NOTE}>{tokenText(item.tokens)}</span></> : ""}{item.bytes > 0 ? ` · ${sizeText(item.bytes)}` : ""} · revision <code>{item.revision.slice(0, 8)}</code> · {where(item.scope)}
         </div>
         {!bad && capture?.revision === item.revision && <details style={{ marginBlockStart: "var(--sp-1)" }}>
-          <summary>Captured page{capture.source ? `: ${capture.source}` : ""}</summary>
+          <summary>
+            Captured page{capture.source ? `: ${capture.source}` : ""}
+            {capture.note && <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{capture.note}</span>}
+          </summary>
           {capture.excerpt ? <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 180, overflow: "auto" }}>
             {capture.excerpt}
           </pre> : <p>No excerpt was attached.</p>}
