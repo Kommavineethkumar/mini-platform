@@ -10,7 +10,30 @@ import { layerFigures, layersLine, type Layers } from "./xrayLayers";
 import { stoppedLine, type Stopped } from "./xrayStopped";
 import { watchReportLines, type ReportWatch } from "./xrayWatch";
 import { savedReportLines, type CutSaved } from "./xrayBefore";
+import { AGENT_READ_FAILED, agentStorageLine, entryCount, storeBytesOf } from "./agentStorageRows";
+import type { AgentSiteStore } from "../agentStorage";
 import type { StoredResult } from "../webview";
+
+/**
+ * What agents saved for the page's site, as "Kept on this device" says it: how much and how many entries, or that it could not
+ * be read. Never a key or a value. There is none (null) for a private tab or a page that is not on the web, so nothing about
+ * agent storage is shown, counted or copied there.
+ */
+export type AgentFigure = { bytes: number; entries: number } | "failed";
+
+/** The figure for a read of one site's agent storage. `site` is false for a private tab or a page that is not on the web. */
+export function agentFigureOf(site: boolean, read: { store: AgentSiteStore | null; failed: boolean }): AgentFigure | null {
+  if (!site) return null;
+  if (read.store) return { bytes: storeBytesOf(read.store), entries: entryCount(read.store) };
+  return read.failed ? "failed" : null;
+}
+
+/** Its line in "Kept on this device": the size and entries as their own named line, or nothing when nothing is saved. */
+export function agentFigureLine(f: AgentFigure | null | undefined): string | null {
+  if (!f) return null;
+  if (f === "failed") return AGENT_READ_FAILED;
+  return f.entries > 0 ? agentStorageLine(f.bytes, f.entries) : null;
+}
 
 export interface ReportCuts {
   /** Cut on this page's site. */
@@ -31,6 +54,8 @@ export interface ReportInput {
   cuts: ReportCuts;
   stops: Stopped;
   stored: StoredResult | null;
+  /** What agents saved for this page's site (see AgentFigure); null for a private tab or a page that is not on the web. */
+  agentStorage?: AgentFigure | null;
   /** While Watch is on: what changed since the press and when each new site turned up (round sixty-five). */
   watch?: ReportWatch | null;
   /** What the newest cut changed, compared with this tab's last load of the page before it (core/xrayBefore.ts). */
@@ -128,13 +153,15 @@ export function xrayReport(r: ReportInput): string {
 
   if (r.saved) out.push("", ...savedReportLines(r.saved));
 
-  if (r.stored) {
+  const agent = agentFigureLine(r.agentStorage);
+  if (r.stored || agent) {
     out.push("", "Kept on this device");
-    const lines = storedLines(r.stored);
-    const sites = storedSites(r.stored);
-    const data = dataLines(r.stored);
-    if (!lines.length && !data.length) out.push("Nothing Mini can see.");
+    const lines = r.stored ? storedLines(r.stored) : [];
+    const sites = r.stored ? storedSites(r.stored) : [];
+    const data = r.stored ? dataLines(r.stored) : [];
+    if (!lines.length && !data.length && !agent) out.push("Nothing Mini can see.");
     out.push(...lines);
+    if (agent) out.push(agent);
     for (const s of sites) out.push(`- ${s.site}${s.own ? " (this site)" : ""}: ${cookies(s.count)}${s.longestDays > 0 ? `, the longest lasts ${lastsWords(s.longestDays)}` : ""}`);
     for (const d of data) out.push(`- ${d}`);
   }

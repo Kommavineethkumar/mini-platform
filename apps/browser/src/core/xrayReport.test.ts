@@ -1,6 +1,7 @@
 // X-ray (Labs), the report: what the panel shows, as text the person copies. Sites, counts and sizes only.
 import { describe, expect, it } from "vitest";
-import { reportFileName, reportSaved, reportWhen, xrayReport, type ReportInput } from "./xrayReport";
+import { agentFigureLine, agentFigureOf, reportFileName, reportSaved, reportWhen, xrayReport, type ReportInput } from "./xrayReport";
+import type { AgentSiteStore } from "../agentStorage";
 import { xrayOf } from "./xray";
 import { layersOf } from "./xrayLayers";
 import { NO_STOPPED } from "./xrayStopped";
@@ -114,5 +115,52 @@ describe("X-ray report", () => {
     expect(text).not.toContain("id=7");
     expect(text).not.toContain("a.js");
     expect(xrayReport(base({ saved: null }))).not.toContain("What your cut changed");
+  });
+  describe("agent storage in Kept on this device", () => {
+    const store: AgentSiteStore = { site: { token: { value: "s3cret-value", at: 1 } }, pages: { "/cart": { note: { value: { a: 1 }, at: 2 } } } };
+    const engine = { top: null, cookies: null, local: { keys: 2, bytes: 3000 }, session: null };
+
+    it("is its own named line, after the engine's own figures and before the cookie list", () => {
+      const figure = agentFigureOf(true, { store, failed: false });
+      expect(figure).toMatchObject({ entries: 2 });
+      const line = agentFigureLine(figure);
+      expect(line).toMatch(/^Agent storage: [\d.]+ (bytes?|kB) \(2 entries\)$/);
+      const text = xrayReport(base({ stored: engine, agentStorage: figure }));
+      expect(text).toContain(`Kept on this device\n3 kB in this site's storage (2 entries)\n${line}\n`);
+    });
+
+    it("is said even where the engine cannot show its own figures, and then there is no 'Nothing Mini can see'", () => {
+      const text = xrayReport(base({ stored: null, agentStorage: agentFigureOf(true, { store, failed: false }) }));
+      expect(text).toContain("Kept on this device\nAgent storage: ");
+      expect(text).not.toContain("Nothing Mini can see");
+    });
+
+    it("says nothing when nothing is saved, so an empty report still reads 'Nothing Mini can see'", () => {
+      const empty: AgentSiteStore = { site: {}, pages: {} };
+      expect(agentFigureLine(agentFigureOf(true, { store: empty, failed: false }))).toBeNull();
+      const text = xrayReport(base({ stored: { top: null, cookies: null, local: null, session: null }, agentStorage: agentFigureOf(true, { store: empty, failed: false }) }));
+      expect(text).toContain("Kept on this device\nNothing Mini can see.\n");
+      expect(text).not.toContain("Agent storage");
+    });
+
+    it("never shows or counts agent storage for a private tab or a page that is not on the web", () => {
+      expect(agentFigureOf(false, { store, failed: false })).toBeNull();
+      expect(agentFigureOf(false, { store: null, failed: true })).toBeNull();
+      const text = xrayReport(base({ stored: engine, agentStorage: agentFigureOf(false, { store, failed: false }) }));
+      expect(text).not.toContain("Agent storage");
+      expect(text).not.toMatch(/Couldn't read what agents saved/);
+    });
+
+    it("says plainly when it could not be read, and says nothing before the first read", () => {
+      expect(agentFigureOf(true, { store: null, failed: true })).toBe("failed");
+      expect(agentFigureLine("failed")).toBe("Couldn't read what agents saved for this site.");
+      expect(agentFigureOf(true, { store: null, failed: false })).toBeNull();
+      expect(agentFigureLine(null)).toBeNull();
+    });
+
+    it("carries sizes and counts only: never a key, a value or a page path", () => {
+      const text = xrayReport(base({ stored: engine, agentStorage: agentFigureOf(true, { store, failed: false }) }));
+      for (const secret of ["token", "s3cret-value", "note", "/cart"]) expect(text).not.toContain(secret);
+    });
   });
 });

@@ -38,6 +38,14 @@ vi.mock("../xrayCuts", async () => {
     liftEverywhere: (site: string, isPrivate: boolean) => { cutState.onOther.push(["lift", site, [], false, isPrivate]); return () => { cutState.onOther.push(["unlift", site, [], true, isPrivate]); }; },
   };
 });
+// What the panel reads of agent storage: which site it asked about (never answered for a site it was not given), and what came back.
+const agentState = vi.hoisted(() => ({ store: null as unknown, failed: false, asked: [] as (string | undefined)[] }));
+vi.mock("./useAgentStorage", () => ({
+  useAgentStorage: (origin: string | undefined) => {
+    agentState.asked.push(origin);
+    return { store: origin ? agentState.store : null, failed: origin ? agentState.failed : false, reload: async () => {} };
+  },
+}));
 const copied = vi.hoisted(() => ({ texts: [] as string[], ok: true }));
 vi.mock("../clipboard", () => ({ copyText: async (t: string) => { copied.texts.push(t); return copied.ok; } }));
 const saved = vi.hoisted(() => ({ files: [] as [string, string][], ok: true }));
@@ -945,5 +953,79 @@ describe("X-ray, following a reload while site information stays open", () => {
     await at({ loading: false });
     expect(origins).toHaveBeenCalledTimes(calls);
     expect(refresh()).toBeNull();
+  });
+});
+
+describe("X-ray: agent storage in Kept on this device", () => {
+  const saved = { site: { token: { value: "s3cret-value", at: 1 } }, pages: { "/cart": { note: { value: [1, 2, 3], at: 2 } } } };
+  const web = { url: "https://shop.example/cart?item=1" };
+  const showTab = async (storageTab?: { url: string; private?: boolean }) => {
+    await act(async () => { render(h(XraySection, { wvId: "wv_1", storageTab }), root); });
+    await settle();
+  };
+  const line = () => root.querySelector(".xray-agent-storage")?.textContent ?? null;
+  const copy = async () => {
+    copied.texts.length = 0; copied.ok = true;
+    await act(async () => { found([...root.querySelectorAll("button")].find((b) => b.textContent === "Copy report")).click(); });
+    await settle();
+    return copied.texts[0] ?? "";
+  };
+  beforeEach(() => {
+    agentState.store = saved; agentState.failed = false; agentState.asked.length = 0;
+    origins.mockResolvedValue({ top: "https://shop.example", other: 0, since: 1, complete: true, origins: [o("https://ads.test", 2)] });
+  });
+
+  it("is its own line under the engine's figures, counts the whole site's entries, and is in the copied report", async () => {
+    await showTab(web);
+    expect(line()).toMatch(/^Agent storage: [\d.]+ (bytes?|kB) \(2 entries\)$/);
+    expect(root.querySelector(".xray-stored")?.textContent).toContain("Kept on this device");
+    expect(agentState.asked).toContain("https://shop.example");
+    expect(await copy()).toContain(`Kept on this device\n${line()}\n`);
+  });
+
+  it("shows only sizes and counts, never a key or a value", async () => {
+    await showTab(web);
+    for (const secret of ["token", "s3cret-value", "note", "[1,2,3]"]) expect(root.querySelector(".xray-stored")?.textContent).not.toContain(secret);
+    const report = await copy();
+    for (const secret of ["token", "s3cret-value", "note", "/cart"]) expect(report).not.toContain(secret);
+  });
+
+  it("is never read, shown or copied for a private tab", async () => {
+    await showTab({ ...web, private: true });
+    expect(line()).toBeNull();
+    expect(root.textContent).not.toContain("Agent storage");
+    expect(agentState.asked.filter((origin) => origin !== undefined)).toEqual([]);
+    expect(await copy()).not.toContain("Agent storage");
+  });
+
+  it("is never read, shown or copied for a page that is not on the web, or with no tab given", async () => {
+    for (const tab of [{ url: "about:blank" }, { url: "mini://home" }, undefined]) {
+      agentState.asked.length = 0;
+      await showTab(tab);
+      expect(line()).toBeNull();
+      expect(agentState.asked.filter((origin) => origin !== undefined)).toEqual([]);
+      expect(await copy()).not.toContain("Agent storage");
+    }
+  });
+
+  it("says nothing when nothing is saved, so the empty case still reads 'Nothing Mini can see'", async () => {
+    agentState.store = { site: {}, pages: {} };
+    await showTab(web);
+    expect(line()).toBeNull();
+    expect(root.querySelector(".xray-stored")?.textContent).toContain("Nothing Mini can see");
+  });
+
+  it("is still said where the engine cannot show its own figures", async () => {
+    stored.mockReset().mockRejectedValue({ code: "unsupported", message: "no" });
+    await showTab(web);
+    expect(root.querySelector(".xray-stored")?.textContent).toContain("This page's engine can't show this.");
+    expect(line()).toMatch(/^Agent storage: /);
+    expect(root.querySelector(".xray-stored")?.textContent).not.toContain("Nothing Mini can see");
+  });
+
+  it("says plainly when it could not be read", async () => {
+    agentState.store = null; agentState.failed = true;
+    await showTab(web);
+    expect(line()).toBe("Couldn't read what agents saved for this site.");
   });
 });
