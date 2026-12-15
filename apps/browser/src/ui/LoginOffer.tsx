@@ -31,28 +31,49 @@ function LoginOfferReview({ offer, x, y, onClose }: LoginOfferProps) {
   const [msg, setMsg] = useState<string | null>(null);
   const [retryList, setRetryList] = useState(false);
   const reading = useRef(false);
+  const focusAfterRetry = useRef<HTMLButtonElement>();
+  const heading = useRef<HTMLDivElement>(null);
+  const result = useRef<HTMLDivElement>(null);
   const pending = useRef(false);
   const active = useRef(true);
   useLayoutEffect(() => () => { active.current = false; }, []);
+  useLayoutEffect(() => {
+    const from = focusAfterRetry.current;
+    if (retryList || !from) return;
+    focusAfterRetry.current = undefined;
+    const at = from.ownerDocument.activeElement;
+    if (active.current && (at === from || at === from.ownerDocument.body)) {
+      (result.current ?? heading.current)?.focus({ preventScroll: true });
+    }
+  }, [retryList]);
   const [filling, setFilling] = useState(false);
   // The list covers the page; keep the offer as it was until the list closes.
   useEffect(() => holdLoginOffer(), []);
-  const readLogins = async () => {
+  const readLogins = async (trigger?: HTMLButtonElement) => {
     if (!active.current || reading.current) return;
     reading.current = true;
+    const from = trigger && trigger.ownerDocument.activeElement === trigger ? trigger : undefined;
+    const retireRetry = () => {
+      // Move focus only if it stayed on this Retry; never select an action after a list-only read.
+      if (from && from.ownerDocument.activeElement === from) focusAfterRetry.current = from;
+      setRetryList(false);
+    };
     setLogins(null);
     setMsg(null);
-    setRetryList(false);
     try {
       const arr = await mini.vault.list({ site: offer.host });
-      if (active.current) setLogins(arr.map((i) => ({ id: String(i.id), title: String(i.title ?? i.name ?? offer.host), username: i.username ? String(i.username) : undefined })));
+      if (active.current) {
+        setLogins(arr.map((i) => ({ id: String(i.id), title: String(i.title ?? i.name ?? offer.host), username: i.username ? String(i.username) : undefined })));
+        retireRetry();
+      }
     } catch (e) {
       if (!active.current) return;
       const code = e instanceof Error && "code" in e && typeof e.code === "string" ? e.code : "";
       setLogins([]);
       setMsg(code === "capability_not_granted" ? "The Browser may not use your Vault. Allow it in Settings, Apps, Browser."
         : e instanceof Error && e.message ? e.message : "Couldn't load saved logins from Vault.");
-      setRetryList(!listAccessErrors.has(code));
+      if (listAccessErrors.has(code)) retireRetry();
+      else setRetryList(true);
     } finally { reading.current = false; }
   };
   useEffect(() => { void readLogins(); }, [offer.host]);
@@ -82,12 +103,13 @@ function LoginOfferReview({ offer, x, y, onClose }: LoginOfferProps) {
   const notNow = () => { if (active.current) { close(); dismissLoginOffer(); } };
   return (
     <Popup label="Saved logins" x={x} y={y} width={300} onClose={close}>
-      <div class="sec-title">Saved logins for {offer.host}</div>
-      {logins === null && <div class="muted login-offer-note">Looking in Vault…</div>}
-      {logins?.length === 0 && !msg && <div class="muted login-offer-note">No saved login for {offer.host}.</div>}
+      <div ref={heading} class="sec-title" tabIndex={-1}>Saved logins for {offer.host}</div>
+      {logins === null && <div class="muted login-offer-note" role="status">Looking in Vault…</div>}
+      {logins?.length === 0 && !msg && <div ref={result} class="muted login-offer-note" role="status" tabIndex={-1}>No saved login for {offer.host}.</div>}
       {logins?.map((l) => <MenuItem key={l.id} icon="key" sub={l.username} disabled={filling} onClick={() => void fill(l.id)}>{l.title}</MenuItem>)}
-      {msg && <div class="login-offer-note login-offer-error" role="alert">{msg}</div>}
-      {retryList && <Button size="sm" onClick={() => void readLogins()}>Retry saved logins</Button>}
+      {msg && <div ref={result} class="login-offer-note login-offer-error" role="alert" tabIndex={-1}>{msg}</div>}
+      {retryList && <button type="button" class="btn sm" aria-disabled={logins === null || undefined}
+        onClick={e => { if (logins !== null) void readLogins(e.currentTarget); }}>Retry saved logins</button>}
       <div class="login-offer-acts">
         <span class="muted">The page gets the login. The Browser and the model never see it.</span>
         <Button size="sm" kind="ghost" onClick={notNow}>Not now</Button>

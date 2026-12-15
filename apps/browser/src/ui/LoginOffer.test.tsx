@@ -141,6 +141,90 @@ describe("saved-login offer (BRW-31)", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  const startHeldRetry = async (close = vi.fn()) => {
+    type FixtureChoice = { id: string; title: string };
+    let resolve!: (entries: FixtureChoice[]) => void;
+    let reject!: (reason: Error) => void;
+    const promise = new Promise<FixtureChoice[]>((yes, no) => { resolve = yes; reject = no; });
+    const deferred = { resolve, reject };
+    list.mockRejectedValueOnce(new Error("Fixture listing unavailable")).mockReturnValueOnce(promise);
+    await act(() => render(h(LoginOfferPanel, { offer, x: 0, y: 0, onClose: close }), root));
+    await settle();
+    const retry = button("Retry saved logins")!;
+    retry.focus();
+    expect(document.activeElement).toBe(retry);
+    return { retry, deferred, close };
+  };
+
+  it("keeps the same focused read-only retry pending, then lets the user reach the recovered choice", async () => {
+    const { retry, deferred, close } = await startHeldRetry();
+    try {
+      await act(() => { retry.click(); retry.click(); });
+      expect(document.activeElement).toBe(retry);
+      expect(button("Retry saved logins")).toBe(retry);
+      expect(retry.getAttribute("aria-disabled")).toBe("true");
+      expect(document.body.querySelector('[role="status"]')?.textContent).toContain("Looking in Vault");
+      expect(list.mock.calls).toEqual([[{ site: offer.host }], [{ site: offer.host }]]);
+    } finally { await act(async () => deferred.resolve([{ id: "fixture-choice", title: "Fixture choice" }])); }
+    await settle();
+    expect(button("Retry saved logins")).toBeUndefined();
+    expect(document.activeElement?.textContent).toBe("Saved logins for northwind.example");
+    document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    expect(fill).not.toHaveBeenCalled();
+    document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(button("Fixture choice"));
+    expect(fill).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("leaves the same focusable Retry on a second temporary failure", async () => {
+    const { retry, deferred } = await startHeldRetry();
+    await act(() => retry.click());
+    await act(async () => deferred.reject(new Error("Fixture still unavailable")));
+    await settle();
+    expect(button("Retry saved logins")).toBe(retry);
+    expect(document.activeElement).toBe(retry);
+    expect(retry.hasAttribute("aria-disabled")).toBe(false);
+    expect(document.body.querySelector("[role=alert]")?.textContent).toContain("Fixture still unavailable");
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(fill).not.toHaveBeenCalled();
+  });
+
+  it.each(["empty", "access refused"] as const)("moves owned Retry focus to the confirmed non-action result (%s)", async outcome => {
+    const { retry, deferred } = await startHeldRetry();
+    await act(() => retry.click());
+    if (outcome === "empty") await act(async () => deferred.resolve([]));
+    else await act(async () => deferred.reject(Object.assign(new Error("not permitted"), { code: "capability_not_granted" })));
+    await settle();
+    expect(button("Retry saved logins")).toBeUndefined();
+    const message = document.body.querySelector(outcome === "empty" ? '[role="status"]' : '[role="alert"]');
+    expect(message?.textContent).toContain(outcome === "empty" ? "No saved login" : "Allow it in Settings");
+    expect(document.activeElement).toBe(message);
+    expect(fill).not.toHaveBeenCalled();
+  });
+
+  it.each(["moved focus", "replaced popup"] as const)("does not steal focus from an old Retry outcome (%s)", async change => {
+    const { retry, deferred } = await startHeldRetry();
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    try {
+      await act(() => retry.click());
+      if (change === "replaced popup") {
+        list.mockResolvedValueOnce([]);
+        const current = { ...offer, url: "https://other.fixture.invalid/login", host: "other.fixture.invalid" };
+        await act(() => render(h(LoginOfferPanel, { offer: current, x: 0, y: 0, onClose: vi.fn() }), root));
+        await settle();
+      }
+      outside.focus();
+      expect(document.activeElement).toBe(outside);
+      await act(async () => deferred.resolve([{ id: "original-fixture", title: "Original fixture choice" }]));
+      await settle();
+      expect(document.activeElement).toBe(outside);
+      if (change === "replaced popup") expect(button("Original fixture choice")).toBeUndefined();
+      expect(fill).not.toHaveBeenCalled();
+    } finally { outside.remove(); deferred.resolve([]); }
+  });
+
   it("Not now closes the list and stops the offer on this page; closing releases the hold", async () => {
     list.mockResolvedValue([]);
     const onClose = vi.fn();
