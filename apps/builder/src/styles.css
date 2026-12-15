@@ -61,6 +61,20 @@
 .bd-start-send { flex: none; }
 .bd-start-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-15); }
 .bd-start-continue { align-self: center; }
+/* Thread (build plan §2): the chat beside the app. The log scrolls; the composer stays at the bottom. */
+.bd-thread { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.bd-thread-log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-2); }
+.bd-turn { display: flex; flex-direction: column; gap: var(--sp-1); }
+.bd-turn p { margin: 0; }
+.bd-turn-ask { align-self: flex-end; max-width: 85%; padding: var(--sp-1) var(--sp-15); border-radius: var(--r-in); background: var(--fill); white-space: pre-wrap; overflow-wrap: anywhere; }
+.bd-turn-say { overflow-wrap: anywhere; }
+.bd-turn-progress { color: var(--muted); font-size: var(--fs-sm); }
+.bd-turn-problem, .bd-turn-cap { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
+.bd-turn-problem { color: var(--warn-ink); }
+.bd-turn-foot { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.bd-thread-composer { display: flex; align-items: flex-end; gap: var(--sp-15); padding: var(--sp-2); border-top: 1px solid var(--hair); }
+.bd-thread-composer > :first-child { flex: 1; min-width: 0; }
+.bd-thread-send { flex: none; }
 .bd-eye { font-size: var(--fs-meta); letter-spacing: var(--track-body); text-transform: uppercase; color: var(--muted); margin-bottom: var(--sp-1); }
 .bd-title { font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 .bd-act { display: flex; gap: var(--sp-2); }

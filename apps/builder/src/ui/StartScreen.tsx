@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import { Banner, Button, Chip, IconButton, TextArea } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
 import { EXAMPLES } from "../core/examples";
 import type { Draft } from "../core/types";
 import type { ModelStatus } from "../core/app/model";
+import { useEnterSend } from "./useEnterSend";
 
 /** Whether the person has worked on this draft, so Start offers "Continue <name>": a saved project, or a blueprint they changed. */
 export function hasRecentWork(d: Draft): boolean {
@@ -29,25 +30,11 @@ export interface StartScreenProps {
 /** The first screen (build plan §2 Start): one question, one box, three examples. */
 export function StartScreen({ initial = "", recent, model, onSend, onContinue, onChooseModel, onOpenPermissions }: StartScreenProps) {
   const [text, setText] = useState(initial);
-  const boxRef = useRef<HTMLDivElement>(null);
   const send = () => {
     const ask = text.trim();
     if (ask) onSend(ask);
   };
-  // Enter sends and Shift+Enter adds a line. The kit's TextArea takes no key handler, so it is listened to directly.
-  const sendRef = useRef(send);
-  sendRef.current = send;
-  useEffect(() => {
-    const area = boxRef.current?.querySelector("textarea");
-    if (!area) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
-      e.preventDefault();
-      sendRef.current();
-    };
-    area.addEventListener("keydown", onKeyDown);
-    return () => area.removeEventListener("keydown", onKeyDown);
-  }, []);
+  const boxRef = useEnterSend(send);
   const fill = (example: string) => {
     setText(example);
     boxRef.current?.querySelector("textarea")?.focus();

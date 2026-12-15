@@ -1,0 +1,148 @@
+// @vitest-environment happy-dom
+// Thread (build plan §2, phase U2): each ask, what came of it, and the box for the next one.
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Turn } from "../src/core/types";
+import { Thread, type ThreadProps, capsSentence } from "../src/ui/Thread";
+
+let root: HTMLElement;
+beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
+afterEach(() => { render(null, root); root.remove(); });
+
+const turn = (id: string, over: Partial<Turn> = {}): Turn =>
+  ({ id, at: 1, ask: `ask ${id}`, sha: `sha-${id}`, status: "done", fixes: 0, added: [], ...over });
+
+const box = () => {
+  const area = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Ask for a change"]');
+  if (!area) throw new Error("No composer");
+  return area;
+};
+const button = (name: string) =>
+  [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name);
+const buttons = (name: string) =>
+  [...root.querySelectorAll<HTMLButtonElement>("button")].filter((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name);
+const click = async (name: string) => {
+  const b = button(name);
+  if (!b) throw new Error(`No "${name}" button`);
+  await act(async () => { b.click(); });
+};
+const type = async (value: string) => {
+  await act(async () => { box().value = value; box().dispatchEvent(new Event("input", { bubbles: true })); });
+};
+const enter = async () => {
+  await act(async () => { box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+};
+const texts = (sel: string) => [...root.querySelectorAll(sel)].map((e) => e.textContent?.trim());
+
+function show(over: Partial<ThreadProps> = {}) {
+  const props: ThreadProps = { turns: [], head: -1, onSend: vi.fn(), onStop: vi.fn(), ...over };
+  act(() => { render(h(Thread, props), root); });
+  return props;
+}
+
+describe("Thread", () => {
+  it("is a polite live log", () => {
+    show({ turns: [turn("a")], head: 0 });
+    const log = root.querySelector('[role="log"]');
+    expect(log).toBeTruthy();
+    expect(log?.getAttribute("aria-live")).toBe("polite");
+    expect(box().placeholder).toBe("Ask for a change");
+  });
+
+  it("replaces the progress line in place", () => {
+    const base = { onSend: vi.fn(), onStop: vi.fn(), turns: [], head: -1 };
+    show({ ...base, running: { ask: "A timer", progress: "Reading your request…" } });
+    expect(texts(".bd-turn-progress")).toEqual(["Reading your request…"]);
+    show({ ...base, running: { ask: "A timer", progress: "Writing the app… (40 lines)" } });
+    expect(texts(".bd-turn-progress")).toEqual(["Writing the app… (40 lines)"]);
+    expect(texts(".bd-turn-ask")).toEqual(["A timer"]);
+  });
+
+  it("shows the say line, or \"Updated your app.\" when there is none", () => {
+    show({ turns: [turn("a", { say: "Added a streak counter." }), turn("b")], head: 1 });
+    expect(texts(".bd-turn-say")).toEqual(["Added a streak counter.", "Updated your app."]);
+    expect(texts(".bd-turn-ask")).toEqual(["ask a", "ask b"]);
+  });
+
+  it("offers \"Undo this\" on the last turn only", async () => {
+    const onUndo = vi.fn();
+    show({ turns: [turn("a"), turn("b"), turn("c")], head: 2, onUndo });
+    expect(buttons("Undo this")).toHaveLength(1);
+    const last = root.querySelectorAll(".bd-turn")[2];
+    expect(last?.textContent).toContain("Undo this");
+    await click("Undo this");
+    expect(onUndo).toHaveBeenCalledOnce();
+  });
+
+  it("drops \"Undo this\" once the last turn is undone", () => {
+    show({ turns: [turn("a"), turn("b")], head: 0, onUndo: vi.fn() });
+    expect(button("Undo this")).toBeUndefined();
+  });
+
+  it("opens the changes of the turn asked for", async () => {
+    const onShowChanges = vi.fn();
+    show({ turns: [turn("a"), turn("b")], head: 1, onShowChanges });
+    expect(buttons("Show changes")).toHaveLength(2);
+    await act(async () => { buttons("Show changes")[0]?.click(); });
+    expect(onShowChanges).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }));
+  });
+
+  it("says what is still wrong after a failed turn and offers \"Try to fix it\"", async () => {
+    const onFix = vi.fn();
+    show({ turns: [turn("a", { status: "failed" })], head: 0, problem: "The Add button does nothing", onFix });
+    expect(root.textContent).toContain("Something's still wrong: The Add button does nothing");
+    await click("Try to fix it");
+    expect(onFix).toHaveBeenCalledOnce();
+  });
+
+  it("does not offer a fix for a turn that worked", () => {
+    show({ turns: [turn("a")], head: 0, problem: "stale", onFix: vi.fn() });
+    expect(root.textContent).not.toContain("Something's still wrong");
+    expect(button("Try to fix it")).toBeUndefined();
+  });
+
+  it("asks before a change gives the app something new, with Allow and Not now", async () => {
+    const onAllow = vi.fn();
+    const onNotNow = vi.fn();
+    show({ running: { ask: "Remind me", approval: ["notify"] }, onAllow, onNotNow });
+    expect(root.textContent).toContain("This change lets the app show progress and messages in Mini.");
+    await click("Allow");
+    expect(onAllow).toHaveBeenCalledOnce();
+    await click("Not now");
+    expect(onNotNow).toHaveBeenCalledOnce();
+  });
+
+  it("names several capabilities in one plain sentence", () => {
+    expect(capsSentence(["storage.kv", "notify"])).toBe("keep its own data on this Mac and show progress and messages in Mini");
+  });
+
+  it("sends with Enter and clears the box", async () => {
+    const props = show();
+    await type("Make it blue");
+    await enter();
+    expect(props.onSend).toHaveBeenCalledWith("Make it blue");
+    expect(box().value).toBe("");
+  });
+
+  it("turns send into Stop while running, and Stop puts the text back", async () => {
+    const onSend = vi.fn();
+    const onStop = vi.fn();
+    show({ onSend, onStop });
+    await type("Make it blue");
+    await click("Send");
+    expect(box().value).toBe("");
+    show({ onSend, onStop, running: { ask: "Make it blue", progress: "Writing the app…" } });
+    expect(button("Send")).toBeUndefined();
+    await click("Stop");
+    expect(onStop).toHaveBeenCalledOnce();
+    expect(box().value).toBe("Make it blue");
+  });
+
+  it("does not send while a turn runs", async () => {
+    const props = show({ running: { ask: "First" } });
+    await type("Second");
+    await enter();
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+});
