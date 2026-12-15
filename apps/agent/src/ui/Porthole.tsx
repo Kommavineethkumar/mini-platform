@@ -72,7 +72,7 @@ function Ring({ phase, done, total }: { phase: Phase; done: number; total: numbe
 /** The live pictures one card keeps for a run, newest last. */
 export const FRAMES_KEPT = 6;
 
-function usePeek(c: Controller, s: UiState, run: Run, open: boolean): { src: string; stepId: string }[] {
+export function usePeek(c: Controller, s: UiState, run: Run, open: boolean): { src: string; stepId: string }[] {
   const phase = phaseOf(run);
   const place = placeOf(run);
   const action = (s.actions ?? []).filter((a) => /^browser\.screenshot\.v\d+$/.test(a.id) && a.sideEffect === "none").sort((a, b) => b.id.localeCompare(a.id))[0]?.id;

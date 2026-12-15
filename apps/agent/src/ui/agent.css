@@ -805,7 +805,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .ag-mention-menu > .mrow { flex: none; flex-direction: column; align-items: stretch; justify-content: center; gap: 1px; }
 .ag-mention-menu > .mrow > .l { min-width: 0; }
 .ag-mention-menu > .mrow > .l > .t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ag-mention-menu > .mrow > .s { min-width: 0; padding-left: calc(12px + var(--sp-15)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-mention-menu > .mrow > .s { min-width: 0; padding-left: calc(var(--sp-3) + var(--sp-15)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-slash-group { padding: var(--sp-15) var(--sp-2) var(--sp-05); font-size: var(--fs-micro); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .ag-queue-tray { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; padding: var(--sp-15) var(--sp-2); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); font-size: var(--fs-meta); color: var(--ink2); }
 .ag-queue-chip { display: inline-flex; align-items: center; gap: var(--sp-15); max-width: min(320px, 100%); height: 24px; padding: 0 var(--sp-1) 0 9px; border-radius: var(--c-chip-r, var(--r-pill)); background: var(--raised); box-shadow: var(--card-shadow); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1729,6 +1729,23 @@ button.todo-strip:hover { background: var(--hover); }
 .ph-wake li.here .ph-wake-stop { background: var(--agent-wash); color: var(--agent-ink); }
 .ph-wake li.held button { background: var(--sel); color: var(--ink); }
 .ph-wake-more { padding: 0 var(--sp-1); }
+
+/* BrowserPeek: a small floating card with a live picture of the agent's background Browser tab, its title, Show and Stop. */
+.bpeek { align-self: flex-end; width: min(300px, 100%); /* style-ok: the preview card's fixed width, like Aside's */ margin: 0 0 var(--sp-2) auto; padding: var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-2); background: var(--raised); border: 1px solid var(--hair); border-radius: var(--r-xl); box-shadow: var(--pop-shadow); animation: ag-shade-in var(--dur-enter) var(--ease); }
+.bpeek-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.bpeek-dot { width: var(--sp-2); height: var(--sp-2); flex: none; border-radius: var(--r-round); background: var(--agent-ink, var(--accent)); animation: ag-shade-pulse var(--dur-loop) ease-in-out infinite; }
+.bpeek-title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.bpeek-title b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); color: var(--ink); font-size: var(--fs-sm, inherit); }
+.bpeek-host { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); color: var(--muted); }
+.bpeek-glass { position: relative; display: block; width: 100%; aspect-ratio: 16 / 10; padding: 0; border: 1px solid var(--hair); border-radius: var(--r-lg); overflow: hidden; background: var(--wash); cursor: pointer; font: inherit; color: inherit; }
+.bpeek-glass:hover { border-color: var(--hair2); }
+.bpeek-glass:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }
+.bpeek-glass.pic img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+.bpeek-wait { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
+.bpeek-foot { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.bpeek-status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); color: var(--ink2); }
+:root[data-motion="reduced"] .bpeek, :root[data-motion="reduced"] .bpeek-dot { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bpeek, :root:not([data-motion="full"]) .bpeek-dot { animation: none; } }
 
 /* Stain (labs, moonshots.html#stain): stained values on the request card, with the hatch the design gives a stained value; a
    washed or vouched value loses the hatch and keeps a plain outline. Calm warn tone, never danger. */

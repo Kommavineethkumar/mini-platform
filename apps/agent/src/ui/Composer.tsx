@@ -35,6 +35,7 @@ import { runningPlaceholder } from "./shadesModel";
 import { SteerAsk } from "./SteerAsk";
 import { followUpChoiceOf, needsHow, runningWords, sendWhileRunning } from "./steerAskModel";
 import { PortholeCard, usePorthole } from "./Porthole";
+import { BrowserPeek } from "./BrowserPeek";
 import { BoardStrip } from "./BoardStrip";
 import { stainFlavourOf } from "./copy";
 import { useCustomsPaste } from "./CustomsPaste";
@@ -1435,6 +1436,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       {/* Labs: Live board (off by default): which board the task is drawn on, where it stands, and its controls. */}
       <BoardStrip c={c} s={s} />
       {porthole ? <PortholeCard c={c} s={s} fallback={<TodoList items={c.todoItems()} />} /> : <TodoList items={c.todoItems()} />}
+      {/* A live preview of the agent's background Browser tab, with Show and Stop (BrowserPeek.tsx); Porthole has its own. */}
+      {!porthole && <BrowserPeek c={c} s={s} />}
       {s.ensemble && !shades && (
         <div class="ensemble-badge" role="status">
           <Icon name="users" size={12} />
