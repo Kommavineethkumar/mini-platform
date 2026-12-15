@@ -28,6 +28,7 @@ vi.mock("../mini", async (importOriginal) => ({
 vi.mock("../agentGuard", () => ({ assertNotStopped: vi.fn(), mustBeDriving: vi.fn(), pickTab: vi.fn() }));
 
 import { AgentStorageSection } from "./AgentStorageSection";
+import { AGENT_STORAGE_CLEARED_COMMAND } from "./useAgentStorage";
 
 const KEY = "browser.agentStorage.https://shop.example";
 let root: HTMLElement;
@@ -137,6 +138,20 @@ describe("Agent storage in Site information", () => {
     await flush();
     expect(root.textContent).not.toContain("entries saved by agents");
     expect(kv.get.mock.calls).toEqual([[KEY], [KEY]]);
+  });
+
+  it("reads again when the shell says Settings deleted agent storage", async () => {
+    await show({ url: "https://shop.example/cart" });
+    expect(root.textContent).toContain("2 entries saved by agents");
+    data.delete(KEY);
+    // Other commands (a shortcut, a menu item) are not about what is saved.
+    kv.get.mockClear();
+    await act(async () => { for (const f of listeners.get("command") ?? []) f({ name: "browser.reload", args: {} }); });
+    expect(kv.get).not.toHaveBeenCalled();
+    await act(async () => { for (const f of listeners.get("command") ?? []) f({ name: AGENT_STORAGE_CLEARED_COMMAND, args: {} }); });
+    await flush();
+    expect(kv.get).toHaveBeenCalled();
+    expect(root.textContent).not.toContain("2 entries saved by agents");
   });
 
   it("says plainly when it cannot read", async () => {

@@ -113,6 +113,18 @@ export function startClearedRelay(): () => void {
   };
 }
 
+/** The command that tells the Browser agent storage was deleted (the same name as `AGENT_STORAGE_CLEARED_COMMAND` in the Browser's ui/useAgentStorage.ts). */
+export const AGENT_STORAGE_CLEARED_COMMAND = "agentStorage.cleared";
+
+/**
+ * Tell this window's ready Browser frames that agent storage was deleted, so an open Agent storage view, Site information and the
+ * X-ray line read again. The host also sends one `storage.changed` word naming the agent storage prefix, which reaches every
+ * window; this is the shell's own, immediate word to the frames it holds, and it does not wait for Look again, which is about history.
+ */
+export function tellBrowsersAgentStorageCleared(): void {
+  broadcast({ type: "command", name: AGENT_STORAGE_CLEARED_COMMAND, args: {} }, (c) => c.appId === BROWSER_APP);
+}
+
 /**
  * Delete browsing data through the host, then tell the Browser what went. Answers the host's own count and, when Half-remembered's
  * layout history kept pages from that range, how many it took out (`layoutPages`, state/recallBrowsingCleared.ts), so the history
@@ -122,6 +134,7 @@ export async function clearBrowsingHistory(b: ClearBrowsingBody = {}): Promise<{
   const until = Date.now();
   const r = await api.clearBrowsingHistory(b);
   void tellBrowsersCleared(b, until);
+  if (b.agentStorage) tellBrowsersAgentStorageCleared();
   const pages = forgetBrowsedLayouts({ ...(b.since !== undefined ? { since: b.since } : {}), until, ...(b.agentOnly ? { agentOnly: true } : {}) });
   return pages ? { ...r, layoutPages: pages } : r;
 }

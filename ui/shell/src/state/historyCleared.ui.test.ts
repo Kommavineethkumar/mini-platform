@@ -27,7 +27,7 @@ vi.stubGlobal("BroadcastChannel", FakeChannel);
 
 const { api } = await import("../api/client");
 const { BROWSER_APP } = await import("./labs");
-const { HISTORY_CLEARED_CHANNEL, HISTORY_CLEARED_COMMAND, clearBrowsingHistory, clearedArgs, readClearedWord, relayClearedWord, startClearedRelay, tellBrowsersCleared } = await import("./historyCleared");
+const { AGENT_STORAGE_CLEARED_COMMAND, HISTORY_CLEARED_CHANNEL, HISTORY_CLEARED_COMMAND, clearBrowsingHistory, clearedArgs, readClearedWord, relayClearedWord, startClearedRelay, tellBrowsersCleared } = await import("./historyCleared");
 
 const lookAgain = (on: unknown) => vi.spyOn(api, "settings").mockImplementation(async (id: string) => (id === BROWSER_APP ? { labsLookAgain: on } : {}));
 
@@ -82,6 +82,32 @@ describe("clearBrowsingHistory", () => {
     await expect(clearBrowsingHistory({})).rejects.toThrow("no");
     await new Promise((r) => setTimeout(r, 0));
     expect(broadcast).not.toHaveBeenCalled();
+  });
+});
+
+describe("agent storage cleared", () => {
+  const agentWords = () => broadcast.mock.calls.filter((c) => (c[0] as { name?: string }).name === AGENT_STORAGE_CLEARED_COMMAND);
+
+  it("tells the Browser frames once the host cleared it, without waiting for Look again", async () => {
+    lookAgain(false);
+    vi.spyOn(api, "clearBrowsingHistory").mockResolvedValue({ cleared: 3, agentStorage: 2 });
+    expect(await clearBrowsingHistory({ agentStorage: true })).toEqual({ cleared: 3, agentStorage: 2 });
+    expect(agentWords()).toHaveLength(1);
+    expect(agentWords()[0]?.[0]).toEqual({ type: "command", name: AGENT_STORAGE_CLEARED_COMMAND, args: {} });
+    // Only Browser frames are told.
+    const only = agentWords()[0]?.[1] as (c: { appId: string }) => boolean;
+    expect(only({ appId: BROWSER_APP })).toBe(true);
+    expect(only({ appId: "dev.mini.files" })).toBe(false);
+  });
+
+  it("says nothing when agent storage was not part of the clear, or when the host refused it", async () => {
+    lookAgain(true);
+    vi.spyOn(api, "clearBrowsingHistory").mockResolvedValueOnce({ cleared: 1 });
+    await clearBrowsingHistory({});
+    vi.spyOn(api, "clearBrowsingHistory").mockRejectedValueOnce(new Error("no"));
+    await expect(clearBrowsingHistory({ agentStorage: true })).rejects.toThrow("no");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(agentWords()).toHaveLength(0);
   });
 });
 

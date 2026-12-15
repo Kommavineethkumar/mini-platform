@@ -6,6 +6,14 @@ import { agentStorageKey, readSiteStorage, type AgentSiteStore } from "../agentS
 import { KV } from "../core/types";
 import { mini } from "../mini";
 
+/**
+ * The command the shell sends when Settings > Privacy deleted agent storage (the same name as `AGENT_STORAGE_CLEARED_COMMAND` in
+ * ui/shell/src/state/historyCleared.ts). The host also says so with one `storage.changed` word naming the prefix (handled below);
+ * this command is the shell's own word to the Browser frames it holds, so an open Agent storage view, Site information and the
+ * X-ray line learn that what they show is gone even when the host's word is late or was missed.
+ */
+export const AGENT_STORAGE_CLEARED_COMMAND = "agentStorage.cleared";
+
 export interface AgentStorageRead {
   /** What is kept for the site; null until the first read, and while there is no site. */
   store: AgentSiteStore | null;
@@ -55,7 +63,10 @@ export function useAgentStorage(origin: string | undefined): AgentStorageRead {
     // A view that missed words while it was away (asleep, or behind a busy host) reads again when it is back.
     const offHello = mini.on("hello", again);
     const offLagged = mini.on("events.lagged", again);
-    return () => { latest.current++; offChanged?.(); offHello?.(); offLagged?.(); };
+    const offCleared = mini.on("command", (cmd: { name?: string } | null | undefined) => {
+      if (cmd?.name === AGENT_STORAGE_CLEARED_COMMAND) again();
+    });
+    return () => { latest.current++; offChanged?.(); offHello?.(); offLagged?.(); offCleared?.(); };
   }, [origin, reload]);
   // Answers about another site are not shown, even for the one render before the effect above clears them.
   const current = origin && answer?.origin === origin ? answer : null;
