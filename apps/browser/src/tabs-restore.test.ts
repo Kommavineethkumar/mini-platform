@@ -380,3 +380,230 @@ it("keeps remembered pin passages with real epoch timestamps through tab changes
     home: { url: home, spot, more: [{ id: "second", spot: second }] },
   });
 });
+
+describe("scope-bound reviewed background tabs", () => {
+  const address = "https://reviewed-tab.fixture.invalid/guide";
+  const profile = "project-reviewed";
+  async function setup(selection: "active" | "empty" | "snoozed" | "private-only" = "active") {
+    const { S, mini } = await start();
+    const ps = await import("./profileState");
+    ps.profiles.value = [{ key: "reviewed", projectId: "project-a", name: "Reviewed", createdAt: 1 }];
+    ps.newTabIdentity.value = { kind: "project", key: "different-default" };
+    const first = { account: "account-a", org: "org-a", workspace: "workspace-a", project: "project-a" };
+    let context = first;
+    let review = true;
+    const listeners = new Set<() => void>();
+    const current = vi.spyOn(mini, "context", "get").mockImplementation(() => context);
+    const listen = vi.spyOn(mini, "on").mockImplementation((type, listener) => {
+      if (type !== "context") throw new Error("Unexpected guarded-tab fixture event");
+      const changed = () => listener({ ...context, type: "context", at: Date.now() });
+      listeners.add(changed);
+      return () => { listeners.delete(changed); };
+    });
+    const seeded = (id: string): TabsState => ({
+      tabs: [{ id, url: "https://existing.fixture.invalid/", title: id, pinned: false, private: false, agent: false, lastActive: 1 }],
+      groups: [], activeId: id, rev: 1,
+    });
+    const a = seeded("a-home");
+    const privateTab = { ...a.tabs[0]!, id: "a-private", private: true };
+    if (selection === "empty" || selection === "private-only") { a.tabs = []; a.activeId = null; }
+    if (selection === "snoozed") a.tabs[0]!.snoozedUntil = Date.now() + 60_000;
+    const privateRows = selection === "private-only" ? { tabs: [privateTab], rev: 1 } : undefined;
+    const saved = new Map<string, TabsState>([[first.workspace, a], ["workspace-b", seeded("b-home")]]);
+    S.tabs.value = structuredClone(privateRows ? { ...a, tabs: privateRows.tabs, activeId: privateTab.id } : a);
+    type Gate = { entered: Promise<void>; release: () => void; wait: () => Promise<void> };
+    const gate = (): Gate => {
+      let release!: () => void, enter!: () => void;
+      const done = new Promise<void>(resolve => { release = resolve; });
+      const entered = new Promise<void>(resolve => { enter = resolve; });
+      return { release, entered, wait: async () => { enter(); await done; } };
+    };
+    let nextRead: Gate | undefined;
+    let nextCAS: { gate: Gate; conflict: boolean } | undefined;
+    const get = vi.spyOn(mini.kv, "get").mockImplementation(async (key, workspace) => {
+      if (workspace !== context.workspace) throw new Error("Fixture guarded Browser read context changed");
+      const value = key === KV.tabs ? structuredClone(saved.get(workspace))
+        : key === KV.private && workspace === first.workspace ? structuredClone(privateRows) : undefined;
+      if (key === KV.tabs && nextRead) {
+        const pause = nextRead;
+        nextRead = undefined;
+        await pause.wait();
+      }
+      return value;
+    });
+    const swap = async (key: string, _expected: unknown, next: unknown, workspace?: string) => {
+      if (key !== KV.tabs || workspace !== context.workspace) throw new Error("Fixture guarded Browser commit context changed");
+      const pause = nextCAS;
+      nextCAS = undefined;
+      if (!pause?.conflict) saved.set(workspace, structuredClone(next as TabsState));
+      if (pause) await pause.gate.wait();
+      return !pause?.conflict;
+    };
+    const atomic = mini.kv as { compareExchange: NonNullable<typeof mini.kv.compareExchange> };
+    const exchange = vi.spyOn(atomic, "compareExchange").mockImplementation(swap);
+    const bridge: { cap(capability: string, op: string, args: unknown): Promise<unknown> } = mini;
+    const cap = vi.spyOn(bridge, "cap").mockImplementation(async (_cap, op, args) => {
+      if (op !== "compareExchange") throw new Error("Unexpected ordinary-tab fixture capability");
+      const a = args as { key: string; expected: { value: unknown }; replacement: { value: unknown }; expectedWorkspace?: string };
+      return { swapped: await swap(a.key, a.expected.value, a.replacement.value, a.expectedWorkspace) };
+    });
+    const set = vi.spyOn(mini.kv, "set").mockResolvedValue();
+    const change = (next: Partial<typeof first>) => {
+      context = { ...first, ...next };
+      for (const cb of listeners) cb();
+    };
+    return {
+      S, mini, first, saved, change, get, exchange, cap, set,
+      retireReview: () => { review = false; },
+      pauseRead: () => nextRead = gate(),
+      pauseCAS: (conflict: boolean) => { const pause = gate(); nextCAS = { gate: pause, conflict }; return pause; },
+      open: (identity: string | null = profile) => S.commitReviewedBackgroundTab(address, identity, () => review),
+      seen: () => [...saved].filter(([, state]) => state.tabs.some(tab => tab.url === address)).map(([workspace]) => workspace),
+      close: () => { current.mockRestore(); listen.mockRestore(); get.mockRestore(); exchange.mockRestore(); cap.mockRestore(); set.mockRestore(); },
+    };
+  }
+
+  it("never saves the approved A page into B after an unrelated queue slot", async () => {
+    const f = await setup();
+    const gate = f.pauseRead();
+    try {
+      const ordinary = f.S.dispatch({ type: "open", id: "ordinary", url: "mini://newtab", now: 2 });
+      await gate.entered;
+      const asked = f.open();
+      f.change({ workspace: "workspace-b", project: "project-b" });
+      gate.release();
+      await ordinary;
+      const result = await asked;
+      expect(f.seen(), "no reviewed URL may enter workspace B from A").toEqual([]);
+      expect(result).toBeUndefined();
+      expect(f.exchange).not.toHaveBeenCalled();
+      expect(f.S.tabs.peek().tabs.some(tab => tab.url === address)).toBe(false);
+    } finally { gate.release(); f.close(); }
+  });
+
+  it.each(["workspace", "project", "account", "org", "away and back", "review"] as const)(
+    "retires a reviewed tab during a guarded read (%s)", async changed => {
+      const f = await setup();
+      const gate = f.pauseRead();
+      try {
+        const asked = f.open();
+        await gate.entered;
+        const paintedBefore = f.S.tabs.peek().tabs.some(tab => tab.url === address);
+        if (changed === "review") f.retireReview();
+        else if (changed === "away and back") { f.change({ project: "intermediate" }); f.change({}); }
+        else f.change({ [changed]: "different" });
+        gate.release();
+        const result = await asked;
+        expect(f.seen()).toEqual([]);
+        expect(paintedBefore).toBe(false);
+        expect(result).toBeUndefined();
+        expect(f.exchange).not.toHaveBeenCalled();
+        expect(f.set).not.toHaveBeenCalled();
+      } finally { gate.release(); f.close(); }
+    },
+  );
+
+  it("does not retry a conflicting reviewed tab save once the context changed", async () => {
+    const f = await setup();
+    const gate = f.pauseCAS(true);
+    try {
+      const asked = f.open();
+      await gate.entered;
+      const reads = f.get.mock.calls.length;
+      f.change({ project: "different" });
+      gate.release();
+      expect(await asked).toBeUndefined();
+      expect(f.exchange).toHaveBeenCalledTimes(1);
+      expect(f.get).toHaveBeenCalledTimes(reads);
+      expect(f.seen()).toEqual([]);
+      expect(f.S.tabs.peek().tabs.some(tab => tab.url === address)).toBe(false);
+    } finally { gate.release(); f.close(); }
+  });
+
+  it("does not publish into B after an acknowledged A write returns", async () => {
+    const f = await setup();
+    const gate = f.pauseCAS(false);
+    try {
+      const asked = f.open();
+      await gate.entered;
+      f.change({ workspace: "workspace-b", project: "project-b" });
+      f.S.tabs.value = structuredClone(f.saved.get("workspace-b")!);
+      gate.release();
+      expect(await asked).toBeUndefined();
+      expect(f.seen()).toEqual([f.first.workspace]);
+      expect(f.S.tabs.peek().tabs.map(t => t.id)).toEqual(["b-home"]);
+      expect(f.exchange).toHaveBeenCalledTimes(1);
+    } finally { gate.release(); f.close(); }
+  });
+
+  it.each([null, profile])("commits exactly one reviewed background tab with profile %s", async identity => {
+    const f = await setup();
+    const gate = f.pauseCAS(false);
+    try {
+      const asked = f.open(identity);
+      await gate.entered;
+      expect(f.S.tabs.peek().tabs.map(t => t.id)).toEqual(["a-home"]);
+      gate.release();
+      const id = await asked;
+      expect(id).toBeDefined();
+      const checkTab = (state?: TabsState) => {
+        expect(state?.activeId).toBe("a-home");
+        expect(state?.tabs.map(t => t.id)).toEqual(["a-home", id]);
+        expect(state?.tabs[1]).toMatchObject({ id, url: address, private: false, agent: false });
+        expect(state?.tabs[1]?.profile).toBe(identity ?? undefined);
+      };
+      checkTab(f.saved.get(f.first.workspace));
+      checkTab(f.S.tabs.peek());
+      expect(f.exchange).toHaveBeenCalledTimes(1);
+      expect(f.exchange.mock.calls[0]?.[3]).toBe(f.first.workspace);
+      expect(f.set).not.toHaveBeenCalled();
+      expect(f.cap).not.toHaveBeenCalled();
+    } finally { gate.release(); f.close(); }
+  });
+
+  it.each(["empty", "snoozed", "private-only"] as const)(
+    "restores a reviewed tab in the background after restart (%s public selection)", async selection => {
+      const f = await setup(selection);
+      let stored: TabsState | undefined;
+      let id: string | undefined;
+      try {
+        id = await f.open(null);
+        stored = f.saved.get(f.first.workspace);
+        expect(id).toBeDefined();
+        expect(stored?.tabs.some(tab => tab.id === id && tab.url === address)).toBe(true);
+        expect(f.S.tabs.peek().activeId).not.toBe(id);
+        if (selection === "private-only") expect(f.S.tabs.peek().activeId).toBe("a-private");
+        expect(f.exchange).toHaveBeenCalledExactlyOnceWith(KV.tabs, expect.anything(), stored, f.first.workspace);
+      } finally { f.close(); }
+
+      // A fresh Browser module graph and its real boot path read the exact saved public root.
+      await f.mini.kv.set(KV.tabs, stored);
+      const restarted = await start();
+      expect(restarted.S.tabs.peek().tabs.some(tab => tab.id === id)).toBe(true);
+      expect(restarted.S.tabs.peek().activeId).toBeNull();
+      expect(stored?.activeId).toBeNull();
+    },
+  );
+
+  it("keeps the ordinary tab save fallback when no public tab was active", async () => {
+    const f = await setup("empty");
+    try {
+      await f.S.dispatch({ type: "open", id: "ordinary-background", url: "mini://newtab", activate: false, now: 9 });
+      expect(f.saved.get(f.first.workspace)?.activeId).toBe("ordinary-background");
+      expect(f.cap).toHaveBeenCalledTimes(1);
+      expect(f.exchange).not.toHaveBeenCalled();
+    } finally { f.close(); }
+  });
+
+  it("never uses unguarded storage if the reviewed commit cannot be confirmed", async () => {
+    const f = await setup();
+    try {
+      f.exchange.mockResolvedValueOnce(undefined);
+      await expect(f.open()).rejects.toThrow("could not confirm the reviewed tab");
+      expect(f.set).not.toHaveBeenCalled();
+      expect(f.cap).not.toHaveBeenCalled();
+      expect(f.seen()).toEqual([]);
+      expect(f.S.tabs.peek().tabs.some(tab => tab.url === address)).toBe(false);
+    } finally { f.close(); }
+  });
+});

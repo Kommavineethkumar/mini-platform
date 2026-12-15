@@ -12,6 +12,8 @@ import { isInternal, isWebUrl, parseCustomSearch, parseInput, parseUrl, searchNa
 import { loadIcons } from "./icons";
 import { loadAskedFrom, loadDownloads, loadSitePerms, quietToast } from "./live";
 import { mini, ready as miniReady, standalone, viewInstance, viewParams } from "./mini";
+import { validKey } from "./core/identity";
+import { profiles, projectsSupported } from "./profileState";
 import { loadThumbs } from "./thumbs";
 
 export const instanceId = viewInstance;
@@ -153,9 +155,8 @@ async function restoreMaybeSharded(raw: unknown, key: string, kind: "shared" | "
  * saves and live refreshes need all shards so incomplete storage cannot displace a known session.
  * Compare-and-swap needs the original root values.
  */
-async function readSavedTabs(withPrivate: boolean, requireCompleteShards = false) {
+async function readSavedTabs(withPrivate: boolean, requireCompleteShards = false, workspace = mini.context?.workspace) {
   // Each compare-and-swap attempt needs a fresh host read, including writes from another pane.
-  const workspace = mini.context?.workspace;
   const [rawShared, rawPriv] = await Promise.all([mini.kv.get<unknown>(KV.tabs, workspace), withPrivate ? mini.kv.get<unknown>(KV.private, workspace) : null]);
   if (workspace !== mini.context?.workspace) throw new Error("The tabs workspace changed.");
   const [shared, priv] = await Promise.all([
@@ -224,17 +225,32 @@ async function writeMaybeSharded(
   return writeTabs(key, rawExpected, root);
 }
 
-async function saveTabs(actions: TabAction[], local: TabsState): Promise<TabsState> {
-  const workspace = mini.context?.workspace;
-  const writeTabs = workspaceWriter(workspace);
+type ReviewedTabWrite = { id: string; workspace: string; check(): void };
+
+async function saveTabs(actions: TabAction[], local: TabsState, reviewed?: ReviewedTabWrite): Promise<TabsState> {
+  const workspace = reviewed?.workspace ?? mini.context?.workspace;
+  const writeTabs = reviewed ? async (key: string, expected: unknown, value: unknown) => {
+    reviewed.check();
+    const swapped = await mini.kv.compareExchange?.(key, expected, value, reviewed.workspace);
+    if (typeof swapped !== "boolean") throw new Error("Mini could not confirm the reviewed tab.");
+    return swapped;
+  } : workspaceWriter(workspace);
   let sharedCommitted: { before: TabsState } | undefined;
   for (let attempt = 0; attempt < TAB_WRITE_ATTEMPTS; attempt++) {
     if (workspace !== mini.context?.workspace) throw new Error("The tabs workspace changed.");
-    const { rawShared, rawPriv, shared, priv } = await readSavedTabs(true, true);
+    reviewed?.check();
+    const { rawShared, rawPriv, shared, priv } = await readSavedTabs(true, true, workspace);
+    reviewed?.check();
     // A private conflict replays against the pre-write public state. A mixed batch's public changes commit only once.
     const base = combineTabs(sharedCommitted ? sharedCommitted.before : shared, priv, local);
+    if (reviewed && findTab(base.tabs, reviewed.id)) throw new Error("The reviewed tab already exists.");
     const next = actions.reduce(tabsReducer, base);
     const split = splitPrivate(next);
+    // A reviewed open must be a single atomic public write, never a partially stored overflow shard.
+    if (reviewed && (split.shared.tabs.length > SHARD_CHUNK_TABS || !same(split.priv, priv.tabs) ||
+        (rawShared && typeof rawShared === "object" && "shards" in rawShared && rawShared.shards !== 0))) {
+      throw new Error("Mini could not save the reviewed tab in one change.");
+    }
     const rev = Math.max(base.rev + 1, next.rev);
     let savedShared = shared;
     if (!sharedCommitted) {
@@ -245,7 +261,7 @@ async function saveTabs(actions: TabAction[], local: TabsState): Promise<TabsSta
       const storedMatch = storedActive ? findTab(publicTabs, storedActive) : undefined;
       let activeId: string | null = (splitActive && !splitActive.snoozedUntil ? splitActive.id : null)
         ?? (storedMatch && !storedMatch.snoozedUntil ? storedMatch.id : null);
-      if (activeId === null) {
+      if (activeId === null && !reviewed) {
         // Single-pass MRU scan (avoids allocating and sorting a 5,000-element array on save).
         let best: Tab | null = null;
         for (const t of publicTabs) {
@@ -337,6 +353,48 @@ export function dispatch(...given: TabAction[]): Promise<TabsState> {
   const saved = tabSaves.add(actions);
   tabs.value = actions.reduce(tabsReducer, local);
   return saved;
+}
+
+/**
+ * Open one deliberately reviewed web page in a background tab. The caller owns the exact visit
+ * check. Project profiles are explicit; null is Personal, never the current new-tab preference.
+ * An already accepted atomic write stays in its original workspace, but is not published into a new view.
+ */
+export async function commitReviewedBackgroundTab(url: string, profile: string | null, reviewCurrent: () => boolean): Promise<string | undefined> {
+  const context = () => {
+    const c = mini.context;
+    return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project]);
+  };
+  const workspace = mini.context?.workspace;
+  const origin = context();
+  const key = profile?.startsWith("project-") ? profile.slice(8) : "";
+  const profileAvailable = () => profile === null ||
+    (validKey(key) && projectsSupported.peek() && profiles.peek().some(p => p.key === key));
+  if (!workspace || !isWebUrl(url) || !profileAvailable()) return;
+  let retired = false;
+  const off = mini.on("context", () => { if (context() !== origin) retired = true; });
+  const stale = new Error("The reviewed Browser tab is no longer current.");
+  const current = () => !retired && context() === origin && reviewCurrent() && profileAvailable();
+  const check = () => { if (!current()) throw stale; };
+  try {
+    check();
+    const id = uid("t");
+    // Flush immediately into the same queue; reviewed actions never join its optimistic batches.
+    void tabSaves.flush();
+    return await enqueue(async () => {
+      check();
+      const local = pendingTabs.length ? settledTabs : tabs.peek();
+      const actions = topOpens([{ type: "open", id, url, activate: false, now: Date.now(), ...(profile ? { profile } : {}) }], settings.peek().newTabsOnTop);
+      const saved = await saveTabs(actions, local, { id, workspace, check });
+      check();
+      const result = findTab(saved.tabs, id);
+      if (!result || result.url !== url || (result.profile ?? null) !== profile) return;
+      publishTabs(saved);
+      return id;
+    });
+  } catch (error) {
+    if (error !== stale && current()) throw error;
+  } finally { off(); }
 }
 
 /** Store tab changes still waiting for their debounce. Called on pagehide, a hidden page and beforeunload. */
