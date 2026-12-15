@@ -9,13 +9,20 @@ import { setAccount } from "./portal";
 import { normDecision, type EscDecision } from "./escalation";
 import { blockedElsewhere, blockedOrderIds, decisionsByOrder, isBlocked, runNeeds, runWorkspace } from "./controlRoomRuns";
 
-const fx = vi.hoisted(() => ({ request: vi.fn(), openView: vi.fn(), go: vi.fn(), viewer: { account: "fixture", id: "u_me" } }));
+const fx = vi.hoisted(() => {
+  const defaultViewer = () => ({ account: "fixture", id: "u_me", org: "org-1", origin: "https://portal.test",
+    role: "member", operator: false, teams: [] as { id: string; role: string | null }[] });
+  return { request: vi.fn(), fresh: vi.fn(), openView: vi.fn(), go: vi.fn(), defaultViewer, viewer: defaultViewer() };
+});
 vi.mock("./session", () => ({
-  useSession: () => ({ account: fx.viewer.account, org: { id: "org-1" }, me: { user: { id: fx.viewer.id } }, go: fx.go }),
+  useSession: () => ({
+    account: fx.viewer.account, org: { id: fx.viewer.org, workspaces: fx.viewer.teams }, me: { user: { id: fx.viewer.id } },
+    portalOrigin: fx.viewer.origin, role: fx.viewer.role, isOperator: fx.viewer.operator, go: fx.go,
+  }),
 }));
 vi.mock("@mini/sdk", async (orig) => ({
   ...(await orig<typeof import("@mini/sdk")>()),
-  mini: { portal: { request: fx.request }, ui: { openView: fx.openView }, on: () => () => {}, activeInterval: () => () => {}, onActive: () => () => {} },
+  mini: { request: fx.fresh, portal: { request: fx.request }, ui: { openView: fx.openView }, on: () => () => {}, activeInterval: () => () => {}, onActive: () => () => {} },
 }));
 import { ControlRoom } from "./sections/ControlRoom";
 
@@ -72,7 +79,8 @@ describe("run desk helpers", () => {
 const root = document.createElement("div");
 let decisions: unknown[];
 beforeEach(() => {
-  fx.viewer = { account: "fixture", id: "u_me" };
+  fx.viewer = fx.defaultViewer();
+  fx.fresh.mockReset().mockRejectedValue(new Error("Unexpected direct Portal read."));
   setAccount("fixture");
   decisions = [decision(), decision({ id: "d2", workOrderId: "order-elsewhere", decisionRef: "Close books" })];
   fx.openView.mockReset();
@@ -306,4 +314,171 @@ describe("#3419 Control Room evidence", () => {
     expect(dates()).toEqual([stamp(checked + 60_000)]);
     expect(roomCalls().map(([account]) => account)).toEqual(["fixture", "fixture", fx.viewer.account]);
   });
+});
+
+const accessIdentity = {
+  v: 1, orgId: "org-1", workOrderId: "order-a", decisionId: "d1", deciderWorkspaceId: "w_fin",
+  escalatedAt: ran, routeCount: 1, acknowledgedAt: ping, checkedAt: checked, status: "eligible",
+};
+const accessPath = "/api/v1/portal/fixture/orgs/org-1/work-orders/order-a/blocked-decisions/d1/decision-access" +
+  `?deciderWorkspaceId=w_fin&escalatedAt=${ran}&routeCount=1&acknowledgedAt=${ping}`;
+const accessDecision = () => {
+  const d = decision();
+  return { ...d, escalation: { ...(d.escalation as object), at: ran, acknowledgedAt: ping, routeCount: 1 } };
+};
+
+function accessDesk() {
+  fx.viewer.teams = [{ id: "fixture/w_fin", role: "admin" }, { id: "w_sibling", role: "admin" }];
+  const context = { first: accessDecision() };
+  fx.request.mockImplementation(async (_account: string, method: string, path: string) => {
+    if (method !== "GET") throw new Error("Checking decision access must not write.");
+    if (path.endsWith("/control-room")) return {
+      at: checked, orders: [order("order-a", "Export ledger", [run()]), order("order-b", "Reconcile ledger", [])],
+    };
+    const second = { ...accessDecision(), id: "d2", workOrderId: "order-b" }; // same displayed decision, different order
+    if (path.endsWith("/blocked-decisions")) return { decisions: [context.first, second] };
+    if (path.endsWith("?workOrderId=order-a")) return { decisions: [context.first] };
+    if (path.endsWith("?workOrderId=order-b")) return { decisions: [second] };
+    throw new Error("Unexpected fixture request: " + path);
+  });
+  return context;
+}
+
+async function openAcknowledged(title = "Export ledger") {
+  await openExact(title);
+  await vi.waitFor(() => expect(root.textContent).toContain("Acknowledged by Ines Ferreira"));
+}
+const confirmable = () => button("Check decision access");
+const noAccessButton = () => expect(() => confirmable()).toThrow(/Missing Check decision access/);
+
+describe("#3424 exact acknowledged decision access", () => {
+  it("checks only once per deliberate click, without changing the receipt or an independent decision", async () => {
+    accessDesk();
+    const pending = held();
+    fx.fresh.mockReturnValueOnce(pending.reply).mockResolvedValueOnce({ ...accessIdentity, status: "ineligible", checkedAt: checked + 1000 });
+    await openAcknowledged();
+    expect(root.textContent).toContain("This is not a decision");
+    expect(dates()).toEqual([stamp(checked), stamp(ping)]);
+    expect(fx.fresh).not.toHaveBeenCalled();
+    const normalCalls = fx.request.mock.calls.length;
+    const control = confirmable();
+    await act(async () => { control.click(); control.click(); });
+    expect(fx.fresh.mock.calls).toEqual([["GET", accessPath, undefined, { cache: "no-store" }]]);
+    expect(button("Checking decision access…")).toHaveProperty("disabled", true);
+    expect(root.textContent).not.toContain("had access to decide");
+    await act(async () => { pending.release(accessIdentity); });
+    await vi.waitFor(() => expect(root.textContent).toContain("owner had access to decide"));
+    expect(root.textContent).toContain("This check does not record a decision.");
+    await act(async () => { confirmable().click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("owner did not have access to decide"));
+    expect(root.textContent).toContain("Acknowledged by Ines Ferreira");
+    expect(dates()).toEqual([stamp(checked), stamp(ping), stamp(checked + 1000)]);
+    expect(fx.fresh.mock.calls).toEqual(Array(2).fill(["GET", accessPath, undefined, { cache: "no-store" }]));
+    expect(fx.request.mock.calls).toHaveLength(normalCalls);
+  });
+
+  it("requires the exact deciding team's manager, not control of the requesting team or Can decide", async () => {
+    const entry = accessDesk();
+    entry.first = { ...entry.first, kind: "acceptance", callerCanDecide: true };
+    fx.viewer.teams = [{ id: "w_sibling", role: "admin" }, { id: "w_plat", role: "admin" }, { id: "w_fin", role: "member" }];
+    await openAcknowledged();
+    noAccessButton();
+    expect(button("Approve")).toBeDefined(); // ordinary accepted decision actions are unchanged
+    fx.viewer.role = "guest";
+    fx.viewer.teams = [{ id: "w_fin", role: "admin" }];
+    await paintRoom();
+    noAccessButton();
+    fx.viewer.role = "admin";
+    fx.viewer.teams = [{ id: "w_sibling", role: "admin" }];
+    await paintRoom();
+    noAccessButton(); // no exact visible workspace
+    fx.viewer.teams = [{ id: "w_fin", role: null }];
+    await paintRoom();
+    expect(confirmable()).toBeDefined(); // normal org-admin case, independent of workspace member role
+    expect(fx.fresh).not.toHaveBeenCalled();
+  });
+
+  it("replaces an earlier success with unknown on malformed or unavailable receipts without hiding the acknowledgment", async () => {
+    accessDesk();
+    fx.fresh.mockResolvedValueOnce(accessIdentity)
+      .mockResolvedValueOnce({ ...accessIdentity, routeCount: 2 })
+      .mockResolvedValueOnce({ ...accessIdentity, checkedAt: ping - 1 })
+      .mockRejectedValueOnce({ status: 503, code: "unavailable", message: "fixture private debug text" })
+      .mockRejectedValueOnce({ status: 404, code: "not_found", message: "No such endpoint." });
+    await openAcknowledged();
+    await act(async () => { confirmable().click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("owner had access"));
+    for (let i = 0; i < 3; i++) {
+      await act(async () => { confirmable().click(); });
+      await vi.waitFor(() => expect(root.textContent).toContain("Could not confirm decision access"));
+      expect(root.textContent).not.toMatch(/owner (had|did not have) access|fixture private debug text/);
+      expect(dates()).toEqual([stamp(checked), stamp(ping)]);
+    }
+    await act(async () => { confirmable().click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("This check is unavailable for this acknowledgment."));
+    expect(root.textContent).toContain("Acknowledged by Ines Ferreira");
+    noAccessButton();
+    expect(fx.fresh.mock.calls).toHaveLength(5);
+  });
+
+  it("retires an explicit denial without exposing old success or raw error wording", async () => {
+    accessDesk();
+    fx.fresh.mockResolvedValueOnce(accessIdentity).mockRejectedValueOnce({ status: 403, code: "forbidden", message: "fixture private debug text" });
+    await openAcknowledged();
+    await act(async () => { confirmable().click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("owner had access"));
+    await act(async () => { confirmable().click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Portal did not allow this check. Decision access is unknown."));
+    expect(root.textContent).toContain("Acknowledged by Ines Ferreira");
+    expect(root.textContent).not.toMatch(/owner (had|did not have) access|fixture private debug text/);
+    noAccessButton();
+  });
+
+  it("ignores a late same-label result and an already-queued click when the selected order changes", async () => {
+    accessDesk();
+    const pending = held();
+    fx.fresh.mockReturnValueOnce(pending.reply);
+    await openAcknowledged();
+    const old = confirmable();
+    await act(async () => { old.click(); });
+    await act(async () => { button("Reconcile ledger").click(); old.click(); });
+    await vi.waitFor(() => expect(confirmable()).toBeDefined());
+    await act(async () => { pending.release(accessIdentity); });
+    expect(root.textContent).not.toContain("owner had access");
+    expect(fx.fresh.mock.calls).toHaveLength(1);
+    fx.fresh.mockResolvedValueOnce({ ...accessIdentity, workOrderId: "order-b", decisionId: "d2" });
+    await act(async () => { confirmable().click(); });
+    expect(fx.fresh.mock.calls[1]?.[1]).toContain("/work-orders/order-b/blocked-decisions/d2/");
+    await vi.waitFor(() => expect(root.textContent).toContain("owner had access"));
+  });
+
+  it.each(["account", "actor", "org", "portal", "deciding workspace", "generation"] as const)(
+    "drops a held check across a %s change", async (change) => {
+      const entry = accessDesk();
+      const pending = held();
+      fx.fresh.mockReturnValueOnce(pending.reply);
+      await openAcknowledged();
+      await act(async () => { confirmable().click(); });
+      if (change === "account") { fx.viewer.account = "other"; setAccount("other"); }
+      if (change === "actor") fx.viewer.id = "other";
+      if (change === "org") fx.viewer.org = "org-2";
+      if (change === "portal") fx.viewer.origin = "https://new.portal.test";
+      if (change === "deciding workspace") fx.viewer.teams = [{ id: "w_sibling", role: "admin" }];
+      if (change === "generation") {
+        entry.first = { ...entry.first, escalation: { ...entry.first.escalation, routeCount: 2 } };
+        await act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["tasks"] } })); });
+      } else await paintRoom();
+      await act(async () => { pending.release(accessIdentity); });
+      expect(root.textContent).not.toContain("owner had access");
+      expect(root.textContent).not.toContain("Could not confirm decision access");
+      expect(fx.fresh.mock.calls).toHaveLength(1);
+      if (change === "generation") {
+        await vi.waitFor(() => expect(confirmable()).toBeDefined());
+        fx.fresh.mockResolvedValueOnce({ ...accessIdentity, routeCount: 2 });
+        await act(async () => { confirmable().click(); });
+        expect(fx.fresh.mock.calls[1]?.[1]).toContain("&routeCount=2&");
+        await vi.waitFor(() => expect(root.textContent).toContain("owner had access"));
+      } else noAccessButton();
+    },
+  );
 });

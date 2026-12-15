@@ -42,7 +42,7 @@ function RunEvidence({ progress }: { progress: api.ControlRoomRun["progress"] })
 export function ControlRoom() {
   const s = useSession();
   const org = bare(s.org.id);
-  return <ScopedControlRoom key={JSON.stringify([s.account, org, s.me.user.id])} org={org} />;
+  return <ScopedControlRoom key={JSON.stringify([s.account, s.portalOrigin ?? s.portalHost, org, s.me.user.id])} org={org} />;
 }
 
 function ScopedControlRoom({ org }: { org: string }) {
@@ -67,7 +67,13 @@ function ScopedControlRoom({ org }: { org: string }) {
   const esc = useResource(() => api.orMissing(blockedDecisions(s.account, org)), [s.account, org], false, ["tasks"]);
   const [sel, setSel] = useState<string | null>(null);
   const selected = useRef<string | null>(null);
-  const select = (id: string) => { selected.current = id; setSel(id); };
+  const selectionOpening = useRef(0);
+  const select = (id: string) => {
+    if (selected.current !== id) selectionOpening.current++;
+    selected.current = id;
+    setSel(id);
+  };
+  const opening = selectionOpening.current;
   const orders = snapshot?.orders ?? [];
   const cur = orders.find((o) => o.id === sel) ?? null;
   const decisions = esc.data ?? [];
@@ -114,7 +120,12 @@ function ScopedControlRoom({ org }: { org: string }) {
             {/* Each pause needs its own review, even when a refresh skips the intervening resume. */}
             {cur && <Order key={JSON.stringify([cur.id, cur.revision, cur.canIntervene])} order={cur} reload={res.reload} onOpenRun={openRun}
               isSelected={() => selected.current === cur.id && api.getAccount() === s.account}
-              escalation={byOrder.has(cur.id) ? <BlockedEscalation org={org} workOrderId={cur.id} /> : null} />}
+              escalation={byOrder.has(cur.id) ? <BlockedEscalation org={org} workOrderId={cur.id}
+                checkScope={!res.loading && !res.error && !esc.loading && !esc.error ? {
+                  opening,
+                  isCurrent: () => active.current && !checking.current && api.getAccount() === s.account &&
+                    selected.current === cur.id && selectionOpening.current === opening,
+                } : undefined} /> : null} />}
           </div>
         )}
       </Async>
