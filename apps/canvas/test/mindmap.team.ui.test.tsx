@@ -227,6 +227,71 @@ describe("two people editing one mind map at the same moment", () => {
     ]));
   });
 
+  it.each(["one hidden node", "mixed visible and hidden selection"] as const)("does not duplicate a stage selection a teammate folded out (%s)", async selection => {
+    const hidden = [...mine.doc()].find(([, shape]) => isBox(shape) && shape.text === "B1")?.[0];
+    if (!hidden) throw new Error("Missing starting node");
+    await mine.key("Escape");
+    await mine.pick("B1");
+    if (selection === "mixed visible and hidden selection") await mine.pick("A", true);
+    const stage = mine.el.querySelector("canvas");
+    if (!stage) throw new Error("Missing Canvas stage");
+    const expectedCount = selection === "one hidden node" ? "1 selected" : "2 selected";
+    expect(stage.getAttribute("aria-label")).toContain(expectedCount);
+    await asha.pick("B");
+    await asha.key(".", { ctrlKey: true });
+    await vi.waitFor(() => expect(mindForest(mine.doc()).hidden.has(hidden)).toBe(true));
+    expect(stage.getAttribute("aria-label")).toContain(expectedCount);
+    const before = net.log.length, board = whole(agreed()), ids = new Set(mine.doc().keys());
+    stage.focus();
+    expect(document.activeElement).toBe(stage);
+    await mine.key("d", selection === "one hidden node" ? { ctrlKey: true } : { metaKey: true });
+    const copies = [...asha.doc()].filter(([id, shape]) => !ids.has(id) && isMindNode(shape));
+    expect(copies.map(([, shape]) => isBox(shape) ? shape.text : "").sort(),
+      "a folded selection must not create shared duplicates").toEqual([]);
+    expect(net.log).toHaveLength(before);
+    expect(whole(agreed())).toBe(board);
+    expect(stage.getAttribute("aria-label")).toContain(expectedCount);
+
+    await asha.key(".", { ctrlKey: true });
+    await vi.waitFor(() => expect(mindForest(mine.doc()).hidden.has(hidden)).toBe(false));
+    await mine.key("Escape");
+    await mine.pick("B1");
+    expect(stage.getAttribute("aria-label")).toContain("1 selected");
+    stage.focus();
+    await mine.key("d", { ctrlKey: true });
+    await vi.waitFor(() => expect([...agreed()].filter(([, shape]) => isBox(shape) && shape.text === "B1")).toHaveLength(2));
+    expect(net.log.slice(before).filter(op => op.op === "set" && op.by === "usr_me" && !ids.has(op.id as ShapeId))).toHaveLength(1);
+  });
+
+  it("duplicates a deliberately chosen folded Mind Map layer but ignores its shortcut outside Canvas and Layers", async () => {
+    const hidden = [...mine.doc()].find(([, shape]) => isBox(shape) && shape.text === "B1")?.[0];
+    if (!hidden) throw new Error("Missing starting node");
+    await asha.pick("B");
+    await asha.key(".", { ctrlKey: true });
+    await vi.waitFor(() => expect(mindForest(mine.doc()).hidden.has(hidden)).toBe(true));
+    await mine.click("Layers");
+    const layer = mine.el.querySelector<HTMLButtonElement>(`[aria-label="Layers"] button[data-layer-id="${hidden}"]`);
+    const toolbar = mine.el.querySelector<HTMLButtonElement>('button[aria-label="Layers"]');
+    if (!layer || !toolbar) throw new Error("Missing Canvas Layers controls");
+    await act(() => { layer.click(); });
+    expect(layer.getAttribute("aria-pressed")).toBe("true");
+
+    const before = net.log.length;
+    toolbar.focus();
+    const outside = new KeyboardEvent("keydown", { key: "d", ctrlKey: true, bubbles: true, cancelable: true });
+    await act(() => { toolbar.dispatchEvent(outside); });
+    await tick();
+    expect(outside.defaultPrevented).toBe(false);
+    expect(net.log).toHaveLength(before);
+
+    layer.focus();
+    const fromLayer = new KeyboardEvent("keydown", { key: "d", ctrlKey: true, bubbles: true, cancelable: true });
+    await act(() => { layer.dispatchEvent(fromLayer); });
+    expect(fromLayer.defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect([...agreed()].filter(([, shape]) => isBox(shape) && shape.text === "B1")).toHaveLength(2));
+    expect(net.log).toHaveLength(before + 1);
+  });
+
   it("still grows a deliberately selected visible parent of a folded Mind Map branch", async () => {
     await asha.pick("B");
     await asha.key(".", { ctrlKey: true });

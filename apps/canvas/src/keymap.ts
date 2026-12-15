@@ -82,7 +82,15 @@ export function useBoardKeys(host: KeyHost): void {
       if (a.mindKey(e)) return;
       if (mod && k === "a") { e.preventDefault(); a.setSelection(drawnOrder(store.current.doc, store.current.tree)); return; }
       const writes = !roomRef.current?.readOnly;
-      if (mod && k === "d" && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.duplicateSelection(); return; }
+      if (mod && k === "d" && !e.altKey) {
+        e.preventDefault();
+        if (!writes || !selRef.current.length) return;
+        // A peer can fold an already selected node away. Don't duplicate part of that stage selection.
+        const layout = store.current;
+        if (t === canvasRef.current && selRef.current.some(id => layout.hidden.has(id) && isMindNode(layout.doc.get(id)))) return;
+        a.duplicateSelection();
+        return;
+      }
       const dir = QUICK_DIR[e.key];
       if (e.altKey && !mod && dir && selRef.current.length === 1) { e.preventDefault(); if (writes) a.quickAdd(dir); return; }
       if (mod || e.altKey) return;
