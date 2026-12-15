@@ -351,7 +351,7 @@ export const LABS: readonly Lab[] = [
   // Not from the hub's ranking: a post about a team reviewing a live prototype together on one canvas.
   {
     id: "review",
-    name: "Review round",
+    name: "Inspect and comment on shapes",
     sentence: "Review a board together like a live prototype: edit any shape right on the canvas, and pin comments to the exact shape they are about.",
     where: "Canvas › Inspect",
     switch: { kind: "app", app: CANVAS_APP, key: "labsReviewRound" },
@@ -531,14 +531,14 @@ export const LABS: readonly Lab[] = [
   // kit's doorway.tsx on the shared springs; one switch per app, as each app reads its own.
   {
     id: "doorway",
-    name: "Doorway",
+    name: "People arriving and leaving",
     sentence: "Teammates joining and leaving a board move like people: they step in a beat apart with a ring in their colour, their pointer flies out of their chip onto the board and back when they go, a dropped connection that comes back is a return, and what changed while you were away is told when you look again.",
     where: "Canvas, the people at the top of a shared board",
     switch: { kind: "app", app: CANVAS_APP, key: "labsDoorway" },
   },
   {
     id: "doorwaycreative",
-    name: "Doorway in Creative",
+    name: "People arriving and leaving in Creative",
     sentence: "People joining and leaving a session unfold into the people list, step in a beat apart, stay a moment as \"left\" before the list closes up, and move to their new place when a hand goes up or the host changes.",
     where: "Creative, the people at the top of a session and the People list",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsDoorway" },
