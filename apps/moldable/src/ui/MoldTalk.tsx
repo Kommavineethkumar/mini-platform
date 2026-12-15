@@ -5,7 +5,7 @@
 // The rules are local (core/molds.ts): no network, no model, and no change to anything but this one tool.
 import { useRef, useState } from "preact/hooks";
 import { Button, Field } from "@mini/kit";
-import { groupRuns, groupSize, hunkPreview, nextChangeId, propose, suggestions, understands, type Change, type NotUnderstood, type Still } from "../core/molds";
+import { cleanChanges, groupRuns, groupSize, hunkPreview, nextChangeId, propose, suggestions, understands, type Change, type NotUnderstood, type Still } from "../core/molds";
 import type { Session, Tool } from "../core/session";
 import type { Tone, ViewSpec } from "../core/views";
 import { Cell, GroupHead, RowNote } from "./BasicViews";
@@ -106,7 +106,16 @@ export function MoldTalk({ tool, session, spec }: { tool: Tool; session: Session
     saving.current.add(h);
     try {
       const now = latest(session, tool);
-      await session.saveTool({ ...now, changes: [...(now.changes ?? []), { ...h, id: nextChangeId(now.changes) }] });
+      const change = { ...h, id: nextChangeId(now.changes) };
+      const changes = cleanChanges([...(now.changes ?? []), change]);
+      // A save can succeed while filtering out this change. Keep the proposal available instead.
+      if (!changes?.some((c) => c.id === change.id)) {
+        setStatus(cleanChanges([change])
+          ? "This view is full. Undo a change to make room, then try again."
+          : "This change cannot be saved. Try a shorter name or a simpler request.");
+        return;
+      }
+      await session.saveTool({ ...now, changes });
       setHunks((hs) => hs.filter((x) => x !== h));
       setStatus(`Accepted: ${h.says}. Undo it under Changes made by talking.`);
     } catch {
