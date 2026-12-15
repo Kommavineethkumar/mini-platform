@@ -12,7 +12,7 @@ import { WidgetDesigner } from "./WidgetDesign";
 import { useEdgeCue } from "./edgeCue";
 import type { InstalledAction } from "../core/visual";
 import { CopyButton } from "./CopyButton";
-import type { WorkshopStore } from "../core/workshopStore";
+import type { OrgShare, WorkshopStore } from "../core/workshopStore";
 import { Problems } from "./Problems";
 import { ReadinessCard } from "./Readiness";
 import { ImprovementsCard } from "./Improvements";
@@ -154,6 +154,8 @@ export interface Host {
   install?: (name: string, base64: string) => void;
   /** Mini's installed apps (`GET /api/v1/apps`), to see when the person added the app. Absent outside Mini. */
   installed?: () => Promise<InstalledApp[]>;
+  /** Publish › share with the organisation project. Absent outside one, and for viewers. */
+  share?: OrgShare | null;
 }
 
 /** The studio. It is alive from the first frame: a blueprint is already open, the preview is running, and nothing waits on a permission. */
@@ -603,7 +605,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           scope={{ visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop }}
           onOpen={openMore}
           publish={<PublishMenu draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { update(d); save(); }}
-            install={host.install} installed={host.installed} onFix={send}
+            install={host.install} installed={host.installed} share={host.share} onFix={send}
             open={view ? (app, v) => view({ app, view: v }) : undefined} />} />
         {/* One banner at a time: model access first, then an ask that came to nothing. */}
         {access === "none" ? (

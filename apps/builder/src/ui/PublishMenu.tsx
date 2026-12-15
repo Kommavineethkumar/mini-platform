@@ -4,10 +4,14 @@ import type { SmokeResult } from "../core/app/smoke";
 import { draftToManifest } from "../core/generate";
 import type { Draft } from "../core/types";
 import { isReservedId, suggestId } from "../core/validate";
+import type { FixtureRun } from "../core/workshop";
+import type { OrgShare } from "../core/workshopStore";
 
-// Publish (build plan §2, phase U6): the header's Publish button and its menu. "Add to my Mini" runs the smoke run when the
-// app changed since the last one, bumps the patch version, keeps one app id for the draft and sends the package to Mini's own
-// install review. The review answers the person, not Builder, so the "Added" toast waits until the app is in Mini's list.
+// Publish (build plan §2, phases U6 and U7): the header's Publish button and its menu. "Add to my Mini" runs the smoke run when
+// the app changed since the last one, bumps the patch version, keeps one app id for the draft and sends the package to Mini's
+// own install review. The review answers the person, not Builder, so the "Added" toast waits until the app is in Mini's list.
+// In an organisation project a second row shares the same package with the project: a maintainer publishes it, anyone else
+// sends it for review. Both rows freeze the draft as it is now with the smoke run that passed for it.
 
 /** An installed app as `GET /api/v1/apps` lists it. */
 export interface InstalledApp { id: string; version: string }
@@ -40,7 +44,7 @@ export function appIdFor(d: Pick<Draft, "id" | "name" | "publisherId">, hex: str
   return `${suggestId(d).slice(0, 100 - HEX - 1)}-${hex}`;
 }
 
-/** The draft as it is added to Mini: its stable id and the next patch version. */
+/** The draft as it is added to Mini or shared: its stable id and the next patch version. */
 export function forLocalInstall(d: Draft, hex: string): Draft {
   return { ...d, id: appIdFor(d, hex), version: bumpPatch(d.version) };
 }
@@ -72,13 +76,23 @@ export interface PublishMenuProps {
   open?: (appId: string, view: string) => void;
   /** Ask the model to fix a problem. */
   onFix: (ask: string) => void;
+  /** Share with the organisation project. Absent outside one, and for viewers. */
+  share?: OrgShare | null;
   /** The 6 hex digits of a new app id. Tests pass a fixed one. */
   hex?: () => string;
 }
 
-type Phase = { kind: "idle" } | { kind: "checking" } | { kind: "failed"; problems: string[]; shown: boolean };
+/** The share row's words: the project's name when Mini told us, the team otherwise. */
+export function shareLabel(s: Pick<OrgShare, "project" | "role">): string {
+  if (!s.project) return "Share with your team";
+  return s.role === "maintainer" ? `Publish to ${s.project}` : `Send to ${s.project} for review`;
+}
 
-/** The Publish button and its menu. One row for now: "Add to my Mini". */
+type Phase = { kind: "idle" } | { kind: "checking" } | { kind: "sending" } | { kind: "failed"; problems: string[]; shown: boolean };
+
+const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** The Publish button and its menu: "Add to my Mini", and in an organisation project the share row. */
 export function PublishMenu(p: PublishMenuProps) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
@@ -90,24 +104,34 @@ export function PublishMenu(p: PublishMenuProps) {
   const close = () => { setAt(null); setPhase({ kind: "idle" }); };
   const installable = Boolean(p.draft.app || p.draft.visual);
 
-  const add = async () => {
+  const begin = () => {
     run.current?.abort();
     const ctl = new AbortController();
     run.current = ctl;
-    const d = p.draft;
-    if (d.app) {
-      setPhase({ kind: "checking" });
-      let problems: string[];
-      try {
-        const result = await p.check(d.app.html, ctl.signal);
-        problems = result.problems.filter((x) => x.severity !== "warn").map((x) => x.message);
-        if (!result.run.passed && problems.length === 0) problems = ["The app did not start."];
-      } catch (e) {
-        problems = [e instanceof Error ? e.message : String(e)];
-      }
-      if (ctl.signal.aborted) return;
-      if (problems.length > 0) { setPhase({ kind: "failed", problems, shown: false }); return; }
+    return ctl;
+  };
+
+  /** The smoke run of this html when it passed. Otherwise shows the problems (or was stopped) and returns null. */
+  const passing = async (html: string, signal: AbortSignal): Promise<FixtureRun | null> => {
+    setPhase({ kind: "checking" });
+    let problems: string[];
+    let result: SmokeResult | null = null;
+    try {
+      result = await p.check(html, signal);
+      problems = result.problems.filter((x) => x.severity !== "warn").map((x) => x.message);
+      if (!result.run.passed && problems.length === 0) problems = ["The app did not start."];
+    } catch (e) {
+      problems = [messageOf(e)];
     }
+    if (signal.aborted) return null;
+    if (problems.length > 0 || !result) { setPhase({ kind: "failed", problems, shown: false }); return null; }
+    return result.run;
+  };
+
+  const add = async () => {
+    const ctl = begin();
+    const d = p.draft;
+    if (d.app && !(await passing(d.app.html, ctl.signal))) return;
     const next = forLocalInstall(d, (p.hex ?? randomHex)());
     let base64: string;
     try {
@@ -116,7 +140,7 @@ export function PublishMenu(p: PublishMenuProps) {
     } catch (e) {
       if (ctl.signal.aborted) return;
       close();
-      say({ id: "publish", kind: "warn", icon: "warn", text: "Couldn't add it to your Mini.", sub: e instanceof Error ? e.message : String(e) });
+      say({ id: "publish", kind: "warn", icon: "warn", text: "Couldn't add it to your Mini.", sub: messageOf(e) });
       return;
     }
     if (ctl.signal.aborted) return;
@@ -125,6 +149,35 @@ export function PublishMenu(p: PublishMenuProps) {
     close();
     say({ id: "publish", text: "Sent to Mini's install review.", sub: "Mini shows what it can use before anything is added." });
     void waitForInstall(next, ctl.signal);
+  };
+
+  /** Freezes the draft as it is now with its passing smoke run, and sends it to the organisation project. */
+  const share = async (s: OrgShare) => {
+    const ctl = begin();
+    const d = p.draft;
+    if (!d.app) return;
+    const fixtureRun = await passing(d.app.html, ctl.signal);
+    if (!fixtureRun) return;
+    const next = forLocalInstall(d, (p.hex ?? randomHex)());
+    setPhase({ kind: "sending" });
+    const where = s.project ?? "your team";
+    try {
+      const { freezeDraft } = await import("../core/workshop");
+      const frozen = await freezeDraft(next, s.author, fixtureRun);
+      if (ctl.signal.aborted) return;
+      const row = await s.submit(frozen);
+      // The portal holds this id and version now, so keep them even when the menu went away meanwhile.
+      p.keep(next);
+      if (ctl.signal.aborted) return;
+      close();
+      say(row.status === "approved"
+        ? { id: "publish", kind: "ok", text: `Published to ${where}.`, duration: ADDED_TOAST_MS }
+        : { id: "publish", text: "Sent for review.", sub: `Someone who approves apps for ${where} looks at it next.` });
+    } catch (e) {
+      if (ctl.signal.aborted) return;
+      close();
+      say({ id: "publish", kind: "warn", icon: "warn", text: "Couldn't share it.", sub: messageOf(e) });
+    }
   };
 
   /** Looks at Mini's app list until this version is there, then says so with Open; after WAIT_MS it stops looking. */
@@ -151,6 +204,7 @@ export function PublishMenu(p: PublishMenuProps) {
   };
 
   const failed = phase.kind === "failed" ? phase : null;
+  const working = phase.kind === "checking" || phase.kind === "sending";
   const note = !p.install
     ? "Builder is running outside Mini. Use Export a copy instead."
     : !installable
@@ -160,6 +214,17 @@ export function PublishMenu(p: PublishMenuProps) {
         : p.busy
           ? "Wait for the change to finish."
           : "Install it here so it opens like any other app.";
+  const shareNote = !p.draft.app
+    ? "Only an app you described can be shared for now."
+    : phase.kind === "checking"
+      ? "Checking the app first…"
+      : phase.kind === "sending"
+        ? "Sending…"
+        : p.busy
+          ? "Wait for the change to finish."
+          : p.share?.role === "maintainer"
+            ? "Everyone in the project can add it."
+            : "Someone who approves apps looks at it first.";
   return (
     <>
       <Button kind="primary" size="sm" haspopup="menu" expanded={Boolean(at)}
@@ -190,10 +255,18 @@ export function PublishMenu(p: PublishMenuProps) {
               )}
             </div>
           ) : (
-            <MenuItem icon="download" sub={note} disabled={!p.install || !installable || p.busy || phase.kind === "checking"}
-              onClick={() => { void add(); }}>
-              Add to my Mini
-            </MenuItem>
+            <>
+              <MenuItem icon="download" sub={note} disabled={!p.install || !installable || p.busy || working}
+                onClick={() => { void add(); }}>
+                Add to my Mini
+              </MenuItem>
+              {p.share && (
+                <MenuItem icon="users" sub={shareNote} disabled={!p.draft.app || p.busy || working}
+                  onClick={() => { const s = p.share; if (s) void share(s); }}>
+                  {shareLabel(p.share)}
+                </MenuItem>
+              )}
+            </>
           )}
         </Popover>
       )}

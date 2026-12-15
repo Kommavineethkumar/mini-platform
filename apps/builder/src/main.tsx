@@ -12,7 +12,7 @@ import "./styles.css";
 import "./stage.css";
 import "./studio.css";
 import { applyVisual, visualOf } from "./core/visual";
-import type { ScopeLike, WorkshopStore } from "./core/workshopStore";
+import type { HostRequest, ScopeLike, WorkshopStore } from "./core/workshopStore";
 import type { InstalledAction } from "./core/visual";
 import { watchTouch } from "./core/touch";
 import type { AccessWord } from "./core/accessTaken";
@@ -78,20 +78,29 @@ async function boot() {
   if (!inside && inShell()) throw new Error("Builder could not reach Mini. Close this view and open it again.");
   const store = new Store(inside ? (mini.kv as unknown as KvLike) : null);
   const actionsPromise = fetchInstalledActions(inside);
+  const scope = inside ? teamScope() : null;
+  const request: HostRequest | null = inside ? (method, path, body) => mini.request(method, path, body) : null;
+  const workshopStoreMod = () => import("./core/workshopStore");
+  let workshopPromise: Promise<WorkshopStore> | null = null;
+  const loadWorkshop = () => (workshopPromise ??= Promise.all([
+    workshopStoreMod(),
+    import("./core/workshopTemplates"),
+  ]).then(([{ openWorkshop }, { templateById }]) => openWorkshop({
+    scope,
+    kv: inside ? (mini.kv as unknown as KvLike) : null,
+    request,
+    fixtures: (appId) => templateById(appId)?.fixture,
+  })));
+  // Publish › share with the organisation project (U7): only in one, and not for viewers; it submits through the Workshop's
+  // own store. Only a project scope loads that code, and it loads while the draft opens.
+  const sharePromise = scope?.kind === "project" && request
+    ? workshopStoreMod().then((m) => m.orgShareOf(scope, request, loadWorkshop), () => null)
+    : Promise.resolve(null);
   const draft = await openInitialDraft(inside, store);
   let themeNow: "light" | "dark" = inside && mini.theme === "dark" ? "dark" : document.documentElement.classList.contains("dark") ? "dark" : "light";
   const listeners: Array<(t: "light" | "dark") => void> = [];
   if (inside) mini.on("theme", (t) => { themeNow = t === "dark" ? "dark" : "light"; listeners.forEach((f) => f(themeNow)); });
-  let workshopPromise: Promise<WorkshopStore> | null = null;
-  const loadWorkshop = () => (workshopPromise ??= Promise.all([
-    import("./core/workshopStore"),
-    import("./core/workshopTemplates"),
-  ]).then(([{ openWorkshop }, { templateById }]) => openWorkshop({
-    scope: inside ? teamScope() : null,
-    kv: inside ? (mini.kv as unknown as KvLike) : null,
-    request: inside ? (method, path, body) => mini.request(method, path, body) : null,
-    fixtures: (appId) => templateById(appId)?.fixture,
-  })));
+  const share = await sharePromise;
   const host: Host = {
     store,
     actionsPromise,
@@ -122,6 +131,7 @@ async function boot() {
       // The shell's install review takes it from here (ui/shell/src/state/builderHook.ts); it does not answer Builder.
       install: (name: string, base64: string) => { parent.postMessage({ type: "mini.builder.install", name, base64 }, "*"); },
       installed: installedApps,
+      share,
     } : {}),
     model: inside ? hostModel(mini.model) : null,
   };
