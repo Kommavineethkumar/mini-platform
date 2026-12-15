@@ -527,6 +527,9 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .props > div { display: grid; grid-template-columns: minmax(0, 9em) minmax(0, 1fr); gap: var(--sp-3); }
 .props dt { color: var(--muted); overflow-wrap: anywhere; }
 .props dd { margin: 0; min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
+.props + .more-opts { margin-top: var(--sp-3); }
+.props + .more-opts > summary:hover { color: var(--ink); }
+.more-opts > .props { margin-top: var(--sp-2); }
 
 /* ---- keyboard shortcuts (Task 17c): a heading per group over its rows; a row is the label, then its keys at the end.
    A long label wraps and the keys wrap among themselves, so nothing scrolls sideways at 360 px. ---------------------- */

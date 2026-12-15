@@ -24,6 +24,8 @@ export interface PropertiesProps {
   onClose: () => void;
 }
 
+type Row = [string, ComponentChildren];
+
 const ABSENT = "—";
 const LOADING = "…";
 
@@ -56,27 +58,43 @@ export function Properties(p: PropertiesProps) {
   const text = (v: string) => v || ABSENT;
   const size = p.pageSize ? pageSizeText(p.pageSize)
     : p.pageSizeUnavailable ? "Couldn’t read this page’s size" : p.loaded ? ABSENT : LOADING;
-  const rows: [string, ComponentChildren][] = [
+  // Title and Author stay up top while they are being read or when the file has them; an empty one moves under More details.
+  const known = (v: (d: DocProperties) => string) => !props || v(props) !== "";
+  const title: Row = ["Title", read((d) => text(d.title))];
+  const author: Row = ["Author", read((d) => text(d.author))];
+  const main: Row[] = [
     ["File name", text(p.name)],
-    ["File size", fileSize(p.size)],
-    ["Title", read((d) => text(d.title))],
-    ["Author", read((d) => text(d.author))],
-    ["Subject", read((d) => text(d.subject))],
-    ["Keywords", read((d) => text(d.keywords))],
-    ["Creator", read((d) => text(d.creator))],
-    ["Producer", read((d) => text(d.producer))],
-    ["Created", read((d) => date(d.created, d.createdCalendar))],
-    ["Modified", read((d) => date(d.modified, d.modifiedCalendar))],
-    ["PDF version", read((d) => text(d.pdfVersion))],
+    ...(known((d) => d.title) ? [title] : []),
+    ...(known((d) => d.author) ? [author] : []),
     ["Pages", String(p.pages)],
     [`Page size (page ${p.page})`, size],
+    ["File size", fileSize(p.size)],
   ];
+  const more: Row[] = [
+    ...(known((d) => d.title) ? [] : [title]),
+    ...(known((d) => d.author) ? [] : [author]),
+    ["Subject", read((d) => text(d.subject))],
+    ["Keywords", read((d) => text(d.keywords))],
+    ["Created", read((d) => date(d.created, d.createdCalendar))],
+    ["Modified", read((d) => date(d.modified, d.modifiedCalendar))],
+    ["Creator", read((d) => text(d.creator))],
+    ["Producer", read((d) => text(d.producer))],
+    ["PDF version", read((d) => text(d.pdfVersion))],
+  ];
+  const busy = p.loaded ? undefined : "true";
+  const list = (rows: Row[]) => (
+    <dl class="props" aria-busy={busy}>
+      {rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+    </dl>
+  );
   return (
     <Sheet title="Properties" sub={p.name} onClose={p.onClose}>
       {p.metadataUnavailable && <p role="alert">Couldn’t read the PDF metadata.</p>}
-      <dl class="props" aria-busy={p.loaded ? undefined : "true"}>
-        {rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-      </dl>
+      {list(main)}
+      <details class="more-opts">
+        <summary>More details</summary>
+        {list(more)}
+      </details>
     </Sheet>
   );
 }
