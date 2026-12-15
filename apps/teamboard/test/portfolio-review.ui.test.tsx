@@ -871,6 +871,8 @@ it.each(["pending", "failed"] as const)("does not present a cached portfolio sum
     await act(() => render(<Portfolio ctx={{ account: "fixture", org: "fixture/org", workspace: "fixture/ws" }} />, root));
     await vi.waitFor(() => expect(summary()).toContain("Nothing at risk"));
     expect(summary()).toContain("1 changed since review");
+    // Good news is quiet: plain muted words, not a pill.
+    expect([...root.querySelectorAll(".pf-sum .muted")].map((n) => n.textContent)).toContain("Nothing at risk");
     const cached = cachedRow();
     expect(cached?.textContent).toBe("Prepare assets");
 

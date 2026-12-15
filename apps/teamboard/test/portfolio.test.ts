@@ -274,7 +274,8 @@ describe("portfolio lead view", () => {
     await mount();
     await click(need(button("Mark reviewed"), "Mark reviewed"));
     expect(reviews).toBe(1);
-    expect(host.textContent).toContain("0 changed since review");
+    expect(host.textContent).not.toContain("changed since review");
+    expect(host.textContent).toContain("Last reviewed");
     expect(host.querySelector(".pf-removed")).toBeNull();
     expect(host.querySelector("table")?.textContent).not.toContain("Date moved");
   });
@@ -293,7 +294,8 @@ describe("portfolio lead view", () => {
     expect(reviews).toBe(1);
     await click(need(button("Mark reviewed"), "Mark reviewed"));
     expect(reviews).toBe(2);
-    expect(host.textContent).toContain("0 changed since review");
+    expect(host.textContent).not.toContain("changed since review");
+    expect(host.textContent).toContain("Last reviewed");
   });
 
   it("does not make an unfenced review on an older Portal", async () => {
@@ -349,7 +351,7 @@ it.each(["status check", "status check with dismissal open", "dismissal confirma
     const missingText = "The original send could still arrive.";
     await click(check());
     expect(host.textContent).toContain(missingText);
-    const dismiss = need(button("Dismiss local check"), "dismissal review");
+    const dismiss = need(button("Forget on this device"), "dismissal review");
     if (action !== "status check") await click(dismiss);
     const confirm = button("Confirm local dismissal");
     if (action !== "status check") expect(confirm).toBeDefined();
@@ -360,7 +362,7 @@ it.each(["status check", "status check with dismissal open", "dismissal confirma
     await flush();
     expect(host.textContent).toContain("Checking Portal…");
     expect(host.textContent).not.toContain(missingText);
-    expect(button("Dismiss local check")).toBeUndefined();
+    expect(button("Forget on this device")).toBeUndefined();
     expect(button("Confirm local dismissal")).toBeUndefined();
     expect(sdk.saved.get(slot)).toEqual(pending);
     expect(sdk.mini.kv.compareExchange).not.toHaveBeenCalled();
@@ -370,20 +372,20 @@ it.each(["status check", "status check with dismissal open", "dismissal confirma
     expect(host.textContent).toContain("Temporary receipt read failure");
     expect(host.textContent).not.toContain(missingText);
     expect(check().disabled).toBe(false);
-    expect(button("Dismiss local check")).toBeUndefined();
+    expect(button("Forget on this device")).toBeUndefined();
     expect(button("Confirm local dismissal")).toBeUndefined();
 
     next = async () => ({state: "unconfirmed"});
     await click(check());
     expect(host.textContent).toContain(missingText);
-    expect(button("Dismiss local check")?.disabled).toBe(false);
+    expect(button("Forget on this device")?.disabled).toBe(false);
     expect(button("Confirm local dismissal")).toBeUndefined(); // A new result requires a new deliberate review.
     expect(sdk.saved.get(slot)).toEqual(pending);
     expect(sdk.mini.kv.compareExchange).not.toHaveBeenCalled();
     expect(request.mock.calls).toEqual(Array.from({length: 3}, () => [ctx.account, "GET", receipt, undefined]));
 
     if (action === "dismissal confirmation") {
-      await click(need(button("Dismiss local check"), "fresh dismissal review"));
+      await click(need(button("Forget on this device"), "fresh dismissal review"));
       expect(sdk.saved.get(slot)).toEqual(pending);
       expect(sdk.mini.kv.compareExchange).not.toHaveBeenCalled();
       await click(need(button("Confirm local dismissal"), "fresh dismissal confirmation"));
