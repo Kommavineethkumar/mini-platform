@@ -16,3 +16,36 @@ it("sizes Portal buttons to the vision with named properties, not bare literals"
 it("keeps primary and danger buttons borderless-looking", () => {
   expect(css).toMatch(/\.portal-page \.btn\.primary:not\(\.sm\):not\(\.lg\)[^{]*\{\s*border-color:\s*transparent/);
 });
+
+it("declares the four-step Portal type scale and its helper classes", () => {
+  // On :root, not .portal-page, so dialogs and menus rendered outside the page read the same steps.
+  const page = css.match(/:root\s*\{([^}]*--pt-fs-sm:[^}]*)\}/)?.[1] ?? "";
+  for (const name of ["--pt-fs-sm", "--pt-fs-body", "--pt-fs-lead", "--pt-fs-title"]) expect(page).toContain(name);
+  expect(css).toMatch(/\.pt-meta\s*\{[^}]*font-size:\s*var\(--pt-fs-sm\)[^}]*color:\s*var\(--muted\)/);
+  expect(css).toMatch(/\.pt-lead\s*\{[^}]*font-size:\s*var\(--pt-fs-lead\)/);
+  expect(css).not.toMatch(/font-size:\s*\d+\.5px/);
+});
+
+it("draws table heads in sentence case, not uppercase mono", () => {
+  const th = css.match(/\.portal-page \.tbl th\s*\{([^}]*)\}/)?.[1] ?? "";
+  expect(th).toContain("font-size: var(--pt-fs-sm)");
+  expect(th).toContain("text-transform: none");
+  expect(th).not.toContain("var(--mono)");
+});
+
+it("never draws a card inside a card", () => {
+  const inner = css.match(/\.portal-page \.card \.card\s*\{([^}]*)\}/)?.[1] ?? "";
+  expect(inner).toContain("box-shadow: none");
+  expect(inner).toContain("background: transparent");
+  expect(css).toMatch(/\.portal-page \.card \.card \+ \.card\s*\{\s*margin-top:\s*var\(--sp-3\)/);
+});
+
+it("gives every count one neutral pill style, never a solid accent fill", () => {
+  const pill = css.match(/\.pt-count, \.portal-navtabs-count, \.portal-drill-badge\s*\{([^}]*)\}/)?.[1] ?? "";
+  expect(pill).toContain("border-radius: var(--r-pill)");
+  expect(pill).toContain("background: var(--fill2)");
+  for (const sel of [".portal-navtabs-count", ".portal-drill-badge"]) {
+    const own = css.match(new RegExp(`\\${sel}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
+    expect(own).not.toMatch(/background:\s*var\(--accent/);
+  }
+});
