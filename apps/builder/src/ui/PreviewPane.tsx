@@ -23,6 +23,11 @@ export function PreviewPane({ draft, theme, onTheme, active = true, only, saves 
   const p = usePreview(draft, theme, endpointUp, active, saves);
   useEffect(() => { if (p.saveReload) onSaveReload?.(p.saveReload); }, [p.saveReload]);
   const usesNet = draft.capabilities.some((c) => c.id === "net.fetch");
+  const visualView = only === "view" ? draft.visual : undefined;
+  // Match the sandbox's diagnostic to a connection in this draft, not to arbitrary preview output.
+  const simulatedConnection = visualView?.blocks.some(({ action }) => action && p.calls.some(
+    ({ kind, what }) => kind === "ui" && what === `Simulated connected action: ${action}`,
+  ));
   // Typing in a file swaps `files` on every key; the manifest reads none of the files but the worker (a visual project keeps the
   // blueprint actions its worker still defines), so it is rebuilt only when what it reads changes.
   const manifest = useMemo(
@@ -63,8 +68,9 @@ export function PreviewPane({ draft, theme, onTheme, active = true, only, saves 
       )}
       {p.toast && <div class="pv-toast" role="status"><Icon name="info" size={13} />{p.toast}<IconButton icon="x" label="Dismiss message" size={12} onClick={p.clearToast} /></div>}
 
-      <details class="calls" open>
-        <summary>Pretend SDK calls <span class="muted num">{p.calls.length}</span></summary>
+      {simulatedConnection && <div class="muted small">Connected action simulated. No live action ran.</div>}
+      <details class="calls" open={!visualView}>
+        <summary>{visualView ? "Preview details" : "Pretend SDK calls"} <span class="muted num">{p.calls.length}</span></summary>
         {p.calls.length === 0 ? <p class="muted small pad">Nothing yet. Use the preview and the calls it makes show up here, with the permission each one needs.</p> : (
           <ol class="log" aria-label="Calls the preview made">
             {p.calls.slice(-12).map((c) => (
