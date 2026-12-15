@@ -2332,9 +2332,11 @@ describe("teammate", () => {
       expect(oldRetry.isConnected).toBe(false);
       expect(button("Try again")).toBeUndefined();
       expect(follower.opened).not.toHaveBeenCalled();
+      expect(status()).toBe("Waiting for step 2 to open: Page 2 · docs.example.");
     } finally { await act(async () => { finish(true); await pending; }); }
     await flush();
     expect(follower.opened).toHaveBeenCalledExactlyOnceWith(2);
+    expect(status()).toBe("Following: Page 2 · docs.example.");
   });
 
   it("shows Exploring when a teammate pauses before the presenter shares a first page", async () => {
@@ -2433,6 +2435,7 @@ describe("teammate", () => {
     follower.apply({ type: "step", step: step(1, "https://intranet.example/x") });
     await flush(); await rerender();
     expect(follower.failed).toHaveBeenCalledWith(1, "403 Forbidden");
+    expect(status()).toBe("Step 1 didn't open.");
     expect(need(root.querySelector('[data-tone="warn"] [aria-live="assertive"]'), "root.querySelector('[data-tone=warn] [aria-live=assertive]')").textContent).toContain("can't open step 1 (intranet.example) with your own sign-in: 403 Forbidden");
     expect(openTab).toHaveBeenCalledTimes(1);
 
@@ -2596,6 +2599,7 @@ describe("teammate", () => {
     expect(navigate).not.toHaveBeenCalled();
     expect(follower.opened).not.toHaveBeenCalled();
     expect(findIn).not.toHaveBeenCalled();
+    expect(status()).toBe("The presenter is away right now. Step 2 has not opened.");
     follower.apply({ type: "presenter", here: true });
     await flush();
     // Only the latest step is followed, in a tab of its own (BRW-26).

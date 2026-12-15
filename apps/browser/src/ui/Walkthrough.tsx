@@ -1238,8 +1238,13 @@ function teammateText(state: FollowState): string {
   if (phase === "ended") return "The walkthrough has ended.";
   const away = phase === "presenterAway" ? " The presenter is away right now." : "";
   if (state.mode === "exploring") return `Exploring on your own.${state.step ? ` The presenter is on step ${state.step.seq}.` : ""}${away}`;
-  if (phase === "waiting") return "Waiting for the presenter to share a page.";
-  return `Following: ${state.step ? `${state.step.title} · ${hostOf(state.step.url)}` : "the presenter"}.${away}`;
+  const step = state.step;
+  if (!step) return phase === "presenterAway" ? "The presenter is away right now." : "Waiting for the presenter to share a page.";
+  if (state.blocked?.seq === step.seq) return `Step ${step.seq} didn't open.${away}`;
+  const page = `${step.title} · ${hostOf(step.url)}`;
+  if (state.shown === step.seq) return `Following: ${page}.${away}`;
+  if (phase === "presenterAway") return `The presenter is away right now. Step ${step.seq} has not opened.`;
+  return `Waiting for step ${step.seq} to open: ${page}.`;
 }
 
 function TeammateBar({ s }: { s: TeammateSession }) {
