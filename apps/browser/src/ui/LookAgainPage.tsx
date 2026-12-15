@@ -40,7 +40,7 @@ function KeptPage({ tab, url, now = Date.now, onDone }: PageProps & { url: strin
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<"" | "done" | "problem" | "never-problem">("");
   const [round, setRound] = useState(0);
-  const [readState, setReadState] = useState<"failed" | "retrying" | null>(null);
+  const [readState, setReadState] = useState<"failed" | "retrying" | "empty" | null>(null);
   const retryingRead = useRef(false);
   const readFocus = useRef<HTMLButtonElement>();
   const recoveredFocus = useRef<HTMLButtonElement>();
@@ -52,14 +52,16 @@ function KeptPage({ tab, url, now = Date.now, onDone }: PageProps & { url: strin
     setAsked(null);
     if (!allowed || !url) { setFacts(null); setReadState(null); retryingRead.current = false; return; }
     let live = true;
+    const deliberateRetry = retryingRead.current;
     const finishRead = (next: KeptPageFacts | null, state: "failed" | null) => {
       if (!live) return;
       retryingRead.current = false;
       const retry = readFocus.current;
       readFocus.current = undefined;
-      recoveredFocus.current = next && retry && document.activeElement === retry ? retry : undefined;
+      const empty = deliberateRetry && !state && !next && tabs.peek().activeId === tab.id && stillAsked({ url, profile });
+      recoveredFocus.current = (next || empty) && retry && document.activeElement === retry ? retry : undefined;
       setFacts(next);
-      setReadState(state);
+      setReadState(empty ? "empty" : state);
     };
     snapshots().read(url, tab.profile).then(
       (s) => finishRead(keptPageFacts(s), null),
@@ -89,7 +91,7 @@ function KeptPage({ tab, url, now = Date.now, onDone }: PageProps & { url: strin
   useLayoutEffect(() => {
     const retry = recoveredFocus.current;
     recoveredFocus.current = undefined;
-    if (!retry || !facts || tabs.peek().activeId !== tab.id || !stillAsked({ url, profile })) return;
+    if (!retry || (!facts && readState !== "empty") || tabs.peek().activeId !== tab.id || !stillAsked({ url, profile })) return;
     const active = document.activeElement;
     if (active === retry || active === document.body) keptSummary.current?.focus({ preventScroll: true });
   }, [facts, readState]);
@@ -131,12 +133,13 @@ function KeptPage({ tab, url, now = Date.now, onDone }: PageProps & { url: strin
   return (
     <section ref={section} class="la-page" aria-label="Look again">
       <div class="sec-title la-page-title">Look again</div>
-      {readState && <>
+      {(readState === "failed" || readState === "retrying") && <>
         {readState === "failed"
           ? <span class="la-page-note" role="alert">Couldn’t check what Mini kept of this page.</span>
           : <span class="la-page-note" role="status">Checking kept text on this device…</span>}
         <Button size="sm" kind="ghost" busy={readState === "retrying"} onClick={e => retry(e.currentTarget)}>Retry kept text check</Button>
       </>}
+      {readState === "empty" && allowed && <span ref={keptSummary} tabIndex={-1} class="la-page-note" role="status">No kept text was found for this page on this device.</span>}
       {facts && <span ref={keptSummary} tabIndex={-1} class="la-page-t">{keptPageLine(facts, now())}</span>}
       {facts && (asked
         ? <fieldset class="la-page-ask" aria-label="Forget this page">

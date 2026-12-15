@@ -153,6 +153,67 @@ describe("a kept page", () => {
     } finally { recover(saved); read.mockRestore(); forget.mockRestore(); other.remove(); }
   });
 
+  it.each(["focused Retry", "focus moved", "different page", "private tab", "Look Again off"] as const)(
+    "handles a confirmed empty kept text Retry (%s)", async (outcome) => {
+      const snapshots = L.snapshots();
+      let recover!: (record: Awaited<ReturnType<typeof snapshots.read>>) => void;
+      const held = new Promise<Awaited<ReturnType<typeof snapshots.read>>>(resolve => { recover = resolve; });
+      const read = vi.spyOn(snapshots, "read")
+        .mockRejectedValueOnce(new Error("Fixture temporarily unreadable"))
+        .mockReturnValueOnce(held);
+      const forget = vi.spyOn(snapshots, "forgetPage");
+      const write = vi.spyOn(kv, "set");
+      const remove = vi.spyOn(kv, "delete");
+      const other = document.body.appendChild(document.createElement("button"));
+      const onDone = vi.fn();
+      try {
+        await show(tab(), onDone);
+        const retry = button("Retry kept text check");
+        if (!retry) throw new Error("Missing local retry");
+        retry.focus();
+        await act(() => { retry.click(); });
+        await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+        expect(root.querySelector('[role="status"]')?.textContent).toContain("Checking kept text");
+        expect(document.activeElement).toBe(retry);
+        if (outcome === "focus moved") other.focus();
+        if (outcome === "private tab" || outcome === "different page") {
+          const changed = outcome === "private tab" ? tab({ private: true }) : tab({ url: "https://news.example/other" });
+          await act(() => { tabs.value = { ...tabs.peek(), tabs: [changed] }; });
+          await show(changed, onDone);
+          other.focus();
+        }
+        if (outcome === "Look Again off") {
+          await act(() => { settings.value = { ...DEFAULT_SETTINGS }; });
+          other.focus();
+        }
+        await act(async () => { recover(undefined); await held; });
+        await settle();
+
+        const status = root.querySelector<HTMLElement>('[role="status"]');
+        if (outcome === "focused Retry" || outcome === "focus moved") {
+          if (outcome === "focused Retry") expect(document.activeElement).not.toBe(document.body);
+          expect(status?.textContent).toBe("No kept text was found for this page on this device.");
+          expect(status?.tabIndex).toBe(-1);
+          expect(document.activeElement).toBe(outcome === "focused Retry" ? status : other);
+        } else {
+          expect(status).toBeNull();
+          expect(document.activeElement).toBe(other);
+        }
+        expect(button("Retry kept text check")).toBeUndefined();
+        expect(button("Forget this page")).toBeUndefined();
+        expect(root.querySelector('[role="alert"]')).toBeNull();
+        expect(read.mock.calls).toEqual([[URL1, undefined], [URL1, undefined],
+          ...(outcome === "different page" ? [["https://news.example/other", undefined]] : [])]);
+        expect(forget).not.toHaveBeenCalled();
+        expect(write).not.toHaveBeenCalled();
+        expect(remove).not.toHaveBeenCalled();
+        expect(onDone).not.toHaveBeenCalled();
+      } finally {
+        recover(undefined); read.mockRestore(); forget.mockRestore(); write.mockRestore(); remove.mockRestore(); other.remove();
+      }
+    },
+  );
+
   it("focuses the safe Cancel choice when the focused page opener is replaced", async () => {
     const forget = vi.spyOn(L.snapshots(), "forgetPage");
     try {
