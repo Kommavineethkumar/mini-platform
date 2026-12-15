@@ -84,17 +84,22 @@ export interface CollabUnsentWrite {
 
 export interface CollabLiveSnapshot<T> {
   readonly era: object;
+  /** The same observed lifecycle across a confirmed full recheck; never authorizes use without current(). */
+  readonly continuity: object;
   readonly generation: string;
   readonly rows: readonly Readonly<Omit<CollabEntry<T>, "pending">>[];
   /** A local observation, not an authorization or proof that Portal has not changed since. */
   current(): boolean;
 }
 
+export type CollabLiveSnapshotPhase = "ready" | "refreshing" | "retired";
+
 export interface CollabRoom<T, A> {
   /** Full-snapshot observations only. Offline, uncertain or non-Portal rooms supply no observation. */
   readonly liveSnapshot?: {
     read(): CollabLiveSnapshot<T> | undefined;
-    subscribe(cb: () => void): () => void;
+    /** Refreshing hides earlier rows and actions. Retired also discards the earlier lifecycle. */
+    subscribe(cb: (phase: CollabLiveSnapshotPhase) => void): () => void;
   };
   readonly name: string;
   readonly scope: CollabScope;
@@ -634,11 +639,27 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   return makeTeamDriver(host, ctx);
 }
 
+type FullSnapshotSource = { generation: string; head: number; epoch: number | undefined; entries: Record<string, unknown> };
+
+function fullSnapshotSource(room: string, response: Record<string, unknown>, raw: Record<string, unknown> | undefined): FullSnapshotSource | undefined {
+  const generation = response.roomGeneration;
+  const head = raw?.head;
+  const epoch = response.restoreEpoch;
+  if (raw?.v !== 1 || raw.room !== room || !isRecord(raw.entries) ||
+      typeof generation !== "string" || !generation || generation.trim() !== generation || generation.length > 128 ||
+      !num(head) || !Number.isSafeInteger(head) || head < 0 || response.head !== head) return;
+  return { generation, head, epoch: num(epoch) && Number.isSafeInteger(epoch) && epoch >= 0 ? epoch : undefined, entries: raw.entries };
+}
+
 interface SnapshotObserver {
   era(): object;
   invalidate(): void;
+  suspend(generation: string, head: number): void;
+  catchUpUnconfirmed(): void;
+  reconcile(event: CollabDriverEvent, seen: object, source: FullSnapshotSource): boolean;
+  resyncDelivered(event: CollabDriverEvent): void;
   rowsChanged(ops: readonly WireOp[]): void;
-  stamp(result: CollabLoadResult, era: object, generation: string, rawEntries: Record<string, unknown>): void;
+  stamp(result: CollabLoadResult, era: object, source: FullSnapshotSource): void;
 }
 
 function makeTeamDriver(host: CollabHost, ctx: CollabDriverContext, snapshotEvidence?: SnapshotObserver): CollabDriver {
@@ -665,9 +686,13 @@ function makeTeamDriver(host: CollabHost, ctx: CollabDriverContext, snapshotEvid
 
   const listeners = new Set<(m: CollabDriverEvent) => void>();
   const emit = (m: CollabDriverEvent) => { if (!closed) listeners.forEach((cb) => cb(m)); };
-  const resync = () => {
-    snapshotEvidence?.invalidate();
-    emit({ k: "resync" });
+  const resync = (observed?: object, source?: FullSnapshotSource) => {
+    const event = { k: "resync" } as const;
+    if (snapshotEvidence && (!observed || !source || !snapshotEvidence.reconcile(event, observed, source))) {
+      snapshotEvidence.invalidate();
+    }
+    emit(event);
+    snapshotEvidence?.resyncDelivered(event);
   };
   /** Highest seq written to the cache per key, so a late lower-seq op cannot overwrite a newer cached value. */
   const cachedSeq = new Map<string, number>();
@@ -1130,12 +1155,16 @@ function makeTeamDriver(host: CollabHost, ctx: CollabDriverContext, snapshotEvid
         target = head;
         version = snapshotVersion;
         const since = covered;
+        const observed = snapshotEvidence?.era();
         const r = await request<Record<string, unknown>>("GET", `${base}${qs({ since })}`);
         if (closed || !online) return;
         if (version !== snapshotVersion) continue;
         if (differentGeneration(r) || isRecord(r?.doc) || isRecord(r?.entries)) {
-          resync(); return;
+          // This already-authenticated full reply can bound the existing reload, never expose its rows.
+          const source = observed && since > 0 && !Array.isArray(r.ops) ? fullSnapshotSource(room, r, r) : undefined;
+          resync(observed, source); return;
         }
+        snapshotEvidence?.catchUpUnconfirmed();
         if (Array.isArray(r?.ops)) {
           const ops = r.ops.filter(validOp);
           snapshotEvidence?.rowsChanged(ops);
@@ -1143,7 +1172,10 @@ function makeTeamDriver(host: CollabHost, ctx: CollabDriverContext, snapshotEvid
           if (ops.length) emit({ k: "ops", head: num(r.head) ? r.head : head, session: "", ops, origin: "remote" });
         }
       } while (!closed && online && (catchUpRequested || (covered < head && (snapshotVersion !== version || head > target))));
-    } catch (e) { if (!closed && isOffline(e)) goOffline(); }
+    } catch (e) {
+      snapshotEvidence?.catchUpUnconfirmed();
+      if (!closed && isOffline(e)) goOffline();
+    }
     finally { catchingUp = false; }
   }
 
@@ -1202,7 +1234,18 @@ function makeTeamDriver(host: CollabHost, ctx: CollabDriverContext, snapshotEvid
     if (d.session === session) return;
     if (differentGeneration(d)) { resync(); return; }
     if (!Array.isArray(d.ops)) {
-      if (num(d.head) && d.head > covered) snapshotEvidence?.invalidate();
+      if (snapshotEvidence) {
+        // Only the exact modern Host envelope may suspend rather than retire the earlier lifecycle.
+        const { head: announced, roomGeneration: generation, session: peerSession } = d;
+        const exact = e.data === d && e.account === scope.account && e.orgId === bareId(scope.orgId) &&
+          isRecord(e.target) && e.target.kind === "collab" && e.target.id === `${ctx.appId}/${room}` &&
+          isRecord(e.scope) && e.scope.kind === scope.kind && e.scope.workspaceId === bareId(scope.workspaceId) &&
+          (scope.kind === "project" ? e.scope.projectId === bareId(scope.projectId) : e.scope.projectId === undefined) &&
+          !Object.hasOwn(d, "ops") && validId(peerSession) && peerSession.trim() === peerSession &&
+          typeof generation === "string" && generation === roomGeneration && num(announced) && Number.isSafeInteger(announced) && announced > 0;
+        if (!exact) snapshotEvidence.invalidate();
+        else if (announced > covered) snapshotEvidence.suspend(generation, announced);
+      }
       observe([], d.head); void catchUp(); return;
     }
     const ops = d.ops.filter(validOp).map((o) => ({ ...o, by: o.by ?? (typeof e.actorId === "string" ? e.actorId : undefined), ...(o.op !== "arr" ? { at: o.at ?? (num(e.at) ? e.at : undefined) } : {}) }) as WireOp);
@@ -1282,13 +1325,13 @@ function makeTeamDriver(host: CollabHost, ctx: CollabDriverContext, snapshotEvid
   return {
     get roomGeneration() { return roomGeneration; },
     load: async function load(since = 0): Promise<CollabLoadResult> {
+      const observed = snapshotEvidence?.era();
       await prepare();
       const denied = { head: 0, accessRemoved: true } as const;
       if (!scopeReadable) { removeAccess(); return denied; }
       const version = accessVersion;
       const recheckingAccess = accessRemoved;
       const snapshot = snapshotVersion;
-      const observed = snapshotEvidence?.era();
       if (recheckingAccess || resetPending) since = 0;
       try {
         const before = Math.max(head, cacheHead);
@@ -1332,8 +1375,10 @@ function makeTeamDriver(host: CollabHost, ctx: CollabDriverContext, snapshotEvid
         // Let the room adopt the snapshot before delivering a delta for changes that raced the read.
         if (catchUpRequested || (doc && covered < head)) queueMicrotask(() => void catchUp());
         const result: CollabLoadResult = { ...(doc ? { doc } : {}), ...(ops ? { ops } : {}), head, queued: q.ops, reset, ...(changed ? { generationChanged: true as const } : {}) };
-        if (!closed && !restorePending && !recovering && observed && doc && raw?.v === 1 && raw.room === room && isRecord(raw.entries) &&
-            next && next.trim() === next && next.length <= 128) snapshotEvidence?.stamp(result, observed, next, raw.entries);
+        if (!closed && !restorePending && !recovering && observed && doc && !ops) {
+          const source = fullSnapshotSource(room, r, raw);
+          if (source) snapshotEvidence?.stamp(result, observed, source);
+        }
         return result;
       } catch (e) {
         if (accessRemoved) { await savingCache; schedule(); return denied; }
@@ -1482,67 +1527,138 @@ function permissionError(action: "write" | "arrange", scope: CollabScope): Colla
   return new CollabPermissionError(action, scope.role, scope.kind, text);
 }
 
-function liveSnapshotReader<T>(ids: readonly string[], document: () => CollabDoc<unknown, unknown>, live: () => boolean, pending: (id: string) => boolean) {
+function liveSnapshotReader<T>(
+  ids: readonly string[], document: () => CollabDoc<unknown, unknown>, sameScope: () => boolean, live: () => boolean,
+  pending: (id: string) => boolean, validate?: (id: string, value: unknown) => string | null,
+) {
+  type Row = { seq: number; by: string; at: number; value: string };
+  type Full = { generation: string; epoch: number | undefined; head: number; rows: Row[] };
   let era = Object.freeze({});
   let observed: CollabLiveSnapshot<T> | undefined;
-  const stamps = new WeakMap<CollabLoadResult, { era: object; generation: string }>();
-  const listeners = new Set<() => void>();
-  const notify = () => {
+  let accepted: Full | undefined;
+  let suspended: { target: number; recheck?: { event: CollabDriverEvent; full: Full; started: boolean } } | undefined;
+  const stamps = new WeakMap<CollabLoadResult, { era: object; full: Full }>();
+  const listeners = new Set<(phase: CollabLiveSnapshotPhase) => void>();
+  const notify = (phase: CollabLiveSnapshotPhase) => {
     for (const cb of listeners) {
-      try { cb(); } catch (err) { console.error("[mini] collab snapshot listener failed", err); }
+      try { cb(phase); } catch (err) { console.error("[mini] collab snapshot listener failed", err); }
     }
   };
   const invalidate = () => {
+    const lost = !!(observed || suspended);
     era = Object.freeze({});
-    if (observed) { observed = undefined; notify(); }
+    observed = accepted = suspended = undefined;
+    if (lost) notify("retired");
   };
+  const full = (source: FullSnapshotSource, validateValue?: typeof validate): Full | undefined => {
+    const rows: Row[] = [];
+    for (const id of ids) {
+      const row = Object.hasOwn(source.entries, id) ? source.entries[id] : undefined;
+      if (!isRecord(row) || row.tomb === true || row.value === undefined ||
+          typeof row.by !== "string" || !row.by.trim() || !num(row.seq) || !Number.isSafeInteger(row.seq) ||
+          row.seq <= 0 || row.seq > source.head || !num(row.at)) return;
+      try {
+        if (validateValue && validateValue(id, row.value) !== null) return;
+        const value = JSON.stringify(row.value);
+        if (value === undefined) return;
+        rows.push({ seq: row.seq, by: row.by, at: row.at, value });
+      } catch { return; }
+    }
+    return { generation: source.generation, epoch: source.epoch, head: source.head, rows };
+  };
+  const follows = (before: Full, after: Full) => before.generation === after.generation &&
+    before.epoch !== undefined && before.epoch === after.epoch && before.head <= after.head &&
+    after.rows.every((row, i) => {
+      const old = before.rows[i]!;
+      return row.seq > old.seq || (row.seq === old.seq && row.by === old.by && row.at === old.at && row.value === old.value);
+    });
+  let continuity = Object.freeze({});
   return {
-    observer: { era: () => era, invalidate, rowsChanged(ops) {
-      // A row observed while a full GET is held invalidates that earlier observation too.
-      if (ops.some(op => op.op !== "arr" && ids.includes(op.id))) invalidate();
-    }, stamp(result, seen, generation, rawEntries) {
-      if (seen !== era || !ids.every(id => {
-        const row = Object.hasOwn(rawEntries, id) ? rawEntries[id] : undefined;
-        return isRecord(row) && row.tomb !== true && row.value !== undefined &&
-          typeof row.by === "string" && !!row.by.trim() && Number.isSafeInteger(row.seq) && Number(row.seq) > 0 &&
-          typeof row.at === "number" && Number.isFinite(row.at);
-      })) return;
-      stamps.set(result, { era: seen, generation });
-    } } satisfies SnapshotObserver,
+    observer: {
+      era: () => era,
+      invalidate,
+      suspend(generation, head) {
+        if (suspended && head <= suspended.target) return; // Duplicate compact notice.
+        if (!accepted || !observed?.current() || accepted.generation !== generation || accepted.epoch === undefined || head <= accepted.head) {
+          invalidate(); return;
+        }
+        suspended = { target: head };
+        era = Object.freeze({});
+        observed = undefined;
+        notify("refreshing");
+      },
+      catchUpUnconfirmed() { if (suspended) invalidate(); },
+      reconcile(event, seen, source) {
+        if (seen !== era || !suspended || suspended.recheck || !accepted || !sameScope() || !live()) return false;
+        const next = full(source, validate);
+        if (!next || next.head < suspended.target || !follows(accepted, next)) return false;
+        suspended.recheck = { event, full: next, started: false };
+        return true;
+      },
+      resyncDelivered(event) {
+        // A coalesced or unreadable room never started this exact recheck.
+        if (suspended?.recheck?.event === event && !suspended.recheck.started) invalidate();
+      },
+      rowsChanged(ops) {
+        if ((suspended && ops.length) || ops.some(op => op.op !== "arr" && ids.includes(op.id))) invalidate();
+      },
+      stamp(result, seen, source) {
+        if (seen !== era) return;
+        const next = full(source);
+        if (next) stamps.set(result, { era: seen, full: next });
+      },
+    } satisfies SnapshotObserver,
+    reloadStarted(event?: CollabDriverEvent) {
+      if (suspended?.recheck && suspended.recheck.event === event) suspended.recheck.started = true;
+      else invalidate();
+    },
     adopt(result: CollabLoadResult) {
       const stamp = stamps.get(result);
-      if (!stamp || stamp.era !== era || result.offline) return;
+      if (!stamp || stamp.era !== era || result.offline || !sameScope()) { invalidate(); return; }
+      const checked = suspended?.recheck;
+      if (suspended && (!checked?.started || result.reset || result.generationChanged || !live() || !follows(checked.full, stamp.full))) {
+        invalidate(); return;
+      }
       const doc = document();
       const rows: CollabLiveSnapshot<T>["rows"][number][] = [];
       const captured: { id: string; row: CollabDocEntry<unknown>; value: string }[] = [];
-      for (const id of ids) {
+      for (const [i, id] of ids.entries()) {
         const row = Object.hasOwn(doc.entries, id) ? doc.entries[id] : undefined;
-        if (!row || "tomb" in row || pending(id) || !Number.isSafeInteger(row.seq) || row.seq <= 0 || !row.by) return;
+        const raw = stamp.full.rows[i]!;
+        if (!row || "tomb" in row || pending(id) || row.seq !== raw.seq || row.by !== raw.by || row.at !== raw.at) {
+          invalidate(); return;
+        }
         let value: string | undefined;
-        try { value = JSON.stringify(row.value); } catch { return; }
-        if (value === undefined) return;
+        try { value = JSON.stringify(row.value); } catch { /* Unusable value. */ }
+        if (value !== raw.value) { invalidate(); return; }
         const detached = JSON.parse(value, (_key, v: unknown) =>
           v && typeof v === "object" ? Object.freeze(v) : v) as T;
         rows.push(Object.freeze({ id, value: detached, seq: row.seq, by: row.by, at: row.at }));
         captured.push({ id, row, value });
       }
-      const next: CollabLiveSnapshot<T> = Object.freeze({ era, generation: stamp.generation, rows: Object.freeze(rows),
+      if (!suspended) continuity = Object.freeze({});
+      suspended = undefined;
+      const next: CollabLiveSnapshot<T> = Object.freeze({
+        era, continuity, generation: stamp.full.generation, rows: Object.freeze(rows),
         current() {
           try {
-            return observed === next && live() && document() === doc && captured.every(({ id, row, value }) =>
+            return observed === next && live() && sameScope() && document() === doc && captured.every(({ id, row, value }) =>
               doc.entries[id] === row && !pending(id) && !("tomb" in row) && JSON.stringify(row.value) === value);
           } catch { return false; }
         },
       });
+      accepted = stamp.full;
       observed = next;
     },
     invalidate,
-    changed() { if (observed && !observed.current()) invalidate(); },
-    notify,
+    changed() {
+      if ((observed && !observed.current()) || (suspended && (!sameScope() || ids.some(pending)))) invalidate();
+    },
+    notify: () => notify("ready"),
     close() { invalidate(); listeners.clear(); },
     facet: {
       read: () => observed?.current() ? observed : undefined,
-      subscribe(cb: () => void) { listeners.add(cb); return () => { listeners.delete(cb); }; },
+      subscribe(cb: (phase: CollabLiveSnapshotPhase) => void) { listeners.add(cb); return () => { listeners.delete(cb); }; },
     },
   };
 }
@@ -1571,13 +1687,19 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   const ids = opts.liveSnapshotIds;
   const openingActor = ids ? scope.self?.id : undefined;
   let witnessActorChanged = false;
+  const sameSnapshotScope = () => {
+    const active = roomScope(host.scope());
+    const activeCaps = narrowCapabilities(active.capabilities, active.role, policy);
+    return !witnessActorChanged && !closed && caps.canRead && activeCaps.canRead &&
+      active.key === scope.key && active.account === scope.account && active.orgId === scope.orgId &&
+      active.self?.id === openingActor && active.role === scope.role &&
+      activeCaps.canWrite === caps.canWrite && activeCaps.canArrange === caps.canArrange &&
+      (host.workspace?.() ?? active.workspaceId) === workspace;
+  };
   const evidence = ids && ids.length > 0 && ids.length <= 3 && ids.every(validId) && new Set(ids).size === ids.length &&
     scope.kind !== "personal" && scope.account && scope.orgId && scope.self?.id && ctx.appId && !preview && !opts.driver
-    ? liveSnapshotReader<T>([...ids], () => doc, () => {
-      const active = roomScope(host.scope());
-      return !witnessActorChanged && status === "live" && canRead() && active.capabilities.canRead &&
-        active.key === scope.key && active.self?.id === scope.self?.id && (host.workspace?.() ?? active.workspaceId) === workspace;
-    }, id => pending.has("e:" + id)) : undefined;
+    ? liveSnapshotReader<T>([...ids], () => doc, sameSnapshotScope, () => status === "live",
+      id => pending.has("e:" + id), opts.validate) : undefined;
   const driver: CollabDriver = preview ? existingTeamPreviewDriver(host, ctx, preview) : opts.driver ? (typeof opts.driver === "function" ? opts.driver(ctx) : opts.driver) : scope.kind === "personal" ? personalDriver(host, ctx) : makeTeamDriver(host, ctx, evidence?.observer);
   const me = scope.self?.id ?? "me";
   const maxBytes = Math.max(1, Math.min(opts.maxEntryBytes ?? COLLAB_LIMITS.entryBytes, COLLAB_LIMITS.entryBytesMax));
@@ -1898,8 +2020,8 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   }
 
   let reloading: Promise<void> | null = null;
-  const reload = (announce = true): Promise<void> => (reloading ??= (async () => {
-    evidence?.invalidate();
+  const reload = (announce = true, event?: CollabDriverEvent): Promise<void> => (reloading ??= (async () => {
+    evidence?.reloadStarted(event);
     try { const r = await driver.load(0); if (!closed) adopt(r, announce); }
     catch (e) {
       if (!announce) throw e;
@@ -1918,7 +2040,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       case "presence": if (canRead() && validPresence(m.peer)) peerSeen(m.peer); break;
       case "bye": peerGone(m.session); break;
       case "status": if (m.status === "access-removed") removeRoomAccess(); else if (canRead()) setStatus(m.status); break;
-      case "resync": if (caps.canRead) void reload(); break;
+      case "resync": if (caps.canRead) void reload(true, m); break;
       case "flushed": {
         settle(m.ops, m.result);
         const rejected = m.resend ? m.result.rejected : m.result.rejected.filter((r) => (r.code === "room_changed" || r.code === "room_replaced"));
@@ -2376,7 +2498,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     const nextCaps = narrowCapabilities(next.capabilities, next.role, policy);
     const changed = next.role !== scope.role || nextCaps.canRead !== caps.canRead || nextCaps.canWrite !== caps.canWrite || nextCaps.canArrange !== caps.canArrange;
     scope = next; caps = nextCaps;
-    if (changed) evidence?.invalidate();
+    if (evidence && (changed || !sameSnapshotScope())) evidence.invalidate();
     driver.setReadable?.(caps.canRead);
     if (!caps.canRead) removeRoomAccess();
     else if (status === "access-removed") void reload();

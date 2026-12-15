@@ -390,6 +390,224 @@ describe("opt-in live Portal snapshot", () => {
   });
 });
 
+describe("opt-in live Portal continuity", () => {
+  const roomName = "walkthrough-demo";
+  const scope = teamScope("member");
+  const opts = { presenceMs: 0, liveSnapshotIds: ["meta", "access", "step"], validate: (_id: string, value: unknown) =>
+    value && typeof value === "object" && "title" in value && typeof value.title === "string" ? null : "Missing title" };
+  function fixture(mode: "continuity" | "ordinary" = "continuity") {
+    const portal = fakePortal();
+    portal.set("meta", { title: "Walkthrough" });
+    portal.set("access", { title: "Invited" });
+    portal.set("step", { title: "A" });
+    const reads: number[] = [];
+    const hold = new Map<number, Promise<void>>();
+    const wireEdits = new Map<number, (wire: Record<string, unknown>) => void>();
+    const unlock: (() => void)[] = [];
+    const host = fakeCollabHost(scope, {
+      async request(method, path, body) {
+        if (method !== "GET") return portal.request(method, path, body);
+        const since = Number(new URL(path, "http://mini.test").searchParams.get("since"));
+        reads.push(since);
+        const index = reads.length;
+        const { doc, ...rest } = await portal.request(method, path, body) as { doc: Record<string, unknown> };
+        // Walkthrough only returns a delta for equal head. Advancement returns a filtered whole room.
+        const wire = since === doc.head ? { ...rest, since, ops: [] } : { ...doc, ...rest, room: roomName };
+        wireEdits.get(index)?.(wire);
+        await hold.get(index);
+        return wire;
+      },
+    });
+    const holdRead = (nth: number) => {
+      let release!: () => void;
+      hold.set(nth, new Promise<void>(resolve => { release = resolve; }));
+      unlock.push(release);
+      return release;
+    };
+    const announce = (head = portal.head, edits: Record<string, unknown> = {}) => host.hostEmit("portal.collab.ops", {
+      account: scope.account, orgId: scope.orgId, target: { kind: "collab", id: `${host.host.appId!()}/${roomName}` },
+      scope: { kind: scope.kind, workspaceId: scope.workspaceId, projectId: scope.projectId },
+      data: { head, roomGeneration: portal.roomGeneration, session: "presenter" }, ...edits,
+    });
+    return {
+      portal, host, reads, wireEdits, holdRead, announce,
+      open: () => createCollabRoom<Card>(host.host, roomName, mode === "continuity" ? opts : { presenceMs: 0 }),
+      release: () => unlock.forEach(resolve => resolve()),
+    };
+  }
+
+  it("suspends exact A → B → C while each existing full recheck is held, then retains only observed steps", async () => {
+    const f = fixture(), control = fixture("ordinary");
+    const [room, normal] = await Promise.all([f.open(), control.open()]);
+    try {
+      const reader = room.liveSnapshot!;
+      const a = reader.read()!;
+      expect(a.rows[2]?.value.title).toBe("A");
+      const seen = ["A"];
+      const changes: unknown[] = [];
+      reader.subscribe(phase => {
+        const newValue = reader.read()?.rows[2]?.value.title;
+        changes.push([phase, newValue]);
+        if (newValue) seen.push(newValue);
+      });
+      const releaseCatch = f.holdRead(2), releaseFull = f.holdRead(3);
+      f.portal.set("step", { title: "B" });
+      control.portal.set("step", { title: "B" });
+      f.announce(); control.announce();
+      expect(a.current()).toBe(false);
+      expect(reader.read()).toBeUndefined();
+      expect(room.get("step")?.value.title).toBe("A");
+      expect(changes, "exact compact head must announce reversible suspension, not retirement").toEqual([["refreshing", undefined]]);
+      await vi.waitFor(() => expect(f.reads).toEqual([0, 3]));
+      // The same compact notice cannot create another read or suspension.
+      f.announce();
+      releaseCatch();
+      await vi.waitFor(() => expect(f.reads).toEqual([0, 3, 0]));
+      expect(reader.read()).toBeUndefined(); // Catch-up rows alone do not attest.
+      releaseFull();
+      await vi.waitFor(() => expect(reader.read()?.rows[2]?.value.title).toBe("B"));
+      const b = reader.read()!;
+      expect(b.continuity).toBe(a.continuity);
+      expect(b.era).not.toBe(a.era);
+      expect(a.current()).toBe(false);
+      await vi.waitFor(() => expect(normal.get("step")?.value.title).toBe("B"));
+      // Only C was seen of these two server writes. Nothing constructs a step from the gap.
+      f.portal.set("step", { title: "Never observed" });
+      f.portal.set("step", { title: "C" });
+      control.portal.set("step", { title: "Never observed" });
+      control.portal.set("step", { title: "C" });
+      const releaseC = f.holdRead(5);
+      f.announce();
+      expect(b.current()).toBe(false);
+      await vi.waitFor(() => expect(f.reads).toEqual([0, 3, 0, 4, 0]));
+      expect(reader.read()).toBeUndefined();
+      releaseC();
+      await vi.waitFor(() => expect(reader.read()?.rows[2]?.value.title).toBe("C"));
+      expect(reader.read()!.continuity).toBe(a.continuity);
+      expect(reader.read()!.era).not.toBe(b.era);
+      expect(seen).toEqual(["A", "B", "C"]);
+      expect(changes).toEqual([["refreshing", undefined], ["ready", "B"], ["refreshing", undefined], ["ready", "C"]]);
+      control.announce();
+      await vi.waitFor(() => expect(normal.get("step")?.value.title).toBe("C"));
+      expect(normal.liveSnapshot).toBeUndefined();
+      expect(f.reads).toEqual(control.reads);
+      expect(f.host.requests).toEqual(control.host.requests);
+      expect(f.portal.opsPosted()).toEqual([]);
+    } finally { f.release(); control.release(); room.close(); normal.close(); }
+  });
+
+  it.each(["restore", "actor changed", "permission lost", "scope changed", "uncertain reconnect"] as const)(
+    "immediately retires even while the exact same-generation full result is held (%s)", async signal => {
+      const f = fixture();
+      const room = await f.open();
+      try {
+        const reader = room.liveSnapshot!;
+        const a = reader.read()!;
+        const phase: unknown[] = [];
+        reader.subscribe(p => phase.push([p, reader.read()?.rows[2]?.value.title]));
+        const release = f.holdRead(3);
+        const b = f.portal.set("step", { title: "B" });
+        f.announce(b.seq);
+        await vi.waitFor(() => expect(f.reads).toEqual([0, 3, 0]));
+        if (signal === "restore") {
+          f.portal.restore({ ...f.portal.backup(), head: b.seq }); // same generation, head and exact IDs
+          f.host.hostEmit("portal.resync", { orgId: "org_1", data: { restored: true } });
+        } else if (signal === "actor changed") {
+          f.host.setScope({ ...scope, self: { id: "replacement-actor", name: "Other" } });
+        } else if (signal === "permission lost") {
+          f.host.setScope({ ...scope, capabilities: { ...scope.capabilities, canRead: false, canWrite: false } });
+        } else if (signal === "scope changed") {
+          f.host.setScope(teamScope("member", { projectId: "other_project" }));
+        } else {
+          f.host.hostEmit("hello");
+        }
+        expect(phase, "a hard signal during suspension must clear hidden history synchronously").toEqual([
+          ["refreshing", undefined], ["retired", undefined],
+        ]);
+        expect(reader.read()).toBeUndefined();
+        expect(a.current()).toBe(false);
+        release();
+        await tick();
+        expect(reader.read()?.continuity).not.toBe(a.continuity);
+        expect(phase).not.toContainEqual(["ready", "B"]); // Never attest the held exact response.
+        expect(f.portal.opsPosted()).toEqual([]);
+      } finally { f.release(); room.close(); }
+    },
+  );
+
+  it.each(["missing", "malformed", "watched sequence regressed", "same id and sequence altered", "observed epoch changed"] as const)(
+    "does not resume or attest the final view after a %s response", async bad => {
+      const f = fixture();
+      const oldRow = structuredClone(f.portal.entries.step);
+      const room = await f.open();
+      try {
+        const reader = room.liveSnapshot!;
+        const a = reader.read()!;
+        const phase: unknown[] = [];
+        reader.subscribe(p => phase.push([p, reader.read()?.rows[2]?.value.title]));
+        const trueRow = f.portal.set("step", { title: "B" });
+        f.wireEdits.set(3, wire => {
+          const rows = wire.entries as Record<string, unknown>;
+          if (bad === "missing") delete rows.step;
+          else if (bad === "malformed") rows.step = { ...trueRow, by: 17 };
+          else if (bad === "watched sequence regressed") rows.step = oldRow;
+          else if (bad === "same id and sequence altered") rows.step = { ...trueRow, value: { title: "Replayed with different bytes" } };
+          else wire.restoreEpoch = ++f.portal.epoch;
+        });
+        f.announce();
+        await vi.waitFor(() => expect(phase).toEqual([["refreshing", undefined], ["retired", undefined]]));
+        expect(reader.read()).toBeUndefined();
+        expect(a.current()).toBe(false);
+        expect(f.reads).toEqual([0, 3, 0]);
+        f.announce(f.portal.set("step", { title: "Fresh after uncertainty" }).seq);
+        await vi.waitFor(() => expect(reader.read()?.rows[2]?.value.title).toBe("Fresh after uncertainty"));
+        expect(reader.read()!.continuity).not.toBe(a.continuity);
+      } finally { f.release(); room.close(); }
+    },
+  );
+
+
+  it("retires a confirmed omission during catch-up despite the later full view containing the same ids", async () => {
+    const f = fixture();
+    const room = await f.open();
+    try {
+      const reader = room.liveSnapshot!;
+      const a = reader.read()!;
+      const changes: unknown[] = [];
+      reader.subscribe(phase => changes.push([phase, reader.read()?.rows[2]?.value.title]));
+      const release = f.holdRead(3);
+      f.wireEdits.set(2, wire => { delete (wire.entries as Record<string, unknown>).step; });
+      f.portal.set("step", { title: "B" });
+      f.announce();
+      await vi.waitFor(() => expect(f.reads).toEqual([0, 3, 0]));
+      expect(changes).toEqual([["refreshing", undefined], ["retired", undefined]]);
+      expect(reader.read()).toBeUndefined();
+      expect(a.current()).toBe(false);
+      release();
+      await vi.waitFor(() => expect(reader.read()?.rows[2]?.value.title).toBe("B"));
+      expect(reader.read()!.continuity).not.toBe(a.continuity);
+      expect(f.reads).toEqual([0, 3, 0]);
+    } finally { f.release(); room.close(); }
+  });
+
+  it("retires an ambiguous head envelope rather than preserving the earlier lifecycle", async () => {
+    const f = fixture();
+    const room = await f.open();
+    try {
+      const reader = room.liveSnapshot!;
+      const a = reader.read()!;
+      const changes: unknown[] = [];
+      reader.subscribe(phase => changes.push(phase));
+      f.portal.set("step", { title: "B" });
+      f.announce(f.portal.head, { account: undefined });
+      expect(changes).toEqual(["retired"]);
+      await vi.waitFor(() => expect(reader.read()?.rows[2]?.value.title).toBe("B"));
+      expect(reader.read()!.continuity).not.toBe(a.continuity);
+      expect(changes).toEqual(["retired", "ready"]);
+    } finally { f.release(); room.close(); }
+  });
+});
+
 describe("sync", () => {
   it("keeps delayed window echoes out of a replacement room", async () => {
     const portal = fakePortal();
