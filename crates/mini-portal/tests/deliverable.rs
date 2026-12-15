@@ -760,6 +760,50 @@ fn rendered_work_order_timeline() {
     p.ok(p.post(&step(&id, "revise"), &t.c.priya, with_reasons(&first, &["Fixture revision"])));
     let second = send(&p, &t, &id, titled("Second fixture delivery"));
     p.ok(p.post(&step(&id, "accept"), &t.c.priya, binding(&second)));
+    if std::env::var_os("MINI_P3428_WIRE_MODE").is_some() {
+        let w = &t.c.w;
+        let (inherited, inherited_id) = p.join(&w.op, &w.org, "shift-wire-org-admin@acme.test", "admin", &[]);
+        let decoy = agreed(&p, &t);
+        send(&p, &t, &decoy, titled("Second fixture delivery"));
+        assert_ne!(decoy, id);
+        let exact = |order| format!("/work-orders/{order}/deliverable/revisions/2");
+        let revision = p.ok(p.get(&exact(&id), &w.op))["revision"].clone();
+        let submitted_at = revision["submittedAt"].as_i64().unwrap();
+        let reviewed_at = revision["verdict"]["at"].as_i64().unwrap();
+        assert_eq!(revision["verdict"]["decision"], "accepted");
+        let snapshot = || {
+            let sessions = [&t.sam, &t.c.priya, &inherited].map(|token| mini_portal::service::hash_token(token));
+            let auth = p.rt.block_on(p.portal.as_ref().unwrap().state().store.read(move |tx| {
+                sessions.into_iter().map(|hash| {
+                    let record = tx.token_by_hash(&hash)?.unwrap();
+                    Ok((record.last_used_at, record.expires_at))
+                }).collect::<mini_contract::MiniResult<Vec<_>>>()
+            })).unwrap();
+            (p.ok(p.get(&format!("/work-orders/{id}"), &w.op)),
+                p.ok(p.get(&format!("/work-orders/{decoy}"), &w.op)),
+                p.ok(p.get(&dlv(&id), &w.op)), p.ok(p.get(&dlv(&decoy), &w.op)),
+                p.ok(p.get(&format!("/work-orders/{id}/timeline"), &w.op)),
+                p.ok(p.get(&format!("/orgs/{}/audit?limit=500", w.org), &w.op)), auth)
+        };
+        let before = snapshot();
+        let status = std::process::Command::new("corepack")
+            .args(["pnpm","--filter","@mini-app/portal","exec","vitest","run","--maxWorkers=2","--reporter=verbose",
+                "src/work-order-history.test.ts","-t","reads the real producer shift milestone preview"])
+            .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+            .env("COREPACK_ENABLE_NETWORK", "0")
+            .env("MINI_P3428_PORTAL", &p.base).env("MINI_P3428_ORG", &w.org)
+            .env("MINI_P3428_FROM", &w.eng).env("MINI_P3428_TO", &w.support)
+            .env("MINI_P3428_ORDER", &id).env("MINI_P3428_DECOY", &decoy)
+            .env("MINI_P3428_PRODUCER", &t.sam).env("MINI_P3428_PRODUCER_ID", &t.sam_id)
+            .env("MINI_P3428_REQUESTER", &t.c.priya).env("MINI_P3428_REQUESTER_ID", &t.priya_id)
+            .env("MINI_P3428_INHERITED", &inherited).env("MINI_P3428_INHERITED_ID", &inherited_id)
+            .env("MINI_P3428_SUBMITTED_AT", submitted_at.to_string())
+            .env("MINI_P3428_REVIEWED_AT", reviewed_at.to_string())
+            .status().unwrap();
+        assert!(status.success());
+        assert_eq!(snapshot(), before, "the shift preview changed a work order, delivery, audit or session");
+        return;
+    }
     let release = p.ok(p.post(&format!("/work-orders/{id}/releases"), &t.omar, json!({
         "title":"Not for the timeline", "content":"PRIVATE-RELEASE-TEXT", "destination":t.c.w.project,
     })))["release"].clone();

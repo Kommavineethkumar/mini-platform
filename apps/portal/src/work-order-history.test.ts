@@ -917,6 +917,141 @@ if (process.env.MINI_P89_LEGACY) it("reads the accepted delivery from the real o
   })));
 });
 
+const shiftWirePortal = process.env.MINI_P3428_PORTAL;
+if (shiftWirePortal) it("reads the real producer shift milestone preview across two teams without sharing", async () => {
+  const url = new URL(shiftWirePortal);
+  const env = (key: string) => need(process.env[`MINI_P3428_${key}`], key);
+  const org = env("ORG"), from = env("FROM"), to = env("TO"), order = env("ORDER"), decoy = env("DECOY");
+  const accounts = {
+    "shift-wire-producer": { token: env("PRODUCER"), actor: env("PRODUCER_ID"), workspace: to },
+    "shift-wire-requester": { token: env("REQUESTER"), actor: env("REQUESTER_ID"), workspace: from },
+    "shift-wire-inherited": { token: env("INHERITED"), actor: env("INHERITED_ID"), workspace: to },
+  };
+  type Account = keyof typeof accounts;
+  const submittedAt = Number(env("SUBMITTED_AT")), reviewedAt = Number(env("REVIEWED_AT"));
+  if (shiftWirePortal !== url.origin + "/portal/v1" || url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port ||
+      ![org, from, to, order, decoy, ...Object.values(accounts).map(x => x.actor)].every(id => /^[a-z0-9_-]{1,128}$/i.test(id)) ||
+      from === to || order === decoy || !Number.isSafeInteger(submittedAt) || !Number.isSafeInteger(reviewedAt) ||
+      new Set(Object.values(accounts).map(a => a.token)).size !== 3 || new Set(Object.values(accounts).map(a => a.actor)).size !== 3) {
+    throw new Error("Expected a private loopback Portal with distinct synthetic team members and exact fixture records.");
+  }
+  const previewPath = `/orgs/${org}/work-orders/${order}/shift-marker-preview?producingWorkspaceId=${to}`;
+  const observed: Array<[Account, string, number, string | undefined]> = [];
+  const read = <T,>(a: Account, path: string): Promise<T> => new Promise((resolve, reject) => {
+    const selected = accounts[a];
+    const allowed = ["/me", `/workspaces/${selected.workspace}/work-orders`, `/work-orders/${order}/timeline`, previewPath];
+    if (!allowed.includes(path)) return reject(new Error("Unexpected shift fixture read"));
+    const request = httpRequest(shiftWirePortal + path, {
+      method: "GET", headers: { authorization: `Bearer ${selected.token}`, ...(path === previewPath ? { "cache-control": "no-store" } : {}) },
+    }, response => {
+      const status = response.statusCode ?? 500;
+      if (path === previewPath) observed.push([a, path, status, response.headers["cache-control"]]);
+      let body = "";
+      response.setEncoding("utf8");
+      response.on("data", part => {
+        body += part;
+        if (body.length > 128_000) request.destroy(new Error("Shift fixture reply exceeded its bound"));
+      });
+      response.on("error", reject);
+      response.on("end", () => {
+        try {
+          const decoded = JSON.parse(body);
+          if (status >= 400) reject({ ...decoded.error, status });
+          else resolve(decoded as T);
+        } catch (e) { reject(e); }
+      });
+    });
+    request.setTimeout(2_000, () => request.destroy(new Error("Shift fixture request timed out")));
+    request.on("error", reject);
+    request.end();
+  });
+  type Me = { user: { id: string }; orgs: { id: string; role: string; workspaces: {id: string; role: string | null}[] }[] };
+  const who = async (a: Account) => {
+    const result = await read<Me>(a, "/me");
+    expect(result.user.id).toBe(accounts[a].actor);
+    return need(result.orgs.find(o => o.id === org), "exact fixture organisation");
+  };
+  const producer = await who("shift-wire-producer"), requester = await who("shift-wire-requester"),
+    inherited = await who("shift-wire-inherited");
+  expect(producer.role).toBe("member");
+  expect(producer.workspaces.find(w => w.id === to)?.role).toBe("admin");
+  expect(producer.workspaces.some(w => w.id === from && w.role)).toBe(false);
+  expect(requester.role).toBe("member");
+  expect(requester.workspaces.find(w => w.id === from)?.role).toBe("admin");
+  expect(requester.workspaces.some(w => w.id === to && w.role)).toBe(false);
+  expect(inherited.role).toBe("admin");
+  expect(inherited.workspaces.some(w => w.id === to && w.role)).toBe(false);
+
+  const open = async (a: Account, me: Awaited<ReturnType<typeof who>>) => {
+    const { actor, workspace } = accounts[a];
+    const actualMembership = me.workspaces.find(w => w.id === workspace)?.role;
+    const hasManagement = !!actualMembership && (me.role === "admin" || actualMembership === "admin");
+    const readsBeforeOpening = fx.freshSummary.mock.calls.length;
+    fx.request.mockImplementation(async (account: string, method: string, path: string, body?: unknown) => {
+      expect([account, method, body]).toEqual([a, "GET", undefined]);
+      expect([`/workspaces/${workspace}/work-orders`, `/work-orders/${order}/timeline`]).toContain(path);
+      return read(a, path);
+    });
+    setAccount(a);
+    await act(async () => { render(h(WorkOrderHistory, { key: a, account: a, workspace, person: actor,
+      workspaceName: "Shift fixture team", onClose: vi.fn(), shiftMarker: hasManagement
+        ? { workspace, actor, org, origin: url.origin, isCurrent: () => true } : undefined }), root); });
+    const objective = "Summarise refund tickets for 1.4";
+    await vi.waitFor(() => expect(root.textContent).toContain(objective));
+    expect(root.querySelector(`[data-work-order-id="${decoy}"]`)?.textContent).toContain(objective);
+    await click(`View timeline for ${objective} (${order})`);
+    await vi.waitFor(() => expect(root.textContent).toContain("This history shows shared milestones"));
+    expect(fx.freshSummary).toHaveBeenCalledTimes(readsBeforeOpening);
+  };
+
+  const kv = { get: vi.fn(), compareExchange: vi.fn() };
+  fx.device.kv = kv;
+  await open("shift-wire-producer", producer);
+  expect(observed).toEqual([]);
+  expect(fx.saved.size).toBe(0);
+  let reply: unknown;
+  type PreviewReply = { revision: number; submitted: { at: number; step: string }; verdict: { at: number; step: string; decision: string } };
+  const requestThrough = fx.request.getMockImplementation();
+  fx.request.mockImplementation(async (account: string, method: string, path: string, body?: unknown) => {
+    if (path !== previewPath) return need(requestThrough, "exact ordinary history")(account, method, path, body);
+    expect([account, method, body]).toEqual(["shift-wire-producer", "GET", undefined]);
+    const data = await read<PreviewReply>("shift-wire-producer", path);
+    expect(data).toMatchObject({
+      orgId: org, producingWorkspaceId: to, requestingWorkspaceId: from, workOrderId: order, revision: 2,
+      submitted: { at: submittedAt, step: "delivery_submitted" },
+      verdict: { at: reviewedAt, step: "delivery_reviewed", decision: "accepted" },
+    });
+    reply = data;
+    return data;
+  });
+  await click("Review shift milestones");
+  await vi.waitFor(() => expect(shiftPanel()?.textContent).toContain("Shared delivery revision 2 when checked"));
+  expect(shiftPanel()?.textContent).toContain("Delivery submitted");
+  expect(shiftPanel()?.textContent).toContain("Accepted");
+  expect(shiftPanel()?.textContent).toContain("Nothing has been shared");
+  expect(shiftPanel()?.querySelector("a,input")).toBeNull();
+  expect(shiftPanel()?.textContent).not.toMatch(/dlv_|Second fixture delivery|Double charges lead|run-refunds-41/);
+  expect(JSON.stringify(reply)).not.toMatch(/"artifact"|"hash"|"reasons"|"actor"|"run"|Double charges lead/);
+  expect(fx.freshSummary).toHaveBeenCalledTimes(1);
+  expect(fx.freshSummary).toHaveBeenCalledWith("GET", `/api/v1/portal/shift-wire-producer${previewPath}`, undefined,
+    expect.objectContaining({cache:"no-store", signal:expect.any(AbortSignal)}));
+  expect(observed).toEqual([["shift-wire-producer", previewPath, 200, "no-store"]]);
+
+  await open("shift-wire-requester", requester);
+  expect(shiftPanel()).toBeNull();
+  await open("shift-wire-inherited", inherited);
+  expect(shiftPanel()).toBeNull();
+  for (const a of ["shift-wire-requester", "shift-wire-inherited"] as const) await expect(read(a, previewPath)).rejects.toEqual({
+    status:404, code:"not_found", message:"The shift milestone preview is unavailable.",
+  });
+  expect(observed).toEqual([["shift-wire-producer", previewPath, 200, "no-store"],
+    ["shift-wire-requester", previewPath, 404, "no-store"], ["shift-wire-inherited", previewPath, 404, "no-store"]]);
+  expect(fx.freshSummary).toHaveBeenCalledTimes(1);
+  expect(kv.get).not.toHaveBeenCalled();
+  expect(kv.compareExchange).not.toHaveBeenCalled();
+  expect(fx.saved.size).toBe(0);
+}, 15_000);
+
 const portal = process.env.MINI_P63_PORTAL;
 if (portal) it("shows both teams the same shared milestones and refuses an outsider on a real Portal", async () => {
   const url = new URL(portal);
