@@ -2244,6 +2244,76 @@ describe("Canvas chat", () => {
     expect(chat.reads).toEqual([{ user: "usr_me", seq: 1 }, { user: "usr_me", seq: 2 }]);
     expect(chat.posts).toEqual([]);
   });
+  it.each(["scroll event still queued", "genuinely following latest"] as const)(
+    "checks the actual earlier Canvas reading position before painting a live teammate message (%s)", async position => {
+      const chat = chatNet();
+      const channel = chat.channel("canvas:canvas", ["usr_me", "usr_asha"]);
+      for (let i = 1; i <= 5; i++) chat.store(channel.id, "usr_asha", `First page ${i}`);
+      const peer = chat.api("usr_asha").open(channel.id);
+      mocks.messages = chat.api("usr_me");
+      await mount(teamScope("member"));
+      await click(chatButton());
+      try {
+        await waitFor(() => expect(channel.read.get("usr_me")).toBe(5));
+        const list = need(host.querySelector<HTMLOListElement>('[role="log"] ol'), "rendered Messages list");
+        const bottom = () => list.children.length * 100 - 200;
+        let top = bottom();
+        Object.defineProperties(list, {
+          clientHeight: { get: () => 200 },
+          scrollHeight: { get: () => bottom() + 200 },
+          scrollTop: { get: () => top, set: value => { top = Math.max(0, Math.min(value, bottom())); } },
+        });
+        const earlier = position === "scroll event still queued";
+        if (earlier) list.scrollTop = 110; // A physical scroll moves the view before its asynchronous event.
+        expect(button("Jump to latest")).toBeNull();
+        await act(async () => { await peer.send({ from: "user:usr_asha", body: "Arrived while reading earlier" }); });
+        await waitFor(() => expect(rows().at(-1)).toBe("Asha Rao: Arrived while reading earlier"));
+        if (earlier) {
+          expect({ top: list.scrollTop, read: channel.read.get("usr_me") },
+            "a peer repaint before the queued scroll must neither move the reader nor mark the unseen message").toEqual({ top: 110, read: 5 });
+          expect(chat.reads).toEqual([{ user: "usr_me", seq: 5 }]);
+          expect(channel.read.get("usr_me")).toBe(5);
+          expect(button("Jump to latest")).not.toBeNull();
+          await act(() => { list.dispatchEvent(new Event("scroll")); document.dispatchEvent(new Event("visibilitychange")); });
+          expect(channel.read.get("usr_me")).toBe(5);
+          expect(chat.reads).toEqual([{ user: "usr_me", seq: 5 }]);
+          await click(button("Jump to latest"));
+        } else {
+          expect(button("Jump to latest")).toBeNull();
+        }
+        await waitFor(() => expect(channel.read.get("usr_me")).toBe(6));
+        expect(list.scrollTop).toBe(bottom());
+        expect(chat.reads).toEqual([{ user: "usr_me", seq: 5 }, { user: "usr_me", seq: 6 }]);
+        expect(chat.posts).toEqual([{ conversation: channel.id, body: "Arrived while reading earlier" }]);
+      } finally { peer.close(); }
+    },
+  );
+
+  it("keeps first open at the latest teammate message after an earlier Canvas chat was closed", async () => {
+    const chat = chatNet();
+    const channel = chat.channel("canvas:canvas", ["usr_me", "usr_asha"]);
+    for (let i = 1; i <= 5; i++) chat.store(channel.id, "usr_asha", `Seed ${i}`);
+    mocks.messages = chat.api("usr_me");
+    await mount(teamScope("member"));
+    await click(chatButton());
+    await waitFor(() => expect(channel.read.get("usr_me")).toBe(5));
+    const list = need(host.querySelector<HTMLOListElement>('[role="log"] ol'), "rendered Messages list");
+    Object.defineProperties(list, {
+      clientHeight: { get: () => 200 }, scrollHeight: { get: () => 500 }, scrollTop: { get: () => 110, set: () => {} },
+    });
+    await act(() => { list.dispatchEvent(new Event("scroll")); });
+    await click(button("Close chat"));
+    await act(() => { chat.store(channel.id, "usr_asha", "New since closing"); });
+    await waitFor(() => expect(chatButton()?.getAttribute("aria-label")).toBe("Chat, 1 unread"));
+    expect(channel.read.get("usr_me")).toBe(5);
+    await click(chatButton());
+    await waitFor(() => expect(channel.read.get("usr_me")).toBe(6));
+    expect(host.querySelector('[role="log"] ol')).not.toBe(list);
+    expect(button("Jump to latest")).toBeNull();
+    expect(chat.reads).toEqual([{ user: "usr_me", seq: 5 }, { user: "usr_me", seq: 6 }]);
+    expect(chat.posts).toEqual([]);
+  });
+
   it("keeps unread after an unconfirmed Canvas read mark and retries on reopen", async () => {
     const chat = chatNet();
     const channel = chat.channel("canvas:canvas", ["usr_me", "usr_asha"]);

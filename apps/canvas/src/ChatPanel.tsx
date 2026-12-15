@@ -12,6 +12,7 @@ import { useCanvasChat, type CanvasChat } from "./panelHooks";
 export { useCanvasChat, type CanvasChat };
 
 const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const atLatest = (log: HTMLOListElement) => log.scrollHeight - log.clientHeight - log.scrollTop <= 8;
 
 function Body({ text, names, me }: { text: string; names: CanvasChat["names"]; me: Address | null }) {
   return (
@@ -70,6 +71,13 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
   const [awayFromLatest, setAwayFromLatest] = useState(false);
   const readingNow = useRef(readingVisible);
   readingNow.current = readingVisible;
+  const painted = useRef<{ list: HTMLOListElement; identity: string; items: CanvasChat["items"] }>();
+  const beforePaint = painted.current;
+  // A physical scroll changes the old viewport before its scroll event. Check before the new rows change its height.
+  const earlier = readingVisible && chat.status === "ready" && followingLatest.current &&
+    beforePaint && beforePaint.identity === chat.identity && beforePaint.items !== chat.items &&
+    beforePaint.list === list.current && beforePaint.list.ownerDocument.visibilityState !== "hidden" &&
+    !atLatest(beforePaint.list) ? beforePaint.list : undefined;
   const [saved, setSaved] = useState<SavedDraft>();
   const [held, setHeld] = useState<HeldSend>();
   const [confirmedAttempt, setConfirmedAttempt] = useState<string>();
@@ -220,7 +228,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
   const updateFollowing = (el: HTMLOListElement) => {
     if (!readingNow.current) return;
     const wasFollowing = followingLatest.current;
-    followingLatest.current = el.scrollHeight - el.clientHeight - el.scrollTop <= 8;
+    followingLatest.current = atLatest(el);
     if (wasFollowing !== followingLatest.current) setAwayFromLatest(!followingLatest.current);
     if (!wasFollowing && followingLatest.current) markReadAtEnd();
   };
@@ -239,8 +247,13 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
   }, [chat.identity, chat.status]);
   useLayoutEffect(() => {
     const el = list.current;
-    if (el && readingVisible && followingLatest.current) el.scrollTop = el.scrollHeight;
-  }, [chat.identity, chat.status, chat.items, readingVisible]);
+    painted.current = el && readingVisible && chat.status === "ready" ? { list: el, identity: chat.identity, items: chat.items } : undefined;
+    if (!el || !readingVisible || !followingLatest.current) return;
+    if (el === earlier) {
+      followingLatest.current = false;
+      setAwayFromLatest(true);
+    } else el.scrollTop = el.scrollHeight;
+  }, [chat.identity, chat.status, chat.items, readingVisible, earlier]);
   // The log is the "ready" branch only, so the status is part of the key: the box is attached when the branch appears.
   useScrollEdges(list, `${chat.status}:${chat.items.length}`);
 
