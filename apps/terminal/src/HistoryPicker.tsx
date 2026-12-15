@@ -43,6 +43,9 @@ function Marked({ text, query }: { text: string; query: string }) {
   return <>{out}</>;
 }
 
+/** The safety note: the footer's tooltip and, for screen readers, the search field's description. */
+const HISTORY_NOTE = "Review before pressing Enter; input may go to a running program.";
+
 export function HistoryPicker(props: {
   /** Past commands for a query, newest first. */
   search(query: string): string[];
@@ -88,7 +91,7 @@ export function HistoryPicker(props: {
   return (
     <div class="histpick" role="dialog" aria-label="Command history" onKeyDown={key} onClick={(e) => e.stopPropagation()}>
       <input
-        ref={input} class="inp histq" type="text" role="combobox" aria-expanded="true" aria-controls="hist-list" aria-autocomplete="list"
+        ref={input} class="inp histq" type="text" role="combobox" aria-expanded="true" aria-controls="hist-list" aria-autocomplete="list" aria-describedby="hist-note"
         aria-activedescendant={results.length ? `hist-o-${active}` : undefined} aria-label="Search command history" placeholder="Search commands you ran"
         spellcheck={false} autocomplete="off" value={q} onInput={(e) => { setI(0); setQ(e.currentTarget.value); }}
         onCompositionStart={() => { composing.current = true; }}
@@ -102,7 +105,7 @@ export function HistoryPicker(props: {
           </div>
         ))}
       </div>
-      <div class="histfoot"><Kbd>↑↓</Kbd> move <Kbd>↵</Kbd> insert at terminal cursor <Kbd>esc</Kbd> close. Review before pressing Enter; input may go to a running program.</div>
+      <div class="histfoot" id="hist-note" title={HISTORY_NOTE}><Kbd>↑↓</Kbd> move <Kbd>↵</Kbd> insert, not run <Kbd>esc</Kbd> close<span class="sr-only"> {HISTORY_NOTE}</span></div>
     </div>
   );
 }

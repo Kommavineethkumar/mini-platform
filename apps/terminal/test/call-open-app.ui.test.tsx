@@ -90,7 +90,7 @@ async function start() {
 }
 
 const LINE = `mini call notes.create.v1 '{"title":"Plan"}'`;
-const BUTTON = "Open the selected mini call line in Mini's bar. Nothing runs until you confirm there.";
+const BUTTON = "Open in Mini's bar";
 
 const parent = { postMessage: vi.fn() };
 Object.defineProperty(window, "parent", { value: parent, configurable: true });

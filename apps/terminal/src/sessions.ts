@@ -108,10 +108,16 @@ export function orderSessions(list: PtySession[], opts: { agents?: boolean } = {
   return list.map((s, i) => ({ v: toView(s, opts), i, at: Number(s.startedAt ?? s.createdAt ?? 0) })).sort((a, b) => Number(a.v.ended) - Number(b.v.ended) || a.at - b.at || a.i - b.i).map((x) => x.v);
 }
 
+/** The side list's quiet second line, in words; the process id and exit code live in the row's tooltip (`rowTip`). */
 export function subline(v: SessionView, active: boolean): string {
-  if (v.ended) return `Ended${v.exitCode !== null ? ` · exit ${v.exitCode}` : ""}`;
-  const state = v.fg ? `Running ${v.fg}` : v.running ? "Running a command" : typeof v.lastExit === "number" && v.lastExit !== 0 ? `Last command failed (${v.lastExit})` : active ? "In view" : "Background";
-  return `${state}${v.pid ? ` · pid ${v.pid}` : ""}`;
+  if (v.ended) return typeof v.exitCode === "number" && v.exitCode !== 0 ? "Ended with an error" : "Ended";
+  return v.fg ? `Running ${v.fg}` : v.running ? "Running a command" : typeof v.lastExit === "number" && v.lastExit !== 0 ? "Last command failed" : active ? "In view" : "Background";
+}
+
+/** The side-list row's tooltip: the title, then the process id and exit code when they are known. */
+export function rowTip(v: SessionView): string {
+  const code = v.ended ? v.exitCode : v.lastExit;
+  return [v.title, v.pid ? `process ${v.pid}` : "", typeof code === "number" ? `exit code ${code}` : ""].filter(Boolean).join(" · ");
 }
 
 /** The dot's state: ended, failed last command, running a command, or idle. */

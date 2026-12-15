@@ -1,6 +1,6 @@
 // The person's own agent commands: extra commands the Terminal should treat as coding agents, beside the ones it knows.
 import { useRef, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, LinkButton } from "@mini/kit";
+import { Button, Dialog, Disclosure, ErrorNote, LinkButton } from "@mini/kit";
 import { AGENTS, KNOWN_AGENT_IDS, PATTERNS_MAX, patternError, readPatterns, type AgentId, type AgentPattern } from "./agents";
 
 /** What the list says a pattern is treated as. */
@@ -19,7 +19,10 @@ export function AgentCommandsDialog(props: { patterns: AgentPattern[]; onSave: (
   const [saveError, setSaveError] = useState<string | null>(null);
   const composing = useRef(false);
   const [composingText, setComposingText] = useState(false);
+  // "Matching rules" stays folded until the typed pattern uses * or ?, then opens once; the person can still fold it again.
+  const [rulesOpen, setRulesOpen] = useState(false);
   const updatePattern = (text: string) => {
+    if (/[*?]/.test(text) && !/[*?]/.test(fields.current.pattern)) setRulesOpen(true);
     fields.current.pattern = text;
     setPattern(text);
     setError(null);
@@ -66,8 +69,8 @@ export function AgentCommandsDialog(props: { patterns: AgentPattern[]; onSave: (
   };
 
   return (
-    <Dialog title="Also treat these commands as agents" width={560}
-      sub="Terminal already recognises Claude Code, Codex, Gemini CLI and other well-known coding agents. Add one it does not know by typing how its command starts, such as my-agent. Use * for any text and ? for any one character; the pattern then has to match the whole command."
+    <Dialog title="Agent commands" width={560}
+      sub="Terminal already knows Claude Code, Codex, Gemini CLI and other common coding agents; add any other by how its command starts."
       onClose={() => close()}
       footer={<><span style={{ flex: 1 }} /><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" disabled={busy || composingText} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</Button></>}
     >
@@ -83,7 +86,7 @@ export function AgentCommandsDialog(props: { patterns: AgentPattern[]; onSave: (
         {!list.length && <p class="muted" style={{ fontSize: "var(--fs-sm)" }}>No commands added yet.</p>}
       </div>
       <form class="pform agadd" onSubmit={(e) => { e.preventDefault(); add(); }}>
-        <label class="pfield"><span>Command pattern</span>
+        <label class="pfield"><span>Command starts with</span>
           <input class="inp" spellcheck={false} value={pattern} placeholder="my-agent" readOnly={busy} aria-invalid={error ? "true" : undefined}
             onInput={(e) => updatePattern(e.currentTarget.value)}
             onCompositionStart={() => { composing.current = true; setComposingText(true); }}
@@ -93,6 +96,9 @@ export function AgentCommandsDialog(props: { patterns: AgentPattern[]; onSave: (
               updatePattern(e.currentTarget.value);
             }} />
         </label>
+        <Disclosure title="Matching rules" open={rulesOpen} onToggle={setRulesOpen}>
+          <p class="muted">Use * for any text and ? for any one character; the pattern then has to match the whole command.</p>
+        </Disclosure>
         <label class="pfield"><span>Treat as</span>
           <select class="inp" value={agent} disabled={busy} onChange={(e) => {
             fields.current.agent = KNOWN_AGENT_IDS.find((id) => id === e.currentTarget.value) ?? "";

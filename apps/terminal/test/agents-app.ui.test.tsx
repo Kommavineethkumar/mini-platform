@@ -220,7 +220,7 @@ it("with shell integration off a new session says so, and sends no agent command
 
 it("agent commands saved from the menu are kept and sent to the sessions that are open", async () => {
   await start([shell("one"), shell("gone", { status: "exited", exitCode: 0 })]);
-  await act(async () => { labelled("New tab from a profile").click(); });
+  await act(async () => { labelled("More").click(); });
   await act(async () => { labelled("Agent commands…").click(); });
   await vi.waitFor(() => expect(document.querySelector('input[placeholder="my-agent"]')).not.toBeNull());
   const input = must(document.querySelector<HTMLInputElement>('input[placeholder="my-agent"]'), "the pattern field");
@@ -331,7 +331,7 @@ it("waits for the saved agent commands before showing an editable list", async (
   const pending = new Promise<unknown>(resolve => { release = resolve; });
   fixture.agentCommandsRead = pending;
   await start([shell("one")]);
-  await act(async () => { labelled("New tab from a profile").click(); });
+  await act(async () => { labelled("More").click(); });
   await act(async () => { labelled("Agent commands…").click(); });
   expect(document.querySelector('input[placeholder="my-agent"]')).toBeNull();
   expect(document.body.textContent).toContain("Loading saved agent commands");
@@ -349,7 +349,7 @@ it("retries an unreadable agent command list without changing existing commands"
   fixture.agentCommandsRead = Promise.reject(new Error("Fixture storage unavailable"));
   void fixture.agentCommandsRead.catch(() => {});
   await start([shell("one")]);
-  await act(async () => { labelled("New tab from a profile").click(); });
+  await act(async () => { labelled("More").click(); });
   await act(async () => { labelled("Agent commands…").click(); });
   expect(document.body.textContent).toContain("Nothing was changed.");
   expect(document.querySelector('input[placeholder="my-agent"]')).toBeNull();
@@ -365,7 +365,7 @@ it("keeps an unconfirmed agent command save open and applies it only after a suc
   const pending = new Promise<void>((_ok, reject) => { refuse = reject; });
   fixture.agentCommandsWrite.mockImplementationOnce(() => pending);
   await start([shell("one")]);
-  await act(async () => { labelled("New tab from a profile").click(); });
+  await act(async () => { labelled("More").click(); });
   await act(async () => { labelled("Agent commands…").click(); });
   const input = must(document.querySelector<HTMLInputElement>('input[placeholder="my-agent"]'), "the pattern field");
   await act(() => { input.value = "new-agent"; input.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -388,8 +388,8 @@ it("does not offer an empty Terminal profile editor after saved profiles are unr
   const original = { id: "fixture", name: "Preserved profile", shell: "", args: [], cwd: "", env: {}, scheme: "" };
   fixture.profileRead.mockRejectedValueOnce(new Error("Fixture profile storage unavailable")).mockResolvedValueOnce([original]);
   await start([shell("one")]);
-  await act(() => labelled("New tab from a profile").click());
-  await act(() => labelled("Manage profiles…").click());
+  await act(() => labelled("More").click());
+  await act(() => labelled("Terminal profiles…").click());
   await vi.waitFor(() => expect(document.body.textContent).toContain("Mini couldn’t read your saved Terminal profiles"));
   expect(document.querySelector(".plist")).toBeNull();
   const retry = labelled("Retry profiles");
@@ -409,7 +409,7 @@ it("recovers a Terminal profile save when the reply was lost after the exact wri
   });
   await start([shell("one")]);
   await act(() => labelled("New tab from a profile").click());
-  await act(() => labelled("Manage profiles…").click());
+  await act(() => labelled("Terminal profiles…").click());
   await vi.waitFor(() => expect(document.querySelector(".plist")?.textContent).toContain("Original profile"));
   await act(() => labelled("Edit").click());
   const name = must(document.querySelector<HTMLInputElement>('input[placeholder="Node REPL"]'), "profile name");
@@ -428,7 +428,7 @@ it("recovers a recorded agent command save without writing again after a lost re
     throw new Error("Fixture lost the reply after saving");
   });
   await start([shell("one")]);
-  await act(async () => { labelled("New tab from a profile").click(); });
+  await act(async () => { labelled("More").click(); });
   await act(async () => { labelled("Agent commands…").click(); });
   await vi.waitFor(() => expect(document.querySelector('input[placeholder="my-agent"]')).not.toBeNull());
   const input = must(document.querySelector<HTMLInputElement>('input[placeholder="my-agent"]'), "the pattern field");
