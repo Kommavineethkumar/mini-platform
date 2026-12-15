@@ -246,12 +246,13 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
   const [viaGrant] = useState(expectsEntryUrl);
   // If we already hold a live grant URL for this exact immutable package (`version~sha256`), open the iframe at t=0ms
   // without waiting for `POST /token` and hit 100% of the browser's HTTP + V8 bytecode cache.
-  const initialGrantedSrc = useMemo(() => {
+  const initialGranted = useMemo(() => {
     if (!viaGrant || !view || !src) return undefined;
     const hit = cachedEntryUrl(app);
     const granted = hit ? grantedFrameSrc(hit, app.id, view.id, item.id) : null;
-    return granted ? withBoot(granted, app.id) : undefined;
+    return granted ? { path: granted, src: withBoot(granted, app.id) } : undefined;
   }, [viaGrant, src, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+  const initialGrantedSrc = initialGranted?.src;
   // Latest props for handlers registered once per frame.
   const live = useRef({ item, app, hidden, handoff });
   live.current = { item, app, hidden, handoff };
@@ -354,6 +355,10 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             // gets the public name, and the frames after this one stop waiting for their token.
             opened = true;
             iframe.src = withBoot(granted ?? src, app.id);
+          } else if (initialGranted && granted && granted !== initialGranted.path && !handoffDoc && !reg.ctx.ready) {
+            // The cached grant is one the host has forgotten (it restarted): that first document is an empty 403 page
+            // that will never say hello. A frame that already said hello (its `init` waits for this token) is left alone.
+            iframe.src = withBoot(granted, app.id);
           }
         }
       }
