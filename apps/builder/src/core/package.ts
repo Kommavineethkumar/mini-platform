@@ -1,14 +1,26 @@
 import preactSource from "../../node_modules/preact/dist/preact.min.umd.js?raw";
 import hooksSource from "../../node_modules/preact/hooks/dist/hooks.umd.js?raw";
-import { scaffoldFiles, draftToManifest } from "./generate";
-import { installedRuntime } from "./installedRuntime";
+import { appBootSource } from "./app/runtime";
+import { sanitize } from "./app/sanitize";
+import { ICON, appCapabilities, scaffoldFiles, draftToManifest } from "./generate";
+import { installedAppRuntime, installedHost, installedRuntime } from "./installedRuntime";
+import { appPage } from "./preview";
 import { visualRuntime } from "./visualRuntime";
 import { zipFiles } from "./zip";
-import type { Draft } from "./types";
+import type { AppDraft, Draft } from "./types";
 const script = (text: string) => text.replace(/<\/script/gi, "<\\/script");
 // Matches @mini/sdk's ?mb= boot script so Builder-installed apps paint in the shell's dark/light scheme on frame 0 with zero flash.
 const MB_BOOT = `(function(){try{var q=new URLSearchParams(location.search).get("mb");if(!q)return;var b=JSON.parse(q),r=document.documentElement;if(b.d===1)r.classList.add("dark");r.style.colorScheme=b.d===1?"dark":"light";var t=b.t;if(t&&typeof t==="object")for(var k in t){var v=t[k];if(/^[a-z][a-z0-9-]{0,40}$/.test(k)&&typeof v==="string"&&v.length<80&&/^[#a-zA-Z0-9(),.%\\s/+-]+$/.test(v))r.style.setProperty("--"+k,v)}}catch(e){}})();`;
+const KIT = `<link rel="preload" as="font" type="font/woff2" href="/shared/v1/fonts/GoogleSans-Variable-Latin.woff2" crossorigin><link rel="stylesheet" href="/shared/v1/kit.css">`;
+/**
+ * Narrows the host's CSP for an html app (crates/mini-host/src/assets.rs): no forms, frames, plugins, workers or `<base>`.
+ * `connect-src` is narrowed at run time, once the handshake names the Mini origin (installedAppRuntime). Popups cannot be
+ * turned off by a meta CSP: the host's `sandbox allow-popups` stays.
+ */
+export const APP_CSP = `<meta http-equiv="Content-Security-Policy" content="base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'">`;
+
 export function installPackage(draft: Draft): Uint8Array {
+  if (draft.app) return appPackage(draft, draft.app);
   if (!draft.visual)
     throw new Error(
       "Use the visual studio to prepare an installable project. Code projects can be exported and built.",
@@ -22,11 +34,28 @@ export function installPackage(draft: Draft): Uint8Array {
   };
   for (const [path, text] of Object.entries(files))
     if (path.startsWith("static/")) compiled[path.slice(7)] = text;
-  const bootstrap = `(${installedRuntime.toString()})(${JSON.stringify(draft.visual.blocks)},(${visualRuntime.toString()}),preact,preactHooks);`;
+  const bootstrap = `(${installedRuntime.toString()})(${JSON.stringify(draft.visual.blocks)},(${visualRuntime.toString()}),preact,preactHooks,(${installedHost.toString()}));`;
   compiled["ui/index.html"] =
-    `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script>${MB_BOOT}</script><link rel="preload" as="font" type="font/woff2" href="/shared/v1/fonts/GoogleSans-Variable-Latin.woff2" crossorigin><link rel="stylesheet" href="/shared/v1/kit.css"></head><body class="mini-root"><div id="app"></div><script>${script(preactSource)}</script><script>${script(hooksSource)}</script><script>${script(bootstrap)}</script></body></html>`;
+    `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script>${MB_BOOT}</script>${KIT}</head><body class="mini-root"><div id="app"></div><script>${script(preactSource)}</script><script>${script(hooksSource)}</script><script>${script(bootstrap)}</script></body></html>`;
   return zipFiles(compiled);
 }
+
+/**
+ * An html app (build plan E12): the manifest, the icon, and the app's own page with the kit stylesheet and one boot script
+ * before anything of its own. The boot is the ?mb= theme, `appBootSource()` and installedAppRuntime, which binds the
+ * storage shim to Mini; the app's script then runs through `__mb.start` as in the preview. No worker.
+ */
+function appPackage(draft: Draft, app: AppDraft): Uint8Array {
+  const caps = appCapabilities(app).map((c) => c.id);
+  const uses = { kv: caps.includes("storage.kv"), notify: caps.includes("notify") };
+  const boot = `${MB_BOOT}\n${appBootSource()}\n(${installedAppRuntime.toString()})((${installedHost.toString()}),${JSON.stringify(uses)});`;
+  return zipFiles({
+    "manifest.json": JSON.stringify(draftToManifest(draft)),
+    "icon.svg": ICON,
+    "ui/index.html": appPage(sanitize(app.html).html, `\n${APP_CSP}\n${KIT}\n<script>${script(boot)}</script>\n`),
+  });
+}
+
 export function base64(bytes: Uint8Array): string {
   let out = "";
   for (let i = 0; i < bytes.length; i += 8192)

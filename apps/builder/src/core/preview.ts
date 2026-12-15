@@ -135,8 +135,15 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const config = { theme: o.theme === "dark" ? "dark" : "light", channel, kv: o.kv ?? {}, notify, loop: DIALOG_LOOP_MESSAGE };
   const preview = `(${inScript(bootAppPreview.toString())})(window, ${asJson(config)})`;
   const boot = `${inScript(appBootSource())}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}`;
-  const head = `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n<script>${boot}</script>\n`;
-  // sanitize() always leaves a <head>, so the CSP and tokens land before the app's own styles and scripts. A script written
+  return appPage(page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n<script>${boot}</script>\n`);
+}
+
+/**
+ * An html app's page (as `sanitize` leaves it) with `head` added before anything of its own, and its script run through
+ * `__mb.start` with a line map. The preview and the installable package (package.ts) both build on it.
+ */
+export function appPage(page: string, head: string): string {
+  // sanitize() always leaves a <head>, so the additions land before the app's own styles and scripts. A script written
   // before <head> is put in the head by the parser, so the additions go just before it instead.
   const open = /<head\b[^>]*>/i.exec(page);
   const script = runnableScript(page);
