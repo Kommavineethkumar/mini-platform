@@ -2347,6 +2347,42 @@ describe("History search keys", () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["Enter", "Elsewhere"],
+    ["ArrowDown", "Elsewhere"],
+    ["Enter", ""],
+  ] as const)("does not use the old matches when %s follows a same-turn query change to %j", async (shortcut, nextQuery) => {
+    await show("exa");
+    const input = search();
+    input.focus();
+    const oldLinks = links();
+    expect(oldLinks).toHaveLength(2);
+    await act(() => {
+      input.value = nextQuery;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      // Press before the old rows can be repainted with the new matches.
+      expect(links()).toEqual(oldLinks);
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: shortcut, bubbles: true, cancelable: true }));
+    });
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(input);
+    if (!nextQuery) {
+      expect(links()).toHaveLength(3);
+      await key(input, "Enter");
+      expect(onOpen).not.toHaveBeenCalled();
+      return;
+    }
+
+    expect(links().map((link) => link.querySelector(".ti")?.textContent)).toEqual(["Elsewhere"]);
+    expect((await key(input, shortcut)).defaultPrevented).toBe(true);
+    if (shortcut === "ArrowDown") {
+      expect(document.activeElement).toBe(links()[0]);
+      expect(onOpen).not.toHaveBeenCalled();
+    } else {
+      expect(onOpen.mock.calls).toEqual([[rowsFixture[2].url, undefined]]);
+    }
+  });
+
   it("Down moves from the search through the rows, and Up walks back to the search", async () => {
     await show("");
     await key(search(), "ArrowDown");

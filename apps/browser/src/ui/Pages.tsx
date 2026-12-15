@@ -745,6 +745,8 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
   // Enter opens the top match; Down and Up walk the rows and back to the search. Never while a clear dialog is open.
   const searchKey = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || choosing || activeConfirm.current) return;
+    // The input can be ahead of the rendered rows. Never open or focus a match for the previous query.
+    if (!(e.target instanceof HTMLInputElement) || e.target.value !== q) return;
     if (e.key === "Enter") {
       if (e.repeat) { e.preventDefault(); return; }
       const top = groups[0]?.entries[0];
