@@ -8,6 +8,7 @@ import { draftOf } from "../src/core/blueprints";
 import { appCapabilities, draftToManifest } from "../src/core/generate";
 import { APP_CSP, installPackage } from "../src/core/package";
 import { applyVisual, visualOf } from "../src/core/visual";
+import { validateDraft } from "../src/core/validate";
 import { unzipStored } from "../src/core/zip";
 import type { AppDraft, Draft } from "../src/core/types";
 
@@ -108,6 +109,15 @@ describe("installPackage for an html app", () => {
     expect(scripts(html)).toHaveLength(4);
     expect(html).not.toContain(APP_CSP);
     expect(html).toContain("/api/v1/actions/invoke");
+  });
+  it("checks an html app against what it ships, not the blueprint's view and actions", () => {
+    const issues = validateDraft(appDraft());
+    expect(issues.filter((i) => i.severity === "error")).toEqual([]);
+    expect(issues.map((i) => i.code)).not.toContain("view.unknown-action");
+    const nameless = appDraft();
+    expect(validateDraft({ ...nameless, name: "" }).map((i) => i.code)).toContain("name.required");
+    const big = appDraft(page(`const pad = "${"x".repeat(300 * 1024)}";`));
+    expect(validateDraft(big).map((i) => i.code)).toContain("size.file");
   });
 });
 

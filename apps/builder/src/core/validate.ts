@@ -4,7 +4,7 @@ import { blueprint } from "./blueprints";
 import { parseBotPack } from "./bot";
 import { AUTO_GRANTED, CAPABILITY_IDS, LEAST_PRIVILEGE, defaultReason, newCapability, review, usedCapabilities, writesFiles } from "./capabilities";
 import { hardcodedColors } from "./css";
-import { LIMITS, byteLength, draftToManifest, scaffoldFiles, skillName, slugify, totalBytes } from "./generate";
+import { LIMITS, byteLength, draftToManifest, manifestJson, scaffoldFiles, skillName, slugify, totalBytes } from "./generate";
 import { INTRO_LIMITS, chars, hasControl, introProblems } from "./intro";
 import type { Draft, Fix, Issue, ManifestPart, Severity } from "./types";
 
@@ -111,6 +111,13 @@ export function validateDraft(d: Draft): Issue[] {
   if (!d.description.trim()) add("description.empty", "warn", "Describe what it does in a sentence: people read it before they install.", "description");
   else if (d.description.length > LIMITS.descriptionChars) add("description.long", "warn", `Keep the description under ${LIMITS.descriptionChars} characters.`, "description");
 
+  // An html app ships only its page (build plan E12): the blueprint's surfaces, capabilities and files are not in its package,
+  // and the app engine has already checked the page and derived what it may use.
+  if (d.app) {
+    const manifest = draftToManifest(d);
+    return finish(d, out, manifest, { "manifest.json": manifestJson(d), "ui/index.html": d.app.html });
+  }
+
   // ---- surfaces
   const parts = allParts(d);
   const hasView = parts.some((p) => p.views?.length);
@@ -202,6 +209,12 @@ export function validateDraft(d: Draft): Issue[] {
     for (const c of hardcodedColors(d.files.styles)) add("styles.color", "warn", `src/styles.css line ${c.line} writes the colour ${c.value}. Use a kit token like var(--ink), so it follows light and dark.`, "files.styles");
   }
 
+  return finish(d, out, manifest, scaffoldFiles(d));
+}
+
+/** The checks every draft gets last: its First look note, the contract check of its manifest, and the size of what ships. */
+function finish(d: Draft, out: Issue[], manifest: any, files: Record<string, string>): Issue[] {
+  const add = (...a: Parameters<typeof issue>) => out.push(issue(...a));
   // ---- First look (Labs): the note members see the first time they open this version
   const viewIds = (Array.isArray(manifest.views) ? manifest.views : []).map((v: any) => String(v?.id));
   for (const p of introProblems(d, viewIds)) add(p.code, "error", p.message, p.path);
@@ -213,8 +226,7 @@ export function validateDraft(d: Draft): Issue[] {
   // The First look rows above say the same as the contract's intro rows, in plainer words.
   const introSaid = out.some((o) => o.code.startsWith("intro."));
   out.push(...manifestProblems(manifest).filter((p) => !(friendly.has(p.code) && covered(p.code)) && !(introSaid && p.code.startsWith("manifest.intro"))));
-  const files = scaffoldFiles(d);
-  if (byteLength(files["manifest.json"]!) > LIMITS.manifestBytes) add("size.manifest", "error", "manifest.json is over 64 KB.", "manifest");
+  if (byteLength(files["manifest.json"] ?? "") > LIMITS.manifestBytes) add("size.manifest", "error", "manifest.json is over 64 KB.", "manifest");
   for (const [p, t] of Object.entries(files)) if (byteLength(t) > LIMITS.fileBytes) add("size.file", "warn", `${p} is over ${LIMITS.fileBytes / 1024} KB. Split it or trim it.`, `files.${p}`);
   if (totalBytes(files) > LIMITS.totalBytes) add("size.total", "error", `The whole app is over ${LIMITS.totalBytes / 1024 / 1024} MB.`, "files");
 
