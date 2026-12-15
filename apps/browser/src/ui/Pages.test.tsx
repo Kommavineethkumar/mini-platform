@@ -218,7 +218,7 @@ beforeEach(() => {
   delete context.workspace;
   store.clear(); onOpen.mockClear();
   S.history.value = []; S.bookmarks.value = emptyBookmarks(); S.settings.value = { ...S.settings.value, searchEngine: "duckduckgo" };
-  P.startersHidden.value = null;
+  P.startersHidden.value = null; P.bookmarkOrder.value = null;
   startCall.mockReset(); resetStartWidgets();
   root = document.createElement("div"); document.body.appendChild(root);
 });
@@ -2960,5 +2960,44 @@ describe("Middle-click on history rows and start tiles", () => {
     expect(down.defaultPrevented).toBe(false);
     await act(() => row.click());
     expect(onOpen).toHaveBeenCalledOnce();
+  });
+});
+
+describe("BookmarksPage sort", () => {
+  const mark = (id: string, title: string, url: string, addedAt: number) => ({ id, title, url, folder: null, addedAt });
+  const ids = () => [...root.querySelectorAll<HTMLElement>("button[data-bookmark-id]")].map((b) => b.dataset.bookmarkId);
+  const sorter = () => q<HTMLSelectElement>('select[aria-label="Sort bookmarks"]');
+  const pick = async (v: string) => { await act(async () => { const s = must(sorter(), "sort picker"); s.value = v; s.dispatchEvent(new Event("change", { bubbles: true })); }); await flush(); };
+  const mount = async () => { await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); }); await flush(); };
+  const marks = [mark("a", "banana", "https://b.test/", 2), mark("b", "Apple", "https://a.test/", 3), mark("c", "cherry", "https://c.test/", 1)];
+
+  it("shows the saved order first, re-orders the view only, and keeps the choice", async () => {
+    S.bookmarks.value = { folders: [], items: marks };
+    await mount();
+    expect(ids()).toEqual(["a", "b", "c"]);
+    await pick("newest");
+    expect(ids()).toEqual(["b", "a", "c"]);
+    await pick("title");
+    expect(ids()).toEqual(["b", "a", "c"]);
+    expect(S.bookmarks.value.items.map((x) => x.id)).toEqual(["a", "b", "c"]);
+    await vi.waitFor(() => expect(store.get(P.BOOKMARK_ORDER_KEY)).toBe("title"));
+    await pick("saved");
+    expect(ids()).toEqual(["a", "b", "c"]);
+    await vi.waitFor(() => expect(store.get(P.BOOKMARK_ORDER_KEY)).toBe("saved"));
+  });
+
+  it("reads a stored choice, ignores an unknown one, and hides the picker with one bookmark", async () => {
+    store.set(P.BOOKMARK_ORDER_KEY, "newest");
+    S.bookmarks.value = { folders: [], items: marks };
+    await mount();
+    await vi.waitFor(() => expect(ids()).toEqual(["b", "a", "c"]));
+    act(() => { render(null, root); });
+    P.bookmarkOrder.value = null; store.set(P.BOOKMARK_ORDER_KEY, "sideways");
+    await mount();
+    expect(ids()).toEqual(["a", "b", "c"]);
+    act(() => { render(null, root); });
+    S.bookmarks.value = { folders: [], items: marks.slice(0, 1) };
+    await mount();
+    expect(sorter()).toBeNull();
   });
 });

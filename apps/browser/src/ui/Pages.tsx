@@ -1,7 +1,7 @@
 // In-app sections: start page, history, bookmarks manager.
 import { identityOf, labelOf } from "../core/identity";
 import { profiles } from "../profileState";
-import { signal, useSignal } from "@preact/signals";
+import { computed, signal, useSignal } from "@preact/signals";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Chip, Dialog, Empty, Field, Icon, IconButton, PageHead, Pill, Segmented, Select, inShell } from "@mini/kit";
 import { occlude } from "../shell";
@@ -13,7 +13,7 @@ import { Fragment } from "preact";
 import { HISTORY_RANGES, countSince, groupByDay, rangeConfirm, rangeDone, rangeStart, searchHistory, type HistoryRange } from "../core/history";
 import type { Bookmark, BookmarkFolder, HistoryEntry, SearchChoice } from "../core/types";
 import { hostHistoryReadScope } from "../core/hostHistory";
-import { OPEN_ALL_CAP, bookmarkUrlKey, findBookmark, folderUrls } from "../core/bookmarks";
+import { OPEN_ALL_CAP, bookmarkUrlKey, findBookmark, folderUrls, readBookmarkOrder, sortBookmarks, type BookmarkOrder } from "../core/bookmarks";
 import { hostOf, parseInput } from "../core/url";
 import { mini } from "../mini";
 import { peekLink } from "../peekLink";
@@ -114,6 +114,39 @@ function setStartPick(v: StartPick) {
     }
   }).catch(() => { /* still chosen for this session */ });
 }
+
+/** Stored per person: the Bookmarks page's sort choice. Display only; the order bookmarks are kept in never changes. */
+export const BOOKMARK_ORDER_KEY = "browser.bookmarkOrder";
+/** null until read. */
+export const bookmarkOrder = signal<BookmarkOrder | null>(null);
+/** The order shown. Reading "saved" from storage while nothing was chosen changes nothing, so it re-renders nothing. */
+const shownBookmarkOrder = computed<BookmarkOrder>(() => bookmarkOrder.value ?? "saved");
+async function loadBookmarkOrder() {
+  if (bookmarkOrder.peek() !== null) return;
+  let saved: BookmarkOrder = "saved";
+  try {
+    saved = readBookmarkOrder(await mini.kv.get<string>(BOOKMARK_ORDER_KEY));
+  } catch { /* Show the order kept when the saved choice cannot be read. */ }
+  // The Sort menu is usable while storage loads; its newer choice wins.
+  if (bookmarkOrder.peek() === null) bookmarkOrder.value = saved;
+}
+let bookmarkOrderWrites = Promise.resolve();
+function setBookmarkOrder(v: BookmarkOrder) {
+  const { account, workspace, project } = mini.context ?? {};
+  bookmarkOrder.value = v;
+  // Keep sorting immediate, but persist choices in the order they were made.
+  bookmarkOrderWrites = bookmarkOrderWrites.then(async () => {
+    const live = mini.context;
+    if (live?.account === account && live?.workspace === workspace && live?.project === project) {
+      await mini.kv.set(BOOKMARK_ORDER_KEY, v, workspace);
+    }
+  }).catch(() => { /* still chosen for this session */ });
+}
+const BOOKMARK_ORDER_OPTIONS: { value: BookmarkOrder; label: string }[] = [
+  { value: "saved", label: "Oldest first" },
+  { value: "newest", label: "Newest first" },
+  { value: "title", label: "Title A to Z" },
+];
 
 /** The Browser's own compass (apps/browser/icon.svg) in one ink, drawn faint. A private tab shows the private glyph instead. */
 function StartMark({ privateTab }: { privateTab: boolean }) {
@@ -837,6 +870,8 @@ function OpenAllDialog({ name, total, onOpen, onClose }: { name: string; total: 
  */
 export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer }: { onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string, after?: string): Promise<string>; viewer?: ListViewer }) {
   const [selectedFolder, setFolder] = useState("all");
+  useEffect(() => { void loadBookmarkOrder(); }, []);
+  const order = shownBookmarkOrder.value;
   const [openAllAsk, setOpenAllAsk] = useState<{ id: string; name: string; urls: string[] } | null>(null);
   const [openProblem, setOpenProblem] = useState("");
   const openingAll = useRef(false);
@@ -908,7 +943,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
     }
   };
   const folder = selectedFolder === "none" || b.folders.some(f => f.id === selectedFolder) ? selectedFolder : "all";
-  useEffect(() => { setVisibleLimit(BOOKMARKS_PAGE_STEP); }, [folder, search]);
+  useEffect(() => { setVisibleLimit(BOOKMARKS_PAGE_STEP); }, [folder, search, order]);
   useEffect(() => { setOpenAllAsk(null); setOpenProblem(""); }, [folder, search]);
   // Open all: each page opens in the background right after the one before it, so the folder keeps its order. Mini's live-tab
   // limit keeps the extra background pages asleep until they are visited, so nothing here loads them all at once.
@@ -951,12 +986,14 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
   const folderRecord = folder !== "all" && folder !== "none" ? b.folders.find(f => f.id === folder) : undefined;
   const openAllUrls = folderRecord && !search.trim() && onOpenBackground ? folderUrls(b, folderRecord.id) : [];
   const words = useMemo(() => bookmarkSearchText(search).split(/\s+/).filter(Boolean), [search]);
-  const items = useMemo(() => b.items.filter((x) => {
+  // Sorting is display only and follows the filter, so search, folders and Show more all page through the chosen order. It
+  // re-runs only when the choice or the saved list changes; a rename draft is not in the list, so its row never jumps mid-edit.
+  const items = useMemo(() => sortBookmarks(b.items.filter((x) => {
     if (folder !== "all" && (folder === "none" ? x.folder : x.folder !== folder)) return false;
     if (!words.length) return true;
     const title = bookmarkSearchText(x.title), url = bookmarkSearchText(x.url);
     return words.every(w => title.includes(w) || url.includes(w));
-  }), [b.items, folder, words]);
+  }), order), [b.items, folder, words, order]);
   const shownItems = useMemo(() => items.length > visibleLimit ? items.slice(0, visibleLimit) : items, [items, visibleLimit]);
   // The inline field owns the exact draft and an in-flight write. Filters can hide the bookmark, not unmount its editor.
   const editingBookmark = renaming?.kind === "bookmark" && currentRename(renaming)
@@ -1140,6 +1177,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
         <div ref={bookmarkList} style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", marginBottom: "var(--sp-2)" }}>
             <div style={{ maxWidth: 320, flex: 1, minWidth: 0 }}><Field icon="search" value={search} onInput={setSearch} placeholder="Search bookmarks" /></div>
+            {b.items.length > 1 && <div style={{ width: 150 }}><Select ariaLabel="Sort bookmarks" value={order} onChange={(v) => setBookmarkOrder(readBookmarkOrder(v))} options={BOOKMARK_ORDER_OPTIONS} /></div>}
             {folderRecord && openAllUrls.length > 0 && (
               <Button size="sm" disabled={opening || !!openAllAsk} onClick={() => {
                 if (openAllUrls.length > OPEN_ALL_CAP) setOpenAllAsk({ id: folderRecord.id, name: folderRecord.name, urls: openAllUrls });
