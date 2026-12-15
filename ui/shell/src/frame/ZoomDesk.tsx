@@ -122,7 +122,8 @@ function ZoomDesk() {
     const dy = b.top + b.height / 2 - (r.top + r.height / 2);
     w.style.transformOrigin = `${r.left + r.width / 2 - b.left}px ${r.top + r.height / 2 - b.top}px`;
     const a = w.animate([{ transform: "none", opacity: 1 }, { transform: `translate(${dx}px, ${dy}px) scale(${s})`, opacity: 0.5 }], { duration: 200, easing: "cubic-bezier(.4,0,.6,1)", fill: "forwards" });
-    a.onfinish = go;
+    // Reopening the desk must not revive a zoom requested by the old desk.
+    a.onfinish = () => { if (world.current === w) go(); };
   };
 
   const focusCard = (i: number) => {

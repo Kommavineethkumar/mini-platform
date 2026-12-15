@@ -109,6 +109,51 @@ describe("the desk", () => {
     expect(deskOpen.value).toBe(false);
   });
 
+  it.each([
+    ["ignores the canceled animation", true],
+    ["completes a new selection", false],
+  ] as const)("pending room zoom after Escape and reopening: %s", (_case, deliverOldFinish) => {
+    applyMotion("full");
+    const selectAnimatedRoom = (name: string) => {
+      const world = root.querySelector<HTMLElement>(".zd-world");
+      if (!world) throw new Error("Expected a synthetic desk world");
+      let canceled = false;
+      const animation = { onfinish: null as (() => void) | null, cancel: () => { canceled = true; } };
+      world.animate = () => animation as unknown as Animation;
+      act(() => { card(name).click(); });
+      expect(animation.onfinish).toBeTypeOf("function");
+      expect(deskOpen.value).toBe(true);
+      return () => { if (!canceled) animation.onfinish?.(); };
+    };
+
+    act(() => { openDesk(); });
+    mount();
+    const oldDesk = root.querySelector(".zd");
+    if (!oldDesk) throw new Error("Expected a synthetic desk");
+    const finishOld = selectAnimatedRoom("Write");
+    key(oldDesk, "Escape");
+    expect(deskOpen.value).toBe(false);
+    expect(root.querySelector(".zd")).toBeNull();
+    expect(currentRoomId.value).toBe(ids.read);
+
+    act(() => { openDesk(); });
+    expect(root.querySelector(".zd")).not.toBe(oldDesk);
+    expect(card("Read").hasAttribute("data-on")).toBe(true);
+    if (deliverOldFinish) {
+      // Model completion arriving after the overlay that requested it went away.
+      act(finishOld);
+      expect(columns(layout.value).map((c) => c.appId)).toEqual(["browser"]);
+      expect(currentRoomId.value).toBe(ids.read);
+      expect(deskOpen.value).toBe(true);
+    }
+
+    const finishCurrent = selectAnimatedRoom("Run");
+    act(finishCurrent);
+    expect(currentRoomId.value).toBe(ids.run);
+    expect(columns(layout.value).map((c) => c.appId)).toEqual(["term"]);
+    expect(deskOpen.value).toBe(false);
+  });
+
   it("moves a pane with M and Enter, and ⌘Z puts it back", () => {
     act(() => { openDesk(); });
     mount();
