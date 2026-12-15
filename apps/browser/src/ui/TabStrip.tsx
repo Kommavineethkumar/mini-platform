@@ -28,6 +28,11 @@ import { SLEEP_MARK, SLEEP_TITLE } from "../core/sleepWake";
 type StripFocusKey = "ArrowLeft" | "ArrowRight" | "Home" | "End";
 type StripMenu = { id: string; x: number; y: number };
 const TAB_MENU_WIDTH = 220;
+/** Tab menu rows shown at rest; every other row waits behind "More…" in its usual order, and Close stays last. */
+const DAILY_TAB_IDS = new Set(["pause", "resume", "takeover", "home", "place", "pin", "unpin", "duplicate", "copyLink", "unsnooze"]);
+/** Mute or Unmute is a daily row only when the tab is making sound or already muted. */
+const dailyTabRow = (id: string, t: Tab, sounding: boolean) =>
+  DAILY_TAB_IDS.has(id) || ((id === "mute" || id === "unmute") && (sounding || !!t.muted));
 /** Engage horizontal window virtualization above this count so 500–5,000+ tabs keep DOM nodes tiny (~25–40). */
 export const VIRTUAL_TAB_THRESHOLD = 60;
 const EST_TAB_WIDTH = 160;
@@ -74,8 +79,18 @@ export const TabStrip = memo(function TabStrip() {
   const cur = active?.peek ? active.parentId : active?.id;
   const [menu, paintMenu] = useState<StripMenu | null>(null);
   const activeMenu = useRef<StripMenu | null>(null);
+  // The tab menu shows its daily rows at rest; "More…" reveals the rest in place and focuses the first revealed row.
+  const [menuMore, setMenuMore] = useState(false);
+  const firstRevealed = useRef<HTMLDivElement>(null);
+  const focusRevealed = useRef(false);
+  useLayoutEffect(() => {
+    if (!menuMore || !focusRevealed.current) return;
+    focusRevealed.current = false;
+    firstRevealed.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+  }, [menuMore]);
   const openMenu = useCallback((next: StripMenu) => {
     activeMenu.current = next;
+    setMenuMore(false);
     paintMenu(next);
   }, []);
   const closeMenu = useCallback((expected: StripMenu) => {
@@ -263,12 +278,26 @@ export const TabStrip = memo(function TabStrip() {
       {menu && mt && (
         <Popup label="Tab options" x={menu.x} y={menu.y} width={TAB_MENU_WIDTH} onClose={() => closeMenu(menu)}>
           {/* "Reset name" is left out of the menu, as in the sidebar's: the rename prompt offers it for a tab that has a name. "Rename group…" is the sidebar's alone for now: it needs a name. */}
-          {tabActions(mt, tabs.value, engines.value.length > 1 ? menuCtx(engineOfTab) : undefined, false, undefined, 0, undefined, false, true).filter((a) => a.id !== RENAME_RESET_ACTION && a.id !== RENAME_GROUP_ACTION).map((a, i, all) => (
-            <div key={a.id}>
-              {(a.id === "close" || (i > 0 && all[i - 1]!.id.startsWith("snooze:") && !a.id.startsWith("snooze:")) || (a.id.startsWith("snooze:") && !all[i - 1]!.id.startsWith("snooze:") && i > 0)) && <MenuSep />}
-              <MenuItem danger={a.destructive} onClick={() => runMenuAction(menu, a.id)}>{a.label}</MenuItem>
-            </div>
-          ))}
+          {(() => {
+            const listed = tabActions(mt, tabs.value, engines.value.length > 1 ? menuCtx(engineOfTab) : undefined, false, undefined, 0, undefined, false, true).filter((a) => a.id !== RENAME_RESET_ACTION && a.id !== RENAME_GROUP_ACTION);
+            const close = listed.find((a) => a.id === "close");
+            const all = listed.filter((a) => a.id !== "close");
+            const sounding = audible.value.has(mt.id);
+            const daily = all.filter((a) => dailyTabRow(a.id, mt, sounding));
+            const rest = all.filter((a) => !dailyTabRow(a.id, mt, sounding));
+            return <>
+              {daily.map((a) => <MenuItem key={a.id} onClick={() => runMenuAction(menu, a.id)}>{a.label}</MenuItem>)}
+              {rest.length > 0 && (menuMore
+                ? rest.map((a, i) => (
+                  <div key={a.id} ref={i === 0 ? firstRevealed : undefined}>
+                    {i > 0 && rest[i - 1]!.id.startsWith("snooze:") !== a.id.startsWith("snooze:") && <MenuSep />}
+                    <MenuItem danger={a.destructive} onClick={() => runMenuAction(menu, a.id)}>{a.label}</MenuItem>
+                  </div>
+                ))
+                : <MenuItem icon="more" onClick={() => { focusRevealed.current = true; setMenuMore(true); }}>More…</MenuItem>)}
+              {close && <><MenuSep /><MenuItem danger onClick={() => runMenuAction(menu, close.id)}>{close.label}</MenuItem></>}
+            </>;
+          })()}
         </Popup>
       )}
       {renameAsk && renaming && (

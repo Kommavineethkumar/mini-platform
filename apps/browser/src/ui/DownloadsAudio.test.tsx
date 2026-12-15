@@ -731,7 +731,7 @@ it("toggles tab-strip audio, persists state, and exposes mute through the shared
   await act(async () => { await handleSidebarCommand("sidebar.action", { id: "tab", action: "mute" }); });
   expect(state.tabs.value.tabs[0].muted).toBe(true);
   await act(async () => { document.body.querySelector('[role="tab"]')!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })); });
-  expect(document.body.textContent).toContain("Unmute Tab");
+  expect(document.body.textContent).toContain("Unmute tab");
 });
 
 it("calls the host audio and download operations with their exact contracts", async () => {
