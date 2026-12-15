@@ -89,14 +89,14 @@ function RemovedRow({ c, id, title }: { c: Controller; id: string; title: string
  * the sentence that says what it does (`runControls`). Each item calls the control the row always had; Stop also stays on
  * the row itself, as the Tasks flow draws it. Arrow keys, Home, End and Escape work as in every menu (kit `Popover`).
  */
-function RunMenu({ c, r, name, pausing, onOpenChat }: { c: Controller; r: RunSummary; name: string; pausing: boolean; onOpenChat: () => void }) {
+function RunMenu({ c, r, name, pausing, takeOver }: { c: Controller; r: RunSummary; name: string; pausing: boolean; takeOver: () => void }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const items = runControls(r, pausing);
   const run = (id: RunControlId) => {
     setAt(null);
     if (id === "pause") void c.requestPause(r.id);
     else if (id === "resume" || id === "cancel-pause") void c.requestResume(r.id);
-    else if (id === "take-over") void c.takeOver(r.id, r.conversationId).then(onOpenChat);
+    else if (id === "take-over") takeOver();
     else if (id === "hand-back") void c.handBack(r.id);
     else void c.requestStop(r.id);
   };
@@ -133,8 +133,8 @@ function taskChatScope(c: Controller) {
   return JSON.stringify([view?.account, view?.org, view?.workspace, view?.project]);
 }
 
-function RunRow({ c, r, onOpenChat, openTaskChat, chatStatus, recoveryOpening, currentRecovery }: {
-  c: Controller; r: RunSummary; onOpenChat: () => void; openTaskChat: (r: RunSummary) => void; chatStatus?: TaskChatStatus;
+function RunRow({ c, r, takeOverTask, openTaskChat, chatStatus, recoveryOpening, currentRecovery }: {
+  c: Controller; r: RunSummary; takeOverTask: (r: RunSummary) => void; openTaskChat: (r: RunSummary) => void; chatStatus?: TaskChatStatus;
   recoveryOpening: number; currentRecovery: (r: RunSummary) => boolean;
 }) {
   const going = live(r);
@@ -183,7 +183,7 @@ function RunRow({ c, r, onOpenChat, openTaskChat, chatStatus, recoveryOpening, c
         {r.status === "interrupted" && <InterruptedRunActions
           key={JSON.stringify([recoveryOpening, r.id, r.conversationId, held?.resume?.ownerId, held?.resume?.generation])}
           c={c} runId={r.id} current={mayRecover} size="sm" />}
-        {going && <RunMenu c={c} r={r} name={name} pausing={pausing} onOpenChat={onOpenChat} />}
+        {going && <RunMenu c={c} r={r} name={name} pausing={pausing} takeOver={() => takeOverTask(r)} />}
         {going && <Button size="sm" icon="stop" label={`Stop ${name}`} onClick={() => void c.requestStop(r.id)}>Stop</Button>}
         {!going && <Button size="sm" kind="ghost" disabled={chatStatus === "opening"} onClick={open}>{chatStatus === "opening" ? "Opening chat…" : "Open chat"}</Button>}
         <Button size="sm" kind="ghost" title="Open this run in a pane" onClick={() => openRunInPane(c, r.id, name)}>Trace</Button>
@@ -197,7 +197,7 @@ let nextTasksOpening = 0;
 export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void }) {
   const s = useCtl(c);
   const scope = taskChatScope(c);
-  const navigation = useMemo(() => ({ active: false, id: ++nextTasksOpening, target: undefined as TaskChatTarget | undefined, refreshing: false }), [c, scope]);
+  const navigation = useMemo(() => ({ active: false, id: ++nextTasksOpening, target: undefined as TaskChatTarget | undefined, takeover: undefined as TaskChatTarget | undefined, refreshing: false }), [c, scope]);
   const [refreshOrigin, setRefreshOrigin] = useState<typeof navigation>();
   const refreshing = refreshOrigin === navigation;
   async function retryTasks(kind: "tasks" | "queue") {
@@ -225,6 +225,7 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
     const hasRow = () => c.state.tasks.runs.some((row) => sameTaskChat(row, target));
     if (!onPage() || !hasRow() || sameTaskChat(navigation.target, target)) return;
     navigation.target = target;
+    navigation.takeover = undefined;
     setChatOpen({ owner: navigation, target, status: "opening" });
     // The controller checks this before replacing the selected chat, not just before navigating the page.
     const current = () => onPage() && navigation.target === target && hasRow();
@@ -237,9 +238,20 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
     setChatOpen(wanted && !opened ? { owner: navigation, target, status: "failed" } : undefined);
     if (wanted && opened) onOpenChat();
   };
+  const takeOverTask = async (r: RunSummary) => {
+    const target = { id: r.id, conversationId: r.conversationId };
+    navigation.takeover = target;
+    const current = () => navigation.active && taskChatScope(c) === scope && navigation.takeover === target &&
+      c.state.tasks.runs.some(row => live(row) && sameTaskChat(row, target));
+    try {
+      if (await c.takeOver(target.id, target.conversationId, current) && current()) onOpenChat();
+    } finally {
+      if (navigation.takeover === target) navigation.takeover = undefined;
+    }
+  };
   const currentRecovery = (r: RunSummary) => navigation.active && taskChatScope(c) === scope &&
     c.state.tasks.runs.some(row => row.status === "interrupted" && sameTaskChat(row, r));
-  const runRow = (r: RunSummary) => <RunRow key={r.id} recoveryOpening={navigation.id} currentRecovery={currentRecovery} c={c} r={r} onOpenChat={onOpenChat} openTaskChat={(row) => void openTaskChat(row)}
+  const runRow = (r: RunSummary) => <RunRow key={r.id} recoveryOpening={navigation.id} currentRecovery={currentRecovery} c={c} r={r} takeOverTask={(row) => void takeOverTask(row)} openTaskChat={(row) => void openTaskChat(row)}
     chatStatus={chatOpen?.owner === navigation && sameTaskChat(chatOpen.target, r) ? chatOpen.status : undefined} />;
   // Undo belongs to the Tasks page that removed the message, even when its receipt arrives after that page closes.
   const removals = useMemo(() => ({ active: false, started: new Set<string>(), pending: new Set<string>() }), [c]);

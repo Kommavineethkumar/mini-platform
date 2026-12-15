@@ -652,6 +652,72 @@ describe("Open chat from Agent Tasks", () => {
   });
 });
 
+
+describe("Follow the exact live run after taking it over from Tasks", () => {
+  it.each(["closed Tasks", "newer chat", "missing chat", "current Tasks"] as const)(
+    "keeps live takeover separate from follow-on navigation (%s)", async (change) => {
+      const { c, mini, views, streams } = await setup();
+      const task = "Live worker report";
+      const selected: Conversation = { id: "conv_selected", title: "Current chat", createdAt: 1, updatedAt: 2, items: [], history: [] };
+      const target: Conversation = { ...selected, id: "conv_live", title: "Live report chat" };
+      const liveRun = run("r_live", { title: task, status: "running", conversationId: target.id, tabId: "tab_live", endedAt: undefined });
+      await c.store.saveConversation(selected);
+      if (change !== "missing chat") await c.store.saveConversation(target);
+      await c.store.saveRun(liveRun);
+      await act(async () => { await c.open(selected.id); });
+
+      let release!: () => void;
+      let reading = false;
+      const hold = new Promise<void>(resolve => { release = resolve; });
+      const readChat = c.store.getConversation.bind(c.store);
+      vi.spyOn(c.store, "getConversation").mockImplementation(async id => {
+        if (id === target.id && change === "closed Tasks") { reading = true; await hold; }
+        return readChat(id);
+      });
+      const readRun = c.store.getRun.bind(c.store);
+      vi.spyOn(c.store, "getRun").mockImplementation(async id => {
+        if (id === liveRun.id && change === "newer chat") { reading = true; await hold; }
+        return readRun(id);
+      });
+      const cap = vi.spyOn(mini, "cap");
+      const take = vi.spyOn(c, "takeOver");
+      const onOpenChat = vi.fn();
+      try {
+        await act(() => render(<Tasks c={c} onOpenChat={onOpenChat} />, root));
+        await until(() => expect(rowWith(task).textContent).toContain("Control"));
+        await click(btn("Control", rowWith(task)));
+        const takeButton = need([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+          .find(item => item.querySelector(".run-menu-label")?.textContent === "Take over"), "Take over");
+        await click(takeButton);
+        if (change === "closed Tasks" || change === "newer chat") {
+          await until(() => expect(reading).toBe(true));
+          if (change === "closed Tasks") await act(() => render(<p>Another Agent surface</p>, root));
+          else {
+            expect(c.state.conv?.id).toBe(target.id);
+            await act(async () => { await c.open(selected.id); });
+          }
+        }
+        await act(async () => { release(); await take.mock.results[0]?.value; });
+
+        expect(take).toHaveBeenCalledTimes(1);
+        const writes = cap.mock.calls.filter(([kind, op, arg]) => kind === "storage.kv" && op === "compareExchange" && arg.key === K.ctl(liveRun.id));
+        expect(writes).toHaveLength(1);
+        expect(writes[0][2].replacement.value).toMatchObject({ cmd: "takeover" });
+        expect(streams()).toBe(0);
+        if (change === "current Tasks") {
+          expect(c.state.conv?.id).toBe(target.id);
+          expect(views).toEqual([{ app: "dev.mini.browser", view: "main", slot: "pane", params: { tabId: liveRun.tabId } }]);
+          expect(onOpenChat).toHaveBeenCalledTimes(1);
+        } else {
+          expect(c.state.conv?.id).toBe(selected.id);
+          expect(views).toEqual([]);
+          expect(onOpenChat).not.toHaveBeenCalled();
+        }
+      } finally { release(); }
+    },
+  );
+});
+
 describe("AGT-11 · open a task's run in a pane", () => {
   it("asks the shell to open the run in a pane and to say so with Undo (the task's title names it)", async () => {
     const { c, views } = await setup();

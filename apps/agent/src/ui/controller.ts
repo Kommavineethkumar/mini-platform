@@ -9006,14 +9006,22 @@ export class Controller {
    * Take over a run (H8): it pauses at its next step, its chat opens and the Browser tab it works in comes to the front, so
    * the person can read, steer or act on the page themselves. `handBack` gives it back.
    */
-  async takeOver(runId: string, conversationId: string) {
+  async takeOver(runId: string, conversationId: string, isCurrent = () => true): Promise<boolean> {
+    const navigation = this.navSeq;
     const own = this.sessionByRun(runId);
     if (own) own.takeOver();
     else await this.sendRemoteRunControl(runId, "takeover");
     this.markPause(runId, "pausing");
     this.set({ tasks: { ...this.state.tasks, runs: this.state.tasks.runs.map((r) => (r.id === runId ? { ...r, takenOver: true } : r)) } });
-    await this.open(conversationId);
+    // The takeover request is separate from following its chat and Browser tab.
+    const active = () => !this.disposed && isCurrent();
+    if (!active() || navigation !== this.navSeq) return false;
+    const opening = this.open(conversationId, active);
+    const selected = this.navSeq;
+    const currentChat = () => active() && selected === this.navSeq && this.state.conv?.id === conversationId;
+    if (!await opening || !currentChat()) return false;
     const run = await this.store.getRun(runId).catch(() => undefined);
+    if (!currentChat()) return false;
     const tab = run?.tabId ?? this.state.runs[runId]?.tabId;
     if (tab) {
       try {
@@ -9022,6 +9030,7 @@ export class Controller {
         // outside the shell
       }
     }
+    return true;
   }
 
   /** Hand a run back: it carries on from where it paused. */

@@ -389,11 +389,11 @@ describe("AGT-09 · the Tasks row menu", () => {
   it("Take over and Stop in the menu call the same controls the row had", async () => {
     const { c } = await running();
     const id = c.state.tasks.runs[0].id;
-    const take = vi.spyOn(c, "takeOver").mockResolvedValue(undefined as never);
+    const take = vi.spyOn(c, "takeOver").mockResolvedValue(true);
     const stop = vi.spyOn(c, "requestStop").mockResolvedValue(undefined as never);
     await click(btn("Control", row()));
     await click(need(menu(), "menu").querySelectorAll<HTMLElement>('[role="menuitem"]')[1]);
-    expect(take).toHaveBeenCalledWith(id, c.state.tasks.runs[0].conversationId);
+    expect(take).toHaveBeenCalledExactlyOnceWith(id, c.state.tasks.runs[0].conversationId, expect.any(Function));
     await click(btn("Control", row()));
     await click(need(menu(), "menu").querySelectorAll<HTMLElement>('[role="menuitem"]')[2]);
     expect(stop).toHaveBeenCalledWith(id);
