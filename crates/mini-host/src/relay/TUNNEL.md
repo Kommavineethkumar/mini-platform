@@ -2,9 +2,12 @@
 
 `TunnelManager` owns exactly one `cloudflared` child. `start` returns Starting;
 only a JSON `Registered tunnel connection` event changes it to Running. Losing
-the last registered connection changes it to Reconnecting. Unexpected exit or
-90 seconds without the initial connection changes it to Failed. Both `stop`
-and Drop kill and wait for that child; they do not signal other installations.
+the last registered connection changes it to Reconnecting. An unexpected exit
+is restarted with backoff; repeated exits without a stable connection (more
+than three in a row) or 90 seconds without the initial connection change it to
+Failed. A connection that stays up for 60 seconds refills the three restarts.
+Both `stop` and Drop kill and wait for that child; they do not signal other
+installations.
 The parent owns the authenticated loopback gateway and its provisioning proxy.
 Stop the connector before shutting down those listeners.
 

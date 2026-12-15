@@ -212,7 +212,46 @@ async fn unexpected_exit_retries_then_reports_failed() {
     })
     .await
     .unwrap();
-    assert!(manager.snapshot().pid.is_none());
+    let view = manager.snapshot();
+    assert!(view.pid.is_none());
+    assert!(
+        view.error
+            .as_deref()
+            .is_some_and(|e| e.ends_with("restart limit reached. Start Relay again.")),
+        "{:?}",
+        view.error
+    );
+}
+
+/// Before: three exits over the tunnel's whole life used up the budget, however long each run had been connected.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_connector_that_stays_connected_earns_its_restarts_back() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("mock-cloudflared");
+    // Connected for well past STABLE_AFTER, then exits cleanly, every time.
+    std::fs::write(
+        &file,
+        "#!/bin/sh\nprintf '%s\\n' '{\"connIndex\":0,\"message\":\"Registered tunnel connection\"}'\nexec /bin/sleep 0.8\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let manager = TunnelManager::start(config(temp.path(), file))
+        .await
+        .unwrap();
+    let mut pids = std::collections::HashSet::new();
+    until(
+        "five connector runs (four restarts in a row)",
+        Duration::from_secs(20),
+        || {
+            let view = manager.snapshot();
+            assert_ne!(view.phase, TunnelPhase::Failed, "{:?}", view.error);
+            pids.extend(view.pid);
+            pids.len() >= 5
+        },
+    )
+    .await;
 }
 
 fn supervisor_wakes(manager: &TunnelManager) -> u64 {
