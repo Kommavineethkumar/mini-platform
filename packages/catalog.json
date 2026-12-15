@@ -5068,8 +5068,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.8.0",
-    "sha256": "99f93b0e749c7545c9689680d9db2bac3983aa12720f708c154fcdadac6368a6",
-    "size": 643152,
+    "sha256": "643f6fe4d429adbb9b16a9b8e13731a1df56b1bd652dce0595ae6b512c1a5411",
+    "size": 645396,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -7336,6 +7336,121 @@
           "preview": {
             "kind": "text",
             "template": "Shows this page in Reader, or goes back to the page"
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
+          "id": "browser.tabs.closeUnpinned.v1",
+          "title": "Close unpinned tabs",
+          "description": "Closes every open tab that is not pinned, except the one in front, and offers Undo. Pinned tabs, private tabs and the agent's tabs stay. Only a person can run this, from the command bar.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Closes the tabs that are not pinned, with Undo"
+          },
+          "sideEffect": "destructive",
+          "handler": "ui"
+        },
+        {
+          "id": "browser.tabs.tidy.v1",
+          "title": "Tidy inactive tabs",
+          "description": "Closes tabs you have not looked at for a while, and offers Bring back. Turn it on and set the time with Count tabs as inactive after (days) in Browser settings. Only a person can run this, from the command bar.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Closes tabs you have not used for a while, with Bring back"
+          },
+          "sideEffect": "destructive",
+          "handler": "ui"
+        },
+        {
+          "id": "browser.site.mute.v1",
+          "title": "Mute or unmute this site",
+          "description": "Mutes the site in the front tab, or unmutes it if it is muted. Tabs on that site stay quiet. Private tabs, the agent's tabs and pages that are not on the web are refused. Only a person can run this, from the command bar.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "muted": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Mutes this site, or unmutes it if it is muted"
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
+          "id": "browser.page.copyMarkdownLink.v1",
+          "title": "Copy page link as Markdown",
+          "description": "Copies the front tab's title and address as a Markdown link. Private tabs and pages that can't be linked are refused. Only a person can run this, from the command bar.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Copies this page's link as Markdown"
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
+          "id": "browser.tabs.reopenAll.v1",
+          "title": "Reopen closed tabs",
+          "description": "Reopens the tabs you closed today. Needs Closed tabs in the sidebar turned on in Labs. A private tab in front is refused. Only a person can run this, from the command bar.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Reopens the tabs you closed today"
           },
           "sideEffect": "local",
           "handler": "ui"
