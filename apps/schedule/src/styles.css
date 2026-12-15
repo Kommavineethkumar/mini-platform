@@ -106,11 +106,21 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .show-row { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); padding: 5px var(--sp-25); border-bottom: 1px solid var(--hair); }
 /* The portfolio row is a fieldset; drop the browser's fieldset margin, minimum width and frame so it looks like the other show rows. */
 .schedule-app fieldset.portfolio-schedule { margin: 0; min-inline-size: 0; border-width: 0 0 1px; }
-.schedule-app .show-row .lbl { color: var(--muted); font-size: var(--fs-sm); margin-right: var(--sp-05); }
-.schedule-app .chip { display: inline-flex; align-items: center; gap: 5px; height: auto; min-height: var(--hit-sm); padding: 3px 9px; border: 1px dashed var(--muted); border-radius: var(--c-chip-r, var(--r-pill)); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
-.schedule-app .chip.on { border-style: solid; border-color: var(--hair2, var(--hair)); background: var(--fill2, var(--raised)); color: var(--ink); }
-.schedule-app .chip:hover { color: var(--ink); }
-.schedule-app .chip:focus-visible, .schedule-app .ov-body:focus-visible, .schedule-app .ov-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+/* The header's More (⋯) carries a small dot while a source it shows is not available here; the words are in the menu. */
+.schedule-app .more-wrap { position: relative; display: inline-flex; }
+.schedule-app .more-dot { position: absolute; top: var(--sp-05); right: var(--sp-05); width: var(--sp-1); height: var(--sp-1); border-radius: var(--r-pill); background: var(--warn); pointer-events: none; }
+
+/* A second way in rests out of sight and shows on hover or focus: "Join link" beside "Join in Mini" (and a River task's
+   open button, below with the River). Opacity, not display, so it keeps its box (nothing shifts) and its place in the
+   tab order (focus reveals it). */
+.schedule-app .join-alt { opacity: 0; }
+.schedule-app .card:hover .join-alt, .schedule-app .card:focus-within .join-alt,
+.schedule-app .agenda .row:hover .join-alt, .schedule-app .agenda .row:focus-within .join-alt { opacity: 1; }
+@media (hover: none) {
+  .schedule-app .join-alt { opacity: 1; }
+}
+.schedule-app .ov-body:focus-visible, .schedule-app .ov-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 .schedule-app .grid-allday { flex: none; display: flex; border-bottom: 1px solid var(--hair); background: var(--ground); }
 .schedule-app .allday-label { position: absolute; right: 8px; top: 6px; color: var(--muted); font-size: var(--fs-micro); white-space: nowrap; }
@@ -130,6 +140,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- dialog: repeat and live rows */
 .event-form .repeat-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); align-items: start; }
 .event-form .live-row { padding: var(--sp-05) 0; }
+/* "More options" in the event dialog: its fields keep the form's rhythm and edge. */
+.event-form .mini-disc-body:not([hidden]) { display: flex; flex-direction: column; gap: var(--sp-3); padding-inline: 0; }
 
 /* ---------------------------------------------------------------- the day as a river (Labs: labsRiver) */
 /* Tasks and the plain-words list of free time on the left, the river on the right. Open water is the progress wash; a
@@ -147,6 +159,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .river-due { grid-column: 2; color: var(--muted); font-size: var(--fs-micro); }
 .schedule-app .river-task-open { flex: none; padding: 0 var(--sp-1); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: none; color: var(--muted); cursor: pointer; }
 .schedule-app .river-task-open:hover { color: var(--ink); background: var(--row, var(--sel)); }
+/* The task's open button rests out of sight like "Join link" above; its row reveals it on hover or focus. */
+.schedule-app .river-task .river-task-open { opacity: 0; }
+.schedule-app .river-task:hover .river-task-open, .schedule-app .river-task:focus-within .river-task-open { opacity: 1; }
+@media (hover: none) {
+  .schedule-app .river-task .river-task-open { opacity: 1; }
+}
 .schedule-app .river-free li { display: flex; flex-direction: column; gap: 1px; padding-left: var(--sp-15); border-left: 3px solid var(--progress); }
 .schedule-app .river-overlaps li { border-left-color: var(--warn-ink); }
 .schedule-app .river-free-say { font-size: var(--fs-sm); }

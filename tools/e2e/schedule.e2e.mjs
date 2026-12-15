@@ -15,6 +15,11 @@ try {
   const dialog = frame.getByRole("dialog");
   const event = (title) => frame.locator(`.ev-body[aria-label^="${title},"]`);
 
+  /** Open the dialog's "More options" fold (Repeat, People, Join link, Live in Mini, Notes) when it is closed. */
+  async function openMore() {
+    const head = dialog.locator(".mini-disc-head");
+    if (await head.getAttribute("aria-expanded") === "false") await head.click();
+  }
   /** Fill the open dialog. Only the fields given are touched. */
   async function fill({ title, kind, date, starts, ends, people, link, notes }) {
     if (title !== undefined) await dialog.getByLabel("Title").fill(title);
@@ -22,6 +27,7 @@ try {
     if (date) await dialog.getByLabel("Date").fill(date);
     if (starts) await dialog.getByLabel("Starts").fill(starts);
     if (ends) await dialog.getByLabel("Ends").fill(ends);
+    if (people !== undefined || link !== undefined || notes !== undefined) await openMore();
     if (people !== undefined) await dialog.getByLabel("People", { exact: true }).fill(people);
     if (link !== undefined) await dialog.getByLabel("Join link").fill(link);
     if (notes !== undefined) await dialog.getByLabel("Notes").fill(notes);
@@ -71,6 +77,7 @@ try {
     await frame.getByRole("button", { name: "New event" }).click();
     await dialog.waitFor();
     await fill({ title: "Morning standup", date: day(-7), starts: "07:00", ends: "08:00" });
+    await openMore();
     await dialog.getByLabel("Repeat").selectOption({ label: "Every day" });
     await dialog.getByRole("button", { name: "Create event" }).click();
     await dialog.waitFor({ state: "detached" });
@@ -90,6 +97,7 @@ try {
     await dialog.waitFor();
     // All of today, so it is running whatever the time of the run.
     await fill({ title: "Live retro", kind: "Review", date: day(0), starts: "00:00", ends: "23:45" });
+    await openMore();
     await dialog.getByRole("checkbox", { name: /Live in Mini/ }).check();
     await dialog.getByRole("button", { name: "Create event" }).click();
     await dialog.waitFor({ state: "detached" });

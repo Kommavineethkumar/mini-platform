@@ -607,7 +607,7 @@ it.each(["title", "date", "end time"] as const)("uses the intended times when ch
       start: +new Date(2027, 2, 13, 11, 0, 23),
       end: +new Date(2027, 2, 15, 15, 30, 42),
     }, { ifSeq: 10 });
-    expect(endHint).toContain("Ends on 2027-03-15");
+    expect(endHint).toContain(`Ends on ${new Date(2027, 2, 15).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}`);
   } else if (field === "end time") {
     expect(update).toHaveBeenCalledExactlyOnceWith(original.id, expect.objectContaining({ end: expect.any(Number) }), { ifSeq: 10 });
     const saved = new Date(update.mock.calls[0]?.[1]?.end ?? NaN);

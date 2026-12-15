@@ -3,9 +3,10 @@
 // shared through the Portal, a local workspace never leaves this device. "Only me" events live in a second room opened
 // with personal scope, which never leaves the device in any workspace. The views draw occurrences (a series expanded
 // into the days it falls on), with other apps' dates beside them.
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
-import { Banner, Button, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, Pill, PresenceStack, Segmented, Spinner, useCollabRoom } from "@mini/kit";
+import { Banner, Button, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, PresenceStack, Segmented, Spinner, useCollabRoom } from "@mini/kit";
 import { EventDialog, type EventDialogProps, type QueuedEditCheck, type SavedTiming } from "./EventDialog";
 import { openLinksAsGroup } from "./openLinks";
 import type { CollabScope } from "@mini/types";
@@ -47,6 +48,8 @@ type Planned = { id: string; taskId: string | undefined; day: number; private: b
 const DAY_MS = 1440 * MINUTE;
 /** How far ahead "up next" looks, so a series that is quiet for a while still has a next time. */
 const NEXT_DAYS = 30;
+/** The header's More menu, in pixels. */
+const MORE_WIDTH = 240;
 /** How often other apps are asked again. */
 const OVERLAY_REFRESH_MS = 5 * 60_000;
 
@@ -118,16 +121,17 @@ function Marks({ occ }: { occ: Occurrence }) {
   );
 }
 
-/** Where the app shows a way in: "Join in Mini" for a live event, the https link for one held elsewhere (or both). */
-function JoinActions({ occ, primary, joining, onJoin, onJoinLink }: {
-  occ: Occurrence; primary?: boolean; joining: Occurrence["id"] | undefined; onJoin(o: Occurrence): void; onJoinLink(o: Occurrence, event: MouseEvent): void;
+/** Where the app shows a way in: "Join in Mini" for a live event, the https link for one held elsewhere. With both, the link
+ *  ("Join link", `.join-alt`) rests out of sight and shows on hover or focus, so a row offers one join at a glance. */
+function JoinActions({ occ, joining, onJoin, onJoinLink }: {
+  occ: Occurrence; joining: Occurrence["id"] | undefined; onJoin(o: Occurrence): void; onJoinLink(o: Occurrence, event: MouseEvent): void;
 }) {
   const v = occ.value;
   return (
     <>
-      {v.live && <Button size="sm" kind={primary ? "primary" : "ghost"} icon="play" class="join" disabled={joining !== undefined} onClick={() => onJoin(occ)}>{joining === occ.id ? "Opening in Mini…" : "Join in Mini"}</Button>}
+      {v.live && <Button size="sm" kind="ghost" icon="play" class="join" disabled={joining !== undefined} onClick={() => onJoin(occ)}>{joining === occ.id ? "Opening in Mini…" : "Join in Mini"}</Button>}
       {v.link && (
-        <a class={`btn sm ${primary && !v.live ? "primary" : "ghost"} join`} href={v.link} target="_blank" rel="noopener noreferrer"
+        <a class={`btn sm ghost join${v.live ? " join-alt" : ""}`} href={v.link} target="_blank" rel="noopener noreferrer"
           onClick={(event) => onJoinLink(occ, event)} onAuxClick={(event) => { if (event.button === 1) onJoinLink(occ, event); }}>
           <Icon name="play" size={12} /> {v.live ? "Join link" : "Join"}
         </a>
@@ -167,6 +171,17 @@ export function App() {
   const [anchor, setAnchor] = useState(() => startOfDay(Date.now()));
   const [view, setView] = useState<View>(() => (typeof window !== "undefined" && window.innerWidth < 640 ? "day" : "week"));
   const [query, setQuery] = useState("");
+  // The header's More menu (⋯): where it opens, and the wrapper of its button so focus can go back to it.
+  const [moreAt, setMoreAt] = useState<{ x: number; y: number } | null>(null);
+  const moreWrap = useRef<HTMLSpanElement>(null);
+  // One banner at a time: the one the person stepped to with "N more", while the set of banners is the same.
+  const [bannerPick, setBannerPick] = useState<{ keys: string; key: string } | null>(null);
+  const focusBannerMore = useRef(false);
+  useLayoutEffect(() => {
+    if (!focusBannerMore.current) return;
+    focusBannerMore.current = false;
+    document.querySelector<HTMLElement>(".schedule-app .notice .banner-more")?.focus();
+  }, [bannerPick]);
   const searchRegion = useRef<HTMLDivElement>(null);
   const focusAgendaSearch = useRef(false);
   useLayoutEffect(() => {
@@ -185,7 +200,7 @@ export function App() {
   const [overlayResult, setGathered] = useState<Gathered | null>(null);
   const ownsOverlayRoom = () => !!room && roomRef.current === room && roomContext.current === scheduleContext();
   const gathered = ownsOverlayRoom() ? overlayResult : null;
-  // Polls and chip reads share one freshness counter per source.
+  // Polls and More menu reads share one freshness counter per source.
   const overlayReads = useRef({ board: 0, focus: 0, capital: 0 });
   // The day as a river (Labs): Schedule's own `labsRiver` setting, followed live. Off, the River view is not offered.
   const [river, setRiver] = useState(() => { try { return riverLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -377,7 +392,7 @@ export function App() {
   };
 
   // Ask the apps that are shown, each on its own: one that is missing or fails is "unavailable" and nothing else changes.
-  // Paused while hidden; toggling chips off filters locally without refetching other apps.
+  // Paused while hidden; turning a source off in More filters locally without refetching other apps.
   useEffect(() => {
     if (!shownLoaded || !room) return;
     let alive = true;
@@ -545,7 +560,6 @@ export function App() {
     ? { ...open.reviewed, readOnly: (open.reviewed.private ? ps : rs).readOnly }
     : undefined;
   const occurrenceDay = open?.mode === "edit" ? dayFromKeyLabel(open.day) : "";
-  const firstJoinable = next.find((o) => (o.value.link || o.value.live) && statusOf(o.value, now) !== "upcoming")?.id;
   const timingScope = () => {
     const active = collabApi()?.scope?.();
     const identity = projectTimingScope(room.scope);
@@ -814,11 +828,12 @@ export function App() {
     : planWhere === null
       ? "Your Only me events are not open here, so a task cannot be planned without putting it where others see it."
       : null;
+  const board = OVERLAY_APP.board;
   const tasksNote = !shownSources.board
-    ? "Team board tasks are hidden. Turn on Tasks due above to plan them."
-    : gathered === null || gathered.state.board === "off" ? "Looking for Team board tasks…"
-    : gathered.state.board === "missing" ? "Team board is not installed here, so there are no tasks to plan."
-    : gathered.state.board === "unavailable" ? "Team board did not answer, so its tasks cannot be listed right now."
+    ? "Tasks due are hidden. Turn them on in More to plan them."
+    : gathered === null || gathered.state.board === "off" ? `Looking for ${board} tasks…`
+    : gathered.state.board === "missing" ? `${board} is not installed here, so there are no tasks to plan.`
+    : gathered.state.board === "unavailable" ? `${board} did not answer, so its tasks cannot be listed right now.`
     : null;
 
   const planTask = async (task: RiverTask, span: Reach) => {
@@ -873,7 +888,7 @@ export function App() {
     if (!ownsOverlayRoom()) return;
     setNotice(null);
     try { mini.ui.openView({ app: t.open.app, view: t.open.view, ...(t.open.params ? { params: t.open.params } : {}) }); }
-    catch (e) { setNotice(`Could not open Team board: ${explain(e)}`); }
+    catch (e) { setNotice(`Could not open ${OVERLAY_APP.board}: ${explain(e)}`); }
   };
 
   const agenda = days
@@ -897,83 +912,117 @@ export function App() {
     setView(next);
   };
 
+  // The header's More menu: the other apps' dates to show, a retry for Tasks due, and the shared portfolio milestones.
+  // It is drawn only when at least one of those applies here.
+  const unavailableShown = offered.filter((s) => shownSources[s] && gathered?.state[s] === "unavailable");
+  const hasMore = offered.length > 0 || portfolio.applies;
+  const moreRow = (run: () => void) => {
+    setMoreAt(null);
+    run();
+    moreWrap.current?.querySelector("button")?.focus();
+  };
+
+  // One banner at a time, the most important first; "N more" steps to the next.
+  type Notice = { key: string; tone?: "danger"; role: "status" | "alert"; body: ComponentChildren; action?: ComponentChildren; dismiss?: () => void };
+  const banners: Notice[] = [];
+  if (privateRecovery && privateRecovery !== "loading") {
+    banners.push({ key: "private-failed", tone: "danger", role: "alert", body: privateRecovery.message,
+      action: <Button size="sm" onClick={privateRecovery.retry}>Retry opening Only me events</Button> });
+  }
+  if (notice) banners.push({ key: "notice", tone: "danger", role: "alert", body: notice, dismiss: () => setNotice(null) });
+  if (privateRecovery === "loading") banners.push({ key: "private-loading", role: "status", body: "Opening your Only me events…" });
+  if (showGridReceipt || info) {
+    banners.push({ key: showGridReceipt ? "receipt" : "info", role: "status",
+      body: showGridReceipt ? "The timing change was queued for syncing. It wasn’t confirmed at submission." : info,
+      dismiss: () => { if (showGridReceipt) setQueuedGridRoom(undefined); else setInfo(null); } });
+  }
+  const bannerKeys = banners.map((b) => b.key).join(" ");
+  const banner = (bannerPick?.keys === bannerKeys && banners.find((b) => b.key === bannerPick.key)) || banners[0];
+  const nextBanner = () => {
+    if (!banner) return;
+    const after = banners[(banners.indexOf(banner) + 1) % banners.length];
+    if (!after) return;
+    focusBannerMore.current = true;
+    setBannerPick({ keys: bannerKeys, key: after.key });
+  };
+
+  // Up next is for what is on now or about to start (10 minutes); later events are in the grid, the Agenda and the widget.
+  const nextShown = view === "agenda" ? [] : next.filter((o) => statusOf(o.value, now) !== "upcoming");
+
   return (
     <main class="schedule-app">
       <header class="bar">
         <div class="group">
           <IconButton icon="left" label={oneDay ? "Previous day" : "Previous week"} onClick={() => { portfolio.close(); setAnchor(current => addDays(startOfDay(current), -step)); }} />
           <IconButton icon="right" label={oneDay ? "Next day" : "Next week"} onClick={() => { portfolio.close(); setAnchor(current => addDays(startOfDay(current), step)); }} />
-          <Button size="sm" onClick={() => { if (!days.includes(startOfDay(now))) portfolio.close(); setAnchor(startOfDay(now)); }}>Today</Button>
+          {!days.includes(startOfDay(now)) && <Button size="sm" onClick={() => { portfolio.close(); setAnchor(startOfDay(now)); }}>Today</Button>}
         </div>
         <h1 class="range" aria-live="polite">{rangeTitle(days)}</h1>
         <span class="grow" />
-        {/* River needs the full timeline to show actual free time. Search in the event list instead. */}
-        {view === "river"
-          ? <Button size="sm" icon="search" onClick={() => { focusAgendaSearch.current = true; chooseView("agenda"); }}>Search in Agenda</Button>
-          : <div ref={searchRegion}><Field ariaLabel="Search events" value={query} onInput={setQuery} placeholder="Search" icon="search" width={170} /></div>}
+        {/* River needs the full timeline to show actual free time, so typing a search there shows the results in Agenda. */}
+        <div ref={searchRegion}><Field ariaLabel="Search events" value={query} placeholder="Search" icon="search" width={170} onInput={(value) => {
+          setQuery(value);
+          if (view === "river" && value.trim()) { focusAgendaSearch.current = true; chooseView("agenda"); }
+        }} /></div>
         <Segmented label="View" items={river ? RIVER_VIEWS : VIEWS} value={view} onChange={chooseView} />
         <PresenceStack peers={rs.peers} />
         <CollabStatusPill scope={scope} peers={rs.peers} status={rs.status} compact />
+        {hasMore && <span class="more-wrap" ref={moreWrap}>
+          <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreAt}
+            title={unavailableShown.length ? `More: ${unavailableShown.map((s) => OVERLAY_LABEL[s]).join(" and ")} ${unavailableShown.length === 1 ? "is" : "are"} not available here` : undefined}
+            onClick={(e) => {
+              const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+              setMoreAt(moreAt ? null : { x: r.right - MORE_WIDTH, y: r.bottom + 4 });
+            }} />
+          {unavailableShown.length > 0 && <span class="more-dot" aria-hidden="true" />}
+        </span>}
         <Button kind="primary" size="sm" icon="plus" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : undefined} onClick={() => setOpen({ mode: "new", id: crypto.randomUUID(), draft: newDraft(now, undefined, defaultVisibility, newEventDay) })}>New event</Button>
       </header>
-
-      {/* Only the apps that are here are offered, and nothing until that is known: a chip that appears and goes is noise. */}
-      {offered.length > 0 && <div class="show-row" role="group" aria-label="Show from other apps">
-        <span class="lbl">Show</span>
-        {offered.map((s) => {
-          const on = shownSources[s];
-          const unavailable = on && gathered?.state[s] === "unavailable";
-          return (
-            <button
-              key={s}
-              type="button"
-              class={`chip ${s}${on ? " on" : ""}`}
-              aria-pressed={on}
-              title={unavailable ? `${OVERLAY_APP[s]} is not available here, so nothing from it is shown` : on ? `Hide ${OVERLAY_LABEL[s].toLowerCase()}` : `Show ${OVERLAY_LABEL[s].toLowerCase()}`}
-              onClick={() => toggleSource(s)}
-            >
-              <Icon name={unavailable ? "cloudoff" : on ? "check" : OVERLAY_ICON[s]} size={12} />
-              {OVERLAY_LABEL[s]}{unavailable ? " · unavailable" : ""}
-            </button>
-          );
-        })}
-        {unavailableTasks && <Button size="sm" kind="ghost" onClick={retryTasks}>Retry Tasks due</Button>}
-        {checkingTasks && <span role="status">Checking Tasks due…</span>}
-      </div>}
+      {hasMore && moreAt && (
+        <Popover x={moreAt.x} y={moreAt.y} width={MORE_WIDTH} label="More" onClose={() => setMoreAt(null)}>
+          {/* Only the apps that are here are offered, and nothing until that is known: a row that appears and goes is noise. */}
+          {offered.map((s) => {
+            const unavailable = shownSources[s] && gathered?.state[s] === "unavailable";
+            return (
+              <MenuItem key={s} icon={OVERLAY_ICON[s]} check={shownSources[s]} onClick={() => moreRow(() => toggleSource(s))}
+                sub={unavailable ? "Not available here" : s === "board" && checkingTasks ? "Checking…" : undefined}>{OVERLAY_LABEL[s]}</MenuItem>
+            );
+          })}
+          {unavailableTasks && <MenuItem icon="refresh" onClick={() => moreRow(retryTasks)}>Retry Tasks due</MenuItem>}
+          {portfolio.applies && <>
+            {offered.length > 0 && <MenuSep />}
+            <MenuItem icon="flag" check={portfolio.open} onClick={() => moreRow(portfolio.toggle)}>Shared portfolio milestones</MenuItem>
+          </>}
+        </Popover>
+      )}
 
       {portfolio.controls}
 
-      {privateRecovery === "loading"
-        ? <Banner class="notice" layout="bleed" role="status">Opening your Only me events…</Banner>
-        : privateRecovery && <Banner class="notice" layout="bleed" tone="danger" role="alert"
-            action={<Button size="sm" onClick={privateRecovery.retry}>Retry opening Only me events</Button>}>{privateRecovery.message}</Banner>}
-      {notice && (
-        <Banner class="notice" layout="bleed" tone="danger" role="alert" onDismiss={() => setNotice(null)}>{notice}</Banner>
-      )}
-      {(showGridReceipt || info) && (
-        <Banner class="notice" layout="bleed" role="status" onDismiss={() => {
-          if (showGridReceipt) setQueuedGridRoom(undefined); else setInfo(null);
-        }}>{showGridReceipt ? "The timing change was queued for syncing. It wasn’t confirmed at submission." : info}</Banner>
+      {banner && (
+        <Banner key={banner.key} class="notice" layout="bleed" tone={banner.tone} role={banner.role} onDismiss={banner.dismiss}
+          action={banner.action || banners.length > 1 ? <>
+            {banner.action}
+            {banners.length > 1 && <Button size="sm" kind="ghost" class="banner-more" onClick={nextBanner}>{banners.length - 1} more</Button>}
+          </> : undefined}>{banner.body}</Banner>
       )}
 
-      {next.length > 0 && (
+      {nextShown.length > 0 && (
         <section class="next" aria-label="Up next">
-          {next.map((o) => {
+          {nextShown.map((o) => {
             const v = o.value;
             const status = statusOf(v, now);
             return (
               <article key={o.id} class={`card ${v.kind} ${status}`}>
                 <button type="button" class="card-open" onClick={() => openOccurrence(o)}>
-                  <span class="card-title"><Icon name={KIND_ICON[v.kind]} size={13} /><span class="t">{v.title}</span></span>
+                  <span class="card-title"><span class="card-kind" title={KIND_LABEL[v.kind]}><Icon name={KIND_ICON[v.kind]} size={13} /></span><span class="sr-only">{KIND_LABEL[v.kind]}, </span><span class="t">{v.title}</span></span>
                   <span class="card-when">{dayWord(v.start, now)} · {rangeLabel(v.start, v.end, hour12)}</span>
                   <Marks occ={o} />
                 </button>
                 <div class="card-foot">
                   {status === "live" ? <Pill kind="ok" dot>Live now</Pill>
-                    : status === "soon" ? <Pill kind="warn">Starts in {Math.max(1, Math.ceil((v.start - now) / MINUTE))} min</Pill>
-                    : <Pill>{KIND_LABEL[v.kind]}</Pill>}
+                    : <Pill kind="warn">Starts in {Math.max(1, Math.ceil((v.start - now) / MINUTE))} min</Pill>}
                   <span class="grow" />
-                  {(v.link || v.live) && status !== "upcoming" && <JoinActions occ={o} joining={joining} primary={o.id === firstJoinable} onJoin={(x) => void join(x)} onJoinLink={joinLink} />}
+                  {(v.link || v.live) && <JoinActions occ={o} joining={joining} onJoin={(x) => void join(x)} onJoinLink={joinLink} />}
                 </div>
               </article>
             );

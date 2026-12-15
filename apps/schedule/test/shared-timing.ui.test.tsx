@@ -37,6 +37,7 @@ const times = () => [...(section()?.querySelectorAll("time") ?? [])].map(t => t.
 const maybeButton = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text);
 const button = (text: string) => must(maybeButton(text), `button "${text}"`);
 const local = (day: number, hour: number, minute: number) => +new Date(2030, 2, day, hour, minute);
+const endsOn = (day: number) => `Ends on ${new Date(2030, 2, day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}`;
 const played: { close(): void }[] = [];
 
 afterEach(async () => {
@@ -152,7 +153,7 @@ async function recurringFixture(role: "member" | "viewer",
   return { net, peer, saved, original, selectOccurrence, sent };
 }
 
-const selectedOccurrence = () => root.querySelector('[aria-label="Selected occurrence"]');
+const selectedOccurrence = () => root.querySelector('[aria-label="This date"]');
 const occurrenceTimes = () => [...(selectedOccurrence()?.querySelectorAll("time") ?? [])].map(node => node.dateTime);
 const occurrencePair = (day: number) => [local(day, 23, 30), local(day + 1, 3, 30)].map(value => new Date(value).toISOString());
 
@@ -160,7 +161,7 @@ it("shows a viewer the selected recurring occurrence, retires a skipped date, an
   const { net, peer, saved, original, selectOccurrence } = await recurringFixture("viewer");
   await selectOccurrence(9);
   expect(occurrenceTimes()).toEqual(occurrencePair(9));
-  expect(selectedOccurrence()?.textContent).toContain("Selected occurrence:");
+  expect(selectedOccurrence()?.textContent).toContain("This date:");
   const start = must(root.querySelector<HTMLInputElement>('.event-form input[type="date"]'), "element");
   expect(start.value).toBe("2030-03-02");
   expect(start.labels?.[0]?.textContent).toContain("Series starts");
@@ -534,7 +535,7 @@ it.each(["Starts", "Ends", "Date"] as const)("keeps the shared multi-day span wh
   await vi.waitFor(() => expect(maybeDraft()).toBeNull());
   const value = { ...original, ...expected, notes:"A’s unsent agenda" };
   expect(peer.get("first")?.value).toEqual(value);
-  expect(shownEnd).toContain(field === "Date" ? "Ends on 2030-03-18" : "Ends on 2030-03-11");
+  expect(shownEnd).toContain(field === "Date" ? endsOn(18) : endsOn(11));
   expect(net.log.filter(op => op.by === "a")).toEqual([
     expect.objectContaining({ id:"first", value }),
   ]);
@@ -562,7 +563,7 @@ it.each(["Starts then Date", "Date then Ends", "Date then both clocks"] as const
       start: edited === "Date then Ends" ? local(15, 10, 0) + 23_456 : local(15, 9, 15),
       end: edited === "Starts then Date" ? local(18, 15, 30) + 42_321 : local(18, 16, 5) };
     expect(peer.get("first")?.value).toEqual(value);
-    expect(hint).toContain("Ends on 2030-03-18");
+    expect(hint).toContain(endsOn(18));
     expect(update).toHaveBeenCalledExactlyOnceWith("first", value, { ifSeq:saved.seq });
     expect(net.log.filter(row => row.by === "a")).toEqual([expect.objectContaining({ id:"first", value })]);
     expect(peer.get("decoy")).toEqual(neighbor);
@@ -624,7 +625,7 @@ it("keeps a combined shared timing draft after a newer teammate save", async () 
   expect(note.value).toBe("A’s unsent agenda");
   expect(timeField("Date").value).toBe("2030-03-15");
   expect(timeField("Ends").value).toBe("16:05");
-  expect(endHint()).toContain("Ends on 2030-03-18");
+  expect(endHint()).toContain(endsOn(18));
 });
 
 it("keeps the multi-day clock edit and agenda in the original draft when a teammate saves first", async () => {
@@ -635,7 +636,7 @@ it("keeps the multi-day clock edit and agenda in the original draft when a teamm
   await act(() => button("Save").click());
   await vi.waitFor(() => expect(root.textContent).toContain("Someone else changed this event"));
   expect(timeField("Starts").value).toBe("09:15");
-  expect(endHint()).toContain("Ends on 2030-03-11");
+  expect(endHint()).toContain(endsOn(11));
   expect(draft().value).toBe("A’s unsent agenda");
   expect(peer.get("first")?.value).toEqual(later);
   expect(net.log.filter(op => op.by === "a")).toEqual([]);

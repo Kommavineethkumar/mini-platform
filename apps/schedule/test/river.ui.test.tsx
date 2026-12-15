@@ -112,6 +112,18 @@ const evName = (el: Element, name: string) => (`on${name.toLowerCase()}` in el ?
 const buttons = () => [...root.querySelectorAll("button")];
 const button = (text: string) => buttons().find((b) => b.textContent?.trim() === text);
 const buttonStarting = (text: string) => buttons().find((b) => b.textContent?.trim().startsWith(text));
+/** The header's More menu holds the other apps' sources, Retry Tasks due and Shared portfolio milestones. It portals out of the root. */
+const moreButton = () => root.querySelector<HTMLButtonElement>('header button[aria-label="More"]');
+const menu = () => document.querySelector<HTMLElement>('[role="menu"]');
+/** A row of the open menu by its words; a row's second line follows after ", " (`sub`). */
+const menuRow = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')]
+  .find((b) => { const t = b.textContent?.trim() ?? ""; return t === text || t.startsWith(`${text},`); });
+const openMore = async () => {
+  if (!menu()) await act(() => need(moreButton(), "More").click());
+  await vi.waitFor(() => expect(menu()).toBeTruthy());
+};
+const closeMore = async () => { if (menu()) await act(() => need(moreButton(), "More").click()); };
+const pressRow = async (text: string) => { await openMore(); await act(() => need(menuRow(text), text).click()); };
 
 describe("the River in Schedule", () => {
   const sharedUpdate = vi.fn(async () => ({ seq: 1 }));
@@ -148,7 +160,7 @@ describe("the River in Schedule", () => {
       ? tasks("Original due task")
       : action === "focus.digest.list.v1" ? focus("Original focus notes") : {});
     await act(async () => render(<App />, root));
-    await vi.waitFor(() => expect(button("Tasks due")).toBeTruthy());
+    await vi.waitFor(() => expect(moreButton()).toBeTruthy());
     await act(() => need(button(view), view).click());
     await vi.waitFor(() => expect(root.textContent).toContain("Original due task"));
 
@@ -165,8 +177,8 @@ describe("the River in Schedule", () => {
         await act(async () => need(mock.refreshOverlays, "overlay interval")());
       } else {
         // Hide then show: a new Tasks due read should not disturb installed Focus.
-        await act(() => need(button("Tasks due"), "Tasks due").click());
-        await act(() => need(button("Tasks due"), "Tasks due").click());
+        await pressRow("Tasks due");
+        await pressRow("Tasks due");
       }
     };
     try {
@@ -209,20 +221,26 @@ describe("the River in Schedule", () => {
       ? readTasks() : action === "focus.digest.list.v1" ? focus : {});
     try {
       await act(async () => render(<App />, root));
-      await vi.waitFor(() => expect(root.textContent).toContain("Tasks due · unavailable"));
+      await vi.waitFor(() => expect(root.querySelector(".more-dot")).toBeTruthy());
       await act(() => need(button(view), view).click());
       if (view === "Week") expect(root.textContent).toContain("Confirmed Focus notes");
-      const retry = button("Retry Tasks due");
+      await openMore();
+      expect(menuRow("Tasks due")?.textContent).toContain("Not available here");
+      const retry = menuRow("Retry Tasks due");
       expect(retry, "the failed read needs a direct retry without changing the shown sources").toBeTruthy();
       await act(() => { retry?.click(); retry?.click(); });
       expect(readTasks).toHaveBeenCalledTimes(2);
-      expect(button("Retry Tasks due")).toBeUndefined();
-      expect(root.textContent).toContain("Checking Tasks due");
+      await openMore();
+      expect(menuRow("Retry Tasks due")).toBeUndefined();
+      expect(menuRow("Tasks due")?.textContent).toContain("Checking…");
+      await closeMore();
       expect(mock.call.mock.calls.filter(([action]) => action === "focus.digest.list.v1")).toHaveLength(1);
       expect(mock.cap.mock.calls.filter(([, op]) => op === "set")).toHaveLength(0);
       await act(async () => { held.resolve(dueTask("recovered", "Current teammate task")); });
       await vi.waitFor(() => expect(root.textContent).toContain("Current teammate task"));
-      expect(root.textContent).not.toContain("Checking Tasks due");
+      await openMore();
+      expect(menuRow("Tasks due")?.textContent).not.toContain("Checking…");
+      await closeMore();
       if (view === "Week") expect(root.textContent).toContain("Confirmed Focus notes");
       expect(mock.openView).not.toHaveBeenCalled();
       for (const write of [sharedUpdate, sharedRemove, mineUpdate, mineRemove]) expect(write).not.toHaveBeenCalled();
@@ -239,21 +257,21 @@ describe("the River in Schedule", () => {
     mock.call.mockImplementation(async (action: string) => action === "teamboard.tasks.list.v1"
       ? readTasks() : action === "focus.digest.list.v1" ? focus : {});
     const openCurrent = () => view === "Week" ? button(current)
-      : root.querySelector<HTMLButtonElement>(`button[aria-label="Open ${current} in Team board"]`);
+      : root.querySelector<HTMLButtonElement>(`button[aria-label="Open ${current} in Board"]`);
     try {
       await act(async () => render(<App />, root));
-      await vi.waitFor(() => expect(button("Tasks due")).toBeTruthy());
+      await vi.waitFor(() => expect(moreButton()).toBeTruthy());
       await act(() => need(button(view), view).click());
       await vi.waitFor(() => expect(root.textContent).toContain(previous));
-      await act(() => need(button("Tasks due"), "Hide tasks").click());
+      await pressRow("Tasks due");
       expect(root.textContent).not.toContain(previous);
 
-      await act(() => need(button("Tasks due"), "Show tasks").click());
+      await pressRow("Tasks due");
       await vi.waitFor(() => expect(readTasks).toHaveBeenCalledTimes(2));
       expect(root.textContent, "a hidden task must not return from cache while its new read is pending").not.toContain(previous);
       expect(openCurrent()).toBeFalsy();
       if (view === "Week") expect(root.textContent).toContain("Unrelated Focus notes");
-      else expect(root.textContent).toContain("Looking for Team board tasks");
+      else expect(root.textContent).toContain("Looking for Board tasks");
 
       await act(async () => { held.resolve(dueTask("new", current)); });
       await vi.waitFor(() => expect(openCurrent()).toBeTruthy());
@@ -279,13 +297,13 @@ describe("the River in Schedule", () => {
     });
     try {
       await act(async () => render(<App />, root));
-      await vi.waitFor(() => expect(button("Tasks due")).toBeTruthy());
+      await vi.waitFor(() => expect(moreButton()).toBeTruthy());
       await act(() => need(button(view), view).click());
       await vi.waitFor(() => expect(root.textContent).toContain("First project's task"));
       if (lane === "poll") await act(async () => need(mock.refreshOverlays, "overlay interval")());
       else {
-        await act(() => need(button("Tasks due"), "hide tasks").click());
-        await act(() => need(button("Tasks due"), "show tasks").click());
+        await pressRow("Tasks due");
+        await pressRow("Tasks due");
       }
       await vi.waitFor(() => expect(oldRead).toHaveBeenCalledTimes(2));
       await act(() => {
@@ -349,6 +367,15 @@ describe("the River in Schedule", () => {
     });
   };
   const press = (label: string) => act(async () => need(button(label), label).click());
+  /** The panel is offered from the header's More menu and closed with its own ✕. */
+  const showPortfolio = () => pressRow("Shared portfolio milestones");
+  const hidePortfolio = () => act(async () => need(root.querySelector<HTMLButtonElement>('button[aria-label="Hide shared portfolio milestones"]'), "Hide shared portfolio milestones").click());
+  const portfolioOfferedClosed = async () => {
+    expect(root.querySelector(".portfolio-schedule")).toBeNull();
+    await openMore();
+    expect(menuRow("Shared portfolio milestones")?.getAttribute("aria-current")).toBeNull();
+    await closeMore();
+  };
 
   it("puts only the chosen Portfolio's live milestones on the user's week, and forgets a late read from the previous workspace", async () => {
     const { default: board } = await import("../../teamboard/src/worker");
@@ -397,7 +424,7 @@ describe("the River in Schedule", () => {
       await vi.waitFor(() => expect(button("Week")).toBeTruthy());
       await press("Week");
       expect(sharedReads()).toEqual([]);
-      await press("Show shared portfolio milestones");
+      await showPortfolio();
       await vi.waitFor(() => expect(root.querySelector('select[aria-label="Shared milestones portfolio"]')).toBeTruthy());
       expect(sharedReads()).toEqual([{}]);
       await choosePortfolio(portfolioA.id);
@@ -426,6 +453,7 @@ describe("the River in Schedule", () => {
       expect.soft(refresh.getAttribute("aria-disabled")).toBe("true");
       expect.soft(refresh.getAttribute("aria-busy")).toBe("true");
       expect(root.textContent).toContain("Checking this week's shared milestones…");
+      expect(refresh.textContent, "the button keeps its words while the one status line says it is checking").toBe("Refresh shared milestones");
       await act(() => refresh.click());
       expect(sharedReads()).toHaveLength(3);
       await act(async () => { release(); await updating; });
@@ -450,12 +478,13 @@ describe("the River in Schedule", () => {
         mock.onScope?.({ key: "second", kind: "project" });
       });
       await vi.waitFor(() => expect(mock.setTitle).toHaveBeenLastCalledWith("Schedule", "second"));
-      await vi.waitFor(() => expect(button("Show shared portfolio milestones")).toBeTruthy());
+      await vi.waitFor(() => expect(root.querySelector(".portfolio-schedule")).toBeNull());
+      await portfolioOfferedClosed();
       expect(sharedReads()).toHaveLength(4);
       await act(async () => { release(); await held; });
       expect(root.textContent).not.toContain("Late first workspace reply");
 
-      await press("Show shared portfolio milestones");
+      await showPortfolio();
       await vi.waitFor(() => expect(root.querySelector('select[aria-label="Shared milestones portfolio"]')).toBeTruthy());
       expect([...need(root.querySelector('select[aria-label="Shared milestones portfolio"]'), "chooser").querySelectorAll("option")].map(o => o.value)).toEqual(["", portfolioB.id]);
       await choosePortfolio(portfolioB.id);
@@ -474,7 +503,7 @@ describe("the River in Schedule", () => {
       });
       expect(sharedReads()).toHaveLength(beforeWeekChange);
       expect(sharedChips()).toEqual([]);
-      expect(button("Show shared portfolio milestones")).toBeTruthy();
+      await portfolioOfferedClosed();
       expect(mock.cap.mock.calls.filter(([, op]) => op === "set")).toEqual([]);
       for (const write of [sharedUpdate, sharedRemove, mineUpdate, mineRemove]) expect(write).not.toHaveBeenCalled();
       expect(mock.openView).not.toHaveBeenCalled();
@@ -494,7 +523,7 @@ describe("the River in Schedule", () => {
     await act(async () => render(<App />, root));
     await vi.waitFor(() => expect(button("Week")).toBeTruthy());
     await press("Week");
-    await press("Show shared portfolio milestones");
+    await showPortfolio();
     await vi.waitFor(() => expect(root.querySelector('select[aria-label="Shared milestones portfolio"]')).toBeTruthy());
     await choosePortfolio("pf_release");
     await press("Show milestones for this week");
@@ -510,7 +539,7 @@ describe("the River in Schedule", () => {
     await press("Show milestones for this week");
     await vi.waitFor(() => expect(root.textContent).toContain("No shared milestones in this week."));
     expect(root.textContent).not.toContain("unavailable.");
-    await press("Hide shared portfolio milestones");
+    await hidePortfolio();
     expect(root.textContent).not.toContain("No shared milestones in this week.");
     expect(mock.cap.mock.calls.filter(([, op]) => op === "set")).toEqual([]);
     for (const write of [sharedUpdate, sharedRemove, mineUpdate, mineRemove]) expect(write).not.toHaveBeenCalled();
@@ -542,10 +571,10 @@ describe("the River in Schedule", () => {
     await search("Design review");
     await act(() => need(button("River"), "River").click());
     expect(root.querySelector(".river-view")?.textContent).toContain("1:1 with Ama and Design review overlap for 30 minutes");
-    expect(input()).toBeNull();
-    const find = need(button("Search in Agenda"), "Search in Agenda");
-    find.focus();
-    await act(() => { find.click(); });
+    // The same field is in River: typing there shows the results in Agenda, and focus stays in the field.
+    expect(input()?.value).toBe("Design review");
+    need(input(), "Search events field in River").focus();
+    await search("Design review");
 
     const agenda = need(root.querySelector('[aria-label="Agenda"]'), "Agenda");
     expect(document.activeElement).toBe(input());
@@ -976,7 +1005,7 @@ describe("due dates as flags", () => {
     await act(async () => { here.click(); });
     expect(mineUpdate).toHaveBeenCalledTimes(1);
     expect(need(mineUpdate.mock.calls[0], "update")[1]).toMatchObject({ title: "Ship the docs", kind: "build", start: at(9, 30), end: at(10, 15), attendees: [], notes: PLANNED_NOTE });
-    // Read-only: no event that is shared, and nothing on the Team board, is changed.
+    // Read-only: no event that is shared, and nothing on the Board, is changed.
     expect(sharedUpdate).not.toHaveBeenCalled();
     expect(mock.call.mock.calls.map((c) => c[0]).filter((a) => a !== "teamboard.tasks.list.v1" && String(a).startsWith("teamboard."))).toEqual([]);
     // Pressing it again lets the task go.
@@ -1132,8 +1161,8 @@ describe("the River on its own", () => {
   });
 
   it("names why there is nothing to plan, and says nothing more than the words on an empty day", async () => {
-    await act(async () => render(<River {...props({ entries: [], tasks: [], tasksNote: "Team board is not installed here, so there are no tasks to plan." })} />, root));
-    expect(root.textContent).toContain("Team board is not installed here");
+    await act(async () => render(<River {...props({ entries: [], tasks: [], tasksNote: "Board is not installed here, so there are no tasks to plan." })} />, root));
+    expect(root.textContent).toContain("Board is not installed here");
     expect(root.textContent).toContain("8 hours 30 minutes free, nothing planned");
   });
 
