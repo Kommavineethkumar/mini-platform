@@ -28766,3 +28766,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show immediate progress for Review again on the exact historical blocked receipt. Coalesce rapid same-receipt clicks even before repaint, let another receipt proceed independently, and enable a fresh deliberate retry after settlement. Do not change current editable review, launch or access rules.
 
 **Verification:** Old same-turn double clicks rebuilt twice. All 38 focused offline tests and Agent TypeScript passed; no actual launch or provider.
+
+## Prompt 3398: Keep bookmark drafts and retire stale saves after confirmed conflicts
+
+**Status:** Verified on main (9270938dd4f1b14d22d2368e1fc0e7a526851f9e). Not deployed.
+
+**Prompt:** A confirmed changed bookmark or workspace must keep the draft and reopen guidance. Make Save and name Enter inert in that retired dialog, even after changing Folder; allow a missing-folder correction or a fresh reopened dialog to save normally.
+
+**Verification:** Two old-source retry regressions; 293 offline focused tests and Browser TypeScript passed. No actual bookmark writes or native checks.
+
+## Prompt 3399: Keep newer Canvas label edits focused during saved-spot return
+
+**Status:** Verified on main (a8bd9d46324855a15c65eb66c76d8bd07ffc224e). Not deployed.
+
+**Prompt:** A delayed Back to where you were lookup must not blur or commit a shared label edit begun after the original request. Keep the exact current editor, text and focus. Preserve deliberate Back with the same existing editor or idle board and do not add reads or writes.
+
+**Verification:** Old lookup stole the draft focus; 42 focused offline tests and Canvas TypeScript passed, including a two-actor synthetic board and no extra writes.
+
+## Prompt 3400: Show the current assignee in shared read-only Team Board tasks
+
+**Status:** Verified on main (527997bf1ab9b091689c741d38bbdf5188ee9042). Not deployed.
+
+**Prompt:** For the exact shared read-only Task Sheet, display the current saved assignee after teammate reassignment or unassignment instead of the old editable draft value. The picker remains read-only and personal or editable views, permissions and writes are unchanged.
+
+**Verification:** Two old-source stale assignee cases; 85 offline tests and Team Board TypeScript passed, one disposable opt-in skipped.
