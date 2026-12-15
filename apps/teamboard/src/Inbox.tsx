@@ -756,12 +756,14 @@ function Composer({ cid, drafts, kind, subject: thread, people, onSend }: {
   const composing = useRef(new Set<"body" | "subject">());
   const [isComposing, setIsComposing] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
+  const [composingBody, paintComposingBody] = useState<string>();
   const options = query && !isComposing ? suggest(people, query.query) : [];
   const listId = "tb-in-people";
 
   const beginComposition = (field: "body" | "subject") => {
     composing.current.add(field);
-    edit({});
+    if (field === "body") paintComposingBody(input.current?.value);
+    else edit({});
     setIsComposing(true);
   };
   const endComposition = (field: "body" | "subject") => {
@@ -770,9 +772,21 @@ function Composer({ cid, drafts, kind, subject: thread, people, onSend }: {
   };
   const typeSubject = (value: string) => edit({ subject: value });
   const typed = (el: HTMLTextAreaElement) => {
+    if (input.current !== el) return;
+    if (composing.current.has("body")) {
+      // An interrupted conversion is local to this composer, not a recoverable reply draft.
+      paintComposingBody(el.value);
+      return;
+    }
     edit({ draft: el.value });
     setQuery(mentionQuery(el.value, el.selectionStart ?? el.value.length));
     setActive(0);
+  };
+  const finishBody = (el: HTMLTextAreaElement) => {
+    if (input.current !== el || !composing.current.has("body")) return;
+    endComposition("body");
+    paintComposingBody(undefined);
+    typed(el);
   };
   const pick = (p: Person) => {
     const el = input.current;
@@ -819,11 +833,12 @@ function Composer({ cid, drafts, kind, subject: thread, people, onSend }: {
         onCompositionEnd={e => { typeSubject(e.currentTarget.value); endComposition("subject"); }} />}
       <div class="tb-in-compose-row">
         <div class="tb-in-input">
-          <textarea ref={input} class="inp" rows={2} aria-label="Message" aria-describedby="tb-in-keys" placeholder="Message, @ to mention" value={draft}
+          <textarea ref={input} class="inp" rows={2} aria-label="Message" aria-describedby="tb-in-keys" placeholder="Message, @ to mention" value={composingBody ?? draft}
             role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={listId} aria-haspopup="listbox"
             aria-activedescendant={options.length ? `${listId}-${active}` : undefined}
-            onInput={(e) => typed(e.currentTarget)} onCompositionStart={() => beginComposition("body")}
-            onCompositionEnd={e => { typed(e.currentTarget); endComposition("body"); }} onKeyDown={onKey} onBlur={() => setQuery(null)} />
+            onInput={(e) => typed(e.currentTarget)}
+            onCompositionStart={e => { if (input.current === e.currentTarget) beginComposition("body"); }}
+            onCompositionEnd={e => finishBody(e.currentTarget)} onKeyDown={onKey} onBlur={() => setQuery(null)} />
           {options.length > 0 && (
             <div id={listId} class="tb-in-people" role="listbox" aria-label="People to mention">
               {options.map((p, i) => (

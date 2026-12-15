@@ -1323,6 +1323,78 @@ it.each(["body", "subject"] as const)("waits for composed %s text before sending
   } finally { spy.mockRestore(); }
 });
 
+it.each(["unsent", "earlier send only", "new completed draft during earlier send"] as const)(
+  "restores only completed reply text after interrupting body composition: %s", async scenario => {
+    seedTeam();
+    const open = sdk.mini.messages.open;
+    let release = () => {};
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    const send = vi.fn();
+    const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => {
+      const thread = open(id);
+      return { ...thread, send: async message => {
+        send(id, message);
+        if (message.body === "Earlier outgoing reply") await pending;
+        return thread.send(message);
+      } };
+    });
+    const turn = (id: string) => click(need(rows().find(row => row.dataset.conversation === id)));
+    const body = () => need(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+    const compose = (field: HTMLTextAreaElement, event: "compositionstart" | "compositionend") => {
+      field.dispatchEvent(new CompositionEvent(event, { bubbles: true }));
+    };
+    const priorSend = scenario !== "unsent";
+    const completed = scenario === "earlier send only" ? "" : "Keep this completed draft";
+    try {
+      await mount(TEAM);
+      await turn("c2");
+      await type(body(), "Independent conversation");
+      await turn("c1");
+      if (priorSend) {
+        await type(body(), "Earlier outgoing reply");
+        await click(btn("Send"));
+        expect(send).toHaveBeenCalledExactlyOnceWith("c1", { body: "Earlier outgoing reply" });
+      }
+      if (completed) await type(body(), completed);
+      const previous = body();
+
+      await act(() => compose(previous, "compositionstart"));
+      await type(previous, "変換候補");
+      expect(previous.value).toBe("変換候補");
+      expect(btn("Send")?.disabled).toBe(true);
+      if (priorSend) {
+        await act(async () => { release(); await pending; });
+        await flush();
+        expect(previous.value).toBe("変換候補");
+        expect(btn("Send")?.disabled).toBe(true);
+      }
+      const priorWrites = priorSend ? 1 : 0;
+      expect(send).toHaveBeenCalledTimes(priorWrites);
+
+      await turn("c2");
+      expect(previous.isConnected).toBe(false);
+      expect(body().value).toBe("Independent conversation");
+      await turn("c1");
+      const current = body();
+      expect(current).not.toBe(previous);
+      expect(current.value).toBe(completed);
+      await act(() => { previous.value = "Stale detached conversion"; compose(previous, "compositionend"); });
+      expect(current.value).toBe(completed);
+      expect(send).toHaveBeenCalledTimes(priorWrites);
+
+      await act(() => compose(current, "compositionstart"));
+      await type(current, "もう一つの候補");
+      await act(() => { current.value = "確認済み"; compose(current, "compositionend"); });
+      expect(current.value).toBe("確認済み");
+      expect(send).toHaveBeenCalledTimes(priorWrites);
+      await click(btn("Send"));
+      expect(send).toHaveBeenLastCalledWith("c1", { body: "確認済み" });
+      expect(send).toHaveBeenCalledTimes(priorWrites + 1);
+      expect(fake.sent.every(row => row.conversation === "c1")).toBe(true);
+    } finally { release(); spy.mockRestore(); }
+  },
+);
+
 it("preserves same-head mail previews on failure and refreshes newer heads without showing old excerpts", async () => {
   seedTeam();
   const first = need(fake.convs[2]);
