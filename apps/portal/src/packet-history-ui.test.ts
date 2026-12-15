@@ -2,19 +2,22 @@
 import { h, render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccessReviews } from "./sections/AccessReviews";
 import { PacketHistory } from "./sections/PacketHistory";
 import { Shared, SnapshotSheet } from "./sections/Shared";
+import { ProjectHome } from "./sections/ProjectHome";
+import { rollupProjects } from "./projects";
+import type { MeWorkspace } from "./types";
 import { ConfirmHost } from "./kitx";
 import { clearPortalGetCache, setAccount } from "./portal";
 import { comparePacketEntries } from "./packetComparison";
 import { packetOf } from "./collab";
 
-const fx = vi.hoisted(() => ({ navParams: {} as Record<string, string>, orgRole: "member", role: "member", request: vi.fn(), fresh: vi.fn(), openView: vi.fn(), user: "reader", orgId: "org", account: "reader-account", active: new Set<(shown: boolean) => void>(), store: new Map<string, unknown>() }));
+const fx = vi.hoisted(() => ({ navParams: {} as Record<string, string>, projectWorkspaces: null as MeWorkspace[] | null, go: vi.fn(), orgRole: "member", role: "member", request: vi.fn(), fresh: vi.fn(), openView: vi.fn(), user: "reader", orgId: "org", account: "reader-account", active: new Set<(shown: boolean) => void>(), store: new Map<string, unknown>() }));
 vi.mock("./session", () => ({ useSession: () => ({
   nav: { params: fx.navParams }, account: fx.account, role: fx.role, me: { user: { id: fx.user } },
-  org: { id: fx.orgId, role: fx.orgRole, workspaces: [{ id: "alpha", name: "Alpha workspace", projects: [] }, { id: "beta", name: "Beta workspace", projects: [] }] }, nameOf: () => "Author",
+  org: { id: fx.orgId, role: fx.orgRole, workspaces: fx.projectWorkspaces ?? [{ id: "alpha", name: "Alpha workspace", projects: [] }, { id: "beta", name: "Beta workspace", projects: [] }] }, nameOf: () => "Author", go: fx.go,
 }), useLive: () => {} }));
 vi.mock("@mini/sdk", async (orig) => ({
   ...(await orig<typeof import("@mini/sdk")>()),
@@ -45,7 +48,7 @@ const item = (n: number, readable: boolean) => ({ snapshotId: `snap_${n}`, revis
 let unavailable: boolean, latestReadable: boolean, revokeRevisionOne: boolean;
 
 beforeEach(() => {
-  fx.navParams = {};
+  fx.navParams = {}; fx.projectWorkspaces = null; fx.go.mockReset();
   fx.role = "member";
   fx.orgRole = "member";
   unavailable = false; latestReadable = false; revokeRevisionOne = false; fx.user = "reader"; fx.orgId = "org"; fx.account = "reader-account"; fx.openView.mockClear();
@@ -1485,4 +1488,198 @@ it("keeps an unsent team skill draft on incidental dismissal", async () => {
   await act(() => editor()?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click());
   expect(editor()).toBeNull();
   expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+});
+
+describe("project Shared entry", () => {
+  const workspace = (allowed = ["atlas", "orion"]): MeWorkspace[] => [
+    { id: "design", name: "Design", role: "", projects: allowed.map(id => ({ id, name: id === "atlas" ? "Atlas" : "Orion", role: "viewer" })) },
+  ];
+  const launch = (project = "atlas") => ({
+    tab: "snapshots", snapshotAccount: "reader-account", snapshotOrg: "org", snapshotWorkspace: "design", snapshotProject: project,
+  });
+  const entry = (project: string) => ({
+    id: project + "-packet", projectId: project, workspaceId: "design", orgId: "org", pinnedAt: null,
+    kind: "report", title: "Release research", createdAt: 1_760_000_000_000, createdBy: { id: "author", name: "Author" },
+  });
+  const query = (path: string) => new URL(path, "http://fixture.invalid").searchParams;
+  const listReads = () => fx.request.mock.calls.filter(([, method, path]) => method === "GET" && path.startsWith("/orgs/org/snapshots?"));
+  const bodies = () => fx.fresh.mock.calls.filter(([, path]) => path.includes("/snapshots/"));
+  const listed = () => [...root.querySelectorAll('ul[aria-label="Shared snapshots"] > li')];
+  const draw = () => act(() => render(h(Shared, {}), root));
+  const answer = (project: string) => ({ snapshots: [entry(project)] });
+  const show = () => fx.request.mockImplementation(async (_account, method, path) => {
+    expect(method).toBe("GET");
+    if (path.includes("/portfolios")) return { portfolios: [] };
+    if (path.includes("/document-reviews")) return { reviews: [] };
+    if (path === "/snapshots/atlas-packet") return { snapshot: entry("atlas"), content: "Only Atlas's exact saved material", readOnly: true };
+    // The service returns the full active metadata collection allowed to this viewer, regardless of project/cursor.
+    return { snapshots: [entry("orion"), entry("atlas")].filter(s => fx.projectWorkspaces?.some(w => w.projects.some(p => p.id === s.projectId))) };
+  });
+
+  it("sends the identified Atlas project from Home and initially shows only its exact same-titled evidence", async () => {
+    fx.projectWorkspaces = workspace();
+    show();
+    const row = need(rollupProjects({ workspaces: fx.projectWorkspaces, tasks: [], meId: fx.user, today: "2026-12-15" }).find(p => p.projectId === "atlas"), "Atlas project");
+    await act(() => render(h(ProjectHome, { row, tasks: [], today: "2026-12-15" }), root));
+    await waitText("Nothing pinned yet.");
+    await click("All shared");
+    expect(fx.go).toHaveBeenCalledExactlyOnceWith("shared", launch());
+    const scopes = () => listReads().map(([account, , path]) => [account, query(path).get("project"), query(path).get("limit")]);
+    fx.navParams = fx.go.mock.calls[0]![1];
+    await draw();
+    await waitText("Release research");
+    expect(listed()).toHaveLength(1);
+    expect(listed()[0]?.textContent).toContain("Design › Atlas");
+    expect(whereSelect()?.value).toBe("p:atlas");
+    expect(scopes()).toEqual([["reader-account", "atlas", "100"], ["reader-account", "atlas", "50"]]);
+    expect(bodies()).toHaveLength(0);
+    expect(root.querySelector('button[aria-label="Delete Release research"]')).toBeNull();
+    const item = need(listed()[0]?.querySelector("button"), "confirmed Atlas snapshot");
+    await act(() => item.click());
+    await waitText("Only Atlas's exact saved material");
+    expect(root.textContent).toContain("A read-only copy");
+    expect(button("Share with a partner")).toBeUndefined();
+    expect(button("Delete")).toBeUndefined();
+    expect(bodies()).toEqual([["GET", "/api/v1/portal/reader-account/snapshots/atlas-packet", undefined, { cache: "no-store" }]]);
+    expect(fx.openView).not.toHaveBeenCalled();
+  });
+
+  it("replaces the project on a second same-view link without showing older rows or asking Anywhere", async () => {
+    fx.projectWorkspaces = workspace();
+    let finish!: (r: ReturnType<typeof answer>) => void;
+    const pending = new Promise<ReturnType<typeof answer>>(resolve => { finish = resolve; });
+    fx.request.mockImplementation(async (_account, method, path) => {
+      expect(method).toBe("GET");
+      return query(path).get("project") === "atlas" ? pending : { snapshots: [entry("atlas"), entry("orion")] };
+    });
+    fx.navParams = launch();
+    try {
+      await draw();
+      expect(whereSelect()?.value).toBe("p:atlas");
+      fx.navParams = launch("orion");
+      await draw();
+      await waitText("Release research");
+      expect(whereSelect()?.value).toBe("p:orion");
+      await act(async () => { finish(answer("atlas")); await pending; });
+      expect(listed()).toHaveLength(1);
+      expect(listed()[0]?.textContent).toContain("Design › Orion");
+      expect(listed()[0]?.textContent).not.toContain("Design › Atlas");
+      expect(listReads().map(([, , path]) => query(path).get("project"))).toEqual(["atlas", "orion"]);
+      expect(bodies()).toHaveLength(0);
+    } finally { finish(answer("atlas")); }
+  });
+
+  it.each(["missing", "wrong workspace", "wrong org", "other account", "incomplete"] as const)("does not issue a global fallback query for a %s scoped launch", async why => {
+    fx.projectWorkspaces = workspace();
+    const params = launch();
+    if (why === "missing") params.snapshotProject = "not-admitted";
+    if (why === "wrong workspace") params.snapshotWorkspace = "somewhere";
+    if (why === "wrong org") params.snapshotOrg = "old-org";
+    if (why === "other account") params.snapshotAccount = "old-account";
+    fx.navParams = why === "incomplete" ? { tab: "snapshots", snapshotProject: "atlas" } : params;
+    show();
+    await draw();
+    expect(root.textContent).toContain("This project is no longer available here.");
+    expect(listReads()).toEqual([]);
+    expect(bodies()).toEqual([]);
+  });
+
+  it.each(["account", "revoked"] as const)("replaces scoped records with unavailable when %s changes, keeping global Shared deliberate", async changed => {
+    fx.projectWorkspaces = workspace();
+    fx.navParams = launch();
+    show();
+    await draw();
+    await waitText("Release research");
+    if (changed === "account") { fx.account = "current-account"; setAccount(fx.account); }
+    else fx.projectWorkspaces = workspace(["orion"]);
+    await draw();
+    expect(root.textContent).toContain("This project is no longer available here.");
+    expect(listed()).toEqual([]);
+    expect(listReads()).toHaveLength(1);
+    expect(bodies()).toEqual([]);
+    fx.navParams = {};
+    await draw();
+    await waitText("Release research");
+    expect(listed()).toHaveLength(changed === "revoked" ? 1 : 2);
+    expect(listReads().map(([, , path]) => query(path).get("project"))).toEqual(["atlas", null]);
+  });
+
+  it("excludes unscoped rows and derives the older cursor only from the selected project's last row", async () => {
+    fx.projectWorkspaces = workspace();
+    fx.navParams = launch();
+    const total = Array.from({ length: 50 }, (_, n) => ({
+      ...entry("atlas"), id: `atlas-${n}`, title: `Atlas evidence ${n}`, createdAt: 1_760_000_000_000 - n,
+    }));
+    const unrelated = { ...entry("orion"), createdAt: 1_730_000_000_000 };
+    const noProject = { ...entry("atlas"), id: "no-project", title: "Not proven to be part of Atlas", projectId: null, createdAt: 1_700_000_000_000 };
+    fx.request.mockImplementation(async (_account, method) => {
+      expect(method).toBe("GET");
+      return { snapshots: [...total, unrelated, noProject] }; // unchanged on before: this service is unpaged
+    });
+    await draw();
+    await waitText("Atlas evidence 49");
+    expect(listed()).toHaveLength(50);
+    expect(root.textContent).not.toContain("Not proven to be part of Atlas");
+    const older = need(button("Show older snapshots"), "older project evidence");
+    await act(() => older.click());
+    await waitText("No additional snapshots to show from this check.");
+    expect(listReads().map(([, , path]) => query(path).get("before"))).toEqual([null, "1759999999951"]);
+    expect(listReads().every(([, , path]) => query(path).get("project") === "atlas")).toBe(true);
+    expect(button("Show older snapshots")).toBeUndefined();
+    expect(listed()).toHaveLength(50);
+    expect(bodies()).toEqual([]);
+  });
+
+  it("applies the same project filter to genuinely older responses before making any row actionable", async () => {
+    fx.projectWorkspaces = workspace();
+    fx.navParams = launch();
+    const total = Array.from({ length: 50 }, (_, n) => ({
+      ...entry("atlas"), id: `atlas-${n}`, title: `Atlas evidence ${n}`, createdAt: 1_760_000_000_000 - n,
+    }));
+    fx.request.mockImplementation(async (_account, method, path) => {
+      expect(method).toBe("GET");
+      return query(path).has("before")
+        ? { snapshots: [{ ...entry("atlas"), id: "older-atlas", title: "Older Atlas" }, { ...entry("orion"), title: "Older wrong project" }] }
+        : { snapshots: total };
+    });
+    await draw();
+    await waitText("Atlas evidence 49");
+    await click("Show older snapshots");
+    await waitText("Older Atlas");
+    expect(listed()).toHaveLength(51);
+    expect(root.textContent).not.toContain("Older wrong project");
+    expect(bodies()).toEqual([]);
+  });
+
+  it("does not show a mismatched fresh snapshot body even if the exact clicked id came back", async () => {
+    fx.projectWorkspaces = workspace();
+    fx.navParams = launch();
+    fx.request.mockImplementation(async (_account, method, path) => {
+      expect(method).toBe("GET");
+      if (path === "/snapshots/atlas-packet") return {
+        snapshot: { ...entry("orion"), id: "atlas-packet" }, content: "No title or body from a reassigned project.", readOnly: true,
+      };
+      return answer("atlas");
+    });
+    await draw();
+    await waitText("Release research");
+    await act(() => need(listed()[0]?.querySelector("button"), "exact Atlas row").click());
+    await waitText("not shared with you");
+    expect(root.textContent).not.toContain("No title or body from a reassigned project.");
+    expect(bodies()).toHaveLength(1);
+  });
+
+  it("lets someone who follows the project link deliberately clear Where without auto-opening a body", async () => {
+    fx.projectWorkspaces = workspace();
+    fx.navParams = { ...launch(), snapshot: "not-an-invitation-to-open-a-body" };
+    show();
+    await draw();
+    await waitText("Release research");
+    expect(listed()).toHaveLength(1);
+    const where = need(whereSelect(), "project Where");
+    await act(() => { where.value = ""; where.dispatchEvent(new Event("change", { bubbles: true })); });
+    await vi.waitFor(() => expect(listed()).toHaveLength(2));
+    expect(listReads().map(([, , path]) => query(path).get("project"))).toEqual(["atlas", null]);
+    expect(bodies()).toEqual([]);
+  });
 });

@@ -66,7 +66,9 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
         account={s.account} org={org} project={pid} projectName={row.name} />}
       {pid && <DocumentReviews projectId={pid} />}
 
-      <Section title="Pinned evidence" right={<Button size="sm" kind="ghost" onClick={() => s.go("shared", { tab: "snapshots" })}>All shared</Button>}>
+      <Section title="Pinned evidence" right={pid && <Button size="sm" kind="ghost" onClick={() => s.go("shared", {
+        tab: "snapshots", snapshotAccount: s.account, snapshotOrg: org, snapshotWorkspace: bare(row.workspaceId), snapshotProject: pid,
+      })}>All shared</Button>}>
         <Async res={{ ...shared, data: evidence.items }} rows={2}>
           {(list) => <Pinned row={row} list={list} pinned={home.pinned.map((p) => p.snapshot)} pinsKnown={!shared.loading && !shared.error && home.pinned.every((p) => p.pinned)}
             checking={shared.loading} unavailable={!!shared.error} onChanged={shared.reload} />}
