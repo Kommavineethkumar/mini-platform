@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, EmptyPanel, ErrorNote, Icon, IconButton } from "@mini/kit";
 import { explain } from "./core";
 import type { BlockedBy, Column, Task } from "./core";
@@ -51,11 +51,18 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
 }) {
   const onBoard = useMemo(() => new Set(tasks.map((t) => t.id)), [tasks]);
   const [query, setQuery] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
+  const settledQuery = useRef("");
   const composingQuery = useRef(false);
   const [queryComposing, setQueryComposing] = useState(false);
   const queryRevision = useRef(0);
   const shownQuery = queryRevision.current;
-  const changeQuery = (next: string) => { queryRevision.current++; setQuery(next); };
+  const changeQuery = (next: string) => {
+    queryRevision.current++;
+    if (!composingQuery.current) settledQuery.current = next;
+    setQuery(next);
+  };
+  const ownsSearch = (input: HTMLInputElement) => searchInput.current === input && input.isConnected;
   const startQueryComposition = () => {
     composingQuery.current = true;
     queryRevision.current++;
@@ -92,6 +99,16 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
   };
   const matches = useMemo(() => blockerCandidates(tasks, task, query).slice(0, 6), [tasks, task, query]);
   const full = blockers.length >= MAX_DEPENDENCIES;
+  const showSearch = canEdit && !full;
+  useLayoutEffect(() => {
+    if (showSearch) return;
+    // A removed field cannot finish its composition. Restore only the last completed search.
+    queryRevision.current++;
+    if (!composingQuery.current) return;
+    composingQuery.current = false;
+    setQuery(settledQuery.current);
+    setQueryComposing(false);
+  }, [showSearch]);
   const latestTask = useRef(task);
   latestTask.current = task;
   const showConfirmation = (reply: Task) => {
@@ -101,7 +118,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
   };
 
   const add = async (other: Task) => {
-    if (pending.current || composingQuery.current || queryRevision.current !== shownQuery) return;
+    if (pending.current || !searchInput.current?.isConnected || composingQuery.current || queryRevision.current !== shownQuery) return;
     pending.current = true;
     setBusy(true); setError(null); setSupersededRemoval(undefined);
     const reviewedSearch = queryRevision.current;
@@ -177,13 +194,14 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
           ); })}
         </ul>
       )}
-      {canEdit && !full && (
+      {showSearch && (
         <div class="dep-add">
           <span class="tb-ctl dep-find">
             <Icon name="search" size={13} />
-            <input class="inp sm" type="search" aria-label="Find a task that blocks this one" placeholder="Add a blocker: search tasks" value={query} maxLength={80}
-              onInput={(e) => changeQuery(e.currentTarget.value)}
-              onCompositionStart={startQueryComposition} onCompositionEnd={(e) => finishQueryComposition(e.currentTarget.value)} />
+            <input ref={searchInput} class="inp sm" type="search" aria-label="Find a task that blocks this one" placeholder="Add a blocker: search tasks" value={query} maxLength={80}
+              onInput={(e) => { if (ownsSearch(e.currentTarget)) changeQuery(e.currentTarget.value); }}
+              onCompositionStart={(e) => { if (ownsSearch(e.currentTarget)) startQueryComposition(); }}
+              onCompositionEnd={(e) => { if (ownsSearch(e.currentTarget)) finishQueryComposition(e.currentTarget.value); }} />
           </span>
           {!queryComposing && query.trim() && (
             matches.length > 0

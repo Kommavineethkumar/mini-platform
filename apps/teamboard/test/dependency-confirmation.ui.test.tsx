@@ -4,6 +4,7 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { DependencyPicker } from "../src/Blocked";
 import type { Task } from "../src/core";
+import { MAX_DEPENDENCIES } from "../src/plan";
 import { boardApi, type BoardApi } from "../src/portal";
 
 const must = <T,>(value: T | null | undefined, what = "value"): T => {
@@ -282,3 +283,71 @@ it.each(["composition starts", "partial input rendered"] as const)(
     }
   },
 );
+
+it.each([true, false])("keeps the last finished blocker search after a teammate fills the last slot (composing: %s)", async composing => {
+  const task: Task = {
+    id: "task", title: "Prepare launch", boardId: "board", workspaceId: "workspace", projectId: "project",
+    column: "todo", order: 0, notes: "", assignee: null, assigneeLabel: null, due: null,
+    labels: [], fields: {}, createdBy: { id: "peer", name: "Teammate" }, via: null,
+    createdAt: 1, updatedAt: 1, commentCount: 0,
+    blockedBy: Array.from({ length: MAX_DEPENDENCIES - 1 }, (_, index) => ({ id: "existing-" + index, title: "Existing blocker" })),
+  };
+  const qa = { ...task, id: "qa", title: "QA check", blockedBy: [] };
+  const design = { ...qa, id: "design", title: "設計レビュー" };
+  const temporaryFull = { ...task, updatedAt: 2,
+    blockedBy: [...task.blockedBy!, { id: "teammate-extra", title: "Teammate's added blocker" }] };
+  const minimumRoom = { ...task, updatedAt: 3 };
+  const reply = { ...minimumRoom, updatedAt: 4, blockedBy: [...task.blockedBy!, { id: design.id, title: design.title }] };
+  const add = vi.fn<BoardApi["addDependency"]>().mockResolvedValue(reply);
+  const api = { addDependency: add, removeDependency: vi.fn<BoardApi["removeDependency"]>() };
+  const changed = vi.fn();
+  const root = document.body.appendChild(document.createElement("div"));
+  const show = (t: Task) => act(() => render(<DependencyPicker task={t} tasks={[t, qa, design]} api={api} canEdit onChanged={changed} />, root));
+  const field = () => root.querySelector<HTMLInputElement>('input[type="search"]');
+  const result = () => root.querySelector<HTMLButtonElement>(".dep-opt");
+  const type = (input: HTMLInputElement, value: string) => {
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  try {
+    await show(task);
+    const previous = must(field());
+    await act(() => type(previous, "QA"));
+    const oldOption = must(result());
+    if (composing) {
+      await act(() => {
+        previous.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+        type(previous, "設");
+      });
+      expect(result()).toBeNull();
+    }
+    await show(temporaryFull);
+    expect(field()).toBeNull();
+    expect(result()).toBeNull();
+    await show(minimumRoom);
+    const current = must(field());
+    expect(current).not.toBe(previous);
+    expect(current.value).toBe("QA");
+    expect(result()?.textContent).toContain(qa.title);
+
+    await act(() => {
+      previous.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      type(previous, "discarded text");
+      previous.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      oldOption.click();
+    });
+    expect(current.value).toBe("QA");
+    expect(result()?.textContent).toContain(qa.title);
+    expect(add).not.toHaveBeenCalled();
+
+    await act(() => type(current, design.title));
+    expect(result()?.textContent).toContain(design.title);
+    await act(async () => { const picked = must(result()); picked.click(); picked.click(); });
+    expect(add).toHaveBeenCalledExactlyOnceWith(task.id, design.id);
+    expect(api.removeDependency).not.toHaveBeenCalled();
+    expect(changed).toHaveBeenCalledExactlyOnceWith(reply);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
