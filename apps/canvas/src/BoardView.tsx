@@ -265,6 +265,26 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     if (next) next.focus(); else canvasRef.current?.focus({ preventScroll: true });
   });
 
+  // A shared feedback thread outlives its frame marker. Keep its route reachable when the marker owned focus.
+  const previousPins = useRef<{ room: CanvasRoom | null; scope?: string | undefined; self?: string | undefined;
+    box: HTMLDivElement | null; frames: ReadonlyMap<ShapeId, number> }>();
+  const oldPins = previousPins.current;
+  const pinActive = oldPins?.box?.ownerDocument.activeElement;
+  const pinId = pinActive instanceof HTMLButtonElement && oldPins?.box?.contains(pinActive)
+    ? pinActive.dataset.frame as ShapeId | undefined : undefined;
+  const pinScope = room?.scope.key, pinSelf = room?.scope.self?.id;
+  useLayoutEffect(() => {
+    const box = pinsRef.current;
+    previousPins.current = { room, scope: pinScope, self: pinSelf, box, frames: frameNo };
+    if (!pinId || !pinActive || pinActive.isConnected || !oldPins?.frames.has(pinId) || store.current.doc.has(pinId) ||
+        !box?.isConnected || oldPins.box !== box || !room || oldPins.room !== room || oldPins.scope !== pinScope ||
+        oldPins.self !== pinSelf || room.status !== "live" || rs.status !== "live" || !room.capabilities.canRead ||
+        nav.presenting || past.open) return;
+    const doc = box.ownerDocument;
+    if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement !== pinActive) return;
+    box.closest(".canvas-app")?.querySelector<HTMLButtonElement>("button.canvas-feedback-toggle")?.focus({ preventScroll: true });
+  });
+
   return (
     <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined} data-presenting={nav.presenting ? "" : undefined}>
       <header class="bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
@@ -293,7 +313,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         <span class="group">
           {canComment && <Button size="sm" kind="ghost" icon="note" disabled={!focus} label={focus ? `Comment on ${frameName(focus)}` : "Comment on frame: select one frame first"} onClick={startComment}>Comment</Button>}
           {room && (
-            <Button size="sm" kind="ghost" icon="pin" pressed={feedbackOpen} label={openThreads ? `Comments, ${openThreads} open` : "Comments"} onClick={toggleFeedback}>
+            <Button size="sm" kind="ghost" icon="pin" class="canvas-feedback-toggle" pressed={feedbackOpen} label={openThreads ? `Comments, ${openThreads} open` : "Comments"} onClick={toggleFeedback}>
               Comments{openThreads > 0 && <Badge kind="progress">{openThreads}</Badge>}
             </Button>
           )}

@@ -6607,6 +6607,58 @@ describe("Comments on frames", () => {
     expect(document.body.textContent).toContain("Resolved by You");
   });
 
+  it.each(["removed while focused", "removed with outside focus", "moved while focused"] as const)("keeps Canvas comment marker keyboard navigation usable (%s)", async change => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf(), thread = noteId("t");
+    await notes.update(thread, newThread("asha1:1", ASHA, "Keep this review thread", 1), { ifSeq: 0 });
+    await mount(teamScope("member"));
+    await vi.waitFor(() => expect(pins()).toHaveLength(1));
+    const marker = must(pins()[0], "exact frame comment marker");
+    const comments = must(button("Comments, 1 open"), "Comments toolbar control");
+    expect(marker.dataset.frame).toBe("asha1:1");
+    await click(button("Layers"));
+    const other = must(host.querySelector<HTMLButtonElement>('.layers [data-layer-id="asha1:2"]'), "surviving selected frame");
+    await click(other);
+    expect(other.getAttribute("aria-pressed")).toBe("true");
+    const writesBefore = net.log.length, noteWritesBefore = net.room(FEEDBACK_ROOM).log.length;
+    const focused = change === "removed with outside focus" ? other : marker;
+    focused.focus();
+    expect(document.activeElement).toBe(focused);
+    if (change === "moved while focused") {
+      const before = marker.style.transform;
+      const shape = must(asha.get("asha1:1"), "numbered source frame");
+      const frame = shape.value;
+      if (!isBox(frame) || frame.kind !== "frame") throw new Error("Expected the same fixture frame");
+      await act(async () => { await asha.batch([{ op: "set", id: shape.id, value: { ...frame, x: 190 }, ifSeq: shape.seq }]); });
+      await vi.waitFor(() => expect(marker.style.transform).not.toBe(before));
+      expect(pins()[0]).toBe(marker);
+      expect(document.activeElement).toBe(marker);
+    } else {
+      await act(async () => { await asha.remove("asha1:1"); });
+      await vi.waitFor(() => expect(marker.isConnected).toBe(false));
+      expect(document.activeElement, "a retired focused marker should return keyboard focus to Comments")
+        .toBe(change === "removed while focused" ? comments : other);
+    }
+    expect(host.querySelector(".chat.feedback")).toBeNull();
+    expect(comments.getAttribute("aria-pressed")).toBe("false");
+    expect(other.getAttribute("aria-pressed")).toBe("true");
+    expect(net.log).toHaveLength(writesBefore + 1);
+    expect(net.room(FEEDBACK_ROOM).log).toHaveLength(noteWritesBefore);
+
+    if (change !== "moved while focused") {
+      await click(comments);
+      await vi.waitFor(() => expect(button("All comments")).toBeTruthy());
+      await click(button("All comments"));
+      const orphan = must(host.querySelector(".fb-thread[data-orphan]"), "retained frame thread");
+      expect(orphan.textContent).toContain("Frame removed");
+      expect(orphan.textContent).toContain("Keep this review thread");
+      expect(notes.get(thread)?.seq).toBeGreaterThan(0);
+      expect(net.log).toHaveLength(writesBefore + 1);
+      expect(net.room(FEEDBACK_ROOM).log).toHaveLength(noteWritesBefore);
+    }
+  });
+
   it("a marker follows its frame when moved; a deleted frame keeps its thread as frame removed, and undo brings it back", async () => {
     const asha = await teammate();
     await twoFrames(asha);
