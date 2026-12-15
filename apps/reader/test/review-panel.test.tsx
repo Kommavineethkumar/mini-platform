@@ -929,6 +929,48 @@ describe("review panel", () => {
     expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(0);
   });
 
+  it.each(["comment owns focus", "Restore owns focus"] as const)(
+    "leaves a composing Reader comment untouched when restoring a saved draft (%s)", async focus => {
+      const hash = "a".repeat(64);
+      const revision = { ...meta, sha256: hash };
+      const fixture = active({ view: { ...view, revisions: [revision, must(view.revisions[1])] } });
+      const { c, request } = client();
+      c.revision = vi.fn().mockResolvedValue({ revision, textLayer: true, pages: fixture.pages });
+      const device = draftDevice();
+      const store = reviewDraftStore(device, c.account, "workspace");
+      const body = "The exact saved private draft";
+      await store.keep(hash, { ref: { reviewId: view.review.id, revision: 1, page: 2 }, body, passage: null });
+      const writes = vi.spyOn(device, "compareExchange");
+      await act(() => render(<ReviewPanel {...base} client={c} active={fixture} selection={() => ""}
+        draftWorkspace="workspace" draftKv={device} />, host));
+      await vi.waitFor(() => expect(control("Restore saved draft")?.disabled).toBe(false));
+      const field = must(host.querySelector<HTMLTextAreaElement>("#note-body"));
+      const restore = must(control("Restore saved draft"));
+      const interim = "まだ入力中";
+      await act(() => {
+        field.focus();
+        field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+        field.value = interim;
+        if (focus === "Restore owns focus") restore.focus();
+        expect(document.activeElement).toBe(focus === "Restore owns focus" ? restore : field);
+        restore.click();
+      });
+      expect(c.revision).not.toHaveBeenCalled();
+      expect(writes).not.toHaveBeenCalled();
+      expect(field.value).toBe(interim);
+      expect(field.readOnly).toBe(false);
+      await act(() => {
+        field.value = "";
+        field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      });
+      await press("Restore saved draft");
+      await vi.waitFor(() => expect(field.value).toBe(body));
+      expect(c.revision).toHaveBeenCalledExactlyOnceWith(view.review.id, 1);
+      expect(writes).not.toHaveBeenCalled();
+      expect(request).not.toHaveBeenCalled();
+    },
+  );
+
   it.each(["changed page", "newer typed text"])("ignores a late private draft restore after %s", async change => {
     const hash = "a".repeat(64);
     const revision = { ...meta, sha256: hash };

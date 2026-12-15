@@ -1,6 +1,7 @@
 // The review side panel (Prompt 32): notes on the revision that is open, where each one stands in the latest copy, the
 // accessible page-text fallback, and — for a PDF from this device — the explicit "share for review" step that shows what
 // leaves before anything is sent. All Portal calls go through `ReviewClient` (review.ts).
+import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, EmptyPanel, Icon, LinkButton } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
@@ -83,6 +84,7 @@ function ReviewPane(p: ReviewPanelProps) {
   const composing = useRef<EventTarget | null>(null);
   // Focus leaving an IME input is not proof that its final text was committed.
   const historyComposition = useRef<EventTarget | null>(null);
+  const commentField = useRef<HTMLTextAreaElement>(null);
   const historyDraftVisit = useRef(0);
   const hasOpenDraft = useRef(false);
   const compositionIn = (container: Element | null) =>
@@ -699,7 +701,7 @@ function ReviewPane(p: ReviewPanelProps) {
           </li>)}</ul>
         </details>}
         {!p.client ? <EmptyPanel size="compact" icon={null} title={p.unavailable} attrs={{ role: "note" }} />
-          : active && meta ? <Thread key={key} {...p} onOpen={openRef} onDraftPage={returnToDraftPage} onGoto={goToNote}
+          : active && meta ? <Thread key={key} {...p} field={commentField} onOpen={openRef} onDraftPage={returnToDraftPage} onGoto={goToNote}
             matchingPage={safeMatch} active={active} meta={meta} draft={draft} mayDraft={mayDraft} setDraft={setDraft}
             keep={storage && ready ? saveLocal : undefined} hasSaved={!!saved} sendBlocked={!!pendingComment || (active.view.commentReceipts === 1 && !ready)} submit={submitComment}
             compositionIn={compositionIn} getReply={getReply} mayEditReply={mayEditReply} editReply={editReply} pendingReply={pendingReply} replyBlock={replyBlock}
@@ -732,7 +734,11 @@ function ReviewPane(p: ReviewPanelProps) {
               {!busy && <details><summary>View private copy</summary><p class="note-body">{saved.draft.body}</p></details>}</>
             : saved.draft.ref.page !== p.page
               ? <LinkButton size="inline" disabled={busy} onClick={() => returnToDraftPage(saved.draft.ref, saved.hash)}>Return to saved draft page {saved.draft.ref.page}</LinkButton>
-              : <LinkButton size="inline" disabled={busy || !!draft} onClick={() => void restore()}>Restore saved draft</LinkButton>}
+              : <LinkButton size="inline" disabled={busy || !!draft} onClick={() => {
+                // The button can own focus while the current comment still has unfinished marked text.
+                if (commentField.current && historyComposition.current === commentField.current) return;
+                void restore();
+              }}>Restore saved draft</LinkButton>}
         </section>}
         {storedElsewhere.map(x => <p key={x.id} class="note-status">
           <LinkButton size="inline" disabled={busy} onClick={() => openRef(x.draft.ref)}>
@@ -785,14 +791,13 @@ function ReviewPane(p: ReviewPanelProps) {
   );
 }
 
-function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta: ReviewView["revisions"][number]; busy: boolean;
+function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta: ReviewView["revisions"][number]; busy: boolean; field: RefObject<HTMLTextAreaElement>;
   reply: (n: Note, body: string) => void; replyMessage: (id: string) => string | undefined;
   draft?: OpenDraft; mayDraft: boolean; setDraft: (value?: OpenDraft) => void; onDraftPage: NonNullable<ReviewPanelProps["onDraftPage"]>;
   keep?: (draft: OpenDraft, body: string) => Promise<void>; hasSaved: boolean; sendBlocked: boolean; submit: (draft: OpenDraft) => Promise<void> }) {
   const { view, revision } = p.active;
   const latest = view.review.latestRevision;
-  const { draft } = p;
-  const field = useRef<HTMLTextAreaElement>(null);
+  const { draft, field } = p;
   const currentDraft = useRef(draft);
   useLayoutEffect(() => { currentDraft.current = draft; }, [draft]);
   const away = !!draft && draft.ref.page !== p.page;
