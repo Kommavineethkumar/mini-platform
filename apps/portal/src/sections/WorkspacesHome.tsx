@@ -57,14 +57,14 @@ export function splitWorkspaces(rows: WorkspaceRow[]): { mine: WorkspaceRow[]; a
  */
 export function WorkspacesHome() {
   const s = useSession();
-  if (s.isAdmin) return <Workspaces manage={false} />;
   if (s.nav.params.workspace) {
     return (
       <Workspaces key={JSON.stringify([s.account, s.me.user.id, s.org.id, s.role, s.nav.params.workspace])}
         manage={false} keepLinkedSelection
-        back={<LinkButton onClick={() => s.go("workspaces", {})}>All your workspaces</LinkButton>} />
+        back={s.isAdmin ? undefined : <LinkButton onClick={() => s.go("workspaces", {})}>All your workspaces</LinkButton>} />
     );
   }
+  if (s.isAdmin) return <Workspaces manage={false} />;
   return <MemberWorkspaces key={JSON.stringify([s.account, s.me.user.id, s.org.id, s.role])} />;
 }
 

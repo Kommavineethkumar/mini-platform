@@ -70,11 +70,13 @@ vi.mock("./host", async (orig) => {
 const root = document.createElement("div");
 const findText = (t: string) => vi.waitFor(() => expect(root.textContent).toContain(t));
 const click = (label: string) => act(() => { [...root.querySelectorAll<HTMLElement>("button,a")].find((b) => b.textContent === label)?.click(); });
-function Harness({ edit, workspace }: { edit?: boolean; workspace?: string }) {
+function Harness({ edit, workspace, linkTo }: { edit?: boolean; workspace?: string; linkTo?: string }) {
   const { boot } = useBoot("acct", "acme", { section: "workspaces", params: workspace ? { workspace } : {} }, () => {});
   if (boot.state !== "ready") return null;
   const s = boot.session;
-  return h(SessionProvider, { session: s }, h("span", {}, `at:${s.nav.section}:${s.nav.params.workspace ?? ""}`), edit ? h(Workspaces, { manage: true }) : h(WorkspacesHome, {}), h(ConfirmHost, {}), h(ToastHost, {}));
+  return h(SessionProvider, { session: s }, h("span", {}, `at:${s.nav.section}:${s.nav.params.workspace ?? ""}`), edit ? h(Workspaces, { manage: true }) : h(WorkspacesHome, {}),
+    linkTo ? h("button", { type: "button", onClick: () => s.go("workspaces", { workspace: linkTo }) }, "Follow second workspace link") : null,
+    h(ConfirmHost, {}), h(ToastHost, {}));
 }
 const ws = (id: string, name: string, role?: string, more: Record<string, unknown> = {}) => ({ id, slug: id, name, ...(role ? { role } : {}), ...more });
 beforeEach(() => { clearPortalGetCache(); state.role = "member"; state.failCounts = false; state.accessStatus = 200; state.accessHold = null; state.asked = false; state.terminal = undefined; state.askFails = false; state.lostAskReply = false; state.offer = false; state.requests.length = 0;
@@ -143,9 +145,9 @@ it.each([false, true])("distinguishes duplicate Mine workspace names with known 
   expect(state.requests.every(r => r.startsWith("GET "))).toBe(true);
 });
 
-it.each(["member", "guest"] as const)("keeps an unavailable explicit workspace link from selecting a sibling for a %s", async role => {
+it.each(["member", "guest", "admin"] as const)("keeps an unavailable explicit workspace link from selecting a sibling for role %s", async role => {
   state.role = role;
-  state.workspaces = [ws("product", "Product", role === "member" ? "member" : "viewer"), ws("platform", "Platform", "viewer")];
+  state.workspaces = [ws("product", "Product", role === "guest" ? "viewer" : role), ws("platform", "Platform", "viewer")];
   state.meWorkspaces = state.workspaces;
   let release!: () => void;
   let fail!: (reason: unknown) => void;
@@ -160,7 +162,7 @@ it.each(["member", "guest"] as const)("keeps an unavailable explicit workspace l
     await vi.waitFor(() => expect(directory).toHaveBeenCalledTimes(1));
     expect(root.textContent).not.toContain(message);
     expect(childReads()).toEqual([]);
-    if (role === "guest") {
+    if (role !== "member") {
       await act(async () => { fail({ status: 503, message: "Fixture directory unavailable" }); await held.catch(() => {}); });
       await findText("Fixture directory unavailable");
       expect(root.textContent).not.toContain(message);
@@ -175,12 +177,12 @@ it.each(["member", "guest"] as const)("keeps an unavailable explicit workspace l
       await act(async () => { finishRetry(); await retry; });
     } else await act(async () => { release(); await held; });
     await findText("Platform");
-    expect(current()).toBeNull();
+    expect(current(), "An unavailable explicit workspace link must not preload a sibling").toBeNull();
     expect(root.textContent).toContain(message);
     expect(root.textContent).toContain("at:workspaces:retired");
     expect(root.textContent).not.toContain("You are a workspace admin");
     expect(childReads()).toEqual([]);
-    expect(directory).toHaveBeenCalledTimes(role === "guest" ? 2 : 1);
+    expect(directory).toHaveBeenCalledTimes(role === "member" ? 1 : 2);
 
     const platform = [...root.querySelectorAll<HTMLButtonElement>('ul[aria-label="Workspaces"] button')].find(b => b.textContent?.includes("Platform"));
     if (!platform) throw new Error("Missing deliberate workspace choice");
@@ -190,10 +192,43 @@ it.each(["member", "guest"] as const)("keeps an unavailable explicit workspace l
     await vi.waitFor(() => expect(childReads()).toContain("GET /workspaces/platform/projects"));
     expect(childReads().some(r => r.includes("/product/"))).toBe(false);
     expect(state.requests.every(r => r.startsWith("GET "))).toBe(true);
-    await click("All your workspaces");
-    await findText("at:workspaces:");
-    expect(root.textContent).not.toContain("at:workspaces:retired");
+    if (role !== "admin") {
+      await click("All your workspaces");
+      await findText("at:workspaces:");
+      expect(root.textContent).not.toContain("at:workspaces:retired");
+    }
   } finally { release(); state.directoryRead = undefined; }
+});
+
+it("P3764 follows a second exact workspace link in the open admin view", async () => {
+  state.role = "admin";
+  state.workspaces = [
+    ws("product", "General", "admin", { slug: "general-product" }),
+    ws("platform", "General", "admin", { slug: "general-platform" }),
+  ];
+  state.meWorkspaces = state.workspaces;
+  state.projectRead = async route => ({ projects: [{
+    id: route.includes("/product/") ? "p-old" : "p-new",
+    slug: route.includes("/product/") ? "old-project" : "new-project",
+    name: route.includes("/product/") ? "Original team project" : "Linked team project",
+  }] });
+  const current = () => root.querySelector('ul[aria-label="Workspaces"] button[aria-current="true"]')?.textContent;
+  await act(() => render(h(Harness, { workspace: "product", linkTo: "platform" }), root));
+  await findText("Original team project");
+  expect(current()).toContain("general-product");
+  const from = state.requests.length;
+
+  await click("Follow second workspace link");
+  await findText("at:workspaces:platform");
+  await vi.waitFor(() => expect(current(), "An admin link must select the exact requested workspace").toContain("general-platform"));
+  await findText("Linked team project");
+  expect(root.textContent).not.toContain("Original team project");
+  expect(root.textContent).toContain("Edit team");
+  const reads = state.requests.slice(from);
+  expect(reads).toContain("GET /workspaces/platform/projects");
+  expect(reads).not.toContain("GET /workspaces/product/projects");
+  expect(reads).not.toContain("GET /workspaces/product/members");
+  expect(state.requests.every(request => request.startsWith("GET "))).toBe(true);
 });
 
 it("still lists a workspace when its counts cannot be read, and omits Available when empty", async () => {
