@@ -42,13 +42,15 @@ interface OmniboxProps {
   /** `atChange`: Labs, Look again: the row wore "2 changes since Tue", so open the page at the change. */
   onGo(url: string, atChange?: boolean): void; onBeside(url: string): void; onAsk(query: string): void; onSwitch(tabId: string, atChange?: boolean): void; onSite(el: HTMLElement): void;
   /** Labs, X-ray: the shield opens its quick view (ui/CutQuick.tsx); without this it opens site information. */ onCuts?(el: HTMLElement): void;
+  /** Middle-click on a suggestion: open its page in a new tab behind this one. The popup stays open so several can be opened. */
+  onBackground?(url: string): void;
 }
 
 export function Omnibox(props: OmniboxProps) {
   return <TabOmnibox {...props} />;
 }
 
-function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, onBeside, onAsk, onSwitch, onSite, onCuts }: OmniboxProps) {
+function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, onBeside, onAsk, onSwitch, onSite, onCuts, onBackground }: OmniboxProps) {
   const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [focused, setFocused] = useState(false);
@@ -308,6 +310,15 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
     else if (c.kind === "switch") { if (at) onSwitch(c.tabId, true); else onSwitch(c.tabId); }
     else if (c.beside) onBeside(c.url); else if (at) onGo(c.url, true); else onGo(c.url);
   };
+  // Middle-click: a page row (address, bookmark, history, search) opens behind the current tab. Ask and tab rows have no page
+  // of their own to open, so they do nothing. Never runs commit(): that would close the popup and navigate this tab.
+  const openBehind = (e: MouseEvent, r: Suggestion) => {
+    if (e.button !== 1 || !onBackground) return;
+    e.preventDefault();
+    if (r.kind === "ask" || r.kind === "tab" || TAB_SEARCH_PREFIX.test(text.trim())) return;
+    const c = resolveCommit(text, r, {}, searchChoice.value, tab?.id);
+    if (c?.kind === "open") onBackground(c.url);
+  };
 
   const onKey = (e: KeyboardEvent) => {
     if (e.defaultPrevented || composing.current || e.isComposing || e.keyCode === 229) return;
@@ -412,7 +423,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
           if (!e.repeat) { input.current?.focus(); dismissSuggestions(); }
         }}>
           {rows.map((r, i) => { const ch = changeOf(r); const t = Date.now(); return (
-            <ListRow key={r.kind + r.url + i} id={`sug-${i}`} role="option" size="sm" selected={i === sel} onMouseMove={() => { if (searchingTabs || moved.current) reviewRow(i); else setSel(i); }} onClick={(e) => { if (!suggestionsDismissed.current && input.current?.value === shownFor) commit(shownFor, r, { alt: e.altKey }); }}
+            <ListRow key={r.kind + r.url + i} id={`sug-${i}`} role="option" size="sm" selected={i === sel} onAuxClick={(e) => openBehind(e, r)} onMouseMove={() => { if (searchingTabs || moved.current) reviewRow(i); else setSel(i); }} onClick={(e) => { if (!suggestionsDismissed.current && input.current?.value === shownFor) commit(shownFor, r, { alt: e.altKey }); }}
               lead={r.kind === "ask" ? <Icon name="agent" size={14} /> : r.kind === "search" ? <Icon name="search" size={14} /> : r.kind === "history" ? <Icon name="history" size={14} /> : r.kind === "bookmark" ? <Icon name="bookmark" size={14} /> : r.kind === "tab" ? <SiteTile url={r.url} title={r.title} /> : r.top ? <Icon name="star" size={14} /> : <Icon name="globe" size={14} />}
               title={<><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.kind === "url" ? "" : r.sub}</span>}</>}
               meta={r.label}

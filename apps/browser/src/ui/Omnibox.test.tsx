@@ -933,3 +933,61 @@ describe("Omnibox with a custom search engine", () => {
     expect(go).toHaveBeenCalledExactlyOnceWith("https://kagi.com/search?q=rust%20lifetimes");
   });
 });
+
+describe("Omnibox middle-click", () => {
+  const rowsOf = () => [...root.querySelectorAll<HTMLElement>('[role="option"]')];
+  const titled = (title: string) => {
+    const row = rowsOf().find((r) => r.querySelector(".mini-lr-title > span:first-child")?.textContent === title);
+    if (!row) throw new Error(`no suggestion titled ${title}`);
+    return row;
+  };
+  const middle = async (row: HTMLElement) => {
+    const ev = new MouseEvent("auxclick", { button: 1, bubbles: true, cancelable: true });
+    await act(() => { row.dispatchEvent(ev); });
+    return ev;
+  };
+  const mount = async (onGo: (url: string) => void, onBackground: (url: string) => void) => {
+    await act(async () => render(h(Omnibox, { tab: { id: "a", url: "https://example.com/", title: "A", lastActive: 1 } as unknown as Tab, onGo, onBeside: noop, onAsk: noop, onSwitch: noop, onSite: noop, onBackground }), root));
+    await act(() => input().focus());
+  };
+  afterEach(() => { history.value = []; });
+
+  it("opens a history suggestion behind the current tab and leaves the tab and the list alone", async () => {
+    history.value = [{ url: "https://example.org/a", title: "Page A", visitedAt: 2000, by: "you" }, { url: "https://example.org/b", title: "Page B", visitedAt: 1000, by: "you" }];
+    const go = vi.fn(), behind = vi.fn();
+    await mount(go, behind);
+    const ev = await middle(titled("Page A"));
+    expect(ev.defaultPrevented).toBe(true);
+    expect(behind).toHaveBeenCalledExactlyOnceWith("https://example.org/a");
+    await middle(titled("Page B"));
+    expect(behind).toHaveBeenLastCalledWith("https://example.org/b");
+    expect(go).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(input());
+    expect(rowsOf().length).toBeGreaterThan(0);
+  });
+
+  it("opens a search row's search behind the current tab", async () => {
+    settings.value = { searchEngine: "duckduckgo" };
+    const go = vi.fn(), behind = vi.fn();
+    try {
+    await mount(go, behind);
+    await type("rust lifetimes");
+    const search = rowsOf().find((r) => r.querySelector('[data-icon="search"], svg') && /rust lifetimes/.test(r.textContent ?? "") && !/Ask/.test(r.textContent ?? ""));
+    if (!search) throw new Error("no search row");
+    await middle(search);
+    expect(behind).toHaveBeenCalledExactlyOnceWith("https://duckduckgo.com/?q=rust+lifetimes");
+    expect(go).not.toHaveBeenCalled();
+    } finally { settings.value = { searchEngine: "web" }; }
+  });
+
+  it("ignores a left button and Ask rows", async () => {
+    const go = vi.fn(), behind = vi.fn();
+    await mount(go, behind);
+    await type("rust lifetimes");
+    for (const row of rowsOf()) await act(() => { row.dispatchEvent(new MouseEvent("auxclick", { button: 2, bubbles: true })); });
+    const ask = rowsOf().find((r) => /Ask/.test(r.textContent ?? ""));
+    if (ask) await middle(ask);
+    expect(behind).not.toHaveBeenCalled();
+    expect(go).not.toHaveBeenCalled();
+  });
+});
