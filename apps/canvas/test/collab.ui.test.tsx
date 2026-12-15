@@ -1032,6 +1032,60 @@ describe("Canvas in a team workspace", () => {
     ]);
   });
 
+  it.each(["peer removes anchor then toolbar", "peer removes anchor then keyboard", "peer moves same anchor"] as const)("keeps a painted Canvas Align action tied to its selected shapes (%s)", async change => {
+    const asha = await teammate();
+    const [anchor, middle, last, outside] = ["asha1:1", "asha1:2", "asha1:3", "asha1:4"];
+    const xs = [100, 240, 400, 590], ys = [95, 190, 290, 360], loc = [anchor, middle, last, outside];
+    await asha.batch([
+      { op: "arr", key: "coords", value: { relativeAfter: 0 } },
+      ...loc.map((id, i) => ({ op: "set" as const, id, value: rect({ x: xs[i]!, y: ys[i]! }), ifSeq: 0 })),
+    ]);
+    await mount(teamScope("member"));
+    for (let i = 0; i < 3; i++) {
+      await pointer("pointerdown", xs[i]! + 35, ys[i]! + 35, { shiftKey: i > 0 });
+      await pointer("pointerup", xs[i]! + 35, ys[i]! + 35, { shiftKey: i > 0 });
+    }
+    const stage = canvas(), align = must(button("Align top"), "old Align top button");
+    expect(stage.getAttribute("aria-label")).toContain("3 selected");
+    const before = net.log.length;
+    net.hold("usr_me");
+    try {
+      if (change === "peer moves same anchor") {
+        const shape = must(asha.get(anchor), "the reviewed top anchor");
+        if (!isBox(shape.value)) throw new Error("Expected a box");
+        await asha.update(anchor, { ...shape.value, y: 125 }, { ifSeq: shape.seq });
+      } else await asha.remove(anchor);
+      expect(net.log.length).toBe(before + 1);
+      await act(() => {
+        net.release("usr_me");
+        expect(align.isConnected).toBe(true);
+        expect(stage.getAttribute("aria-label")).toContain("3 selected"); // Existing UI has not yet repainted.
+        align.click();
+      });
+    } finally { net.release("usr_me"); }
+    if (change === "peer moves same anchor") {
+      await waitFor(() => expect(asha.get(last)?.value).toMatchObject({ y: 125 }));
+      expect(asha.get(middle)?.value).toMatchObject({ y: 125 });
+      expect(net.log.length).toBe(before + 3);
+    } else {
+      await waitFor(() => expect(stage.getAttribute("aria-label")).toContain("2 selected"));
+      await tick();
+      expect(net.log.length, "a still-painted Align click must not move the survivors of a peer deletion").toBe(before + 1);
+      expect(asha.get(middle)?.value).toMatchObject({ x: 240, y: 190 });
+      expect(asha.get(last)?.value).toMatchObject({ x: 400, y: 290 });
+      if (change === "peer removes anchor then toolbar") await click(button("Align top"));
+      else {
+        stage.focus();
+        await key("w", { code: "KeyW", altKey: true });
+      }
+      await waitFor(() => expect(asha.get(last)?.value).toMatchObject({ x: 400, y: 190 }));
+      expect(asha.get(middle)?.value).toMatchObject({ x: 240, y: 190 });
+      expect(asha.get(anchor)).toBeUndefined();
+      expect(net.log.length).toBe(before + 2);
+    }
+    expect(asha.get(outside)?.value).toMatchObject({ x: 590, y: 360 });
+  });
+
   it("concurrent edits of different properties merge; the same property shows a conflict toast", async () => {
     const asha = await teammate();
     await asha.batch([{ op: "set", id: "asha1:1", value: rect(), ifSeq: 0 }]);
