@@ -9,7 +9,7 @@ import { listInputs, openLevelMeter } from "../../frame/micCapture";
 import { useAction, useLoad } from "../common/hooks";
 import { Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { Setting, SettingGroup, SectionHead } from "./SettingsUi";
+import { MoreOptions, Setting, SettingGroup, SectionHead } from "./SettingsUi";
 import { engineOptions, mergeVoiceSettings, readVoicePrefs, VOICE_APP_ID, VOICE_RATES, type VoicePrefs } from "./voiceModel";
 import { HEARD_NEEDS_LOCAL, MIC_TEST_KEPT, MIC_TEST_MS, MIC_TEST_TICK_MS, levelPercent, localRecognizer, micError, micTestLanguage, smoothLevel, type LocalRecognizer } from "./micTestModel";
 
@@ -183,6 +183,8 @@ export function VoiceSettings(props: PageProps) {
   const canSpeak = !!synth;
   const inputOptions = [{ value: "", label: "System default" }, ...inputs.map((d) => ({ value: d.id, label: d.label })), ...(prefs.inputDevice && !inputs.some((d) => d.id === prefs.inputDevice) ? [{ value: prefs.inputDevice, label: "Unplugged device" }] : [])];
   const voiceOptions = [{ value: "", label: "Default voice" }, ...voices.map((v) => ({ value: v.name, label: `${v.name} · ${v.lang}` })), ...(prefs.voice && !voices.some((v) => v.name === prefs.voice) ? [{ value: prefs.voice, label: `${prefs.voice} (not installed)` }] : [])];
+  // "More options" opens by itself once a row inside it differs from its default (voiceModel.ts readVoicePrefs).
+  const moreSet = !prefs.noiseGate || prefs.wake !== "listen" || prefs.afterReply !== "close";
 
   if (!installed) {
     return (
@@ -206,12 +208,8 @@ export function VoiceSettings(props: PageProps) {
         <MicTest deviceId={prefs.inputDevice} lang={micTestLanguage(load.data, typeof navigator === "undefined" ? undefined : navigator.language)} />
         <Setting id="voice-engine" title="Speech recognition" sub="Who turns your voice into words (the speech engine)." help="Automatic picks a speech model from Settings › Models, else the browser's own recognition. Audio goes only to the provider you pick."
           control={<Select ariaLabel="Speech recognition" width={220} value={prefs.provider} options={engineOptions(providers.data ?? [], prefs.provider)} onChange={(provider) => save({ provider })} />} />
-        <Setting id="voice-noise" title="Ignore noise and echo" sub="A fan or Mini's own voice does not count as you." help="Voice learns the room's noise and raises its threshold while Mini speaks, so only you can start or interrupt a turn."
-          control={<Toggle label="Ignore noise and echo" on={prefs.noiseGate} onChange={(noiseGate) => save({ noiseGate })} />} />
         <Setting id="voice-autosend" title="Send after I stop talking" sub="Sends after two seconds of silence."
           control={<Toggle label="Send after I stop talking" on={prefs.autoSend} onChange={(autoSend) => save({ autoSend })} />} />
-        <Setting id="voice-wake" title="When a session starts" sub="Listen at once, or wait for a tap."
-          control={<Select ariaLabel="When a session starts" width={160} value={prefs.wake} options={[{ value: "listen", label: "Listen at once" }, { value: "tap", label: "Wait for a tap" }]} onChange={(wake) => save({ wake: wake as VoicePrefs["wake"] })} />} />
       </SettingGroup>
       <SettingGroup title="Speaking">
         <Setting id="voice-speak" title="Speak replies" sub={canSpeak ? "Read confirmations and answers aloud." : "This window has no speech synthesis."}
@@ -229,9 +227,20 @@ export function VoiceSettings(props: PageProps) {
           <Setting id="voice-narration" title="How much to say" sub="Labs. One line, or a short line for each step the Agent takes."
             control={<Select ariaLabel="How much to say" width={160} value={prefs.narration} options={[{ value: "line", label: "One line" }, { value: "steps", label: "Each step" }]} disabled={!canSpeak || !prefs.speakReplies || !prefs.narrate} onChange={(n) => save({ narration: n === "steps" ? "steps" : "line" })} />} />
         )}
-        <Setting id="voice-after" title="After Mini answers" sub="Close, or keep listening."
-          control={<Select ariaLabel="After Mini answers" width={160} value={prefs.afterReply} options={[{ value: "close", label: "Close" }, { value: "listen", label: "Keep listening" }]} onChange={(afterReply) => save({ afterReply: afterReply as VoicePrefs["afterReply"] })} />} />
       </SettingGroup>
+      {/* Simple first (docs/dev/SIMPLE_FIRST.md): rows most people never change wait here, open by themselves once one of
+          them differs from its default; search opens the fold around the row it finds. Speech recognition stays in view:
+          it says where your audio goes. */}
+      <MoreOptions groups name="voice-more" summary="More options · noise and echo, when a session starts, after Mini answers" open={moreSet}>
+        <SettingGroup title="More">
+            <Setting id="voice-noise" title="Ignore noise and echo" sub="A fan or Mini's own voice does not count as you." help="Voice learns the room's noise and raises its threshold while Mini speaks, so only you can start or interrupt a turn."
+              control={<Toggle label="Ignore noise and echo" on={prefs.noiseGate} onChange={(noiseGate) => save({ noiseGate })} />} />
+            <Setting id="voice-wake" title="When a session starts" sub="Listen at once, or wait for a tap."
+              control={<Select ariaLabel="When a session starts" width={160} value={prefs.wake} options={[{ value: "listen", label: "Listen at once" }, { value: "tap", label: "Wait for a tap" }]} onChange={(wake) => save({ wake: wake as VoicePrefs["wake"] })} />} />
+            <Setting id="voice-after" title="After Mini answers" sub="Close, or keep listening."
+              control={<Select ariaLabel="After Mini answers" width={160} value={prefs.afterReply} options={[{ value: "close", label: "Close" }, { value: "listen", label: "Keep listening" }]} onChange={(afterReply) => save({ afterReply: afterReply as VoicePrefs["afterReply"] })} />} />
+        </SettingGroup>
+      </MoreOptions>
       <ErrorNote error={act.error ?? load.error} />
     </>
   );

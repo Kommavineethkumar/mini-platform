@@ -79,18 +79,18 @@ function Ready({ s, reload, navigate }: { s: DataProtectionStatus; reload: () =>
       <RecallSection />
       <TapeSection />
       <JournalSection />
-      <BackupSection />
-      <ExportSection />
       {/* Simple first (docs/dev/SIMPLE_FIRST.md): the rows most people never change. Search and links open this on their own
           (focusSetting opens a closed disclosure around the row it finds). */}
       <details class="set-disc">
-        <summary>More privacy options · passphrase, lock screen widgets, who can read private content, clipboard</summary>
+        <summary>More privacy options · passphrase, lock screen widgets, who can read private content, clipboard, backup, export</summary>
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-5)", marginTop: "var(--sp-3)" }}>
           <PassphraseSection s={s} reload={reload} />
           <WidgetsSection />
           <ReleaseSection />
           <ClipboardSection />
           <SealedSection />
+          <BackupSection />
+          <ExportSection />
         </div>
       </details>
     </>
