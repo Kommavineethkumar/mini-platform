@@ -81,6 +81,84 @@ it("P3803 refuses the old handoff Retry before the workspace transition repaints
   expect(complete).not.toHaveBeenCalled();
 });
 
+it.each(["leave", "leave and return"] as const)("P3829 binds Check again to the original visit when you %s before repaint", async transition => {
+  let listener: (() => void) | undefined;
+  let confirm!: (reply: typeof receipt) => void;
+  const held = new Promise<typeof receipt>(resolve => { confirm = resolve; });
+  let visit = 0;
+  const readVisits: number[] = [];
+  const request = vi.fn(async (_account: string, _method: string, _path: string) => {
+    readVisits.push(visit);
+    if (readVisits.length === 1) throw new Error("Preview temporarily unavailable");
+    return readVisits.length === 2 ? held : receipt;
+  });
+  const catalog = vi.fn(), complete = vi.fn();
+  const mini = { context: { ...context }, on: (_: string, fn: () => void) => {
+    listener = fn; return () => { if (listener === fn) listener = undefined; };
+  }, portal: { request }, model: { catalog, complete } };
+  const show = () => render(<HandoffPreview mini={mini as never} params={id} />, root);
+  const move = (next: typeof context) => { visit++; mini.context = { ...next }; listener?.(); };
+  const retry = () => [...root.querySelectorAll("button")].find(button => button.textContent === "Check again");
+  try {
+    await act(show);
+    await vi.waitFor(() => expect(root.textContent).toContain("Preview temporarily unavailable"));
+    const check = need(retry(), "original Retry button");
+    await act(() => {
+      check.click();
+      check.click();
+      move({ ...context, project: "replacement-project", workspace: "recipient/replacement" });
+      if (transition === "leave and return") move(context);
+    });
+    expect(readVisits, "the admitted preview retry must start only in the original visit").toEqual([0, 0]);
+    await act(async () => { confirm(receipt); await held; });
+    expect(root.textContent).toContain("Reopen the handoff from Portal.");
+    expect(root.textContent).not.toContain("Draft saved for review");
+    expect(root.querySelector("textarea")).toBeNull();
+    expect(retry()).toBeUndefined();
+
+    if (transition === "leave") await act(() => move(context));
+    expect(request).toHaveBeenCalledTimes(2);
+    await act(() => render(null, root));
+    await act(show);
+    await vi.waitFor(() => expect(root.textContent).toContain("Draft saved for review"));
+    expect(readVisits).toEqual([0, 0, 2]);
+    expect(request.mock.calls).toEqual(Array.from({ length: 3 }, () => ["recipient", "GET", "/orgs/org/handoffs/accepted/continuation"]));
+    expect(catalog).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
+  } finally { confirm(receipt); }
+});
+
+it("P3829 does not start Check again if its focus transfer retires the visit", async () => {
+  let listener: (() => void) | undefined;
+  const request = vi.fn().mockRejectedValueOnce(new Error("Preview temporarily unavailable")).mockResolvedValue(receipt);
+  const catalog = vi.fn(), complete = vi.fn();
+  const mini = { context: { ...context }, on: (_: string, fn: () => void) => { listener = fn; return () => {}; },
+    portal: { request }, model: { catalog, complete } };
+  document.body.append(root);
+  try {
+    await act(() => render(<HandoffPreview mini={mini as never} params={id} />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Preview temporarily unavailable"));
+    const retry = need([...root.querySelectorAll("button")].find(button => button.textContent === "Check again"), "original Retry button");
+    const page = need(root.querySelector("main"), "handoff preview");
+    const retire = () => {
+      mini.context = { ...context, project: "replacement-project", workspace: "recipient/replacement" };
+      listener?.();
+      mini.context = { ...context };
+      listener?.();
+    };
+    page.addEventListener("focus", retire, { once: true });
+    await act(() => { retry.focus(); retry.click(); });
+    expect(request, "retirement during keyboard focus transfer must not admit a retry").toHaveBeenCalledTimes(1);
+    expect(root.textContent).toContain("Reopen the handoff from Portal.");
+    expect(root.textContent).not.toContain("Draft saved for review");
+    expect(catalog).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it.each([true, false])("keeps handoff Retry focus local only when it was focused (%s)", async ownsFocus => {
   let finish!: (value: typeof receipt) => void;
   const held = new Promise<typeof receipt>(resolve => { finish = resolve; });

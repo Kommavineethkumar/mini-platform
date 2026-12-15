@@ -240,14 +240,13 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
   const operating = useRef(false);
   const submittedReview = useRef<Received>();
   const viewIsCurrent = useRef<() => boolean>(() => false);
-  const [attempt, setAttempt] = useState(0);
   const page = useRef<HTMLElement>(null);
   const canRetryPreview = () => !!state.error && actionable() && viewIsCurrent.current();
   const retryPreview = (from: EventTarget | null) => {
+    const current = viewIsCurrent.current;
     if (!canRetryPreview()) return;
     if (from instanceof HTMLButtonElement && from.ownerDocument.activeElement === from) page.current?.focus({ preventScroll: true });
-    setState({});
-    setAttempt(n => n + 1);
+    if (current() && actionable()) readPreview(current);
   };
   const readPreview = (current: () => boolean) => {
     setModels(null); setChoice(""); setModelError("");
@@ -276,7 +275,7 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
     });
     readPreview(current);
     return () => { live = false; off(); };
-  }, [mini, params, attempt]);
+  }, [mini, params]);
 
   async function change(action: "prepare" | "cancel") {
     const data = state.data, current = viewIsCurrent.current;
