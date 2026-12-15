@@ -12,6 +12,7 @@ import { apps, contexts, islandOpen, layout, hideSidebarOnCollapse, sidebarColla
 import { columns, dockOf, emptyLayout, type ShellLayout, type ViewItem } from "../state/layout";
 import { SAVED_LAYOUTS_KEY, pinnedLayouts, saveCurrentLayout, savedLayouts } from "../state/savedLayouts";
 import { paletteCommands, runCommand } from "./commands";
+import { layoutsOpen } from "./sidebar/PinnedLayouts";
 
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 vi.mock("./layer/FrameLayer", () => ({ FrameLayer: () => null, FrameSlot: () => null, syncFrameLayerNow: () => {} }));
@@ -44,8 +45,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => render(null, root)); root.remove();
-  layout.value = emptyLayout(); apps.value = []; contexts.value = null; savedLayouts.value = []; islandOpen.value = false;
-  localStorage.removeItem(SAVED_LAYOUTS_KEY);
+  layout.value = emptyLayout(); apps.value = []; contexts.value = null; savedLayouts.value = []; islandOpen.value = false; layoutsOpen.value = false;
+  localStorage.removeItem(SAVED_LAYOUTS_KEY); sessionStorage.clear();
   vi.unstubAllGlobals(); vi.clearAllMocks();
 });
 
@@ -146,10 +147,17 @@ describe("the band's arrange picker", () => {
 });
 
 describe("layouts pinned to the sidebar", () => {
-  it("lists them under the favourites and applies one in a click", () => {
+  it("folds them into one row under the favourites, opens it for this session, and applies one in a click", () => {
     expect(root.querySelector(".sb-lays")).toBeNull();
     show({ mode: 2, items: [term, notes] });
     act(() => { saveCurrentLayout({ name: "Pair", pinned: true }); });
+    const head = $<HTMLButtonElement>(".sb-lays [aria-expanded]");
+    expect(head.textContent).toBe("Layouts · 1");
+    expect(head.getAttribute("aria-expanded")).toBe("false");
+    expect(root.querySelector(".sb-lays .sb-lay-go")).toBeNull();
+    click(head);
+    expect(head.getAttribute("aria-expanded")).toBe("true");
+    expect(sessionStorage.getItem("mini.sidebar.layoutsOpen")).toBe("1");
     const row = $<HTMLButtonElement>(".sb-lays .sb-lay-go");
     expect(row.textContent).toContain("Pair");
     expect(row.textContent).toContain("2 apps");
@@ -164,6 +172,7 @@ describe("layouts pinned to the sidebar", () => {
   it("has a menu to apply, update, rename, unpin and delete", () => {
     show({ mode: 2, items: [term, notes] });
     act(() => { saveCurrentLayout({ name: "Pair", pinned: true }); });
+    click($(".sb-lays [aria-expanded]"));
     click($('.sb-lays [aria-label="More for Pair"]'));
     const menu = document.querySelector<HTMLElement>('[role="menu"][aria-label="Layout Pair"]')!;
     expect([...menu.querySelectorAll('[role="menuitem"]')].map((m) => m.querySelector(".t")!.firstChild!.textContent)).toEqual(["Apply", "Update with current views", "Rename…", "Unpin from sidebar", "Delete"]);

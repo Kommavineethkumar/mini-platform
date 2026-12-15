@@ -5,7 +5,8 @@ import { act } from "preact/test-utils";
 import type { InstalledApp } from "@mini/types";
 import * as bridge from "./bridge";
 import { apps, contexts, focusedId, layout, toasts, winW, openView } from "../state/store";
-import { sidebarEntries, entries } from "../state/sidebar";
+import { sidebarEntries, entries, rowShow } from "../state/sidebar";
+import { DEFAULT_ROW_SHOW } from "../state/rowFacts";
 import { sidebarCommand } from "./sidebar/commands";
 import { EntryRow } from "./sidebar/rows";
 import { runUiInvoke } from "./uiInvoke";
@@ -167,8 +168,12 @@ describe("multiple Browser panes", () => {
     expect(entries.value[0]!.selected).not.toBe(true);
     focusedId.value = "b";
     expect(entries.value[0]!.selected).toBe(true);
-    act(() => render(h(EntryRow, { node: { entry: row, children: [] }, onMenu: vi.fn() }), root));
-    expect(root.querySelector(".sb-engine-badge")?.textContent).toBe("Chromium");
+    // The engine chip is off by default; with it on, the row draws the badge it kept.
+    rowShow.value = { ...DEFAULT_ROW_SHOW, engine: true };
+    try {
+      act(() => render(h(EntryRow, { node: { entry: row, children: [] }, onMenu: vi.fn() }), root));
+      expect(root.querySelector(".sb-engine-badge")?.textContent).toBe("Chromium");
+    } finally { rowShow.value = DEFAULT_ROW_SHOW; }
   });
   it("routes a TopBand action through the host and into focused pane B", async () => {
     focusedId.value = "b";

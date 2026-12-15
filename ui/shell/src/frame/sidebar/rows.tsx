@@ -6,7 +6,7 @@ import { AppIcon, Chip, Icon, MenuItem, MenuSep, Popover, Spinner } from "@mini/
 import { api, hostUrl } from "../../api/client";
 import { folded, now, rowShow, sidebarLayoutEntries, toggleFold } from "../../state/sidebar";
 import { keyOf, snoozeChoices, type Node, type SbEntry } from "../../state/sidebarModel";
-import { rowFacts, rowLabel, rowView, type RowView } from "../../state/rowFacts";
+import { otherMarks, primaryMark, rowFacts, rowLabel, rowView, type RowView } from "../../state/rowFacts";
 import type { PaneName } from "../../state/threadModel";
 import { sidebarCommand } from "./commands";
 import { runRowAction } from "./placeUndo";
@@ -25,6 +25,7 @@ import { checkFoundFiles, foundFileGone, foundFileMenu, KIN_OPEN_FILE } from "./
 import { foundNoteMenu, KIN_OPEN_NOTE } from "./kinFoundNote";
 import { foundChatOf, openFoundChat } from "./kinFoundChat";
 import { foundPageMenu } from "./kinFoundPage";
+import { folds, MORE_LABEL, useMoreFold } from "../menuFold";
 
 /** SF Symbols' moon, for snoozing (the kit has no moon). */
 export function Moon({ size = 13 }: { size?: number }) {
@@ -79,16 +80,20 @@ export function AskMark({ line, size = 11 }: { line: string; size?: number }) {
   return <span class="sb-ask" role="img" aria-label={line} title={line}><Icon name="shield" size={size} /></span>;
 }
 
-/** Right-hand state of a row, as its view says (state/rowFacts.ts): chart, spinner, audible, the Ask mark, badge, unread dot. */
+/**
+ * Right-hand state of a row, as its view says (state/rowFacts.ts): the chart when the person turned it on, then one mark at rest,
+ * the most important of the Ask mark, spinner, unread dot, speaker and badge. The others are in the row's tooltip.
+ */
 function Meta({ v }: { v: RowView }) {
+  const mark = primaryMark(v);
   return (
     <>
       {v.spark && <Spark s={v.spark} />}
-      {v.spinner && <Spinner size={10} color={v.spinnerAgent ? "var(--agent)" : "var(--sb-label2)"} />}
-      {v.audible && <span class="sb-gly acc" title="Playing audio"><Icon name="speaker" size={13} /></span>}
-      {v.ask && <AskMark line={v.ask} />}
-      {v.badge !== null && <span class="sb-meta num">{v.badge}</span>}
-      {v.unreadDot && <span class="sb-dot" role="img" aria-label="Unread" />}
+      {mark === "activity" && <Spinner size={10} color={v.spinnerAgent ? "var(--agent)" : "var(--sb-label2)"} />}
+      {mark === "audio" && <span class="sb-gly acc" title="Playing audio"><Icon name="speaker" size={13} /></span>}
+      {mark === "needs" && v.ask && <AskMark line={v.ask} />}
+      {mark === "badge" && <span class="sb-meta num">{v.badge}</span>}
+      {mark === "unread" && <span class="sb-dot" role="img" aria-label="Unread" />}
     </>
   );
 }
@@ -119,8 +124,11 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
   // The row is a view over its facts and the person's Row details (state/rowFacts.ts); reading the signal here subscribes the row.
   const f = rowFacts(e, { asking: askingOf(e), children: kids.length });
   const show = rowShow.value;
-  const v = rowView(f, show, pane);
+  // A live Agent run under the row is work under way, the same mark as the row's own spinner, in the Agent's colour.
+  const view = rowView(f, show, pane);
+  const v = run && !live?.needs && !view.spinner && show.activity ? { ...view, spinner: true, spinnerAgent: true } : view;
   const sub = f.detail;
+  const marks = otherMarks(v);
   const extra = [metaLabel, run ? live?.line : "", live?.needs ? "needs you" : ""].filter(Boolean).join(", ");
   const label = rowLabel(f, show, { pane: pane ? PANE_LABEL[pane].toLowerCase() : undefined, meta: extra || undefined });
   const btn = useRef<HTMLButtonElement>(null);
@@ -142,7 +150,7 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
   useEffect(() => () => { if (sbKeyLift.peek()?.key === key) cancelKeyLift(); }, [key]);
   return (
     <>
-      <div class={`sb-item${live ? " sb-live-row" : ""}${live?.needs ? " needs" : ""}${e.selected ? " sel" : ""}${dim ? " dim" : ""}${e.redacted ? " redacted" : ""}${sbDrag.value && keyOf(sbDrag.value) === key ? " lifting" : ""}${lifted ? " kb-lifted" : ""}${picked ? " picked" : ""}`} style={{ "--l": level }} data-entry={key} data-sibs={sibs} data-redacted={e.redacted ? "true" : undefined} data-back={back ? "" : undefined} data-flip-key={key}
+      <div class={`sb-item${live ? " sb-live-row" : ""}${live?.needs ? " needs" : ""}${e.selected ? " sel" : ""}${dim ? " dim" : ""}${e.redacted ? " redacted" : ""}${sbDrag.value && keyOf(sbDrag.value) === key ? " lifting" : ""}${lifted ? " kb-lifted" : ""}${picked ? " picked" : ""}`} style={{ "--l": level }} data-rest-scope="" data-entry={key} data-sibs={sibs} data-redacted={e.redacted ? "true" : undefined} data-back={back ? "" : undefined} data-flip-key={key}
         data-kind={e.kind} data-drop={drop} draggable={!e.redacted}
         onDragStart={(ev) => { ev.stopPropagation(); startDrag(e, ev); }} onDragEnd={endDrag}
         onDragOver={(ev) => overRow(e, ev, ev.currentTarget as HTMLElement)} onDragLeave={(ev) => leave(key, ev)} onDrop={(ev) => dropOnRow(e, ev, ev.currentTarget as HTMLElement)}
@@ -152,7 +160,7 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
             <Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} />
           </button>
         )}
-        <button ref={btn} type="button" class="sb-r" aria-current={e.selected ? "true" : undefined} aria-label={picked ? `${label}, picked` : label} title={sub ? `${e.title}\n${sub}` : e.title}
+        <button ref={btn} type="button" class="sb-r" aria-current={e.selected ? "true" : undefined} aria-label={picked ? `${label}, picked` : label} title={[e.title, sub, marks.join(", ")].filter(Boolean).join("\n")}
           aria-keyshortcuts={kinKey ? "Alt+ArrowUp Alt+ArrowDown Space K" : "Alt+ArrowUp Alt+ArrowDown Space"}
           onKeyDown={(ev) => { if (keyLift(e, ev) || keyMove(e, ev)) return; if (ev.key === "Escape" && pickedRows.peek().size) { ev.preventDefault(); ev.stopPropagation(); clearPicked(); return; } if (ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10")) { ev.preventDefault(); const r = ev.currentTarget.getBoundingClientRect(); onMenu(menuAt(r.left, r.bottom)); } }}
           onAuxClick={(ev) => {
@@ -169,11 +177,11 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
           <EntryIcon e={e} agentMark={v.agentMark} />
           {live ? <span class="sb-two"><span class="t sb-head">{live.head}</span><span class="sb-live">{live.line}</span></span> : <span class="t">{e.title}</span>}
           {v.detail !== "" && !(live && !run) && <span class="sb-sub">{v.detail}</span>}
-          <span class="sb-right">{meta}{run && !live?.needs && !v.spinner && show.activity && <Spinner size={10} color="var(--agent)" />}{v.pane && <PaneGlyph pane={v.pane} />}{v.engine && <Chip size="sm" class="sb-engine-badge" title={v.engine}>{v.engine}</Chip>}<Meta v={v} /></span>
+          <span class="sb-right">{meta}{v.pane && <PaneGlyph pane={v.pane} />}{v.engine && <Chip size="sm" class="sb-engine-badge" title={v.engine}>{v.engine}</Chip>}<Meta v={v} /></span>
         </button>
         <span class="sb-hov">
-          {snooze && <button type="button" class="sb-x" aria-label={`Snooze ${e.title}`} title="Snooze" onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom + 4, snooze: true }); }}><Moon size={12} /></button>}
-          {closable && <button type="button" class="sb-x" aria-label={`Close ${e.title}`} title="Close" onClick={() => void closeRow(e)}><Icon name="x" size={11} stroke={1.7} /></button>}
+          {snooze && <button type="button" class="sb-x" data-rest="hover" aria-label={`Snooze ${e.title}`} title="Snooze" onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom + 4, snooze: true }); }}><Moon size={12} /></button>}
+          {closable && <button type="button" class="sb-x" data-rest="hover" aria-label={`Close ${e.title}`} title="Close" onClick={() => void closeRow(e)}><Icon name="x" size={11} stroke={1.7} /></button>}
           {!closable && !snooze && (e.actions?.length ?? 0) > 0 && <button type="button" class="sb-x" aria-label={`More for ${e.title}`} title="More" onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); onMenu(menuAt(r.left, r.bottom + 4)); }}><Icon name="more" size={12} /></button>}
         </span>
       </div>
@@ -242,7 +250,16 @@ export function SnoozeMenu({ e, x, y, onClose, onPick }: { e: SbEntry; x: number
 export const KIN_SHOW_WORDS = "Show related";
 export const KIN_HIDE_WORDS = "Hide related";
 
-/** Right-click menu: the app's own actions, then Snooze (Day) and Close. */
+/** An app's row that only repeats a shell row of the same menu: its Snooze (its times are all behind Snooze…) or its Close. */
+const repeatsShellRow = (a: { id: string; label: string }, snooze: boolean, close: boolean): boolean =>
+  (snooze && (a.id === "snooze" || a.id.startsWith("snooze:") || a.label === "Snooze" || a.label === "Snooze…"))
+  || (close && (a.id === "close" || a.label === "Close"));
+
+/**
+ * Right-click menu (docs/dev/SIMPLE_FIRST.md): what to do with the row, then how to organise it, then the app's own rows (behind
+ * More… when the menu would run long), then Close and the app's destructive rows last. An app row that repeats Snooze… or Close
+ * is not listed twice.
+ */
 export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose: () => void; onSnooze: (m: MenuAt) => void; snooze?: boolean }) {
   const e = m.e;
   const acts = e.actions ?? [];
@@ -279,6 +296,8 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
   // Round two hundred and fifty-two: a tab, note, file or shell an Agent run found, made or started opens the chat it came from
   // (kinFoundChat.ts), named for the person right after Open, with the chat's name beside it.
   const fromChat = labKin.value ? foundChatOf(e) : null;
+  const canSnooze = !!snooze || e.kind === "tab";
+  const canClose = e.kind === "tab" || e.kind === "session";
   // Rename (state/renameTab.ts): a Browser tab's reset is only in the dialog, and its rename and its group's rename show only when
   // they may be done, since both open the dialog rather than run.
   const browserTab = e.kind === "tab" && e.appId === BROWSER_APP;
@@ -288,7 +307,19 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
     : null;
   const dialogOnly = (id: string) => browserTab && (id === TAB_RENAME_ACTION || id === TAB_RENAME_RESET_ACTION || id === GROUP_RENAME_ACTION);
   const shownActs = acts.filter((a) => !(offered && a.id === KIN_OPEN_FILE) && !(madeNote && a.id === KIN_OPEN_NOTE)
-    && !(dialogOnly(a.id) && !renameAsk(a.id)));
+    && !(dialogOnly(a.id) && !renameAsk(a.id))
+    && !repeatsShellRow(a, canSnooze, canClose));
+  const appActs = shownActs.filter((a) => !a.destructive);
+  const runAppActs = run ? runActs.filter((a) => !a.destructive) : [];
+  const dangerActs = shownActs.filter((a) => a.destructive);
+  const runDangerActs = run ? runActs.filter((a) => a.destructive) : [];
+  const core = [true, page, file, madeNote, fromChat, kin, front, toAgent, stackLabel, linksLabel, canSnooze, canClose].filter(Boolean).length
+    + dangerActs.length + runDangerActs.length;
+  // The app's own rows wait behind More… when the menu would run long (frame/menuFold.ts); Close and destructive rows stay last.
+  const [more, showMore] = useMoreFold();
+  const folded = !more && folds(core, appActs.length + runAppActs.length);
+  const runAct = (a: { id: string }) => { onClose(); const ask = renameAsk(a.id); if (ask) ask(); else void runRowAction(e, a.id); };
+  const hasDanger = canClose || dangerActs.length + runDangerActs.length > 0;
   return (
     <Popover x={m.x} y={m.y} width={220} onClose={onClose} label={e.title}>
       <MenuItem icon="popout" onClick={() => { onClose(); void sidebarCommand(e, "activate"); }}>Open</MenuItem>
@@ -301,12 +332,17 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
       {toAgent && <MenuItem icon="agent" onClick={() => { onClose(); pairTabWithAgent(tabOf(e), e); }}>Ask the Agent beside it</MenuItem>}
       {stackLabel && <MenuItem icon="layers" onClick={() => { onClose(); makeStackAsk.value = askFor(e, sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{stackLabel}</MenuItem>}
       {linksLabel && <MenuItem icon="copy" onClick={() => { onClose(); void copyPickedLinks(sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{linksLabel}</MenuItem>}
-      {shownActs.length > 0 && <MenuSep />}
-      {shownActs.map((a) => <MenuItem key={a.id} danger={a.destructive} onClick={() => { onClose(); const ask = renameAsk(a.id); if (ask) ask(); else void runRowAction(e, a.id); }}>{a.label}</MenuItem>)}
-      {runActs.length > 0 && <MenuSep />}
-      {run && runActs.map((a) => <MenuItem key={`run:${a.id}`} danger={a.destructive} onClick={() => { onClose(); void runRowAction(run, a.id); }}>{a.label}</MenuItem>)}
-      {(snooze || e.kind === "tab") && <><MenuSep /><MenuItem icon="clock" onClick={() => { onClose(); onSnooze({ ...m, snooze: true }); }}>Snooze…</MenuItem></>}
-      {(e.kind === "tab" || e.kind === "session") && <MenuItem icon="x" onClick={() => { onClose(); void closeRow(e); }}>Close</MenuItem>}
+      {canSnooze && <><MenuSep /><MenuItem icon="clock" onClick={() => { onClose(); onSnooze({ ...m, snooze: true }); }}>Snooze…</MenuItem></>}
+      {folded ? <><MenuSep /><MenuItem icon="more" onClick={showMore}>{MORE_LABEL}</MenuItem></> : <>
+        {appActs.length > 0 && <MenuSep />}
+        {appActs.map((a) => <MenuItem key={a.id} onClick={() => runAct(a)}>{a.label}</MenuItem>)}
+        {run && runAppActs.length > 0 && <MenuSep />}
+        {run && runAppActs.map((a) => <MenuItem key={`run:${a.id}`} onClick={() => { onClose(); void runRowAction(run, a.id); }}>{a.label}</MenuItem>)}
+      </>}
+      {hasDanger && <MenuSep />}
+      {canClose && <MenuItem icon="x" onClick={() => { onClose(); void closeRow(e); }}>Close</MenuItem>}
+      {dangerActs.map((a) => <MenuItem key={a.id} danger onClick={() => runAct(a)}>{a.label}</MenuItem>)}
+      {run && runDangerActs.map((a) => <MenuItem key={`run:${a.id}`} danger onClick={() => { onClose(); void runRowAction(run, a.id); }}>{a.label}</MenuItem>)}
     </Popover>
   );
 }

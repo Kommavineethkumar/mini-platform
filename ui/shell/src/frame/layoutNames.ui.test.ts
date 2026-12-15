@@ -11,6 +11,7 @@ import { apps, contexts, layout, sidebarCollapsed, toasts, winW } from "../state
 import { columns, emptyLayout, type ViewItem } from "../state/layout";
 import { SAVED_LAYOUTS_KEY, saveCurrentLayout, savedLayouts } from "../state/savedLayouts";
 import { decodeHere, sharedWithMe, team, type Arrangement, type Bundle } from "../state/sharedLayouts";
+import { layoutsOpen } from "./sidebar/PinnedLayouts";
 
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 vi.mock("./layer/FrameLayer", () => ({ FrameLayer: () => null, FrameSlot: () => null, syncFrameLayerNow: () => {} }));
@@ -56,10 +57,11 @@ beforeEach(() => {
   savedLayouts.value = []; toasts.value = [];
   apps.value = [app(TERM, "Terminal"), app(NOTES, "Notes")];
   winW.value = 1400; sidebarCollapsed.value = false;
+  layoutsOpen.value = true; // the sidebar's "Layouts · N" row starts folded; these tests work in the open list
 });
 afterEach(() => {
   act(() => render(null, root)); root.remove();
-  layout.value = emptyLayout(); apps.value = []; contexts.value = null; savedLayouts.value = []; toasts.value = []; team.value = null; sharedWithMe.value = [];
+  layout.value = emptyLayout(); apps.value = []; contexts.value = null; savedLayouts.value = []; toasts.value = []; team.value = null; sharedWithMe.value = []; layoutsOpen.value = false;
   localStorage.removeItem(SAVED_LAYOUTS_KEY);
   vi.useRealTimers(); vi.unstubAllGlobals(); vi.clearAllMocks();
 });
