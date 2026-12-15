@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 import { render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
+import { App, type Host } from "../src/ui/App";
 import { VisualStudio } from "../src/ui/VisualStudio";
 import { draftOf } from "../src/core/blueprints";
 import { Store } from "../src/core/persist";
@@ -32,13 +33,13 @@ it("puts the blocks in canvas order into the generated view", () => {
 it("shows the code beside the canvas, follows a reorder, and opens Code to edit it", async () => {
   const root = document.createElement("div");
   document.body.append(root);
-  const onPreview = vi.fn();
+  const onPreview = vi.fn(), onEditCode = vi.fn();
   const start = draftOf("live");
   const first = { ...block("Card"), text: "Alpha" }, second = { ...block("Button"), text: "Beta" };
   const initial = applyVisual(start, { ...visualOf(start), blocks: [first, second] });
   function Host() {
     const [d, setD] = useState<Draft>(initial);
-    return <VisualStudio draft={d} set={setD} store={new Store(null)} onPreview={onPreview} />;
+    return <VisualStudio draft={d} set={setD} store={new Store(null)} onPreview={onPreview} onEditCode={onEditCode} />;
   }
   try {
     await act(async () => { render(<Host />, root); });
@@ -56,6 +57,52 @@ it("shows the code beside the canvas, follows a reorder, and opens Code to edit 
     await act(async () => { worker?.click(); });
     expect(pre()).toContain("studio.widget.v1");
     await act(async () => { press("Edit as code"); });
-    expect(onPreview).toHaveBeenCalledTimes(1);
+    expect(onEditCode).toHaveBeenCalledTimes(1);
+    expect(onPreview).not.toHaveBeenCalled();
   } finally { act(() => render(null, root)); root.remove(); }
+});
+
+it("previews the current visual draft without opening Code, converting it or losing the editor", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const store = new Store(null);
+  const ask = vi.fn(), loadWorkshop = vi.fn(), save = vi.spyOn(store, "save");
+  const host: Host = { store, fs: null, fsState: Promise.resolve("standalone"), theme: () => "light",
+    onTheme: () => {}, setTitle: () => {}, ask, loadWorkshop };
+  const button = (word: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === word)!;
+  const preview = "Live interactive preview";
+  const click = (word: string) => act(async () => { button(word).focus(); button(word).click(); });
+  const frame = () => root.querySelector<HTMLIFrameElement>('[role="dialog"] iframe');
+  try {
+    await act(async () => render(<App initial={draftOf("focus")} host={host} />, root));
+    await click("Visual");
+    const editor = root.querySelector(".visual-studio");
+    await click(preview);
+    expect(root.querySelector(".bd-title")?.textContent).toBe("Visual");
+    await vi.waitFor(() => expect(frame()?.getAttribute("sandbox")).toBe("allow-scripts"));
+    expect(root.querySelector('[role="dialog"]')?.textContent).toContain("Sample layout only");
+    expect(frame()?.srcdoc).toContain("Make something useful");
+    expect(root.querySelector("textarea.code")).toBeNull();
+    await click("Back to editing");
+    expect(document.activeElement).toBe(button(preview));
+    expect(button("Undo").disabled).toBe(true);
+    expect(save).not.toHaveBeenCalled();
+
+    await act(async () => root.querySelector<HTMLElement>('[aria-label="Hero: Make something useful"]')!.click());
+    const content = root.querySelector<HTMLTextAreaElement>(".studio-inspector textarea")!;
+    await act(async () => {
+      content.value = "Pilot review on Friday";
+      content.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click(preview);
+    expect(frame()?.srcdoc).toContain("Pilot review on Friday");
+    expect(frame()?.srcdoc).not.toContain("Make something useful");
+    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(frame()).toBeNull();
+    expect(document.activeElement).toBe(button(preview));
+    expect(root.querySelector(".visual-studio")).toBe(editor);
+    expect(root.querySelector(".studio-inspector textarea")).toBe(content);
+    expect(content.value).toBe("Pilot review on Friday");
+    expect(ask).not.toHaveBeenCalled();
+    expect(loadWorkshop).not.toHaveBeenCalled();
+  } finally { render(null, root); root.remove(); }
 });

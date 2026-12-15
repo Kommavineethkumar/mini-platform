@@ -24,12 +24,14 @@ export function VisualStudio({
   store,
   actions = [],
   onPreview,
+  onEditCode,
 }: {
   draft: Draft;
   set(d: Draft): void;
   store: Store;
   actions?: InstalledAction[];
-  onPreview(): void;
+  onPreview(snapshot: Draft): void;
+  onEditCode?(): void;
 }) {
   const visual = useMemo(() => visualOf(draft), [draft]);
   const [selected, select] = useState<string | null>(null);
@@ -304,10 +306,7 @@ export function VisualStudio({
             </ToolbarButton>
             <ToolbarButton
               kind="primary"
-              onClick={() => {
-                if (!draft.visual) set(applyVisual(draft, visual));
-                onPreview();
-              }}
+              onClick={() => onPreview(applyVisual(draft, visual))}
             >
               Live interactive preview
             </ToolbarButton>
@@ -496,10 +495,10 @@ export function VisualStudio({
               visual={visual}
               index={codeFile}
               onIndex={setCodeFile}
-              onEdit={() => {
+              onEdit={onEditCode && (() => {
                 if (!draft.visual) set(applyVisual(draft, visual));
-                onPreview();
-              }}
+                onEditCode();
+              })}
             />
           )}
         </div>
@@ -532,7 +531,7 @@ function GeneratedCode({
   visual: VisualProject;
   index: number;
   onIndex(i: number): void;
-  onEdit(): void;
+  onEdit?(): void;
 }) {
   const files = useMemo(() => generatedFiles(draft, visual), [draft, visual]);
   const at = Math.min(index, files.length - 1);
@@ -552,9 +551,7 @@ function GeneratedCode({
         )}
         <span class="grow" />
         <CopyButton text={() => file.text} label={`Copy ${file.name}`} />
-        <button type="button" class="btn sm" onClick={onEdit}>
-          Edit as code
-        </button>
+        {onEdit && <button type="button" class="btn sm" onClick={onEdit}>Edit as code</button>}
       </div>
       <textarea
         class="code mono ro"

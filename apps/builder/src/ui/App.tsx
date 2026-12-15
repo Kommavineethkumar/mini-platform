@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, EmptyPanel, Icon, Kbd, ListRow, Segmented } from "@mini/kit";
+import { Banner, Button, Chip, Dialog, EmptyPanel, Icon, Kbd, ListRow, Segmented } from "@mini/kit";
 import { blueprint } from "../core/blueprints";
 import { manifestJson } from "../core/generate";
 import { toggleSurface } from "../core/edit";
@@ -124,6 +124,11 @@ export interface Host {
 export function App({ initial, host }: { initial: Draft; host: Host }) {
   const [draft, setDraft] = useState<Draft>(initial);
   const [pane, setPane] = useState<Pane>("compose");
+  // Keep the visual editor mounted. A preview belongs to this revision, not a project that finishes loading later.
+  const [preview, setPreview] = useState<{ source: Draft; snapshot: Draft }>();
+  const visualPreview = pane === "visual" && draft === preview?.source ? preview.snapshot : undefined;
+  const closePreview = () => setPreview(undefined);
+  useEffect(() => { if (preview && !visualPreview) setPreview(undefined); }, [preview, visualPreview]);
   const [lens, setLens] = useState<Lens>("build");
   const [file, setFile] = useState<FileKey>("view");
   const [theme, setTheme] = useState<"light" | "dark">(host.theme());
@@ -271,7 +276,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const showCode = pane === "code";
   const showWidget = pane === "widget";
   const showBot = pane === "bot";
-  const showPreview = showCompose || showCode || showWidget || showBot;
+  const showPreview = showCompose || showCode || showWidget || showBot || !!visualPreview;
   const showReadiness = pane === "readiness";
   const showShip = pane === "ship";
 
@@ -450,7 +455,16 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
             </p>
           )}
 
-          {pane === "visual" && <VisualStudio draft={draft} set={update} store={host.store} actions={loadedActions} onPreview={() => setPane("code")} />}
+          {pane === "visual" && <VisualStudio draft={draft} set={update} store={host.store} actions={loadedActions}
+            onPreview={(snapshot) => setPreview({ source: draft, snapshot })} onEditCode={() => { setLens("build"); setPane("code"); }} />}
+          {visualPreview && <Dialog title="Preview draft" width={840}
+            sub={draft.visual ? "Try it with sample data. Connected actions are simulated." : "Sample layout only. Your project is unchanged."}
+            onClose={closePreview} footer={<Button onClick={closePreview}>Back to editing</Button>}>
+            {previewMod
+              ? <previewMod.PreviewPane draft={visualPreview} theme={theme} onTheme={setTheme}
+                  only={visualPreview.visual?.intent === "bot" ? "simulator" : visualPreview.visual?.intent === "skill" ? "skill" : "view"} />
+              : <p role="status">Loading preview…</p>}
+          </Dialog>}
 
           {pane === "workshop" && hasWorkshop && (
             workshopMod && workshopStore
