@@ -5,7 +5,7 @@
 // The board is always usable. Starting the session adds what a room of people needs while they are together: a host,
 // a countdown, raised hands, reactions, and one card put on screen for everyone. All of that is the SDK's live layer.
 import { memo } from "preact/compat";
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { liveSession, mini, type LiveSession } from "@mini/sdk";
 import {
   AutoChunkSentinel, Banner, Button, CollabStatusPill, DoorwayPresence, doorwayLab, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, Popover, PresenceStack, Spinner,
@@ -15,7 +15,7 @@ import {
   boardOf, isKind, KIND_ICON, KIND_LABEL, laneOf, LANES, LIMITS, oneLine, removalOf, roomOf, summaryOf, validItem, voteId,
   type Card, type CardView, type Item, type Kind, type Lane, type LaneView, type Opening,
 } from "./model";
-import { copyText, explain, ME, useRoom } from "./rooms";
+import { copyText, explain, ME, useRoom, type Room } from "./rooms";
 
 type Order = "written" | "votes";
 const ORDERS: { value: Order; label: string }[] = [{ value: "written", label: "Oldest first" }, { value: "votes", label: "Most votes first" }];
@@ -30,7 +30,10 @@ const menuAt = (e: MouseEvent): MenuAt => {
 
 interface Notice { text: string; tone: "ok" | "error" }
 
+interface CardMenuTarget { room: Room<Item>; role: string; seq: number; card: Card }
+
 interface CardActions {
+  menuTarget(c: CardView): CardMenuTarget | undefined;
   vote(c: CardView): void;
   move(c: CardView, lane: string): void;
   rewrite(c: CardView, text: string): void;
@@ -40,13 +43,43 @@ interface CardActions {
 }
 
 type LaneOption = { value: string; label: string };
+type CardMenu = { at: MenuAt; target: CardMenuTarget; options: LaneOption[] };
 
 interface CardProps { view: CardView; laneOptions: LaneOption[]; lane: Lane; readonly: boolean; onScreen: boolean; canShow: boolean; act: CardActions }
 
 const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act }: CardProps) {
   const [draft, setDraft] = useState<string | null>(null);
-  // Kept here, not in the session, so opening one card's menu re-renders only that card.
-  const [menu, setMenu] = useState<MenuAt | null>(null);
+  // The menu acts on exactly the card and role it was opened for, not whichever view arrives next.
+  const [menu, setMenu] = useState<CardMenu | null>(null);
+  const menuRef = useRef<{ menu: CardMenu; stopWatchingAccess: () => void } | null>(null);
+  const currentMenu = (chosen: CardMenu) => {
+    const target = act.menuTarget(view);
+    return menuRef.current?.menu === chosen && chosen.options === laneOptions && !!target &&
+      chosen.target.room === target.room && chosen.target.role === target.role && chosen.target.seq === target.seq && chosen.target.card === target.card;
+  };
+  const closeMenu = (chosen: CardMenu) => {
+    const current = menuRef.current;
+    if (current?.menu !== chosen) return;
+    menuRef.current = null;
+    current.stopWatchingAccess();
+    setMenu(null);
+  };
+  const shownMenu = menu && !readonly && currentMenu(menu) ? menu : null;
+  useLayoutEffect(() => { if (menu && !shownMenu) closeMenu(menu); }, [menu, shownMenu]);
+  useLayoutEffect(() => () => {
+    const current = menuRef.current;
+    menuRef.current = null;
+    current?.stopWatchingAccess();
+  }, []);
+  const toggleMenu = (event: MouseEvent) => {
+    if (menuRef.current) { closeMenu(menuRef.current.menu); return; }
+    const target = act.menuTarget(view);
+    if (!target) return;
+    const next = { at: menuAt(event), target, options: laneOptions };
+    // Retire at the access event, even if a regrant arrives before the next paint.
+    menuRef.current = { menu: next, stopWatchingAccess: target.room.subscribe("access", () => closeMenu(next)) };
+    setMenu(next);
+  };
   const { card } = view;
   const short = oneLine(card.text, 40);
   const save = () => {
@@ -55,11 +88,14 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
     setDraft(null);
   };
   const votes = view.votes === 1 ? "1 vote" : `${view.votes} votes`;
-  // Each row closes the menu first, then acts.
-  const pick = (run: () => void) => () => { setMenu(null); run(); };
+  // Recheck synchronously too: a role or a teammate's edit may arrive before the menu repaints.
+  const pick = (run: () => void) => () => {
+    if (!shownMenu || !currentMenu(shownMenu)) return;
+    closeMenu(shownMenu); run();
+  };
 
   return (
-    <li class={`card${onScreen ? " on" : ""}${menu ? " menu-open" : ""}`} onPointerDown={() => act.look(view.id)} onFocusIn={() => act.look(view.id)}>
+    <li class={`card${onScreen ? " on" : ""}${shownMenu ? " menu-open" : ""}`} onPointerDown={() => act.look(view.id)} onFocusIn={() => act.look(view.id)}>
       {draft === null ? (
         <p class="card-text">{card.text}</p>
       ) : (
@@ -83,12 +119,12 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
         </button>
         {!readonly && draft === null && (
           <span class="card-more">
-            <IconButton icon="more" label={`More for ${short}`} haspopup="menu" expanded={menu !== null} onClick={(e) => setMenu(menu ? null : menuAt(e))} />
+            <IconButton icon="more" label={`More for ${short}`} haspopup="menu" expanded={shownMenu !== null} onClick={toggleMenu} />
           </span>
         )}
       </div>
-      {menu && (
-        <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="Card options" onClose={() => setMenu(null)}>
+      {shownMenu && (
+        <Popover x={shownMenu.at.x} y={shownMenu.at.y} width={MENU_WIDTH} label="Card options" onClose={() => closeMenu(shownMenu)}>
           {canShow && (
             <MenuItem icon={onScreen ? "eyeoff" : "eye"} onClick={pick(() => act.show(onScreen ? null : view.id))}>{onScreen ? "Take off screen" : "Show to everyone"}</MenuItem>
           )}
@@ -244,6 +280,13 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
   const lastLookRef = useRef<{ live: LiveSession | null; id: string | null }>({ live: null, id: null });
 
   const act = useMemo<CardActions>(() => ({
+    menuTarget(c) {
+      const r = ctxRef.current.room;
+      if (!r || r.readOnly || (r.status !== "live" && r.status !== "offline")) return;
+      const entry = r.get(c.id);
+      if (!entry || entry.value !== c.card) return;
+      return { room: r, role: r.scope.role, seq: entry.seq, card: c.card };
+    },
     vote(c) {
       const { room: r, entries, me: self } = ctxRef.current;
       if (!r) return;

@@ -60,13 +60,29 @@ const twoCards = () => [
 ];
 
 function fakeRoom(entries: unknown[]) {
-  return {
-    scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by },
-    status: "ready", readOnly: false,
-    entries: () => entries, arrangement: () => ({}), presence: () => [], subscribe: () => () => {},
-    get: () => undefined, close: vi.fn(),
+  let rows = (entries as { id: string; value: Record<string, unknown> }[]).map(row => ({ ...row, seq: 1 }));
+  const listeners = new Map<string, Set<() => void>>();
+  const room = {
+    scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by, role: "member" },
+    status: "live", readOnly: false as boolean,
+    entries: () => rows, arrangement: () => ({}), presence: () => [], subscribe: (kind: string, fn: () => void) => {
+      const set = listeners.get(kind) ?? new Set();
+      listeners.set(kind, set); set.add(fn);
+      return () => { set.delete(fn); };
+    },
+    get: (id: string) => rows.find(row => row.id === id), close: vi.fn(),
+    accessListeners: () => listeners.get("access")?.size ?? 0,
+    setRole(role: "viewer" | "member") {
+      room.readOnly = role === "viewer"; room.scope.role = role;
+      listeners.get("access")?.forEach(fn => fn());
+    },
+    revise(id: string, text: string, numbered = true) {
+      rows = rows.map(row => row.id === id ? { ...row, seq: row.seq + Number(numbered), value: { ...row.value, text } } : row);
+      listeners.get("change")?.forEach(fn => fn());
+    },
     patch: vi.fn(async () => {}), batch: vi.fn(async () => {}), update: vi.fn(async () => {}),
   };
+  return room;
 }
 
 let root: HTMLDivElement;
@@ -171,4 +187,106 @@ it("has nothing to sort or copy on an empty board", async () => {
   expect(readout).toBe("Brainstorm");
   await click(named(header(), "More"));
   expect(items().map((i) => i.textContent?.trim())).toEqual(["Show people"]);
+});
+
+it("retires a card menu when edit access is lost and does not restore it when access returns", async () => {
+  const room = await open();
+  await click(named(cardOf("Customer day"), "More for Customer day"));
+  expect(item("Move to Shortlist")).toBeDefined();
+  await act(() => { room.setRole("viewer"); });
+  expect(item("Move to Shortlist")).toBeUndefined();
+  expect(item("Edit")).toBeUndefined();
+  expect(item("Delete")).toBeUndefined();
+  expect(card("Customer day")?.querySelector<HTMLButtonElement>("button.vote")?.disabled).toBe(true);
+  expect(card("Customer day")).toBeDefined();
+  expect(room.patch).not.toHaveBeenCalled();
+  await act(() => { room.setRole("member"); });
+  expect(items()).toEqual([]);
+  await click(named(cardOf("Customer day"), "More for Customer day"));
+  await click(item("Move to Shortlist"));
+  expect(room.patch).toHaveBeenCalledTimes(1);
+  expect(room.patch).toHaveBeenCalledWith("c2", { lane: "shortlist" }, expect.objectContaining({ text: "Customer day" }));
+});
+
+it("does not dispatch a retained Shortlist control after the exact role changed before repaint", async () => {
+  const room = await open();
+  await click(named(cardOf("Customer day"), "More for Customer day"));
+  const stale = item("Move to Shortlist");
+  expect(stale).toBeDefined();
+  await act(() => { room.setRole("viewer"); stale?.click(); });
+  expect(room.patch).not.toHaveBeenCalled();
+  expect(items()).toEqual([]);
+});
+
+it("does not reopen the menu when access is lost and restored in one update", async () => {
+  const room = await open();
+  const more = () => named(cardOf("Customer day"), "More for Customer day");
+  await click(more());
+  expect(item("Move to Shortlist")).toBeDefined();
+  await act(() => { room.setRole("viewer"); room.setRole("member"); });
+  expect(card("Customer day")).toBeDefined();
+  expect(more()?.getAttribute("aria-expanded")).toBe("false");
+  expect(items()).toEqual([]);
+  expect(room.patch).not.toHaveBeenCalled();
+});
+
+it("never dispatches a retained Shortlist option across an access loss and immediate regrant", async () => {
+  const room = await open();
+  const more = () => named(cardOf("Customer day"), "More for Customer day");
+  const listeners = room.accessListeners();
+  await click(more());
+  const stale = item("Move to Shortlist")!;
+  expect(stale).toBeDefined();
+  await act(() => { room.setRole("viewer"); room.setRole("member"); stale.click(); });
+  expect(room.patch).not.toHaveBeenCalled();
+  expect(items()).toEqual([]);
+  expect(room.accessListeners()).toBe(listeners);
+
+  await click(more());
+  await click(item("Move to Shortlist"));
+  expect(room.patch).toHaveBeenCalledTimes(1);
+  expect(room.patch).toHaveBeenCalledWith("c2", { lane: "shortlist" }, expect.objectContaining({ text: "Customer day" }));
+  expect(room.accessListeners()).toBe(listeners);
+});
+
+it("stops watching card menu access on ordinary close and session unmount", async () => {
+  const room = await open();
+  const more = () => named(cardOf("Customer day"), "More for Customer day");
+  const listeners = room.accessListeners();
+  await click(more());
+  expect(room.accessListeners()).toBe(listeners + 1);
+  await act(() => { item("Move to Shortlist")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  expect(items()).toEqual([]);
+  expect(room.accessListeners()).toBe(listeners);
+  await click(more());
+  expect(room.accessListeners()).toBe(listeners + 1);
+  await act(() => render(null, root));
+  expect(room.accessListeners()).toBe(0);
+});
+
+it("retires the old review choice when a teammate changes the exact card; fresh More works for the revision", async () => {
+  const room = await open();
+  await click(named(cardOf("Customer day"), "More for Customer day"));
+  const stale = item("Move to Shortlist");
+  expect(stale).toBeDefined();
+  await act(() => { room.revise("c2", "Customer day with written notes"); stale?.click(); });
+  expect(room.patch).not.toHaveBeenCalled();
+  expect(items()).toEqual([]);
+  await click(named(cardOf("Customer day with written notes"), "More for Customer day with written notes"));
+  await act(() => { room.revise("c2", "Customer day with new logistics", false); });
+  expect(item("Move to Shortlist")).toBeUndefined();
+  await click(named(cardOf("Customer day with new logistics"), "More for Customer day with new logistics"));
+  await click(item("Move to Shortlist"));
+  expect(room.patch).toHaveBeenCalledTimes(1);
+  expect(room.patch).toHaveBeenCalledWith("c2", { lane: "shortlist" }, expect.objectContaining({ text: "Customer day with new logistics" }));
+});
+
+it("never takes focus from an unrelated current control while permission changes", async () => {
+  const room = await open();
+  const outside = named(header(), "All sessions")!;
+  await click(named(cardOf("Customer day"), "More for Customer day"));
+  outside.focus();
+  expect(document.activeElement).toBe(outside);
+  await act(() => { room.setRole("viewer"); });
+  expect(document.activeElement).toBe(outside);
 });
