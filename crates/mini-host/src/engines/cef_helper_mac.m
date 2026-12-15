@@ -1256,6 +1256,8 @@ typedef enum {
 //  * A resolve must name the tab that owns the entry; another tab's answer is refused.
 //  * When the tab closes (asked for, or by itself) or the helper quits, every held callback of it is cancelled
 //    (cont with "no") so the page's script is released.
+//  * A "Leave this page?" question (beforeunload) is held the same way, but giving up on it means "leave", never
+//    "stay": a cancel, a closing tab, a full table or a host that cannot be told all let the navigation go ahead.
 //  * When CEF says the dialog state was reset (a navigation, a crash) the callback is dropped without answering,
 //    because CEF has already cancelled it. The host is told, so it forgets the request. CEF's "dialog closed" call is
 //    ignored: every answer has already removed its own entry.
@@ -1312,15 +1314,21 @@ static void held_finish(NSDictionary *entry, BOOL answer, BOOL accept, NSString 
   cb->base.release(&cb->base);
 }
 
-// Answers one held dialog for the host. OP_GONE when it is no longer held (cancelled, answered, or the tab closed
-// first), OP_BAD_ARGS when it belongs to another tab.
-static OpStatus held_resolve(NSNumber *cb_id, NSString *tab, BOOL accept, NSString *text) {
+// The answer given when nobody answers a held dialog: "no" for a script dialog, "leave" for a leave-page question so a
+// navigation or close is never stuck behind it.
+static BOOL held_cancel_accept(NSDictionary *entry) {
+  return [entry[@"beforeunload"] boolValue];
+}
+
+// Answers one held dialog for the host (`cancel` gives the cancel answer instead of `accept`). OP_GONE when it is no
+// longer held (cancelled, answered, or the tab closed first), OP_BAD_ARGS when it belongs to another tab.
+static OpStatus held_resolve(NSNumber *cb_id, NSString *tab, BOOL cancel, BOOL accept, NSString *text) {
   NSNumber *key = @(cb_id.longLongValue);
   NSDictionary *entry = g_held[key];
   if (!entry) return OP_GONE;
   if (![entry[@"id"] isEqualToString:tab]) return OP_BAD_ARGS;
   [g_held removeObjectForKey:key];
-  held_finish(entry, YES, accept, text);
+  held_finish(entry, YES, cancel ? held_cancel_accept(entry) : accept, text);
   return OP_OK;
 }
 
@@ -1334,7 +1342,7 @@ static NSArray<NSNumber *> *held_remove_tab(NSString *tab, BOOL answer) {
     if (![entry[@"id"] isEqualToString:tab]) continue;
     [g_held removeObjectForKey:key];
     [removed addObject:key];
-    held_finish(entry, answer, NO, nil);
+    held_finish(entry, answer, held_cancel_accept(entry), nil);
   }
   return removed;
 }
@@ -1344,7 +1352,7 @@ static void held_cancel_all(void) {
   for (NSNumber *key in [g_held allKeys]) {
     NSDictionary *entry = g_held[key];
     [g_held removeObjectForKey:key];
-    held_finish(entry, YES, NO, nil);
+    held_finish(entry, YES, held_cancel_accept(entry), nil);
   }
 }
 
@@ -1385,6 +1393,50 @@ static int CEF_CALLBACK jd_on_jsdialog(cef_jsdialog_handler_t *self_base, cef_br
     callback->base.release(&callback->base);
     if (suppress_message) *suppress_message = 1;
     return 0;
+  }
+  return 1;
+}
+
+// Answers a leave-page question with "leave" right away (one that cannot be held). The callback is only borrowed.
+static void jd_leave_now(cef_jsdialog_callback_t *callback) {
+  cef_string_t input;
+  cef_str_set_ns(&input, @"");
+  callback->cont(callback, 1, &input);
+  p_cef_string_utf16_clear(&input);
+}
+
+// A page with an `onbeforeunload` handler (and a user click) asks "Leave this page?" before a navigation, reload or
+// close. Held and told to the host exactly like a script dialog, kind "beforeunload": accept = leave, no = stay.
+// Never returns 0: that would make CEF open its own native window. Anything that cannot be held leaves the page.
+static int CEF_CALLBACK jd_on_before_unload_dialog(cef_jsdialog_handler_t *self_base, cef_browser_t *browser,
+                                                   const cef_string_t *message_text, int is_reload,
+                                                   cef_jsdialog_callback_t *callback) {
+  (void)browser;
+  MiniJsDialogHandler *self = (MiniJsDialogHandler *)self_base;
+  if (!callback) return 1;
+  NSString *tab = [NSString stringWithUTF8String:self->page_id];
+  if (!g_held) g_held = [NSMutableDictionary new];
+  if (g_quitting || !tab || g_held.count >= MAX_HELD_DIALOGS) {
+    jd_leave_now(callback);
+    return 1;
+  }
+  long long cb_id = ++g_held_next_id;
+  callback->base.add_ref(&callback->base);  // the callback is only borrowed for this call; keep it until answered
+  NSNumber *key = @(cb_id);
+  g_held[key] = @{@"id": tab, @"cb": [NSValue valueWithPointer:callback], @"beforeunload": @YES};
+  BOOL told_host = send_event_json(@{
+    @"event": @"dialog",
+    @"id": tab,
+    @"cbId": @(cb_id),
+    @"kind": @"beforeunload",
+    @"message": clip_dialog_text(ns_from_cef(message_text)),
+    @"isReload": @(is_reload != 0),
+  });
+  if (!told_host) {
+    // Nobody could ever answer, so let the page go now instead of leaving the navigation stuck.
+    [g_held removeObjectForKey:key];
+    jd_leave_now(callback);
+    callback->base.release(&callback->base);
   }
   return 1;
 }
@@ -1592,9 +1644,9 @@ static MiniClient *mini_client_create(const char *page_id, uint64_t page_key, in
   jd->handler.base.has_one_ref = jd_has_one_ref;
   jd->handler.base.has_at_least_one_ref = jd_has_at_least_one_ref;
   jd->handler.on_jsdialog = jd_on_jsdialog;
+  jd->handler.on_before_unload_dialog = jd_on_before_unload_dialog;
   jd->handler.on_reset_dialog_state = jd_on_reset_dialog_state;
   jd->handler.on_dialog_closed = jd_on_dialog_closed;
-  // on_before_unload_dialog stays unset on purpose: leaving a page with a "leave site?" box is a later phase.
   jd->ref_count = 1;
   strlcpy(jd->page_id, page_id, sizeof(jd->page_id));
 
@@ -2142,14 +2194,15 @@ static OpStatus run_op(NSDictionary *cmd) {
         client->pending_inspect_y = iy;
       }
     } else if ([op isEqualToString:@"resolveDialog"] || [op isEqualToString:@"cancelPrompt"]) {
-      // The host answers (or gives up on) a dialog this helper holds. `cancelPrompt` is the same as answering "no".
+      // The host answers (or gives up on) a dialog this helper holds. `cancelPrompt` gives the cancel answer: "no" for
+      // a script dialog, "leave" for a leave-page question.
       NSNumber *cb_id = [cmd[@"cbId"] isKindOfClass:[NSNumber class]] ? cmd[@"cbId"] : nil;
       BOOL answers = [op isEqualToString:@"resolveDialog"];
       if (!cb_id) {
         status = OP_BAD_ARGS;
       } else {
         NSString *text = [cmd[@"text"] isKindOfClass:[NSString class]] ? cmd[@"text"] : @"";
-        status = held_resolve(cb_id, pageId, answers && [cmd[@"accept"] boolValue], answers ? text : @"");
+        status = held_resolve(cb_id, pageId, !answers, [cmd[@"accept"] boolValue], answers ? text : @"");
       }
     } else if ([op isEqualToString:@"find"]) {
       if (!host) {

@@ -506,7 +506,7 @@ const DIALOG_WORDS: Record<DialogPrompt["dialog"], { title: (h: string) => strin
   alert: { title: (h) => `${h} says`, ok: "Close" },
   confirm: { title: (h) => `${h} asks`, ok: "Continue", cancel: "Cancel" },
   prompt: { title: (h) => `${h} asks`, ok: "Continue", cancel: "Cancel" },
-  beforeunload: { title: () => "Leave this page?", ok: "Leave page", cancel: "Stay on page" },
+  beforeunload: { title: () => "Leave this page?", ok: "Leave", cancel: "Stay" },
 };
 
 /**

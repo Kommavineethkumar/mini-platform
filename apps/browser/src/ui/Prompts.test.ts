@@ -193,8 +193,13 @@ describe("JavaScript dialogs", () => {
     render(null, root);
     await mount(h(PageDialog, { prompt: dlg("beforeunload", { message: "" }), host: "a.example" }));
     expect(document.body.textContent).toContain("Leave this page?");
-    await click("Stay on page");
+    expect(document.body.textContent).toContain("Changes you made may not be saved.");
+    await click("Stay");
     expect(wv.answerDialog).toHaveBeenLastCalledWith("wv1", "d1", false, undefined);
+    render(null, root);
+    await mount(h(PageDialog, { prompt: dlg("beforeunload", { message: "" }), host: "a.example" }));
+    await click("Leave");
+    expect(wv.answerDialog).toHaveBeenLastCalledWith("wv1", "d1", true, undefined);
   });
 });
 

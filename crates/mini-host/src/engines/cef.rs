@@ -1371,6 +1371,15 @@ fn safe_answer(kind: PromptKind) -> Answer {
     }
 }
 
+/// The answer a dialog nobody answered gets at its backstop: the safe "no" of [`safe_answer`], except a "Leave this
+/// page?" question, which leaves so the navigation (or close) behind it is never stuck for good.
+fn dialog_backstop_answer(prompt: &Prompt) -> Answer {
+    if prompt.extra.get("kind").and_then(Value::as_str) == Some("beforeunload") {
+        return Answer::Dialog { accept: true, text: None };
+    }
+    safe_answer(PromptKind::Dialog)
+}
+
 /// How long the host waits for a script's answer. The helper gives up on a script at 15 s (`MINI_EVAL_DEADLINE_MS`)
 /// and says so by name, so this longer wait only matters when the helper is too stuck to answer at all.
 const EVAL_REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
@@ -2745,7 +2754,8 @@ impl CefRuntime {
     }
 
     /// Lets a page go on when the host cannot ask a person about its dialog (the page is not one this host knows, or it
-    /// is asleep). The page's script sees "cancel". The helper answers "gone" if it let go of the dialog already.
+    /// is asleep). The page's script sees "cancel" (a "Leave this page?" question leaves). The helper answers "gone" if
+    /// it let go of the dialog already.
     fn cancel_held_dialog(self: &Arc<Self>, id: &str, cb_id: u64) {
         let (me, id) = (Arc::downgrade(self), id.to_owned());
         self.spawn_task(async move {
@@ -2773,22 +2783,23 @@ impl CefRuntime {
     }
 
     /// A page opened a dialog: give it a request id, tell the app, and start its backstop timer. A page that is asleep or
-    /// gone cannot show a card, so its script is let go instead.
+    /// gone cannot show a card, so its script is let go instead (a "Leave this page?" question then leaves).
     fn on_dialog(self: &Arc<Self>, id: &str, app_id: &str, v: &Value) {
         let Some(cb_id) = v.get("cbId").and_then(Value::as_u64) else { return };
+        let kind = match v.get("kind").and_then(Value::as_str) {
+            Some("confirm") => "confirm",
+            Some("prompt") => "prompt",
+            Some("beforeunload") => "beforeunload",
+            _ => "alert",
+        };
         let issued = self.with_live_auto(id, |auto| {
-            (auto.clone(), auto.add_prompt(PromptKind::Dialog, &cb_id.to_string(), json!({})))
+            (auto.clone(), auto.add_prompt(PromptKind::Dialog, &cb_id.to_string(), json!({ "kind": kind })))
         });
         let Some((auto, request)) = issued else {
             self.cancel_held_dialog(id, cb_id);
             return;
         };
         let text = |key: &str| v.get(key).and_then(Value::as_str).unwrap_or("").chars().take(MAX_DIALOG_TEXT).collect::<String>();
-        let kind = match v.get("kind").and_then(Value::as_str) {
-            Some("confirm") => "confirm",
-            Some("prompt") => "prompt",
-            _ => "alert",
-        };
         let mut payload = json!({ "id": id, "event": "dialog", "requestId": request, "kind": kind, "message": text("message") });
         if kind == "prompt" {
             payload["defaultText"] = json!(text("defaultText"));
@@ -2825,7 +2836,8 @@ impl CefRuntime {
                 if let Some(prompt) = auto.take_if_due(&request, now) {
                     tracing::debug!(page = %id, "dialog timed out");
                     if let Some(rt) = me.upgrade() {
-                        let _ = rt.finish_dialog(&id, prompt, safe_answer(PromptKind::Dialog)).await;
+                        let answer = dialog_backstop_answer(&prompt);
+                        let _ = rt.finish_dialog(&id, prompt, answer).await;
                     }
                 }
                 return;
@@ -4185,7 +4197,7 @@ mod tests {
             assert!(!ev.payload.contains_key("defaultText"));
             assert_eq!(ev.payload["message"].as_str().unwrap().chars().count(), MAX_DIALOG_TEXT);
             // A kind the host does not know is shown as the plainest dialog.
-            rig.rt.on_helper_event(json!({ "event": "dialog", "id": "cef_1", "cbId": 2, "kind": "beforeunload", "message": "m" }));
+            rig.rt.on_helper_event(json!({ "event": "dialog", "id": "cef_1", "cbId": 2, "kind": "print", "message": "m" }));
             assert_eq!(app_event(&mut rig).unwrap().payload["kind"], "alert");
         }
 
@@ -4393,24 +4405,68 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn a_leave_this_page_question_reaches_its_app_and_stay_keeps_the_page() {
+            let mut rig = rig();
+            rig.rt.on_helper_event(json!({ "event": "dialog", "id": "cef_1", "cbId": 11, "kind": "beforeunload", "message": "", "isReload": false }));
+            let ev = app_event(&mut rig).expect("the app is told about the question");
+            assert_eq!(ev.payload["kind"], "beforeunload");
+            assert!(ev.payload.get("defaultText").is_none(), "only a prompt carries a default text");
+            let request = ev.payload["requestId"].as_str().unwrap().to_owned();
+            assert_eq!(pending_dialogs(&rig.rt, "cef_1"), 1);
+            let stay = answer(&rig, &request, false, None);
+            let cmd = next_cmd(&rig.rx).await;
+            assert_eq!((cmd["op"].as_str(), cmd["cbId"].as_u64(), cmd["accept"].as_bool()), (Some("resolveDialog"), Some(11), Some(false)));
+            rig.rt.on_helper_event(json!({ "event": "ack", "reqId": cmd["reqId"], "ok": true }));
+            assert_eq!(stay.await.unwrap().expect("the answer is accepted"), json!({}));
+            assert_eq!(pending_dialogs(&rig.rt, "cef_1"), 0);
+        }
+
+        #[tokio::test]
+        async fn a_leave_this_page_question_nobody_can_see_is_let_go() {
+            let mut rig = rig();
+            put_tab(&rig.rt, "cef_2", TabLifecycle::Hibernated);
+            rig.rt.on_helper_event(json!({ "event": "dialog", "id": "cef_2", "cbId": 12, "kind": "beforeunload", "message": "" }));
+            // The helper turns a cancelled "Leave this page?" question into "leave".
+            let cmd = next_cmd(&rig.rx).await;
+            assert_eq!((cmd["op"].as_str(), cmd["cbId"].as_u64()), (Some("cancelPrompt"), Some(12)));
+            assert!(app_event(&mut rig).is_none(), "no card for a page nobody can see");
+        }
+
+        #[test]
+        fn only_a_leave_this_page_question_leaves_at_its_backstop() {
+            let prompt = |kind: &str| Prompt {
+                kind: PromptKind::Dialog,
+                session: "1".into(),
+                extra: json!({ "kind": kind }),
+                created: Instant::now(),
+                deadline: Instant::now(),
+            };
+            assert!(matches!(dialog_backstop_answer(&prompt("beforeunload")), Answer::Dialog { accept: true, text: None }));
+            for kind in ["alert", "confirm", "prompt"] {
+                assert!(matches!(dialog_backstop_answer(&prompt(kind)), Answer::Dialog { accept: false, .. }), "{kind}");
+            }
+        }
+
+        #[tokio::test]
         async fn what_nobody_answered_gets_a_no_when_its_backstop_passes() {
             // `MINI_PROMPT_BACKSTOP_MS` is read once per process, so this runs the check in its own process with a short
             // backstop. The child below is the real test.
             let exe = std::env::current_exe().unwrap();
             // The test program lists tests without the crate's own name, which `module_path!` starts with.
             let module = module_path!().split_once("::").map_or("", |(_, rest)| rest);
-            let name = format!("{module}::an_unanswered_dialog_is_answered_no_by_its_backstop");
+            let no = format!("{module}::an_unanswered_dialog_is_answered_no_by_its_backstop");
+            let leave = format!("{module}::an_unanswered_leave_this_page_question_leaves_at_its_backstop");
             let out = tokio::task::spawn_blocking(move || {
                 std::process::Command::new(exe)
                     .env("MINI_PROMPT_BACKSTOP_MS", "300")
-                    .args(["--exact", name.as_str(), "--ignored", "--test-threads=1"])
+                    .args(["--exact", no.as_str(), leave.as_str(), "--ignored", "--test-threads=1"])
                     .output()
             })
             .await
             .unwrap()
             .expect("the test program can be started again");
             assert!(out.status.success(), "child failed:\n{}", String::from_utf8_lossy(&out.stdout));
-            assert!(String::from_utf8_lossy(&out.stdout).contains("1 passed"), "the child test must really have run");
+            assert!(String::from_utf8_lossy(&out.stdout).contains("2 passed"), "the child tests must really have run");
         }
 
         #[ignore = "started by what_nobody_answered_gets_a_no_when_its_backstop_passes, with a short backstop"]
@@ -4432,6 +4488,19 @@ mod tests {
             let late = answer(&rig, &request, true, None).await.unwrap().unwrap_err();
             assert_eq!(late.code, ErrorCode::NotFound, "after the backstop the request is finished");
             assert!(nothing_sent(&rig), "exactly one answer reaches the engine");
+        }
+
+        #[ignore = "started by what_nobody_answered_gets_a_no_when_its_backstop_passes, with a short backstop"]
+        #[tokio::test]
+        async fn an_unanswered_leave_this_page_question_leaves_at_its_backstop() {
+            let mut rig = rig();
+            let request = raise(&mut rig, 13, "beforeunload");
+            // Leaving, so the navigation that asked is never stuck for good.
+            let cmd = next_cmd(&rig.rx).await;
+            assert_eq!((cmd["op"].as_str(), cmd["cbId"].as_u64(), cmd["accept"].as_bool()), (Some("resolveDialog"), Some(13), Some(true)));
+            rig.rt.on_helper_event(json!({ "event": "ack", "reqId": cmd["reqId"], "ok": true }));
+            let late = answer(&rig, &request, false, None).await.unwrap().unwrap_err();
+            assert_eq!(late.code, ErrorCode::NotFound, "after the backstop the request is finished");
         }
     }
 }
