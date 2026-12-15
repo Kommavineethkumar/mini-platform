@@ -11,12 +11,12 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
 | Glamorous Toolkit | Moldable | Status |
 | --- | --- | --- |
 | Inspector with custom views (`gtView`), Miller columns | Inspector dock, panes, pin, `defineView({title, when, build, priority})`, views are data (`text code list table tree graph bars treemap`) | Done |
-| Playground (bindings, do-it / print-it / inspect-it) | Play: persistent variables, Run / Print / Run and inspect, step budget, Stop | Done |
+| Playground (bindings, do-it / print-it / inspect-it) | Play: persistent variables, Run, Run and inspect; Run and print and Clear result in the toolbar's More (Mod+P prints), step budget, Stop | Done |
 | Lepiter notebooks (pages, snippets, links, backlinks) | Notebook: text, script and example snippets, `[[links]]`, backlinks, search, markdown import/export | Done (one database, no embedded Wardley maps or slides) |
 | Examples (tests that build objects and document them) | `example(name, fn, {after})`, results reused by dependants, Run all, runnable from notebook pages and by the Agent | Done |
 | Spotter (search everything) | Mod+K: pages, examples, views, files, symbols, actions; fuzzy, grouped | Done |
 | Moldable debugger | Error frames with locals and the marked source line, every local inspectable | Partial: no stepping or edit-and-resume |
-| Coder / code browser | Files, outline, import graph, size map, symbol search (JS/TS, Rust, Python, Go, Markdown) | Partial: regex outlines, read-only, no refactorings |
+| Coder / code browser | Files, outline, import graph, Size map (Code → More), symbol search (JS/TS, Rust, Python, Go, Markdown) | Partial: regex outlines, read-only, no refactorings |
 | Phlow / Mondrian visualisations | Layered graph, treemap, bars, each with an accessible table twin | Partial: no force, radial or custom shapes |
 | AI harness ("objects, not text") | Six Agent actions: `moldable.eval.v1` returns the object's views; pages read/write/search; examples run | Done |
 | Other-language importers | Mini's own host data sources (`fs`, `actions()`) instead of importers | Different by design |

@@ -2,10 +2,14 @@ import { useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Button, IconButton, Popover } from "@mini/kit";
 
-interface Props { label: string; icon: string; /** Show only the icon (the label stays as its name). */ iconOnly?: boolean; children(close: () => void): ComponentChildren }
+interface Props {
+  label: string; icon: string; /** Show only the icon (the label stays as its name). */ iconOnly?: boolean;
+  /** Make the text button the screen's primary (default: a plain button). */ kind?: "primary";
+  children(close: () => void): ComponentChildren;
+}
 
 /** A button that opens a menu of `MenuItem`s below it. */
-export function MenuButton({ label, icon, iconOnly, children }: Props) {
+export function MenuButton({ label, icon, iconOnly, kind, children }: Props) {
   const [at, setAt] = useState<{ x: number; y: number }>();
   const open = (e: MouseEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -14,7 +18,9 @@ export function MenuButton({ label, icon, iconOnly, children }: Props) {
   const close = () => setAt(undefined);
   return (
     <>
-      {iconOnly ? <IconButton icon={icon} label={label} onClick={open} /> : <Button icon={icon} onClick={open}>{label}</Button>}
+      {iconOnly
+        ? <IconButton icon={icon} label={label} haspopup="menu" expanded={!!at} onClick={open} />
+        : <Button kind={kind} icon={icon} haspopup="menu" expanded={!!at} onClick={open}>{label}</Button>}
       {at && <Popover x={at.x} y={at.y} width={200} label={label} onClose={close}>{children(close)}</Popover>}
     </>
   );

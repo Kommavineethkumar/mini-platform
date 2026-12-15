@@ -86,7 +86,7 @@ export function Notebook(p: SurfaceProps) {
       <main class="sf-main">
         {missing && (
           <Banner tone="warn" layout="bleed" role="alert" action={<>
-            <Button kind="primary" size="sm" onClick={() => add(newPage(missing))}>Create page</Button>
+            <Button size="sm" onClick={() => add(newPage(missing))}>Create page</Button>
             <Button size="sm" onClick={() => setMissing(undefined)}>Not now</Button>
           </>}>Page '{missing}' does not exist. Create it?</Banner>
         )}

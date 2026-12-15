@@ -83,6 +83,14 @@ describe("Spotter", () => {
     expect(current.q("article")!.getAttribute("aria-label")).toBe("Orders");
   });
 
+  it("example results read Passed / Not run, not raw ids", async () => {
+    await open();
+    await type("totals");
+    const example = options().find((o) => o.textContent?.includes("totals add up"))!;
+    expect(example.textContent).toContain("Not run");
+    expect(example.textContent).not.toContain("idle");
+  });
+
   it("opens an example on the Examples surface and a tool view on the Tools surface", async () => {
     const t = await open();
     await type("totals");

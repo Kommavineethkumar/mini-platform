@@ -1,15 +1,19 @@
-import { Pill } from "@mini/kit";
+import { Icon } from "@mini/kit";
 import type { ExampleStatus } from "../core/examples";
+import "./status.css";
 
 const LOOK = {
-  pass: { kind: "ok", icon: "check", word: "Passed" },
-  fail: { kind: "danger", icon: "warn", word: "Failed" },
-  running: { kind: "progress", icon: "refresh", word: "Running" },
-  idle: { kind: "neutral", icon: "minus", word: "Not run" },
+  pass: { icon: "check", word: "Passed" },
+  fail: { icon: "warn", word: "Failed" },
+  running: { icon: "refresh", word: "Running" },
+  idle: { icon: "minus", word: "Not run" },
 } as const;
 
-/** Icon and word, never colour alone. */
+/** The plain word for an example's status ("Not run", not "idle"). */
+export const statusWord = (s: ExampleStatus): string => LOOK[s].word;
+
+/** Icon and word, never colour alone; only a failure is coloured. */
 export function StatusPill({ status }: { status: ExampleStatus }) {
   const l = LOOK[status];
-  return <Pill kind={l.kind} icon={l.icon}>{l.word}</Pill>;
+  return <span class="mo-status" data-status={status}><Icon name={l.icon} size={12} /> {l.word}</span>;
 }

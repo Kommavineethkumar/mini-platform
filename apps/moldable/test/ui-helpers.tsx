@@ -50,3 +50,6 @@ export function mount(ui: ComponentChild) {
 export const click = (el: HTMLElement | undefined) => act(() => { el!.click(); });
 export const key = (el: HTMLElement, k: string, init: KeyboardEventInit = {}) =>
   act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...init })); });
+/** A row of the open menu (menus draw outside the mounted host), matched by the start of its text: a shortcut or a `sub`
+ * adds to the row's text. */
+export const menuItem = (text: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.startsWith(text));

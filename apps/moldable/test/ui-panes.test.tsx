@@ -4,7 +4,7 @@ import { Session } from "../src/core/session";
 import { RAW_ID } from "../src/core/views";
 import { defaultView, Pane } from "../src/ui/Pane";
 import { MAX_PANES, pushPane, type PaneState } from "../src/ui/panes";
-import { click, fakeServices, mount, settle } from "./ui-helpers";
+import { click, fakeServices, menuItem, mount, settle } from "./ui-helpers";
 
 const noop = () => {};
 let current: ReturnType<typeof mount> | undefined;
@@ -75,6 +75,49 @@ describe("default tab", () => {
     showPane(services, { not: "an array" });
     await settle();
     expect(selectedTab()).toBe("Mine");
+  });
+});
+
+describe("pane head and tabs", () => {
+  it("a pane shows at most five view tabs and the rest under More views", async () => {
+    const { services, store } = fakeServices();
+    for (const n of [1, 2, 3, 4]) services.session.views.add({ id: `tool:v${n}`, title: `View ${n}`, priority: n, origin: "tool", when: () => true, build: () => ({ kind: "text", text: `v${n}` }) });
+    const all = services.session.views.viewsFor([{ a: 1 }]).map((v) => v.title);
+    expect(all.length).toBeGreaterThanOrEqual(8);
+    showPane(services, [{ a: 1 }]);
+    await settle();
+    const tabs = () => current!.qa('[role="tab"]').map((t) => t.textContent);
+    expect(tabs().length).toBeLessThanOrEqual(5);
+    const hidden = all.filter((t) => !tabs().includes(t));
+    expect(hidden.length).toBeGreaterThan(0);
+    const pick = hidden[hidden.length - 1]!;
+    click(current!.q('button[aria-label="More views"]')!);
+    click(menuItem(pick));
+    await settle();
+    expect(selectedTab()).toBe(pick);
+    expect(tabs()).toContain(pick);
+    expect(tabs().length).toBeLessThanOrEqual(5);
+    expect(store.data.get("pref:tab:Array")).toBe(pick);
+  });
+
+  it("Close other panes is in the pane's More with 2+ panes", async () => {
+    const { services } = fakeServices();
+    let closedOthers = 0;
+    const show = (count: number) => {
+      current = mount(<Pane pane={pane([1])} index={0} count={count} services={services} rev={0} onInspect={noop} onPin={noop} onClose={noop} onCloseOthers={() => { closedOthers++; }} />);
+    };
+    show(1);
+    await settle();
+    click(current!.q('.mo-pane-head button[aria-label="More"]')!);
+    expect(menuItem("Keep this pane open")).not.toBeUndefined();
+    expect(menuItem("Close other panes")).toBeUndefined();
+    current!.unmount();
+    show(2);
+    await settle();
+    click(current!.q('.mo-pane-head button[aria-label="More"]')!);
+    click(menuItem("Close other panes"));
+    expect(closedOthers).toBe(1);
+    expect(current!.q('.mo-pane-head button[aria-label="Close pane"]')).not.toBeNull();
   });
 });
 
