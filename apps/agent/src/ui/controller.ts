@@ -651,6 +651,8 @@ export class Controller {
       void this.publishQueued();
     });
     mini.on("models.changed", () => { void this.loadModels(); });
+    // Optional: older SDK builds and test doubles have no onResync.
+    mini.onResync?.(() => { void this.loadModels(); });
     let wakeLater = readSettings(mini.settings).labsWakeLater;
     let defaultModel = readSettings(mini.settings).model;
     let stainWas = stainOn(mini.settings);

@@ -1057,6 +1057,19 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     return events.subscribe(event, cb);
   }
 
+  /**
+   * `cb()` when events may have been missed: the host dropped some (`events.lagged`) or the socket reconnected (a `hello` after the
+   * first). The first `hello` is only the connection opening, so it is skipped. Refetch what you cache here. Returns the stop function.
+   */
+  function onResync(cb: () => void): () => void {
+    // The shell's mux replays a hello to each new hello listener; a direct socket that is already open has sent its hello.
+    let greeted = !muxEvents && !!events?.connected;
+    const fire = () => { try { cb(); } catch (e) { console.error("[mini] listener failed", e); } };
+    const offLagged = on("events.lagged", fire);
+    const offHello = on("hello", () => { if (greeted) fire(); else greeted = true; });
+    return () => { offLagged(); offHello(); };
+  }
+
   const callerBase: CapCaller = { cap, capStream, request: (m, p, b) => http().request(m, p, b), fetch: (p, init) => http().fetch(p, init) };
   const hostEvent = (t: string, cb: (e: MiniEvent) => void) => { if (!events) throw notReady(); return events.subscribe(t, cb); };
   let cachedUi: { bridge: Bridge; doc: Document | undefined; ui: MiniUi } | null = null;
@@ -1173,7 +1186,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     sendFrameBounds: (id: string, w: number, h: number, scale?: number, viewInstance?: string): boolean => events?.sendFrameBounds?.(id, w, h, scale, viewInstance) ?? false,
     setFramePages: (ids: readonly string[]): boolean => events?.setFramePages?.(ids) ?? false,
 
-    cap, capStream, invoke, invokeOrWait, call, typed, on,
+    cap, capStream, invoke, invokeOrWait, call, typed, on, onResync,
 
     /**
      * Call the host API with the app token: `await mini.request("GET", "/api/v1/status")`. JSON in, JSON out; a `FormData`,

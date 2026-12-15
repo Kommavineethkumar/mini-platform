@@ -66,6 +66,8 @@ mini.ready().then(async () => {
   // What it can touch (core/accessTaken.ts): the person took one of the Dashboard's areas back on the map, or put it back.
   mini.on("access", (c) => store.access(c));
   mini.on("apps.changed", () => { if (store.hidden) store.oweDecls(); else void store.refreshDecls(); });
+  // A dropped event or a reconnect may have hidden an apps change: look again.
+  mini.onResync?.(() => { if (store.hidden) store.oweDecls(); else void store.refreshDecls(); });
   mini.on("activity.appended", (e) => { const a = (e as { activity?: { appId?: string } }).activity; if (a?.appId === "dev.mini.dashboard" && !store.hidden) void store.pullInbox(); });
 
   await store.load();
