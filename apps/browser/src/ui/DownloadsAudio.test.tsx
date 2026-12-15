@@ -297,6 +297,7 @@ it.each(["Remove", "Clear"] as const)("keeps saved Downloads history when %s onl
 
 it("reports when removing a Browser download from saved history cannot be confirmed", async () => {
   live.downloads.value = [{ id: "remove-failure", state: "completed", name: "fixture.pdf", path: "/fixture/fixture.pdf", url: "", startedAt: 1 }];
+  storage.set("browser.downloads", live.downloads.value);
   const save = vi.spyOn(mini.kv, "set").mockRejectedValueOnce(new Error("Fixture storage unavailable"));
   await act(() => render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root));
   await act(() => must(document.querySelector<HTMLButtonElement>('[aria-label="Remove fixture.pdf from the list"]')).click());
@@ -664,9 +665,11 @@ it("waits for a dismissal already saving when Downloads reopens", async () => {
   const read = vi.spyOn(mini.kv, "get");
   live.removeDownload(completed.id);
   await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
-  expect(read).not.toHaveBeenCalledWith("browser.downloads");
+  // Only the dismissal itself may read history until its write settles.
+  const historyReads = () => read.mock.calls.filter(([key]) => key === "browser.downloads");
+  expect(historyReads()).toHaveLength(1);
   await act(async () => { finish(); await delayed; });
-  await vi.waitFor(() => expect(read).toHaveBeenCalledWith("browser.downloads"));
+  await vi.waitFor(() => expect(historyReads()).toHaveLength(2));
   expect(live.downloads.value).toEqual([]);
   expect(storage.get("browser.downloads")).toEqual([]);
 });

@@ -20,11 +20,37 @@ let historyRevision = 0;
 let dismissalWrite: Promise<boolean> | undefined;
 let historyWrite: Promise<boolean> | undefined;
 
-function saveDownloadHistory(mode: "append" | "dismiss" = "append"): Promise<boolean> {
+const downloadHistoryScope = () => {
+  const { account, org, workspace, project } = mini.context ?? {};
+  return { account, org, workspace, project };
+};
+type CompletedDismissal = { id: string; scope: ReturnType<typeof downloadHistoryScope> };
+const currentDownloadHistoryScope = (scope: CompletedDismissal["scope"]) => {
+  const live = downloadHistoryScope();
+  return live.account === scope.account && live.org === scope.org && live.workspace === scope.workspace && live.project === scope.project;
+};
+
+function saveDownloadHistory(mode: "append" | "dismiss" | CompletedDismissal = "append"): Promise<boolean> {
   const snapshot = storable(downloads.value);
   const workspace = mini.context?.workspace;
   const persist = async () => {
     try {
+      if (typeof mode === "object") {
+        if (!currentDownloadHistoryScope(mode.scope)) return false;
+        const storeWorkspace = mode.scope.workspace;
+        const saved = readSavedDownloadRows(await (storeWorkspace === undefined
+          ? mini.kv.get<unknown>(KV.downloads) : mini.kv.get<unknown>(KV.downloads, storeWorkspace)));
+        if (!saved || !currentDownloadHistoryScope(mode.scope) || saved.some(row => row.private)) return false;
+        // A single completed-row dismissal cannot replace the part of history this view hasn't loaded.
+        const rest = saved.filter(row => row.id !== mode.id);
+        const savedIds = new Set(rest.map(row => row.id));
+        const extra = snapshot.filter(row => row.id !== mode.id && !savedIds.has(row.id)).slice(0, Math.max(0, MAX_DOWNLOADS - rest.length));
+        if (rest.length === saved.length && !extra.length) return true;
+        const rows = [...extra, ...rest];
+        if (storeWorkspace === undefined) await mini.kv.set(KV.downloads, rows);
+        else await mini.kv.set(KV.downloads, rows, storeWorkspace);
+        return true;
+      }
       let rows = snapshot;
       if (mode === "append") {
         // A transfer can finish before this view has loaded the saved list.
@@ -43,14 +69,17 @@ function saveDownloadHistory(mode: "append" | "dismiss" = "append"): Promise<boo
   return write;
 }
 
-function saveDismissedHistory() {
+function saveDismissedHistory(completedId?: string) {
   historyRevision++;
-  const write = saveDownloadHistory("dismiss");
+  const completed = completedId === undefined ? undefined : { id: completedId, scope: downloadHistoryScope() };
+  const write = saveDownloadHistory(completed ?? "dismiss");
   dismissalWrite = write;
   void write.then((confirmed) => {
     if (dismissalWrite !== write) return;
     dismissalWrite = undefined;
-    if (!confirmed) quietToast("Browser couldn’t confirm the Downloads list was saved.");
+    if (!confirmed && (!completed || currentDownloadHistoryScope(completed.scope))) {
+      quietToast("Browser couldn’t confirm the Downloads list was saved.");
+    }
   });
 }
 
@@ -161,7 +190,7 @@ const dismissDownload = (id: string) => {
   if (!item) return;
   downloads.value = list.filter(d => d.id !== id);
   // Removing a session-only item must not rewrite or invalidate the saved Downloads list.
-  if (!item.private) saveDismissedHistory();
+  if (!item.private) saveDismissedHistory(item.state === "completed" ? item.id : undefined);
 };
 export const openingDownloads = signal<string[]>([]);
 

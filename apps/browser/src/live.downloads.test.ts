@@ -1,11 +1,12 @@
 // Downloads that belong to a page that went away must not stay "started" for the rest of the session.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("./mini", () => ({ mini: { kv: { get: vi.fn(async () => null), set: vi.fn(async () => undefined) } } }));
+const context = vi.hoisted(() => ({ workspace: undefined as string | undefined }));
+vi.mock("./mini", () => ({ mini: { context, kv: { get: vi.fn(async () => null), set: vi.fn(async () => undefined) } } }));
 vi.mock("./webview", () => ({ wv: { cancelDownload: vi.fn(async () => ({})) } }));
 
 import { mini } from "./mini";
-import { downloads, downloadsUnseen, failDownloadsFor, noteDownload } from "./live";
+import { downloads, downloadsUnseen, failDownloadsFor, noteDownload, removeDownload, toasts } from "./live";
 import type { Download } from "./core/downloads";
 
 const row = (id: string, wvId: string, state: Download["state"]): Download => ({ id, wvId, state, name: `${id}.bin`, url: `https://a.example/${id}`, startedAt: 1 });
@@ -90,3 +91,54 @@ it("keeps live bytes current without writing history or flagging new activity on
     vi.useRealTimers();
   }
 });
+
+it.each(["confirmed", "rejected", "partial", "workspace changed"] as const)(
+  "preserves unrelated saved history when one completed row is removed (%s)", async mode => {
+    vi.useFakeTimers();
+    const keep = row("older", "previous-session", "completed");
+    const removed = row("visible", "this-session", "completed");
+    const running = row("still-running", "this-session", "started");
+    const privateRow = { ...row("private-row", "this-session", "completed"), private: true };
+    let disk: unknown[] = [keep, removed];
+    downloads.value = [removed, running, privateRow];
+    toasts.value = [];
+    context.workspace = "fixture-workspace";
+    let finish!: (contents: unknown[]) => void, fail!: (reason: Error) => void;
+    const first = new Promise<unknown[]>((resolve, reject) => { finish = resolve; fail = reject; });
+    void first.catch(() => {});
+    const get = vi.spyOn(mini.kv, "get").mockReset()
+      .mockImplementationOnce(async () => first).mockImplementation(async () => disk);
+    const write = vi.spyOn(mini.kv, "set").mockClear().mockImplementation(async (_key, value) => { disk = value as unknown[]; });
+    try {
+      removeDownload(removed.id);
+      expect(downloads.peek()).toEqual([running, privateRow]);
+      if (mode === "rejected") fail(new Error("Fixture read unavailable"));
+      else if (mode === "partial") finish([keep, null]);
+      else {
+        if (mode === "workspace changed") context.workspace = "replacement-workspace";
+        finish([keep, removed]);
+      }
+      await vi.advanceTimersByTimeAsync(0);
+      if (mode === "confirmed") {
+        expect(write).toHaveBeenCalledExactlyOnceWith("browser.downloads", [
+          expect.objectContaining({ id: running.id }), keep,
+        ], "fixture-workspace");
+        expect(disk).not.toContainEqual(removed);
+        expect(toasts.peek()).toEqual([]);
+      } else {
+        expect(write).not.toHaveBeenCalled();
+        expect(disk).toEqual([keep, removed]);
+        if (mode !== "workspace changed") expect(toasts.peek().map(t => t.text)).toEqual(["Browser couldn’t confirm the Downloads list was saved."]);
+        else expect(toasts.peek()).toEqual([]);
+      }
+      expect(downloads.peek()).toEqual([running, privateRow]);
+      expect(get).toHaveBeenCalledExactlyOnceWith("browser.downloads", "fixture-workspace");
+    } finally {
+      finish([]);
+      context.workspace = undefined;
+      get.mockReset().mockResolvedValue(null);
+      write.mockReset().mockResolvedValue(undefined);
+      vi.useRealTimers();
+    }
+  },
+);
