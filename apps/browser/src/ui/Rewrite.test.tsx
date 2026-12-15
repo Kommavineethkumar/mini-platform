@@ -71,6 +71,118 @@ it("returns to the exact local Rewrite settings when preparing a result fails, t
   expect(root.querySelector('[role="alert"]')).toBeNull();
 });
 
+const rewriteButton = () => must(root.querySelector<HTMLButtonElement>('.rw-ask button[type="submit"]'), "Rewrite button");
+const goalField = () => must(root.querySelector<HTMLInputElement>('.rw-ask input[type="text"]'), "Rewrite goal");
+const holdFailedPreparation = () => {
+  let refuse!: (error: Error) => void;
+  const reply = new Promise<Awaited<ReturnType<typeof makeRewrite>>>((_, reject) => { refuse = reject; });
+  const fixture = vi.mocked(makeRewrite);
+  fixture.mockClear().mockReturnValueOnce(reply);
+  return {
+    fixture,
+    fail: () => act(async () => { refuse(new Error("Synthetic preparation failure")); await reply.catch(() => {}); }),
+  };
+};
+
+it.each(["shorter", "goal"] as const)("returns owned focus to the exact %s Rewrite retry after preparation fails", async (mode) => {
+  const c = condenser("unused"), f = holdFailedPreparation();
+  const ask = { mode, local: true, ...(mode === "goal" ? { goal: "spaghetti" } : {}) };
+  setAsk("t1", ask);
+  try {
+    await show(c);
+    const submit = rewriteButton();
+    const source = mode === "goal" ? goalField() : submit;
+    if (mode === "goal") expect(source.hasAttribute("autofocus")).toBe(true);
+    source.focus();
+    await act(() => {
+      must(submit.form).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    await vi.waitFor(() => expect(f.fixture).toHaveBeenCalledOnce());
+    expect(source.isConnected).toBe(false);
+    await f.fail();
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).not.toBeNull());
+    expect(document.activeElement).toBe(rewriteButton());
+    expect(rewriteFor("t1", article)?.ask).toEqual(ask);
+    if (mode === "goal") {
+      expect(goalField().value).toBe("spaghetti");
+      expect(goalField().hasAttribute("autofocus")).toBe(false);
+    }
+    expect(f.fixture).toHaveBeenCalledOnce();
+    await rewriteNow();
+    expect(f.fixture.mock.calls.map(([, choices]) => choices)).toEqual([ask, ask]);
+    expect(c.text).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(root.querySelector("h1.rt"));
+  } finally { await f.fail(); }
+});
+
+it.each([false, true])("does not reclaim Goal Rewrite focus after a person moved elsewhere (later blur: %s)", async (blur) => {
+  const c = condenser("unused"), f = holdFailedPreparation();
+  const outside = document.body.appendChild(document.createElement("input"));
+  setAsk("t1", { mode: "goal", goal: "original goal", local: true });
+  try {
+    await show(c);
+    const submit = rewriteButton();
+    submit.focus();
+    await press(submit);
+    await vi.waitFor(() => expect(f.fixture).toHaveBeenCalledOnce());
+    outside.focus();
+    if (blur) outside.blur();
+
+    await f.fail();
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).not.toBeNull());
+    expect(document.activeElement).toBe(blur ? document.body : outside);
+    expect(goalField().hasAttribute("autofocus")).toBe(false);
+    expect(goalField().value).toBe("original goal");
+    expect(f.fixture).toHaveBeenCalledOnce();
+    expect(c.text).not.toHaveBeenCalled();
+  } finally { outside.remove(); await f.fail(); }
+});
+
+it("does not carry a failed Rewrite focus claim to a replacement tab, article or run", async () => {
+  const c = condenser("unused"), f = holdFailedPreparation();
+  const nextArticle = { ...article, title: "Replacement copy at the same address" };
+  setAsk("t1", { mode: "shorter", local: true });
+  try {
+    await show(c);
+    const submit = rewriteButton();
+    submit.focus();
+    await press(submit);
+    await vi.waitFor(() => expect(f.fixture).toHaveBeenCalledOnce());
+
+    await act(() => {
+      openRewrite("t2", nextArticle, false);
+      setAsk("t2", { mode: "shorter", local: true });
+      render(h(RewriteView, { tabId: "t2", article: nextArticle, prefs: DEFAULT_READER, condenser: c, isPrivate: false }), root);
+    });
+    await f.fail();
+    await vi.waitFor(() => expect(rewriteFor("t1", article)?.preparationFailed).toBe(true));
+    expect(document.activeElement).toBe(document.body);
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+
+    f.fixture.mockRejectedValueOnce(new Error("Second synthetic preparation failure"));
+    await act(async () => { await runRewrite("t2", nextArticle.blocks, c, false); });
+    expect(root.querySelector('[role="alert"]')).not.toBeNull();
+    expect(document.activeElement).toBe(document.body);
+    expect(f.fixture).toHaveBeenCalledTimes(2);
+    expect(c.text).not.toHaveBeenCalled();
+  } finally { await f.fail(); }
+});
+
+it("still offers initial Goal autofocus when chosen deliberately after a non-Goal failure", async () => {
+  const c = condenser("unused"), f = holdFailedPreparation();
+  setAsk("t1", { mode: "shorter", local: true });
+  try {
+    await show(c);
+    await press(rewriteButton());
+    await vi.waitFor(() => expect(f.fixture).toHaveBeenCalledOnce());
+    await f.fail();
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).not.toBeNull());
+    await press(byText("button", "For a goal"));
+    expect(goalField().hasAttribute("autofocus")).toBe(true);
+    expect(c.text).not.toHaveBeenCalled();
+  } finally { await f.fail(); }
+});
+
 it.each(["newer settings", "closed"] as const)("ignores an exceptional local Rewrite result after %s", async (change) => {
   let refuse!: (reason: Error) => void;
   const pending = new Promise<Awaited<ReturnType<typeof makeRewrite>>>((_, reject) => { refuse = reject; });

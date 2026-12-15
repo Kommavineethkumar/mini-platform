@@ -33,6 +33,8 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
   const srcEl = useRef<HTMLElement>(null);
   const headEl = useRef<HTMLHeadingElement>(null);
   const askForm = useRef<HTMLFormElement>(null);
+  const retryFocus = useRef<{ from: HTMLElement; tabId: string; article: Article; run: number }>();
+  const goalChoice = useRef<number>();
   const changeFocus = useRef<{ from: HTMLButtonElement; tabId: string; article: Article }>();
   const dropsList = useRef<HTMLUListElement>(null);
   const prevStatus = useRef(st?.status);
@@ -61,6 +63,30 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
     if (prevStatus.current === "working" && status === "ready" && document.activeElement === document.body) headEl.current?.focus();
     prevStatus.current = status;
   }, [status]);
+  useLayoutEffect(() => {
+    const forgetFocus = (event: FocusEvent) => {
+      const focus = retryFocus.current;
+      if (focus && event.target !== focus.from && event.target !== document.body) retryFocus.current = undefined;
+    };
+    document.addEventListener("focusin", forgetFocus);
+    return () => document.removeEventListener("focusin", forgetFocus);
+  }, []);
+  const runId = st?.run;
+  const preparationFailed = st?.preparationFailed;
+  useLayoutEffect(() => {
+    const focus = retryFocus.current;
+    if (!focus) return;
+    if (isPrivate || focus.tabId !== tabId || focus.article !== article || focus.run !== runId) {
+      retryFocus.current = undefined;
+      return;
+    }
+    if (status === "working") return;
+    retryFocus.current = undefined;
+    const active = document.activeElement;
+    if (status !== "asking" || !preparationFailed || focus.from.isConnected ||
+        (active !== document.body && active !== focus.from)) return;
+    askForm.current?.querySelector<HTMLButtonElement>('button[type="submit"]')?.focus({ preventScroll: true });
+  }, [tabId, article, runId, status, preparationFailed, isPrivate]);
   const askMode = st?.ask.mode;
   useLayoutEffect(() => {
     const focus = changeFocus.current;
@@ -93,7 +119,12 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
   const run = () => {
     const current = rewriteFor(tabId, article);
     if (current?.status !== "asking" || (current.ask.mode === "goal" && (composingGoal.peek() || !current.ask.goal?.trim()))) return;
+    const from = document.activeElement;
+    const owned = from instanceof HTMLElement && askForm.current?.contains(from);
     void runRewrite(tabId, article.blocks, condenser, isPrivate);
+    const started = rewriteFor(tabId, article);
+    retryFocus.current = owned && started?.status === "working" && started.run !== current.run
+      ? { from, tabId, article, run: started.run } : undefined;
   };
   const light = (key: string, ids: number[]) => setLit({ key, ids });
   const unlight = (key: string) => setLit((l) => (l?.key === key ? null : l));
@@ -144,10 +175,12 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
           {st.preparationFailed && <p class="rw-note" role="alert">Couldn’t finish this rewrite. Your settings are still here. Try again.</p>}
           <Segmented label="Rewrite it" value={st.ask.mode} items={MODES} onChange={(mode) => {
             if (mode !== "goal") composingGoal.value = false;
+            else if (st.ask.mode !== "goal") goalChoice.current = st.run;
             setAsk(tabId, { ...st.ask, mode });
           }} />
           {st.ask.mode === "goal" && (
-            <Field key={tabId} label="Your goal" value={st.ask.goal ?? ""} placeholder="What do you want from this page?" autoFocus
+            <Field key={tabId} label="Your goal" value={st.ask.goal ?? ""} placeholder="What do you want from this page?"
+              autoFocus={!st.preparationFailed || goalChoice.current === st.run}
               onInput={(goal) => { if (!composingGoal.peek()) updateGoal(goal); }} onCompositionStart={() => { composingGoal.value = true; }}
               onCompositionEnd={(goal) => { updateGoal(goal); composingGoal.value = false; }} />
           )}
