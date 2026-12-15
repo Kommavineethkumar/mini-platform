@@ -155,10 +155,26 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
   };
 
   if (!canEdit && blockers.length === 0) return null;
+  const finder = canEdit && !full && (
+    <div class="dep-add">
+      <span class="tb-ctl dep-find">
+        <Icon name="search" size={13} />
+        <input class="inp sm" type="search" aria-label="Find a task that blocks this one" placeholder="Add a blocker: search tasks" value={query} maxLength={80}
+          onInput={(e) => changeQuery(e.currentTarget.value)}
+          onCompositionStart={startQueryComposition} onCompositionEnd={(e) => finishQueryComposition(e.currentTarget.value)} />
+      </span>
+      {!queryComposing && query.trim() && (
+        matches.length > 0
+          ? <ul class="dep-pick" aria-label="Tasks you can add as a blocker">{matches.map((m) => (
+              <li key={m.id}><button type="button" class="dep-opt" disabled={busy} onClick={() => void add(m)}><Icon name="plus" size={12} /><span class="ell">{m.title}</span></button></li>
+            ))}</ul>
+          : <EmptyPanel size="inline" icon={null} class="tb-flush" title="No other task matches." />
+      )}
+    </div>
+  );
   return (
     <div class="blockers" role="group" aria-label="Blocked by">
-      <div class="cap">{open.length || blockers.length === 0 ? "Blocked by" : "Was blocked by"}</div>
-      {blockers.length === 0 && <EmptyPanel size="inline" icon={null} class="tb-flush" title="Nothing is holding this task up." />}
+      {blockers.length > 0 && <div class="cap">{open.length ? "Blocked by" : "Was blocked by"}</div>}
       {blockers.length > 0 && (
         <ul class="dep-list">
           {blockers.map((b) => {
@@ -169,7 +185,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
                 ? <button type="button" class="dep-t dep-open" title={`Open ${b.title}`} onClick={() => onOpenTask(b.id)}>{b.title}{b.done ? <span class="muted"> · done</span> : null}</button>
                 : <span class="dep-t">{b.title}{b.done ? <span class="muted"> · done</span> : null}</span>}
               {status && <details class="dep-status">
-                <summary>Inspect status</summary>
+                <summary>Why it is waiting</summary>
                 <span>Last confirmed on this board: {status.column} · {status.due ? `Due ${status.due}` : "No due date"}</span>
               </details>}
               {canEdit && <IconButton icon="x" label={`Remove blocker ${b.title}`} size={12} disabled={busy} onClick={() => void remove(b)} />}
@@ -177,23 +193,13 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
           ); })}
         </ul>
       )}
-      {canEdit && !full && (
-        <div class="dep-add">
-          <span class="tb-ctl dep-find">
-            <Icon name="search" size={13} />
-            <input class="inp sm" type="search" aria-label="Find a task that blocks this one" placeholder="Add a blocker: search tasks" value={query} maxLength={80}
-              onInput={(e) => changeQuery(e.currentTarget.value)}
-              onCompositionStart={startQueryComposition} onCompositionEnd={(e) => finishQueryComposition(e.currentTarget.value)} />
-          </span>
-          {!queryComposing && query.trim() && (
-            matches.length > 0
-              ? <ul class="dep-pick" aria-label="Tasks you can add as a blocker">{matches.map((m) => (
-                  <li key={m.id}><button type="button" class="dep-opt" disabled={busy} onClick={() => void add(m)}><Icon name="plus" size={12} /><span class="ell">{m.title}</span></button></li>
-                ))}</ul>
-              : <EmptyPanel size="inline" icon={null} class="tb-flush" title="No other task matches." />
-          )}
-        </div>
-      )}
+      {/* One element either way, so the search field keeps focus and text when the first blocker lands. With no blockers the
+          finder folds behind "Add a blocker"; once there are some it stays open and the summary steps aside. */}
+      <details class="set-disc" open={blockers.length > 0 || undefined}>
+        <summary hidden={blockers.length > 0}>Add a blocker</summary>
+        {blockers.length === 0 && <EmptyPanel size="inline" icon={null} class="tb-flush" title="Nothing is holding this task up." />}
+        {finder}
+      </details>
       {canEdit && full && <div class="muted dep-none">A task can wait on at most {MAX_DEPENDENCIES} others.</div>}
       {supersededRemoval === task && <p class="muted" role="status">The removal was confirmed, but the latest board still shows this blocker.</p>}
       <ErrorNote error={error} />

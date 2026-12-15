@@ -44,7 +44,7 @@ it("lets the sender check whether a teammate accepted an outstanding offer", asy
     reviewer:"lead", people:[{ id:"backup", name:"Backup teammate", email:"backup@fixture.test", role:"member" }],
   });
   await vi.waitFor(() => expect(root.textContent).toContain("Waiting for Backup teammate to accept this review."));
-  const check = find("Check review offer");
+  const check = find("Check offer");
   expect(check?.disabled).toBe(false);
   await act(async () => { check?.click(); check?.click(); });
   await vi.waitFor(() => expect(root.textContent).toContain("Backup teammate accepted coverage for this review."));
@@ -75,11 +75,11 @@ it.each([
   }, storage);
   await vi.waitFor(() => expect(root.textContent).toContain(accepted));
   expect(request.mock.calls).toEqual([["GET", route]]);
-  const check = find("Check review offer");
+  const check = find("Check offer");
   expect(check?.disabled, "the author can check the accepted offer without reopening").toBe(false);
   await act(() => { check?.click(); check?.click(); });
   expect(request.mock.calls).toEqual([["GET", route], ["GET", `${route}/offer`]]);
-  expect(find("Check review offer")?.disabled).toBe(true);
+  expect(find("Check offer")?.disabled).toBe(true);
   expect(root.textContent).toContain(accepted);
 
   await act(() => refuse(new Error("Temporary read refusal")));
@@ -88,19 +88,19 @@ it.each([
 
   for (const earlier of ["offered", "declined"] as const) {
     status = earlier;
-    await click("Check review offer");
-    await vi.waitFor(() => expect(find("Check review offer")?.disabled).toBe(false));
+    await click("Check offer");
+    await vi.waitFor(() => expect(find("Check offer")?.disabled).toBe(false));
     expect(root.textContent).toContain(accepted);
     expect(root.textContent).not.toContain(earlier === "offered" ? "Waiting for Backup teammate" : "Backup teammate declined");
   }
 
   status = terminal;
-  await click("Check review offer");
+  await click("Check offer");
   await vi.waitFor(() => expect(root.textContent).toContain(label));
   expect(root.textContent).not.toContain(accepted);
   expect(root.textContent).not.toContain("Could not check this offer.");
   expect(find("Withdraw offer")).toBeUndefined();
-  expect(find("Check review offer")).toBeUndefined();
+  expect(find("Check offer")).toBeUndefined();
   expect(request.mock.calls).toEqual([["GET", route], ...Array.from({ length: 4 }, () => ["GET", `${route}/offer`])]);
   expect(storage.save).not.toHaveBeenCalled();
   expect(storage.clear).not.toHaveBeenCalled();
@@ -118,7 +118,7 @@ it.each([true, false])("shows an exact decline to the sender with writable=%s", 
     reviewer:"lead", people:[{ id:"backup", name:"Backup teammate", email:"backup@fixture.test", role:"member" }],
   }, storage, true, writable);
   await vi.waitFor(() => expect(root.textContent).toContain("Waiting for Backup teammate to accept this review."));
-  await click("Check review offer");
+  await click("Check offer");
   await vi.waitFor(() => expect(root.textContent).toContain("Backup teammate declined this review offer."));
   expect(root.textContent).not.toMatch(/Waiting for|accepted coverage/);
   expect(root.querySelector("select")?.disabled).toBe(!writable);
@@ -134,7 +134,7 @@ it("does not show another teammate's declined offer to a viewer outside the exac
   const request = vi.fn().mockResolvedValue({ reviewCoverage:2, offer:{ ...offer, status:"declined" } });
   await mount({ request }, "unrelated", task, "rule");
   expect(root.textContent).not.toContain("declined");
-  expect(find("Check review offer")).toBeUndefined();
+  expect(find("Check offer")).toBeUndefined();
   expect(request).toHaveBeenCalledTimes(1);
 });
 
@@ -158,7 +158,7 @@ it("opens a fresh exact task, sends one acceptance, and recovers a lost response
   await click("Accept review");
   await vi.waitFor(() => expect(root.textContent).toContain("Could not confirm the decision"));
   expect(find("Accept review")).toBeUndefined();
-  await click("Check review offer");
+  await click("Check offer");
   await vi.waitFor(() => expect(root.textContent).toContain("You accepted this review"));
   expect(request.mock.calls.filter(([method]) => method === "POST")).toHaveLength(1);
 });
@@ -183,11 +183,11 @@ it.each([
   await vi.waitFor(() => expect(root.textContent).toContain(accepted));
   expect(request.mock.calls).toEqual([["GET", route]]);
 
-  const check = find("Check review offer");
+  const check = find("Check offer");
   expect(check?.disabled, "an accepted backup can recheck without reopening").toBe(false);
   await act(() => { check?.click(); check?.click(); });
   await vi.waitFor(() => expect(loseReply).toBeTypeOf("function"));
-  expect(find("Check review offer")?.disabled).toBe(true);
+  expect(find("Check offer")?.disabled).toBe(true);
   expect(root.textContent).toContain(accepted);
   expect(request.mock.calls).toEqual([["GET", route], ["GET", `${route}/offer`]]);
   await act(() => loseReply?.(new Error("Temporary disconnect")));
@@ -195,18 +195,18 @@ it.each([
   expect(root.textContent).toContain(accepted);
 
   outcome = "earlier";
-  await click("Check review offer");
-  await vi.waitFor(() => expect(find("Check review offer")?.disabled).toBe(false));
+  await click("Check offer");
+  await vi.waitFor(() => expect(find("Check offer")?.disabled).toBe(false));
   expect(root.textContent).toContain(accepted);
   expect(root.textContent).toContain("Could not check this offer.");
   for (const name of ["Open review offer", "Accept review", "Decline review", "Withdraw offer"]) expect(find(name)).toBeUndefined();
 
   outcome = "confirmed";
-  await click("Check review offer");
+  await click("Check offer");
   await vi.waitFor(() => expect(root.textContent).toContain(label));
   expect(root.textContent).not.toContain(accepted);
   expect(root.textContent).not.toContain("Could not check this offer.");
-  expect(find("Check review offer")).toBeUndefined();
+  expect(find("Check offer")).toBeUndefined();
   for (const name of ["Open review offer", "Accept review", "Decline review", "Withdraw offer"]) expect(find(name)).toBeUndefined();
   expect(request.mock.calls).toEqual([["GET", route], ...Array.from({length: 3}, () => ["GET", `${route}/offer`])]);
   expect(storage.save).not.toHaveBeenCalled();
@@ -274,11 +274,11 @@ it("recovers a committed backup acceptance after only the recipient reopens, wit
     const freshBackup = clientFor("backup");
     await mount(freshBackup.client, "backup", saved.task, "rule", undefined, undefined, true, true, reopened);
     await vi.waitFor(() => expect(reopened.textContent).toContain("You accepted this review. The task is still in Review."));
-    expect([...reopened.querySelectorAll("button")].map(button => button.textContent?.trim())).toEqual(["Check review offer"]);
+    expect([...reopened.querySelectorAll("button")].map(button => button.textContent?.trim())).toEqual(["Check offer"]);
     expect(freshBackup.request.mock.calls).toEqual([["GET", coveragePath]]);
 
     expect(root.textContent).toContain("Waiting for Backup teammate");
-    await click("Check review offer");
+    await click("Check offer");
     await vi.waitFor(() => expect(root.textContent).toContain("Backup teammate accepted coverage for this review."));
 
     // Opening a different saved task with the identical title still shows its own pending offer.
@@ -379,7 +379,7 @@ it("pins the chosen teammate and checks an uncertain send without offering anoth
   expect(root.querySelector('[aria-label="Saved task preview"]')?.textContent).toContain(saved.task.notes);
   expect(root.textContent).toContain("Send this saved task for review to Same name (selected@fixture.test)");
   await click("Send review offer");
-  await click("Check sent offer");
+  await click("Check offer again");
   await vi.waitFor(() => expect(root.textContent).toContain("Waiting for Same name"));
   expect(request.mock.calls.filter(([method]) => method === "POST")).toHaveLength(1);
   await click("Withdraw offer");
@@ -410,7 +410,7 @@ it("blocks an old Decline control after an acceptance reply is lost", async () =
     "/tasks/task/review-coverage/offer/accept",
   ]);
   expect(root.textContent).toContain("Could not confirm the decision");
-  await click("Check review offer");
+  await click("Check offer");
   expect(request.mock.calls.filter(([method]) => method === "POST")).toHaveLength(1);
   await vi.waitFor(() => expect(find("Open review offer")).toBeDefined());
 });
@@ -438,11 +438,11 @@ it("P104 checks the declined original offer instead of attaching to a later one"
   await click("Preview review offer");
   await click("Send review offer");
   // On the old UI this read would pick the later active offer from the same sender.
-  if (find("Check active offer")) await click("Check active offer"); else await click("Check sent offer");
+  if (find("Check active offer")) await click("Check active offer"); else await click("Check offer again");
   await vi.waitFor(() => expect(root.textContent).toContain("Could not confirm this exact sent offer"));
   expect(find("Withdraw offer")).toBeUndefined();
   hideReviewProof = false;
-  await click("Check sent offer");
+  await click("Check offer again");
   await vi.waitFor(() => expect(root.textContent).toContain("This sent offer was declined."));
   expect(root.textContent).not.toContain("Waiting for Same name");
   expect(find("Withdraw offer")).toBeUndefined();
@@ -488,9 +488,9 @@ it("P104 only restores a pending offer in the sender's task after closing, even 
   await click("Send review offer");
   await act(async () => render(null, root));
   await mount(client, "backup", { ...task, column:"done" }, "rule", undefined, device.scope("backup"), false);
-  expect(find("Check sent offer")).toBeUndefined();
+  expect(find("Check offer again")).toBeUndefined();
   await mount(client, "lead", { ...task, column:"done" }, "new-rule", lead, device.scope("lead"), false);
-  await click("Check sent offer");
+  await click("Check offer again");
   await vi.waitFor(() => expect(root.textContent).toContain("This sent offer was completed."));
   expect(find("Send review offer")).toBeUndefined();
   expect(requests.mock.calls.filter(([method]) => method === "POST")).toHaveLength(1);
@@ -517,25 +517,25 @@ it("P104 dismisses only a verified missing local check and never repeats the sen
   ]) {
     error = refusal;
     const before = request.mock.calls.length;
-    await click("Check sent offer");
+    await click("Check offer again");
     await vi.waitFor(() => {
       expect(request).toHaveBeenCalledTimes(before + 1);
-      expect(find("Check sent offer")?.disabled).toBe(false);
+      expect(find("Check offer again")?.disabled).toBe(false);
     });
-    expect(find("Dismiss local check")).toBeUndefined();
+    expect(find("Forget on this device")).toBeUndefined();
     expect(await store.read()).toEqual(receipt);
   }
   error = absent();
-  await click("Check sent offer");
+  await click("Check offer again");
   await vi.waitFor(() => expect(root.textContent).toContain("Portal has no record of this request yet"));
   error = new MiniApiError("network_error", "Offline.");
-  await click("Dismiss local check");
-  await vi.waitFor(() => expect(find("Check sent offer")?.disabled).toBe(false));
+  await click("Forget on this device");
+  await vi.waitFor(() => expect(find("Check offer again")?.disabled).toBe(false));
   expect(await store.read()).toEqual(receipt);
-  expect(find("Dismiss local check")).toBeUndefined();
+  expect(find("Forget on this device")).toBeUndefined();
   error = absent();
-  await click("Check sent offer");
-  await click("Dismiss local check");
+  await click("Check offer again");
+  await click("Forget on this device");
   await vi.waitFor(async () => expect(await store.read()).toBeUndefined());
   await vi.waitFor(() => expect(root.textContent).toContain("No offer was sent or cancelled"));
   expect(request).toHaveBeenCalledTimes(7);
@@ -553,19 +553,19 @@ it("P104 keeps a competing local receipt and reconciles a late Portal confirmati
     throw absent();
   });
   await mount({request:request as PortalClient["request"]}, "lead", task, "rule", undefined, store, false);
-  await click("Check sent offer");
+  await click("Check offer again");
   expect(await store.clear(receipt)).toBe(true);
   expect(await store.save(newer)).toBe(true);
-  await click("Dismiss local check");
+  await click("Forget on this device");
   expect(await store.read()).toEqual(newer);
   await vi.waitFor(() => expect(root.textContent).toContain("The saved check changed"));
-  expect(find("Dismiss local check")).toBeUndefined();
+  expect(find("Forget on this device")).toBeUndefined();
   await act(async () => render(null, root));
   request.mockImplementationOnce(async () => { throw absent(); });
   await mount({request:request as PortalClient["request"]}, "lead", task, "rule", undefined, store, false);
-  await click("Check sent offer");
+  await click("Check offer again");
   reply = { requestId:newer.requestId, reviewedTaskRevision:revision, offer:{ ...offer, status:"declined" } };
-  await click("Dismiss local check");
+  await click("Forget on this device");
   await vi.waitFor(() => expect(root.textContent).toContain("This sent offer was declined."));
   expect(await store.read()).toBeUndefined();
 });
@@ -686,7 +686,7 @@ it.skipIf(!opt)("P104 real lost reply recovers the declined offer while a second
     await choose(f.backup);
     await click("Preview review offer");
     await click("Send review offer");
-    await vi.waitFor(() => expect(find("Check sent offer")).toBeDefined());
+    await vi.waitFor(() => expect(find("Check offer again")).toBeDefined());
     await ask(f.token, "POST", `${route}/${original.id}/decision`, { decision:"decline" });
     const next = (await ask(f.leadToken, "POST", route, { ...sent, requestId:crypto.randomUUID() })).offer as CoverageOffer;
     expect(next.id).not.toBe(original.id);
@@ -703,10 +703,10 @@ it.skipIf(!opt)("P104 real lost reply recovers the declined offer while a second
     expect(await reopenedStore.read()).toEqual(sent);
     await mount({request:request as PortalClient["request"]}, f.backup, f.task, f.workflow, undefined,
       await storage(f.backup), false);
-    expect(find("Check sent offer")).toBeUndefined();
+    expect(find("Check offer again")).toBeUndefined();
     await mount({request:request as PortalClient["request"]}, f.leadId, f.task, f.workflow, undefined,
       reopenedStore, false);
-    await click("Check sent offer");
+    await click("Check offer again");
     await vi.waitFor(() => expect(root.textContent).toContain("This sent offer was declined."));
     expect(find("Withdraw offer")).toBeUndefined();
     expect(request.mock.calls.filter(([method]) => method === "POST")).toHaveLength(1);
@@ -719,8 +719,8 @@ it.skipIf(!opt)("P104 real lost reply recovers the declined offer while a second
     expect(await reopenedStore.save(unsent)).toBe(true);
     await act(async () => render(null, root));
     await mount({request:request as PortalClient["request"]}, f.leadId, f.task, f.workflow, undefined, reopenedStore, false);
-    await click("Check sent offer");
-    await click("Dismiss local check");
+    await click("Check offer again");
+    await click("Forget on this device");
     await vi.waitFor(async () => expect(await reopenedStore.read()).toBeUndefined());
     expect(request.mock.calls.filter(([method]) => method === "POST")).toHaveLength(1);
     expect(request.mock.calls.filter(([method,path]) => method === "GET" && path === `${route}/requests/${unsent.requestId}`)).toHaveLength(2);
@@ -756,11 +756,11 @@ it("recovers an unreadable private coverage check without asking Portal or rewri
   const request = vi.fn();
   await mount({ request }, "lead", { ...task, column: "done" }, "new-rule", undefined, storage, false);
   await vi.waitFor(() => expect(root.textContent).toContain("could not read the saved review offer check"));
-  expect(find("Check sent offer")).toBeUndefined();
+  expect(find("Check offer again")).toBeUndefined();
   const retry = find("Retry saved offer check");
   if (!retry) throw new Error("Missing retry for private coverage check");
   await act(() => { retry.click(); retry.click(); });
-  await vi.waitFor(() => expect(find("Check sent offer")?.disabled).toBe(false));
+  await vi.waitFor(() => expect(find("Check offer again")?.disabled).toBe(false));
   expect(root.textContent).not.toContain("could not read the saved review offer check");
   expect(storage.read).toHaveBeenCalledTimes(2);
   expect(storage.save).not.toHaveBeenCalled();
@@ -830,7 +830,7 @@ it("does not send a review offer if edit access changes while the receipt is sav
   expect(writes()).toEqual([]);
   expect(await original.read()).toBeUndefined();
   expect(root.textContent).toContain("Nothing was sent");
-  expect(find("Check sent offer")).toBeUndefined();
+  expect(find("Check offer again")).toBeUndefined();
 });
 
 it.each(["open", "loading"] as const)("requires a fresh exact coverage preview when editing becomes unavailable while it is %s", async stage => {
@@ -898,7 +898,7 @@ it("retires only the unused review-offer check when its task sheet closes before
     await act(async () => { allowWrite(); await held; });
     await mount(client, "lead", task, "rule", lead, storage);
     expect(await original.read()).toBeUndefined();
-    expect(find("Check sent offer")).toBeUndefined();
+    expect(find("Check offer again")).toBeUndefined();
     expect(storage.clear).toHaveBeenCalledExactlyOnceWith(submission);
     expect(request.mock.calls.filter(([method]) => method === "POST")).toEqual([]);
   } finally { allowWrite(); }

@@ -99,7 +99,7 @@ describe("Team Board Table sort and visible columns", () => {
 
       await show(withoutExact, { key:"title", dir:"asc" });
       expect(order()).toEqual(["third", "first", "second"]);
-      expect(caption()).toBe("Tasks, sorted by title ascending");
+      expect(caption()).toBe("Tasks, sorted by Title ascending");
       expect(ascending()).toBe("Title");
       expect(onSort).not.toHaveBeenCalled();
       expect(onOpen).not.toHaveBeenCalled();

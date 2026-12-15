@@ -22,6 +22,9 @@ import { loadBots } from "./bots";
 type MessagesIdentity = Awaited<ReturnType<typeof mini.messages.me>>;
 type InboxRow = MailItem & { acknowledgedRead?: number };
 
+// Who a channel is shared with, in words; organisation-wide channels say nothing extra.
+const SCOPE_WORDS = { workspace: "Everyone in the workspace", project: "Project members" } as const;
+
 const sameInboxConversation = (a: Conversation, b: Conversation) =>
   a.id === b.id && a.org === b.org && a.kind === b.kind &&
   a.scope.kind === b.scope.kind && a.scope.id === b.scope.id &&
@@ -403,12 +406,12 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
       <div class="tb-in-list-head">
         <h1 class={inShell() ? "sr-only" : "tb-in-h1"}>Inbox</h1>
         <span class="grow" />
-        <IconButton icon="kanban" label="Open the task board" onClick={() => mini.ui.openView({ view: "main" })} />
-        <Button size="sm" kind="primary" icon="plus" onClick={() => setCreating("dm")}>New</Button>
+        <IconButton icon="kanban" label="Open the board" onClick={() => mini.ui.openView({ view: "main" })} />
+        <Button size="sm" icon="plus" title="New conversation" onClick={() => setCreating("dm")}>New</Button>
       </div>
       <search class="tb-in-tools">
         <input class="inp" type="search" aria-label="Search conversations by title or member" placeholder="Search by title or member" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
-        <Segmented<KindFilter> label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />
+        {(kind !== "all" || new Set(convs.map((c) => c.kind)).size > 1) && <Segmented<KindFilter> label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />}
       </search>
       {state === "loading" && <p class="tb-in-note"><Spinner /> Loading your conversations</p>}
       {state === "error" && <div class="tb-in-note"><ErrorNote error={error?.message ?? ""} /><Button size="sm" onClick={() => { setState("loading"); void load(); }}>Try again</Button></div>}
@@ -420,7 +423,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
           ? <p class="tb-in-note">The current conversation list can’t be confirmed.</p>
           : convs.length
           ? <p class="tb-in-note">Nothing matches. Try another search or show all kinds.</p>
-          : <Empty icon="mail" title="No conversations yet" sub={id.personal ? "Message one of your bots, start a channel or send mail." : "Message someone on your team, start a channel or send mail."} action={<Button kind="primary" onClick={() => setCreating("dm")}>Start a conversation</Button>} />
+          : <Empty icon="mail" title="No conversations yet" sub={id.personal ? "Message one of your bots, start a channel or send mail." : "Message someone on your team, start a channel or send mail."} action={<Button kind="primary" onClick={() => setCreating("dm")}>New conversation</Button>} />
       )}
       {state === "ready" && shown.length > 0 && (
         <ul class="tb-in-rows">
@@ -464,7 +467,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
         void load();
       }} onChanged={load} />
   ) : (
-    <div class="tb-in-thread tb-in-thread-empty"><Empty icon="mail" title="Pick a conversation" sub="Or start one: a direct message, a channel or mail." action={<Button onClick={() => setCreating("dm")}>New conversation</Button>} /></div>
+    <div class="tb-in-thread tb-in-thread-empty"><Empty icon="mail" title="Pick a conversation" sub="Choose a conversation on the left, or start one with New." /></div>
   );
 
   return (
@@ -652,7 +655,7 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
         <span class="tb-in-icon" aria-hidden="true"><Icon name={KIND_ICON[kind ?? "channel"]} size={14} /></span>
         <div class="tb-in-thread-title">
           <h2 class="ell">{kind === "channel" ? `# ${title}` : title || " "}</h2>
-          {conv && <span class="tb-in-thread-sub muted ell">{kind === "dm" ? KIND_LABEL.dm : `${conv.members.length} member${conv.members.length === 1 ? "" : "s"}`}{conv.scope.kind !== "org" ? ` · ${conv.scope.kind}` : ""}</span>}
+          {conv && <span class="tb-in-thread-sub muted ell">{kind === "dm" ? KIND_LABEL.dm : `${conv.members.length} member${conv.members.length === 1 ? "" : "s"}`}{conv.scope.kind !== "org" ? ` · ${SCOPE_WORDS[conv.scope.kind]}` : ""}</span>}
         </div>
         {conv && kind !== "dm" && (onBack
           ? <IconButton icon="users" label={`Members (${conv.members.length})`} onClick={() => setMembersOpen(true)} haspopup="dialog" />

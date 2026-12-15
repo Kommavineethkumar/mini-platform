@@ -1,9 +1,9 @@
-import type { ComponentType } from "preact";
+import type { ComponentChildren, ComponentType } from "preact";
 import type { OpenTaskDraft, ReadOpenTaskDraft } from "./TaskSheet";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { userAddress } from "@mini/types";
-import { Badge, Button, Chip, ChipGroup, Dialog, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, PageHead, Pill, Segmented, Skeleton, inShell } from "@mini/kit";
+import { Badge, Button, Chip, ChipGroup, Dialog, Dot, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, MenuItem, PageHead, Pill, Popover, Segmented, Skeleton, inShell } from "@mini/kit";
 import { FILTERABLE, GROUPABLE, agentNames, assignedUserId, assigneeName, bare, canForce, inOrganisation, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, valueWords, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task, TaskGroup } from "./core";
 import { apiFor, readBoardForInspection, whoAmI } from "./api";
@@ -249,6 +249,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const setUndo = (next: UndoMove | null) => { activeUndo.current = next; paintUndo(next); };
   const [helpOpen, setHelpOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [mentionsOpen, setMentionsOpen] = useState(false);
+  const [moreMenu, setMoreMenu] = useState<{ x: number; y: number } | null>(null);
+  const [allNotices, setAllNotices] = useState(false);
   const [milestones, setMilestones] = useState<Milestone[]>([]);
   const [milestoneError, setMilestoneError] = useState<string | null>(null);
   const [retryingMilestones, setRetryingMilestones] = useState(false);
@@ -682,6 +686,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
     return { groups: g, heads: h };
   }, [columns, shown, groupDef, people]);
   const filtering = filter !== "everyone" || kind !== "all" || (!!ffDef && !!fieldFilter?.value) || !!effectiveQuery.trim() || quick.length > 0 || !!effMs;
+  // filters and grouping that are on (the search is not counted: it has its own box); the Filters row opens itself while any is on
+  const activeCount = (filter !== "everyone" ? 1 : 0) + (kind !== "all" ? 1 : 0) + (ffDef && fieldFilter?.value ? 1 : 0) + quick.length + (effMs ? 1 : 0) + (groupDef ? 1 : 0);
+  const filtersShown = filtersOpen || activeCount > 0;
   const msTitles = useMemo(() => new Map(milestones.map((m) => [m.id, m.title])), [milestones]);
   const timelineMs = effMs === "none" ? [] : msSel ? [msSel] : milestones;
   const mePerson = people.find((x) => x.id === meId);
@@ -1206,12 +1213,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   // ---- keyboard: single keys while you are not typing (`keyIntent`), j and k through the tasks on screen
   const kb = useRef({ canWrite: false, canUndo: false, blocked: false, view: "board" as ViewMode });
-  kb.current = { canWrite: can.write, canUndo: !!undo, blocked: !!openId || settingsOpen || helpOpen || shareOpen || !!msManager || !!held || completion?.request.api === api, view };
+  kb.current = { canWrite: can.write, canUndo: !!undo, blocked: !!openId || settingsOpen || helpOpen || shareOpen || !!moreMenu || !!msManager || !!held || completion?.request.api === api, view };
   const act = useRef<(i: string) => void>(() => {});
   act.current = (intent) => {
     if (intent === "search") { searchRef.current?.focus(); searchRef.current?.select(); }
     else if (intent === "create") startAdding(firstAddColumn);
     else if (intent === "view") chooseView(nextView(view));
+    else if (intent === "filters") setFiltersOpen((o) => !o);
     else if (intent === "undo") undoMove();
     else if (intent === "help") setHelpOpen(true);
     else if (intent === "edit") {
@@ -1260,13 +1268,64 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const empty = !!data && tasks.length === 0 && adding === null && !hasTimelineTargets;
   const embedded = inShell();
   const headSub = personal ? <span class="tb-personal"><Pill icon="laptop">Personal board · On this device</Pill></span> : subtitle || (error ? undefined : <Skeleton width={150} height={11} />);
-  const newTask = can.write ? <Button kind="primary" icon="plus" onClick={() => startAdding(firstAddColumn)}>New task</Button> : data ? <Pill icon="lock">View only</Pill> : undefined;
+  // the empty state owns the primary "New task", so the header leaves it out while the board is empty
+  // The empty state carries its own "New task" unless it reports a failed read, so the header leaves it out only then.
+  const emptyHasNew = empty && !(!personal && boardReadError);
+  const newTask = can.write ? emptyHasNew ? undefined : <Button kind="primary" icon="plus" onClick={() => startAdding(firstAddColumn)}>New task</Button> : data ? <Pill icon="lock">View only</Pill> : undefined;
+  const syncTime = syncedAt ? ` · Updated ${new Date(syncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "";
+  const syncText = `${boardReadError ? "Last confirmed: the board could not refresh" : live ? "Live: changes from your team appear as they happen" : "Auto-refresh: checks for changes every few seconds"}${syncTime}`;
   const headRight = (
     <>
+      {data && !personal && <span class="tb-sync" role="img" aria-label={syncText} title={syncText}>
+        <Dot color={boardReadError ? "var(--warn)" : live ? "var(--ok)" : "var(--faint)"} />
+      </span>}
       <IconButton icon="mail" label="Open the inbox" onClick={() => mini.ui.openView({ view: "inbox" })} />
       {newTask}
     </>
   );
+  // notices wait in one queue, most urgent first: one shows at a time, with "Show n more" for the rest
+  const notices: { key: string; node: ComponentChildren }[] = [];
+  if (checkStore && unreadableChecks === checkStore) notices.push({ key: "recovery", node: (
+    <div class="tb-pad" key="recovery">
+      <section aria-label="Saved completion check recovery" class="gate">
+        <p class="gate-p" role="alert">Mini could not read the moves waiting for confirmation.</p>
+        <Button size="sm" onClick={() => void refreshChecks(checkStore, true)}>Try again</Button>
+      </section>
+    </div>
+  ) });
+  if (pendingChecks.length && data) notices.push({ key: "pending", node: (
+    <div class="tb-pad" key="pending">
+      <section aria-label="Pending completion checks" class="gate">
+        <div class="cap">Moves waiting for confirmation</div>
+        <p class="gate-p">Checking again does not resend the move. Forgetting only removes it from this device.</p>
+        <ul class="gate-list">{pendingChecks.map((entry) => (
+          <li key={entry.generation}>
+            <span>{tasks.find((task) => task.id === entry.taskId)?.title ?? "Task not shown on this board"}</span>{" "}
+            <Button size="sm" disabled={checking !== null} onClick={() => void actOnCompletion(entry, "check")}>Check again</Button>{" "}
+            <Button size="sm" disabled={checking !== null} onClick={() => void actOnCompletion(entry, "forget")}>Forget on this device</Button>
+          </li>
+        ))}</ul>
+      </section>
+    </div>
+  ) });
+  if (data && boardReadError) notices.push({ key: "read", node: (
+    <div class="tb-pad" key="read">
+      <ErrorNote error={`Could not refresh the board. Showing the last confirmed board. ${boardReadError}`} />
+    </div>
+  ) });
+  if (error && !data) notices.push({ key: "load", node: (
+  <div class="tb-pad" key="load"><ErrorNote error={error} /><div style={{ marginTop: "var(--sp-25)" }}><Button icon="refresh" onClick={() => { setError(null); void load(); }}>Try again</Button></div></div>
+  ) });
+  if (data && timelineMilestoneError) notices.push({ key: "milestones", node: (
+    <div class="tb-pad" key="milestones">
+      <ErrorNote error={`${timelineMs.length ? "Showing the last confirmed milestones. " : ""}Could not load milestones: ${timelineMilestoneError}`} />
+      <Button size="sm" disabled={retryingMilestones} onClick={() => void retryMilestones()}>{retryingMilestones ? "Checking milestones…" : "Retry milestones"}</Button>
+    </div>
+  ) });
+  if (data && data.board.onboarded === false && canConfigure) notices.push({ key: "template", node: (
+  <div class="tb-tpl" key="template"><ChooseTemplateCard api={api} board={data.board} can={can} onDone={() => void load()} /></div>
+  ) });
+  const closeMore = () => setMoreMenu(null);
 
   return (
     <div class={`tb mini-root${embedded ? " embedded" : ""}`}>
@@ -1274,36 +1333,56 @@ export function Board({ ctx }: { ctx: Ctx }) {
         {embedded ? (
           <div class="tb-head-row">
             <h1 class="sr-only">Board</h1>
-            {data && <Badge>{tasks.length}</Badge>}
+            {data && tasks.length > 0 && <Badge>{tasks.length}</Badge>}
             <span class="tb-head-sub muted">{headSub}</span>
             {headRight}
           </div>
         ) : (
-          <PageHead icon="kanban" title="Board" count={data ? tasks.length : undefined} sub={headSub} right={headRight} />
+          <PageHead icon="kanban" title="Board" count={data && tasks.length > 0 ? tasks.length : undefined} sub={headSub} right={headRight} />
         )}
-        {!personal && <><BoardCollaboration room={presenceRoom} onOpen={followTask} /><BoardMentions account={ctx.account??""} org={bare(ctx.org)} onOpen={openMention}/></>}
-        {checkStore && unreadableChecks === checkStore && <section aria-label="Saved completion check recovery" class="gate">
-          <p class="gate-p" role="alert">Mini could not read the saved completion checks.</p>
-          <Button size="sm" onClick={() => void refreshChecks(checkStore, true)}>Retry saved completion checks</Button>
-        </section>}
-        {!!pendingChecks.length && data && (
-          <section aria-label="Pending completion checks" class="gate">
-            <div class="cap">Pending completion checks</div>
-            <p class="gate-p">Checking Portal does not resend a move. Forgetting a check only removes it from this device.</p>
-            <ul class="gate-list">{pendingChecks.map((entry) => (
-              <li key={entry.generation}>
-                <span>{tasks.find((task) => task.id === entry.taskId)?.title ?? "Task not shown on this board"}</span>{" "}
-                <Button size="sm" disabled={checking !== null} onClick={() => void actOnCompletion(entry, "check")}>Check Portal</Button>{" "}
-                <Button size="sm" disabled={checking !== null} onClick={() => void actOnCompletion(entry, "forget")}>Forget local check</Button>
-              </li>
-            ))}</ul>
-          </section>
-        )}
-        <div class="tb-bar" data-mini-region="toolbar" data-mini-region-label="Filters">
+        {!personal && <BoardCollaboration room={presenceRoom} onOpen={followTask} />}
+        <div class="tb-bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
+          <span class="tb-ctl tb-find" data-mini-region="search-bar" data-mini-region-label="Search">
+            <Icon name="search" size={13} />
+            <input ref={searchRef} class="inp sm" type="search" aria-label="Search tasks" aria-keyshortcuts="/" placeholder="Search tasks" value={query}
+              onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Escape") return;
+                e.stopPropagation();
+                if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+                e.preventDefault();
+                if (e.repeat) return;
+                if (e.currentTarget.value) {
+                  e.currentTarget.value = "";
+                  setQuery("");
+                } else e.currentTarget.blur();
+              }} />
+            {query && <IconButton icon="x" label="Clear search" size={12} onClick={() => { setQuery(""); searchRef.current?.focus(); }} />}
+          </span>
+          <Button size="sm" icon="filter" expanded={filtersShown} onClick={() => setFiltersOpen((o) => !o)}>{activeCount > 0 ? `Filters · ${activeCount}` : "Filters"}</Button>
+          <span class="grow" />
+          {data && searchPending && <span class="muted" role="status">Searching tasks… Showing previous results.</span>}
+          {data && filtering && !searchPending && <span class="muted num tb-count">{shown.length} of {tasks.length} {tasks.length === 1 ? "task" : "tasks"}</span>}
+          <Segmented<ViewMode> label="View" value={view} onChange={chooseView}
+            items={[{ value: "board", label: <><Icon name="kanban" size={13} /> Board</> }, { value: "table", label: <><Icon name="list" size={13} /> Table</> }, { value: "timeline", label: <><Icon name="cal" size={13} /> Timeline</> }]} />
+          <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreMenu}
+            onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMoreMenu((m) => m ? null : { x: Math.max(8, r.right - 240), y: r.bottom + 4 }); }} />
+        </div>
+        {viewDiscardHere && <fieldset key={viewDiscardHere.id} class="tb-bar" aria-label="Switch view with an unsent task" style={{ border: 0, margin: 0, padding: 0, minInlineSize: 0 }}>
+          <span class="grow" role="status">Discard this task draft and switch to {VIEW_TITLES[viewDiscardHere.to]}?</span>
+          <Button size="sm" onClick={() => settleViewDiscard(viewDiscardHere, false)}>Keep editing</Button>
+          <Button size="sm" kind="danger" onClick={() => settleViewDiscard(viewDiscardHere, true)}>Discard and switch</Button>
+        </fieldset>}
+        <section class="tb-bar tb-filters" id="tb-filters" aria-label="Filters" hidden={!filtersShown}>
           <Segmented<Filter> label="Show tasks for" value={filter} onChange={setFilter}
             items={[{ value: "everyone", label: <><Icon name="users" size={13} /> Everyone</> }, { value: "me", label: <><Icon name="user" size={13} /> Me</> }, { value: "agents", label: <><Icon name="agent" size={13} /> Agents</> }]} />
           <Segmented<KindFilter> label="Show tasks or decisions" value={kind} onChange={setKind}
             items={[{ value: "all", label: "All" }, { value: "tasks", label: "Tasks" }, { value: "decisions", label: "Decisions" }]} />
+          <ChipGroup label="Quick filters">
+            {QUICK_FILTERS.map((q) => (
+              <Chip key={q.id} pressed={quick.includes(q.id)} title={q.hint} count={searchPending || !counts[q.id] ? undefined : counts[q.id]} onClick={() => setQuick((c) => toggleQuick(c, q.id))}>{q.label}</Chip>
+            ))}
+          </ChipGroup>
           {filterDefs.length > 0 && (
             <span class="tb-ctl" role="group" aria-label="Filter by a field">
               <Icon name="filter" size={13} />
@@ -1339,63 +1418,25 @@ export function Board({ ctx }: { ctx: Ctx }) {
               </select>
             </span>
           )}
-          <span class="grow" />
-          <Segmented<ViewMode> label="View" value={view} onChange={chooseView}
-            items={[{ value: "board", label: <><Icon name="kanban" size={13} /> Board</> }, { value: "table", label: <><Icon name="list" size={13} /> Table</> }, { value: "timeline", label: <><Icon name="cal" size={13} /> Timeline</> }]} />
-        </div>
-        {viewDiscardHere && <fieldset key={viewDiscardHere.id} class="tb-bar" aria-label="Switch view with an unsent task" style={{ border: 0, margin: 0, padding: 0, minInlineSize: 0 }}>
-          <span class="grow" role="status">Discard this task draft and switch to {VIEW_TITLES[viewDiscardHere.to]}?</span>
-          <Button size="sm" onClick={() => settleViewDiscard(viewDiscardHere, false)}>Keep editing</Button>
-          <Button size="sm" kind="danger" onClick={() => settleViewDiscard(viewDiscardHere, true)}>Discard and switch</Button>
-        </fieldset>}
-        <div class="tb-bar tb-bar2" data-mini-region="search-bar" data-mini-region-label="Search and quick filters">
-          <span class="tb-ctl tb-find">
-            <Icon name="search" size={13} />
-            <input ref={searchRef} class="inp sm" type="search" aria-label="Search tasks" aria-keyshortcuts="/" placeholder="Search tasks" value={query}
-              onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
-              onKeyDown={(e) => {
-                if (e.key !== "Escape") return;
-                e.stopPropagation();
-                if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
-                e.preventDefault();
-                if (e.repeat) return;
-                if (e.currentTarget.value) {
-                  e.currentTarget.value = "";
-                  setQuery("");
-                } else e.currentTarget.blur();
-              }} />
-            {query && <IconButton icon="x" label="Clear search" size={12} onClick={() => { setQuery(""); searchRef.current?.focus(); }} />}
-          </span>
-          <ChipGroup label="Quick filters">
-            {QUICK_FILTERS.map((q) => (
-              <Chip key={q.id} pressed={quick.includes(q.id)} title={q.hint} count={searchPending ? undefined : counts[q.id]} onClick={() => setQuick((c) => toggleQuick(c, q.id))}>{q.label}</Chip>
-            ))}
-          </ChipGroup>
-          <span class="grow" />
-          {data && searchPending && <span class="muted" role="status">Searching tasks… Showing previous results.</span>}
-          {data && filtering && !searchPending && <span class="muted num tb-count">{shown.length} of {tasks.length} {tasks.length === 1 ? "task" : "tasks"}</span>}
-          {data && !personal && <span class="faint tb-sync num"
-            title={boardReadError ? "Time of the last successful board refresh" : live ? "Changes from your team appear as they happen" : "Checking for changes every few seconds"}>
-            {boardReadError ? "Last confirmed" : live ? "Live" : "Auto-refresh"}{syncedAt ? ` · ${new Date(syncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}
-          </span>}
-          {data && !personal && <Button size="sm" icon="send" onClick={() => setShareOpen(true)} label="Share the board as filtered with your team">Share snapshot</Button>}
-          {data && <IconButton icon="flag" label="Manage milestones" onClick={() => setMsManager({ focus: null })} />}
-          <IconButton icon="keyboard" label="Keyboard shortcuts" onClick={() => setHelpOpen(true)} />
-          {canConfigure && <IconButton icon="gear" label="Board settings" onClick={() => setSettingsOpen(true)} />}
-          <IconButton icon="refresh" label="Refresh board" onClick={() => void load()} />
-        </div>
+          {activeCount > 0 && <Button size="sm" kind="ghost" onClick={() => { setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); setMsFilter(""); setGroupId(""); }}>Clear filters</Button>}
+        </section>
+        {mentionsOpen && !personal && <BoardMentions account={ctx.account??""} org={bare(ctx.org)} onOpen={openMention} defaultOpen onClosed={() => setMentionsOpen(false)} />}
       </div>
+      {moreMenu && (
+        <Popover x={moreMenu.x} y={moreMenu.y} width={240} label="Board actions" onClose={closeMore}>
+          {data && !personal && <MenuItem icon="send" onClick={() => { closeMore(); setShareOpen(true); }}>Share snapshot</MenuItem>}
+          {data && <MenuItem icon="flag" onClick={() => { closeMore(); setMsManager({ focus: null }); }}>Milestones</MenuItem>}
+          {canConfigure && <MenuItem icon="gear" onClick={() => { closeMore(); setSettingsOpen(true); }}>Board settings</MenuItem>}
+          {!personal && <MenuItem icon="mail" onClick={() => { closeMore(); setMentionsOpen(true); }}>Mentions</MenuItem>}
+          <MenuItem icon="keyboard" shortcut="?" onClick={() => { closeMore(); setHelpOpen(true); }}>Keyboard shortcuts</MenuItem>
+          <MenuItem icon="refresh" onClick={() => { closeMore(); void load(); }}>Refresh board</MenuItem>
+        </Popover>
+      )}
 
-      {data && boardReadError && <div class="tb-pad">
-        <ErrorNote error={`Could not refresh the board. Showing the last confirmed board. ${boardReadError}`} />
+      {allNotices ? notices.map((n) => n.node) : notices[0]?.node}
+      {notices.length > 1 && <div class="tb-notice-more">
+        <Button size="sm" kind="ghost" onClick={() => setAllNotices((v) => !v)}>{allNotices ? "Show fewer" : `Show ${notices.length - 1} more`}</Button>
       </div>}
-      {error && !data && (
-        <div class="tb-pad"><ErrorNote error={error} /><div style={{ marginTop: "var(--sp-25)" }}><Button icon="refresh" onClick={() => { setError(null); void load(); }}>Try again</Button></div></div>
-      )}
-
-      {data && data.board.onboarded === false && canConfigure && (
-        <div class="tb-tpl"><ChooseTemplateCard api={api} board={data.board} can={can} onDone={() => void load()} /></div>
-      )}
 
       {!data && !error && (
         <div class="tb-cols" aria-busy="true" aria-label="Loading the board">
@@ -1404,11 +1445,6 @@ export function Board({ ctx }: { ctx: Ctx }) {
           ))}
         </div>
       )}
-
-      {data && timelineMilestoneError && <div class="tb-pad">
-        <ErrorNote error={`${timelineMs.length ? "Showing the last confirmed milestones. " : ""}Could not load milestones: ${timelineMilestoneError}`} />
-        <Button size="sm" disabled={retryingMilestones} onClick={() => void retryMilestones()}>{retryingMilestones ? "Checking milestones…" : "Retry milestones"}</Button>
-      </div>}
 
       {data && empty && (
         <div class="tb-empty">
@@ -1614,7 +1650,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         </Dialog>
       )}
       {held && (
-        <BlockedMoveDialog title={tasks.find((t) => t.id === held.id)?.title ?? "This task"} columnName={columns.find((c) => c.id === held.column)?.name ?? held.column} blockers={held.blockers}
+        <BlockedMoveDialog title={tasks.find((t) => t.id === held.id)?.title ?? "This task"} columnName={columns.find((c) => c.id === held.column)?.name ?? "another column"} blockers={held.blockers}
           onCancel={() => setHeld(null)}
           onConfirm={canForce(can) && !held.refused ? () => {
             setHeld(null);
@@ -1673,7 +1709,7 @@ function ColumnView(p: {
       <div class="col-head">
         <span class="col-dot" aria-hidden="true" />
         <span class="name" title={p.column.name}>{p.column.name}</span>
-        <span class="col-count num">{p.filtered && p.total !== p.tasks.length ? `${p.tasks.length}/${p.total}` : p.total}</span>
+        {(p.total > 0 || p.filtered) && <span class="col-count num">{p.filtered && p.total !== p.tasks.length ? `${p.tasks.length}/${p.total}` : p.total}</span>}
         <span class="grow" />
         {p.canWrite && p.allowAdd && <IconButton icon="plus" label={`Add a task to ${p.column.name}`} onClick={p.onAdd} />}
       </div>

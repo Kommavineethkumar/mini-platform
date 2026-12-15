@@ -179,10 +179,10 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     <div class="tb mini-root panel">
       <div class="panel-head">
         {inShell() ? <h1 class="sr-only">My tasks</h1> : <span class="panel-title">My tasks</span>}
-        {tasks && !checkingEmpty && <Badge>{open.length}</Badge>}
+        {tasks && !checkingEmpty && open.length > 0 && <Badge>{open.length}</Badge>}
         <span class="grow" />
         <IconButton icon="refresh" label="Refresh my tasks" onClick={refresh} />
-        <IconButton icon="kanban" label="Open the team board" onClick={() => mini.ui.openView({ view: "main" })} />
+        <IconButton icon="kanban" label="Open the board" onClick={() => mini.ui.openView({ view: "main" })} />
       </div>
       {quickAddUser && (
         <div class="panel-add">

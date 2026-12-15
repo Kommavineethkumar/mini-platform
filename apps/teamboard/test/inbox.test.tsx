@@ -1777,3 +1777,44 @@ it.each([
     spy.mockRestore();
   }
 });
+
+describe("calm inbox", () => {
+  const primaries = () => [...document.querySelectorAll<HTMLButtonElement>("button.btn.primary")].map((b) => b.textContent?.trim());
+
+  it("an empty inbox has one primary, New conversation, and no kind switch", async () => {
+    fake.identity = { account: "acct", org: "org1", personal: false, self: { id: "usr_me", name: "Vinny Kumar" } };
+    await mount(TEAM);
+    expect(document.body.textContent).toContain("No conversations yet");
+    expect(primaries()).toEqual(["New conversation"]);
+    const header = need(btn("New"));
+    expect(header.classList.contains("primary")).toBe(false);
+    expect(header.getAttribute("title")).toBe("New conversation");
+    expect(tab("Channels")).toBeUndefined();
+    await click(header);
+    expect(host.querySelector('[role="dialog"][aria-label="New conversation"]')).not.toBeNull();
+  });
+
+  it("shows the kind switch only once two kinds of conversation exist", async () => {
+    seedTeam();
+    fake.convs = fake.convs.filter((c) => c.kind === "channel");
+    await mount(TEAM);
+    expect(rowTitles()).toEqual(["# design"]);
+    expect(tab("Channels")).toBeUndefined();
+    render(null, host);
+    seedTeam();
+    await mount(TEAM);
+    expect(tab("Channels")).toBeDefined();
+  });
+
+  it("the thread placeholder points at New instead of repeating it, and an open thread says who the channel is for", async () => {
+    seedTeam();
+    fake.convs = [conv({ id: "c1", kind: "channel", title: "design", scope: { kind: "workspace", id: "ws1" }, head: 3, lastAt: 3_000 })];
+    await mount(TEAM);
+    const empty = need(host.querySelector(".tb-in-thread-empty"));
+    expect(empty.textContent).toContain("start one with New");
+    expect(empty.querySelector("button")).toBeNull();
+    await click(need(rows()[0]));
+    await vi.waitFor(() => expect(host.querySelector(".tb-in-thread-sub")?.textContent).toContain("Everyone in the workspace"));
+    expect(host.querySelector(".tb-in-thread-sub")?.textContent).not.toContain("· workspace");
+  });
+});
