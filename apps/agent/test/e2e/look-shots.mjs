@@ -95,7 +95,10 @@ async function session({ url, pageFor }, look, size) {
     };
     await shot("new");
     if (look === "default") {
-      await f.getByRole("button", { name: "Appearance", exact: true }).first().click();
+      // Appearance is a row behind the header's More menu, under its "More…".
+      await f.locator("header").getByRole("button", { name: "More", exact: true }).click();
+      await f.getByRole("menuitem", { name: "More…", exact: true }).click();
+      await f.getByRole("menuitem", { name: "Appearance", exact: true }).click();
       await f.locator(".ag-look-pop").waitFor({ timeout: 5000 });
       await shot("panel");
       await page.keyboard.press("Escape");

@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Conversation, ConvItem, ModelMessage, Run, Step } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
+import { pickMore } from "./headerMore";
 
 type Handler = (input: Record<string, unknown>, ctx: unknown) => Promise<unknown>;
 type Answer = Record<string, unknown> & { routine?: { id: string; updatedAt: number } };
@@ -149,14 +150,13 @@ const show = async (c: Controller) => { await act(() => render(<Chat c={c} />, r
 const settle = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 const settleUntil = async (ready: () => boolean, tries = 100) => { for (let i = 0; i < tries && !ready(); i++) await settle(); };
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
-const btn = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 const world = () => root.querySelector<HTMLElement>(".ag-replay-world");
 const steps = () => [...(world()?.querySelectorAll<HTMLButtonElement>(".ag-replay-world-step") ?? [])];
 const marks = () => [...(world()?.querySelectorAll(".ag-replay-world-mark") ?? [])].map((m) => m.textContent?.trim());
 const panel = () => world()?.querySelector<HTMLElement>(".ag-replay-inverse");
 const inPanel = (text: string) => [...(panel()?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim().startsWith(text));
 const openAtStep = async (title: string) => {
-  await click(btn("Replay"));
+  await pickMore("Replay");
   await settleUntil(() => steps().some((s) => s.textContent?.includes(title)));
   await click(steps().find((s) => s.textContent?.includes(title)));
   await settleUntil(() => !!inPanel("Take back this step"));
@@ -169,7 +169,7 @@ describe("Replay: a routine a run set up is taken back through Recipes", () => {
     expect(app.routines()).toHaveLength(1);
     expect(app.schedules.has(id)).toBe(true);
     await show(c);
-    await click(btn("Replay"));
+    await pickMore("Replay");
     await settleUntil(() => steps().some((s) => s.textContent?.includes(MADE)));
     expect(marks()).toEqual(["Its app can take it back"]);
     await click(steps().find((s) => s.textContent?.includes(MADE)));
@@ -270,7 +270,7 @@ describe("Replay: a recipe a run deleted or saved over is taken back through Rec
     const { c, app, id, first, calls } = await setupRecipe("deleted");
     expect(app.recipe(id)).toBeUndefined();
     await show(c);
-    await click(btn("Replay"));
+    await pickMore("Replay");
     await settleUntil(() => steps().some((s) => s.textContent?.includes(DROPPED)));
     expect(marks()).toEqual(["Its app can take it back"]);
     await click(steps().find((s) => s.textContent?.includes(DROPPED)));

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Conversation, ConvItem, ModelMessage, Run, Step } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
+import { pickMore } from "./headerMore";
 
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
@@ -111,7 +112,6 @@ const settle = async (ms = 20) => { await act(async () => { await new Promise((r
 /** Settles until `ready` holds (a fixed wait flakes when the full suite loads the machine). */
 const settleUntil = async (ready: () => boolean, tries = 100) => { for (let i = 0; i < tries && !ready(); i++) await settle(); };
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
-const btn = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 
 const slider = () => root.querySelector<HTMLElement>('.ag-replay-scrub [role="slider"]');
 const world = () => root.querySelector<HTMLElement>(".ag-replay-world");
@@ -119,7 +119,7 @@ const heading = () => world()?.querySelector("#ag-replay-world-h")?.textContent 
 const steps = () => [...(world()?.querySelectorAll<HTMLButtonElement>(".ag-replay-world-step") ?? [])];
 const panel = () => world()?.querySelector<HTMLElement>(".ag-replay-takeback");
 const inPanel = (text: string) => [...(panel()?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim().startsWith(text));
-const open = async () => { await click(btn("Replay")); await settleUntil(() => !!slider() && !!world()?.querySelector(".ag-replay-world-file")); };
+const open = async () => { await pickMore("Replay"); await settleUntil(() => !!slider() && !!world()?.querySelector(".ag-replay-world-file")); };
 const pickStep = async (i: number, title: string) => { await click(steps()[i]); await settleUntil(() => heading().includes(title)); };
 
 describe("Replay: take back this step", () => {

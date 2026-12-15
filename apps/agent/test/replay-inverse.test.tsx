@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Conversation, ConvItem, ModelMessage, Run, Step } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
+import { pickMore } from "./headerMore";
 
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
@@ -122,7 +123,6 @@ const show = async (c: Controller) => { await act(() => render(<Chat c={c} />, r
 const settle = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 const settleUntil = async (ready: () => boolean, tries = 100) => { for (let i = 0; i < tries && !ready(); i++) await settle(); };
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
-const btn = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 
 const world = () => root.querySelector<HTMLElement>(".ag-replay-world");
 const heading = () => world()?.querySelector("#ag-replay-world-h")?.textContent ?? "";
@@ -132,7 +132,7 @@ const panel = () => world()?.querySelector<HTMLElement>(".ag-replay-inverse");
 const inPanel = (text: string) => [...(panel()?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim().startsWith(text));
 /** Opens Replay, at the last turn, where r1's steps are. */
 const open = async () => {
-  await click(btn("Replay"));
+  await pickMore("Replay");
   await settleUntil(() => steps().some((s) => s.textContent?.includes("Move Standup to Trash")));
 };
 const pickStep = async (title: string) => {

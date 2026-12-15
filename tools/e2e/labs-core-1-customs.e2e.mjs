@@ -214,7 +214,12 @@ try {
     return null;
   };
   await check("Customs on: the Beta run's page says it read only Beta room and what stayed in Alpha room, as counts", async () => {
-    await (await agentFrame()).getByRole("button", { name: "Open run inspector" }).first().click();
+    // Open run inspector is a row of the header's More menu (in the full view, behind its own "More…" row).
+    const agent = await agentFrame();
+    await agent.getByRole("button", { name: "More", exact: true }).first().click();
+    const inspector = agent.getByRole("menuitem", { name: "Open run inspector", exact: true });
+    if (!(await inspector.count())) await agent.getByRole("menuitem", { name: "More…", exact: true }).click();
+    await inspector.click();
     const f = await carriesFrame();
     assert.ok(f, "the run page shows It carries");
     const text = ((await f.locator('section[aria-label="It carries"]').textContent()) ?? "").replace(/\s+/g, " ");

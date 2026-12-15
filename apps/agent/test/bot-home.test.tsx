@@ -11,6 +11,7 @@ import type { BotTrigger } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
 import { BOT_TEMPLATES, templateChoices, templateSeed } from "../src/ui/bots/draft";
 import { Controller } from "../src/ui/controller";
+import { moreOn, pickMore } from "./headerMore";
 
 function stub() {
   const data = new Map<string, unknown>();
@@ -61,7 +62,6 @@ const inSheet = (label: string, text: string) => [...(sheet(label)?.querySelecto
 const all = <T extends Element = HTMLElement>(sel: string) => [...root.querySelectorAll<T>(sel)];
 const text = (sel: string) => one(sel)?.textContent?.trim();
 const button = (name: string) => all<HTMLButtonElement>(".bots-home button").find((b) => b.textContent?.trim() === name);
-const bots = () => one<HTMLButtonElement>('header button[aria-label="Bots"]');
 const names = () => all(".bots-card .bots-card-name").map((n) => n.textContent?.trim());
 
 const TEMPLATES = templateChoices().filter((t) => t.kind !== "blank");
@@ -84,18 +84,19 @@ async function make(c: Controller, name: string, role = "Researcher") {
 }
 
 describe("the Bots page with no bot yet", () => {
-  it("is offered in the header before any bot exists", async () => {
+  it("is offered in the header's More menu before any bot exists", async () => {
     await start();
-    expect(bots()).not.toBeNull();
-    expect(bots()?.getAttribute("aria-pressed")).toBe("false");
-    await click(bots());
-    expect(bots()?.getAttribute("aria-pressed")).toBe("true");
+    expect(await moreOn("Bots")).toBe(false);
+    await pickMore("Bots");
+    await settle();
+    expect(await moreOn("Bots")).toBe(true);
     expect(one(".bots-home")).not.toBeNull();
   });
 
   it("says what a bot is in one sentence, with New bot and the templates right there", async () => {
     await start();
-    await click(bots());
+    await pickMore("Bots");
+    await settle();
     expect(all(".bots-card")).toHaveLength(0);
     expect(text(".bots-home .mini-empty .et")).toBe("No bots yet");
     const says = text(".bots-home .mini-empty .es") ?? "";
@@ -114,7 +115,8 @@ describe("the Bots page with no bot yet", () => {
 
   it("draws each template as the bot it makes: the orb drawn from the template's own seed, with no letter and no text", async () => {
     await start();
-    await click(bots());
+    await pickMore("Bots");
+    await settle();
     const rows = all(".bots-template");
     expect(rows).toHaveLength(TEMPLATES.length);
     rows.forEach((row, i) => {
@@ -131,7 +133,8 @@ describe("the Bots page with no bot yet", () => {
 
   it("opens the create flow blank from New bot", async () => {
     await start();
-    await click(bots());
+    await pickMore("Bots");
+    await settle();
     await click(button("New bot"));
     expect(sheet("New bot")).not.toBeNull();
     expect(sheet("New bot")?.querySelector('[role="radio"][aria-checked="true"]')?.getAttribute("data-template")).toBe(BOT_TEMPLATES[0]?.id);
@@ -139,7 +142,8 @@ describe("the Bots page with no bot yet", () => {
 
   it("opens the create flow on a template that was picked", async () => {
     await start();
-    await click(bots());
+    await pickMore("Bots");
+    await settle();
     const pick = TEMPLATES[1];
     if (!pick) throw new Error("no template");
     const row = one(`.bots-template[data-template="${pick.id}"] .mini-bot`)?.style.getPropertyValue("--bot-h");
@@ -152,7 +156,8 @@ describe("the Bots page with no bot yet", () => {
 
   it("shows the bot that was just made in its own chat, and lists it on the page afterwards", async () => {
     const c = await start();
-    await click(bots());
+    await pickMore("Bots");
+    await settle();
     await click(button("New bot"));
     await click([...(sheet("New bot")?.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="Steps"] [role="tab"]') ?? [])].find((b) => b.textContent?.trim() === "Identity"));
     const name = sheet("New bot")?.querySelector<HTMLInputElement>('[aria-label="Bot name"]');
@@ -164,7 +169,8 @@ describe("the Bots page with no bot yet", () => {
     expect(c.state.conv?.title).toBe("Scout");
     expect(one(".bots-home")).toBeNull();
     expect(text(".bot-presence-name")).toBe("Scout");
-    await click(bots());
+    await pickMore("Bots");
+    await settle();
     expect(names()).toEqual(["Scout"]);
   });
 });
@@ -178,7 +184,8 @@ describe("the Bots page with bots", () => {
       cur.history.push({ role: "user", content: "Any news?" }, { role: "assistant", content: "Two releases shipped today." });
     }); });
     await make(c, "Relay", "Escalations");
-    await click(bots());
+    await pickMore("Bots");
+    await settle();
     await settle(60);
     expect(names()).toEqual(expect.arrayContaining(["Scout", "Relay"]));
     const card = all(".bots-card").find((x) => x.querySelector(".bots-card-name")?.textContent === "Scout");
@@ -198,7 +205,8 @@ describe("the Bots page with bots", () => {
   it("no longer says what a bot is, and keeps New bot and the templates under the cards", async () => {
     const c = await start();
     await make(c, "Scout");
-    await click(bots());
+    await pickMore("Bots");
+    await settle();
     await settle(60);
     expect(one(".bots-home .mini-empty")).toBeNull();
     expect(button("New bot")).toBeDefined();
@@ -217,7 +225,8 @@ describe("the Bots page with bots", () => {
       await c.store.modifyConversation(scout, (cur) => { cur.botTriggers = [DAILY]; });
       await c.store.modifyConversation(relay, (cur) => { cur.botTriggers = [{ ...DAILY, enabled: false }]; });
     });
-    await click(bots());
+    await pickMore("Bots");
+    await settle();
     await settle(60);
     const status = (name: string) => all(".bots-card").find((x) => x.querySelector(".bots-card-name")?.textContent === name);
     expect(status("Scout")?.querySelector(".bots-card-status")?.textContent).toMatch(/^Next run /);
@@ -230,7 +239,8 @@ describe("the Bots page with bots", () => {
     const scout = await make(c, "Scout");
     await make(c, "Relay");
     await act(async () => { c.set({ sessions: { ...c.state.sessions, [scout]: { ...(c.state.sessions[scout] ?? c.state.session), running: true } } }); });
-    await click(bots());
+    await pickMore("Bots");
+    await settle();
     await settle(60);
     expect(names()).toEqual(["Scout", "Relay"]);
     expect(one(".bots-card .mini-bot")?.getAttribute("data-state")).not.toBe("idle");
@@ -240,21 +250,24 @@ describe("the Bots page with bots", () => {
     const c = await start();
     const scout = await make(c, "Scout");
     await make(c, "Relay");
-    await click(bots());
+    await pickMore("Bots");
+    await settle();
     await settle(60);
     await click(all(".bots-card").find((x) => x.querySelector(".bots-card-name")?.textContent === "Scout")?.querySelector("button"));
     await settle(60);
     expect(c.state.conv?.id).toBe(scout);
     expect(one(".bots-home")).toBeNull();
-    expect(bots()?.getAttribute("aria-pressed")).toBe("false");
+    expect(await moreOn("Bots")).toBe(false);
   });
 
-  it("goes back to the chat when its header button is pressed again", async () => {
+  it("goes back to the chat when its More row is picked again", async () => {
     const c = await start();
     await make(c, "Scout");
-    await click(bots());
+    await pickMore("Bots");
+    await settle();
     expect(one(".bots-home")).not.toBeNull();
-    await click(bots());
+    await pickMore("Bots");
+    await settle();
     expect(one(".bots-home")).toBeNull();
     expect(text(".bot-presence-name")).toBe("Scout");
   });
