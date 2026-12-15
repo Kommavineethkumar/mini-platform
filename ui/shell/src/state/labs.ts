@@ -143,7 +143,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "baranswers",
     name: "Recent answers in the bar",
-    sentence: "When you run an app's action from the bar, its answer stays under that app's commands for half an hour, in memory only, so you can copy it or ask again with a press.",
+    sentence: "Keep eligible answers under the app's commands for half an hour, in memory only, so you can copy them or ask again. Browser commands still show their immediate result but aren't saved here.",
     where: "The bar over a focused pane (needs \"The bar knows the pane\")",
     switch: { kind: "core", key: "labs.baranswers" },
     alsoNeeds: "bar",

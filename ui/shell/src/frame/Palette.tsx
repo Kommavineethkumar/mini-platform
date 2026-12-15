@@ -29,7 +29,7 @@ import { barAnchorPane, paneAnchorRect } from "./Panes";
 import { OWN_GROUP_KEY, barPlacement, leadWithApp, type BarPlacement, type PaletteGroup } from "./palette/bar";
 import { confirmWhy, fullAction, ownCommands, planRun, runAction, runsAsLine } from "./paneRun";
 import { FieldInput } from "./PaneField";
-import { ANSWERS_GROUP_KEY, answerCopy, answerItems, answerOfItem, answersFor, barAnswers, forgetBarAnswer, type BarAnswer } from "./palette/barAnswers";
+import { ANSWER_PREFIX, ANSWERS_GROUP_KEY, answerCopy, answerItems, answerOfItem, answersFor, barAnswers, forgetBarAnswer, type BarAnswer } from "./palette/barAnswers";
 import { UNDO_GROUP_KEY, UNDO_PREFIX, barUndo, barUndoAsk, forgetBarUndo, isUndoKey, undoAction, undoItem, undoOfItem } from "./palette/barUndo";
 import { barWholeWindow, dimBoxes, nextBarPane, readPaneBoxes, type PaneBox } from "./palette/barPanes";
 import { barPreview, readPreviewContext, rowCommand, type BarPreview } from "./palette/preview";
@@ -1268,6 +1268,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // A recent answer (lab on): Return copies it. Nothing runs.
     const ans = answerOfItem(item);
     if (ans) { close(); copyAnswer(ans); return; }
+    if (item.id.startsWith(ANSWER_PREFIX)) return; // An answer no longer eligible for display is not a view command.
     // The bar's one undo (lab on): runs on this press, or shows its confirm step.
     if (barOn && undoOfItem(item)) { runUndo(item); return; }
     // "Find the selected text in Mini": the selection becomes what is typed, so the bar searches for it as for any query.
@@ -1737,7 +1738,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
             <div class="muted" style={{ fontSize: textPx(12.5) }}>{ans.action.title} answered this in {ans.appName}. Kept in this window for 30 minutes at most and never saved.</div>
             <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
               <Button kind="primary" size="sm" icon="copy" onClick={() => run(cur)}>Copy the answer</Button>
-              {now && again && <Button size="sm" icon="history" onClick={() => { close(); void runAction(now, again, { viaBar: true }); }}>Ask again</Button>}
+              {now && again && <Button size="sm" icon="history" onClick={() => { if (!answerOfItem(cur)) return; close(); void runAction(now, again, { viaBar: true }); }}>Ask again</Button>}
               <Button size="sm" label={`Forget the answer from ${ans.action.title}`} onClick={() => { forgetBarAnswer(ans.id); setSaid("Forgot that answer."); input.current?.focus(); }}>Forget</Button>
             </div>
           </div>
