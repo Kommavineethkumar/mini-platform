@@ -19,8 +19,11 @@ import { forgetBrowsedLayouts } from "./layoutRecallStore";
 /** The command the Browser listens for (`HISTORY_CLEARED_COMMAND` in apps/browser/src/core/lookAgainHistoryTie.ts). */
 export const HISTORY_CLEARED_COMMAND = "lookAgain.historyCleared";
 
-/** What a browsing-data clear asks the host for (`POST /api/v1/data/clear-browsing`). */
-export interface ClearBrowsingBody { since?: number; agentOnly?: boolean }
+/**
+ * What a browsing-data clear asks the host for (`POST /api/v1/data/clear-browsing`). `agentStorage` also deletes what agents saved
+ * for web sites; the host takes it only without `since` or `agentOnly`, so it is sent only for a clear of everything.
+ */
+export interface ClearBrowsingBody { since?: number; agentOnly?: boolean; agentStorage?: boolean }
 
 /** The word's args: the range the clear covered, up to when the shell asked. */
 export function clearedArgs(b: ClearBrowsingBody, until: number): { since?: number; until: number } | null {
@@ -115,7 +118,7 @@ export function startClearedRelay(): () => void {
  * layout history kept pages from that range, how many it took out (`layoutPages`, state/recallBrowsingCleared.ts), so the history
  * the person cleared does not live on there.
  */
-export async function clearBrowsingHistory(b: ClearBrowsingBody = {}): Promise<{ cleared: number; layoutPages?: number }> {
+export async function clearBrowsingHistory(b: ClearBrowsingBody = {}): Promise<{ cleared: number; agentStorage?: number; layoutPages?: number }> {
   const until = Date.now();
   const r = await api.clearBrowsingHistory(b);
   void tellBrowsersCleared(b, until);
