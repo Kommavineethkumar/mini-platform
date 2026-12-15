@@ -1,5 +1,5 @@
 import type { ComponentType } from "preact";
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
 import { Button, Disclosure, Empty, Icon, MenuItem, Popover, SubNav, Tabs, Tile } from "@mini/kit";
 import type { Context } from "@mini/sdk";
 import "./portal.css";
@@ -11,10 +11,11 @@ import { LiveUpdated } from "./LiveUpdated";
 import { ConfirmHost, ErrorState, LoadingRows, ToastHost, useWidth } from "./kitx";
 import { usePremended } from "./premended";
 import { PremendedSectionFailed } from "./premendedCard";
-import { NarrowSectionBar, NarrowSectionList } from "./NarrowNav";
+import { AdminFold, FindPage, NarrowSectionBar, NarrowSectionList } from "./NarrowNav";
+import { useFold } from "./fold";
 import { SessionProvider, useBoot, type Nav, type Session } from "./session";
 import { ROLE_LABEL, canOpenSection, isSectionId, sectionsFor, type SectionId } from "./perms";
-import { hasTabs, navFrom, type NavId, type NavItem } from "./nav";
+import { ADMIN_FOLD, groupLabel, hasTabs, isAdminItem, navFrom, type NavId, type NavItem } from "./nav";
 import { bare, isLocalContext } from "./util";
 import { entryParam } from "./kept";
 
@@ -144,44 +145,56 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
   const itemBadge = (n: NavItem): number | undefined => n.sections.reduce((sum, x) => sum + badge(x.id), 0) || undefined;
   const row = (n: NavItem) => ({ value: n.id, label: n.label, icon: n.icon, right: itemBadge(n) });
   const inGroup = (g: NavItem["group"]) => nav.filter((n) => n.group === g);
-  const items = [
-    { group: s.org.name },
-    ...inGroup("org").map(row),
-    ...(inGroup("admin").length ? [{ group: "Admin" }, ...inGroup("admin").map(row)] : []),
-    ...(inGroup("operator").length ? [{ group: "Operator" }, ...inGroup("operator").map(row)] : []),
-  ];
+  const items = [{ group: s.org.name }, ...inGroup("org").map(row)];
   /** Opening a nav item shows its first section; choosing the open item again leaves the open tab as it is. */
   const openItem = (id: NavId) => { const n = nav.find((x) => x.id === id); if (n && n.id !== item?.id) s.go(n.sections[0].id); };
+  // Admin and operator items sit behind one Admin row, closed until opened (remembered) or until something there needs
+  // the person: a count waits on one of them, or the open page is one of them.
+  const inAdmin = !!item && isAdminItem(item);
+  const adminWaits = nav.some((n) => isAdminItem(n) && !!itemBadge(n));
+  const [adminOpen, toggleAdmin] = useFold(ADMIN_FOLD, inAdmin || adminWaits);
+  const hasAdmin = nav.some(isAdminItem);
+  const whereLabel = useCallback((g: NavItem["group"]) => groupLabel(g, s.org.name), [s.org.name]);
 
   // Under 640 px (a narrow pane, a phone, iPad split view) the side nav would take most of the width. It becomes a
   // drill-down instead (PTL-46): the open section fills the pane under a bar whose Back button shows the section list.
   const [rootRef, width] = useWidth<HTMLDivElement>();
   const narrow = width > 0 && width < NARROW_PX;
   const [picking, setPicking] = useState(false);
+  // On the narrow list, Admin is one row that drills into its own list.
+  const [drillAdmin, setDrillAdmin] = useState(false);
   // Opening a section by any route (the list, a link inside a section, `portal.open.v1`) leaves the list.
   useEffect(() => setPicking(false), [s.nav.section, JSON.stringify(s.nav.params)]);
-  const groups = [
-    { label: s.org.name, items: inGroup("org") },
-    { label: "Admin", items: inGroup("admin") },
-    { label: "Operator", items: inGroup("operator") },
-  ].filter((g) => g.items.length);
+  const groups = drillAdmin
+    ? [{ label: "Admin", items: inGroup("admin") }, { label: "Operator", items: inGroup("operator") }].filter((g) => g.items.length)
+    : [{ label: s.org.name, items: inGroup("org") }];
   const openFromList = (id: NavId) => { setPicking(false); openItem(id); };
+  /** Back from a page shows the list it is on: the Admin list for an admin page. */
+  const showList = () => { setDrillAdmin(inAdmin); setPicking(true); };
+  const openFound = (id: SectionId) => { setPicking(false); if (id !== section) s.go(id); };
+  const find = <FindPage items={nav} groupLabel={whereLabel} onOpen={openFound} />;
   const tabs = item && hasTabs(item) ? item.sections.map((x) => ({ value: x.id, label: badge(x.id) > 0 ? <>{x.label}<span class="num portal-navtabs-count" aria-hidden="true">{badge(x.id)}</span><span class="sr-only">, {badge(x.id)} waiting</span></> : x.label })) : undefined;
 
   return (
     <div ref={rootRef} class="portal-shell" style={{ height: "100%", display: "flex", flexDirection: narrow ? "column" : "row", minWidth: 0 }}>
-      {narrow && picking ? (
+      {narrow && picking && drillAdmin ? (
+        <NarrowSectionBar title="Admin" onBack={() => setDrillAdmin(false)} />
+      ) : narrow && picking ? (
         <header class="portal-topbar">
           <OrgMark s={s} size={26} />
           <h1 class="portal-drill-title ell">{s.org.name}</h1>
           {s.me.orgs.length > 1 && <OrgHeader s={s} compact />}
         </header>
       ) : narrow ? (
-        <NarrowSectionBar title={item?.label ?? sectionLabel} onBack={() => setPicking(true)}>
+        <NarrowSectionBar title={item?.label ?? sectionLabel} onBack={showList}>
           {s.me.orgs.length > 1 && <OrgHeader s={s} compact />}
         </NarrowSectionBar>
       ) : (
-        <SubNav<NavId> items={items} value={item?.id ?? "home"} onChange={openItem} header={<OrgHeader s={s} />}
+        <SubNav<NavId> items={items} value={item?.id ?? "home"} onChange={openItem} header={<><OrgHeader s={s} />{find}</>}
+          tail={hasAdmin ? (
+            <AdminFold open={adminOpen} onToggle={toggleAdmin} admin={inGroup("admin")} operator={inGroup("operator")} current={item?.id}
+              badge={itemBadge} onOpen={openItem} />
+          ) : undefined}
           footer={s.liveOn ? (
             <div class="muted portal-navfoot" title={s.portalHost ? `Connected to ${s.portalHost}` : undefined}>
               <span title="Changes from your team appear as they happen" class="portal-navfoot-live"><span key={s.liveAt} class="portal-live-dot" aria-hidden="true" />Up to date</span>
@@ -191,7 +204,9 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
       )}
       {narrow && picking && (
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "auto" }}>
-          <NarrowSectionList groups={groups} current={item?.id ?? "home"} badge={(id) => { const n = nav.find((x) => x.id === id); return n && itemBadge(n); }} onOpen={openFromList} />
+          <NarrowSectionList groups={groups} current={item?.id ?? "home"} badge={(id) => { const n = nav.find((x) => x.id === id); return n && itemBadge(n); }}
+            onOpen={openFromList} top={drillAdmin ? undefined : find}
+            admin={!drillAdmin && hasAdmin ? { badge: nav.filter(isAdminItem).reduce((sum, n) => sum + (itemBadge(n) ?? 0), 0) || undefined, current: inAdmin, onOpen: () => setDrillAdmin(true) } : undefined} />
         </div>
       )}
       <div class="portal-pane" hidden={narrow && picking}>

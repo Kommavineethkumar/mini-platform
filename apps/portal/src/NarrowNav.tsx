@@ -1,42 +1,55 @@
-// PTL-46: the Portal on a narrow pane (under 640 px). The side nav becomes a drill-down: the list of nav items with a ›
-// on each row; opening one shows it full width under a bar with a Back button that returns to the list. An item with
-// more than one section shows them as tabs under the bar (app.tsx). This replaces the native <select> picker the
-// narrow shell used before.
-import { Icon, ListRow } from "@mini/kit";
+// The Portal's nav parts. Wide pane: the folded Admin row under the side nav's organisation items, and "Find a page".
+// Narrow pane (PTL-46, under 640 px): the side nav becomes a drill-down: the list of nav items with a › on each row;
+// opening one shows it full width under a bar with a Back button that returns to the list. Admin is one row there that
+// drills into its own list. An item with more than one section shows them as tabs under the bar (app.tsx).
+import { Field, Icon, ListRow } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import type { NavId } from "./nav";
+import { useMemo, useState } from "preact/hooks";
+import type { NavId, NavItem } from "./nav";
+import { findPages, type FindHit } from "./navFind";
+import type { SectionId } from "./perms";
 
 export interface NarrowItem { id: NavId; label: string; icon: string }
 export interface NarrowGroup { label: string; items: NarrowItem[] }
 
-/** The nav items, grouped as the side nav is (organisation, Admin, Operator). The open one is marked current. */
-export function NarrowSectionList({ groups, current, badge, onOpen }: {
+/** The one row standing for the Admin items: its badge is what waits there; opening it drills into the Admin list. */
+export interface AdminRow { badge?: number; current: boolean; onOpen: () => void }
+
+/** The nav items, grouped as the side nav is. The open one is marked current. `admin` adds the one Admin row. */
+export function NarrowSectionList({ groups, current, badge, onOpen, admin, top }: {
   groups: NarrowGroup[]; current: NavId; badge: (id: NavId) => string | number | undefined; onOpen: (id: NavId) => void;
+  admin?: AdminRow; top?: ComponentChildren;
 }) {
+  const trail = (b: string | number | undefined) => (
+    <span class="portal-drill-trail">{b ? <span class="portal-drill-badge">{b}</span> : null}<Icon name="right" size={14} /></span>
+  );
   return (
     <nav class="portal-drill" aria-label="Portal sections">
+      {top}
       {groups.map((g) => (
         <section key={g.label} class="portal-drill-group" aria-label={g.label}>
           <h2 class="portal-drill-head">{g.label}</h2>
           <ul class="portal-drill-list">
-            {g.items.map((x) => {
-              const b = badge(x.id);
-              return (
-                <li key={x.id}>
-                  <ListRow icon={x.icon} title={x.label} selected={x.id === current} current="page"
-                    trail={<span class="portal-drill-trail">{b ? <span class="portal-drill-badge">{b}</span> : null}<Icon name="right" size={14} /></span>}
-                    onClick={() => onOpen(x.id)} />
-                </li>
-              );
-            })}
+            {g.items.map((x) => (
+              <li key={x.id}>
+                <ListRow icon={x.icon} title={x.label} selected={x.id === current} current="page" trail={trail(badge(x.id))} onClick={() => onOpen(x.id)} />
+              </li>
+            ))}
           </ul>
         </section>
       ))}
+      {admin && (
+        <ul class="portal-drill-list">
+          <li>
+            <ListRow icon="key" title="Admin" selected={admin.current} current="page" trail={trail(admin.badge)} onClick={admin.onOpen} />
+          </li>
+        </ul>
+      )}
     </nav>
   );
 }
 
-/** The bar over an open page: Back to the list, then the nav item's name. */
+/** The bar over an open page (or the Admin list): Back, then its name. */
 export function NarrowSectionBar({ title, onBack, children }: { title: string; onBack: () => void; children?: ComponentChildren }) {
   return (
     <header class="portal-topbar">
@@ -46,5 +59,75 @@ export function NarrowSectionBar({ title, onBack, children }: { title: string; o
       <h1 class="portal-drill-title ell">{title}</h1>
       {children}
     </header>
+  );
+}
+
+const rowStyle = (on: boolean) => ({
+  margin: "0 var(--sp-15)", width: "calc(100% - 12px)", border: 0, textAlign: "left" as const, fontSize: "var(--fs-sm)",
+  background: on ? "var(--c-row-sel-c, var(--info-wash))" : "transparent", color: on ? "var(--c-row-sel-ink-c, var(--accent))" : undefined,
+  fontWeight: on ? "var(--fw-semibold)" : "var(--fw-regular)",
+});
+const countStyle = {
+  fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", lineHeight: "var(--lh-flat)", padding: "0 var(--sp-15)",
+  borderRadius: "var(--r-pill)", background: "var(--accent-fill)", color: "var(--on-accent)",
+};
+
+/** One side-nav row, drawn as the kit's SubNav draws its rows. */
+function NavRow({ icon, label, count, on, onClick, expanded, controls }: {
+  icon: string; label: string; count?: number; on: boolean; onClick: () => void; expanded?: boolean; controls?: string;
+}) {
+  return (
+    <button type="button" class="row" onClick={onClick} aria-current={on ? "page" : undefined} aria-expanded={expanded} aria-controls={controls} style={rowStyle(on)}>
+      <span style={{ color: on ? "var(--c-row-sel-ink-c, var(--accent))" : "var(--muted)", display: "flex" }}><Icon name={icon} size={14} /></span>
+      <span class="t">{label}</span>
+      {count ? <span class="num" style={countStyle}>{count}</span> : null}
+    </button>
+  );
+}
+
+/** The side nav's Admin row and, under it when open, the admin items (and the operator's, under "Operator"). Closed, the
+ *  items stay in the page but hidden; the row's count is what waits in them. */
+export function AdminFold({ open, onToggle, admin, operator, current, badge, onOpen }: {
+  open: boolean; onToggle: () => void; admin: NavItem[]; operator: NavItem[]; current: NavId | undefined;
+  badge: (n: NavItem) => number | undefined; onOpen: (id: NavId) => void;
+}) {
+  const total = [...admin, ...operator].reduce((sum, n) => sum + (badge(n) ?? 0), 0);
+  const list = (items: NavItem[]) => items.map((n) => <NavRow key={n.id} icon={n.icon} label={n.label} count={badge(n)} on={n.id === current} onClick={() => onOpen(n.id)} />);
+  return (
+    <div class="portal-navadmin">
+      <button type="button" class="row" onClick={onToggle} aria-expanded={open} aria-controls="portal-navadmin-items" style={rowStyle(false)}>
+        <span style={{ color: "var(--muted)", display: "flex" }}><Icon name="key" size={14} /></span>
+        <span class="t">Admin</span>
+        {!open && total > 0 ? <span class="num" style={countStyle}>{total}<span class="sr-only"> waiting</span></span> : null}
+        <span style={{ color: "var(--muted)", display: "flex" }} aria-hidden="true"><Icon name={open ? "down" : "right"} size={12} /></span>
+      </button>
+      <div id="portal-navadmin-items" hidden={!open}>
+        {list(admin)}
+        {operator.length > 0 && <div class="sec" style={{ padding: "var(--sp-3) var(--sp-3) var(--sp-1)" }}>Operator</div>}
+        {list(operator)}
+      </div>
+    </div>
+  );
+}
+
+/** "Find a page": type a page's name or a plain word ("invite", "budget"); Enter opens the first match, Esc clears. */
+export function FindPage({ items, groupLabel, onOpen }: {
+  items: readonly NavItem[]; groupLabel: (g: NavItem["group"]) => string; onOpen: (section: SectionId) => void;
+}) {
+  const [q, setQ] = useState("");
+  const hits = useMemo(() => findPages(items, q, groupLabel), [items, q, groupLabel]);
+  const asked = q.trim() !== "";
+  const open = (h: FindHit) => { setQ(""); onOpen(h.section); };
+  return (
+    <div class="portal-find" style={{ padding: "var(--sp-2) var(--sp-15)" }}
+      onKeyDown={(e) => { if (e.key === "Escape" && asked) { e.preventDefault(); e.stopPropagation(); setQ(""); } }}>
+      <Field type="search" icon="search" ariaLabel="Find a page" placeholder="Find a page" value={q} onInput={setQ} onEnter={() => { if (hits[0]) open(hits[0]); }} />
+      {asked && (hits.length ? (
+        <ul aria-label="Pages found" style={{ listStyle: "none", margin: 0, padding: "var(--sp-1) 0 0" }}>
+          {hits.map((h) => <li key={h.section + h.label}><ListRow size="sm" icon={h.icon} title={h.label} sub={h.where || undefined} onClick={() => open(h)} /></li>)}
+        </ul>
+      ) : <p class="muted" style={{ margin: 0, padding: "var(--sp-2) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>No pages match</p>)}
+      <span class="sr-only" aria-live="polite">{asked ? `${hits.length} ${hits.length === 1 ? "page" : "pages"} found` : ""}</span>
+    </div>
   );
 }
