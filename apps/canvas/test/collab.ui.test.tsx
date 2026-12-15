@@ -3443,6 +3443,77 @@ describe("Comments on frames", () => {
     expect(net.room(FEEDBACK_ROOM).log).toHaveLength(writes[1]!);
   });
 
+  it.each(["failed autosave", "confirmed autosave", "board replaced", "viewer lost access", "frame recreated", "panel closed", "viewer changed"] as const)(
+    "keeps only a known unkept edit after the exact Canvas frame is removed remotely (%s)", async outcome => {
+      const asha = await teammate();
+      await twoFrames(asha);
+      const scope = teamScope("member"), local = fakeKv();
+      const key = "canvas-feedback-draft:" + JSON.stringify([scope.key, "usr_me", FEEDBACK_ROOM, "asha1:1"]);
+      const original = { text: "Originally kept text" };
+      const alternate = { text: "The other pane's saved copy" };
+      const text = "  My unkept local frame comment\nwith exact whitespace.  ";
+      await local.set(key, original);
+      const exchange = vi.spyOn(local, "compareExchange");
+      mocks.kv = local;
+      const app = await mount(scope);
+      await pickFrame(1);
+      await click(commentButton());
+      await waitFor(() => expect(field("Comment on Frame 1")?.value).toBe(original.text));
+      if (outcome !== "confirmed autosave") await local.set(key, alternate);
+      await fillFrame(1, text);
+      if (outcome === "confirmed autosave") await waitFor(() => expect(local.store.get(key)).toEqual({ text }));
+      else await waitFor(() => expect(host.textContent).toContain("This draft could not be saved."));
+      const writes = [net.log.length, net.room(FEEDBACK_ROOM).log.length], priorSaves = exchange.mock.calls.length;
+      const frame = must(asha.get("asha1:1"), "the exact focused frame");
+      await act(async () => { await asha.remove(frame.id, { ifSeq: frame.seq }); });
+      await waitFor(() => expect(host.querySelector("aside.feedback")?.getAttribute("aria-label")).toBe("Comments"));
+      const unkept = () => field("Unkept edit for a removed frame");
+      if (outcome === "confirmed autosave") {
+        expect(unkept()).toBeNull();
+      } else {
+        expect(unkept()?.value, "the newer refused edit is not the other pane's durable copy").toBe(text);
+        expect(unkept()?.readOnly).toBe(true);
+        expect(unkept()?.closest("section")?.querySelector("button[type=submit]")).toBeNull();
+        const allowedCopy = new Event("copy", { bubbles: true, cancelable: true });
+        unkept()?.dispatchEvent(allowedCopy);
+        expect(allowedCopy.defaultPrevented).toBe(false);
+      }
+      await click(button("View drafts for removed frames"));
+      await waitFor(() => expect(field("Saved comment for a removed frame")?.value)
+        .toBe(outcome === "confirmed autosave" ? text : alternate.text));
+      expect(exchange).toHaveBeenCalledTimes(priorSaves);
+      expect(local.store.get(key)).toEqual(outcome === "confirmed autosave" ? { text } : alternate);
+      expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual([writes[0]! + 1, writes[1]]);
+      if (outcome === "confirmed autosave" || outcome === "failed autosave") return;
+      const oldCopy = must(unkept());
+      const denyRetainedCopy = () => {
+        expect(oldCopy.isConnected).toBe(true); // Same turn while the old text control is still painted.
+        const event = new Event("copy", { bubbles: true, cancelable: true });
+        oldCopy.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(true);
+      };
+      if (outcome === "frame recreated") {
+        net.hold("usr_me");
+        try {
+          await asha.update(frame.id, frame.value, { ifSeq: 0 });
+          await asha.remove(frame.id);
+          await act(() => { net.release("usr_me"); denyRetainedCopy(); });
+        } finally { net.release("usr_me"); }
+      } else if (outcome === "board replaced") {
+        await act(() => { net.replace(); });
+        await waitFor(() => expect(host.textContent).toContain("This canvas was replaced"));
+      } else if (outcome === "viewer lost access") {
+        await act(() => { net.room(FEEDBACK_ROOM).status("access-removed"); denyRetainedCopy(); });
+        await waitFor(() => expect(host.textContent).toContain("Comments are no longer available"));
+      } else if (outcome === "viewer changed") {
+        await act(() => { app.setScope(teamScope("member", { id: "usr_ben", name: "Ben" })); denyRetainedCopy(); });
+      } else {
+        await act(() => { must(button("Close comments")).click(); denyRetainedCopy(); });
+      }
+      await waitFor(() => expect(unkept()).toBeNull());
+    },
+  );
+
   it("lets only the author copy a private draft after its frame is removed and Canvas reopens", async () => {
     const asha = await teammate();
     await twoFrames(asha);

@@ -38,10 +38,11 @@ const confirmsReplySend = (entry: ReturnType<FeedbackRoom["get"]>, ticket: Reply
   numberedReceipt(entry, ticket.id) && matchesReplySend(entry?.value, ticket.note);
 
 type UnkeptFrameDraft = {
+  frame: ShapeId;
   room: FeedbackRoom;
   storageKey: string;
   storage: { kv: Kv; workspace: string };
-  read(): object | undefined;
+  read(): { revision: number; text: string } | undefined;
   composing(): boolean;
 };
 
@@ -310,6 +311,61 @@ export function FeedbackPanel(p: FeedbackProps) {
       draft.text.trim() && localFeedback.sending.get(id)?.draft !== draft ? [draft] : []),
   ];
   const unkeptFrame = useRef<UnkeptFrameDraft>();
+  const liveBoardSource = useRef(p.reviewQueue);
+  liveBoardSource.current = p.reviewQueue;
+  const liveDraftKv = useRef(draftStorage?.kv);
+  liveDraftKv.current = draftStorage?.kv;
+  const board = p.reviewQueue?.board;
+  type RemovedEdit = {
+    source: ReviewQueueSource; room: FeedbackRoom; kv: Kv; scope: string; frame: ShapeId; text: string;
+  };
+  const removedEdits = useRef(new Map<ShapeId, RemovedEdit>());
+  const [, repaintRemovedEdits] = useState(0);
+  useLayoutEffect(() => {
+    if (!room || !board || !scope || !draftStorage) return;
+    const forget = () => {
+      if (!removedEdits.current.size) return;
+      removedEdits.current.clear();
+      repaintRemovedEdits(n => n + 1);
+    };
+    const exact = () => {
+      const source = liveBoardSource.current;
+      return !closed.current && liveRoom.current === room && liveScope.current === scope &&
+        liveAuthor.current === me.id && liveDraftKv.current === draftStorage.kv &&
+        source?.board === board && source.current() ? source : undefined;
+    };
+    const changed = board.subscribe("change", ({ entries, removed, origin }) => {
+      let repaint = false;
+      // Retire immediately, even if the same frame ID returns and disappears again before the next paint.
+      for (const frame of removedEdits.current.keys()) {
+        if (entries.some(row => row.id === frame)) { removedEdits.current.delete(frame); repaint = true; }
+      }
+      const source = exact(), draft = unkeptFrame.current;
+      if (origin === "remote" && source && draft?.room === room && liveFocus.current === draft.frame &&
+          draft.storage.kv === draftStorage.kv && draft.storage.workspace === draftStorage.workspace &&
+          draft.storageKey === feedbackDraftKey(room, me.id, draft.frame, "frame") &&
+          removed.includes(draft.frame) && !board.get(draft.frame) && !draft.composing()) {
+        const edit = draft.read();
+        if (edit) {
+          removedEdits.current.set(draft.frame, { source, room, kv: draftStorage.kv, scope, frame: draft.frame, text: edit.text });
+          repaint = true;
+        }
+      }
+      if (repaint) repaintRemovedEdits(n => n + 1);
+    });
+    const check = () => { if (!exact()) forget(); };
+    const offs = [changed, board.subscribe("replaced", forget), room.subscribe("replaced", forget),
+      board.subscribe("access", check), room.subscribe("access", check),
+      board.subscribe("status", check), room.subscribe("status", check)];
+    return () => { for (const off of offs) off(); removedEdits.current.clear(); };
+  }, [board, room, scope, me.id, draftStorage?.kv, draftStorage?.workspace]);
+  const mayCopyRemovedEdit = (copy: RemovedEdit) => {
+    const source = liveBoardSource.current;
+    return !closed.current && !liveFocus.current && removedEdits.current.get(copy.frame) === copy &&
+      liveRoom.current === copy.room && liveDraftKv.current === copy.kv && liveScope.current === copy.scope &&
+      source?.board === copy.source.board && source.current() && copy.source.current() && !source.board.get(copy.frame);
+  };
+  const recoverableEdits = [...removedEdits.current.values()].filter(mayCopyRemovedEdit);
   const currentUnkeptFrame = () => {
     const draft = unkeptFrame.current;
     if (!draft || !roomVisible || !canReadCurrent() || !room?.capabilities.canRead ||
@@ -529,6 +585,13 @@ export function FeedbackPanel(p: FeedbackProps) {
           <textarea class="inp" rows={2} aria-label="Private comment draft for a removed frame" readOnly value={draft.text} />
         </label>)}
       </details>}
+      {recoverableEdits.length > 0 && <section class="chat-note" aria-label="Unkept edits for removed frames">
+        <p>These edits weren’t saved. Copy them before closing Comments. Any saved copy is unchanged.</p>
+        {recoverableEdits.map(copy => <label key={copy.frame} class="chat-input">Unkept edit for a removed frame
+          <textarea class="inp" rows={2} aria-label="Unkept edit for a removed frame" readOnly value={copy.text}
+            onCopy={event => { if (!mayCopyRemovedEdit(copy)) event.preventDefault(); }} />
+        </label>)}
+      </section>}
       {scope && !focus && <section aria-label="Private drafts for removed frames" class="chat-note">
         {removal
           ? <Button size="sm" kind="ghost" class="flush" onClick={() => { if (reviewedDrafts === draftAction.current) { draftAction.current++; request.current++; setRemovalDrafts(undefined); } }}>Hide drafts for removed frames</Button>
@@ -567,8 +630,8 @@ function SavedFeedbackComposer(p: {
   const composingFrame = useRef<HTMLTextAreaElement>();
   useLayoutEffect(() => {
     const ref = p.unkeptFrame;
-    if (!ref) return;
-    const draft = { room: p.room, storageKey: p.storageKey, storage: p.storage, read: d.unkeptEdit,
+    if (!ref || p.target.kind !== "frame") return;
+    const draft = { frame: p.target.id, room: p.room, storageKey: p.storageKey, storage: p.storage, read: d.unkeptEdit,
       composing: () => composingFrame.current?.isConnected === true };
     ref.current = draft;
     return () => { if (ref.current === draft) ref.current = undefined; };

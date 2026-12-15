@@ -69,7 +69,7 @@ export function useFeedbackDraft(kv: Kv, workspace: string, key: string) {
   const inFlight = useRef(false);
   const loaded = useRef(false);
   const editRevision = useRef(0);
-  const failedEdit = useRef<{ revision: number }>();
+  const failedEdit = useRef<{ revision: number; text: string }>();
   useLayoutEffect(() => () => { editRevision.current++; }, [kv, workspace, key]);
   const writes = useRef<Promise<unknown>>(Promise.resolve());
   const reconcile = useRef<string>();
@@ -134,7 +134,7 @@ export function useFeedbackDraft(kv: Kv, workspace: string, key: string) {
       if (editRevision.current === revision) { setSaving(false); setRefused(false); setProblem(undefined); }
     }, (e: unknown) => {
       if (editRevision.current !== revision) return;
-      failedEdit.current = next.trim() ? { revision } : undefined;
+      failedEdit.current = next.trim() ? { revision, text: next } : undefined;
       setSaving(false);
       setProblem(e instanceof Error ? e.message : "This device could not save your draft.");
     });
