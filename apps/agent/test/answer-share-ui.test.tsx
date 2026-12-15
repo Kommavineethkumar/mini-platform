@@ -210,6 +210,38 @@ it("distinguishes a pending saved-answer receipt check from a previous unconfirm
   } finally { finish(receipt); }
 });
 
+it("announces the original answer share while waiting for its exact Portal receipt", async () => {
+  const { request, draw } = fixtures();
+  const pendingStatus = "Waiting for Portal to confirm sharing this answer…";
+  const statuses = () => [...root.querySelectorAll('[role="status"]')].map(el => el.textContent);
+  type Receipt = { state: string; snapshotId: string; projectId: string; contentSha256: string };
+  let release!: (value: Receipt) => void;
+  const held = new Promise<Receipt>(resolve => { release = resolve; });
+  const fallback = need(request.getMockImplementation(), "fixture request");
+  request.mockImplementation((...args) => args[1] === "POST" ? held : fallback(...args));
+  const posts = () => request.mock.calls.filter(([, method]) => method === "POST");
+  let receipt: Receipt = { state: "shared", snapshotId: "snap_fixture", projectId: scope.project, contentSha256: sha256Hex(answer.content) };
+  try {
+    await draw(); await click("Share answer"); await shown("Share this answer");
+    expect(statuses()).not.toContain(pendingStatus);
+    const submit = need(button("Share this answer"), "share");
+    await act(() => { submit.click(); submit.click(); });
+    await vi.waitFor(() => expect(posts()).toHaveLength(1));
+    const key = need(posts()[0][2].split("/").at(-1), "attempt key");
+    receipt = { ...receipt, snapshotId: "snap_" + sha256Hex("agent-answer-v1\0author\0" + key) };
+    expect(statuses()).toContain(pendingStatus);
+    expect(root.textContent).not.toContain("Your teammates can open it");
+    expect(button("Check Portal")).toBeUndefined();
+    expect(submit.disabled).toBe(true);
+    expect(posts()[0][3]).toEqual({ title: answer.title, content: answer.content });
+    await act(async () => { release(receipt); await held; });
+    await has("Your teammates can open it");
+    expect(statuses()).not.toContain(pendingStatus);
+    expect(posts()).toHaveLength(1);
+    expect(request.mock.calls.map(([, method]) => method)).toEqual(["GET", "GET", "POST"]);
+  } finally { release(receipt); }
+});
+
 it("cancels without a share, then confirms once and reopens with read-only recovery", async () => {
   const { request, draw } = fixtures();
   const posts = () => request.mock.calls.filter(([, method]) => method === "POST");
