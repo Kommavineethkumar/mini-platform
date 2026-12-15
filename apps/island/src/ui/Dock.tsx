@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { mini } from "@mini/sdk";
 import { Icon } from "@mini/kit";
 import type { PresentedActivity } from "@mini/sdk/island";
-import { DOCK, describe, dockSize, iconFor, needsTick, pill, split } from "../model/present";
+import { DOCK, cardRows, describe, dockSize, iconFor, needsTick, percentOnly, pill, rowEnd, split } from "../model/present";
 import { PillHold, pillPress } from "../model/hold";
 
 export interface DockProps {
@@ -35,7 +35,7 @@ function Face({ a, now }: { a: PresentedActivity; now: number }) {
       {dot && p.live ? <span class="d-rec" aria-hidden="true" /> : <span class="d-ic" style={{ color: tintVar(p.tint) }}><Icon name={p.ended ? (a.icon ?? "check") : icon} size={13} /></span>}
       <span class="d-title" style={p.stale ? { opacity: 0.6 } : undefined}>{p.title}</span>
       {p.trailing && <span class="d-num" style={{ color: tintVar(p.tint) }}>{p.trailing}</span>}
-      {p.progress !== undefined && <span class="d-line" aria-hidden="true"><i style={{ width: `${Math.round(p.progress * 100)}%` }} /></span>}
+      {p.progress !== undefined && !percentOnly(p) && <span class="d-line" aria-hidden="true"><i style={{ width: `${Math.round(p.progress * 100)}%` }} /></span>}
       {p.progress === undefined && p.live && a.kind === "progress" && <span class="d-line ind" aria-hidden="true"><i /></span>}
     </>
   );
@@ -58,6 +58,12 @@ export function Dock(p: DockProps) {
   useEffect(() => (tick ? mini.activeInterval(() => setNow(Date.now()), 1000, { immediate: true, resume: "always" }) : undefined), [tick]);
   useEffect(() => { p.collapse.current = () => setOpen(false); return () => { p.collapse.current = null; }; }, []);
   useEffect(() => { if (!all.length) setOpen(false); }, [all.length]);
+  // The card opens calm each time: its first rows, and detail only on the first. "Show n more" and a row's details stay
+  // open until the card closes.
+  const [showAll, setShowAll] = useState(false);
+  const [openDetail, setOpenDetail] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => { if (!open) { setShowAll(false); setOpenDetail((s) => (s.size ? new Set() : s)); } }, [open]);
+  const toggleDetail = (key: string) => setOpenDetail((s) => { const n = new Set(s); if (!n.delete(key)) n.add(key); return n; });
   // The card is a dialog: Escape closes it (a click outside is the shell's `island.collapse`). A layout effect, so the key is
   // handled from the moment the card is on screen (a passive effect runs a frame later: a quick Escape would be lost).
   useLayoutEffect(() => {
@@ -111,6 +117,7 @@ export function Dock(p: DockProps) {
     onPointerLeave: pp.onPointerLeave, onContextMenu: pp.onContextMenu, onKeyDown: pp.onKeyDown, onKeyUp: pp.onKeyUp,
   } : {};
   const onPill = () => { if (holdOn) pp.onClick(); else setOpen((o) => !o); };
+  const card = cardRows(all, showAll);
 
   return (
     <div class="dock" data-open={open ? "1" : undefined} data-empty={empty ? "1" : undefined}>
@@ -135,28 +142,36 @@ export function Dock(p: DockProps) {
               ? <button type="button" class="pill idle" aria-label={`Mini is idle. ${HOLD_HINT}`} title={`${HOLD_HINT}.`} data-hold="1" {...holdProps}><Icon name="agent" size={13} /><span class="d-title">Mini</span></button>
               : <span class="pill idle" aria-label="Mini is idle"><Icon name="agent" size={13} /><span class="d-title">Mini</span></span>
           )}
-          {p.voiceButton && p.voiceUp && <button type="button" class="vbtn" aria-label="Start voice" data-mini-region="voice-button" data-mini-region-label="Voice button" onClick={p.onStartVoice}><Icon name="mic" size={13} />{!top && <span>Voice</span>}</button>}
+          {p.voiceButton && p.voiceUp && <button type="button" class="vbtn" aria-label="Start voice" title={top ? "Start voice" : undefined} data-mini-region="voice-button" data-mini-region-label="Voice button" onClick={p.onStartVoice}><Icon name="mic" size={13} />{!top && <span>Voice</span>}</button>}
         </div>
         {open && all.length > 0 && (
           <div class="card" role="dialog" aria-label="Activity">
-            {all.map((a) => {
+            {card.rows.map((a, i) => {
               const pl = pill(a, now);
               const actions = a.endedAt ? [] : a.actions ?? [];
+              // At rest a row shows itself and its first action; the rest (more actions, Dismiss, the details toggle) appear on
+              // hover or keyboard focus (styles.css). Detail is open on the first row; the others open theirs in place.
+              const hasDetail = !!(a.expanded?.body || a.expanded?.rows?.length);
+              const detail = i === 0 || openDetail.has(a.key);
               return (
                 <div class="row" key={a.key} data-stale={a.stale ? "1" : undefined} data-ended={a.endedAt ? "1" : undefined}>
                   <button type="button" class="row-main" onClick={() => act("open", a)} aria-label={describe(a, now)}>
                     <span class="d-ic" style={{ color: tintVar(pl.tint) }}><Icon name={iconFor(a)} size={14} /></span>
                     <span class="row-text"><span class="row-app">{a.appName}</span><span class="row-title">{a.title}</span>{a.subtitle && <span class="row-sub">{a.subtitle}</span>}</span>
-                    <span class="row-end">{a.stale ? "Out of date" : pl.trailing || (pl.progress !== undefined ? `${Math.round(pl.progress * 100)}%` : "")}</span>
+                    <span class="row-end">{rowEnd(pl)}</span>
                   </button>
                   {pl.progress !== undefined && <span class="row-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pl.progress * 100)} aria-label="Progress"><i style={{ width: `${Math.round(pl.progress * 100)}%` }} /></span>}
-                  {actions.map((x) => <button key={x.id} type="button" class="act" disabled={x.disabled} onClick={() => act("action", a, x.id)}>{x.label}</button>)}
-                  <button type="button" class="x" aria-label={`Dismiss ${a.title}`} onClick={() => act("dismiss", a)}><Icon name="x" size={12} /></button>
-                  {a.expanded?.body && <div class="row-body">{a.expanded.body}</div>}
-                  {a.expanded?.rows?.map((r) => <div class="row-kv" key={r.label}><span>{r.label}</span><span>{r.value}</span></div>)}
+                  {actions.map((x, j) => <button key={x.id} type="button" class={j === 0 ? "act" : "act act-more"} disabled={x.disabled} onClick={() => act("action", a, x.id)}>{x.label}</button>)}
+                  {hasDetail && i > 0 && (
+                    <button type="button" class="row-more" aria-expanded={detail} aria-label={`${detail ? "Hide" : "Show"} details for ${a.title}`} onClick={() => toggleDetail(a.key)}><Icon name="down" size={12} /></button>
+                  )}
+                  <button type="button" class="x" data-quiet={actions.length > 0 ? "1" : undefined} aria-label={`Dismiss ${a.title}`} onClick={() => act("dismiss", a)}><Icon name="x" size={12} /></button>
+                  {detail && a.expanded?.body && <div class="row-body">{a.expanded.body}</div>}
+                  {detail && a.expanded?.rows?.map((r) => <div class="row-kv" key={r.label}><span>{r.label}</span><span>{r.value}</span></div>)}
                 </div>
               );
             })}
+            {card.hidden > 0 && <button type="button" class="row-rest" onClick={() => setShowAll(true)}>Show {card.hidden} more</button>}
           </div>
         )}
       </div>

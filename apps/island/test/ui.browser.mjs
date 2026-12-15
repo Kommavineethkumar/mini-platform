@@ -70,6 +70,36 @@ try {
       await frame.getByRole('button', { name: /Open activity/ }).click();
       await frame.getByRole('button', { name: /Close activity/ }).click();
       await page.waitForFunction(() => { const reports = window.messages.filter((m) => m.type === 'island.dock'); return reports.at(-1)?.h <= 48 && reports.at(-1)?.w > 359; });
+      // The card at rest: six rows and "Show 2 more"; a row shows its first action, the rest (Cancel, Dismiss, the details
+      // toggle) appear on hover or keyboard focus; detail is open on the first row only and opens in place on the others.
+      const simple = Array.from({ length: 7 }, (_, i) => ({ key: `test/s${i}`, id: `s${i}`, appId: 'test', appName: 'Test', kind: 'generic', title: `Entry ${i}`, priority: 'normal', stale: false, seq: 4 + i, ...(i === 0 ? { expanded: { body: 'Detail text' } } : {}) }));
+      await page.evaluate((simple) => document.querySelector('iframe').contentWindow.postMessage({ mini: 1, type: 'island.state', v: 1, now: Date.now(), items: [{ key: 'test/a', id: 'a', appId: 'test', appName: 'Test', kind: 'progress', title: 'Downloading file', progress: .4, priority: 'normal', stale: false, seq: 3, actions: [{ id: 'pause', label: 'Pause' }, { id: 'cancel', label: 'Cancel' }] }, ...simple], reduceMotion: false }, '*'), simple);
+      await frame.getByRole('button', { name: /Downloading file.*Open activity/ }).click();
+      await frame.locator('.card').waitFor();
+      assert.equal(await frame.locator('.row').count(), 6, 'the card shows six rows at rest');
+      await frame.getByRole('button', { name: 'Show 2 more' }).click();
+      await page.waitForFunction(() => document.querySelector('iframe').contentDocument.querySelectorAll('.row').length === 8);
+      assert.equal(await frame.locator('.row-body').count(), 0, 'detail of the second row is closed at rest');
+      await frame.getByRole('button', { name: 'Show details for Entry 0' }).click();
+      await frame.locator('.row-body', { hasText: 'Detail text' }).waitFor();
+      await frame.getByRole('button', { name: 'Hide details for Entry 0' }).waitFor();
+      const quiet = (want) => page.waitForFunction((want) => {
+        const d = document.querySelector('iframe').contentDocument;
+        const row = d.querySelector('.row');
+        const cancel = [...row.querySelectorAll('button')].find((b) => b.textContent === 'Cancel');
+        return [cancel, row.querySelector('.x')].every((el) => d.defaultView.getComputedStyle(el).opacity === want);
+      }, want);
+      await page.mouse.move(900, 700);
+      await quiet('0');
+      await frame.locator('.row').first().hover();
+      await quiet('1');
+      await page.mouse.move(900, 700);
+      await quiet('0');
+      await frame.locator('.row').first().locator('.x').focus();
+      await quiet('1');
+      await frame.getByRole('button', { name: 'Cancel' }).click();
+      await page.waitForFunction(() => window.messages.some((m) => m.type === 'island.act' && m.op === 'action' && m.action === 'cancel'));
+      await frame.locator('.card').waitFor({ state: 'detached' });
       // Escape closes the open card, as it does for any dialog.
       await frame.getByRole('button', { name: /Open activity/ }).click();
       await frame.locator('.card').waitFor();
