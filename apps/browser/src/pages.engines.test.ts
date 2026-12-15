@@ -325,7 +325,9 @@ describe("adapter selection", () => {
     await vi.waitFor(() => expect(L.promptsOf("a")).toHaveLength(1));
     emit({ type: "webview.event", id: "wv1", event: "loadError", crashed: true, reason: "helper_restarted", promptsDropped: 1, error: "The browser engine restarted to recover. Reloading restores this page." });
     expect(L.promptsOf("a")).toHaveLength(0);
-    expect(P.pages.value.a?.failed).toContain("restarted");
+    // Told as a crash (the card says "This page crashed" with Reload), not as a page that could not open.
+    expect(P.pages.value.a?.failed).toBe("crashed");
+    expect(P.pages.value.a?.loading).toBe(false);
   });
 });
 

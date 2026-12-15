@@ -1,7 +1,7 @@
 // Pre-mended in the Browser (settings.html#premended; STA-02 page failed to open, STA-03 page crashed twice): the card's words
 // for a page that did not open, read from the engine's own words. What is safe is said only where it holds for the kind.
 import { afterEach, describe, expect, it } from "vitest";
-import { CRASH_AGAIN_MS, crashedAgain, hostOf, noteCrash, pageFailure, resetCrashes } from "./pageFailure";
+import { CRASH_AGAIN_MS, crashedAgain, hostOf, loadErrorFailed, noteCrash, pageFailure, resetCrashes } from "./pageFailure";
 
 const URL_ = "https://docs.example/guide";
 const chromium = (code: string) => `Could not open ${URL_}: net::${code}`;
@@ -105,6 +105,17 @@ describe("a page that crashed (STA-03)", () => {
     expect(f.happened).toContain("maps.example");
     expect(f.safe).toBe("Mini and your other apps keep running.");
     expect(f.action).toEqual({ fix: "reload", label: "Reload" });
+  });
+
+  it("the CEF engine going away under the page (helper_restarted) is told as a crash with Reload, not a blank tab", () => {
+    const e = { event: "loadError", crashed: true, reason: "helper_restarted", promptsDropped: 1, error: "The browser engine restarted to recover. Reloading restores this page." };
+    const f = pageFailure({ failed: loadErrorFailed(e), url: "https://maps.example/", engineName: "CEF", offerBuiltIn: true });
+    expect(f.kind).toBe("crash");
+    expect(f.title).toBe("This page crashed");
+    expect(f.action).toEqual({ fix: "reload", label: "Reload" });
+    // An ordinary load error keeps the engine's own words.
+    expect(loadErrorFailed({ error: "net::ERR_NAME_NOT_RESOLVED" })).toBe("net::ERR_NAME_NOT_RESOLVED");
+    expect(loadErrorFailed({})).toBe("The page could not load.");
   });
 
   it("a second crash soon after is told as crashed twice, with Built-in first where there is another engine", () => {

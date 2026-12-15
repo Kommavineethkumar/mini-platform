@@ -46,7 +46,7 @@ import { PageLoads } from "./pageLoads";
 import { canBack, canForward, step, trailAt, visit, type Trail } from "./core/trail";
 import { wv, type AnchorArgs, type InspectOptions, type NavigationResult, type WebviewEvent } from "./webview";
 import { activeTab, dispatch, noteTitle, noteVisit, settings, tabs, uid } from "./state";
-import { noteCrash } from "./core/pageFailure";
+import { loadErrorFailed, noteCrash } from "./core/pageFailure";
 import { engineFailureText, needsAsk, returnsEvalValues, ruleHostOf, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
 import { acceptedSite, acceptSite, alwaysOpen, alwaysSite, currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, siteRules, targetFor } from "./engines/registry";
 import { blockedTabs, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
@@ -2719,8 +2719,9 @@ function onEvent(e: WebviewEvent) {
     }
     case "loadError":
       // The engine went away: whatever the page was asking can no longer be answered, so its cards go too.
-      if (e.crashed) dropTabPrompts(tabId);
-      setPage(tabId, { loading: false, failed: e.error || e.message || "The page could not load." });
+      // A crashed page is told as a crash (core/pageFailure.ts), with Reload, instead of a blank tab.
+      if (e.crashed) { dropTabPrompts(tabId); noteCrash(tabId); }
+      setPage(tabId, { loading: false, failed: loadErrorFailed(e), ...(e.crashed ? { failedEngine: pages.value[tabId]?.engine } : {}) });
       break;
     case "hibernated": {
       // The host's memory governor closed this hidden page to free RAM. Show the tab as sleeping (discarded), like one the
