@@ -861,6 +861,40 @@ describe("Checkpoints rewind", () => {
     expect(byText("Discard changes")).toBeNull();
   });
 
+  it.each(["final input", "first composition"] as const)(
+    "keeps new Files typing out of an already-open discard decision (%s)", async change => {
+      await mount();
+      await click(byText("Edit"));
+      const editor = must(host.querySelector<HTMLTextAreaElement>("textarea"));
+      await type(editor, "# Original draft");
+      const counts = () => [apiMocks.read.mock.calls.length, apiMocks.list.mock.calls.length, apiMocks.write.mock.calls.length];
+      const before = counts();
+      const link = () => sdkMocks.command?.({ name: "view.params", args: { path: "after-review.md" } });
+      await act(link);
+      const discard = must(byText("Discard changes"));
+      const latest = "# Original draft, plus late text";
+      await act(() => {
+        if (change === "first composition") editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+        editor.value = latest;
+        if (change === "final input") editor.dispatchEvent(new Event("input", { bubbles: true }));
+        discard.click();
+      });
+      expect(host.querySelector("textarea")).toBe(editor);
+      expect(editor.value).toBe(latest);
+      expect(byText("Discard changes")).toBeNull();
+      expect(counts()).toEqual(before);
+      if (change === "first composition") await act(() => {
+        editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      });
+      await act(link);
+      await click(byText("Discard changes"));
+      expect(apiMocks.read.mock.calls.slice(before[0])).toEqual([["after-review.md"]]);
+      expect(apiMocks.list.mock.calls.slice(before[1])).toEqual([["", true]]);
+      expect(apiMocks.write.mock.calls).toHaveLength(before[2]!);
+      expect(host.querySelector(".preview-path")?.textContent).toBe("after-review.md");
+    },
+  );
+
   it.each(["Control", "Meta"] as const)("does not take %s+Shift+Z away from the editor or filter", async modifier => {
     await mount();
     await click(byText("Edit"));

@@ -230,13 +230,18 @@ export function App() {
     focusPreviewOnReveal.current = focus;
     setShowPreview(true);
   }, []);
-  const [pendingNav, paintPendingNav] = useState<{ run: () => void; workspace?: string } | null>(null);
+  const [pendingNav, paintPendingNav] = useState<{
+    run: () => void; workspace?: string; opening: typeof editOpening.current; revision: number; preview: number; file: string | null;
+  } | null>(null);
   const currentPendingNav = useRef<typeof pendingNav>(null);
   const editActionEpoch = useRef(0);
   const renderedEditEpoch = editActionEpoch.current;
   const setPendingNav = useCallback((action: (() => void) | null) => {
     editActionEpoch.current++;
-    const review = action ? { run: action, workspace: mini.context?.workspace } : null;
+    const review = action ? {
+      run: action, workspace: mini.context?.workspace, opening: editOpening.current, revision: draftRevision.current,
+      preview: previewRequest.current, file: selectionRef.current,
+    } : null;
     currentPendingNav.current = review;
     paintPendingNav(review);
   }, []);
@@ -814,7 +819,12 @@ export function App() {
   const discardAndGo = () => {
     if (!pendingNav || currentPendingNav.current !== pendingNav) return;
     setPendingNav(null);
-    if (pendingNav.workspace !== mini.context?.workspace) return;
+    if (pendingNav.workspace !== mini.context?.workspace || deferWhileComposing()) return;
+    if (pendingNav.opening !== editOpening.current || pendingNav.revision !== draftRevision.current ||
+        pendingNav.preview !== previewRequest.current || pendingNav.file !== selectionRef.current) {
+      mini.ui.toast("The edit changed. Review it again before discarding.");
+      return;
+    }
     discardEditor();
     pendingNav.run();
   };
