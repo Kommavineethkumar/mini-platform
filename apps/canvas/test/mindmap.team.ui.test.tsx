@@ -47,8 +47,8 @@ function person(scope: CollabScope) {
   let room: CanvasRoom | undefined;
   const canvas = () => { const c = el.querySelector("canvas"); if (!c) throw new Error("no canvas"); return c; };
   /** The view starts at world (-40, -40), zoom 1, and the canvas sits at the page origin: client = world + 40. */
-  const pointer = async (type: string, wx: number, wy: number) => {
-    await act(async () => { canvas().dispatchEvent(new PointerEvent(type, { clientX: wx + 40, clientY: wy + 40, bubbles: true, button: 0, pointerId: 1 })); });
+  const pointer = async (type: string, wx: number, wy: number, shiftKey = false) => {
+    await act(async () => { canvas().dispatchEvent(new PointerEvent(type, { clientX: wx + 40, clientY: wy + 40, bubbles: true, button: 0, pointerId: 1, shiftKey })); });
   };
   const field = () => el.querySelector<HTMLTextAreaElement>('textarea[aria-label="Text"]');
   const me = {
@@ -65,7 +65,7 @@ function person(scope: CollabScope) {
     close() { render(null, el); el.remove(); },
     /** The board as this person's Canvas has it. */
     doc: () => { if (!room) throw new Error("no room is open"); return new Map(room.entries().map((e) => [e.id as ShapeId, e.value])); },
-    async press(wx: number, wy: number) { await pointer("pointerdown", wx, wy); await pointer("pointerup", wx, wy); await tick(); },
+    async press(wx: number, wy: number, shift = false) { await pointer("pointerdown", wx, wy, shift); await pointer("pointerup", wx, wy, shift); await tick(); },
     async drag(from: [number, number], to: [number, number]) {
       await pointer("pointerdown", ...from);
       await pointer("pointermove", (from[0] + to[0]) / 2, (from[1] + to[1]) / 2);
@@ -90,7 +90,7 @@ function person(scope: CollabScope) {
       await tick();
     },
     /** Selects the node labelled `label`, where this person sees it. */
-    async pick(label: string) { await me.press(...mid(boxOf(me.doc(), label))); },
+    async pick(label: string, shift = false) { await me.press(...mid(boxOf(me.doc(), label)), shift); },
   };
   return me;
 }
@@ -161,6 +161,34 @@ beforeEach(async () => {
 afterEach(() => { mine.close(); asha.close(); mocks.collab = undefined; });
 
 describe("two people editing one mind map at the same moment", () => {
+  it.each(["Delete", "Backspace", "mixed"] as const)("does not delete a selection another teammate folded out (%s)", async action => {
+    const hidden = [...mine.doc()].find(([, s]) => isBox(s) && s.text === "B1")?.[0];
+    expect(hidden).toBeDefined();
+    // A new click owns exactly this selection, independent of the editor left from seeding.
+    await mine.key("Escape");
+    await mine.pick("B1");
+    if (action === "mixed") await mine.pick("A", true);
+    const stage = mine.el.querySelector("canvas")!;
+    expect(stage.getAttribute("aria-label")).toContain(action === "mixed" ? "2 selected" : "1 selected");
+    await asha.pick("B");
+    await asha.key(".", { ctrlKey: true });
+    await vi.waitFor(() => expect(mindForest(mine.doc()).hidden.has(hidden!)).toBe(true));
+    stage.focus();
+    expect(document.activeElement).toBe(stage);
+    const reviewed = stage.getAttribute("aria-label"), before = net.log.length;
+    await mine.key(action === "Backspace" ? "Backspace" : "Delete");
+    expect(net.log).toHaveLength(before);
+    expect(mine.doc().has(hidden!)).toBe(true);
+    expect(stage.getAttribute("aria-label")).toBe(reviewed);
+    expect(maps(agreed())).toEqual(["Plan(A,B(B1))"]);
+
+    // Deliberately selecting the visible parent still removes the complete folded branch.
+    await mine.key("Escape");
+    await mine.pick("B");
+    await mine.key("Delete");
+    await vi.waitFor(() => expect(maps(agreed())).toEqual(["Plan(A)"]));
+  });
+
   it.each(["teammate frame move", "viewport zoom"] as const)("does not paste an outline after its reviewed Canvas destination changes (%s)", async change => {
     // These synthetic panes share one module registry; the later-opened pane owns its command callbacks.
     const peer = await fakeCollab(teamScope("member"), net).collab.room<Shape, never>("canvas");

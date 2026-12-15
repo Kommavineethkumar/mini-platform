@@ -5,6 +5,7 @@ import { useEffect, useRef } from "preact/hooks";
 import type { CanvasRoom } from "./collab";
 import type { Dir } from "./connectorOps";
 import type { ToolEntry } from "./kinds";
+import { isMindNode } from "./mindTree";
 import { drawnOrder, type ShapeId } from "./model";
 import type { Layout } from "./spatial";
 import { tidyActionFor, type SnapKeys, type TidyAction } from "./Tidy";
@@ -67,6 +68,15 @@ export function useBoardKeys(host: KeyHost): void {
       if (mod && k === "z") { e.preventDefault(); a.travel(e.shiftKey ? "redo" : "undo"); return; }
       if (mod && k === "y") { e.preventDefault(); a.travel("redo"); return; }
       if (!onCanvas) return;
+      // Another teammate can fold a directly selected node out of sight. Don't delete any part of that selection.
+      // A visible selected parent can still deliberately delete its whole branch, including folded descendants.
+      if (t === canvasRef.current && !mod && !e.altKey && !e.isComposing && (e.key === "Delete" || e.key === "Backspace")) {
+        const layout = store.current, hidden = layout.hidden;
+        if (selRef.current.some(id => hidden.has(id) && isMindNode(layout.doc.get(id)))) {
+          e.preventDefault();
+          return; // Both mind-map Delete and generic selection Delete would otherwise act on hidden nodes.
+        }
+      }
       // A selected mind map node has keys of its own (mindmap.tsx); any other selection keeps the ones below.
       if (a.mindKey(e)) return;
       if (mod && k === "a") { e.preventDefault(); a.setSelection(drawnOrder(store.current.doc, store.current.tree)); return; }
