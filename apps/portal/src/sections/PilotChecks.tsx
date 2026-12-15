@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog } from "@mini/kit";
-import { checkConnectedPilotPortal, getAccount, matchesPilotReport, reportPilotCheck, stagedRollouts, withFreshPortalReads, type PilotReportDetails, type StagedRollout } from "../portal";
+import { checkConnectedPilotPortal, checkPilotReportRollouts, getAccount, matchesPilotReport, reportPilotCheck, stagedRollouts, type PilotReportDetails, type StagedRollout } from "../portal";
 import { mini, toPortalError } from "../host";
 import { Async, useResource } from "../kitx";
 
@@ -101,10 +101,10 @@ export function PilotChecks({ account, org, workspace, workspaceName, onClose }:
           setNotice("Checking the latest saved pilot report. Nothing will be resent.");
           try {
             const applyReceiptRows = res.captureSet();
-            const rows = await withFreshPortalReads(() => stagedRollouts(org, account));
+            const rows = await checkPilotReportRollouts(org, account);
             if (!stillHere()) return;
             applyReceiptRows(rows);
-            const match = rows?.find(row => row.id === exact.rollout.id && row.toVersion === exact.rollout.toVersion &&
+            const match = rows.find(row => row.id === exact.rollout.id && row.toVersion === exact.rollout.toVersion &&
               row.subject?.id === exact.rollout.subject.id && row.subject?.kind === exact.rollout.subject.kind &&
               row.portalRequirement === exact.capability);
             if (matchesPilotReport(match, org, exact.rollout.id, report)) {

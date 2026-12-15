@@ -894,6 +894,10 @@ function qs(o: Record<string, string | number | undefined | null>): string {
 
 /** Lists come back as a bare array or wrapped in an object; accept both. */
 export function asList<T>(raw: unknown, ...keys: string[]): T[] {
+  return knownList<T>(raw, ...keys) ?? [];
+}
+
+function knownList<T>(raw: unknown, ...keys: string[]): T[] | undefined {
   if (Array.isArray(raw)) return raw as T[];
   if (raw && typeof raw === "object") {
     for (const k of [...keys, "items", "data", "results"]) {
@@ -901,7 +905,7 @@ export function asList<T>(raw: unknown, ...keys: string[]): T[] {
       if (Array.isArray(v)) return v as T[];
     }
   }
-  return [];
+  return undefined;
 }
 
 const num = (...vals: unknown[]): number => { for (const v of vals) if (typeof v === "number" && Number.isFinite(v)) return v; return 0; };
@@ -1214,6 +1218,17 @@ export interface StagedRollout {
 export async function stagedRollouts(org: string, targetAccount = account): Promise<StagedRollout[] | null> {
   const r = await orMissing(req("GET", `/orgs/${enc(org)}/rollouts`, undefined, targetAccount));
   return r === null ? null : asList<StagedRollout>(r, "rollouts");
+}
+
+export async function checkPilotReportRollouts(org: string, targetAccount: string): Promise<StagedRollout[]> {
+  const raw = await readForExplicitCheck<unknown>(targetAccount, `/orgs/${enc(org)}/rollouts`);
+  const rows = knownList<StagedRollout>(raw, "rollouts");
+  if (!rows || rows.some(row => typeof row?.id !== "string" || typeof row.subject?.id !== "string" ||
+      typeof row.subject.kind !== "string" || typeof row.toVersion !== "string" ||
+      !Array.isArray(row.pilots) || row.pilots.some(pilot => typeof pilot?.workspaceId !== "string"))) {
+    throw new Error("Portal did not return a complete pilot report list.");
+  }
+  return rows;
 }
 
 export async function checkConnectedPilotPortal(accountId: string, org: string, workspace: string, capability: string) {

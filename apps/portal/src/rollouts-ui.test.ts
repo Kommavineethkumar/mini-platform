@@ -447,6 +447,58 @@ it("keeps the verified saved pilot report when an earlier background refresh fin
   expect(writes).toBe(1);
 });
 
+it.each(["truncated envelope", "unavailable route", "incomplete row"] as const)(
+  "P3756 keeps the saved pilot-report recovery available for a %s", async fault => {
+    const { PilotChecks } = await import("./sections/PilotChecks");
+    let reads = 0, reports = 0;
+    let saved: Record<string, unknown> = { revision: 3 };
+    const roster = () => [{
+      id: "rollout", orgId: "org-1", subject: { id: "fixture.canvas", kind: "app" }, toVersion: "2.0.0",
+      portalRequirement: "canvasWorkshopPublicationV1",
+      pilots: [{ workspaceId: "fixture-ws", canReport: true, check: saved }],
+    }];
+    fx.request.mockImplementation(async (account, method, route, body) => {
+      expect(account).toBe("fixture");
+      if (method === "POST") {
+        expect(route).toBe("/rollouts/rollout/checks");
+        reports++;
+        saved = { ...body, revision: 4 };
+        throw { code: "unavailable", status: 503, message: "Fixture lost the report response." };
+      }
+      expect(method).toBe("GET");
+      expect(route).toBe(path);
+      if (++reads === 1) return { rollouts: roster() };
+      if (reads === 2) {
+        if (fault === "unavailable route") throw { code: "not_found", status: 404, message: "No such endpoint." };
+        if (fault === "incomplete row") return { rollouts: [{ ...roster()[0], pilots: undefined }] };
+        return {};
+      }
+      if (fault === "unavailable route") return roster();
+      if (fault === "incomplete row") return { items: roster() };
+      return { rollouts: roster() };
+    });
+    await act(async () => render(h(PilotChecks, { account: "fixture", org: "org-1", workspace: "fixture-ws",
+      workspaceName: "Pilot team", onClose: vi.fn() }), root));
+    await vi.waitFor(() => expect(button("Start pilot check")?.disabled).toBe(false));
+    await act(() => button("Start pilot check").click());
+    await fillPilot("0.1.1-beta.1");
+    await act(() => button("Submit pilot check").click());
+    await vi.waitFor(() => {
+      expect(root.textContent, "An incomplete read must keep the exact saved report check available").toContain("Mini couldn’t verify the latest saved pilot report.");
+    });
+    expect(root.textContent).not.toContain("Start a fresh check after reviewing the latest report.");
+    expect(root.textContent).toContain("App check: Not reported");
+    expect(button("Submit pilot check").disabled).toBe(true);
+    const retry = button("Check saved report");
+    await act(() => { retry.click(); retry.click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("The latest saved pilot report matches these details."));
+    expect(root.textContent).toContain("App check: Passed");
+    expect(root.querySelector("form")).toBeNull();
+    expect(reads).toBe(3);
+    expect(reports).toBe(1);
+  },
+);
+
 it("retries an unverified pilot report as a read only, even after two immediate clicks", async () => {
   const { PilotChecks } = await import("./sections/PilotChecks");
   let check: Record<string, unknown> = { revision: 3 };
