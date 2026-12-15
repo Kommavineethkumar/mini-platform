@@ -372,7 +372,15 @@ pub enum HookEvent {
     Mark,
     PeekLink(String),
     PeekDismiss,
+    /// The person pressed one of the shell's shortcuts in a Browser page (`assets/automation/page-peek.js`), one of
+    /// [`PAGE_SHELL_KEYS`].
+    ShellKey(&'static str),
 }
+
+/// The shell shortcuts a native page may hand to the shell, in the shell's shortcut-table spelling: `SHELL_KEYS` and
+/// `LAB_KEYS` of `sdk/types/shellKeys.ts`. A page names one of these and nothing else, so no other keystroke leaves it.
+pub const PAGE_SHELL_KEYS: [&str; 8] =
+    ["Mod+K", "Mod+Shift+K", "Mod+Shift+A", "Mod+,", "Mod+/", "Mod+\\", "Mod+Shift+G", "Mod+Shift+H"];
 
 /// Parse a hook message. Messages without the right nonce, or malformed, yield nothing; the page can send
 /// anything to the handler, so nothing here is trusted beyond being data.
@@ -431,6 +439,11 @@ pub fn parse_hook_message(body: &str, nonce: &str) -> Vec<HookEvent> {
                 }
             }
             Some("peekDismiss") if batch.len() == 1 => out.push(HookEvent::PeekDismiss),
+            Some("shellKey") if batch.len() == 1 => {
+                if let Some(combo) = ev["combo"].as_str().and_then(|c| PAGE_SHELL_KEYS.iter().copied().find(|k| *k == c)) {
+                    out.push(HookEvent::ShellKey(combo));
+                }
+            }
             // One per message counts: a batch of them says no more than one.
             Some("d") if !out.contains(&HookEvent::Dom) => out.push(HookEvent::Dom),
             Some("g") if !out.contains(&HookEvent::Grab) => out.push(HookEvent::Grab),
@@ -895,6 +908,35 @@ mod tests {
         assert!(logs.mark_notice(t0 + GRAB_EVENT_GAP), "the marks stay pressable");
         logs.set_mark_press(false);
         assert!(!logs.mark_notice(t0 + Duration::from_secs(5)), "cleared");
+    }
+
+    #[test]
+    fn a_page_names_only_a_known_shell_key_alone_and_with_the_nonce() {
+        let key = |combo: &Value| json!({"n": "secret", "b": [{"k": "shellKey", "combo": combo}]}).to_string();
+        for combo in PAGE_SHELL_KEYS {
+            assert_eq!(parse_hook_message(&key(&json!(combo)), "secret"), vec![HookEvent::ShellKey(combo)]);
+        }
+        assert!(parse_hook_message(&key(&json!("Mod+K")), "guess").is_empty());
+        for combo in [json!("Mod+W"), json!("mod+k"), json!("Mod+K "), json!(""), json!(1), Value::Null] {
+            assert!(parse_hook_message(&key(&combo), "secret").is_empty(), "{combo}");
+        }
+        let two = json!({"n": "secret", "b": [{"k": "shellKey", "combo": "Mod+K"}, {"k": "shellKey", "combo": "Mod+,"}]});
+        assert!(parse_hook_message(&two.to_string(), "secret").is_empty(), "one press, one message");
+    }
+
+    #[test]
+    fn the_page_shell_keys_are_the_sdk_tables_and_page_peek_names_each() {
+        // One table kept in three places: the SDK's two lists, page-peek.js that names a press, and this list that
+        // accepts one. A key added to the SDK and not here would be dropped without a word.
+        let sdk = include_str!("../../../sdk/types/shellKeys.ts");
+        let quoted = |keys: &[&str]| keys.iter().map(|k| json!(k).to_string()).collect::<Vec<_>>().join(", ");
+        let (shell, lab) = PAGE_SHELL_KEYS.split_at(6);
+        assert!(sdk.contains(&format!("export const SHELL_KEYS = [{}] as const;", quoted(shell))), "SHELL_KEYS");
+        assert!(sdk.contains(&format!("export const LAB_KEYS = [{}] as const;", quoted(lab))), "LAB_KEYS");
+        let peek = include_str!("../../../assets/automation/page-peek.js");
+        for combo in PAGE_SHELL_KEYS {
+            assert!(peek.contains(&format!("'{}'", combo.replace('\\', "\\\\"))), "{combo}");
+        }
     }
 
     #[test]

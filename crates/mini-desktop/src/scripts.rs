@@ -336,6 +336,12 @@ pub fn shell_command_script(name: &str) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.command && window.__MINI_SHELL__.command({})", js_string(name))
 }
 
+/// The person pressed one of the shell's shortcuts while a native page had the keyboard (Windows, Linux):
+/// `window.__MINI_SHELL__.shellKey(combo)`, which acts as the shell's own keydown handler would.
+pub fn shell_key_script(combo: &str) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.shellKey && window.__MINI_SHELL__.shellKey({})", js_string(combo))
+}
+
 /// Update the shell's selected view on every press. Only menu dismissal is debounced.
 pub fn native_page_press_script(instance: &str, dismiss: bool) -> String {
     let mut script = format!("window.__MINI_SHELL__?.nativePageFocus?.({})", js_string(instance));
@@ -1027,6 +1033,16 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
             shell_command_script("toggleSidebar"),
             "window.__MINI_SHELL__ && window.__MINI_SHELL__.command && window.__MINI_SHELL__.command(\"toggleSidebar\")"
         );
+    }
+
+    #[test]
+    fn a_shell_key_from_a_native_page_is_a_guarded_call_with_a_plain_string() {
+        // `Mod+\` carries a backslash: it must reach the shell as that one character, not end the string early.
+        assert_eq!(
+            shell_key_script("Mod+\\"),
+            r#"window.__MINI_SHELL__ && window.__MINI_SHELL__.shellKey && window.__MINI_SHELL__.shellKey("Mod+\\")"#
+        );
+        assert!(shell_key_script("Mod+Shift+K").ends_with(r#".shellKey("Mod+Shift+K")"#));
     }
 
     #[test]

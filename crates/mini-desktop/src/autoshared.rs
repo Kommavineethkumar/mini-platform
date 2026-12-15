@@ -29,6 +29,27 @@ pub struct Shared {
     policies: RefCell<HashMap<Store, CookiePolicy>>,
     registry: Registry,
     sink: Arc<dyn EventSink>,
+    /// Whether a shell shortcut pressed in a Browser page goes to the shell. Not in the macOS window: its menu's key
+    /// equivalents catch those chords before the page does, and there Ctrl+K and the like are the page's own keys.
+    forward_shell_keys: bool,
+}
+
+/// What a page-hook message asks of the native side beyond the logs and the app's events.
+#[derive(Debug, Default, PartialEq)]
+pub struct HookOutcome {
+    /// The person pressed in the page.
+    pub pressed: bool,
+    /// The person pressed one of the shell's shortcuts in a visible Browser page: run
+    /// [`crate::scripts::shell_key_script`] with the combo in that window's shell.
+    pub shell_key: Option<ShellKeyPress>,
+}
+
+/// A shell shortcut a page handed over, and the window whose shell acts on it.
+#[derive(Debug, PartialEq)]
+pub struct ShellKeyPress {
+    pub window: String,
+    /// One of [`crate::autostate::PAGE_SHELL_KEYS`].
+    pub combo: &'static str,
 }
 
 /// A reply nobody waits for (a prompt that timed out or whose page went away).
@@ -38,7 +59,14 @@ fn nobody() -> Reply {
 
 impl Shared {
     pub fn new(profile: &Path, registry: Registry, sink: Arc<dyn EventSink>) -> Rc<Shared> {
-        Rc::new(Shared { prompts: RefCell::new(Prompts::new()), perms: RefCell::new(PermStore::load(profile)), policies: RefCell::new(HashMap::new()), registry, sink })
+        Rc::new(Shared {
+            prompts: RefCell::new(Prompts::new()),
+            perms: RefCell::new(PermStore::load(profile)),
+            policies: RefCell::new(HashMap::new()),
+            registry,
+            sink,
+            forward_shell_keys: !cfg!(target_os = "macos"),
+        })
     }
 
     /// An emitter for the app that owns `page`, if the page is still open.
@@ -157,11 +185,16 @@ impl Shared {
     // ------------------------------------------------------------------------------------ logs
 
     /// A message from the page hooks (console and, where the engine has no feed of its own, network; presses).
-    /// Returns whether the message reported a press in the page.
+    /// Returns whether the message reported a press in the page; [`Shared::hook_outcome`] says the rest.
     pub fn hook(&self, page: &str, body: &str, nonce: &str) -> bool {
+        self.hook_outcome(page, body, nonce).pressed
+    }
+
+    /// A message from the page hooks, and what it asks of the native side: a press, a shell shortcut.
+    pub fn hook_outcome(&self, page: &str, body: &str, nonce: &str) -> HookOutcome {
         let events = parse_hook_message(body, nonce);
         if events.is_empty() {
-            return false;
+            return HookOutcome::default();
         }
         let pressed = events.iter().any(|e| matches!(e, HookEvent::Press));
         let now = Instant::now();
@@ -170,6 +203,7 @@ impl Shared {
         let mut grab = false;
         let mut mark = false;
         let mut peek = None;
+        let mut shell_key = None;
         self.registry.with_logs(page, |logs| {
             for ev in events {
                 match ev {
@@ -188,15 +222,21 @@ impl Shared {
                     HookEvent::Mark => mark = logs.mark_notice(now) || mark,
                     HookEvent::PeekLink(url) => peek = Some(("peekLink", json!({ "url": url }))),
                     HookEvent::PeekDismiss => peek = Some(("peekDismiss", json!({}))),
+                    HookEvent::ShellKey(combo) => shell_key = Some(combo),
                 }
             }
         });
         self.announce_errors(page, &errors);
+        // Only a page the person sees in the Browser speaks for them; the agent's pages never do.
+        let person_page = || self.registry.get(page).filter(|e| e.visible && e.app_id == "dev.mini.browser" && e.store != Store::Agent);
         if let Some((event, fields)) = peek {
-            if let Some(owner) = self.registry.get(page).filter(|e| e.visible && e.app_id == "dev.mini.browser" && e.store != Store::Agent) {
+            if let Some(owner) = person_page() {
                 Emitter { sink: self.sink.clone(), app_id: owner.app_id, id: page.into() }.emit(event, fields);
             }
         }
+        let shell_key = shell_key
+            .filter(|_| self.forward_shell_keys)
+            .and_then(|combo| person_page().map(|owner| ShellKeyPress { window: owner.window, combo }));
         if dom {
             // A pending wait checks again at once (the Browser's `browser.wait_for`).
             if let Some(em) = self.emitter(page) {
@@ -215,7 +255,7 @@ impl Shared {
                 em.emit("marksPressed", json!({}));
             }
         }
-        pressed
+        HookOutcome { pressed, shell_key }
     }
 
     /// A console entry from the engine's own feed.
@@ -386,6 +426,31 @@ mod tests {
         assert_eq!(events[0]["id"], "web");
         assert_eq!(events[0]["url"], "https://shop.test/item");
         assert_eq!(events[1]["event"], "peekDismiss");
+    }
+
+    #[test]
+    fn a_shell_key_goes_to_the_shell_of_a_visible_browser_pages_window_and_never_to_the_app() {
+        let (mut s, sink, reg) = shared();
+        Rc::get_mut(&mut s).unwrap().forward_shell_keys = true;
+        let mut web = entry("dev.mini.browser", "v");
+        web.window = "win_2".into();
+        reg.insert("web", web).unwrap();
+        let mut agent = entry("dev.mini.browser", "agent");
+        agent.store = Store::Agent;
+        reg.insert("agent", agent).unwrap();
+        let key = r#"{"n":"secret","b":[{"k":"shellKey","combo":"Mod+K"}]}"#;
+        let press = Some(ShellKeyPress { window: "win_2".into(), combo: "Mod+K" });
+        assert_eq!(s.hook_outcome("web", key, "secret"), HookOutcome { pressed: false, shell_key: press });
+        assert_eq!(s.hook_outcome("web", key, "wrong"), HookOutcome::default(), "needs the nonce");
+        assert_eq!(s.hook_outcome("web", r#"{"n":"secret","b":[{"k":"shellKey","combo":"Mod+W"}]}"#, "secret"), HookOutcome::default());
+        assert_eq!(s.hook_outcome("wv_1", key, "secret"), HookOutcome::default(), "only the Browser's pages");
+        assert_eq!(s.hook_outcome("agent", key, "secret"), HookOutcome::default(), "never the agent's");
+        reg.set_visible("web", false);
+        assert_eq!(s.hook_outcome("web", key, "secret"), HookOutcome::default(), "only a page the person sees");
+        reg.set_visible("web", true);
+        Rc::get_mut(&mut s).unwrap().forward_shell_keys = false;
+        assert_eq!(s.hook_outcome("web", key, "secret"), HookOutcome::default(), "the macOS menu has these keys");
+        assert!(sink.0.lock().unwrap().is_empty(), "the app hears nothing of it");
     }
 
     #[test]
