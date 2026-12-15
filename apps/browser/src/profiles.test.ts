@@ -274,6 +274,54 @@ it.each(["profiles", "default", "other workspace"] as const)("does not mistake a
   } finally { kvGet.mockImplementation(read); }
 });
 
+it.each([["object", { profiles: [] }], ["null", null]] as const)(
+  "does not switch new tabs to Personal after a malformed saved profile list (%s)",
+  async (_shape, invalid) => {
+    const choice = { kind: "project", key: acme.key };
+    store.set(KV.newTabProfile, "project-" + acme.key);
+    expect(await P.loadProfiles()).toBe(true);
+    expect(PS.newTabIdentity.peek()).toEqual(choice);
+    store.set(KV.profiles, invalid);
+    await P.refreshProfiles();
+
+    expect(kvSet).not.toHaveBeenCalled();
+    expect(kvGet).toHaveBeenCalledWith(KV.profiles, context.workspace);
+    const id = await openTab("https://profiles.fixture.invalid/after-refresh");
+    expect(S.tabs.peek().tabs.find(t => t.id === id)?.profile).toBe("project-" + acme.key);
+    expect(PS.profiles.peek()).toEqual([acme, beta]);
+    expect(PS.newTabIdentity.peek()).toEqual(choice);
+
+    store.set(KV.profiles, [beta]);
+    expect(await P.loadProfiles()).toBe(true);
+    expect(PS.profiles.peek()).toEqual([beta]);
+    expect(PS.newTabIdentity.peek()).toEqual({ kind: "personal" });
+  },
+);
+
+it("does not confirm or carry a malformed saved profile list into a different workspace", async () => {
+  store.set(KV.newTabProfile, "project-" + acme.key);
+  expect(await P.loadProfiles()).toBe(true);
+  context.workspace = "profile-recovery-other-workspace";
+  store.set(KV.profiles, { profiles: [] });
+  expect(await P.loadProfiles()).toBe(false);
+  expect(PS.profiles.peek()).toEqual([]);
+  expect(PS.newTabIdentity.peek()).toEqual({ kind: "personal" });
+  expect(kvGet).toHaveBeenCalledWith(KV.profiles, context.workspace);
+  expect(kvSet).not.toHaveBeenCalled();
+});
+
+it.each(["absent", "empty"] as const)("still accepts a genuinely %s saved profile list", async state => {
+  store.set(KV.newTabProfile, "project-" + acme.key);
+  expect(await P.loadProfiles()).toBe(true);
+  if (state === "absent") store.delete(KV.profiles);
+  else store.set(KV.profiles, []);
+
+  expect(await P.loadProfiles()).toBe(true);
+  expect(PS.profiles.peek()).toEqual([]);
+  expect(PS.newTabIdentity.peek()).toEqual({ kind: "personal" });
+  expect(kvSet).not.toHaveBeenCalled();
+});
+
 it("keeps the selected profile for this session when remembering it is unconfirmed", async () => {
   kvSet.mockRejectedValueOnce(new Error("Synthetic default profile write failure"));
   const choice = { kind: "project", key: acme.key } as const;

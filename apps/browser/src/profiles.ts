@@ -37,8 +37,9 @@ export async function loadProfiles() {
   const keepLocalChoice = latestDefaultChoice?.scope === scope && (latestDefaultChoice !== choiceAtRead || duringChoice);
   // A confirmed Add/Remove that settled after this read started owns the visible inventory.
   const keepLocalInventory = inventoryPublication?.scope === scope && inventoryPublication !== inventoryAtRead;
-  if (listRead.status === "rejected" || defaultRead.status === "rejected") {
-    // A transient failure is not an empty list; keep the last verified choice only in its original context.
+  if (listRead.status === "rejected" || defaultRead.status === "rejected" ||
+      (listRead.value !== undefined && !Array.isArray(listRead.value))) {
+    // An unreadable list is not an empty list; retain the last confirmed choice only in its original context.
     if (loadedProfileScope !== scope) {
       if (inventoryPublication?.scope !== scope) {
         inventoryPublication = undefined;
