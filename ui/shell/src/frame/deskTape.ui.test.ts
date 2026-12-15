@@ -15,6 +15,7 @@ import { apps, focusedId, layout, layoutHistory, toasts, undoLayout, winW } from
 import { RewindDeskMount, TapePreviewMount } from "./DeskTape";
 import { TapeList, TimeRibbon } from "./sidebar/Tape";
 import { Sidebar } from "./Sidebar";
+import { must } from "../testSupport";
 
 const v = (id: string, appId: string, slot: ViewItem["slot"] = "pane"): ViewItem => ({ id, appId, viewId: "main", slot });
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane", "dock", "sidebar-panel"] }] } }) as never;
@@ -162,9 +163,9 @@ describe("Rewind the desk", () => {
     opener.focus();
     act(() => { rewindOpen.value = true; });
     drawOver();
-    const dlg = over.querySelector<HTMLElement>('[role="dialog"]')!;
+    const dlg = must(over.querySelector<HTMLElement>('[role="dialog"]'), "dialog");
     expect(document.activeElement).toBe(dlg.querySelector('[role="slider"]'));
-    const done = [...dlg.querySelectorAll<HTMLButtonElement>(".sl-ft button")].find((b) => b.textContent === "Done")!;
+    const done = must([...dlg.querySelectorAll<HTMLButtonElement>(".sl-ft button")].find((b) => b.textContent === "Done"), "Done button");
     done.focus();
     const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
     act(() => { done.dispatchEvent(tab); });
@@ -173,7 +174,7 @@ describe("Rewind the desk", () => {
     expect(dlg.contains(document.activeElement)).toBe(true);
     const under = vi.fn();
     document.addEventListener("keydown", under);
-    key(document.activeElement!, "Escape");
+    key(must(document.activeElement, "focused element"), "Escape");
     document.removeEventListener("keydown", under);
     expect(rewindOpen.value).toBe(false);
     expect(under).not.toHaveBeenCalled();

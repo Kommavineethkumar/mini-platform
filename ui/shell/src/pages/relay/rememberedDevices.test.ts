@@ -7,6 +7,7 @@ import { confirmDlg } from "../../state/store";
 import { RelayDevices } from "./Devices";
 import { RelayPairing } from "./Pairing";
 import type { RelayDevice } from "./model";
+import { must } from "../../testSupport";
 
 let root: HTMLDivElement;
 let devices: RelayDevice[];
@@ -117,7 +118,7 @@ describe("Pairing: remember this device", () => {
     const countdown = [...root.querySelectorAll('[aria-hidden="true"]')].find((el) => el.textContent?.startsWith("Expires in"));
     expect(countdown?.textContent).toMatch(/^Expires in \d\d:\d\d$/);
     expect(countdown?.classList.contains("num")).toBe(true);
-    expect(status?.contains(countdown!)).toBe(false);
+    expect(status?.contains(must(countdown, "countdown"))).toBe(false);
     expect(root.querySelector(".sr-only")?.textContent).toBe("Link expires in 5 min.");
   });
 

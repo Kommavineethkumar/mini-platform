@@ -8,6 +8,7 @@ import { formatShortcut } from "@mini/kit";
 import { Launcher } from "./Launcher";
 import { apps, focusedId, layout, winH, winW } from "../state/store";
 import { launcher, launcherDrag, arrangeFor } from "../state/launcher";
+import { must } from "../testSupport";
 
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "user" }, manifest: { name, capabilities: [], views: [{ id: "main", slots: ["pane"] }], entry: { ui: "ui/index.html" } } }) as never;
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -76,7 +77,7 @@ it("while searching, the result Return opens is marked and said once, and no mat
   search("gam");
   const marked = [...root.querySelectorAll<HTMLElement>(".lc-row[data-default]")];
   expect(marked.map((r) => r.dataset.app)).toEqual(["c"]);
-  expect(marked[0]!.querySelector(".lc-ret")?.textContent).toBe(formatShortcut("Enter"));
+  expect(must(marked[0], "first marked").querySelector(".lc-ret")?.textContent).toBe(formatShortcut("Enter"));
   expect(input().hasAttribute("aria-activedescendant")).toBe(false);
   expect(said()).toEqual(["1 app matches. Return opens Gamma."]);
   key(input(), { key: "Enter" });

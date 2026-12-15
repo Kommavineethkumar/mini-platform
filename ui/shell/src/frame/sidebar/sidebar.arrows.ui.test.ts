@@ -9,6 +9,7 @@ import { apps, focusedId, layout, sidebarSheet, winW } from "../../state/store";
 import { DEFAULT_LAYOUT, folded, now, sidebarEntries, sidebarLayout } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { Sidebar } from "../Sidebar";
+import { must } from "../../testSupport";
 
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn() }));
 
@@ -36,25 +37,25 @@ afterEach(() => {
 
 const press = (el: Element, key: string, o: KeyboardEventInit = {}) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...o })); });
 const focused = () => document.activeElement as HTMLElement | null;
-const nav = () => root.querySelector<HTMLElement>("nav.sb-scroll")!;
+const nav = () => must(root.querySelector<HTMLElement>("nav.sb-scroll"), "nav");
 const stops = () => [...nav().querySelectorAll<HTMLElement>(".sb-r, .sb-sechead")];
-const head = (title: string) => stops().find((el) => el.matches(".sb-sechead") && el.textContent?.includes(title))!;
-const row = (title: string) => stops().find((el) => el.matches(".sb-r") && el.querySelector(".t")?.textContent === title)!;
+const head = (title: string) => must(stops().find((el) => el.matches(".sb-sechead") && el.textContent?.includes(title)), `section ${title}`);
+const row = (title: string) => stops().find((el) => el.matches(".sb-r") && el.querySelector(".t")?.textContent === title);
 
 it("Up, Down, Home and End walk the visible rows of the Arc list", () => {
   act(() => render(h(Sidebar, { sheet: false }), root));
   const list = stops();
   expect(list.length).toBeGreaterThan(3);
-  act(() => list[0]!.focus());
-  press(focused()!, "ArrowDown");
+  act(() => must(list[0], "first stop").focus());
+  press(must(focused(), "focused element"), "ArrowDown");
   expect(focused()).toBe(list[1]);
-  press(focused()!, "End");
+  press(must(focused(), "focused element"), "End");
   expect(focused()).toBe(list[list.length - 1]);
-  press(focused()!, "ArrowDown"); // no wrap at the end
+  press(must(focused(), "focused element"), "ArrowDown"); // no wrap at the end
   expect(focused()).toBe(list[list.length - 1]);
-  press(focused()!, "Home");
+  press(must(focused(), "focused element"), "Home");
   expect(focused()).toBe(list[0]);
-  press(focused()!, "ArrowUp");
+  press(must(focused(), "focused element"), "ArrowUp");
   expect(focused()).toBe(list[0]);
 });
 
@@ -74,7 +75,7 @@ it("Left folds a section and Right opens it again; folded rows leave the walk", 
 
 it("leaves modified arrows and keys someone else took alone", () => {
   act(() => render(h(Sidebar, { sheet: false }), root));
-  const spec = row("Spec");
+  const spec = must(row("Spec"), "Spec row");
   act(() => spec.focus());
   for (const mod of ["altKey", "ctrlKey", "metaKey"] as const) {
     press(spec, "ArrowDown", { [mod]: true });
@@ -91,7 +92,7 @@ it("leaves modified arrows and keys someone else took alone", () => {
 it("a layout outside the list set keeps its own keys", () => {
   sidebarLayout.value = "thread";
   act(() => render(h(Sidebar, { sheet: false }), root));
-  const first = nav().querySelector<HTMLElement>(".sb-r")!;
+  const first = must(nav().querySelector<HTMLElement>(".sb-r"), "first row");
   act(() => first.focus());
   const ev = new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true });
   act(() => { first.dispatchEvent(ev); });
@@ -101,18 +102,18 @@ it("a layout outside the list set keeps its own keys", () => {
 it("pinned tabs are one Tab stop, the arrows move between them, and a tile says its badge", () => {
   sidebarEntries.value = [tab("Docs", { state: { active: true } }), tab("Inbox mail", { pinned: true, state: { badge: 3 } }), tab("Calendar", { pinned: true })];
   act(() => render(h(Sidebar, { sheet: false }), root));
-  const strip = root.querySelector<HTMLElement>('[role="toolbar"][aria-label="Favourites and apps"]')!;
+  const strip = must(root.querySelector<HTMLElement>('[role="toolbar"][aria-label="Favourites and apps"]'), "pin strip");
   const tiles = [...strip.querySelectorAll<HTMLElement>(".sb-pin")];
   expect(tiles).toHaveLength(2);
-  expect(tiles[0]!.getAttribute("aria-label")).toContain("badge 3");
-  expect(tiles[0]!.querySelector(".sb-badge, [class*='badge']")?.getAttribute("aria-hidden") ?? "true").toBe("true");
+  expect(tiles[0]?.getAttribute("aria-label")).toContain("badge 3");
+  expect(tiles[0]?.querySelector(".sb-badge, [class*='badge']")?.getAttribute("aria-hidden") ?? "true").toBe("true");
   const stopsIn = () => [...strip.querySelectorAll<HTMLElement>("button")].filter((b) => b.tabIndex === 0);
   expect(stopsIn()).toEqual([tiles[0]]);
-  act(() => tiles[0]!.focus());
-  press(tiles[0]!, "ArrowRight");
+  act(() => must(tiles[0], "first pin").focus());
+  press(must(tiles[0], "first pin"), "ArrowRight");
   expect(focused()).toBe(tiles[1]);
   expect(stopsIn()).toEqual([tiles[1]]);
-  press(tiles[1]!, "ArrowLeft", { altKey: true }); // Alt+arrow belongs to the pin (reordering)
+  press(must(tiles[1], "second pin"), "ArrowLeft", { altKey: true }); // Alt+arrow belongs to the pin (reordering)
   expect(focused()).toBe(tiles[1]);
 });
 
@@ -122,26 +123,26 @@ it("the sheet over a dimmed page is a modal dialog: Tab wraps inside it and Esca
   sidebarSheet.value = true;
   const Host = () => (sidebarSheet.value ? h(Sidebar, { sheet: true }) : null);
   act(() => render(h(Host, {}), root));
-  const aside = root.querySelector<HTMLElement>("aside")!;
+  const aside = must(root.querySelector<HTMLElement>("aside"), "aside");
   expect(aside.getAttribute("role")).toBe("dialog");
   expect(aside.getAttribute("aria-modal")).toBe("true");
   const inside = [...aside.querySelectorAll<HTMLElement>("button, [href], input, [tabindex]")].filter((x) => x.tabIndex >= 0 && !(x as HTMLButtonElement).disabled);
-  const last = inside[inside.length - 1]!;
+  const last = must(inside[inside.length - 1], "last focusable");
   act(() => last.focus());
   press(last, "Tab");
   expect(aside.contains(focused())).toBe(true);
   expect(focused()).not.toBe(last);
-  press(focused()!, "Escape");
+  press(must(focused(), "focused element"), "Escape");
   expect(sidebarSheet.value).toBe(false);
   expect(focused()).toBe(opener);
 });
 
 it("a peek and the Overlay host's sheet stay non-modal", () => {
   act(() => render(h(Sidebar, { sheet: true, peek: true }), root));
-  expect(root.querySelector("aside")!.hasAttribute("role")).toBe(false);
+  expect(root.querySelector("aside")?.hasAttribute("role")).toBe(false);
   act(() => render(null, root));
   const host = document.createElement("div"); host.className = "sb-overlay-host"; root.appendChild(host);
   act(() => render(h(Sidebar, { sheet: true }), host));
-  expect(host.querySelector("aside")!.hasAttribute("aria-modal")).toBe(false);
+  expect(host.querySelector("aside")?.hasAttribute("aria-modal")).toBe(false);
   act(() => render(null, host));
 });

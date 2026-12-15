@@ -11,6 +11,7 @@ import { apps, navigate, topbarRelayChip, winW } from "../../state/store";
 import { statusItems, type ShownStatus } from "../../state/status";
 import { lockedNow } from "../../state/audience";
 import { attachStage, enterSkin, enterStrip } from "../../state/stageMode";
+import { must } from "../../testSupport";
 import { useRelayStatus } from "./useRelayStatus";
 import type { RelaySnapshot } from "./model";
 
@@ -58,7 +59,7 @@ it("tracks starting, running, session counts, errors and stop, and opens Relay",
   await tick(2100);
   expect(indicator()?.getAttribute("aria-label")).toContain("Use Mini remotely: Running, 2 paired sessions");
   // The retired words (docs/dev/SIMPLE_FIRST.md) stay out of what the chip shows and says.
-  expect(indicator()?.querySelector(".tb-st-t")?.textContent).toBe("Remote · Running · 2");
+  expect(indicator()?.querySelector(".tb-st-t")?.textContent).toBe("2 running");
   expect(indicator()?.getAttribute("aria-label")).not.toMatch(/Relay/);
   vi.spyOn(api, "relaySessions").mockResolvedValue({ sessions: [
     { id: "mrs_1", label: "My iPhone", createdAt: 1, lastSeenAt: 2, expiresAt: 3, scope: "full" },
@@ -265,25 +266,30 @@ it("with the Relay chip hidden in Settings, keeps remote access in Controls whil
   } finally { topbarRelayChip.value = true; }
 });
 
-it("says which status item's menu is open, and when the status More is open (band status beside the chip)", async () => {
-  const ids = ["a1", "a2", "a3", "a4", "a5"];
+it("says whether the status slot's menu is open", async () => {
+  // A live Relay chip outranks app items for the one slot, so hide the chip here.
+  topbarRelayChip.value = false;
+  const ids = ["a1", "a2", "a3"];
   apps.value = ids.map((id) => ({ id, enabled: true, manifest: { id, name: id.toUpperCase(), views: [] } })) as never;
-  statusItems.value = Object.fromEntries(ids.map((id, n): [string, ShownStatus] => [id, {
-    appId: id, at: 100 - n, icon: "box", text: id, ...(id === "a1" ? { menu: [{ id: "m", label: "Pause" }] } : {}),
+  const shown = (withMenu: readonly string[]) => Object.fromEntries(ids.filter((id) => withMenu.includes(id) || id !== "a1").map((id, n): [string, ShownStatus] => [id, {
+    appId: id, at: 100 - n, icon: "box", text: id, ...(withMenu.includes(id) ? { menu: [{ id: "m", label: "Pause" }] } : {}),
   }]));
+  statusItems.value = shown(["a1"]);
   try {
     await mount();
-    const group = () => root.querySelector<HTMLElement>('[role="group"][aria-label="Status"]')!;
-    const item = (name: string) => [...group().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label")?.startsWith(name))!;
-    const more = () => [...group().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.title === "More")!;
-    expect(item("A1").getAttribute("aria-expanded")).toBe("false");
-    expect(item("A2").hasAttribute("aria-expanded")).toBe(false); // no menu: a plain button
-    expect(more().getAttribute("aria-expanded")).toBe("false");
-    await act(() => item("A1").click());
-    expect(item("A1").getAttribute("aria-expanded")).toBe("true");
-    expect(more().getAttribute("aria-expanded")).toBe("false");
-    await act(() => more().click()); // the overflow menu takes the place of A1's
-    expect(more().getAttribute("aria-expanded")).toBe("true");
-    expect(item("A1").getAttribute("aria-expanded")).toBe("false");
-  } finally { statusItems.value = {}; apps.value = []; }
+    const buttons = () => [...(root.querySelector<HTMLElement>('[role="group"][aria-label="Status"]')?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
+    const slot = () => must(buttons().find((b) => b.getAttribute("aria-label")?.startsWith("A1")), "the A1 status slot");
+    // One slot; the rest wait behind "N more" (which opens Controls, not a menu of its own).
+    expect(buttons().filter((b) => b.getAttribute("aria-label")?.match(/^A\d/))).toHaveLength(1);
+    expect(buttons().some((b) => b.getAttribute("aria-label") === "2 more status items")).toBe(true);
+    expect(slot().getAttribute("aria-haspopup")).toBe("menu");
+    expect(slot().getAttribute("aria-expanded")).toBe("false");
+    await act(() => slot().click());
+    expect(slot().getAttribute("aria-expanded")).toBe("true");
+    // A slot with no menu is a plain button: no aria-expanded at all.
+    statusItems.value = shown([]);
+    await act(() => {});
+    const plain = must(buttons().find((b) => b.getAttribute("aria-label")?.startsWith("A2")), "the A2 status slot");
+    expect(plain.hasAttribute("aria-expanded")).toBe(false);
+  } finally { statusItems.value = {}; apps.value = []; topbarRelayChip.value = true; }
 });

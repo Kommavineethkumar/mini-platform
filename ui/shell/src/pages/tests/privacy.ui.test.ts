@@ -6,6 +6,7 @@ import { act } from "preact/test-utils";
 import { api, type DataProtectionStatus, type RecoveryDoc, type RetentionView } from "../../api/client";
 import { RecoveryBody } from "../onboarding/Recovery";
 import { Privacy } from "../settings/Privacy";
+import { must } from "../../testSupport";
 
 const KEY = "7QX3-9MBD-04KF-ZT8N-C2WH-VJ5R-A61E-YP0G-HDS7-3KMX-N94B-QTW2-8FZC-6RA1";
 const doc: RecoveryDoc = { key: KEY, fingerprint: "8F2A-61C0", clipboard: KEY, sheet: "MINI RECOVERY KEY\n" + KEY, fileName: "mini-recovery-key-8f2a-61c0.txt", mime: "text/plain" };
@@ -146,7 +147,7 @@ describe("Settings: Privacy and data", () => {
     // Done is the only way out: no Close button that does nothing, and Escape and the scrim leave the key on screen.
     const dialog = document.querySelector('[role="dialog"][aria-label="Your new recovery key"]');
     expect(dialog).not.toBeNull();
-    expect(dialog!.querySelector('button[aria-label="Close"]')).toBeNull();
+    expect(must(dialog, "dialog").querySelector('button[aria-label="Close"]')).toBeNull();
     await act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     await act(() => { (document.querySelector(".mini-scrim") as HTMLElement | null)?.click(); });
     expect(document.body.textContent).toContain("ZZZ3");

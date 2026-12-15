@@ -7,6 +7,7 @@ import { api } from "../../api/client";
 import { ActivityPage } from "../activity";
 import type { PageProps } from "../common/shell";
 import { labPremended, resetLabsForTest } from "../../state/labs";
+import { must } from "../../testSupport";
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
@@ -97,7 +98,7 @@ describe("Activity says why an action failed (Pre-mended)", () => {
     });
     // The list it read before is still there, and the note sits above it, where it is seen.
     expect(document.body.textContent).toContain("Agent: Read note failed");
-    const note = document.querySelector("[data-stale]")!;
-    expect(note.compareDocumentPosition(document.querySelector("table")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const note = must(document.querySelector("[data-stale]"), "stale note");
+    expect(note.compareDocumentPosition(must(document.querySelector("table"), "table")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

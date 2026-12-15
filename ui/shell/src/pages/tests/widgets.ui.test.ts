@@ -13,6 +13,7 @@ import { apps, contexts, eventTaps, layout } from "../../state/store";
 import { orgAudience, presenting, widgetsWhenLocked } from "../../state/audience";
 import { protection } from "../../state/lock";
 import { moveInSidebar, readWidget, resumeWidget, sidebarWidgets, UNOBSERVED_WIDGETS_MAX, unwatchWidgets, watchWidgets, widgetNow, widgetStates, wireWidgets } from "../../state/widgets";
+import { must } from "../../testSupport";
 import { instanceKey } from "../../state/widgetsModel";
 import { SidebarWidgets, runWidgetButton } from "../../frame/sidebar/Widgets";
 import { usageInfo, widgetTaps } from "../../state/usage";
@@ -557,10 +558,10 @@ describe("widget themes and the catalog visuals (docs/design/liquid-glass-and-wi
     await act(async () => { render(h(WidgetsPage, props()), root); });
     await settle();
     const c = card(`${NOTES.id}/recent`);
-    expect(c.querySelector(".wg")!.getAttribute("data-wsize")).toBe("s");
+    expect(c.querySelector(".wg")?.getAttribute("data-wsize")).toBe("s");
     expect(Array.from(c.querySelectorAll('.wg-sizes [role="radio"]')).map((x) => x.textContent)).toEqual(["S", "M"]);
     await act(async () => { c.querySelector<HTMLButtonElement>('[aria-label="Medium"]')!.click(); });
-    expect(c.querySelector(".wg")!.getAttribute("data-wsize")).toBe("m");
+    expect(c.querySelector(".wg")?.getAttribute("data-wsize")).toBe("m");
     expect(c.getAttribute("draggable")).toBe("true");
     expect(card(`${BOARD.id}/due`).getAttribute("draggable")).not.toBe("true"); // no sidebar placement: nothing to drag to
   });
@@ -571,26 +572,26 @@ describe("widget themes and the catalog visuals (docs/design/liquid-glass-and-wi
     const c = card(`${NOTES.id}/recent`);
     const radios = () => Array.from(c.querySelectorAll<HTMLButtonElement>('.wg-sizes [role="radio"]'));
     expect(radios().map((r) => r.tabIndex)).toEqual([0, -1]);
-    const group = c.querySelector<HTMLElement>('.wg-sizes[role="radiogroup"]')!;
+    const group = must(c.querySelector<HTMLElement>('.wg-sizes[role="radiogroup"]'), "size group");
     await act(async () => { group.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); });
-    expect(c.querySelector(".wg")!.getAttribute("data-wsize")).toBe("m");
+    expect(c.querySelector(".wg")?.getAttribute("data-wsize")).toBe("m");
     expect(radios().map((r) => [r.getAttribute("aria-checked"), r.tabIndex])).toEqual([["false", -1], ["true", 0]]);
     expect(document.activeElement).toBe(radios()[1]);
     await act(async () => { group.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); });
-    expect(c.querySelector(".wg")!.getAttribute("data-wsize")).toBe("s");
+    expect(c.querySelector(".wg")?.getAttribute("data-wsize")).toBe("s");
   });
 
   it("says why a place is unavailable in a visible line the disabled button points at", async () => {
     await act(async () => { render(h(WidgetsPage, props()), root); });
     await settle();
     const c = card(`${BOARD.id}/due`);
-    const side = button(c, "Add to sidebar")!;
+    const side = must(button(c, "Add to sidebar"), "Add to sidebar");
     expect(side.disabled).toBe(true);
-    expect(side.parentElement!.getAttribute("title")).toBeNull();
-    const note = document.getElementById(side.getAttribute("aria-describedby")!)!;
+    expect(side.parentElement?.getAttribute("title")).toBeNull();
+    const note = must(document.getElementById(must(side.getAttribute("aria-describedby"), "aria-describedby")), "the note");
     expect(note.classList.contains("wg-note")).toBe(true);
     expect(note.textContent).toContain("cannot be placed in the sidebar");
-    expect(button(c, "Add to Dashboard")!.hasAttribute("aria-describedby")).toBe(false);
+    expect(must(button(c, "Add to Dashboard"), "Add to Dashboard").hasAttribute("aria-describedby")).toBe(false);
   });
 
   it("lists the sidebar's widgets on the gallery page with a theme control and the six-widget count", async () => {

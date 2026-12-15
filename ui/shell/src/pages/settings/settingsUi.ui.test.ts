@@ -5,6 +5,7 @@ import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { Choice, ChoiceGroup, RowMenu, focusSetting, Setting, SettingGroup, settingEl } from "./SettingsUi";
 import { engineOptions, mergeVoiceSettings, readVoicePrefs } from "./voiceModel";
+import { must } from "../../testSupport";
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
@@ -63,19 +64,19 @@ it("reads Voice's settings the way the app does, and merges without dropping wha
 it("makes a titled card a named group with a heading, and leaves an untitled card a plain box", () => {
   mount(h("div", {}, h(SettingGroup, { title: "Look", sub: "How Mini looks." }, h(Setting, { id: "theme", title: "Theme" })), h(SettingGroup, {}, h(Setting, { id: "motion", title: "Motion" }))));
   const [titled, plain] = [...root.querySelectorAll<HTMLElement>(".set-group")];
-  const head = titled!.querySelector(".set-group-head .t")!;
+  const head = must(titled?.querySelector(".set-group-head .t"), "group heading");
   expect(head.tagName).toBe("H3");
-  expect(titled!.getAttribute("role")).toBe("group");
-  expect(titled!.getAttribute("aria-labelledby")).toBe(head.id);
-  expect(document.getElementById(titled!.getAttribute("aria-describedby")!)?.textContent).toBe("How Mini looks.");
-  expect(plain!.hasAttribute("role")).toBe(false);
-  expect(plain!.hasAttribute("aria-labelledby")).toBe(false);
+  expect(titled?.getAttribute("role")).toBe("group");
+  expect(titled?.getAttribute("aria-labelledby")).toBe(head.id);
+  expect(document.getElementById(titled?.getAttribute("aria-describedby") ?? "")?.textContent).toBe("How Mini looks.");
+  expect(plain?.hasAttribute("role")).toBe(false);
+  expect(plain?.hasAttribute("aria-labelledby")).toBe(false);
 });
 
 it("scrolls smoothly only when motion is not reduced", () => {
   mount(h(SettingGroup, {}, h(Setting, { id: "motion", title: "Motion" })));
   const scroll = vi.fn();
-  settingEl("motion", root)!.scrollIntoView = scroll;
+  must(settingEl("motion", root), "motion setting").scrollIntoView = scroll;
   focusSetting("motion", root);
   expect(scroll).toHaveBeenLastCalledWith({ block: "center", behavior: "smooth" });
   document.documentElement.setAttribute("data-motion", "reduced");
@@ -87,7 +88,7 @@ it("scrolls smoothly only when motion is not reduced", () => {
 
 it("moves the keyboard to the row's control only when asked (a search pick), past the ? tip", () => {
   mount(h(SettingGroup, {}, h(Setting, { id: "motion", title: "Motion", help: "Fades only.", control: h("button", { type: "button", class: "ctl" }, "Reduce") })));
-  settingEl("motion", root)!.scrollIntoView = vi.fn();
+  must(settingEl("motion", root), "motion setting").scrollIntoView = vi.fn();
   const before = document.activeElement;
   focusSetting("motion", root);
   expect(document.activeElement).toBe(before);
@@ -98,13 +99,13 @@ it("moves the keyboard to the row's control only when asked (a search pick), pas
 it("draws a choice card from classes, so forced colours can mark the chosen one", () => {
   mount(h("div", {}, h(Choice, { selected: true, title: "On", onClick: () => {} }), h(Choice, { selected: false, title: "Off", onClick: () => {} })));
   const [on, off] = [...root.querySelectorAll<HTMLElement>('[role="radio"]')];
-  expect(on!.classList.contains("set-choice")).toBe(true);
-  expect(on!.hasAttribute("data-selected")).toBe(true);
-  expect(off!.hasAttribute("data-selected")).toBe(false);
-  expect(on!.getAttribute("style")).toBeNull();
-  expect(on!.querySelector(".set-choice-dot")?.getAttribute("aria-hidden")).toBe("true");
+  expect(on?.classList.contains("set-choice")).toBe(true);
+  expect(on?.hasAttribute("data-selected")).toBe(true);
+  expect(off?.hasAttribute("data-selected")).toBe(false);
+  expect(on?.getAttribute("style")).toBeNull();
+  expect(on?.querySelector(".set-choice-dot")?.getAttribute("aria-hidden")).toBe("true");
   // A lone card keeps a button's own Tab behaviour unless told otherwise.
-  expect(off!.hasAttribute("tabindex")).toBe(false);
+  expect(off?.hasAttribute("tabindex")).toBe(false);
 });
 
 describe("ChoiceGroup", () => {
@@ -128,7 +129,7 @@ describe("ChoiceGroup", () => {
   it("chooses and focuses the next card with the arrows, skips a disabled one, wraps, and goes to the ends with Home and End", () => {
     const onPick = vi.fn();
     mount(h(Cards, { start: "slow", onPick }));
-    act(() => radios()[0]!.focus());
+    act(() => must(radios()[0], "first radio").focus());
     press("ArrowDown");
     expect(chosen()).toBe("mid");
     expect((document.activeElement as HTMLElement).dataset.name).toBe("mid");
@@ -148,14 +149,14 @@ describe("ChoiceGroup", () => {
 
   it("starts from the chosen card when the key lands on the group itself", () => {
     mount(h(Cards, { start: "mid" }));
-    press("ArrowDown", root.querySelector('[role="radiogroup"]')!);
+    press("ArrowDown", must(root.querySelector('[role="radiogroup"]'), "radiogroup"));
     expect(chosen()).toBe("fast");
   });
 
   it("only moves focus when choosing has a cost (selectOnMove off)", () => {
     const onPick = vi.fn();
     mount(h(Cards, { start: "slow", selectOnMove: false, onPick }));
-    act(() => radios()[0]!.focus());
+    act(() => must(radios()[0], "first radio").focus());
     press("ArrowDown");
     expect((document.activeElement as HTMLElement).dataset.name).toBe("mid");
     expect(chosen()).toBe("slow");
@@ -165,7 +166,7 @@ describe("ChoiceGroup", () => {
 
 it("says the row menu button opens a menu, and whether it is open", () => {
   mount(h(RowMenu, { label: "Workspace actions", items: [{ text: "Rename", run: () => {} }] }));
-  const btn = root.querySelector<HTMLButtonElement>('button[aria-label="Workspace actions"]')!;
+  const btn = must(root.querySelector<HTMLButtonElement>('button[aria-label="Workspace actions"]'), "workspace actions button");
   expect(btn.getAttribute("aria-haspopup")).toBe("menu");
   expect(btn.getAttribute("aria-expanded")).toBe("false");
   act(() => btn.click());

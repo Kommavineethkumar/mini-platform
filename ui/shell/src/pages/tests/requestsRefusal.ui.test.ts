@@ -7,6 +7,7 @@ import { act } from "preact/test-utils";
 import type { ApprovalRequest } from "@mini/types";
 import { api, HostError } from "../../api/client";
 import { RequestsPage } from "../requests";
+import { must } from "../../testSupport";
 
 const req = (o: Partial<ApprovalRequest> = {}): ApprovalRequest => ({
   id: "req_1", kind: "action", action: "notes.create.v1", actor: { kind: "agent", runId: "run_42", appId: "dev.mini.agent" }, summary: "Make a note",
@@ -35,7 +36,7 @@ const press = async (t: string) => { await act(async () => { button(t)!.click();
 describe("the Requests page's decision bar", () => {
   it("moves the focus to the first way it showed when More ways to allow is pressed", async () => {
     await mount();
-    act(() => { button("More ways to allow")!.focus(); });
+    act(() => { must(button("More ways to allow"), "More ways to allow").focus(); });
     await press("More ways to allow");
     expect(button("More ways to allow")).toBeUndefined();
     expect(document.activeElement).toBe(button("Allow for this task"));
@@ -45,8 +46,8 @@ describe("the Requests page's decision bar", () => {
     await mount();
     const t = root.querySelector<HTMLTimeElement>(".rq-head time.num");
     expect(t).toBeTruthy();
-    expect(t!.dateTime).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
-    expect(t!.textContent).toMatch(/\d/);
+    expect(t?.dateTime).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+    expect(t?.textContent).toMatch(/\d/);
   });
 
   it("names who is asking as a group, and tells a failed check from a caution by glyph and word, not colour alone", async () => {

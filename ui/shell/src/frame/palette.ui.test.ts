@@ -8,6 +8,7 @@ import { apps, paletteOpen } from "../state/store";
 import { clipboardHistory } from "../state/desktopBridge";
 import { Palette, optionId } from "./Palette";
 import { Launcher, launcherOptionId } from "./Launcher";
+import { must } from "../testSupport";
 
 const ACTIONS = [
   { id: "browser.tabs.list.v1", appId: "dev.mini.browser", appName: "Browser", title: "List tabs", sideEffect: "none", input: { type: "object", properties: {} } },
@@ -176,6 +177,6 @@ describe("launcher", () => {
     expect(f.hasAttribute("aria-activedescendant")).toBe(false);
     expect(root.querySelector(`#${CSS.escape(launcherOptionId("dev.mini.terminal"))}`)).not.toBeNull();
     expect(root.querySelector('.lc-row[data-default]')?.getAttribute("data-app")).toBe("dev.mini.terminal");
-    expect(root.querySelector('[aria-live="polite"]')!.textContent).toBe("1 app matches. Return opens Terminal.");
+    expect(must(root.querySelector('[aria-live="polite"]'), "live region").textContent).toBe("1 app matches. Return opens Terminal.");
   });
 });

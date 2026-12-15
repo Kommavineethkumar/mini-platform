@@ -19,6 +19,7 @@ import { TopBand } from "../../frame/TopBand";
 import { takeover } from "../../frame/voice/hostState";
 import { attachStage, enterSkin, enterStrip } from "../../state/stageMode";
 import { WidgetsPage } from "../widgets";
+import { must } from "../../testSupport";
 
 vi.mock("../../frame/voice/IslandHost", () => ({ IslandHost: () => null }));
 
@@ -146,21 +147,21 @@ describe("the top bar widget chips", () => {
   it("says a chip that is not fresh in words, and trades an error's icon for the warning glyph, not dimming alone", async () => {
     const glyph = (name: string) => { const d = document.createElement("div"); render(h(Icon, { name, size: 15 }), d); return d.innerHTML; };
     await mountBar();
-    expect(chips()[0]!.title).toBe("System use: CPU 12%");
+    expect(chips()[0]?.title).toBe("System use: CPU 12%");
     for (const [status, word] of [["stale", "out of date"], ["paused", "paused"], ["error", "could not refresh"]] as const) {
       await act(async () => { widgetStates.value = { [instanceKey(SYS.id, "summary")]: st({ status }) }; });
-      const chip = chips()[0]!;
+      const chip = must(chips()[0], "first chip");
       expect(chip.getAttribute("data-state")).toBe(status);
       expect(chip.getAttribute("aria-label")).toBe(`System use: CPU 12% (${word})`);
       expect(chip.title).toBe(chip.getAttribute("aria-label"));
-      expect(chip.querySelector("svg")!.outerHTML).toBe(glyph(status === "error" ? "warn" : "cpu"));
+      expect(chip.querySelector("svg")?.outerHTML).toBe(glyph(status === "error" ? "warn" : "cpu"));
     }
   });
 
   it("does not announce a menu its press does not open; the options menu is on Shift+F10", async () => {
     await mountBar();
-    expect(chips()[0]!.hasAttribute("aria-haspopup")).toBe(false);
-    expect(chips()[0]!.getAttribute("aria-keyshortcuts")).toBe("Shift+F10");
+    expect(chips()[0]?.hasAttribute("aria-haspopup")).toBe(false);
+    expect(chips()[0]?.getAttribute("aria-keyshortcuts")).toBe("Shift+F10");
   });
 
   it("is keyboard accessible: one tab stop, arrow keys move, the context-menu key offers Remove from top bar", async () => {

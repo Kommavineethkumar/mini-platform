@@ -14,6 +14,7 @@ import { AppFrame } from "./AppFrame";
 import { frameById, registerFrame } from "./bridge";
 import "./commands";
 import { RequestReview, Toasts } from "./Overlays";
+import { must } from "../testSupport";
 
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 
@@ -164,22 +165,22 @@ describe("RequestReview for a question", () => {
   it("the choices are one Tab stop, and the arrow keys, Home and End move and choose", async () => {
     pendingRequests.value = [question()];
     act(() => { render(h(RequestReview, { id: "req_q" }), root); });
-    const group = document.querySelector<HTMLElement>('[role="radiogroup"][aria-label="Choices"]')!;
+    const group = must(document.querySelector<HTMLElement>('[role="radiogroup"][aria-label="Choices"]'), "choices group");
     const radios = [...group.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
     // None chosen yet: the first takes Tab.
     expect(radios.map((r) => r.tabIndex)).toEqual([0, -1]);
-    radios[0]!.focus();
-    const key = (k: string) => act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })); });
+    must(radios[0], "first radio").focus();
+    const key = (k: string) => act(() => { must(document.activeElement, "active element").dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })); });
     key("ArrowDown");
     expect(radios.map((r) => r.getAttribute("aria-checked"))).toEqual(["false", "true"]);
     expect(radios.map((r) => r.tabIndex)).toEqual([-1, 0]);
     expect(document.activeElement).toBe(radios[1]);
     key("ArrowDown"); // wraps, as a radio group does
     expect(document.activeElement).toBe(radios[0]);
-    expect(radios[0]!.getAttribute("aria-checked")).toBe("true");
+    expect(must(radios[0], "first radio").getAttribute("aria-checked")).toBe("true");
     key("End");
     expect(document.activeElement).toBe(radios[1]);
-    await act(async () => { button("Send answer")!.click(); await flush(); });
+    await act(async () => { must(button("Send answer"), "Send answer").click(); await flush(); });
     expect(decide).toHaveBeenCalledWith("req_q", "answer", undefined, undefined, { choiceId: "wed" });
   });
 

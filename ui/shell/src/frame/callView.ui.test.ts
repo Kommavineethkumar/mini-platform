@@ -191,12 +191,13 @@ describe("top-bar strip while an action runs", () => {
     expect(btn("new").hasAttribute("aria-busy")).toBe(false);
   });
 
-  it("names More plainly and describes its count badge in words", async () => {
+  it("names More plainly and describes the count beside it in words", async () => {
     winW.value = 700; // a narrow window keeps every action under More
     act(() => render(h(TopbarActions, {}), root)); await flush();
     const more = btn("more");
     expect(more.getAttribute("aria-label")).toBe("More actions");
-    const badge = must(more.querySelector(".tb-act-n"), "the count badge");
+    // The count sits beside More (not inside it), hidden from assistive tech, which hears the description instead.
+    const badge = must(more.parentElement?.querySelector(".quiet-n"), "the count beside More");
     expect(badge.getAttribute("aria-hidden")).toBe("true");
     const note = must(document.getElementById(must(more.getAttribute("aria-describedby"), "aria-describedby")), "the description");
     expect(note.textContent).toBe(`${badge.textContent} actions in this menu`);

@@ -13,6 +13,7 @@ import { DWELL_MS, LEAVE_MS } from "../state/cairn";
 import { cairnKey, cairnState, flushCairn, keepMyStones, noteWindowAway, resetCairnForTest, stones, stonesOpen, wireCairn } from "../state/cairnStore";
 import type { ShellLayout } from "../state/layout";
 import { api } from "../api/client";
+import { must } from "../testSupport";
 
 const BROWSER = "dev.mini.browser", NOTES = "dev.mini.notes";
 const two: ShellLayout = { mode: 2, items: [
@@ -221,8 +222,8 @@ describe("Cairn", () => {
     document.body.append(opener);
     opener.focus();
     act(() => { stonesOpen.value = true; });
-    const dlg = $('[role="dialog"][aria-labelledby="cn-t"]')!;
-    const done = byText(".sl-ft button", "Done")!;
+    const dlg = must($('[role="dialog"][aria-labelledby="cn-t"]'), "dialog");
+    const done = must(byText(".sl-ft button", "Done"), "Done button");
     // No stones yet: the first thing to press is Done.
     expect(document.activeElement).toBe(done);
     const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
@@ -232,7 +233,7 @@ describe("Cairn", () => {
     expect(dlg.contains(document.activeElement)).toBe(true);
     const under = vi.fn();
     document.addEventListener("keydown", under);
-    act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    act(() => { must(document.activeElement, "focused element").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
     document.removeEventListener("keydown", under);
     expect(stonesOpen.value).toBe(false);
     expect(under).not.toHaveBeenCalled();

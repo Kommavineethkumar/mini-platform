@@ -7,6 +7,7 @@ import { api, type DataProtectionStatus, type RetentionView } from "../../api/cl
 import { Privacy } from "../settings/Privacy";
 import { useLockScreen } from "../../frame/LockScreen";
 import { protection } from "../../state/lock";
+import { must } from "../../testSupport";
 
 const KEY = "7QX3-9MBD-04KF-ZT8N-C2WH-VJ5R-A61E-YP0G-HDS7-3KMX-N94B-QTW2-8FZC-6RA1";
 const ready = (o: Partial<DataProtectionStatus> = {}): DataProtectionStatus => ({
@@ -242,7 +243,7 @@ describe("the lock screen", () => {
     before.focus();
     await act(() => { protection.value = ready({ state: "locked", reason: "user_locked", canUseRecovery: true, canUsePassphrase: true, hasPassphrase: true }); });
     await settle();
-    const screen = document.getElementById("mini-lock-screen")!;
+    const screen = must(document.getElementById("mini-lock-screen"), "lock screen");
     const input = screen.querySelector("input") as HTMLInputElement;
     expect(input.type).toBe("password");
     expect(document.activeElement, "focus is in the passphrase field, not a mode button").toBe(input);

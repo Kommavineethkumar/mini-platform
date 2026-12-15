@@ -12,6 +12,7 @@ vi.mock("../state/pages", () => ({
   resolvePage: (route: string) => { const [id = ""] = route.split("/"); return { def: pages.list.find((p) => p.id === id) ?? null, sub: "", id }; },
 }));
 import { CorePage } from "./CorePage";
+import { must } from "../testSupport";
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.append(root); vi.spyOn(console, "error").mockImplementation(() => {}); });
@@ -30,12 +31,12 @@ describe("CorePage", () => {
     expect(root.querySelector('[role="heading"][aria-level="1"]')?.textContent).toContain("This page ran into a problem");
     expect(document.activeElement).toBe(button("Try again"));
     expect(root.textContent).not.toContain("x is undefined at render");
-    await act(() => { button("Details")!.click(); });
+    await act(() => { must(button("Details"), "Details").click(); });
     expect(root.querySelector(".mini-fail-details")?.textContent).toContain("x is undefined at render");
-    await act(() => { button("Go to Library")!.click(); });
+    await act(() => { must(button("Go to Library"), "Go to Library").click(); });
     expect(nav).toHaveBeenCalledWith("library");
     boom = false;
-    await act(() => { button("Try again")!.click(); });
+    await act(() => { must(button("Try again"), "Try again").click(); });
     expect(root.querySelector("#ok")?.textContent).toBe("fine");
   });
 
@@ -53,7 +54,7 @@ describe("CorePage", () => {
     expect(root.textContent).toContain("This version of Mini does not include it.");
     expect(root.textContent).not.toContain("seasons");
     expect(root.querySelector("[title]")?.getAttribute("title")).toBe("Page: seasons");
-    await act(() => { button("Go to Library")!.click(); });
+    await act(() => { must(button("Go to Library"), "Go to Library").click(); });
     expect(nav).toHaveBeenCalledWith("library");
   });
 });

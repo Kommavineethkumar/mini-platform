@@ -7,6 +7,7 @@ import { Frame } from "./Frame";
 import { apps, focusedId, layout, hideSidebarOnCollapse, sidebarCollapsed, sidebarSheet, winW } from "../state/store";
 import { rowShow, sidebarEntries } from "../state/sidebar";
 import { DEFAULT_ROW_SHOW } from "../state/rowFacts";
+import { must } from "../testSupport";
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 vi.mock("./Panes", () => ({ Panes: () => null, isInteracting: () => false, ViewBody: () => null, PaneHeader: () => null, dropHoverSignal: { value: null } }));
 vi.mock("./layer/FrameLayer", () => ({ FrameLayer: () => null }));
@@ -43,7 +44,7 @@ it("each toggle removes its own mark from the open rail and nothing else", () =>
 
 it("the rail button's name says what its marks show, and only that", () => {
   expect(btn().getAttribute("aria-label")).toBe("Rail tab, agent, playing audio, unread");
-  for (const sel of [".dot", ".sb-meta"]) expect(btn().querySelector(sel)!.getAttribute("aria-hidden")).toBe("true");
+  for (const sel of [".dot", ".sb-meta"]) expect(must(btn().querySelector(sel), sel).getAttribute("aria-hidden")).toBe("true");
   show({ unread: false, audio: false, agent: false });
   expect(btn().getAttribute("aria-label")).toBe("Rail tab");
   expect(marks()).toEqual({ dot: false, speaker: false, agent: false });

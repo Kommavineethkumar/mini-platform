@@ -14,6 +14,7 @@ import { api } from "../api/client";
 import { SEEN_KEY } from "../state/firstLook";
 import type { ShellLayout } from "../state/layout";
 import { BUILTIN_PACKS, themePackPref } from "../state/themePack";
+import { must } from "../testSupport";
 
 const N = "dev.acme.notes";
 const INTRO = {
@@ -147,7 +148,7 @@ describe("the card", () => {
 
   it("says each new note in a status line, staying quiet on the first one the dialog already names", () => {
     mount();
-    const status = () => card()!.querySelector('[role="status"]')!.textContent;
+    const status = () => must(must(card(), "card").querySelector('[role="status"]'), "status").textContent;
     expect(status()).toBe("");
     press();
     expect(status()).toBe("Note 2 of 2. Share. Send a note to a teammate.");
@@ -156,9 +157,9 @@ describe("the card", () => {
   it("has a close button for a series that puts every note of it away, and none on the last note", () => {
     opener.focus();
     mount();
-    const close = card()!.querySelector<HTMLButtonElement>('button[aria-label="Close notes"]');
+    const close = must(card(), "card").querySelector<HTMLButtonElement>('button[aria-label="Close notes"]');
     expect(close).not.toBeNull();
-    act(() => { close!.click(); });
+    act(() => { must(close, "close button").click(); });
     expect(card()).toBeNull();
     expect(firstLookSeen.value[N]).toEqual({ version: "1.0.0", notes: [0, 2] });
     expect(document.activeElement).toBe(opener);
@@ -167,8 +168,8 @@ describe("the card", () => {
     firstLookSeen.value = {};
     mount();
     press();
-    expect(button()!.textContent).toBe("Got it");
-    expect(card()!.querySelector('button[aria-label="Close notes"]')).toBeNull();
+    expect(must(button(), "button").textContent).toBe("Got it");
+    expect(must(card(), "card").querySelector('button[aria-label="Close notes"]')).toBeNull();
   });
 
   it("goes on Escape, marks the notes seen, and gives focus back", () => {
