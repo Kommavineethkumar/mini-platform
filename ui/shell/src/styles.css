@@ -109,7 +109,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .tb-right .ib:has(> .quiet-n) { width: auto; min-width: var(--icon-hit); gap: var(--sp-05); padding: 0 var(--sp-15); }
 .tb-right .ib > .quiet-n { position: static; min-width: 0; height: auto; padding: 0; border-radius: 0; background: none; font-size: var(--fs-meta); font-weight: var(--fw-medium); line-height: 1; color: var(--muted); }
 .tb-right .ib:has(> .quiet-dot) { position: relative; }
-.tb-right .ib > .quiet-dot { position: absolute; right: var(--sp-1); top: var(--sp-1); box-shadow: 0 0 0 1.5px var(--ground); }
+.tb-right .ib > .quiet-dot { position: absolute; right: var(--sp-1); top: var(--sp-1); box-shadow: 0 0 0 1px var(--ground); }
 .conn { font-size: var(--fs-meta); color: var(--warn-ink); background: var(--warn-wash); border-radius: var(--r-pill); padding: 3px var(--sp-2); display: inline-flex; align-items: center; gap: 5px; }
 @media (max-width: 1000px) { .tb-title { display: none; } }
 

@@ -144,7 +144,7 @@ describe("the model", () => {
     expect(GUARD_WORDS.test("Wrap long lines")).toBe(false);
     // A Labs switch turns on something still being tried: it changes where Labs says what it does.
     expect(heldReason(CANVAS, { key: "labsTagBots", title: "Labs: Tag a bot on the board" })).toBe("labs");
-    expect(heldReason(CANVAS, { key: "labsReviewRound", title: "Labs: Review round" })).toBe("labs");
+    expect(heldReason(CANVAS, { key: "labsReviewRound", title: "Labs: Inspect and comment on shapes" })).toBe("labs");
     expect(heldReason(AGENT, { key: "autoCompact", title: "Summarize long chats automatically" })).toBe("agent");
     // Still live: plain looks and orderings.
     expect(appControlKind(NOTES, { key: "sort", title: "Sort notes by", type: "enum", options: ["recent", "title"] })).toBe("select");
