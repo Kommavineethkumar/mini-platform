@@ -100,7 +100,7 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
   const draftDiffers = !!published && !!draft && diffPolicy(area, published.json, draft.json).length > 0;
 
   const restorePublished = async () => {
-    if (!published) return;
+    if (!published || busy) return;
     const n = diffPolicy(area, published.json, draft?.json ?? current).length;
     if (!(await confirmDialog({
       title: `Restore published v${published.version} to the draft?`,
@@ -123,7 +123,7 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
     } finally { savingDraft.current = false; }
   };
 
-  const discard = () => { setValues(initial.values); setShowErrors(false); };
+  const discard = () => { if (busy) return; setValues(initial.values); setShowErrors(false); };
   const previewImpact = () => {
     if (busy) return;
     if (dirty) { toast("Save the draft first.", "error"); return; }

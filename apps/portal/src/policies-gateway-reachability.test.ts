@@ -44,8 +44,7 @@ it("keeps every AI budgets control in the page, with the rarely used ones folded
   await vi.waitFor(() => expect(root.querySelector('input[aria-label="Monthly budget for Design, in dollars"]')).toBeTruthy());
   const text = root.textContent ?? "";
   for (const t of ["Advanced tools", "Past requests", "Default model", "Allowed models", "Add provider", "Open rehearsal file", "Find shared rehearsal reviews", "Monthly budget (USD)"]) expect(text, t).toContain(t);
-  // The empty-state line inside Past requests belongs to GatewayRequests (another package).
-  expect(text.replace("through the gateway", "").match(/.{0,30}gateway.{0,30}/i)?.[0]).toBeUndefined();
+  expect(text.match(/.{0,30}gateway.{0,30}/i)?.[0]).toBeUndefined();
   // Past requests stays closed (but mounted); Advanced tools opens by itself while no provider is set up.
   const fold = (name: string) => [...root.querySelectorAll("button[aria-expanded]")].find((x) => x.textContent?.includes(name));
   expect(fold("Past requests")?.getAttribute("aria-expanded")).toBe("false");

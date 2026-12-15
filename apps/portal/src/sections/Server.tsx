@@ -507,7 +507,7 @@ function OperatorServer({ session: s }: { session: Session }) {
         }}
       </Async>
       <OrganisationDirectory account={s.account} />
-      <Fold id="server-advanced" title="Advanced" sub="Diagnostic report, blocked versions and the private catalogue">
+      <Fold id="server-advanced" title="Advanced" sub="Diagnostic report, blocked versions and the private catalog" autoOpen={s.nav.params.open === "advanced"}>
         <DiagnosticExport account={s.account} />
         <VersionBlock />
         <PrivateCatalogStatus account={s.account} email={s.me.user.email} />
