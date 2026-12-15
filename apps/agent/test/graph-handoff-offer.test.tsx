@@ -128,6 +128,68 @@ it("retires a previously closed offer while its exact Portal receipt is rechecke
   } finally { refuse(new Error("Fixture finished")); await held.catch(() => undefined); }
 });
 
+it.each(["local write refused", "local reply lost", "remote receipt mismatches"] as const)(
+  "separates a fresh closed offer from local return confirmation: %s", async scenario => {
+    const f = await fixture();
+    const attempt = "return-attempt";
+    await reserveHandoffOffer(f.kv, "graph", "draft", "recipient", attempt);
+    const graph = await dispatchHandoffOffer(f.kv, "graph", "draft", attempt);
+    const withdrawn: OfferReceipt = { id: "offer", orgId: scope.org, projectId: scope.project, runId: attempt,
+      to: { id: "recipient" }, status: "withdrawn" };
+    let release!: (value: { sent: OfferReceipt[] }) => void;
+    const fresh = new Promise<{ sent: OfferReceipt[] }>(resolve => { release = resolve; });
+    f.request.mockResolvedValueOnce({ sent: [withdrawn] }).mockReturnValueOnce(fresh).mockResolvedValueOnce({ sent: [withdrawn] });
+    const original = need(f.kv.compareExchange, "the fixture local write");
+    const localStore = { ...f.kv, compareExchange: original };
+    const writes = vi.spyOn(localStore, "compareExchange").mockImplementationOnce(async (key, expected, value) => {
+      if (scenario === "local reply lost") await original(key, expected, value);
+      throw new Error("Fixture could not confirm its local write.");
+    });
+    const saved = vi.fn();
+    const button = (label: string) => [...panel.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    const returnButton = () => button("Return closed offer to local review");
+    try {
+      await act(() => render(<GraphHandoffOffer mini={f.mini} store={localStore} graph={graph} onSaved={saved} />, panel));
+      await act(async () => { need(button("Check Portal"), "check").click(); });
+      await vi.waitFor(() => expect(returnButton()?.disabled).toBe(false));
+      await act(() => { const action = need(returnButton(), "return"); action.click(); action.click(); });
+      expect(panel.textContent).not.toContain("Portal: withdrawn");
+      expect(returnButton()).toBeUndefined();
+      expect(writes).not.toHaveBeenCalled();
+      await act(async () => {
+        release({ sent: [scenario === "remote receipt mismatches" ? { ...withdrawn, to: { id: "wrong" } } : withdrawn] });
+        await fresh;
+      });
+      await vi.waitFor(() => expect(button("Check Portal")?.disabled).toBe(false));
+      expect(saved).not.toHaveBeenCalled();
+      expect(f.request).toHaveBeenCalledTimes(2);
+      expect(posts(f.request)).toHaveLength(0);
+      if (scenario === "remote receipt mismatches") {
+        expect(panel.textContent).not.toContain("Portal: withdrawn");
+        expect(panel.textContent).toContain("Portal has not confirmed an offer you can return to local review.");
+        expect(writes).not.toHaveBeenCalled();
+        expect(returnButton()).toBeUndefined();
+        expect(await f.read()).toEqual(graph);
+      } else {
+        expect(panel.textContent).toContain("Portal: withdrawn. Mini couldn’t confirm returning this plan to local review.");
+        expect(panel.textContent).not.toContain("The original plan is still parked.");
+        expect(writes).toHaveBeenCalledTimes(1);
+        if (scenario === "local write refused") {
+          expect(await f.read()).toEqual(graph);
+          await act(async () => { need(returnButton(), "deliberate retry").click(); });
+          expect(f.request).toHaveBeenCalledTimes(3);
+          await vi.waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
+          expect(writes).toHaveBeenCalledTimes(2);
+          expect(saved).toHaveBeenCalledExactlyOnceWith(await f.read());
+        }
+        expect((await f.read()).handoffDraft).toBeUndefined();
+        expect((await f.read()).nodes).toEqual(graph.nodes);
+        expect(posts(f.request)).toHaveLength(0);
+      }
+    } finally { release({ sent: [withdrawn] }); }
+  },
+);
+
 it("refuses a moved project and never sends text from the original run", async () => {
   const f = await fixture();
   await expect(sendGraphHandoff({ ...f.mini, context: { ...ctx, project: "other" } }, f.kv, f.graph, "recipient", copy, () => {})).rejects.toThrow(/original Portal project/);

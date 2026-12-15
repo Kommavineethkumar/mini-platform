@@ -52,6 +52,7 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
   };
   const receipt = confirmed?.key === key && scopeKey(activeHandoffScope(mini.context)) === scopeKey(scope) ? confirmed?.receipt : undefined;
   const [checkingOffer, setCheckingOffer] = useState<string>();
+  const [returnState, setReturnState] = useState<{ key: string; state: "returning" | "unconfirmed" }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const operation = useRef(false);
@@ -93,6 +94,7 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
     if (!ownsOffer() || operation.current) return;
     void work(async () => {
       saveReceipt();
+      setReturnState(undefined);
       setCheckingOffer(key);
       try {
         const found = await checkGraphHandoff(mini, graph);
@@ -100,6 +102,27 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
         saveReceipt(found);
         if (!found) setError("Portal hasn’t confirmed this offer. The plan stays parked.");
       } finally { if (visible.current) setCheckingOffer(prev => prev === key ? undefined : prev); }
+    }, ownsOffer);
+  };
+
+  const returnOffer = (shown: OfferReceipt) => {
+    if (!key || !ownsOffer() || confirmedNow.current?.key !== key || confirmedNow.current?.receipt !== shown) return;
+    void work(async () => {
+      saveReceipt();
+      setReturnState({ key, state: "returning" });
+      let verified: OfferReceipt | undefined;
+      try {
+        const returned = await returnAfterClosedOffer(mini, store, graph, receipt => { verified = receipt; });
+        if (ownsOffer()) onSaved(returned);
+      } catch (error) {
+        if (!verified) throw error;
+        if (ownsOffer()) {
+          saveReceipt(verified);
+          setReturnState({ key, state: "unconfirmed" });
+        }
+      } finally {
+        if (visible.current) setReturnState(previous => previous?.key === key && previous.state === "returning" ? undefined : previous);
+      }
     }, ownsOffer);
   };
 
@@ -132,18 +155,16 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
         </>
       ) : offering ? (
         <>
-          <p role="status">{checkingOffer !== undefined && checkingOffer === key ? "Checking this offer in Portal…" : receipt
-            ? `Portal: ${receipt.status}. The original plan is still parked.`
-            : "An offer send is recorded locally. Check Portal for its outcome. Mini won’t send it again."}</p>
+          <p role="status">{key && returnState?.key === key && returnState.state === "returning"
+            ? "Checking the closed offer and returning it to local review…"
+            : checkingOffer !== undefined && checkingOffer === key ? "Checking this offer in Portal…" : receipt
+              ? `Portal: ${receipt.status}. ${returnState?.key === key && returnState?.state === "unconfirmed"
+                ? "Mini couldn’t confirm returning this plan to local review."
+                : "The original plan is still parked."}`
+              : "An offer send is recorded locally. Check Portal for its outcome. Mini won’t send it again."}</p>
           <Button size="sm" disabled={busy} onClick={checkOffer}>Check Portal</Button>
           {receipt && ["declined", "withdrawn", "expired"].includes(receipt.status) && (
-            <Button size="sm" disabled={busy} onClick={() => {
-              if (!ownsOffer() || confirmedNow.current?.key !== key || confirmedNow.current?.receipt !== receipt) return;
-              void work(async () => {
-                saveReceipt();
-                onSaved(await returnAfterClosedOffer(mini, store, graph));
-              }, ownsOffer);
-            }}>
+            <Button size="sm" disabled={busy} onClick={() => returnOffer(receipt)}>
               Return closed offer to local review
             </Button>
           )}

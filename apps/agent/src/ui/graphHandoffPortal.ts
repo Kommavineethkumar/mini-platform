@@ -100,10 +100,11 @@ export async function checkGraphHandoff(mini: Portal, graph: TaskGraph): Promise
   return list.sent?.find((row) => matches(row, scope, sending.attempt, sending.to));
 }
 
-export async function returnAfterClosedOffer(mini: Portal, store: KvStore, graph: TaskGraph): Promise<TaskGraph> {
+export async function returnAfterClosedOffer(mini: Portal, store: KvStore, graph: TaskGraph, onClosed?: (receipt: OfferReceipt) => void): Promise<TaskGraph> {
   const draft = graph.handoffDraft;
   const receipt = await checkGraphHandoff(mini, graph);
   if (!draft?.offering || !receipt || !terminalReturn(receipt)) throw new Error("Portal has not confirmed an offer you can return to local review.");
+  onClosed?.(receipt);
   return closeHandoffOffer(store, graph.id, draft.id, draft.offering.attempt, "dispatching", true);
 }
 
