@@ -424,3 +424,58 @@ async fn a_backend_without_positions_says_nothing_about_resume() {
     assert_eq!(next_json(&mut ws).await, json!({"type": "exit"}));
     host.stop().await.unwrap();
 }
+
+/// Links a development app that holds `host.pty` and returns an app token for it.
+fn terminal_app(host: &RunningHost, apps: &std::path::Path, id: &str) -> String {
+    let folder = apps.join(id);
+    std::fs::create_dir_all(&folder).unwrap();
+    let manifest = json!({"schema": "mini.app/v1", "id": id, "name": "Terminal fixture", "version": "1.0.0",
+        "publisher": {"id": "test", "name": "Test"}, "entry": {"ui": "index.html"},
+        "views": [{"id": "main", "title": "Terminal", "slots": ["pane"], "default": "pane"}],
+        "capabilities": [{"id": "host.pty", "reason": "Terminal"}]});
+    std::fs::write(folder.join("manifest.json"), manifest.to_string()).unwrap();
+    std::fs::write(folder.join("index.html"), "").unwrap();
+    crate::apps::dev_link(&host.state, &folder).unwrap();
+    host.state.mint_token(mini_store::TokenKind::App, Some(id), None, json!({}), None).unwrap().0
+}
+
+/// A terminal one app started is refused to another app holding `host.pty`, as every `host.pty` call refuses it; its own
+/// app and the shell still attach.
+#[tokio::test]
+async fn another_apps_terminal_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = serve(dir.path(), crate::caps_adapters::pty()).await;
+    let owner = terminal_app(&host, &dir.path().join("apps"), "dev.test.term-a");
+    let other = terminal_app(&host, &dir.path().join("apps"), "dev.test.term-b");
+    let opts = SpawnOptions {
+        cwd: dir.path().to_path_buf(),
+        shell: Some("/bin/sh".into()),
+        args: Some(vec!["-c".into(), "printf ready; sleep 30".into()]),
+        cols: 80,
+        rows: 24,
+        env: vec![],
+        owner: Some("dev.test.term-a".into()),
+    };
+    let mgr = PtyManager::global();
+    let id = mgr.spawn(opts, host.env()).unwrap()["id"].as_str().unwrap().to_string();
+    wait_for("the first output", || mgr.scrollback_snapshot(&id).as_deref() == Some(b"ready")).await;
+    let url = |token: &str| format!("ws://{}/api/v1/ws/pty/{id}?token={token}", host.addr);
+
+    match connect_async(url(&other)).await {
+        Err(tokio_tungstenite::tungstenite::Error::Http(response)) => assert_eq!(response.status(), 403),
+        Err(e) => panic!("expected a refusal, got {e}"),
+        Ok(_) => panic!("another app attached to the terminal"),
+    }
+    match connect_async(format!("ws://{}/api/v1/ws/pty/pty_missing?token={other}", host.addr)).await {
+        Err(tokio_tungstenite::tungstenite::Error::Http(response)) => assert_eq!(response.status(), 404),
+        Err(e) => panic!("expected not found, got {e}"),
+        Ok(_) => panic!("attached to a terminal that does not exist"),
+    }
+    for token in [owner.as_str(), host.shell_token.as_str()] {
+        let (mut ws, _) = connect_async(url(token)).await.unwrap();
+        assert_eq!(next_json(&mut ws).await["type"], "hello");
+        assert_eq!(next_bytes(&mut ws).await, b"ready");
+    }
+    mgr.kill(&id).unwrap();
+    host.stop().await.unwrap();
+}
