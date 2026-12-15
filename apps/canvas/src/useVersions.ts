@@ -148,6 +148,8 @@ export interface PlaceDeps {
   versions: Pick<VersionsRoom, "update" | "readOnly"> | null;
   /** The board placement may confirm after the reviewed version room was replaced. */
   lineageCurrent?(): boolean;
+  /** Recheck whether the current live board has lost the newly placed frame. */
+  destinationUnavailable?(destination: ShapeId): boolean;
   feedback: Pick<CollabRoom<Note, never>, "update" | "readOnly"> | null;
   /** Check the current original thread and the placed destination immediately before an automatic receipt. */
   receiptBlocked?(thread: ThreadId, destination: ShapeId): "original" | "destination" | "resolved" | undefined;
@@ -228,9 +230,10 @@ export async function placeVersion(d: PlaceDeps): Promise<{ frame: ShapeId; rece
     ...(pending.length ? [`Waiting for confirmation: ${pending.join(" and ")}.`] : []),
     ...(late.length ? [`Could not save ${late.join(" and ")}.`] : []),
   ];
-  const place = unavailableDestination ? "The new version frame is no longer available." : "The version is on this board.";
-  const summary = !lineageRetired ? place : unavailableDestination
+  const destinationGone = unavailableDestination > 0 || d.destinationUnavailable?.(made.frame) === true;
+  const place = destinationGone ? "The new version frame is no longer available." : "The version is on this board.";
+  const summary = !lineageRetired ? place : destinationGone
     ? `${place} Its version record was not saved because version history changed.`
     : "Canvas confirmed the new frame placement, but did not save its version record because version history changed.";
-  return { frame: made.frame, receipts, ...(notes.length || lineageRetired ? { problem: [summary, ...notes].join(" ") } : {}) };
+  return { frame: made.frame, receipts, ...(notes.length || lineageRetired || destinationGone ? { problem: [summary, ...notes].join(" ") } : {}) };
 }

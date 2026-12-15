@@ -874,6 +874,10 @@ export function App() {
           versions: history, feedback: comments,
           lineageCurrent: () => !historyReplaced && roomRef.current === room && boardEpoch.current === epoch &&
             reviewRooms.current.versions === history,
+          destinationUnavailable(destination) {
+            return roomRef.current === room && boardEpoch.current === epoch && room.scope.key === scope &&
+              room.status === "live" && room.capabilities.canRead && room.get(destination)?.value.kind !== "frame";
+          },
           receiptBlocked(thread, destination) {
             if (!comments || replaced || roomRef.current !== room || boardEpoch.current !== epoch ||
                 reviewRooms.current.feedback !== comments || comments.readOnly || [room, comments].some(r =>

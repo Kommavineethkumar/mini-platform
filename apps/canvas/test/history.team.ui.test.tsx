@@ -1096,7 +1096,8 @@ it.each(["quiet", "selection", "viewport"] as const)("keeps placement receipts e
   } finally { versions.resume(); comments.close(); board.close(); }
 });
 
-it.each(["complete", "partial", "record refused", "source removed", "target removed"] as const)("shares an exact review binding only after confirmed Canvas placement and version history (%s)", async (outcome) => {
+it.each(["complete", "partial", "record refused", "source removed", "target removed", "target removed with final reply held", "target removed then offline with final reply held"] as const)("shares an exact review binding only after confirmed Canvas placement and version history (%s)", async (outcome) => {
+  const afterDispatch = outcome === "target removed with final reply held" || outcome === "target removed then offline with final reply held";
   mocks.settings = { labsReviewRound: true };
   mocks.call = async action => {
     if (action !== "agent.ask.v1") throw new Error(`Unexpected fixture action: ${action}`);
@@ -1119,6 +1120,7 @@ it.each(["complete", "partial", "record refused", "source removed", "target remo
 
     const versions = net.room(VERSIONS_ROOM);
     const feedback = net.room(FEEDBACK_ROOM);
+    if (afterDispatch) feedback.pause();
     if (outcome === "record refused") versions.refuseAfter(0);
     else if (outcome !== "partial") versions.pause();
     net.pause();
@@ -1139,7 +1141,7 @@ it.each(["complete", "partial", "record refused", "source removed", "target remo
       return;
     }
     let logAfterPeerDeletion: number | undefined;
-    if (outcome === "complete" || outcome === "source removed" || outcome === "target removed") {
+    if (outcome === "complete" || outcome === "source removed" || outcome === "target removed" || afterDispatch) {
       try {
         await vi.waitFor(() => expect(versions.waiting).toBe(1));
         expect(versions.entries.size).toBe(0);
@@ -1157,6 +1159,42 @@ it.each(["complete", "partial", "record refused", "source removed", "target remo
           logAfterPeerDeletion = net.log.length;
         }
       } finally { versions.resume(); }
+    }
+    if (afterDispatch) {
+      await vi.waitFor(() => expect(feedback.waiting).toBe(1));
+      expect(feedback.log).toHaveLength(1);
+      expect(versions.log).toHaveLength(1);
+      const additions = mine.ids().filter(id => id !== frame);
+      const target = additions.find(id => (net.entries.get(id)?.value as { kind?: string })?.kind === "frame");
+      if (!target) throw new Error("Missing confirmed destination");
+      const record = [...versions.entries.entries()][0];
+      expect(record?.[1]?.value).toMatchObject({ frame: target, of: frame });
+      expect(record?.[1]?.seq).toBeGreaterThan(0);
+      await act(async () => { await board.batch(additions.map(id => ({ op: "del", id }))); });
+      await vi.waitFor(() => expect(asha.ids()).toEqual([frame]));
+      expect(mine.ids()).toEqual([frame]);
+      if (outcome === "target removed then offline with final reply held") await act(() => net.status("offline"));
+      const writesAfterPeerDeletion = net.log.length;
+      await act(() => feedback.resume());
+
+      await vi.waitFor(() => expect(feedback.log).toHaveLength(2));
+      await vi.waitFor(() => expect(asha.button("Place beside Sign up")).toBeUndefined());
+      const completed = comments.entries().find(row => (row.value as { kind: string })?.kind === "reply");
+      expect(completed?.seq).toBeGreaterThan(0);
+      expect(completed?.value).toHaveProperty("reviewRevision", { version: record?.[0], source: frame, target });
+      expect(versions.log).toHaveLength(1);
+      expect(versions.entries.get(record![0])).toEqual(record![1]);
+      expect(net.log.length).toBe(writesAfterPeerDeletion);
+      expect(asha.ids()).toEqual([frame]);
+      if (outcome === "target removed with final reply held") {
+        await vi.waitFor(() => expect(document.body.textContent, "the live board must report losing the destination after the final reply began")
+          .toContain("The new version frame is no longer available."));
+        expect(document.body.textContent).not.toContain("Skipped 1 comment receipt");
+        expect(board.presence().find(p => p.id === ASHA.id)?.selection).toEqual([frame]);
+      } else {
+        expect(document.body.textContent).not.toContain("The new version frame is no longer available.");
+      }
+      return;
     }
     if (outcome === "target removed") {
       await vi.waitFor(() => expect(versions.log).toHaveLength(1));
@@ -1187,7 +1225,7 @@ it.each(["complete", "partial", "record refused", "source removed", "target remo
     }
     expect(versions.log).toHaveLength(outcome === "record refused" ? 0 : 1);
     expect(feedback.log).toHaveLength(2);
-  } finally { comments.close(); board.close(); }
+  } finally { net.room(FEEDBACK_ROOM).resume(); comments.close(); board.close(); }
 });
 
 it("rejoins after a teammate restores and recovers an exact shape from the new before-restore moment", async () => {
