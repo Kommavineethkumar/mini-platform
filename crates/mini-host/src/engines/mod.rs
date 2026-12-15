@@ -75,6 +75,7 @@ const ENGINE_OPS: &[&str] = &[
     // § 3.1.1
     "snapshot", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay", "watch", "origins", "anchor", "marks", "stored", "docCache",
     "setStorePolicy", "clearStore", "clearStore.check", "preconnect",
+    "setKeepAlive",
 ];
 /// Host-internal op of a desktop provider: show the operating system's open dialog over a Mini window and return the
 /// chosen paths (`{paths}` or `{cancelled: true}`). `Actor::System` only; apps and agents never reach it.
@@ -345,6 +346,11 @@ async fn cef_page_op(eng: &Engines, id: &str, app: &str, op: &str, args: &Value)
             let m = opt_bool(args, "muted")?.unwrap_or(false);
             eng.cef.set_muted(id, m)?;
             json!({ "ok": true, "muted": m, "state": "confirmed" })
+        }
+        "setKeepAlive" => {
+            let on = opt_bool(args, "on")?.ok_or_else(|| MiniError::invalid("on is required."))?;
+            eng.cef.set_keep_alive(id, on)?;
+            json!({ "ok": true, "applied": true })
         }
         "find" => {
             let text = args.get("text").and_then(Value::as_str).unwrap_or("");
@@ -2135,6 +2141,9 @@ impl WebviewRouter {
                     let h = b.get("h").and_then(Value::as_f64).unwrap_or(size.1 as f64);
                     let window = args.get("window").and_then(Value::as_str).unwrap_or("main");
                     let id = eng.cef.create(CEF_ENGINE_ID, &app, vi, window, &url, (x, y, w, h), scale, visible).await?;
+                    if opt_bool(&args, "agent")?.unwrap_or(false) {
+                        eng.cef.set_agent(&id, true)?;
+                    }
                     return Ok(CapOutput::Json(json!({ "id": id, "engine": CEF_ENGINE_ID, "kind": "native", "offscreen": false, "nativeCef": true })));
                 }
                 // CEF was wanted and is available but cannot serve this store: the built-in engine opens the page, whatever
@@ -2258,6 +2267,10 @@ impl WebviewRouter {
                         return Err(MiniError::forbidden("That page belongs to another app."));
                     }
                     return Ok(CapOutput::Json(cef_page_op(&eng, &id, &app, op.as_str(), &args).await?));
+                }
+                // Only the CEF governor hibernates hidden pages, so other engines have nothing to keep alive.
+                if op == "setKeepAlive" {
+                    return Ok(CapOutput::Json(json!({ "ok": true, "applied": false })));
                 }
                 if !Chromium::is_ours(&id) {
                     if op == "adopt" {

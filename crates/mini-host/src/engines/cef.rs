@@ -306,12 +306,15 @@ pub struct DynamicPolicy {
     pub trim_level: u8,
     pub target_fps: u32,
     pub pressure_label: &'static str,
+    /// RAM itself is critical: the only case that may hibernate agent and keep-alive tabs.
+    pub ram_critical: bool,
 }
 
 /// Compute the live-tab cap, memory trim level, and adaptive FPS directly from live free RAM and CPU load.
 /// - Expands live tabs when RAM and CPU have plenty of headroom (even on 1 GB machines viewing light pages).
-/// - Clamps down to 1 (active visible tab only) immediately when RAM > 88% (or < 160 MB free) OR CPU > 88%.
-/// - Steps down active OSR FPS (120 -> 60 -> 30) under high CPU so scrolling and typing stay responsive.
+/// - Clamps down to 1 (active visible tab only) immediately when RAM > 88% (or < 160 MB free).
+/// - Steps down active OSR FPS (120 -> 60 -> 30) under high CPU so scrolling and typing stay responsive; CPU load
+///   alone never hibernates tabs.
 pub fn compute_dynamic_policy(sample: ResourceSample, base: &MemoryBudget) -> DynamicPolicy {
     const MIB: u64 = 1024 * 1024;
     let total_mb = sample.total_mem_bytes / MIB;
@@ -339,18 +342,18 @@ pub fn compute_dynamic_policy(sample: ResourceSample, base: &MemoryBudget) -> Dy
         (cap, 0)
     };
 
-    let (cpu_cap, cpu_trim, target_fps): (usize, u8, u32) = if cpu_pct >= 88.0 {
-        // Critical CPU saturation: hibernate all background tabs and pace active OSR to 30 FPS.
-        (1, 2, base.target_fps.min(30))
+    // CPU load only paces frames and trims rendering. It never lowers the live cap: hibernating a hidden tab frees RAM,
+    // not CPU, and a 2 s spike would otherwise drop background audio, agent work and half-filled forms.
+    let (cpu_trim, target_fps): (u8, u32) = if cpu_pct >= 88.0 {
+        (2, base.target_fps.min(30))
     } else if cpu_pct >= 70.0 {
-        // High CPU load: halve background live tabs and cap OSR at 60 FPS.
-        ((base.max_live_tabs / 2).clamp(1, 4), 1, base.target_fps.min(60))
+        (1, base.target_fps.min(60))
     } else {
-        (usize::MAX, 0, base.target_fps)
+        (0, base.target_fps)
     };
 
     let trim_level = ram_trim.max(cpu_trim);
-    let max_live_tabs = ram_cap.min(cpu_cap).max(1);
+    let max_live_tabs = ram_cap.max(1);
     let pressure_label = match trim_level {
         2 => "critical",
         1 => "warning",
@@ -361,6 +364,7 @@ pub fn compute_dynamic_policy(sample: ResourceSample, base: &MemoryBudget) -> Dy
         trim_level,
         target_fps,
         pressure_label,
+        ram_critical: ram_trim == 2,
     }
 }
 
@@ -1160,6 +1164,10 @@ struct CefTab {
     visible: bool,
     muted: bool,
     inspected: bool,
+    /// Opened for an agent's work: the governor spares it unless RAM is critical.
+    agent: bool,
+    /// Audible or holding unsent form input (set by the owning app): spared unless RAM is critical.
+    keep_alive: bool,
 }
 
 impl CefTab {
@@ -1426,7 +1434,7 @@ impl CefRuntime {
     }
 
     /// Closed-loop RAM + CPU governor step:
-    /// - Tightens immediately (0 ms delay) and hibernates excess hidden live tabs when RAM or CPU spikes.
+    /// - Tightens immediately (0 ms delay) and hibernates excess hidden live tabs when RAM spikes (CPU only paces FPS).
     /// - Relaxes gradually (+1 tab per calm tick after an 8 s cooldown, or immediately if `bypass_cooldown`) so
     ///   light pages can keep more live tabs warm without evict/revive thrashing.
     /// - Adjusts active OSR FPS (`CEF_BIN_MEM_TRIM`) and broadcasts updated `memoryPressure` when bands change.
@@ -1459,7 +1467,7 @@ impl CefRuntime {
         let prev_pressure = self.last_pressure.swap(desired.trim_level, Ordering::Relaxed);
 
         let evicted = if self.live_count.load(Ordering::Relaxed) > next_cap {
-            self.enforce_live_budget(next_cap, None)
+            self.enforce_live_budget(next_cap, None, desired.ram_critical)
         } else {
             0
         };
@@ -1497,12 +1505,7 @@ impl CefRuntime {
         }
 
         (
-            DynamicPolicy {
-                max_live_tabs: next_cap,
-                trim_level: desired.trim_level,
-                target_fps: desired.target_fps,
-                pressure_label: desired.pressure_label,
-            },
+            DynamicPolicy { max_live_tabs: next_cap, ..desired },
             evicted,
         )
     }
@@ -2000,12 +2003,13 @@ impl CefRuntime {
 
     /// Evict the least-recently-used hidden `Live` CEF tabs until live count is <= `target_live`.
     /// Strictly O(live_tabs) (2–16 items) regardless of whether 500 or 5,000+ tabs are open!
-    /// Never evicts visible tabs or inspected tabs. Returns how many tabs were hibernated.
-    fn enforce_live_budget(&self, target_live: usize, exclude_id: Option<&str>) -> usize {
+    /// Never evicts visible tabs or inspected tabs, and spares agent and keep-alive (audible, form-dirty) tabs unless
+    /// `ram_critical`. Tells each owning app with a `hibernated` webview event. Returns how many tabs were hibernated.
+    fn enforce_live_budget(&self, target_live: usize, exclude_id: Option<&str>, ram_critical: bool) -> usize {
         if self.live_count.load(Ordering::Relaxed) <= target_live {
             return 0;
         }
-        let victims: Vec<(String, u64)> = {
+        let victims: Vec<(String, u64, Arc<str>)> = {
             let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
             let live_count = pool.live_ids.len();
             if live_count <= target_live {
@@ -2018,7 +2022,8 @@ impl CefRuntime {
                     continue;
                 }
                 if let Some(t) = pool.tabs.get(id) {
-                    if t.lifecycle == TabLifecycle::Live && !t.visible && !t.inspected {
+                    let spared = !ram_critical && (t.agent || t.keep_alive);
+                    if t.lifecycle == TabLifecycle::Live && !t.visible && !t.inspected && !spared {
                         candidates.push((t.last_active_seq, id.clone(), t.page_key));
                     }
                 }
@@ -2038,7 +2043,9 @@ impl CefRuntime {
                 if let Some(t) = pool.tabs.get_mut(&id) {
                     t.lifecycle = TabLifecycle::Hibernated;
                     t.loading = false;
-                    out.push((id, key));
+                    let app_sym = t.app_id;
+                    let app = pool.resolve_arc(app_sym);
+                    out.push((id, key, app));
                 }
             }
             self.live_count.store(pool.live_ids.len(), Ordering::Relaxed);
@@ -2049,12 +2056,17 @@ impl CefRuntime {
         }
         let presenter = self.presenter();
         let helper = self.helper.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        for (id, key) in &victims {
+        let state = self.state.get().and_then(Weak::upgrade);
+        for (id, key, app) in &victims {
             if let Some(p) = &presenter {
                 p.close_surface(id);
             }
             if let Some(h) = &helper {
                 h.send_bin(encode_bin_cmd(CEF_BIN_CLOSE, 0, 0, *key, 0, 0, 0, 0, 0));
+            }
+            // The owning app must stop showing the page as live: it comes back as a fresh load when revived.
+            if let Some(state) = &state {
+                state.emit(Event::new("webview.event", json!({ "id": id, "event": "hibernated" })).for_app(app));
             }
         }
         let n = victims.len();
@@ -2074,7 +2086,7 @@ impl CefRuntime {
         if let Some(h) = self.helper.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             h.send_bin(encode_bin_cmd(CEF_BIN_MEM_TRIM, trim_code, 0, 0, 0, 0, 0, 0, 0));
         }
-        if trim_code == 2 { self.enforce_live_budget(0, None) } else { 0 }
+        if trim_code == 2 { self.enforce_live_budget(0, None, true) } else { 0 }
     }
 
     /// Spawn the underlying CEF browser & surface for a newly live or revived tab.
@@ -2128,7 +2140,7 @@ impl CefRuntime {
             return Ok(None);
         }
         // Make room inside the dynamic RAM+CPU live pool before materializing this tab.
-        self.enforce_live_budget(max_live.saturating_sub(1), Some(id));
+        self.enforce_live_budget(max_live.saturating_sub(1), Some(id), false);
         let presenter = self.presenter();
         self.materialize_tab(id, &snap, &window, &helper, presenter.as_ref())?;
         {
@@ -2175,7 +2187,7 @@ impl CefRuntime {
             TabLifecycle::Hibernated
         } else {
             if live_now >= max_live {
-                self.enforce_live_budget(max_live.saturating_sub(1), None);
+                self.enforce_live_budget(max_live.saturating_sub(1), None, false);
             }
             TabLifecycle::Live
         };
@@ -2208,6 +2220,8 @@ impl CefRuntime {
                 visible,
                 muted: false,
                 inspected: false,
+                agent: false,
+                keep_alive: false,
             },
         );
         (id, page_key, lifecycle)
@@ -2423,6 +2437,26 @@ impl CefRuntime {
                 h.send_bin(encode_bin_cmd(CEF_BIN_MUTE, if muted { 1 } else { 0 }, 0, page_key, 0, 0, 0, 0, 0));
             }
         }
+        Ok(())
+    }
+
+    /// Marks a tab as opened for an agent's work, so the governor spares it unless RAM is critical.
+    pub fn set_agent(&self, id: &str, on: bool) -> MiniResult<()> {
+        let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(t) = pool.tabs.get_mut(id) else {
+            return Err(MiniError::not_found("That page is not open."));
+        };
+        t.agent = on;
+        Ok(())
+    }
+
+    /// Keeps an audible or form-dirty tab out of hibernation unless RAM is critical (`setKeepAlive`).
+    pub fn set_keep_alive(&self, id: &str, on: bool) -> MiniResult<()> {
+        let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(t) = pool.tabs.get_mut(id) else {
+            return Err(MiniError::not_found("That page is not open."));
+        };
+        t.keep_alive = on;
         Ok(())
     }
 
@@ -2804,6 +2838,8 @@ mod tests {
                 visible: true,
                 muted: false,
                 inspected: false,
+                agent: false,
+                keep_alive: false,
             },
         );
     }
@@ -3264,7 +3300,10 @@ mod tests {
             assert_eq!(rt.stats().live_tabs, 6);
         }
 
-        // Critical pressure keeps visible tab 0 and inspected tab 1.
+        // Critical pressure keeps visible tab 0 and inspected tab 1. Agent and keep-alive tabs are spared only below
+        // critical, so tabs 3 and 4 go too.
+        rt.set_agent(&ids[3], true).unwrap();
+        rt.set_keep_alive(&ids[4], true).unwrap();
         assert_eq!(rt.on_memory_pressure("critical"), 4);
         assert_eq!(rt.stats().live_tabs, 2);
 
@@ -3460,11 +3499,14 @@ mod tests {
         let (p_hyst, _) = rt.evaluate_resource_sample(calm_1gb, false);
         assert_eq!(p_hyst.max_live_tabs, 1, "cooldown must prevent immediate evict/revive thrashing");
 
-        // 4. CPU-driven eviction on a 16 GB machine with abundant RAM (75% free) when CPU saturates at 93%!
+        // 4. CPU saturating at 93% on a 16 GB machine with abundant RAM only paces frames: hibernating hidden tabs frees
+        //    RAM, not CPU, so no tab is lost to a CPU spike.
         let rt_hi = CefRuntime::new(PathBuf::from("/tmp/mini-cef-cpu-gov-test"));
         rt_hi.set_memory_budget(MemoryTier::Performance.budget()); // 120 FPS, baseline 16
+        let mut hi_ids = Vec::new();
         for i in 0..6 {
-            rt_hi.register_tab_in_pool("cef", "dev.mini.browser", "v1", "main", &format!("https://b.example/{i}"), (0.0, 0.0, 1280.0, 800.0), 2.0, i == 0);
+            let (id, _, _) = rt_hi.register_tab_in_pool("cef", "dev.mini.browser", "v1", "main", &format!("https://b.example/{i}"), (0.0, 0.0, 1280.0, 800.0), 2.0, i == 0);
+            hi_ids.push(id);
         }
         assert_eq!(rt_hi.stats().live_tabs, 6);
         let cpu_spike = ResourceSample {
@@ -3474,11 +3516,38 @@ mod tests {
             cpu_used_pct: 93.0,
         };
         let (p_cpu, evicted_cpu) = rt_hi.evaluate_resource_sample(cpu_spike, false);
-        assert_eq!(p_cpu.max_live_tabs, 1);
+        assert!(p_cpu.max_live_tabs >= 6, "CPU load alone must not lower the live cap");
         assert_eq!(p_cpu.target_fps, 30, "critical CPU must pace active OSR down to 30 FPS");
         assert_eq!(p_cpu.trim_level, 2);
-        assert_eq!(evicted_cpu, 5, "CPU spike must hibernate all 5 background tabs even with 12 GB RAM free");
+        assert!(!p_cpu.ram_critical);
+        assert_eq!(evicted_cpu, 0, "a CPU spike must not hibernate background tabs while 12 GB RAM is free");
+        assert_eq!(rt_hi.stats().live_tabs, 6);
+
+        // 5. Elevated (not critical) RAM pressure spares an agent's tab and a keep-alive (audible or form-dirty) tab.
+        rt_hi.set_agent(&hi_ids[1], true).unwrap();
+        rt_hi.set_keep_alive(&hi_ids[2], true).unwrap();
+        let elevated_ram = ResourceSample {
+            total_mem_bytes: 16 * 1024 * MIB,
+            available_mem_bytes: 1500 * MIB,
+            mem_used_pct: 80.0,
+            cpu_used_pct: 10.0,
+        };
+        let (p_warn, evicted_warn) = rt_hi.evaluate_resource_sample(elevated_ram, false);
+        assert_eq!(p_warn.max_live_tabs, 3);
+        assert!(!p_warn.ram_critical);
+        assert_eq!(evicted_warn, 3, "only the three unprotected hidden tabs go");
+        let lifecycle_of = |rt: &CefRuntime, id: &str| rt.pool.lock().unwrap().tabs.get(id).map(|t| t.lifecycle);
+        for (i, id) in hi_ids.iter().enumerate() {
+            let want = if i < 3 { TabLifecycle::Live } else { TabLifecycle::Hibernated };
+            assert_eq!(lifecycle_of(&rt_hi, id), Some(want), "tab {i}");
+        }
+
+        // 6. Critical RAM is the one case that may hibernate agent and keep-alive tabs; the visible tab stays.
+        let (p_crit, evicted_crit) = rt_hi.evaluate_resource_sample(heavy_ram, false);
+        assert!(p_crit.ram_critical);
+        assert_eq!(evicted_crit, 2);
         assert_eq!(rt_hi.stats().live_tabs, 1);
+        assert_eq!(lifecycle_of(&rt_hi, &hi_ids[0]), Some(TabLifecycle::Live));
     }
 
     // ---- Helper start and shutdown (C2) ----

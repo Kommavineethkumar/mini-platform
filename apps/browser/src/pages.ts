@@ -154,6 +154,41 @@ const sameSent = (a: SentBounds | undefined, b: SentBounds): boolean =>
   !!a && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h && a.scale === b.scale && a.radius === b.radius;
 const sentVis = new Map<string, boolean>();
 
+// The host's CEF memory governor hibernates hidden pages under RAM pressure. A page that plays sound or holds unsent
+// form input is marked keep-alive (`setKeepAlive`), so only critical RAM pressure takes it. Form input is read when the
+// page is hidden; sound comes from pageAudio's `audible`.
+const formDirtyTabs = signal<ReadonlySet<string>>(new Set());
+/** wvId → the keep-alive last sent to the host. */
+const keptAlive = new Map<string, boolean>();
+function syncKeepAlive() {
+  const aud = audible.value, dirty = formDirtyTabs.value, cur = pages.value;
+  for (const id of keptAlive.keys()) if (!wvToTab.has(id)) keptAlive.delete(id);
+  for (const tabId in cur) {
+    const p = cur[tabId];
+    if (!p?.wvId || p.engine !== "cef") continue;
+    const on = aud.has(tabId) || dirty.has(tabId);
+    if ((keptAlive.get(p.wvId) ?? false) === on) continue;
+    const wvId = p.wvId;
+    keptAlive.set(wvId, on);
+    // Through a promise so a failure (an older host, or the page gone) never throws out of the effect; it is retried
+    // on the next change.
+    void Promise.resolve().then(() => wv.setKeepAlive(wvId, on)).catch(() => { keptAlive.delete(wvId); });
+  }
+}
+function setFormDirty(tabId: string, dirty: boolean) {
+  const cur = formDirtyTabs.peek();
+  if (cur.has(tabId) === dirty) return;
+  const next = new Set(cur);
+  if (dirty) next.add(tabId); else next.delete(tabId);
+  formDirtyTabs.value = next;
+}
+/** A CEF page going out of sight: note whether it holds unsent form input, so the governor keeps it alive. */
+function checkFormDirty(wvId: string, info: PageInfo) {
+  const tabId = wvToTab.get(wvId);
+  if (!tabId || info.engine !== "cef" || !answersScripts(tabId)) return;
+  void evalIn<unknown>(tabId, FORM_DIRTY_SCRIPT).then((v) => { if (typeof v === "boolean") setFormDirty(tabId, v); }, () => {});
+}
+
 /** Shallow field equality (a missing field equals `undefined`): a patch that changes nothing must not replace `pages`,
  *  since every subscriber would re-run. */
 export function samePageInfo(a: PageInfo, b: PageInfo): boolean {
@@ -1400,6 +1435,8 @@ async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
   forgetNotes(tabId);
   dropTabPrompts(tabId);
   if (audible.value.has(tabId)) { const n = new Set(audible.value); n.delete(tabId); audible.value = n; }
+  // A slept or closed page has lost its form input; a woken page starts clean and is checked again when next hidden.
+  setFormDirty(tabId, false);
   void opts;
 }
 
@@ -1464,6 +1501,7 @@ function hideView(id: string, info: PageInfo): Promise<boolean> {
   const pending = pendingNativeHides.get(id);
   if (pending) return pending;
   sentVis.set(id, false);
+  checkFormDirty(id, info);
   const native = !isOff(info);
   if (native && "clearFastBounds" in miniEnv && typeof miniEnv.clearFastBounds === "function") {
     miniEnv.clearFastBounds(id);
@@ -1735,6 +1773,7 @@ export function startPageEffects() {
     }
     return false;
   });
+  uiTimers.push(effect(syncKeepAlive));
   uiTimers.push(effect(() => {
     if (!needsAudioPoll.value) return;
     const timer = setInterval(() => void pollAudible(), AUDIO_POLL_MS);
@@ -2679,7 +2718,15 @@ function onEvent(e: WebviewEvent) {
       break;
     }
     case "loadError": setPage(tabId, { loading: false, failed: e.error || e.message || "The page could not load." }); break;
+    case "hibernated": {
+      // The host's memory governor closed this hidden page to free RAM. Show the tab as sleeping (discarded), like one the
+      // tab manager put to sleep, so it reloads when shown instead of passing for live. The shown tab is never hibernated.
+      if (activeTab.value?.id === tabId && visible.value) break;
+      void sleepTab(tabId, () => !(activeTab.value?.id === tabId && visible.value)).catch(() => {});
+      break;
+    }
     case "closed": {
+      setFormDirty(tabId, false);
       forgetPageAudio(e.id);
       failDownloadsFor(e.id);
       closeSurface(e.id);
