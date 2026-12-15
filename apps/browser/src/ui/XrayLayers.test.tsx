@@ -56,6 +56,42 @@ describe("X-ray, scripts by layer", () => {
     expect(root.textContent).toContain(`Mini read this page's newest ${LOG_READ} requests, so some early scripts may be missing.`);
   });
 
+  it("shows a temporary script-layer read failure and retries that exact read once per press", async () => {
+    let finish!: (value: { entries: ReturnType<typeof e>[] }) => void;
+    const next = new Promise<{ entries: ReturnType<typeof e>[] }>(resolve => { finish = resolve; });
+    network.mockRejectedValueOnce(new Error("Fixture temporarily unavailable")).mockReturnValueOnce(next);
+    await show();
+    expect(root.textContent).toContain("Couldn’t read the scripts for this page.");
+    const retry = [...root.querySelectorAll("button")].find(b => b.textContent === "Retry scripts")!;
+    await act(async () => { retry.click(); retry.click(); });
+    expect(network.mock.calls).toEqual([["wv_1", { limit: LOG_READ }], ["wv_1", { limit: LOG_READ }]]);
+    expect(root.textContent).toContain("Checking scripts…");
+    expect(layers()).toEqual([]);
+    await act(async () => { finish({ entries: [e("https://news.test/new.js", 1024)] }); await next; });
+    await settle();
+    expect(layers()).toEqual(["This site · 1 script · 1 kB"]);
+    expect(root.textContent).not.toContain("Retry scripts");
+    expect(root.textContent).not.toContain("Checking scripts…");
+  });
+
+  it("ignores a delayed script-layer retry from a former page", async () => {
+    let finish!: (value: { entries: ReturnType<typeof e>[] }) => void;
+    const next = new Promise<{ entries: ReturnType<typeof e>[] }>(resolve => { finish = resolve; });
+    network.mockRejectedValueOnce(new Error("Fixture temporarily unavailable")).mockReturnValueOnce(next);
+    await show();
+    const retry = [...root.querySelectorAll("button")].find(b => b.textContent === "Retry scripts")!;
+    expect(retry).toBeDefined();
+    await act(async () => retry.click());
+    network.mockResolvedValueOnce({ entries: [e("https://new-site.test/new.js", 100, 300)] });
+    await show(200);
+    expect(root.textContent).toContain("new-site.test");
+    await act(async () => { finish({ entries: [e("https://former-page.test/old.js", 1024)] }); await next; });
+    await settle();
+    expect(root.textContent).toContain("new-site.test");
+    expect(root.textContent).not.toContain("former-page.test");
+    expect(network).toHaveBeenCalledTimes(3);
+  });
+
   it("shows nothing when the engine can't read its request log", async () => {
     network.mockRejectedValue({ code: "unsupported" });
     await show();
