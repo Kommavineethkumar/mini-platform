@@ -456,6 +456,32 @@ describe("Files actions", () => {
       }
     });
 
+    it.each(["file", "folder"] as const)("keeps the moved Recent identity when a %s rename reuses a historical path", async kind => {
+      const file = kind === "file";
+      const from = file ? "old.md" : "docs";
+      const name = file ? "new.md" : "guides";
+      const source = file ? from : "docs/nested/page.md";
+      const destination = file ? name : "guides/nested/page.md";
+      const near = file ? "new.md.bak" : "guides-notes/exact.md";
+      const unmatched = file ? "another.md" : "guides/not-moved.md";
+      const { ctx, store, files, calls } = fakeCtx({ [source]: "moved", [near]: "unchanged" });
+      const row = (path: string, size: number, mtime: number) => ({ path, size, mtime });
+      const moved = row(source, 5, 100);
+      const first = row("head.md", 8, 300), neighbor = row(near, 9, 200), other = row(unmatched, 10, 50);
+      store.set(RECENT_KEY, [row(destination, 77, 450), first, neighbor, moved, other]);
+      const expected = [first, neighbor, { ...moved, path: destination }, other];
+
+      expect(await worker["files.rename.v1"]({ path: from, name }, ctx)).toMatchObject({ path: name, from });
+      expect(files.get(destination)?.content).toBe("moved");
+      expect(files.get(near)?.content).toBe("unchanged");
+      expect(store.get(RECENT_KEY)).toEqual(expected);
+      const recent = await worker["files.widget.recent.v1"]({ limit: 20 }, ctx);
+      expect(recent.items).toMatchObject(expected.map(({ path, mtime }) => ({
+        id: path, time: mtime, open: { params: { path } },
+      })));
+      expect(calls.filter(({ capability, op }) => capability === "host.fs" && op === "rename")).toHaveLength(1);
+    });
+
     it("moves checkpoints and Recent with a renamed file or folder, so a restore lands on the current name", async () => {
       const { ctx, files } = fakeCtx({ "docs/a.md": "one", "docs/sub/b.md": "two", "top.md": "t" });
       const a = await worker["files.checkpoint.create.v1"]({ path: "docs/a.md" }, ctx);

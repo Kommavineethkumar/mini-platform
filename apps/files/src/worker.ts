@@ -383,8 +383,13 @@ export default defineWorker<FilesActions>({
       if (bookmarks?.some((p) => moved(p) !== p)) {
         writes.push(kv.set(ctx, BOOKMARK_KEY, bookmarks.map(moved)));
       }
-      if (recent?.some((r) => moved(r.path) !== r.path)) {
-        writes.push(kv.set(ctx, RECENT_KEY, recent.map((r) => ({ ...r, path: moved(r.path) }))));
+      if (recent) {
+        const remapped = recent.map(row => ({ row, path: moved(row.path) }));
+        const destinations = new Set(remapped.filter(({ row, path }) => path !== row.path).map(({ path }) => path));
+        // A vacant destination can still have an older Recent row. Keep the moved source's metadata and order.
+        if (destinations.size) writes.push(kv.set(ctx, RECENT_KEY, remapped.flatMap(({ row, path }) =>
+          path !== row.path ? [{ ...row, path }] : destinations.has(path) ? [] : [row],
+        )));
       }
       for (const row of rows) {
         if (moved(row.path) !== row.path) {
