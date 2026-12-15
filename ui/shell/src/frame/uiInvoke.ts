@@ -9,7 +9,7 @@ import { shellAppActions } from "../state/nativeAppMenu";
 import { columnSlots } from "../state/layout";
 import { visibleFrames } from "../state/frames";
 import { hiddenViewFor, isNoHandler, orderFrames } from "../state/uiFrames";
-import { callFrame, frameById, framesOf, waitReady, type FrameCtx } from "./bridge";
+import { callFrame, frameById, framesOf, onFrameContext, onFrameReady, waitReady, type FrameCtx } from "./bridge";
 
 const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 let n = 0;
@@ -61,6 +61,40 @@ function sameContext(context: Context | undefined, requested: unknown): boolean 
   if (!context || !requested || typeof requested !== "object") return false;
   const want = requested as Partial<Context>;
   return context.workspace === want.workspace && context.account === want.account && context.org === want.org && context.project === want.project;
+}
+
+const CANVAS_APP = "dev.mini.canvas";
+const READ_OUTLINE = "canvas.liveboard.read.v1";
+const outlineUnavailable = (): { res: FrameCommandReply } => ({
+  res: { error: { code: "not_found", message: "The requested Canvas board is not open and ready." } },
+});
+
+/** Unlike ordinary UI actions, a team outline belongs to the Canvas view that is already showing that board. */
+async function answerCanvasOutline(input: unknown, task: string | undefined, meta: Meta): Promise<{ res: FrameCommandReply }> {
+  const frames = locate(CANVAS_APP).filter(({ ctx, viewId, slot }) =>
+    viewId === "main" && slot !== "hidden" && ctx.ready && frameById(ctx.itemId) === ctx
+    && visibleFrames.value.has(ctx.itemId) && sameContext(ctx.context, meta.context));
+  const target = orderFrames(frames, { preferredInstance: focused.value?.appId === CANVAS_APP ? focused.value.id : undefined })[0]?.ctx;
+  if (!target) return outlineUnavailable();
+
+  let invalidated = false;
+  const scope = target.context && { ...target.context };
+  const stillHere = () => !invalidated && target.ready && frameById(target.itemId) === target
+    && visibleFrames.value.has(target.itemId) && sameContext(target.context, scope);
+  const offReady = onFrameReady((ctx) => { if (ctx === target) invalidated = true; });
+  const offContext = onFrameContext((ctx, context) => { if (ctx === target && !sameContext(scope, context)) invalidated = true; });
+  const offVisible = visibleFrames.subscribe((ids) => { if (!ids.has(target.itemId)) invalidated = true; });
+
+  try {
+    if (!stillHere()) return outlineUnavailable();
+    const res = await callFrame(target, READ_OUTLINE, input, 30_000, task, meta);
+    if (!stillHere() || (!res.handled && isNoHandler(res.error))) return outlineUnavailable();
+    return { res };
+  } finally {
+    offReady();
+    offContext();
+    offVisible();
+  }
 }
 
 async function answer(appId: string, action: string, input: unknown, task: string | undefined, meta: Meta): Promise<{ res: FrameCommandReply; hiddenId?: string; warm?: boolean }> {
@@ -130,7 +164,10 @@ export async function runUiInvoke(ev: MiniEvent) {
     const appId = str(ev.appId) ?? str(ev.app) ?? (shellAppActions.value.find((a) => a.id === action) ?? (await api.actions()).find((a) => a.id === action))?.appId;
     if (!appId) throw new Error("No app provides that action.");
     const meta: Meta = { actor: typeof ev.actor === "object" && ev.actor ? ev.actor : undefined, context: typeof ev.context === "object" && ev.context ? ev.context : undefined };
-    const out = await answer(appId, action, input, task, meta);
+    // The normal host event names the app that passed the action and permission checks.
+    const out: Awaited<ReturnType<typeof answer>> = appId === CANVAS_APP && action === READ_OUTLINE
+      ? str(ev.appId) === CANVAS_APP ? await answerCanvasOutline(input, task, meta) : outlineUnavailable()
+      : await answer(appId, action, input, task, meta);
     hiddenId = out.hiddenId;
     warm = out.warm === true;
     const res = out.res;
