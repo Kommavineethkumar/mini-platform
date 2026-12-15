@@ -9,7 +9,7 @@ import type { BotInfo } from "./bots";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Avatar, BotAvatar, Button, CollabAvatarStack, CollabFieldLock, DateField, Dialog, EmptyPanel, ErrorNote, Icon, Listbox, Pill, Sheet, Skeleton, ago, useCollabRoom } from "@mini/kit";
 import { botLookOf, userAddress } from "@mini/types";
-import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, canForce, explain, fieldsPatch, labelKind, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
+import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeUserId, assigneeValue, canForce, explain, fieldsPatch, labelKind, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
 import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValue, FieldValues, Milestone, Risk, Task } from "./core";
 import type { BoardApi, TaskDeletionReview, TaskPatch } from "./portal";
 import { AssigneeMark, BlockedPill, RiskPills, focusOnMount } from "./parts";
@@ -466,6 +466,12 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
       const sharedBase = data.board.personal ? undefined : patchBase(patch);
       const t = await api.updateTask(task.id, { ...patch, ...(patch.column ? { workflowRevision } : {}), ...(sharedBase ? {base:sharedBase}:{}), ...(force?{force:true}:{}) });
       if (!currentSave()) return;
+      const assigneeChanged = sharedBase && (patch.assignee === null || assigneeUserId(patch.assignee) !== null);
+      if (assigneeChanged && (t?.id !== task.id || t.boardId !== task.boardId ||
+          t.workspaceId !== task.workspaceId || t.projectId !== task.projectId ||
+          (patch.assignee === null ? t.assignee !== null || t.assigneeLabel !== null : t.assignee !== patch.assignee))) {
+        throw new Error("Team Board could not confirm this assignment. Your edit is still here. Check the task before trying again.");
+      }
       if (sharedBase && patch.column !== undefined && (t?.id !== task.id || t.boardId !== task.boardId || t.column !== patch.column)) {
         throw new Error("Team Board could not confirm this status change. Your edit is still here. Check the task before trying again.");
       }

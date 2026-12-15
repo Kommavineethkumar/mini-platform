@@ -714,16 +714,16 @@ async function sharedTitleFixture(writable = true, milestones: Milestone[] = [],
     decision: async () => ({ decision: { taskId: current.id, title: current.title, workspaceId: current.workspaceId, projectId: current.projectId },
       current: null, versions: [], reviewedWork: [], canSuggest: false }),
   };
-  const saved = vi.fn(), closed = vi.fn();
+  const saved = vi.fn(), closed = vi.fn(), botAssigned = vi.fn();
   document.body.append(root);
   const show = (next: Task = current) => {
     current = next;
     const data = { ...board, board: { ...board.board, personal: false, workspaceId: first.workspaceId,
       projectId: first.projectId, ...(fields ? { fields } : {}) }, can: { ...board.can, write: writable }, tasks: [current], people: people ?? board.people };
     return act(() => render(<TaskSheet task={current} data={data} api={api} today="2026-12-13" meId="me" agents={[]} milestones={milestones}
-      onClose={closed} onSaved={saved} onCommented={() => {}} onDeleted={() => {}} />, root));
+      onClose={closed} onSaved={saved} onBotAssigned={botAssigned} onCommented={() => {}} onDeleted={() => {}} />, root));
   };
-  return { first, show, updateTask, saved, closed, current: () => current,
+  return { first, show, updateTask, saved, closed, botAssigned, current: () => current,
     title: () => must(root.querySelector<HTMLInputElement>('[aria-label="Task title"]')),
     notes: () => must(root.querySelector<HTMLTextAreaElement>("#ts-notes")) };
 }
@@ -799,6 +799,79 @@ it.each([
     expect.soft(fx.current()).toMatchObject({ assignee:"user:remy", assigneeLabel:"Remy Chen" });
     expect.soft(fx.closed).toHaveBeenCalledOnce();
   }
+});
+
+it.each([
+  { mode: "same-name different person", clear: false, exact: false },
+  { mode: "missing human assignee", clear: false, exact: false },
+  { mode: "another board", clear: false, exact: false },
+  { mode: "another workspace", clear: false, exact: false },
+  { mode: "another project", clear: false, exact: false },
+  { mode: "unassignment still names a legacy Agent", clear: true, exact: false },
+  { mode: "unassignment missing its label", clear: true, exact: false },
+  { mode: "the exact person was renamed", clear: false, exact: true },
+  { mode: "both unassigned fields are explicitly null", clear: true, exact: true },
+])("requires an exact shared human assignment or unassignment confirmation: $mode", async ({ mode, clear, exact }) => {
+  const people = [...assignmentPeople,
+    { id: "other-remy", name: "Remy Chen", email: "other-remy@fixture.test", role: "member" }];
+  const fx = await sharedTitleFixture(true, [], undefined, people);
+  const first: Task = { ...fx.first, assignee: "user:priya", assigneeLabel: "Priya Raman" };
+  const wanted: Task["assignee"] = clear ? null : "user:remy";
+  const wording = mode === "another board" ? first.notes : "My unfinished handoff notes";
+  const response: Partial<Task> = { ...first, notes: wording, updatedAt: 11, assignee: wanted,
+    assigneeLabel: clear ? null : "Remy Cheng" };
+  if (mode === "same-name different person") {
+    response.assignee = "user:other-remy"; response.assigneeLabel = "Remy Chen";
+    response.work = { state: "queued" };
+  } else if (mode === "missing human assignee") delete response.assignee;
+  else if (mode === "another board") response.boardId = "other-board";
+  else if (mode === "another workspace") response.workspaceId = "other-workspace";
+  else if (mode === "another project") response.projectId = "other-project";
+  else if (mode === "unassignment still names a legacy Agent") response.assigneeLabel = "Legacy Agent";
+  else if (mode === "unassignment missing its label") delete response.assigneeLabel;
+
+  fx.updateTask.mockResolvedValueOnce(response as Task);
+  await fx.show(first);
+  await chooseAssignee(clear ? "Unassigned" : "Remy Chen · remy@fixture.test");
+  if (wording !== first.notes) await act(() => editTaskText(fx.notes(), wording));
+  const label = currentAssigneePicker().getAttribute("aria-label");
+  expect(label).toContain(clear ? "Unassigned" : "remy@fixture.test");
+  expect(fx.updateTask).not.toHaveBeenCalled();
+  await act(async () => { const save = must(button("Save")); save.click(); save.click(); });
+  expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(first.id, { assignee: wanted, base: first,
+    ...(wording === first.notes ? {} : { notes: wording }) });
+  expect.soft(fx.botAssigned).not.toHaveBeenCalled();
+  if (exact) {
+    expect(fx.saved).toHaveBeenCalledExactlyOnceWith(response);
+    expect(fx.closed).toHaveBeenCalledOnce();
+  } else {
+    expect.soft(fx.saved, "an unconfirmed assignment must not publish task state").not.toHaveBeenCalled();
+    expect.soft(fx.closed, "an unconfirmed assignment must not close the editor").not.toHaveBeenCalled();
+    expect.soft(root.textContent).toContain("Team Board could not confirm this assignment.");
+    expect(currentAssigneePicker().getAttribute("aria-label")).toBe(label);
+    expect(fx.notes().value).toBe(wording);
+    expect(must(button("Save")).disabled).toBe(false);
+  }
+});
+
+it("does not publish a held assignment reply into a replacement Task Sheet", async () => {
+  const fx = await sharedTitleFixture(true, [], undefined, assignmentPeople);
+  const first: Task = { ...fx.first, assignee: "user:priya", assigneeLabel: "Priya Raman" };
+  const accepted: Task = { ...first, assignee: "user:remy", assigneeLabel: "Remy Chen", updatedAt: 11 };
+  let deliver!: (reply: Task) => void;
+  const held = new Promise<Task>(resolve => { deliver = resolve; });
+  fx.updateTask.mockReturnValueOnce(held);
+  await fx.show(first);
+  await chooseAssignee("Remy Chen");
+  await act(() => must(button("Save")).click());
+  expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(first.id, { assignee: "user:remy", base: first });
+  await act(() => render(null, root));
+  await fx.show({ ...first, id: "neighbor", notes: "A different task’s notes" });
+  await act(async () => { deliver(accepted); await held; });
+  expect(fx.notes().value).toBe("A different task’s notes");
+  expect(fx.saved).not.toHaveBeenCalled();
+  expect(fx.closed).not.toHaveBeenCalled();
+  expect(fx.botAssigned).not.toHaveBeenCalled();
 });
 
 it("keeps a locally chosen custom agent draft while the shared owner changes", async () => {
