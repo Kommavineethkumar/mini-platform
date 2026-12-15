@@ -9,7 +9,7 @@ import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, snap, openLibrary, startRealHost } from "./lib.mjs";
+import { check, done, snap, openLibrary, startRealHost, openLabsMore } from "./lib.mjs";
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
 const packages = resolve(arg("--packages-dir", "packages/.local"));
@@ -76,6 +76,7 @@ try {
   const openLabs = async () => {
     await page.getByRole("button", { name: "Settings", exact: true }).first().click();
     await page.getByText("Labs", { exact: true }).first().click();
+    await openLabsMore(page);
     await page.waitForSelector('[data-setting="lab-kin"] [role=switch]:not([disabled])');
   };
   const labSwitch = (id) => page.locator(`[data-setting="lab-${id}"] [role=switch]`);
@@ -365,6 +366,7 @@ try {
       if (!await sw.count()) {
         await win.getByRole("button", { name: "Settings", exact: true }).first().click();
         await win.getByText("Labs", { exact: true }).first().click();
+        await openLabsMore(win);
       }
       await win.waitForSelector('[data-setting="lab-paper"] [role=switch]:not([disabled])');
       await win.waitForTimeout(400);

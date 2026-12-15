@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
-import { check, done, shots, startRealHost } from "./lib.mjs";
+import { check, done, shots, startRealHost, openLabsMore } from "./lib.mjs";
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
 const host = await startRealHost(resolve(arg("--binary", "target/release/mini")), resolve(arg("--packages-dir", "packages/.local")));
@@ -52,6 +52,7 @@ async function openLabs() {
   if (await page.locator('[data-setting="lab-tape"]').count()) return;
   await page.locator('.sb-foot button[aria-label="Settings"]').click();
   await page.getByText("Labs", { exact: true }).first().click();
+  await openLabsMore(page);
   await page.waitForSelector('[data-setting="lab-tape"]', { timeout: 15000 });
 }
 const labSwitch = (id) => page.locator(`[data-setting="lab-${id}"] [role="switch"]`);

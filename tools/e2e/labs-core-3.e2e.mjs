@@ -8,7 +8,7 @@
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
-import { startRealHost } from "./lib.mjs";
+import { startRealHost, openLabsMore } from "./lib.mjs";
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
 const shots = process.env.MINI_SHOTS ?? "/tmp/mini-sdk-shots";
@@ -59,6 +59,7 @@ const settings = async (tab) => {
   if (!(await t.count())) t = page.getByText(tab, { exact: true });
   await t.first().click({ timeout: 10000 });
   await sleep(500);
+  if (tab === "Labs") await openLabsMore(page);
 };
 const labSwitch = (id) => page.locator(`[data-setting="lab-${id}"] [role="switch"]`);
 const isOn = async (id) => (await labSwitch(id).getAttribute("aria-checked")) === "true";

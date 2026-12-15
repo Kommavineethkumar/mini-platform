@@ -18,7 +18,7 @@ process.env.MINI_DEV_UI ??= join(root, "ui/shell/dist");
 process.env.MINI_KEYSTORE ??= "keyfile";
 process.env.CHROME ??= join(homedir(), "Library/Caches/ms-playwright/chromium_headless_shell-1254/chrome-headless-shell-mac-arm64/chrome-headless-shell");
 const { chromium } = await import("playwright-core");
-const { startRealHost } = await import("./lib.mjs");
+const { startRealHost, openLabsMore } = await import("./lib.mjs");
 const { portalNav } = await import("./portal-nav.mjs");
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
@@ -159,6 +159,7 @@ try {
     await home();
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page.getByText("Labs", { exact: true }).first().click();
+    await openLabsMore(page);
     const sw = page.locator('[data-setting="lab-policyread"]').getByRole("switch");
     await sw.waitFor();
     await page.waitForFunction(() => !document.querySelector('[data-setting="lab-policyread"] [role=switch]')?.disabled);

@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
-import { startRealHost } from "./lib.mjs";
+import { startRealHost, openLabsMore } from "./lib.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -88,6 +88,7 @@ async function session(browser, host, { quickStart = true } = {}) {
     if (reload) await home();
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page.getByText("Labs", { exact: true }).first().click();
+    await openLabsMore(page);
     await row("stain").waitFor();
     await page.waitForFunction(() => !document.querySelector('[data-setting="lab-kin"] [role=switch]')?.disabled);
   };

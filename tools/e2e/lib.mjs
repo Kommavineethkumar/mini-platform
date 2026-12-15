@@ -320,3 +320,12 @@ export async function openLibrary(page) {
   else await page.keyboard.press("ControlOrMeta+Shift+KeyA");
   await page.getByRole("dialog", { name: "All apps" }).getByRole("button", { name: "Library", exact: true }).click();
 }
+
+// Settings › Labs may keep its less-used switches behind a closed "More…"/"More options" fold (a `<details>`), and Playwright
+// cannot press a switch inside a closed one. Call this after opening Labs: it waits for the page's first lab row, then opens
+// every closed fold on the page. With no fold it does nothing, so a script that calls it works either way.
+export async function openLabsMore(page) {
+  await page.locator('[data-setting^="lab-"]').first().waitFor({ state: "attached", timeout: 10000 });
+  const closed = page.locator("details:not([open]):has([data-setting^='lab-']) > summary");
+  for (let n = await closed.count(); n > 0; n--) await closed.first().click();
+}

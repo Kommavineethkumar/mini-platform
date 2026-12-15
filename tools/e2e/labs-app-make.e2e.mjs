@@ -12,7 +12,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
-import { check, done, snap, startRealHost } from "./lib.mjs";
+import { check, done, snap, startRealHost, openLabsMore } from "./lib.mjs";
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
 const packages = resolve(arg("--packages-dir", "packages/.local"));
@@ -59,6 +59,7 @@ try {
   const openLabs = async () => {
     await page.getByRole("button", { name: "Settings", exact: true }).first().click();
     await page.getByText("Labs", { exact: true }).first().click();
+    await openLabsMore(page);
     await row("annotate").waitFor();
   };
   /** Flip a lab in Settings > Labs. The switch reads off and disabled until the app's settings have loaded, so wait for it first. */

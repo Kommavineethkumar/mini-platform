@@ -14,7 +14,7 @@ import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, snap, startRealHost } from "./lib.mjs";
+import { check, done, snap, startRealHost, openLabsMore } from "./lib.mjs";
 
 const opt = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const binary = opt("binary") ?? process.env.MINI_E2E_BINARY;
@@ -196,6 +196,7 @@ try {
   const openLabs = async () => {
     await page.locator('.sb-foot button[aria-label="Settings"]').click();
     await page.getByRole("button", { name: "Labs", exact: true }).first().click();
+    await openLabsMore(page);
     // The switches are held until the page has read what is installed and what each lab is set to.
     await page.locator('[data-setting="lab-stain"] button[role="switch"]:not([disabled])').waitFor();
   };
@@ -230,6 +231,7 @@ try {
     await openShell();
     await page.locator('.sb-foot button[aria-label="Settings"]').click();
     await page.getByRole("button", { name: "Labs", exact: true }).first().click();
+    await openLabsMore(page);
     for (const id of ["stain", "replay", "stream", "shades", "crew", "porthole", "zoom", "notebook", "wakelater"]) {
       const row = page.locator(`[data-setting="lab-${id}"]`);
       await row.getByText("Needs Agent, which is not installed.").waitFor();

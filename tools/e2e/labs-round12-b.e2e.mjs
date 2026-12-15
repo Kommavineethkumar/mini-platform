@@ -19,7 +19,7 @@ import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, snap, startRealHost } from "./lib.mjs";
+import { check, done, snap, startRealHost, openLabsMore } from "./lib.mjs";
 
 const opt = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const binary = opt("binary") ?? process.env.MINI_E2E_BINARY;
@@ -124,6 +124,7 @@ try {
     if (p === side) await openShell(p);
     await p.locator('.sb-foot button[aria-label="Settings"]').click();
     await p.getByRole("button", { name: "Labs", exact: true }).first().click();
+    await openLabsMore(p);
     await p.locator('[data-setting^="lab-"] button[role="switch"]:not([disabled])').first().waitFor();
   };
   /** The window used last (a click in it, or brought to the front): the one the phone's hand works in. */
@@ -529,6 +530,7 @@ try {
     // Flipped in this same window's Labs page, so the cursor is still this window's when the lab goes off.
     await page.locator('.sb-foot button[aria-label="Settings"]').click();
     await page.getByRole("button", { name: "Labs", exact: true }).first().click();
+    await openLabsMore(page);
     await labSwitch("remotehand", page).scrollIntoViewIfNeeded();
     assert.equal(await hand.count(), 1, "the cursor left before the lab was turned off");
     await setLab("remotehand", false, page);
