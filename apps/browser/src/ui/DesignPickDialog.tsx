@@ -63,10 +63,18 @@ function DraftDialog(props: { tabId: string }) {
   const composing = parts.some((p) => p.id === composingPart.value);
   const composingNow = () => parts.some((p) => p.id === composingPart.peek());
 
-  // The newest part is the one the person just pointed at: its note takes the caret.
+  const previousCount = useRef(count);
+  // Open on the newest part, but only fall back to it after removal if focus was lost.
   useEffect(() => {
-    const notes = body.current?.querySelectorAll("textarea");
-    notes?.[notes.length - 1]?.focus();
+    const removed = count < previousCount.current;
+    previousCount.current = count;
+    const box = body.current;
+    if (!box) return;
+    const doc = box.ownerDocument;
+    const active = doc.activeElement;
+    if (removed && active?.isConnected && active !== doc.body) return;
+    const notes = box.querySelectorAll("textarea");
+    notes[notes.length - 1]?.focus();
   }, [count]);
 
   if (!draft) return null;
