@@ -843,6 +843,53 @@ it("P125 drops a late decision after changing the signed-in author", async () =>
   expect(request.mock.calls.filter(([, , p]) => p.endsWith("/result-decision")).map(([account]) => account)).toEqual(["author"]);
 });
 
+it("explicitly rechecks a confirmed empty revised result picker without choosing or sending a share", async () => {
+  const id = "fixture-revised", previous = "a".repeat(64), agreement = { revision: 1, digest: "b".repeat(64) };
+  const result = `/orgs/${org}/partner-work-orders/proposals/${id}/result`;
+  const replacement = `${result}-replacement/${previous}`;
+  const original = "original-share";
+  let reads = 0;
+  const option = (id: string, author = "author", to = recipient) =>
+    ({ id, title: "Fixture packet", createdBy: { id: author }, recipient: to, state: "live", createdAt: 1 });
+  request.mockImplementation(async (_account, method, path) => {
+    expect(method).toBe("GET");
+    if (path.endsWith("/drafts")) return { drafts: [], next: null };
+    if (path.endsWith("/proposals")) return { proposals: [{ ...historyRow, requestId: id, accepted: true }], next: null };
+    if (path === result) return { requestId: id, result: { agreement, resultDigest: previous, shareId: original,
+      available: false, artifact: null, attachedAt: 2, accepted: false, workStarted: false } };
+    if (path === `${result}-decision`) return { requestId: id, binding: { agreement, resultDigest: previous }, decision: null,
+      changeRequest: { agreement, resultDigest: previous, requestedAt: 3, note: "Fixture feedback", workStarted: false } };
+    if (path === replacement) return { requestId: id, previousResultDigest: previous, replacement: null };
+    if (path.endsWith("/partner-shares")) {
+      reads++;
+      if (reads === 1) return { shares: [] };
+      if (reads === 2) throw { status: 503, code: "unavailable", message: "Could not check live shares for this revised result." };
+      return { shares: [option(original), option("new-share"), option("other-author", "other"), option("wrong-recipient", "author", "user:other@fixture.test")] };
+    }
+    throw new Error("Unexpected fixture read");
+  });
+  const empty = "No other live shares you created for this partner are available.";
+  await show();
+  await click("Review result attachment");
+  await click("Check result decision");
+  await click("Prepare or check a revised result");
+  await vi.waitFor(() => expect(shown()).toContain(empty));
+  const openAgain = button("Check revised result again");
+  expect(openAgain, "An empty revised picker must offer a deliberate fresh check").toBeDefined();
+  await act(() => { openAgain?.click(); openAgain?.click(); });
+  await vi.waitFor(() => expect(shown()).toContain("Could not check live shares for this revised result."));
+  expect(shown()).not.toContain(empty);
+  expect(root.querySelector("select")).toBeNull();
+  await click("Check revised result again");
+  const select = await vi.waitFor(() => need(root.querySelector("select"), "revised share selector"));
+  expect([...select.options].map(option => option.value)).toEqual(["", "new-share"]);
+  expect(select.value).toBe("");
+  expect(button("Preview revised result")?.disabled).toBe(true);
+  expect(request.mock.calls.filter(([, , path]) => path === replacement || path.endsWith("/partner-shares")).map(([, , path]) => path))
+    .toEqual(Array.from({ length: 3 }, () => [replacement, `/orgs/${org}/partner-shares`]).flat());
+  expect(request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+});
+
 it("P126 sender saves the exact reviewed revision privately and checks without another submission", async () => {
   const base = process.env.MINI_P69_BASE;
   const id = process.env.MINI_P126_SENDER_REQUEST ?? "original-request";

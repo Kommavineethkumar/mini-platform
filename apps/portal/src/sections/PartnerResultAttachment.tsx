@@ -211,7 +211,7 @@ function PartnerResultReplacement({ account, org, author, requestId, recipient, 
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [choices, setChoices] = useState<Choice[]>();
+  const [choices, setChoices] = useState<Choice[] | null>();
   const [selected, setSelected] = useState("");
   const selectedNow = useRef("");
   const [preview, setPreview] = useState<api.PartnerReplacementPreview>();
@@ -253,6 +253,8 @@ function PartnerResultReplacement({ account, org, author, requestId, recipient, 
     finally { locked.current = false; if (active()) setBusy(false); }
   }
   async function check() {
+    const recheckChoices = choices === null || choices?.length === 0;
+    if (recheckChoices) setChoices(null);
     setRevisionDecision(undefined);
     const reply = await api.withFreshPortalReads(() => api.readPartnerReplacement(account, org, requestId, original.resultDigest));
     if (!active()) return;
@@ -270,10 +272,15 @@ function PartnerResultReplacement({ account, org, author, requestId, recipient, 
       setError("Portal could not confirm this save. Nothing was submitted again.");
     } else {
       selectedNow.current = "";
-      setSaved(undefined); setChoices(undefined); setSelected(""); setPreview(undefined);
-      const list = await api.partnerShares(org, account);
+      setSaved(undefined); setChoices(recheckChoices ? null : undefined); setSelected(""); setPreview(undefined);
+      const read = () => api.partnerShares(org, account);
+      const list = await (recheckChoices ? api.withFreshPortalReads(read) : read());
       if (!active()) return;
-      setChoices((list?.shares ?? []).filter(s => s.createdBy.id === author && s.recipient === recipient &&
+      if (!Array.isArray(list?.shares)) {
+        setChoices(null);
+        throw new Error("Could not check live shares for this revised result.");
+      }
+      setChoices(list.shares.filter(s => s.createdBy.id === author && s.recipient === recipient &&
         s.state === "live" && s.id && s.id !== original.shareId).map(s => ({ id: s.id, label: `${s.title} · ${fmtTime(s.createdAt)} · ${s.id}` })));
     }
   }
@@ -373,8 +380,8 @@ function PartnerResultReplacement({ account, org, author, requestId, recipient, 
       <KV rows={[[ "Saved share", saved.shareId ]]} />
       <Button kind="primary" disabled={blocked} onClick={() => void action(() => publish(saved))}>Share revision for review</Button>
     </>}
-    {(!choices || pending) && <Button disabled={blocked} onClick={() => void action(check)}>
-      {pendingPublish ? "Check whether revision was shared" : pending || saved ? "Check saved revision" : "Prepare or check a revised result"}
+    {(!choices?.length || pending) && <Button disabled={blocked} onClick={() => void action(check)}>
+      {pendingPublish ? "Check whether revision was shared" : pending || saved ? "Check saved revision" : choices !== undefined ? "Check revised result again" : "Prepare or check a revised result"}
     </Button>}
     {choices && !pending && !saved && (choices.length ? <>
       <Select label="Existing share for the revised result" value={selected} disabled={blocked}
