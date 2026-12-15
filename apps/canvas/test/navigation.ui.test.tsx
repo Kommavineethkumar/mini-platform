@@ -482,6 +482,48 @@ describe("presenting", () => {
     }
   });
 
+  it.each([false, true])("keeps presentation keyboard focus after edit access changes (outside: %s)", async outside => {
+    const pane = document.body.appendChild(document.createElement("div"));
+    const other = document.body.appendChild(document.createElement("button"));
+    const onSkip = vi.fn(), onSlide = vi.fn();
+    const show = (editable: boolean) => act(() => {
+      render(<PresentMode order={[F1, F2]} skipped={new Set([F1])}
+        name={id => id === F1 ? "One" : "Two"} onSlide={onSlide} onExit={() => {}}
+        onSkip={editable ? onSkip : undefined} />, pane);
+    });
+    try {
+      await show(true);
+      const slides = need(pane.querySelector<HTMLButtonElement>('button[aria-label="Slides"]'), "Slides");
+      await act(() => slides.click());
+      const deck = need(pane.querySelector('[aria-label="Slides"].canvas-present-deck'), "open deck");
+      const row = need(pane.querySelector<HTMLInputElement>('input[aria-label="Show One"]'), "first slide checkbox");
+      (outside ? other : row).focus();
+      expect(document.activeElement).toBe(outside ? other : row);
+      onSlide.mockClear();
+
+      await show(false);
+      expect(row.isConnected && row.disabled && !row.checked).toBe(true);
+      expect(pane.querySelector(".canvas-present-deck")).toBe(deck);
+      expect(slides.getAttribute("aria-expanded")).toBe("true");
+      expect(pane.textContent).toContain("You can view it but not change it.");
+      expect(pane.textContent).not.toContain("Waiting for Canvas to confirm");
+      expect(pane.querySelector('[role="status"]')?.textContent).toContain("Slide 1 of 1: Two");
+      expect(document.activeElement, "focus only returns from the disabled slide checkbox").toBe(outside ? other : slides);
+      expect(onSlide).not.toHaveBeenCalled();
+      expect(onSkip).not.toHaveBeenCalled();
+
+      await show(true);
+      expect(row.disabled).toBe(false);
+      expect(row.checked).toBe(false);
+      expect(document.activeElement).toBe(outside ? other : slides);
+      expect(onSlide).not.toHaveBeenCalled();
+      expect(onSkip).not.toHaveBeenCalled();
+    } finally {
+      await act(() => render(null, pane));
+      pane.remove(); other.remove();
+    }
+  });
+
   it("shows someone who cannot edit which frames are skipped, without letting them change it", async () => {
     const onSkipless = document.createElement("div");
     document.body.append(onSkipless);

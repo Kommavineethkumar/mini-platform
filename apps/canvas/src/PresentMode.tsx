@@ -50,10 +50,10 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, from = 
   const focusedSlide = focusedBox?.dataset.slide;
   const currentSlide = order.find(id => id === focusedSlide);
   const removingFocus = focusedSlide !== undefined && currentSlide === undefined;
-  const disablingFocus = currentSlide !== undefined && !focusedBox?.disabled && skipPending?.has(currentSlide);
+  const disablingFocus = currentSlide !== undefined && !focusedBox?.disabled && (!onSkip || skipPending?.has(currentSlide));
   useLayoutEffect(() => {
     if (!deckOpen || follow || !beforeDeck || beforeDeck !== deck.current) return;
-    // A shared skip keeps its row but temporarily removes it from keyboard navigation.
+    // A pending skip or a change to view-only can disable the focused checkbox without removing its row.
     const retired = (removingFocus && !focusedBox?.isConnected) ||
       (disablingFocus && focusedBox?.disabled && beforeDeck.contains(focusedBox));
     if (!retired) return;
