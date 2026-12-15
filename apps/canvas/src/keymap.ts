@@ -68,13 +68,14 @@ export function useBoardKeys(host: KeyHost): void {
       if (mod && k === "z") { e.preventDefault(); a.travel(e.shiftKey ? "redo" : "undo"); return; }
       if (mod && k === "y") { e.preventDefault(); a.travel("redo"); return; }
       if (!onCanvas) return;
-      // Another teammate can fold a directly selected node out of sight. Don't delete any part of that selection.
-      // A visible selected parent can still deliberately delete its whole branch, including folded descendants.
-      if (t === canvasRef.current && !mod && !e.altKey && !e.isComposing && (e.key === "Delete" || e.key === "Backspace")) {
-        const layout = store.current, hidden = layout.hidden;
-        if (selRef.current.some(id => hidden.has(id) && isMindNode(layout.doc.get(id)))) {
-          e.preventDefault();
-          return; // Both mind-map Delete and generic selection Delete would otherwise act on hidden nodes.
+      // A teammate can fold a directly selected node out of sight. Leave visible parents and Layers controls alone.
+      if (t === canvasRef.current && !mod && !e.altKey && !e.isComposing) {
+        const deleting = e.key === "Delete" || e.key === "Backspace";
+        const growing = selRef.current.length === 1 && (e.key === "Enter" || (e.key === "Tab" && !e.shiftKey));
+        const layout = store.current;
+        if ((deleting || growing) && selRef.current.some(id => layout.hidden.has(id) && isMindNode(layout.doc.get(id)))) {
+          if (deleting) e.preventDefault(); // Don't fall through to generic Delete either.
+          return; // Tab still moves focus; no new node or editor is started behind the fold.
         }
       }
       // A selected mind map node has keys of its own (mindmap.tsx); any other selection keeps the ones below.

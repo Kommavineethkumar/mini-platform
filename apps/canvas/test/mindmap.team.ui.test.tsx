@@ -189,6 +189,56 @@ describe("two people editing one mind map at the same moment", () => {
     await vi.waitFor(() => expect(maps(agreed())).toEqual(["Plan(A)"]));
   });
 
+  it.each(["Tab", "Enter", "Shift+Enter"] as const)("does not grow a Mind Map from a selected node a teammate folded away (%s)", async action => {
+    const child = [...mine.doc()].find(([, shape]) => isBox(shape) && shape.text === "B1")?.[0];
+    if (!child) throw new Error("Missing starting node");
+    await mine.key("Escape");
+    await mine.pick("B1");
+    const stage = mine.el.querySelector("canvas");
+    if (!stage) throw new Error("Missing Canvas stage");
+    expect(stage.getAttribute("aria-label")).toContain("1 selected");
+    await asha.pick("B");
+    await asha.key(".", { ctrlKey: true });
+    await vi.waitFor(() => expect(mindForest(mine.doc()).hidden.has(child)).toBe(true));
+    const before = net.log.length;
+    const key = action === "Shift+Enter" ? "Enter" : action, shiftKey = action === "Shift+Enter";
+    stage.focus();
+    const hidden = new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true });
+    await act(() => { stage.dispatchEvent(hidden); });
+    await tick();
+    expect(net.log.length, "there must be no shared keyboard growth from the hidden selection").toBe(before);
+    expect(mine.el.querySelector('textarea[aria-label="Text"]')).toBeNull();
+    expect(stage.getAttribute("aria-label")).toContain("1 selected");
+    expect(hidden.defaultPrevented, "the folded selection must not swallow the stage key").toBe(false);
+    expect(maps(agreed())).toEqual(["Plan(A,B(B1))"]);
+
+    await asha.key(".", { ctrlKey: true });
+    await vi.waitFor(() => expect(mindForest(mine.doc()).hidden.has(child)).toBe(false));
+    await mine.pick("B1");
+    stage.focus();
+    const visible = new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true });
+    await act(() => { stage.dispatchEvent(visible); });
+    expect(visible.defaultPrevented).toBe(true);
+    await mine.type("New visible node", "Enter");
+    await vi.waitFor(() => expect(maps(agreed())).toEqual([
+      action === "Tab" ? "Plan(A,B(B1(New visible node)))"
+        : action === "Enter" ? "Plan(A,B(B1,New visible node))"
+          : "Plan(A,B(New visible node,B1))",
+    ]));
+  });
+
+  it("still grows a deliberately selected visible parent of a folded Mind Map branch", async () => {
+    await asha.pick("B");
+    await asha.key(".", { ctrlKey: true });
+    await mine.pick("B");
+    await mine.key("Tab");
+    await mine.type("Another visible child", "Enter");
+    await vi.waitFor(() => expect(maps(agreed())).toEqual(["Plan(A,B(B1,Another visible child))"]));
+    const firstChild = [...mine.doc()].find(([, shape]) => isBox(shape) && shape.text === "B1")?.[0];
+    expect(firstChild).toBeDefined();
+    expect(mindForest(mine.doc()).hidden.has(firstChild!)).toBe(false);
+  });
+
   it.each(["teammate frame move", "viewport zoom"] as const)("does not paste an outline after its reviewed Canvas destination changes (%s)", async change => {
     // These synthetic panes share one module registry; the later-opened pane owns its command callbacks.
     const peer = await fakeCollab(teamScope("member"), net).collab.room<Shape, never>("canvas");
