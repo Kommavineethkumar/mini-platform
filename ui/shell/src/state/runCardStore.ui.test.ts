@@ -118,7 +118,7 @@ describe("the store", () => {
     h.entries.value = [row("r1"), { ...row("x"), appId: "dev.mini.other" }, { ...row("done"), actions: [] }];
     await flush();
     expect(liveRuns.value.map((r) => r.runId)).toEqual(["r1"]);
-    expect(get).toHaveBeenCalledWith("r1");
+    expect(get).toHaveBeenCalledWith("r1", undefined);
     expect(runCardDigest.value).toEqual({ v: 1, last: null, runs: [{
       id: "r1", title: "Fix the rail contrast", where: "Notes pane",
       steps: [{ title: "Read sidebar.css", state: "done" }, { title: "Edit the Dusk rail contrast", state: "now" }, { title: "Write the summary", state: "next" }],
@@ -220,6 +220,19 @@ describe("the store", () => {
     await flush();
     await pollRunCards();
     expect(runCards.value[0]).toMatchObject({ title: "Fix the rail contrast", steps: [] });
+  });
+
+  it("retains the same placeholder and Stop during startup, then fills the real progress at the normal polling cadence", async () => {
+    labRunCard.value = true;
+    get.mockResolvedValueOnce(ok({ available: false }));
+    h.entries.value = [row("r1", "Fix the rail contrast", { parentId: "c1" })];
+    await flush();
+    expect(get).toHaveBeenCalledWith("r1", "c1");
+    expect(runCards.value[0]).toMatchObject({ title: "Fix the rail contrast", steps: [] });
+    await takeRunCardFromPhone({ runcard: 1, kind: "stop", run: "r1", cmd: "stop-startup" });
+    expect(stop).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect(runCards.value[0]?.steps).toHaveLength(3);
   });
 
   it("takes the card away when the lab goes off mid-run, and nothing more is asked or acted on", async () => {

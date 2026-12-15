@@ -1,10 +1,11 @@
 // What a headless caller of `agent.ask.v1` (the channels bridge, D63) may hand in and gets back: files in, a run id it
 // chose so it can follow the run, and the files the run wrote. Every model here is a script: nothing reaches a provider.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import worker from "../src/worker";
 import { action } from "./fake";
 import { ASK_FILE_LIMITS, parseAskAttachments } from "../src/core/ask-files";
 import { userContent } from "../src/core/vision";
+import { K } from "../src/core/store";
 
 type CapArgs = {
   key?: string;
@@ -63,6 +64,132 @@ function fakeCtx(script: unknown[][], o: { actor?: Actor; invoke?: Invoke } = {}
 
 const ask = (input: Record<string, unknown>, ctx: unknown) => worker["agent.ask.v1"](input as never, ctx as never);
 const modelCalls = (calls: { cap: string; op: string; args: CapArgs }[]) => calls.filter((c) => c.cap === "model" && c.op === "complete");
+
+describe("paired-phone card while the first run record is being saved", () => {
+  const runId = "t_card", chatId = "c_card";
+  const input = { task: runId, card: true, startingConversation: chatId };
+  const getCard = (data: typeof input | { task: string; card?: boolean }, ctx: unknown) =>
+    worker["agent.run.get.v1"](data, ctx as never);
+  const chat = (patch: Record<string, unknown> = {}) => ({
+    id: chatId, title: "Local fixture", createdAt: 1, updatedAt: Date.now(), history: [],
+    lastRunId: runId, lastStatus: "running", items: [{ id: "item1", kind: "run", runId, at: Date.now() }],
+    ...patch,
+  });
+  it("returns only an honest temporary absence for the exact new live pair, without writes", async () => {
+    const { ctx, kv, calls } = fakeCtx([]);
+    kv.set(K.conv(chatId), chat());
+    await expect(getCard(input, ctx)).resolves.toEqual({ available: false });
+    await expect(getCard({ task: runId, card: true }, ctx)).rejects.toMatchObject({ code: "not_found" });
+    expect(calls.every(c => c.cap === "storage.kv" && c.op === "get")).toBe(true);
+  });
+
+  it("checks the exact persisted timestamp: earlier than 2s can be pending, at 2s never is", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(10_000);
+      const { ctx, kv } = fakeCtx([]);
+      kv.set(K.conv(chatId), chat({ items: [{ id: "item1", kind: "run", runId, at: 8_001 }] }));
+      await expect(getCard(input, ctx)).resolves.toEqual({ available: false });
+      vi.setSystemTime(10_001);
+      await expect(getCard(input, ctx)).rejects.toMatchObject({ code: "not_found" });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("does not report startup if the final storage check crosses the two-second limit", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(10_000);
+      const { ctx, kv } = fakeCtx([]);
+      kv.set(K.conv(chatId), chat({ items: [{ id: "item1", kind: "run", runId, at: 8_001 }] }));
+      const cap = ctx.cap;
+      let runReads = 0;
+      ctx.cap = (name, op, args) => {
+        if (args?.key === K.run(runId) && ++runReads === 3) vi.setSystemTime(10_001);
+        return cap(name, op, args);
+      };
+      await expect(getCard(input, ctx)).rejects.toMatchObject({ code: "not_found" });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it.each([
+    ["wrong task", { lastRunId: "t_other" }],
+    ["wrong stored parent", { id: "c_other" }],
+    ["missing timestamp", { items: [{ id: "item1", kind: "run", runId }] }],
+    ["future timestamp", { items: [{ id: "item1", kind: "run", runId, at: Date.now() + 60_000 }] }],
+    ["old startup", { items: [{ id: "item1", kind: "run", runId, at: Date.now() - 8_000 }] }],
+    ["replaced turn", { items: [{ id: "item1", kind: "run", runId: "t_other", at: Date.now() }] }],
+    ["terminal", { lastStatus: "stopped" }],
+    ["archived", { archived: true }],
+    ["wrong workspace", { projectWorkspace: "local:other" }],
+    ["wrong project", { project: "project-other" }],
+  ])("keeps a strict missing result for %s", async (_case, patch) => {
+    const { ctx, kv } = fakeCtx([]);
+    kv.set(K.conv(chatId), chat(patch));
+    await expect(getCard(input, ctx)).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("does not use a recently saved sibling conversation and preserves a found terminal record's normal output", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    kv.set(K.conv("other"), chat({ id: "other" }));
+    await expect(getCard(input, ctx)).rejects.toMatchObject({ code: "not_found" });
+    kv.set(K.run(runId), { id: runId, conversationId: chatId, title: "Completed fixture",
+      status: "done", steps: [], files: [], context: {}, segments: [{ type: "text", text: "Normal final text" }] });
+    for (const fields of [{ card: true }, { card: true, startingConversation: chatId }, {}]) {
+      const out = await getCard({ task: runId, ...fields }, ctx);
+      expect(out).toMatchObject({ runId, conversationId: chatId, status: "done", text: "Normal final text" });
+      expect(out).not.toHaveProperty("available");
+    }
+  });
+
+  it("does not read the conversation for another app and does not relabel a tombstone", async () => {
+    const foreign = fakeCtx([], { actor: { kind: "app", appId: "dev.fixture.other" } });
+    foreign.kv.set(K.conv(chatId), chat());
+    await expect(getCard(input, foreign.ctx)).rejects.toMatchObject({ code: "not_found" });
+    expect(foreign.calls.some(c => c.args.key === K.conv(chatId))).toBe(false);
+    const { ctx, kv, calls } = fakeCtx([]);
+    kv.set(K.conv(chatId), chat());
+    kv.set(K.run(runId), { deletedRun: true });
+    await expect(getCard(input, ctx)).rejects.toMatchObject({ code: "not_found" });
+    expect(calls.some(c => c.args.key === K.conv(chatId))).toBe(false);
+  });
+
+  it("propagates the real access error instead of turning it into a startup reply", async () => {
+    const { ctx } = fakeCtx([]);
+    const original = ctx.cap;
+    ctx.cap = (cap, op, args) => args?.key === K.conv(chatId) ?
+      Promise.reject(Object.assign(new Error("Not permitted here."), { code: "forbidden" })) : original(cap, op, args);
+    await expect(getCard(input, ctx)).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("still settles orphaned children on found records, even for the opted-in card read", async () => {
+    for (const data of [input, { task: runId, card: true }]) {
+      const { ctx, kv, calls } = fakeCtx([]);
+      kv.set(K.run(runId), { id: runId, conversationId: chatId, title: "Completed fixture",
+        status: "done", steps: [], files: [], context: {}, segments: [],
+        childJobs: [{ state: "running", id: "child-1", ownerDeadlineAt: Date.now() - 1_000 }],
+      });
+      await expect(getCard(data, ctx)).resolves.toMatchObject({ runId, status: "done" });
+      expect(kv.get(K.run(runId))).toMatchObject({ childJobs: [{ state: "stopped" }] });
+      expect(calls.some(c => c.op === "compareExchange" && c.args.key === K.run(runId))).toBe(true);
+    }
+  });
+
+  it("returns a real record if it lands during the chat read; the strict read remains compatible", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    kv.set(K.conv(chatId), chat());
+    const cap = ctx.cap;
+    ctx.cap = (name, op, args) => {
+      if (args?.key === K.conv(chatId)) kv.set(K.run(runId), { id: runId, conversationId: chatId,
+        title: "Local mock task", status: "running", steps: [], segments: [], files: [], context: {} });
+      return cap(name, op, args);
+    };
+    for (const data of [input, { task: runId }]) {
+      const out = await getCard(data, ctx);
+      expect(out).toMatchObject({ runId, conversationId: chatId, status: "running" });
+      expect(out).not.toHaveProperty("available");
+    }
+  });
+});
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const png = (bytes = 64) => Buffer.concat([PNG, Buffer.alloc(Math.max(0, bytes - PNG.length), 7)]).toString("base64");

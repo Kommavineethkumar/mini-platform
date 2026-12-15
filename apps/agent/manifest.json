@@ -2263,6 +2263,10 @@
           "card": {
             "type": "boolean",
             "description": "Also return the run's card for the paired phone: its title, its plan's step titles with the current one, and progress (no page or file content)."
+          },
+          "startingConversation": {
+            "type": "string",
+            "description": "For the person's phone card poll only: the conversation of this exact starting run, as published in the sidebar."
           }
         },
         "required": [
@@ -2272,6 +2276,10 @@
       "output": {
         "type": "object",
         "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "False only when the requested new card's exact live conversation was saved, but its first run record was not yet saved."
+          },
           "runId": {
             "type": "string"
           },
