@@ -1153,3 +1153,186 @@ fn old_canvas_workshop_close_has_no_receipt_and_cannot_create_a_seal() {
     assert_eq!(p.ok(ops(&p, &r, &c.priya, json!([{"op":"set","id":slot,"value":close}])))["applied"].as_array().unwrap().len(), 1);
     assert_eq!(p.get(&format!("{r}/workshop-ballot-receipt/abcdefghijkl?seal=fake"), &c.rahul).0, 404);
 }
+
+// Prompt 3420 evidence only. These fixtures exercise authorized document reads and ordinary Canvas
+// changes; the projected witness is test-only and is not a claim endpoint or a cross-room transaction.
+const REVIEW_FRAME: &str = "review1:1";
+const REVIEW_THREAD: &str = "t:reviewabc123";
+
+#[derive(Debug, PartialEq, Eq)]
+struct ReviewThreadWitness {
+    scope: String,
+    feedback_generation: String,
+    canvas_generation: String,
+    thread: String,
+    root_seq: i64,
+    frame: String,
+}
+
+fn canvas_review_scope(org: &str, project: &str) -> String {
+    format!("/orgs/{org}/collab/project/{project}/dev.mini.canvas")
+}
+
+fn canvas_review_witness(
+    p: &TestPortal, scope: &str, token: &str, thread: &str, frame: &str,
+) -> Option<ReviewThreadWitness> {
+    let (status, board) = p.get(&format!("{scope}/canvas"), token);
+    if status != 200 || board["room"] != "canvas" || board["capabilities"]["canRead"] != true {
+        return None;
+    }
+    let (status, feedback) = p.get(&format!("{scope}/canvas-feedback"), token);
+    if status != 200 || feedback["room"] != "canvas-feedback" || feedback["capabilities"]["canRead"] != true {
+        return None;
+    }
+    let root = feedback["entries"].get(thread)?;
+    let frame_row = board["entries"].get(frame)?;
+    if root["tomb"] == true || root["value"]["kind"] != "thread" || root["value"]["frame"].as_str() != Some(frame)
+        || !root["value"].get("resolved").is_some_and(Value::is_null)
+        || frame_row["tomb"] == true || frame_row["value"]["kind"] != "frame" {
+        return None;
+    }
+    Some(ReviewThreadWitness {
+        scope: scope.to_owned(),
+        feedback_generation: feedback["roomGeneration"].as_str().filter(|id| !id.is_empty())?.to_owned(),
+        canvas_generation: board["roomGeneration"].as_str().filter(|id| !id.is_empty())?.to_owned(),
+        thread: thread.to_owned(),
+        root_seq: root["seq"].as_i64().filter(|&seq| seq > 0)?,
+        frame: frame.to_owned(),
+    })
+}
+
+fn canvas_review_op(p: &TestPortal, room: &str, token: &str, op: Value) -> i64 {
+    let answer = p.ok(ops(p, room, token, json!([op])));
+    assert_eq!(answer["rejected"], json!([]), "{answer}");
+    answer["applied"][0]["seq"].as_i64().expect("ordinary Canvas operation applied")
+}
+
+fn canvas_review_frame(pos: &str, x: u32) -> Value {
+    json!({"kind": "frame", "parent": {"id": "root", "pos": pos}, "x": x, "y": 30, "w": 320, "h": 200,
+        "rot": 0, "fill": "neutral", "stroke": "accent", "text": "Release review"})
+}
+
+fn canvas_review_root(c: &Crew, frame: &str) -> Value {
+    json!({"kind": "thread", "frame": frame, "author": {"id": c.rahul_id, "name": "Rahul"},
+        "text": "Check the release notes", "created": 100, "resolved": null})
+}
+
+fn canvas_review_seed(p: &TestPortal, c: &Crew, scope: &str) -> i64 {
+    assert_eq!(canvas_review_op(p, &format!("{scope}/canvas"), &c.rahul,
+        json!({"op": "set", "id": REVIEW_FRAME, "ifSeq": 0, "value": canvas_review_frame("V", 20)})), 1);
+    canvas_review_op(p, &format!("{scope}/canvas-feedback"), &c.rahul,
+        json!({"op": "set", "id": REVIEW_THREAD, "ifSeq": 0, "value": canvas_review_root(c, REVIEW_FRAME)}))
+}
+
+#[test]
+fn canvas_review_witness_ignores_replies_and_frame_moves_but_never_uses_a_same_title_neighbor() {
+    let p = start();
+    let c = crew(&p);
+    let scope = canvas_review_scope(&c.w.org, &c.w.project);
+    let board = format!("{scope}/canvas");
+    let feedback = format!("{scope}/canvas-feedback");
+    let root_seq = canvas_review_seed(&p, &c, &scope);
+    let other_frame = "review1:2";
+    let other_thread = "t:reviewabc456";
+    assert!(canvas_review_op(&p, &board, &c.priya,
+        json!({"op": "set", "id": other_frame, "ifSeq": 0, "value": canvas_review_frame("W", 400)})) > 1);
+    assert!(canvas_review_op(&p, &feedback, &c.rahul,
+        json!({"op": "set", "id": other_thread, "ifSeq": 0, "value": canvas_review_root(&c, other_frame)})) > root_seq);
+    let witness = canvas_review_witness(&p, &scope, &c.rahul, REVIEW_THREAD, REVIEW_FRAME).unwrap();
+    assert_eq!(witness.root_seq, root_seq);
+    assert_eq!(canvas_review_witness(&p, &scope, &c.priya, REVIEW_THREAD, REVIEW_FRAME).as_ref(), Some(&witness));
+    assert_ne!(canvas_review_witness(&p, &scope, &c.priya, other_thread, other_frame).as_ref(), Some(&witness));
+    assert!(canvas_review_witness(&p, &scope, &c.priya, REVIEW_THREAD, other_frame).is_none());
+
+    let reviewer = p.ok(p.get("/me", &c.priya))["user"]["id"].clone();
+    assert!(canvas_review_op(&p, &feedback, &c.priya, json!({"op": "set", "id": "r:reviewreply1", "ifSeq": 0,
+        "value": {"kind": "reply", "thread": REVIEW_THREAD, "author": {"id": reviewer, "name": "Priya"}, "text": "I checked it.", "created": 101}})) > root_seq);
+    assert!(canvas_review_op(&p, &board, &c.priya,
+        json!({"op": "set", "id": REVIEW_FRAME, "ifSeq": 1, "base": canvas_review_frame("V", 20), "value": canvas_review_frame("X", 70)})) > 1);
+    let before_feedback = p.ok(p.get(&feedback, &c.rahul));
+    let before_board = p.ok(p.get(&board, &c.rahul));
+    let events = format!("/orgs/{}/events", c.w.org);
+    let cursor = p.ok(p.get(&events, &c.rahul))["cursor"].clone();
+    assert_eq!(before_feedback["entries"]["r:reviewreply1"]["value"]["thread"], REVIEW_THREAD);
+    assert_eq!(before_board["entries"][REVIEW_FRAME]["value"]["x"], 70);
+    assert_eq!(before_board["entries"][REVIEW_FRAME]["value"]["parent"]["pos"], "X");
+    for token in [&c.rahul, &c.priya] {
+        assert_eq!(canvas_review_witness(&p, &scope, token, REVIEW_THREAD, REVIEW_FRAME).as_ref(), Some(&witness));
+    }
+    assert_eq!(p.ok(p.get(&board, &c.rahul)), before_board);
+    assert_eq!(p.ok(p.get(&feedback, &c.rahul)), before_feedback);
+    assert_eq!(p.ok(p.get(&events, &c.rahul))["cursor"], cursor, "checking the witness emitted no collaboration event");
+}
+
+#[test]
+fn canvas_review_witness_retires_on_resolve_reopen_and_either_room_replacement() {
+    let p = start();
+    let c = crew(&p);
+    let scope = canvas_review_scope(&c.w.org, &c.w.project);
+    let board = format!("{scope}/canvas");
+    let feedback = format!("{scope}/canvas-feedback");
+    assert_eq!(canvas_review_seed(&p, &c, &scope), 1);
+    let original = canvas_review_witness(&p, &scope, &c.rahul, REVIEW_THREAD, REVIEW_FRAME).unwrap();
+    let open = canvas_review_root(&c, REVIEW_FRAME);
+    let reviewer = p.ok(p.get("/me", &c.priya))["user"]["id"].clone();
+    let mut closed = open.clone();
+    closed["resolved"] = json!({"by": {"id": reviewer, "name": "Priya"}, "at": 102});
+    let closed_seq = canvas_review_op(&p, &feedback, &c.priya,
+        json!({"op": "set", "id": REVIEW_THREAD, "ifSeq": original.root_seq, "base": open, "value": closed}));
+    assert!(canvas_review_witness(&p, &scope, &c.rahul, REVIEW_THREAD, REVIEW_FRAME).is_none());
+    let reopened_seq = canvas_review_op(&p, &feedback, &c.priya,
+        json!({"op": "set", "id": REVIEW_THREAD, "ifSeq": closed_seq, "base": closed, "value": open}));
+    let reopened = canvas_review_witness(&p, &scope, &c.rahul, REVIEW_THREAD, REVIEW_FRAME).unwrap();
+    assert_eq!(reopened.feedback_generation, original.feedback_generation);
+    assert_eq!(reopened.root_seq, reopened_seq);
+    assert!(reopened.root_seq > original.root_seq && reopened != original);
+
+    assert_eq!(p.ok(p.delete(&feedback, &c.w.op))["deleted"], true);
+    assert!(canvas_review_witness(&p, &scope, &c.rahul, REVIEW_THREAD, REVIEW_FRAME).is_none());
+    assert_eq!(canvas_review_op(&p, &feedback, &c.rahul,
+        json!({"op": "set", "id": REVIEW_THREAD, "ifSeq": 0, "value": open})), original.root_seq);
+    let recreated = canvas_review_witness(&p, &scope, &c.rahul, REVIEW_THREAD, REVIEW_FRAME).unwrap();
+    assert_eq!((recreated.root_seq, &recreated.thread, &recreated.frame), (original.root_seq, &original.thread, &original.frame));
+    assert_ne!(recreated.feedback_generation, original.feedback_generation);
+    assert_ne!(recreated, original);
+
+    // The board is a separate room. Its wholesale replacement must not attest an old frame
+    // even when its id and geometry are reused and the feedback room itself did not change.
+    assert_eq!(p.ok(p.delete(&board, &c.w.op))["deleted"], true);
+    assert!(canvas_review_witness(&p, &scope, &c.rahul, REVIEW_THREAD, REVIEW_FRAME).is_none());
+    assert_eq!(canvas_review_op(&p, &board, &c.rahul,
+        json!({"op": "set", "id": REVIEW_FRAME, "ifSeq": 0, "value": canvas_review_frame("V", 20)})), 1);
+    let new_board = canvas_review_witness(&p, &scope, &c.rahul, REVIEW_THREAD, REVIEW_FRAME).unwrap();
+    assert_eq!((&new_board.feedback_generation, new_board.root_seq), (&recreated.feedback_generation, recreated.root_seq));
+    assert_ne!(new_board.canvas_generation, recreated.canvas_generation);
+    assert_ne!(new_board, recreated);
+    canvas_review_op(&p, &board, &c.rahul, json!({"op": "del", "id": REVIEW_FRAME, "ifSeq": 1}));
+    assert!(canvas_review_witness(&p, &scope, &c.rahul, REVIEW_THREAD, REVIEW_FRAME).is_none(), "an orphan thread is not eligible");
+}
+
+#[test]
+fn canvas_review_witness_is_project_scoped_and_requires_current_read_access() {
+    let p = start();
+    let c = crew(&p);
+    let scope = canvas_review_scope(&c.w.org, &c.w.project);
+    let other = p.ok(p.post(&format!("/workspaces/{}/projects", c.w.eng), &c.w.op,
+        json!({"name": "Separate review"})));
+    let other_scope = canvas_review_scope(&c.w.org, other["project"]["id"].as_str().unwrap());
+    assert_eq!(canvas_review_seed(&p, &c, &scope), 1);
+    assert_eq!(canvas_review_seed(&p, &c, &other_scope), 1);
+    let target = canvas_review_witness(&p, &scope, &c.rahul, REVIEW_THREAD, REVIEW_FRAME).unwrap();
+    let adjacent = canvas_review_witness(&p, &other_scope, &c.rahul, REVIEW_THREAD, REVIEW_FRAME).unwrap();
+    assert_eq!((&target.canvas_generation, &target.feedback_generation, target.root_seq),
+        (&adjacent.canvas_generation, &adjacent.feedback_generation, adjacent.root_seq), "initial generation and sequences can coincide");
+    assert_ne!(target, adjacent, "the project is part of the witness");
+
+    for room in ["canvas", "canvas-feedback"] {
+        let (status, absent) = p.get(&format!("{scope}/{room}"), &c.outsider);
+        assert_eq!(status, 404);
+        assert!(absent.get("entries").is_none() && absent.get("roomGeneration").is_none());
+    }
+    assert!(canvas_review_witness(&p, &scope, &c.outsider, REVIEW_THREAD, REVIEW_FRAME).is_none());
+    p.ok(p.delete(&format!("/workspaces/{}/members/{}", c.w.eng, c.rahul_id), &c.w.op));
+    assert!(canvas_review_witness(&p, &scope, &c.rahul, REVIEW_THREAD, REVIEW_FRAME).is_none());
+    assert_eq!(canvas_review_witness(&p, &scope, &c.priya, REVIEW_THREAD, REVIEW_FRAME).as_ref(), Some(&target));
+}
