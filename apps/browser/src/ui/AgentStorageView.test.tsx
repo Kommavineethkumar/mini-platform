@@ -26,7 +26,8 @@ const { data, listeners, kv, on } = vi.hoisted(() => {
   });
   return { data, listeners, kv, on };
 });
-const pages = signal<unknown>({ a: { canBack: true, canForward: false } });
+// A live webview (wvId) makes the page inspectable, so the menu shows its inspector rows.
+const pages = signal<unknown>({ a: { canBack: true, canForward: false, wvId: "wv_a" } });
 const tabs = signal<unknown>({ activeId: "a", tabs: [] });
 const quietToast = vi.fn();
 vi.mock("../mini", async (importOriginal) => ({
@@ -66,13 +67,16 @@ describe("the page's menu", () => {
   const show = async (url: string, priv: boolean, onAgentStorage: (() => void) | null = vi.fn()) => {
     tabs.value = { activeId: "a", tabs: [{ id: "a", url, title: "T", pinned: false, private: priv, agent: false, group: null, lastActive: 1 }] };
     await act(async () => render(h(PageContextMenu, { menu, onClose: vi.fn(), onAgentStorage: onAgentStorage ?? undefined }), root));
+    // The inspector rows (and Agent storage under them) sit behind the menu's in-place "More…"; unfold it so the whole menu is checked.
+    await act(async () => { button("More…")?.click(); });
     return [...root.querySelectorAll("button")].map((b) => b.textContent?.trim());
   };
 
-  it("offers Agent storage directly below Inspect Element, and a press opens it once", async () => {
+  it("offers Agent storage directly below Inspect element, and a press opens it once", async () => {
     const open = vi.fn();
     const labels = await show("https://shop.example/cart", false, open);
-    expect(labels.at(-2)).toMatch(/^Inspect Element/);
+    expect(labels).not.toContain("More…");
+    expect(labels.at(-2)).toMatch(/^Inspect element/);
     expect(labels.at(-1)).toBe("Agent storage");
     await act(async () => { button("Agent storage")?.click(); });
     await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(1));

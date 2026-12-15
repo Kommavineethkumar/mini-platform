@@ -2252,13 +2252,15 @@ impl CefRuntime {
             let mut out = Vec::with_capacity(candidates.len());
             for (_, id, key) in candidates {
                 pool.live_ids.remove(&id);
-                if let Some(t) = pool.tabs.get_mut(&id) {
+                let app_sym = pool.tabs.get_mut(&id).map(|t| {
                     t.lifecycle = TabLifecycle::Hibernated;
                     t.loading = false;
-                    let app_sym = t.app_id;
-                    let app = pool.resolve_arc(app_sym);
                     // Closing the browser lets go of its dialogs (the helper cancels them), so drop their requests too.
                     t.forget_prompts();
+                    t.app_id
+                });
+                if let Some(app_sym) = app_sym {
+                    let app = pool.resolve_arc(app_sym);
                     out.push((id, key, app));
                 }
             }

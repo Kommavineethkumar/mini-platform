@@ -47,6 +47,8 @@ const bandMenu = (): string[] => {
 const moreButton = () => root.querySelector<HTMLButtonElement>('button[aria-label="More"]');
 // (An entry that has a shortcut shows it after its label, so a label is matched by how the entry starts.)
 const menuItem = (label: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"], button')].find((b) => b.textContent?.trim().startsWith(label));
+// Both menus fold their less-used rows (Agent storage among them) behind an in-place "More…" row; open that first.
+const unfold = async () => { await act(async () => { menuItem("More…")?.click(); await settle(); }); };
 
 beforeEach(async () => {
   posted.length = 0; handlers.clear(); commands.length = 0; page.openMenu = undefined;
@@ -133,12 +135,14 @@ it("on a private tab or a page that is not on the web, the toolbar menu leaves i
 it("the More menu leaves it out on a private tab and on a page that is not on the web", async () => {
   await open("https://shop.example/cart", { private: true });
   await act(async () => { moreButton()?.click(); await settle(); });
+  await unfold();
   expect(menuItem("Find in page")).toBeTruthy();
   expect(menuItem("Agent storage")).toBeUndefined();
   // Close that menu (the same button toggles it), then look at the next tab's.
   await act(async () => { moreButton()?.click(); await settle(); });
   await open("mini://newtab");
   await act(async () => { moreButton()?.click(); await settle(); });
+  await unfold();
   expect(menuItem("Find in page")).toBeTruthy();
   expect(menuItem("Agent storage")).toBeUndefined();
 });
@@ -146,6 +150,7 @@ it("the More menu leaves it out on a private tab and on a page that is not on th
 it("the More menu lists it on a web page, and choosing it opens the dialog and closes the menu", async () => {
   await open("https://shop.example/cart");
   await act(async () => { moreButton()?.click(); await settle(); });
+  await unfold();
   const entry = menuItem("Agent storage");
   expect(entry).toBeTruthy();
   await act(async () => { entry?.click(); await settle(); });
@@ -160,6 +165,7 @@ it("the page's right-click menu offers it on a web page, and choosing it opens t
   const source = capturePageActionSource(id);
   expect(page.openMenu).toBeTypeOf("function");
   await act(async () => { page.openMenu?.({ tabId: id, source, x: 10, y: 10, pageX: 10, pageY: 10, hit: {} }); await settle(); });
+  await unfold();
   const entry = menuItem("Agent storage");
   expect(entry).toBeTruthy();
   expect(menuItem("Reload")).toBeTruthy();
