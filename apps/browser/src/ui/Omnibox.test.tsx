@@ -94,6 +94,68 @@ describe("Omnibox focus", () => {
   });
 });
 
+describe("Omnibox Ask Mini", () => {
+  const query = "Draft a review of the board";
+  const askButton = () => root.querySelector<HTMLButtonElement>('.sug-foot button[aria-label="Ask Mini"]');
+
+  async function setup(canCommit = () => true) {
+    const onAsk = vi.fn(), onGo = vi.fn();
+    await act(() => render(h(Omnibox, { tab: null, onGo, onAsk, canCommit, onBeside: noop, onSwitch: noop, onSite: noop }), root));
+    await act(() => input().focus());
+    await type(query);
+    const button = askButton();
+    if (!button) throw new Error("Ordinary text needs a direct Ask Mini action");
+    return { button, onGo, onAsk };
+  }
+
+  it("offers a separate action without adding a list option or committing twice", async () => {
+    const { button, onGo, onAsk } = await setup();
+    expect(button.closest('[role="listbox"]')).toBeNull();
+    expect(shownRows()).toEqual([query]);
+    await act(() => { button.click(); button.click(); });
+    expect(onAsk).toHaveBeenCalledExactlyOnceWith(query);
+    expect(onGo).not.toHaveBeenCalled();
+  });
+
+  it("keeps Enter in the field a web search", async () => {
+    const { onGo, onAsk } = await setup();
+    await act(() => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    const parsed = parseInput(query, "web" as never);
+    expect(onGo).toHaveBeenCalledExactlyOnceWith(parsed.kind === "search" ? parsed.url : "");
+    expect(onAsk).not.toHaveBeenCalled();
+  });
+
+  it.each(["Escape", "edit", "composition", "scope"])("ignores a late Ask Mini press after %s", async (change) => {
+    let current = true;
+    const { button, onGo, onAsk } = await setup(() => current);
+    await act(() => {
+      if (change === "Escape") {
+        button.focus();
+        button.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      } else if (change === "edit") input().value = "new words";
+      else if (change === "composition") input().dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      else current = false;
+      button.click();
+    });
+    expect(onGo).not.toHaveBeenCalled();
+    expect(onAsk).not.toHaveBeenCalled();
+    if (change === "Escape") {
+      expect(document.activeElement).toBe(input());
+      expect(input().value).toBe(query);
+      expect(askButton()).toBeNull();
+    }
+  });
+
+  it.each(["", "   ", "@tabs docs", "https://example.com/", "How should we review the board?"])("leaves other suggestion modes alone for %j", async (value) => {
+    await show("https://example.com/");
+    await act(() => input().focus());
+    expect(askButton()).toBeNull();
+    await type(value);
+    expect(askButton()).toBeNull();
+    if (value.endsWith("?")) expect(shownRows()[0]).toBe(`Ask Mini: ${value}`);
+  });
+});
+
 describe("Omnibox typing", () => {
   const visits = Array.from({ length: 50 }, (_, i) => ({ url: `https://github.com/org/repo${i}`, title: `Repo ${i}`, visitedAt: 1000 + i, by: "you" }));
   beforeEach(() => { history.value = visits; suggestCalls.length = 0; vi.useFakeTimers(); });

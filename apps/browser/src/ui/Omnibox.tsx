@@ -1,9 +1,9 @@
 import { TAB_SEARCH_PREFIX } from "@mini/types/toolbar";
 import { historyFor } from "../core/identity";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Chip, Icon, Kbd, ListRow, MenuItem, formatShortcut } from "@mini/kit";
+import { Button, Chip, Icon, Kbd, ListRow, MenuItem, formatShortcut } from "@mini/kit";
 import { completion, type Suggestion } from "../core/suggest";
-import { displayUrl, fieldText, securityOf } from "../core/url";
+import { displayUrl, fieldText, parseInput, securityOf } from "../core/url";
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
 import type { Tab } from "../core/types";
 import { bookmarks, history, searchChoice, tabs } from "../state";
@@ -310,6 +310,10 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
     else if (c.kind === "switch") { if (at) onSwitch(c.tabId, true); else onSwitch(c.tabId); }
     else if (c.beside) onBeside(c.url); else if (at) onGo(c.url, true); else onGo(c.url);
   };
+  // The footer and the rows belong to the same painted query, which may lag behind the last key.
+  const commitShown = (row: Suggestion | undefined, mods: { alt?: boolean; meta?: boolean }) => {
+    if (!suggestionsDismissed.current && input.current?.value === shownFor) commit(shownFor, row, mods);
+  };
   // Middle-click: a page row (address, bookmark, history, search) opens behind the current tab. Ask and tab rows have no page
   // of their own to open, so they do nothing. Never runs commit(): that would close the popup and navigate this tab.
   const openBehind = (e: MouseEvent, r: Suggestion) => {
@@ -420,28 +424,36 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
       {note && !noMatches && <div role="status" class="sug muted">{note}</div>}
       {menu && <Popup x={menu.x} y={menu.y} width={200} label="Address field menu" onClose={closeMenu}><MenuItem onClick={() => void run()}>Paste and go</MenuItem></Popup>}
       {open && (
-        <div class="sug" id="omni-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()} onKeyDown={(e) => {
+        <fieldset class="sug" aria-label="Address suggestions and shortcuts" onMouseDown={(e) => e.preventDefault()} onKeyDown={(e) => {
           if (e.key !== "Escape" || e.defaultPrevented || composing.current || e.isComposing || e.keyCode === 229) return;
           e.preventDefault();
           e.stopPropagation();
           if (!e.repeat) { input.current?.focus(); dismissSuggestions(); }
         }}>
-          {rows.map((r, i) => { const ch = changeOf(r); const t = Date.now(); return (
-            <ListRow key={r.kind + r.url + i} id={`sug-${i}`} role="option" size="sm" selected={i === sel} onAuxClick={(e) => openBehind(e, r)} onMouseMove={() => { if (searchingTabs || moved.current) reviewRow(i); else setSel(i); }} onClick={(e) => { if (!suggestionsDismissed.current && input.current?.value === shownFor) commit(shownFor, r, { alt: e.altKey }); }}
-              lead={r.kind === "ask" ? <Icon name="agent" size={14} /> : r.kind === "search" ? <Icon name="search" size={14} /> : r.kind === "history" ? <Icon name="history" size={14} /> : r.kind === "bookmark" ? <Icon name="bookmark" size={14} /> : r.kind === "tab" ? <SiteTile url={r.url} title={r.title} /> : r.top ? <Icon name="star" size={14} /> : <Icon name="globe" size={14} />}
-              title={<><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.kind === "url" ? "" : r.sub}</span>}</>}
-              meta={r.label}
-              trail={ch && <Chip class="omni-changes" size="sm" icon="eye" title={barChipTitle(ch, t)}>{barChipText(ch, t)}</Chip>} />
-          ); })}
+          <div id="omni-list" role="listbox" aria-label="Suggestions">
+            {rows.map((r, i) => { const ch = changeOf(r); const t = Date.now(); return (
+              <ListRow key={r.kind + r.url + i} id={`sug-${i}`} role="option" size="sm" selected={i === sel} onAuxClick={(e) => openBehind(e, r)} onMouseMove={() => { if (searchingTabs || moved.current) reviewRow(i); else setSel(i); }} onClick={(e) => commitShown(r, { alt: e.altKey })}
+                lead={r.kind === "ask" ? <Icon name="agent" size={14} /> : r.kind === "search" ? <Icon name="search" size={14} /> : r.kind === "history" ? <Icon name="history" size={14} /> : r.kind === "bookmark" ? <Icon name="bookmark" size={14} /> : r.kind === "tab" ? <SiteTile url={r.url} title={r.title} /> : r.top ? <Icon name="star" size={14} /> : <Icon name="globe" size={14} />}
+                title={<><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.kind === "url" ? "" : r.sub}</span>}</>}
+                meta={r.label}
+                trail={ch && <Chip class="omni-changes" size="sm" icon="eye" title={barChipTitle(ch, t)}>{barChipText(ch, t)}</Chip>} />
+            ); })}
+          </div>
           {searchingTabs ? <div class="sug-foot"><span>↑ ↓ select</span><span>↵ switch tab</span></div> : (() => {
-            // Two hints at rest; the full list (Tab completes, Alt+Enter opens beside) lives in the footer's title and still works.
+            // Questions already have an Ask Mini option. Keep ordinary searches first and offer the same draft by pointer.
             const word = enterWord(enterPick(text, rows, sel, moved.current && shownFor === text, searchChoice.value));
             const enter = formatShortcut("Enter");
             const ask = formatShortcut("Mod+Enter");
             const all = [query.trim() && `${formatShortcut("Tab")} complete`, `${enter} ${word}`, `${formatShortcut("Alt+Enter")} open beside`, `${ask} ask the agent`].filter(Boolean).join(" · ");
-            return <div class="sug-foot" title={all}><span><Kbd>{enter}</Kbd> {word}</span><span><Kbd>{ask}</Kbd> ask the agent</span></div>;
+            const offerAsk = rows[0]?.kind !== "ask" && parseInput(query, searchChoice.value).kind === "search";
+            return <div class="sug-foot" title={all}>
+              <span><Kbd>{enter}</Kbd> {word}</span>
+              {offerAsk
+                ? <Button size="sm" icon="agent" label="Ask Mini" title="Open as an unsent draft in Agent" onClick={() => commitShown(undefined, { meta: true })}>Ask Mini <Kbd>{ask}</Kbd></Button>
+                : <span><Kbd>{ask}</Kbd> ask the agent</span>}
+            </div>;
           })()}
-        </div>
+        </fieldset>
       )}
     </div>
   );
