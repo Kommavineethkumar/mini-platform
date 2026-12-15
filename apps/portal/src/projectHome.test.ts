@@ -360,6 +360,50 @@ it("shows already confirmed linked work and retries using the same bounded, unca
   } finally { await act(() => render(null, root)); root.remove(); read.mockReset(); }
 });
 
+it("keeps the first failed linked work check visible while retrying it", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const row = linkedProject();
+  const directory = { portfolios: [{ id: "recover" }] };
+  let release!: (value: typeof directory) => void;
+  const held = new Promise<typeof directory>(resolve => { release = resolve; });
+  let lists = 0;
+  read.mockResolvedValue([]);
+  fresh.mockImplementation(async (_method, path) => {
+    if (path === listed) {
+      if (++lists === 1) throw new Error("Temporary fixture directory failure");
+      return held;
+    }
+    if (path === "/api/v1/portal/fixture-account/portfolios/recover") return fixtureLink("recover", "Recovered linked work");
+    throw new Error("Unexpected fixture read");
+  });
+  const find = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry linked work");
+  try {
+    await act(() => render(h(ProjectHome, { row, tasks: [], today: TODAY }), root));
+    const retry = await vi.waitFor(() => {
+      const button = find();
+      if (!button) throw new Error("Missing linked work Retry");
+      return button;
+    });
+    retry.focus();
+    await act(() => { retry.click(); retry.click(); });
+    expect(root.textContent, "Retrying the first linked work check must not hide its progress").toContain("Checking linked work");
+    expect(find()).toBe(retry);
+    expect(retry.disabled).toBe(true);
+    expect(fresh.mock.calls.map(([, path]) => path)).toEqual([listed, listed]);
+    await act(async () => release(directory));
+    await vi.waitFor(() => expect(root.textContent).toContain("Recovered linked work"));
+    expect(root.textContent).not.toContain("Checking linked work");
+    expect(find()).toBeUndefined();
+    expect(fresh.mock.calls.map(([method, path, body, options]) => [method, path, body, options.cache])).toEqual(
+      [listed, listed, "/api/v1/portal/fixture-account/portfolios/recover"].map(path => ["GET", path, undefined, "no-store"]));
+    expect(pin).not.toHaveBeenCalled();
+  } finally {
+    await act(() => { render(null, root); release(directory); });
+    root.remove();
+    read.mockReset();
+  }
+});
+
 it.each(["list", "detail"] as const)("drops a benign held %s read across a reviewer change on the same account", async stage => {
   const root = document.body.appendChild(document.createElement("div"));
   const row = linkedProject();
