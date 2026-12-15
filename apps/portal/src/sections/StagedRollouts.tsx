@@ -75,7 +75,14 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const active = () => live.current && getAccount() === account && mini.context?.workspace === activeWorkspace;
-  const [choice, choose] = useState<StagedRollout | null>(null);
+  const [choice, paintChoice] = useState<StagedRollout | null>(null);
+  const reviewedChoice = useRef<StagedRollout | null>(null);
+  const choose = (rollout: StagedRollout | null) => {
+    const review = rollout && { ...rollout };
+    reviewedChoice.current = review;
+    paintChoice(review);
+  };
+  const cancelChoice = () => { if (!sending.current && reviewedChoice.current === choice) choose(null); };
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -220,7 +227,7 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
   const hiddenAttempt = attemptsReady && currentRollouts && attempts.some(marker =>
     !currentRollouts.some(row => row.orgId === org && row.id === marker.rolloutId));
   const submit = async () => {
-    if (!active() || !choice || !stillCurrent || !hasFreshList || sending.current) return;
+    if (!active() || !choice || reviewedChoice.current !== choice || !stillCurrent || !hasFreshList || sending.current) return;
     sending.current = true;
     setBusy(true); setError(""); setNotice("");
     try {
@@ -363,7 +370,7 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
                   <GateCard rollout={r} />
                 </> : <Pill kind="neutral">{res.loading ? "Checking promotion readiness…" : "Promotion readiness unverified"}</Pill>)}
                 {(r.stage === "pilot" || r.stage === "paused") && (
-                  <Button size="sm" disabled={busy || !hasFreshList || !active()} onClick={() => { if (active()) choose(r); }}>{r.stage === "pilot" ? "Pause pilot…" : "Resume pilot…"}</Button>
+                  <Button size="sm" disabled={busy || !hasFreshList || !active()} onClick={() => { if (active() && !sending.current) choose(r); }}>{r.stage === "pilot" ? "Pause pilot…" : "Resume pilot…"}</Button>
                 )}
                 {r.stage === "pilot" && r.orgId === org && r.readyToPromote && r.promotionReview && (
                   <Button size="sm" disabled={busy || !hasFreshList || blocked(r)} onClick={() => {
@@ -401,8 +408,8 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
           </ul>}
       </Async>
       {active() && choice && (
-        <Dialog title={pause ? "Pause the pilot?" : "Resume the pilot?"} width={440} onClose={() => { if (!sending.current) choose(null); }}
-          footer={<><Button disabled={busy} onClick={() => { if (!sending.current) choose(null); }}>Cancel</Button>
+        <Dialog title={pause ? "Pause the pilot?" : "Resume the pilot?"} width={440} onClose={cancelChoice}
+          footer={<><Button disabled={busy} onClick={cancelChoice}>Cancel</Button>
             <Button kind="primary" disabled={busy || !hasFreshList || !stillCurrent} onClick={() => void submit()}>{pause ? "Pause pilot" : "Resume pilot"}</Button></>}>
           <p><strong>{choice.subject.id}</strong> · {choice.toVersion}</p>
           <p>{pause ? "The catalog will stop offering this version. Installed copies stay as they are."

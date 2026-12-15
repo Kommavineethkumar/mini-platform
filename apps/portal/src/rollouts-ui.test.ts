@@ -203,6 +203,26 @@ it("requires confirmation for pause and resume and never promotes from these con
   ]);
 });
 
+it.each([
+  ["Pause", "pilot", "pause", "Pilot paused."],
+  ["Resume", "paused", "resume", "Pilot resumed."],
+] as const)("P3794 retires a cancelled %s confirmation even after reopening the same pilot", async (label, initial, route, status) => {
+  stage = initial;
+  await mount();
+  const opener = `${label} pilot…`, confirm = `${label} pilot`;
+  await vi.waitFor(() => expect(button(opener)?.disabled).toBe(false));
+  const start = button(opener);
+  await act(async () => { start.click(); });
+  const stale = button(confirm, dialog());
+  const cancel = button("Cancel", dialog());
+  await act(async () => { cancel.click(); stale.click(); start.click(); stale.click(); });
+  expect(posts(), "A cancelled pilot review must never change the offer").toEqual([]);
+  expect(dialog().textContent).toContain("fixture.notes");
+  await act(async () => { const fresh = button(confirm, dialog()); fresh.click(); fresh.click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain(status));
+  expect(posts()).toEqual([["fixture", "POST", `/rollouts/pilot-1/${route}`, {}]]);
+});
+
 it.each(["another rollout", "another version", "unchanged stage"])("does not claim a pause from an unmatched response (%s)", async (mismatch) => {
   const original = fx.request.getMockImplementation()!;
   fx.request.mockImplementation(async (account, method, target, body) => {
