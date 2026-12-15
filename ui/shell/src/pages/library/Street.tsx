@@ -25,24 +25,28 @@ export interface StreetProps {
 
 export function StreetView({ entries, tree, onGet, onUpdate, onDetails, onSettings }: StreetProps) {
   const street = useMemo(() => buildStreet(entries, tree), [entries, tree]);
-  const [at, setAt] = useState(0);
+  const [stop, setStop] = useState(() => ({ key: street.order[0]?.key, fallback: 0 }));
   const [door, setDoor] = useState<string | undefined>();
   const root = useRef<HTMLDivElement>(null);
   const doorHead = useRef<HTMLHeadingElement>(null);
   const index = new Map(street.order.map((s, i) => [s.key, i]));
   const open = door ? street.order.find((s) => s.key === door) : undefined;
+  // Following the same shop across a refresh moves only its tab stop, not actual focus.
+  const at = (stop.key === undefined ? undefined : index.get(stop.key)) ?? Math.min(stop.fallback, Math.max(0, street.order.length - 1));
+  const atKey = street.order[at]?.key;
   const walkTo = (i: number) => {
-    setAt(i);
+    setStop({ key: street.order[i]?.key, fallback: i });
     root.current?.querySelector<HTMLButtonElement>(`[data-shop-i="${i}"]`)?.focus();
   };
 
   // A filter that takes the open shop off the street closes its door; the walking position stays on the street.
   useEffect(() => { if (door && !open) setDoor(undefined); }, [door, open]);
-  useEffect(() => { if (at >= street.order.length) setAt(Math.max(0, street.order.length - 1)); }, [at, street.order.length]);
+  // If the stop's shop is gone, keep the old positional fallback (clamped), without reclaiming it if that shop returns.
+  useEffect(() => { if (atKey !== stop.key) setStop({ key: atKey, fallback: at }); }, [at, atKey, stop.key]);
   // Walking up to a door moves focus into it, so its name is read and its buttons are next.
   useEffect(() => { if (open) doorHead.current?.focus(); }, [open?.key]);
 
-  const enter = (s: Shop) => { setAt(index.get(s.key) ?? 0); setDoor(s.key); };
+  const enter = (s: Shop) => { setStop({ key: s.key, fallback: index.get(s.key) ?? 0 }); setDoor(s.key); };
   const back = () => {
     if (!open) return;
     const i = index.get(open.key) ?? 0;

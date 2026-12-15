@@ -129,6 +129,42 @@ describe("the street on its own", () => {
     expect(document.activeElement).toBe(shop("Team board"));
   });
 
+  it("keeps the walked-to shop as the tab stop across a catalogue refresh", async () => {
+    const fakeListing = (name: string) => entry({ name, source: "local", publisher: "Fictional maker", scopeKind: "public", scopeId: undefined });
+    const before = [fakeListing("Braid"), fakeListing("Dune"), fakeListing("Forge")];
+    const callbacks = { onGet: vi.fn(), onUpdate: vi.fn(), onDetails: vi.fn(), onSettings: vi.fn() };
+    const fetchGuard = vi.spyOn(globalThis, "fetch");
+    const showStreet = (entries: RichEntry[]) => act(() => render(h(StreetView, { entries, tree: undefined, ...callbacks }), root));
+    const stopNames = () => shops().filter((b) => b.tabIndex === 0).map((b) => b.querySelector(".st-name")?.textContent);
+    const heading = () => must(door().querySelector<HTMLElement>(".st-door-name"), "shop heading");
+    try {
+      showStreet(before);
+      act(() => shop("Braid").focus());
+      key(shop("Braid"), "ArrowRight");
+      expect(document.activeElement).toBe(shop("Dune"));
+      expect(stopNames()).toEqual(["Dune"]);
+      key(shop("Dune"), "Enter");
+      expect(document.activeElement).toBe(heading());
+      expect(heading().textContent).toContain("Dune");
+
+      showStreet([fakeListing("Acorn"), ...before]);
+      expect(shops().map((b) => b.querySelector(".st-name")?.textContent)).toEqual(["Acorn", "Braid", "Dune", "Forge"]);
+      expect(heading().textContent).toContain("Dune");
+      expect(document.activeElement).toBe(heading());
+      expect(shop("Dune").getAttribute("aria-expanded")).toBe("true");
+      expect.soft(stopNames()).toEqual(["Dune"]);
+
+      await act(async () => { key(heading(), "Escape"); await Promise.resolve(); });
+      expect(root.querySelector(".st-door")).toBeNull();
+      expect(document.activeElement).toBe(shop("Dune"));
+      expect(stopNames()).toEqual(["Dune"]);
+      for (const callback of Object.values(callbacks)) expect(callback).not.toHaveBeenCalled();
+      expect(fetchGuard).not.toHaveBeenCalled();
+    } finally {
+      fetchGuard.mockRestore();
+    }
+  });
+
   it("adds only through the Library's own Get", () => {
     const calls = mount();
     act(() => shop("Team board").click());
