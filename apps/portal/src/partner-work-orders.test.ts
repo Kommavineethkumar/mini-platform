@@ -426,6 +426,55 @@ it("retries the same older proposal-history page after a temporary read failure"
   expect(request.mock.calls.map(([, method]) => method)).toEqual(["GET", "GET", "GET"]);
 });
 
+it("checks current partner decisions when returning to Latest proposals", async () => {
+  const latest = "/orgs/latest-proposals-org/partner-work-orders/proposals";
+  const cursor = "older";
+  const recent = { ...historyRow, requestId: "exact-recent", recipient: "user:current-partner@fixture.test", accepted: false };
+  const older = { ...historyRow, requestId: "exact-older", recipient: "user:older-partner@fixture.test", accepted: true };
+  let current = recent;
+  request.mockImplementation(async (account, method, path) => {
+    expect([account, method]).toEqual(["author", "GET"]);
+    if (path.endsWith("/drafts")) return { drafts: [], next: null };
+    if (path === latest) return { proposals: [current], next: cursor };
+    if (path === latest + "?before=older") return { proposals: [older], next: null };
+    throw new Error("Unexpected proposal route");
+  });
+  let finish!: () => void;
+  const allowFreshReply = new Promise<void>(resolve => { finish = resolve; });
+  freshRequest.mockImplementation(async () => {
+    await allowFreshReply;
+    return { proposals: [current], next: cursor };
+  });
+
+  await show("author", "latest-proposals-org");
+  await vi.waitFor(() => expect(shown()).toContain("user:current-partner@fixture.test"));
+  expect(shown()).toContain("Not accepted");
+  await click("Older proposals");
+  await vi.waitFor(() => expect(shown()).toContain("user:older-partner@fixture.test"));
+  expect(freshRequest).not.toHaveBeenCalled();
+
+  // The separate partner changes the underlying receipt without invalidating this author's local cache.
+  current = { ...recent, accepted: true };
+  const latestButton = need(button("Latest proposals"), "Latest proposals");
+  try {
+    await act(async () => { latestButton.click(); latestButton.click(); });
+    expect(freshRequest.mock.calls, "Latest proposals must read the current partner decision").toEqual([
+      ["GET", "/api/v1/portal/author" + latest, undefined, { cache: "no-store" }],
+    ]);
+    expect(button("Latest proposals")?.disabled).toBe(true);
+    expect(shown()).toContain("user:older-partner@fixture.test");
+  } finally {
+    await act(async () => { finish(); });
+  }
+
+  await vi.waitFor(() => expect(shown()).toContain("user:current-partner@fixture.test"));
+  expect(root.querySelector('[data-proposal-request="exact-recent"]')?.textContent).toContain("Agreement recorded");
+  expect(shown()).not.toContain("user:older-partner@fixture.test");
+  expect(request.mock.calls.map(([, method, path]) => [method, path])).toEqual([
+    ["GET", "/orgs/latest-proposals-org/partner-work-orders/drafts"], ["GET", latest], ["GET", latest + "?before=older"],
+  ]);
+});
+
 it("withdraws an old empty-history claim when its explicit refresh fails", async () => {
   request.mockImplementation(async (_a, _m, p) => {
     if (p.endsWith("/drafts")) throw { status: 503, message: "Private draft list unavailable" };
@@ -509,6 +558,8 @@ it("sender compares and recovers the exact revised agreement", async () => {
   expect(request.mock.calls.filter(([, , p]) => counterPath(p)).map(([a, m, , b]) => [a, m, b])).toEqual([
     ["author", "GET", undefined], ["author", "POST", { counterDigest: digest, choice: "accept" }], ["author", "GET", undefined],
   ]);
+  freshRequest.mockImplementation((method, path) =>
+    request("author", method, path.replace(/^\/api\/v1\/portal\/author/, ""), undefined));
   await click("Latest proposals");
   await vi.waitFor(() => expect(button("Review counteroffer")?.disabled).toBe(false));
 });

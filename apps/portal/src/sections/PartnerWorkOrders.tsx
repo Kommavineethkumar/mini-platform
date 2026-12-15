@@ -417,7 +417,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
         {counterAttempt && <Button disabled={busy} onClick={() => void act(() => checkCounterDecision(counterAttempt))}>Check counteroffer decision</Button>}
         {withdrawalAttempt && <Button disabled={busy} onClick={() => void act(() => checkWithdrawal(withdrawalAttempt))}>Check that the withdrawal was saved</Button>}
         {!historyProblem && <Button disabled={busy || !!counterAttempt || !!withdrawalAttempt}
-          onClick={() => void act(() => refreshHistory(undefined, !page))}>Latest proposals</Button>}{" "}
+          onClick={() => void act(() => refreshHistory(undefined, true))}>Latest proposals</Button>}{" "}
         {!historyProblem && history.next && <Button disabled={busy || !!counterAttempt || !!withdrawalAttempt}
           onClick={() => void act(() => refreshHistory(history.next ?? undefined, !page))}>Older proposals</Button>}
       </Section>}
