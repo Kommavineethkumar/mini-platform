@@ -57,17 +57,19 @@ it("lets the sender check whether a teammate accepted an outstanding offer", asy
 it.each([
   ["withdrawn", "The review offer was withdrawn."],
   ["expired", "This review offer expired."],
+  ["invalidated", "This review offer is no longer valid. Reopen the current task before offering coverage again."],
 ] as const)("lets the accepted offer's author check if it is now %s", async (terminal, label) => {
   const route = "/tasks/task/review-coverage";
   const accepted = "Backup teammate accepted coverage for this review.";
   let refuse!: (error: Error) => void;
   const held = new Promise<never>((_, reject) => { refuse = reject; });
   let status: CoverageOffer["status"] | "held" = "held";
+  let replyOfferId = offer.id;
   const request = vi.fn(async (method: string, path: string) => {
     if (method !== "GET") throw new Error("The check must not send or change an offer");
     if (path === route) return { reviewCoverage: 2, offer: { ...offer, status: "accepted" } };
     if (path !== `${route}/offer`) throw new Error("Unexpected route");
-    return status === "held" ? held : { offer: { ...offer, status } };
+    return status === "held" ? held : { offer: { ...offer, id: replyOfferId, status } };
   });
   const storage: CoverageReceiptStore = { read: vi.fn().mockResolvedValue(undefined), save: vi.fn(), clear: vi.fn() };
   await mount({ request: request as PortalClient["request"] }, "lead", task, "rule", {
@@ -95,15 +97,46 @@ it.each([
   }
 
   status = terminal;
+  if (terminal === "invalidated") {
+    replyOfferId = "different-offer";
+    await click("Check review offer");
+    await vi.waitFor(() => expect(root.textContent).toContain("Could not check this offer."));
+    expect(root.textContent).toContain(accepted);
+    expect(root.textContent).not.toContain(label);
+    replyOfferId = offer.id;
+  }
   await click("Check review offer");
-  await vi.waitFor(() => expect(root.textContent).toContain(label));
+  await vi.waitFor(() => expect(find("Check review offer")).toBeUndefined());
+  expect.soft(root.textContent).toContain(label);
+  if (terminal === "invalidated") {
+    expect.soft(root.querySelector("select")).toBeNull();
+    expect(root.textContent).not.toContain("Backup teammate");
+    expect(root.textContent).not.toContain("accepted coverage");
+    expect(find("Preview review offer")).toBeUndefined();
+    expect(find("Send review offer")).toBeUndefined();
+  } else {
+    expect(root.querySelector("select")).not.toBeNull();
+  }
   expect(root.textContent).not.toContain(accepted);
   expect(root.textContent).not.toContain("Could not check this offer.");
   expect(find("Withdraw offer")).toBeUndefined();
   expect(find("Check review offer")).toBeUndefined();
-  expect(request.mock.calls).toEqual([["GET", route], ...Array.from({ length: 4 }, () => ["GET", `${route}/offer`])]);
+  expect(request.mock.calls).toEqual([["GET", route], ...Array.from({ length: terminal === "invalidated" ? 5 : 4 }, () => ["GET", `${route}/offer`])]);
   expect(storage.save).not.toHaveBeenCalled();
   expect(storage.clear).not.toHaveBeenCalled();
+
+  if (terminal === "invalidated") {
+    await act(() => render(null, root));
+    const fresh = vi.fn().mockResolvedValue({ reviewCoverage: 2, offer: null });
+    await mount({ request: fresh }, "lead", task, "new-rule", {
+      reviewer: "lead", people: [{ id: "backup", name: "Backup teammate", email: "backup@fixture.test", role: "member" }],
+    }, storage);
+    await vi.waitFor(() => expect(root.querySelector("select")?.disabled).toBe(false));
+    expect(root.textContent).not.toContain(label);
+    expect(fresh.mock.calls).toEqual([["GET", route]]);
+    expect(storage.save).not.toHaveBeenCalled();
+    expect(storage.clear).not.toHaveBeenCalled();
+  }
 });
 
 it.each([true, false])("shows an exact decline to the sender with writable=%s", async writable => {

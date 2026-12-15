@@ -56,7 +56,8 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
   const matches = (row: CoverageOffer | null): row is CoverageOffer =>
     row !== null && row.taskId === taskId && row.workflowRevision === workflow;
   const addressed = (row: CoverageOffer | null): row is CoverageOffer => matches(row) && row.offeredTo === meId;
-  const canOffer = enabled && (meId === defaultReviewer || manage);
+  const invalidatedSentOffer = matches(offer) && offer.offeredBy === meId && offer.status === "invalidated";
+  const canOffer = enabled && !invalidatedSentOffer && (meId === defaultReviewer || manage);
   const canSend = writable && receiptReady && !receiptError && receiptStore !== null;
   const candidates = people.filter(p => p.id !== meId && p.id !== defaultReviewer && p.role !== "guest");
   const recipient = candidates.find(p => p.id === recipientId);
@@ -329,6 +330,9 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
   if (availabilityError) return <section class="decision-panel" aria-label="Review coverage">
     <p role="alert">Could not check review coverage. Nothing was changed.</p>
     <Button size="sm" onClick={() => retryAvailability.current?.()}>Retry review coverage</Button>
+  </section>;
+  if (invalidatedSentOffer) return <section class="decision-panel" aria-label="Review coverage">
+    <p role="status">This review offer is no longer valid. Reopen the current task before offering coverage again.</p>
   </section>;
   if (!matches(offer) || offer.offeredTo !== meId) {
     if (!available || (!canOffer && !matches(offer))) return null;
