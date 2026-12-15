@@ -385,7 +385,10 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
         onRemove={(id) => { editNotes((all) => removeNote(all, id)); }}
         onClearSent={() => { editNotes(clearSent); }}
         onClearUnsent={() => { editNotes(clearUnsent); }}
-        onSend={(path) => void act(() => sendNotes(path))} />
+        onSend={(path) => {
+          if (!mounted.current || scope !== currentScope.current || renderedGeneration !== generation.current || busy || running) return;
+          void act(() => sendNotes(path));
+        }} />
       {wt && committed && <Button disabled={busy || running} onClick={() => void act(async () => {
         const run = conv?.lastRunId ? s.runs[conv.lastRunId] : undefined;
         const summary = run?.segments.filter((segment) => segment.type === "text").map((segment) => "text" in segment ? segment.text : "").join("\n") ?? "";
