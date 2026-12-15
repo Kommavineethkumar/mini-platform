@@ -27,15 +27,23 @@ type Q = Query<HashMap<String, String>>;
 /// about 33.4 MB of base64, plus the rest of the JSON.
 pub const CAP_BODY_LIMIT: usize = 36 * 1024 * 1024;
 
+/// Largest JSON body of `POST /api/v1/apps/install` and `POST /api/v1/packages/publish`: the shell sends a dropped
+/// package of up to `apps::MAX_PACKAGE_BYTES` as base64, which is a third larger, plus the rest of the JSON.
+pub const PACKAGE_BODY_LIMIT: usize = apps::MAX_PACKAGE_BYTES * 4 / 3 + 64 * 1024;
+
 /// JSON body with contract errors (instead of axum's plain-text rejection).
 pub struct JsonBody<T>(pub T);
 
 impl<T: DeserializeOwned> FromRequest<S> for JsonBody<T> {
     type Rejection = ApiError;
     async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
-        let bytes = Bytes::from_request(req, state)
-            .await
-            .map_err(|e| err(ErrorCode::InvalidInput, format!("Could not read the request body: {e}")))?;
+        let bytes = Bytes::from_request(req, state).await.map_err(|e| {
+            if e.status() == StatusCode::PAYLOAD_TOO_LARGE {
+                err(ErrorCode::InvalidInput, "That request is too large.")
+            } else {
+                err(ErrorCode::InvalidInput, format!("Could not read the request body: {e}"))
+            }
+        })?;
         let slice: &[u8] = if bytes.iter().all(|b| b.is_ascii_whitespace()) { b"{}" } else { &bytes };
         serde_json::from_slice(slice)
             .map(JsonBody)
@@ -76,7 +84,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/messages/mailbox", get(messages_mailbox))
         .route("/messages/me", get(messages_me))
         .route("/apps", get(list_apps))
-        .route("/apps/install", post(install))
+        .route("/apps/install", post(install).layer(axum::extract::DefaultBodyLimit::max(PACKAGE_BODY_LIMIT)))
         .route("/apps/install/confirm", post(install_confirm))
         .route("/apps/{id}", get(get_app).delete(uninstall))
         .route("/apps/{id}/uninstall-reviewed", post(uninstall_reviewed))
@@ -97,7 +105,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/apps/{id}/update", post(update_app))
         .route("/apps/{id}/update-policy", get(get_update_policy).put(put_update_policy))
         .route("/apps/{id}/started", post(app_started))
-        .route("/packages/publish", post(publish))
+        .route("/packages/publish", post(publish).layer(axum::extract::DefaultBodyLimit::max(PACKAGE_BODY_LIMIT)))
         .route("/packages/inspect", post(inspect_package))
         .route("/dev/link", post(dev_link))
         .route("/dev/shell-token", get(dev_shell_token))
