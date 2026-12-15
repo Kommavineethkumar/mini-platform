@@ -21,6 +21,8 @@ const NO_CHANGES: IdentityPatch = {};
 export function ProfileTab({ c, s, conv, onDirty }: { c: Controller; s: UiState; conv: Conversation; onDirty: (unsaved: boolean) => void }) {
   const id = useFieldId("bs-profile");
   const { draft: patch, waiting, change, discard: dropDraft, save: write, busy, error, setError, saved, alive } = useDraft<IdentityPatch>(conv, NO_CHANGES);
+  const patchNow = useRef(patch);
+  patchNow.current = patch;
   // A picture that was chosen and not saved yet: shown in the preview, kept on the bot only by Save.
   const pictureRead = useRef(0);
   const pictureReading = useRef(false);
@@ -35,7 +37,10 @@ export function ProfileTab({ c, s, conv, onDirty }: { c: Controller; s: UiState;
   const running = !!s.sessions[conv.id]?.running;
   useUnsavedMark(dirty || readingPicture, onDirty);
 
-  const edit = (p: IdentityPatch) => change((x) => ({ ...x, ...p }));
+  const edit = (p: IdentityPatch) => {
+    patchNow.current = { ...patchNow.current, ...p };
+    change(patchNow.current);
+  };
   const choosePicture = async (file: Blob) => {
     const chosen = ++pictureRead.current;
     setReadingPicture(true);
@@ -52,16 +57,19 @@ export function ProfileTab({ c, s, conv, onDirty }: { c: Controller; s: UiState;
     }
   };
   const removePicture = () => { retirePictureRead(); setPicture(undefined); edit({ picture: false }); };
-  const discard = () => { retirePictureRead(); dropDraft(); setPicture(undefined); };
+  const discard = () => { retirePictureRead(); patchNow.current = NO_CHANGES; dropDraft(); setPicture(undefined); };
 
   const save = async () => {
     if (busy || pictureReading.current || !dirty || running) return;
-    await write(async () => {
+    // Input and submit can happen before the Profile has painted the left-hand fields.
+    const submitted = patchNow.current;
+    if (!picture && sameIdentity(editIdentity(stored, submitted), stored)) return;
+    await write(async (identityPatch) => {
       // Read the bot again: a field nobody changed here is saved as it is now, not as it was when it was last drawn.
       const fresh = await c.store.getConversation(conv.id);
       if (!fresh?.bot) throw new Error("This bot no longer exists.");
       const was = profileDraft(fresh);
-      const next = editIdentity(was, patch);
+      const next = editIdentity(was, identityPatch);
       const problem = identityProblem(next);
       if (problem) throw new Error(problem);
       const { name, identity } = profileSave(next);
@@ -70,7 +78,7 @@ export function ProfileTab({ c, s, conv, onDirty }: { c: Controller; s: UiState;
       else if (was.picture && !next.picture) await c.clearBotPicture(conv.id);
       // This save can finish after the author has picked a different picture.
       setPicture((current) => current === picture ? undefined : current);
-    });
+    }, submitted);
   };
 
   const view = picture ? { ...s, botPictures: { ...s.botPictures, [conv.id]: { src: picture.src } } } : s;

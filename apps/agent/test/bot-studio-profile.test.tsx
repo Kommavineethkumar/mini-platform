@@ -75,6 +75,41 @@ describe("Bot Studio's Profile tab", () => {
     expect(named("Name").value).toBe("Hawk");
   });
 
+  it("saves the exact finished Profile text from the submission turn without consuming later typing", async () => {
+    const { c, data, scout } = await h.setup();
+    await h.patchBot(c, data, scout, { botIdentity: { about: "Leave this alone" } });
+    await h.open(c, scout);
+    await h.type(named("Tagline"), "Older painted words");
+    let finish!: () => void;
+    const held = new Promise<void>(resolve => { finish = resolve; });
+    const write = c.saveBotProfile.bind(c);
+    const saveProfile = vi.spyOn(c, "saveBotProfile").mockImplementationOnce(async (...args) => { await held; return write(...args); });
+    try {
+      const input = named("Tagline");
+      const submit = save()!;
+      await act(() => {
+        input.value = "Latest finished words";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        submit.click();
+        submit.click();
+      });
+      await vi.waitFor(() => expect(saveProfile).toHaveBeenCalledTimes(1));
+      expect(saveProfile.mock.calls[0]?.[2]).toMatchObject({ tagline: "Latest finished words", about: "Leave this alone" });
+
+      await h.type(named("Tagline"), "Newer unsaved words");
+      await act(async () => { finish(); await held; });
+      await vi.waitFor(() => expect((h.stored(data, scout)?.botIdentity as { tagline?: string })?.tagline).toBe("Latest finished words"));
+      expect(named("Tagline").value).toBe("Newer unsaved words");
+      expect(said("status")).toContain("Unsaved changes");
+      expect(saveProfile).toHaveBeenCalledTimes(1);
+
+      await h.click(save());
+      await vi.waitFor(() => expect((h.stored(data, scout)?.botIdentity as { tagline?: string })?.tagline).toBe("Newer unsaved words"));
+      expect(saveProfile).toHaveBeenCalledTimes(2);
+      expect(said("status")).not.toContain("Unsaved changes");
+    } finally { finish(); saveProfile.mockRestore(); }
+  });
+
   it("changes the avatar's colour in the preview, and Shuffle goes back to the new face's own colour", async () => {
     const { c, data, scout } = await h.setup();
     await h.open(c, scout);
