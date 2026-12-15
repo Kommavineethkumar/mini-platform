@@ -88,11 +88,15 @@ const MODE_INFO: Record<Mode, { label: string; sub: string; icon: string }> = {
   read: { label: "Read", sub: "Only reads; never changes anything", icon: "eye" },
 };
 
+const RESEARCH_TITLE = "Research: read more sources, cite them, allow more steps";
+
 function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean }) {
   const [open, setOpen] = useState(false);
+  // Outside the hero, Research and Ensemble live in this menu; the button's name says when either is on.
+  const extras = hero ? "" : `${s.research ? ", Research on" : ""}${s.ensemble ? ", Ensemble on" : ""}`;
   return (
     <span style={{ position: "relative" }}>
-      <button type="button" class="pick" aria-haspopup="menu" aria-expanded={open} aria-label={`Mode: ${MODE_INFO[s.mode].label}`} onClick={() => setOpen(!open)}>
+      <button type="button" class="pick" aria-haspopup="menu" aria-expanded={open} aria-label={`Mode: ${MODE_INFO[s.mode].label}${extras}`} onClick={() => setOpen(!open)}>
         {hero ? <span class="pick-k">Mode:</span> : <Icon name={MODE_INFO[s.mode].icon} size={12} />}{MODE_INFO[s.mode].label}<Icon name="down" size={hero ? 13 : 11} />
       </button>
       {open && (
@@ -105,6 +109,17 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
             </button>
           ))}
           <div class="s muted" style={{ fontSize: 11.5, padding: "var(--sp-15) var(--sp-2)" }}>Mini's agent mode setting and your rules decide what is enforced.</div>
+          {!hero && <>
+            <div class="menu-head">Options</div>
+            <button type="button" role="menuitemcheckbox" aria-checked={!!s.research} class="mrow" onClick={() => c.setResearch(!s.research)}>
+              <span class="l"><Icon name="book" size={12} />Research<span style={{ flex: 1 }} />{s.research && <Icon name="check" size={13} />}</span>
+              <span class="s">{RESEARCH_TITLE}</span>
+            </button>
+            <button type="button" role="menuitemcheckbox" aria-checked={!!s.ensemble} class="mrow" onClick={() => c.setEnsemble?.(!s.ensemble)}>
+              <span class="l"><Icon name="users" size={12} />Ensemble (2×2 verify)<span style={{ flex: 1 }} />{s.ensemble && <Icon name="check" size={13} />}</span>
+              <span class="s">{ENSEMBLE_INFO}{s.session.running ? " Applies to a message that starts a new turn, not to steering this one." : ""}</span>
+            </button>
+          </>}
         </Menu>
       )}
     </span>
@@ -653,14 +668,15 @@ export function ensembleText(text: string, on: boolean): string {
   return `team: ${t}`;
 }
 
-/** The composer's Ensemble chip: one click turns the next message into a 2×2 verify, with the badge saying so. */
-function EnsembleChip({ c, s, compact, hero }: { c: Controller; s: UiState; compact?: boolean; hero?: boolean }) {
+/** The hero composer's Ensemble chip: one click turns the next message into a 2×2 verify, with the badge saying so.
+ * Outside the hero, the same switch is a row in the Mode menu. */
+function EnsembleChip({ c, s }: { c: Controller; s: UiState }) {
   const on = !!s.ensemble;
   return (
-    <button type="button" class={`pick ensemble${on ? " on" : ""}${hero ? " hero-ib" : ""}`} aria-pressed={on} aria-label={compact || hero ? "Ensemble (2×2 verify)" : undefined}
+    <button type="button" class={`pick ensemble hero-ib${on ? " on" : ""}`} aria-pressed={on} aria-label="Ensemble (2×2 verify)"
       title={`Ensemble (2×2 verify): ${ENSEMBLE_INFO}${s.session.running ? " Applies to a message that starts a new turn, not to steering this one." : ""}`}
       onClick={() => c.setEnsemble?.(!on)}>
-      {hero ? <Icon name="users" size={19} stroke={1.3} /> : <><Icon name="users" size={12} />{compact ? "2×2" : <span class="pick-text">Ensemble</span>}</>}
+      <Icon name="users" size={19} stroke={1.3} />
     </button>
   );
 }
@@ -1523,7 +1539,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             <button type="button" class="pick hero-ib" aria-pressed={s.research} onClick={() => c.setResearch(!s.research)} title="Research: read more sources, cite them, allow more steps">
               <Icon name="book" size={19} stroke={1.3} /><span class="visually-hidden">Research</span>
             </button>
-            <EnsembleChip c={c} s={s} hero />
+            <EnsembleChip c={c} s={s} />
           </div>
         )}
         {/* Preserve the focused input as the welcome screen inserts sibling divs during startup. */}
@@ -1666,12 +1682,6 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             {!compact && <InteractionModeSeg c={c} s={s} />}
             <ModePicker c={c} s={s} hero={!!hero} />
             <ModelPicker c={c} s={s} hero={!!hero} />
-            {!hero && (
-              <button type="button" class="pick" aria-pressed={s.research} onClick={() => c.setResearch(!s.research)} title="Research: read more sources, cite them, allow more steps">
-                <Icon name="book" size={12} /><span class="pick-text">Research</span>
-              </button>
-            )}
-            {!hero && <EnsembleChip c={c} s={s} compact={compact} />}
             </>}
             <span style={{ flex: 1 }} />
             <ContextMeter c={c} s={s} />

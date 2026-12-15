@@ -419,7 +419,7 @@ describe("Responsibilities and quiet checks", () => {
 });
 
 describe("Ensemble (2×2 verify)", () => {
-  it("a chip turns the next message into team: and says so; it is one message only", async () => {
+  it("a row in the Mode menu turns the next message into team: and says so; it is one message only", async () => {
     const sent: string[] = [];
     let ensemble = false;
     const c = {
@@ -430,14 +430,20 @@ describe("Ensemble (2×2 verify)", () => {
     const state = () => ({ conv: { id: "x" }, session: { running: false, queue: [] }, skills: [], models: [{ id: "m" }], modelsLoaded: true, attachments: [], mode: "ask", thinking: "off", ensemble, research: false, model: "", slots: { running: 0, limit: 2 } });
     const draw = async () => { await act(async () => { render(<Composer c={c as never} s={state() as never} />, root); }); };
     await draw();
-    const chip = () => [...root.querySelectorAll<HTMLButtonElement>("button.pick")].find((b) => b.textContent?.includes("Ensemble"))!;
-    expect(chip().getAttribute("aria-pressed")).toBe("false");
-    expect(chip().title).toContain("2×2 verify");
+    // Ensemble is a checkbox row in the Mode menu, not a toolbar chip.
+    expect([...root.querySelectorAll<HTMLButtonElement>("button.pick")].some((b) => b.textContent?.includes("Ensemble"))).toBe(false);
+    const modeButton = () => root.querySelector<HTMLButtonElement>('button[aria-label^="Mode:"]');
+    await act(() => { modeButton()?.click(); });
+    const row = () => [...root.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="Mode"] [role="menuitemcheckbox"]')].find((b) => b.textContent?.includes("Ensemble"))!;
+    expect(row().getAttribute("aria-checked")).toBe("false");
+    expect(row().textContent).toContain("2×2 verify");
     expect(root.textContent).not.toContain("start with team:");
-    await act(() => { chip().click(); });
+    await act(() => { row().click(); });
     await draw();
-    expect(chip().getAttribute("aria-pressed")).toBe("true");
+    expect(row().getAttribute("aria-checked")).toBe("true");
+    expect(modeButton()?.getAttribute("aria-label")).toBe("Mode: Ask, Ensemble on");
     expect(root.querySelector(".ensemble-badge")!.textContent).toContain("Ensemble on");
+    await act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
     const input = root.querySelector<HTMLTextAreaElement>("#ag-input")!;
     await type(input, "Explain tides");
     await act(async () => { root.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click(); await Promise.resolve(); await Promise.resolve(); });
