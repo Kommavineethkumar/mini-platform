@@ -218,12 +218,14 @@ async function applyViewParams(params: Record<string, unknown>, opts: HandoffMet
  */
 async function placeInRow(tabId: string, params: Record<string, unknown>, me: string | undefined) {
   const index = tabIndexOf(params.tabIndex);
-  if (index === null || !me) return;
+  if (index === null || !me || ownerOf(owners.value, tabId, Date.now()) !== me) return;
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   if (tab && tabPinnedOf(params.tabPinned) && !tab.pinned && !tab.group && !tab.private && !tab.agent) {
     await dispatch({ type: "pin", id: tabId, pinned: true });
   }
   const now = Date.now();
-  const order = rowOrder(tabs.value.tabs, tabId, index, (id) => ownerOf(owners.value, id, now) === me);
+  const held = owners.value;
+  if (ownerOf(held, tabId, now) !== me) return;
+  const order = rowOrder(tabs.value.tabs, tabId, index, (id) => ownerOf(held, id, now) === me);
   if (order !== null) await dispatch({ type: "moveTo", id: tabId, order });
 }

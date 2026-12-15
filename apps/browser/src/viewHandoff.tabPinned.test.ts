@@ -11,7 +11,10 @@ import type { Tab, TabsState } from "./core/types";
 const tabs = signal<TabsState>({ tabs: [], groups: [], activeId: null, rev: 0 });
 const owners = signal<Record<string, { instance: string; at: number }>>({});
 const pages = signal<Record<string, unknown>>({});
-const activate = vi.fn(), openTab = vi.fn(), takePage = vi.fn(async () => {}), openBrowserView = vi.fn();
+const activate = vi.fn(), openTab = vi.fn(), openBrowserView = vi.fn();
+const takePage = vi.fn(async (id: string) => {
+  owners.value = { ...owners.value, [id]: { instance: "b", at: Date.now() } };
+});
 const dispatch = vi.fn(async (...actions: TabAction[]) => { tabs.value = actions.reduce(tabsReducer, tabs.value); return tabs.value; });
 vi.mock("./pages", () => ({ owners, pages, takePageCommitted: takePage }));
 vi.mock("./state", () => ({ tabs, dispatch, refreshTabs: async () => {} }));
@@ -62,6 +65,46 @@ describe("a take-over with tabPinned", () => {
     expect(takePage.mock.invocationCallOrder[0]).toBeLessThan(dispatch.mock.invocationCallOrder[0] ?? 0);
     expect(ids()).toEqual(["p", "t", "q", "r", "x"]);
     expect(pinnedIds()).toEqual(["p", "t", "q"]);
+  });
+
+  it.each(["other pane", "no confirmed owner"] as const)("skips the old placement when the settled take leaves %s", async (outcome) => {
+    const original = tabs.value;
+    takePage.mockImplementationOnce(async () => {
+      held({ p: "b", q: "b", r: "b", x: "n", ...(outcome === "other pane" ? { t: "c" } : {}) });
+    });
+
+    await back({ tabIndex: 0, tabPinned: true });
+
+    expect(takePage).toHaveBeenCalledExactlyOnceWith("t");
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(tabs.value).toBe(original);
+  });
+
+  it("does not reorder the tab after the pin reply when it is now in another pane", async () => {
+    let startedPin!: () => void, releasePin!: () => void;
+    const pinStarted = new Promise<void>((resolve) => { startedPin = resolve; });
+    const pinReply = new Promise<void>((resolve) => { releasePin = resolve; });
+    dispatch.mockImplementationOnce(async (...actions) => {
+      tabs.value = actions.reduce(tabsReducer, tabs.value);
+      startedPin();
+      await pinReply;
+      return tabs.value;
+    });
+    const returning = back({ tabIndex: 0, tabPinned: true });
+    try {
+      await Promise.race([pinStarted, returning]);
+      expect(takePage).toHaveBeenCalledExactlyOnceWith("t");
+      expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: "pin", id: "t", pinned: true });
+      expect(owners.value.t.instance).toBe("b");
+      held({ p: "b", q: "b", r: "b", x: "n", t: "c" });
+    } finally {
+      releasePin();
+      await returning;
+    }
+
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(ids()).toEqual(["p", "q", "t", "r", "x"]);
+    expect(pinnedIds()).toEqual(["p", "q", "t"]);
   });
 
   it("clamps the place to the row's pinned tabs", async () => {

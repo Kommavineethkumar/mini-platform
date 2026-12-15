@@ -8,7 +8,10 @@ import { rowOrder, tabIndexOf } from "./core/tabPlace";
 const tabs = signal<{ tabs: { id: string; url: string }[] }>({ tabs: [] });
 const owners = signal<Record<string, { instance: string; at: number }>>({});
 const pages = signal<Record<string, unknown>>({});
-const activate = vi.fn(), openTab = vi.fn(), takePage = vi.fn(async () => {}), openBrowserView = vi.fn();
+const activate = vi.fn(), openTab = vi.fn(), openBrowserView = vi.fn();
+const takePage = vi.fn(async (id: string) => {
+  owners.value = { ...owners.value, [id]: { instance: "b", at: Date.now() } };
+});
 const dispatch = vi.fn(async () => tabs.value);
 vi.mock("./pages", () => ({ owners, pages, takePageCommitted: takePage }));
 vi.mock("./state", () => ({ tabs, dispatch, refreshTabs: async () => {} }));
@@ -55,6 +58,17 @@ describe("a take-over with tabIndex", () => {
     expect(takePage).toHaveBeenCalledWith("t");
     expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: "moveTo", id: "t", order: 1 }); // between p and q
     expect(takePage.mock.invocationCallOrder[0]).toBeLessThan(dispatch.mock.invocationCallOrder[0] ?? 0);
+  });
+
+  it("does not reorder a returning tab now in another pane", async () => {
+    takePage.mockImplementationOnce(async () => {
+      held({ p: "b", q: "b", x: "n", r: "b", t: "c" });
+    });
+
+    await back({ tabIndex: 0 });
+
+    expect(takePage).toHaveBeenCalledExactlyOnceWith("t");
+    expect(dispatch).not.toHaveBeenCalled();
   });
 
   it("clamps the place to the row this view holds now", async () => {
