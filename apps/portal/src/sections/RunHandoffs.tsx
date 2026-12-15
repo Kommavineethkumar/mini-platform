@@ -116,11 +116,13 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
             {rows.map((offer) => {
               const person = direction === "received" ? offer.from : offer.to;
               const status = offer.status === "offered" && offer.expiresAt <= now ? "expired" : offer.status;
+              const waitingPastDeadline = status === "expired" && offer.status === "offered" &&
+                unconfirmed.current.get(offer.id) === offer.version;
               return (
                 <li class="portal-row" key={offer.id}>
                   <button type="button" class="portal-rowbtn" aria-current={offer.id === open?.id ? "true" : undefined} onClick={() => reviewOffer(offer.id)}>
                     <span style={{ flex: 1 }}><b>{offer.task}</b><span class="muted" style={{ display: "block" }}>{direction === "received" ? "From" : "To"} {person.name ?? s.nameOf(person.id)}</span></span>
-                    <Pill kind={status === "offered" ? "warn" : "neutral"}>{handoffStatus[status]}</Pill>
+                    <Pill kind={status === "offered" ? "warn" : "neutral"}>{waitingPastDeadline ? "Check decision" : handoffStatus[status]}</Pill>
                   </button>
                 </li>
               );
@@ -188,6 +190,7 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
   const recipient = bare(offer.to.id) === bare(s.me.user.id);
   const sender = bare(offer.from.id) === bare(s.me.user.id);
   const missingEvidence = offer.evidence.some((item) => item.accessible !== true);
+  const canCheckDecision = decisionUnconfirmed && offer.status === "offered";
   const disabled = busy || refreshing || decisionPending || decisionUnconfirmed;
   const recipientWorkspace = s.org.workspaces?.find((ws) => ws.projects.some((p) => bare(p.id) === offer.projectId));
 
@@ -216,7 +219,7 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
   }
 
   async function checkDecision() {
-    if (!live.current || !currentReview() || !decisionUnconfirmed || deciding.current || decisionPending) return;
+    if (!live.current || !currentReview() || !canCheckDecision || deciding.current || decisionPending) return;
     deciding.current = true; setBusy(true); setError(null);
     try {
       const exact = await api.checkRunHandoffDecision(account, offer);
@@ -275,7 +278,8 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
   };
 
   return (
-    <Section title={offer.task} sub={status === "offered" ? `Respond by ${fmtTime(offer.expiresAt)}` : handoffStatus[status]} gap={10}>
+    <Section title={offer.task} sub={status === "offered" ? `Respond by ${fmtTime(offer.expiresAt)}`
+      : canCheckDecision ? "Response window ended. Check what Portal recorded." : handoffStatus[status]} gap={10}>
       {offer.note && <div style={{ whiteSpace: "pre-wrap" }}>{offer.note}</div>}
       {offer.completedSteps.length > 0 && <div><b>Completed steps</b><ul>{offer.completedSteps.map((item) => <li key={item.id}>{item.title}</li>)}</ul></div>}
       {offer.evidence.length > 0 && <div><b>Shared evidence</b><ul>{offer.evidence.map((item) => (
@@ -322,7 +326,7 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
           : <><p role="alert">Shared evidence could not be confirmed.</p>
             <Button size="sm" onClick={() => void openEvidence(evidence.id, evidence.request)}>Retry shared evidence</Button></>}
       </Sheet>}
-      {decisionUnconfirmed && status === "offered" && <>
+      {canCheckDecision && <>
         <p role="status">Portal did not confirm this handoff decision. Check what Portal recorded without sending it again.</p>
         <Button size="sm" disabled={busy || refreshing || decisionPending} onClick={() => void checkDecision()}>Check handoff decision</Button>
       </>}

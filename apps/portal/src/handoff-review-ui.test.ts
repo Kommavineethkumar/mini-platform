@@ -13,11 +13,13 @@ import { RunHandoffs } from "./sections/RunHandoffs";
 import type { RunHandoff } from "./runHandoffs";
 import { clearPortalGetCache } from "./portal";
 
-const fx = vi.hoisted(() => ({ request: vi.fn(), fresh: vi.fn(), go: vi.fn(), openView: vi.fn(), account: "receipt-fixture", org: "org", user: "recipient" }));
+const fx = vi.hoisted(() => ({ request: vi.fn(), fresh: vi.fn(), go: vi.fn(), openView: vi.fn(), account: "receipt-fixture", org: "org", user: "recipient", tick: undefined as (() => void) | undefined }));
 vi.mock("./session", () => ({ useSession: () => ({
   account: fx.account, org: { id: fx.org, workspaces: [{ id: "workspace", projects: [{ id: "project" }] }] }, me: { user: { id: fx.user } }, nameOf: () => "Teammate", go: fx.go,
 }) }));
-vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<typeof import("@mini/sdk")>()), mini: { request: fx.fresh, portal: { request: fx.request }, ui: { openView: fx.openView } } }));
+vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<typeof import("@mini/sdk")>()), mini: { request: fx.fresh, portal: { request: fx.request }, ui: { openView: fx.openView },
+  activeInterval: (tick: () => void) => { fx.tick = tick; return () => { if (fx.tick === tick) fx.tick = undefined; }; },
+} }));
 const root = document.createElement("div");
 let offer: RunHandoff;
 
@@ -292,6 +294,67 @@ it("checks the exact handoff after a lost decision reply, even if the inbox stil
   expect(fx.fresh.mock.calls.filter(([, route]) => route.endsWith("/handoffs/handoff"))).toEqual(Array.from({ length: 3 }, () =>
     ["GET", "/api/v1/portal/receipt-fixture/orgs/org/handoffs/handoff", undefined, { cache: "no-store" }]));
   expect(fx.openView).not.toHaveBeenCalled();
+});
+
+it.each(["accepted", "expired"] as const)("P3728 checks a lost handoff decision after the local deadline: %s", async (outcome) => {
+  const original = offer;
+  const receiptReads = () => fx.fresh.mock.calls.filter(([, route]) => route.endsWith("/handoffs/handoff"));
+  let listed = original;
+  fx.request.mockImplementation(async (_account, method) => {
+    if (method === "POST") throw { status: 503, message: "Synthetic reply lost" };
+    return { received: [listed], sent: [] };
+  });
+  await open(); await choose("Release notes"); await select(0, "Casual");
+  await click("Accept handoff");
+  await vi.waitFor(() => expect(button("Refresh handoffs")?.disabled).toBe(false));
+  expect(button("Check handoff decision")).toBeDefined();
+  expect(posts()).toHaveLength(1);
+  const clock = vi.spyOn(Date, "now").mockReturnValue(original.expiresAt + 1);
+  try {
+    const tick = fx.tick;
+    if (!tick) throw new Error("The rendered handoff clock did not subscribe");
+    await act(() => tick());
+    expect(button("Check handoff decision"), "The local deadline must not hide the exact receipt check").toBeDefined();
+    expect(root.textContent).toContain("Response window ended. Check what Portal recorded.");
+    expect(button("Accept handoff")).toBeUndefined();
+    expect(button("Decline handoff")).toBeUndefined();
+    expect(receiptReads()).toHaveLength(0);
+
+    const stale = button("Check handoff decision"), sent = button("Sent");
+    if (!stale || !sent) throw new Error("Expected current review controls");
+    await act(() => { sent.click(); stale.click(); });
+    expect(receiptReads()).toHaveLength(0);
+    await click("Received"); await choose("Release notes");
+
+    const recorded: RunHandoff = outcome === "accepted"
+      ? { ...original, status: "accepted", version: 2, choice: "Casual" }
+      : { ...original, status: "expired" };
+    fx.fresh.mockResolvedValueOnce({ handoff: { ...recorded, projectId: "another-project" } });
+    await click("Check handoff decision");
+    await waitText("Could not confirm this handoff decision");
+    expect(root.textContent).not.toContain("No Agent run was started");
+    expect(button("Accept handoff")).toBeUndefined();
+
+    fx.fresh.mockResolvedValueOnce({ handoff: recorded });
+    const check = button("Check handoff decision");
+    await act(() => { check?.click(); check?.click(); });
+    if (outcome === "accepted") {
+      await waitText("Portal recorded the handoff. No Agent run was started");
+      expect(root.textContent).toContain("Casual");
+      expect(button("Check handoff decision")).toBeUndefined();
+    } else {
+      await waitText("Portal reports that this offer expired. Nothing was resent.");
+      expect(root.textContent).not.toContain("Portal recorded the handoff");
+      listed = recorded;
+      await click("Refresh handoffs");
+      await vi.waitFor(() => expect(button("Check handoff decision")).toBeUndefined());
+      expect(root.textContent).toContain("Expired");
+    }
+    expect(receiptReads()).toEqual(Array.from({ length: 2 }, () =>
+      ["GET", "/api/v1/portal/receipt-fixture/orgs/org/handoffs/handoff", undefined, { cache: "no-store" }]));
+    expect(posts()).toHaveLength(1);
+    expect(fx.openView).not.toHaveBeenCalled();
+  } finally { clock.mockRestore(); }
 });
 
 it("retires an old Portal handoff decision while refreshing its status", async () => {
