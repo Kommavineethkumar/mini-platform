@@ -574,8 +574,8 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 @media (forced-colors: active) { .tb-in-row[aria-current="true"] { outline: 1px solid CanvasText; } .tb-in-notice, .tb-in-mention { border: 1px solid CanvasText; } }
 
 /* Hooks for the sheets: a quiet "More details" style disclosure, and comment actions that show on hover or focus. */
-.tb .set-disc > summary { cursor: pointer; color: var(--muted); font-size: var(--fs-sm); min-height: var(--icon-hit); display: flex; align-items: center; }
-.tb .set-disc > summary[hidden] { display: none; }
+.set-disc > summary { cursor: pointer; color: var(--muted); font-size: var(--fs-sm); min-height: var(--icon-hit); display: flex; align-items: center; }
+.set-disc > summary[hidden] { display: none; }
 .cm .cm-acts > :not(.has) { opacity: 0; }
 .cm:hover .cm-acts > *, .cm:focus-within .cm-acts > * { opacity: 1; }
 @media (hover: none) { .cm .cm-acts > * { opacity: 1; } }
