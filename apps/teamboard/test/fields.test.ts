@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import worker from "../src/worker";
 import { mini } from "@mini/sdk";
 import { boardApi } from "../src/portal";
-import { sidebarEntries, dueTime, resetSidebarState, syncSidebar } from "../src/sidebar";
+import { sidebarEntries, dueTime, publishSidebar, resetSidebarState, syncSidebar } from "../src/sidebar";
 import {
   applyFieldFilter, cardFieldDefs, cleanSetup, fieldChoices, fieldsPatch, groupTasks, matchesField, matchesFieldFilter, missingRequired, moveEntry,
   NEW_ID, sampleValue, setupProblems, slimFields, slugId, valueWords,
@@ -214,6 +214,94 @@ describe("my tasks in the shell's sidebar", () => {
     ...task({}), workspaceId: "ws_1", title: "Task", due: null, done: false, columnName: "Doing",
     scope: { workspace: { id: "ws_1", name: "Engineering" }, project: null }, ...p,
   });
+  it.each(["restores the last acknowledged rows", "retires a queued publication across scope loss", "deduplicates an ordinary acknowledgement"] as const)(
+    "keeps the latest scope and settled rows when publishing My Tasks: %s", async scenario => {
+      resetSidebarState();
+      const home = { account:"acct", org:"org1", workspace:"acct/ws_1", project:"acct/p1" };
+      let shown: typeof mini.context = home;
+      const context = vi.spyOn(mini, "context", "get").mockImplementation(() => shown);
+      let emit: ((value: typeof mini.context) => void) | undefined;
+      const watch = vi.spyOn(mini, "on").mockImplementation((event, listener) => {
+        if (event === "context") emit = listener as unknown as typeof emit;
+        return () => { emit = undefined; };
+      });
+      const setContext = (ctx: typeof mini.context) => { shown = ctx; emit?.(ctx); };
+      let settle!: () => void;
+      const held = new Promise<void>(resolve => { settle = resolve; });
+      let shellRows: string[] = [];
+      const set = vi.spyOn(mini.sidebar, "set").mockImplementation(async entries => {
+        if (!entries.length) await held;
+        shellRows = entries.map(row => row.title);
+        return entries.length;
+      });
+      const original = [mine({ id:"exact", title:"Shared task assigned to me" })];
+      try {
+        await publishSidebar(original, home);
+        expect(shellRows).toEqual([original[0]!.title]);
+        if (scenario === "deduplicates an ordinary acknowledgement") {
+          await Promise.all([publishSidebar(original, home), publishSidebar(original, home)]);
+          expect(set).toHaveBeenCalledTimes(1);
+          expect(shellRows).toEqual([original[0]!.title]);
+          return;
+        }
+
+        const withdrawing = publishSidebar([], home);
+        await vi.waitFor(() => expect(set).toHaveBeenCalledTimes(2));
+        expect(shellRows).toEqual([original[0]!.title]);
+        const lost = scenario === "retires a queued publication across scope loss";
+        const latest = lost ? [mine({ id:"temporary", title:"Retired view assignment" })] : original;
+        const returning = publishSidebar(latest, home);
+        const repeated = lost ? Promise.resolve() : publishSidebar(original, home);
+        if (lost) {
+          setContext({ ...home, workspace:"acct/other" });
+          setContext(home);
+        }
+        settle();
+        await Promise.all([withdrawing, returning, repeated]);
+        const writes = set.mock.calls.map(([entries]) => entries.map(entry => entry.title));
+        if (lost) {
+          expect(writes, "a queued set must not be sent after leaving that context, even if it returns").toEqual([[original[0]!.title], []]);
+          expect(shellRows).toEqual([]);
+          await publishSidebar(original, home);
+          expect(shellRows).toEqual([original[0]!.title]);
+        } else {
+          expect(shellRows, "the settled Shell list must restore the now-current assignment").toEqual([original[0]!.title]);
+          expect(writes).toEqual([[original[0]!.title], [], [original[0]!.title]]);
+        }
+      } finally {
+        settle();
+        resetSidebarState();
+        set.mockRestore();
+        watch.mockRestore();
+        context.mockRestore();
+      }
+    },
+  );
+
+  it("does not bypass a refused My Tasks sidebar capability during a queued publication", async () => {
+    resetSidebarState();
+    const ctx = { account:"acct", org:"org1", workspace:"acct/ws_1", project:"acct/p1" };
+    const view = vi.spyOn(mini, "context", "get").mockReturnValue(ctx);
+    const watch = vi.spyOn(mini, "on").mockReturnValue(() => {});
+    let refuse!: (error: Error) => void;
+    const held = new Promise<number>((_resolve, reject) => { refuse = reject; });
+    const set = vi.spyOn(mini.sidebar, "set").mockReturnValueOnce(held).mockResolvedValue(1);
+    try {
+      const first = publishSidebar([mine({ id:"first" })], ctx);
+      await vi.waitFor(() => expect(set).toHaveBeenCalledTimes(1));
+      const second = publishSidebar([mine({ id:"later" })], ctx);
+      refuse(Object.assign(new Error("Sidebar capability not granted"), { code:"capability_not_granted" }));
+      await Promise.all([first, second]);
+      expect(set, "a refused sidebar capability blocks the queued replacement").toHaveBeenCalledTimes(1);
+    } finally {
+      refuse(new Error("Fixture ended"));
+      resetSidebarState();
+      set.mockRestore();
+      watch.mockRestore();
+      view.mockRestore();
+    }
+  });
+
   it("does not republish stale assigned tasks after a newer sidebar refresh", async () => {
     vi.useFakeTimers();
     resetSidebarState();

@@ -37,23 +37,67 @@ let last = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let lastKey = "";
 let syncVersion = 0;
+let publication = 0;
+let publishing = Promise.resolve();
+let visit = 0;
+let stopContext: (() => void) | undefined;
+
+const keyOf = (ctx: Ctx) => JSON.stringify([ctx.account, ctx.org, ctx.workspace, ctx.project]);
+function sidebarContext(): Ctx | undefined {
+  try { return mini.context; } catch { return undefined; }
+}
+
+function watchSidebarContext() {
+  const initial = sidebarContext();
+  if (initial && !stopContext) {
+    let key = keyOf(initial);
+    stopContext = mini.on("context", context => {
+      const next = keyOf(context);
+      if (next === key) return;
+      key = next;
+      visit++;
+      syncVersion++;
+      lastKey = "";
+    });
+  }
+  return initial;
+}
 
 /** Publishes my open tasks. Quiet when the host has no sidebar capability; at most one call per few seconds unless `force`. */
 export function publishSidebar(tasks: MyTask[], ctx: Ctx): Promise<void> {
   if (off) return Promise.resolve();
+  const active = watchSidebarContext();
+  const scope = keyOf(ctx);
+  if (active && keyOf(active) !== scope) return Promise.resolve();
   syncVersion++;
+  const exact = ++publication, fromVisit = visit;
+  const current = () => {
+    const shown = sidebarContext();
+    return fromVisit === visit && (shown ? keyOf(shown) === scope : !active);
+  };
   const entries = sidebarEntries(tasks, bare(ctx.workspace), dayString(new Date()));
-  const key = JSON.stringify(entries);
-  if (key === lastKey) return Promise.resolve();
-  return mini.sidebar.set(entries).then(
-    () => { lastKey = key; },
-    (e: { code?: string }) => { if (e?.code === "capability_not_declared" || e?.code === "capability_not_granted" || e?.code === "not_supported" || e?.code === "not_found") off = true; },
-  );
+  const key = JSON.stringify([scope, entries]);
+  // Compare to the last settled list only after an older set has finished.
+  publishing = publishing.then(async () => {
+    if (off || exact !== publication || !current() || key === lastKey) return;
+    try {
+      await mini.sidebar.set(entries);
+      if (current()) lastKey = key;
+    } catch (e) {
+      if (!current()) return;
+      lastKey = "";
+      const code = (e as { code?: string } | null)?.code;
+      if (code === "capability_not_declared" || code === "capability_not_granted" || code === "not_supported" || code === "not_found") off = true;
+    }
+  });
+  return publishing;
 }
 
 /** Reads my tasks and publishes them. Debounced: call it after changes; `force` skips the wait. */
 export function syncSidebar(api: BoardApi, ctx: Ctx, force = false): Promise<void> {
   if (off) return Promise.resolve();
+  const active = watchSidebarContext();
+  if (active && keyOf(active) !== keyOf(ctx)) return Promise.resolve();
   const version = ++syncVersion;
   const run = async () => {
     if (version !== syncVersion) return;
@@ -79,5 +123,8 @@ export function onSidebarActivate(open: (taskId: string) => boolean | undefined)
 
 /** Test hook: forget what was published and whether the host refused. */
 export function resetSidebarState(): void {
-  syncVersion++; off = false; last = 0; lastKey = ""; if (timer) clearTimeout(timer); timer = undefined;
+  syncVersion++; visit++; publication++; off = false; last = 0; lastKey = "";
+  publishing = Promise.resolve();
+  stopContext?.(); stopContext = undefined;
+  if (timer) clearTimeout(timer); timer = undefined;
 }
