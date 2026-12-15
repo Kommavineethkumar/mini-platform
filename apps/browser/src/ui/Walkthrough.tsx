@@ -7,11 +7,13 @@ import { signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Dialog, Field, Icon } from "@mini/kit";
 import { inspectTeamRoomRecovery, type TeamRoomRecoveryState } from "@mini/sdk";
-import { followPhase, followTarget, landingProblem, stepFrom, stepTab, walkthroughProblem, type FollowState, type WalkthroughMeta, type WalkthroughPerson, type WalkthroughStep } from "../core/walkthrough";
+import { followPhase, followTarget, landingProblem, stepFrom, stepTab, walkthroughProblem, type FollowState, type WalkthroughAccess, type WalkthroughMeta, type WalkthroughPerson, type WalkthroughStep } from "../core/walkthrough";
 import { hostOf } from "../core/url";
+import { STORE_PREFIX, validKey } from "../core/identity";
 import { mini } from "../mini";
 import { evalIn, findIn, navigate, pages, waitLoaded, webviewIdOf } from "../pages";
-import { activeTab, tabs } from "../state";
+import { activeTab, commitReviewedBackgroundTab, tabs } from "../state";
+import { profiles, projectsSupported } from "../profileState";
 import { activate, copyText, openTab } from "../tabActions";
 import { wv } from "../webview";
 import {
@@ -102,7 +104,10 @@ interface PresenterSession { role: "presenter"; context: string; room: Walkthrou
  * Flow BRW-26: the tabs this walkthrough opened, by the page they were opened for (address without its #fragment). Each shared page
  * opens in its own tab; a step back to a page already opened goes to that tab again instead of opening another.
  */
-interface FollowNavigation { tab: string | null; opening: boolean; pages: Map<string, { id: string; url: string }> }
+interface FollowNavigation {
+  tab: string | null; opening: boolean; pages: Map<string, { id: string; url: string }>;
+  recap?: ReturnType<typeof pausedRecap>;
+}
 
 interface TeammateSession { role: "teammate"; context: string; invite: WalkthroughInvite; room: WalkthroughRoom; follower: Follower; state: FollowState; stop: () => void; nav: FollowNavigation }
 
@@ -130,6 +135,109 @@ const following = (follower: Follower) => {
   const active = session.value;
   return active?.role === "teammate" && active.follower === follower && active.context === walkthroughContext();
 };
+
+type RecapStep = Pick<WalkthroughStep, "seq" | "title" | "url">;
+type RecapShelf = { era: object; steps: readonly RecapStep[] };
+const MAX_RECAP_STEPS = 12;
+
+function pausedRecap(room: WalkthroughRoom, follower: Follower, invite: WalkthroughInvite) {
+  const observer = room.liveSnapshot;
+  const binding = walkthroughBinding(mini.context, room.scope);
+  if (!observer || !binding || binding.person === invite.presenter || room.name !== invite.room) return;
+  const owner = walkthroughBindingKey(binding);
+  const inScope = () => {
+    if (!following(follower) || !room.capabilities.canRead || !sameWalkthroughBinding(binding)) return false;
+    const joined = walkthroughBinding(mini.context, room.scope);
+    return !!joined && walkthroughBindingKey(joined) === owner;
+  };
+  const observe = () => {
+    if (!inScope()) return;
+    const snapshot = observer.read();
+    if (!snapshot?.current()) return;
+    const [meta, access, step] = snapshot.rows;
+    if (!meta || !access || !step || meta.id !== "meta" || access.id !== "access" || step.id !== "step" ||
+        [meta, access, step].some(row => row.by !== invite.presenter || walkthroughProblem(row.id, row.value) !== null)) return;
+    const { started, ended } = meta.value as WalkthroughMeta;
+    const guests = (access.value as WalkthroughAccess).guests;
+    if (!Number.isSafeInteger(started) || ended !== undefined || !guests.some(guest => guest.id === binding.person)) return;
+    const { seq, title, url } = step.value as WalkthroughStep;
+    // Keep neither the room snapshot nor shared selection/highlight data.
+    return { era: snapshot.era, continuity: snapshot.continuity, fence: JSON.stringify([snapshot.generation, started, meta.seq, access.seq]),
+      step: { seq, title, url } };
+  };
+  let source: { tabId: string; openedAt: number; profile: string | null; continuity: object; fence: string } | undefined;
+  let rows: readonly RecapStep[] = [];
+  let refreshing = false;
+  const shelf = signal<RecapShelf>();
+  const opening = signal(false);
+  const retire = () => { source = undefined; rows = []; shelf.value = undefined; };
+  const matches = (now: NonNullable<ReturnType<typeof observe>>) =>
+    source?.continuity === now.continuity && source.fence === now.fence;
+  const profileCurrent = () => {
+    if (!source) return false;
+    const tab = tabs.value.tabs.find(row => row.id === source?.tabId);
+    const profile = source.profile;
+    return !!tab && !tab.private && !tab.agent && !tab.peek &&
+      tab.openedAt === source.openedAt && (tab.profile ?? null) === profile &&
+      (profile === null || (projectsSupported.value && profiles.value.some(p => STORE_PREFIX + p.key === profile)));
+  };
+  const paused = () => {
+    const s = follower.state();
+    return s.mode === "exploring" && s.access === "invited" && !s.ended;
+  };
+  const sync = () => {
+    const s = follower.state();
+    if (!inScope() || s.access !== "invited" || s.ended) { retire(); return; }
+    if (!paused()) { rows = []; shelf.value = undefined; return; }
+    if (refreshing) return;
+    const now = observe();
+    if (!now || !matches(now) || !profileCurrent()) { retire(); return; }
+    const last = rows.at(-1);
+    if (last && (now.step.seq < last.seq ||
+        (now.step.seq === last.seq && (now.step.url !== last.url || now.step.title !== last.title)))) {
+      retire();
+      return;
+    }
+    if (!last || now.step.seq > last.seq) rows = [...rows.slice(-(MAX_RECAP_STEPS - 1)), now.step];
+    // One isolated full reply is not proof of continuity on an older or recovered presenter connection.
+    if (rows.length >= 2 && shelf.peek()?.era !== now.era) shelf.value = { era: now.era, steps: rows };
+  };
+  const off = observer.subscribe(phase => {
+    refreshing = phase === "refreshing";
+    if (phase === "retired") retire();
+    else if (refreshing) shelf.value = undefined;
+    else sync();
+  });
+  const view = () => {
+    const reviewed = shelf.value;
+    const now = reviewed && !refreshing && paused() && profileCurrent() && observe();
+    return reviewed && now && matches(now) && reviewed.era === now.era ? reviewed : undefined;
+  };
+  return {
+    sync, view, opening,
+    stop() { off(); retire(); },
+    noteLiveTab(step: WalkthroughStep, tabId: string) {
+      const now = observe();
+      const tab = tabs.peek().tabs.find(row => row.id === tabId);
+      if (paused() || !now || now.step.seq !== step.seq || now.step.url !== step.url ||
+          !tab || tab.private || tab.agent || tab.peek || typeof tab.openedAt !== "number" ||
+          (tab.profile !== undefined && (!tab.profile.startsWith(STORE_PREFIX) || !validKey(tab.profile.slice(STORE_PREFIX.length))))) return;
+      source = { tabId, openedAt: tab.openedAt, profile: tab.profile ?? null, continuity: now.continuity, fence: now.fence };
+    },
+    async open(reviewed: RecapShelf, step: RecapStep) {
+      const current = () => view() === reviewed && reviewed.steps.includes(step);
+      if (opening.peek() || !current() || !source) return;
+      const profile = source.profile;
+      opening.value = true;
+      try {
+        const opened = await commitReviewedBackgroundTab(step.url, profile, current);
+        if (!opened && current()) mini.ui.toastError("Mini could not open this step in a new tab.");
+      } catch {
+        if (current()) mini.ui.toastError("Mini could not open this step in a new tab.");
+      } finally { opening.value = false; }
+    },
+  };
+}
 
 const withoutHash = (url: string) => url.split("#")[0];
 
@@ -210,6 +318,7 @@ async function openStep(room: WalkthroughRoom, follower: Follower, nav: FollowNa
     if (problem) follower.failed(step.seq, problem);
     else {
       nav.pages.set(withoutHash(step.url), { id: tabId, url: visit.url });
+      nav.recap?.noteLiveTab(step, tabId);
       follower.opened(step.seq);
       if (step.highlight) await findIn(tabId, step.highlight).catch(() => undefined);
     }
@@ -222,14 +331,16 @@ async function openStep(room: WalkthroughRoom, follower: Follower, nav: FollowNa
 }
 
 function startFollowing(room: WalkthroughRoom, follower: Follower, context: string, invite: WalkthroughInvite): TeammateSession {
-  const nav: FollowNavigation = { tab: null, opening: false, pages: new Map() };
+  const nav: FollowNavigation = { tab: null, opening: false, pages: new Map(), recap: pausedRecap(room, follower, invite) };
   const stop = follower.subscribe((state) => {
     const current = session.value;
     if (current?.role !== "teammate" || !following(follower)) return;
     setSession({ ...current, state });
+    nav.recap?.sync();
     void openStep(room, follower, nav);
   });
-  return { role: "teammate", context, invite, room, follower, state: follower.state(), stop, nav };
+  return { role: "teammate", context, invite, room, follower, state: follower.state(),
+    stop: () => { nav.recap?.stop(); stop(); }, nav };
 }
 
 function leave() {
@@ -907,7 +1018,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
     setBusy(true); setError(null);
     let room: WalkthroughRoom | null = null;
     try {
-      room = await openWalkthroughRoom(mini.collab, invite.room);
+      room = await openWalkthroughRoom(mini.collab, invite.room, { observeSteps: true });
       if (!canConnect()) { room.close(); return; }
       const follower = follow(room, invite.presenter);
       const started = startFollowing(room, follower, context, invite);
@@ -1307,6 +1418,8 @@ function TeammateBar({ s }: { s: TeammateSession }) {
       if (following(follower)) setSaving(false);
     }
   };
+  const recap = s.nav.recap;
+  const reviewed = recap?.view();
   return (
     <section aria-label="Live walkthrough">
       <div class="prompt-bar">
@@ -1321,6 +1434,16 @@ function TeammateBar({ s }: { s: TeammateSession }) {
         {canFollow && binding && <Button size="sm" disabled={saving} onClick={() => void remember()}>Remember walkthrough</Button>}
         <Button size="sm" onClick={leave}>{over ? "Close" : "Leave"}</Button>
       </div>
+      {recap && reviewed && <details aria-label="Walkthrough recap" class="br-note">
+        <summary>Review {reviewed.steps.length} observed steps</summary>
+        <ol>{reviewed.steps.map(step => <li key={step.seq} value={step.seq}>
+          <button type="button" class="btn sm" aria-disabled={recap.opening.value}
+            onClick={event => {
+              if (event.currentTarget.closest("details")?.open) void recap.open(reviewed, step);
+            }}>Open step {step.seq} in a new tab</button>
+          {" "}{step.title} · {hostOf(step.url)}
+        </li>)}</ol>
+      </details>}
       {blocked && !over && (
         <Banner class="br-note" layout="bleed" tone="warn" role="alert"
           action={state.mode === "following" ? <Button size="sm" onClick={retryBlocked}>Try again</Button> : undefined}>

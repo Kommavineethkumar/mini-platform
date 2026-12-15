@@ -17,8 +17,10 @@ export type WalkthroughRoom = CollabRoom<WalkthroughEntry, never>;
 type Room = Pick<WalkthroughRoom, "scope" | "get" | "update" | "presence" | "setPresence" | "subscribe" | "close">;
 
 /** Opens (or joins) the walkthrough room `name` in the app's current team scope. */
-export const openWalkthroughRoom = (collab: MiniCollab, name: string): Promise<WalkthroughRoom> =>
-  collab.room<WalkthroughEntry, never>(name, { validate: walkthroughProblem });
+export const openWalkthroughRoom = (collab: MiniCollab, name: string, options?: { observeSteps: true }): Promise<WalkthroughRoom> =>
+  collab.room<WalkthroughEntry, never>(name, {
+    validate: walkthroughProblem, ...(options?.observeSteps ? { liveSnapshotIds: ["meta", "access", "step"] } : {}),
+  });
 
 /** A fresh room name, so two walkthroughs in one project never share a room. */
 export const newWalkthroughRoomName = (): string => `walkthrough-${crypto.randomUUID().slice(0, 13)}`;

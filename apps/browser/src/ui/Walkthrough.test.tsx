@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createCollabRoom, MiniApiError, type CollabHost, type CollabRoomOptions, type Kv } from "@mini/sdk";
 import { guardedHostFixture } from "../../../../tools/e2e/guarded-host-fixture";
+import { fakeCollabHost, fakePortal } from "../../../../sdk/js/test/harness";
+import { profiles } from "../profileState";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -10,7 +12,9 @@ import { capabilitiesFor, collabScopeKey, type CollabScope, type MiniEvent } fro
 import { walkthroughProblem, type WalkthroughEntry, followReducer, followTarget, initialFollow, type FollowAction, type FollowState, type WalkthroughPerson, type WalkthroughStep } from "../core/walkthrough";
 import type { Follower, FollowerView, Presenter, WalkthroughRoom } from "../walkthroughRoom";
 
-interface FakeTab { id: string; url: string; title: string; private: boolean }
+interface FakeTab { id: string; url: string; title: string; private: boolean; openedAt?: number; profile?: string }
+let syntheticTabProfile: string | undefined;
+const commitReviewedBackgroundTab = vi.fn<(url: string, profile: string | null, current: () => boolean) => Promise<string | undefined>>();
 const activeTab = signal<FakeTab | null>(null);
 const tabs = signal<{ tabs: FakeTab[] }>({ tabs: [] });
 const pages = signal<Record<string, { failed?: string; wvId?: string; loadStart?: number; loadCompletion?: number; loading?: boolean }>>({});
@@ -27,7 +31,8 @@ const network = vi.fn(async (_id: string, _a: { since?: number; limit?: number }
 // The first walkthrough tab is "w"; each further page opens in its own tab ("w2", "w3", …, flow BRW-26).
 const openTab = vi.fn(async (url: string, opts: { private?: boolean }): Promise<string> => {
   const id = tabs.value.tabs.some((t) => t.id === "w") ? `w${tabs.value.tabs.length + 1}` : "w";
-  tabs.value = { tabs: [...tabs.value.tabs, { id, url, title: "", private: !!opts.private }] };
+  tabs.value = { tabs: [...tabs.value.tabs, { id, url, title: "", private: !!opts.private, openedAt: tabs.value.tabs.length + 1,
+    ...(syntheticTabProfile ? { profile: syntheticTabProfile } : {}) }] };
   return id;
 });
 const activate = vi.fn(async (): Promise<void> => undefined);
@@ -56,7 +61,7 @@ const follow = vi.fn((_room?: unknown, _presenter?: string, options?: { paused?:
   if (options?.paused) follower.explore();
   return follower;
 });
-const openRoom = vi.fn(async (_collab?: unknown, _name?: string) => room);
+const openRoom = vi.fn(async (_collab?: unknown, _name?: string, _options?: { observeSteps: true }) => room);
 const presentRoom = vi.fn(async () => presenter);
 
 const originalContext = { account:"acct-a", org:"org-a", workspace:"ws-a", project:"project-a" };
@@ -91,7 +96,7 @@ const changeContext = (next: typeof originalContext) => act(async () => {
 vi.mock("../mini", () => ({ mini }));
 vi.mock("../pages", () => ({ pages, evalIn, navigate, waitLoaded, findIn, webviewIdOf }));
 vi.mock("../webview", () => ({ wv: { network } }));
-vi.mock("../state", () => ({ activeTab, tabs }));
+vi.mock("../state", () => ({ activeTab, tabs, commitReviewedBackgroundTab }));
 vi.mock("../tabActions", () => ({ activate, copyText, openTab, copyAndToast: async (text: string, done: string, failed: string) => { const ok = await copyText(text); if (ok) toast(done); else toastError(failed); return ok; } }));
 vi.mock("../walkthroughRoom", async (actual) => ({
   ...(await actual<typeof import("../walkthroughRoom")>()),
@@ -158,6 +163,9 @@ beforeEach(() => {
   root = document.createElement("div"); document.body.append(root);
   mini.context = originalContext;
   fixtureScope = undefined;
+  syntheticTabProfile = undefined;
+  commitReviewedBackgroundTab.mockReset().mockResolvedValue("reviewed-tab");
+  profiles.value = [];
   presenter = fakePresenter(); follower = fakeFollower();
   activeTab.value = { id: "t1", url: "https://docs.example/guide", title: "Guide", private: false };
   tabs.value = { tabs: [activeTab.value] }; pages.value = {};
@@ -1322,6 +1330,218 @@ describe("teammate", () => {
   }
   const status = () => need(root.querySelector('.prompt-t[role="status"]'), "root.querySelector('.prompt-t[role='status']')").textContent;
 
+  describe("paused guest recap", () => {
+    const recap = () => root.querySelector<HTMLDetailsElement>('details[aria-label="Walkthrough recap"]');
+    const first = "https://walkthrough.fixture.invalid/first";
+    const same = "https://walkthrough.fixture.invalid/reused";
+    const last = "https://walkthrough.fixture.invalid/current";
+    const presentingId = "u-asha";
+    const guestId = "u-me";
+    const roomName = "walkthrough-abc";
+    async function dual(mode: "modern" | "sessionless" = "modern", profile: string | undefined = "project-recap") {
+      const actual = await vi.importActual<typeof import("../walkthroughRoom")>("../walkthroughRoom");
+      const portal = fakePortal();
+      syntheticTabProfile = profile;
+      profiles.value = [{ key: "recap", projectId: "project-a", name: "Reviewed project", createdAt: 1 }];
+      const guestScope = { ...mini.collab.scope(), key: "j:acct-a/org-a/ws-a/project-a" };
+      fixtureScope = guestScope;
+      const guideScope = { ...guestScope, self: { id: presentingId, name: "Guide" } };
+      const guideHost = fakeCollabHost(guideScope, {
+        appId: "dev.mini.browser",
+        async request(method, path, body) {
+          const result = await portal.request(method, path, body);
+          if (path.includes("/ops")) for (const entry of Object.values(portal.entries)) entry.by = presentingId;
+          return result;
+        },
+      });
+      const reads: number[] = [];
+      let nextRead: (() => Promise<void>) | undefined;
+      const guestHost = fakeCollabHost(guestScope, {
+        appId: "dev.mini.browser",
+        async request(method, path, body) {
+          if (method !== "GET") return portal.request(method, path, body);
+          const { doc, ...rest } = await portal.request(method, path, body) as { doc: { head: number; entries: Record<string, unknown> } };
+          const since = Number(new URL(path, "https://portal.fixture.invalid").searchParams.get("since"));
+          reads.push(since);
+          const entries = { ...doc.entries };
+          if (!portal.entries.access?.value.guests.some((person: WalkthroughPerson) => person.id === guestId)) delete entries.step;
+          const result = since === doc.head ? { ...rest, head: doc.head, since, ops: [] } : { ...doc, ...rest, entries, room: roomName };
+          const wait = nextRead;
+          nextRead = undefined;
+          if (wait) await wait();
+          return result;
+        },
+      });
+      const guideRoom = await createCollabRoom<WalkthroughEntry, never>(guideHost.host, roomName, { validate: walkthroughProblem, presenceMs: 0 });
+      const guide = await actual.present(guideRoom, "Fixture walkthrough", () => 100);
+      const invited = { id: guestId, name: "Guest" };
+      await guide.invite([invited]);
+      const share = async (url: string) => {
+        expect(await guide.share({ url, private: false, title: "Shared fixture" }, "not retained in recap")).toBeNull();
+      };
+      await share(first);
+      let joined: WalkthroughRoom | undefined;
+      openRoom.mockImplementationOnce(async (_collab, requested, options) => {
+        expect(requested).toBe(roomName);
+        const transport = {
+          room: <T, A>(name: string, opts?: CollabRoomOptions<T>) =>
+            createCollabRoom<T, A>(guestHost.host, name, { ...opts, presenceMs: 0 }),
+        } as unknown as Parameters<typeof actual.openWalkthroughRoom>[0];
+        joined = await actual.openWalkthroughRoom(transport, roomName, options);
+        return joined as unknown as typeof room;
+      });
+      follow.mockImplementationOnce((r, by, options) => actual.follow(r as WalkthroughRoom, by ?? "", options));
+      const announce = (data: Record<string, unknown> = {}) => guestHost.hostEmit("portal.collab.ops", {
+        account: guestScope.account, orgId: guestScope.orgId,
+        scope: { kind: "project", workspaceId: guestScope.workspaceId, projectId: guestScope.projectId },
+        target: { kind: "collab", id: "dev.mini.browser/" + roomName },
+        data: { head: portal.head, roomGeneration: portal.roomGeneration, session: mode === "modern" ? "fixture-presenter-session" : "", ...data },
+      });
+      const hold = () => {
+        let release!: () => void;
+        const deferred = new Promise<void>(resolve => { release = resolve; });
+        nextRead = () => deferred;
+        return release;
+      };
+      return { guide, share, announce, reads, hold, invited, portal, guestHost, guestScope,
+        joined: () => need(joined, "joined room fixture"), close: () => { guide.close(); joined?.close(); } };
+    }
+
+    it("recaps only fully observed paused steps and opens an exact background tab without rejoining", async () => {
+      const f = await dual();
+      let release: (() => void) | undefined;
+      try {
+        await join();
+        expect(openTab).toHaveBeenCalledExactlyOnceWith(first, { private: false });
+        await act(async () => { press("Explore on my own"); });
+        expect(recap()).toBeNull();
+        expect(f.reads).toEqual([0]);
+        await f.share(same);
+        await act(async () => { f.announce(); });
+        await vi.waitFor(() => expect(recap()).not.toBeNull());
+        const details = need(recap(), "steps from exact observed snapshots");
+        expect(details.querySelector("summary")?.textContent).toBe("Review 2 observed steps");
+        details.open = true;
+        expect(details.textContent).not.toContain("not retained in recap");
+        const stale = need(button("Open step 1 in a new tab"), "seen first step");
+        // Step 3 was overwritten before this client saw a full snapshot; never invent it.
+        await f.share("https://walkthrough.fixture.invalid/not-observed");
+        await f.share(same);
+        release = f.hold();
+        await act(async () => { f.announce(); stale.click(); });
+        expect(recap()).toBeNull();
+        expect(commitReviewedBackgroundTab).not.toHaveBeenCalled();
+        release();
+        await vi.waitFor(() => expect(recap()?.querySelector("summary")?.textContent).toBe("Review 3 observed steps"));
+        expect(button("Open step 3 in a new tab")).toBeUndefined();
+        need(recap(), "current observed steps").open = true;
+        let settle!: (id: string) => void;
+        const pending = new Promise<string>(resolve => { settle = resolve; });
+        commitReviewedBackgroundTab.mockReturnValueOnce(pending);
+        await act(async () => { press("Open step 2 in a new tab"); press("Open step 2 in a new tab"); });
+        expect(commitReviewedBackgroundTab).toHaveBeenCalledExactlyOnceWith(same, "project-recap", expect.any(Function));
+        const stillCurrent = need(commitReviewedBackgroundTab.mock.calls[0]?.[2], "guest review guard");
+        expect(stillCurrent()).toBe(true);
+        expect(openTab).toHaveBeenCalledTimes(1);
+        expect(navigate).not.toHaveBeenCalled();
+        expect(activate).not.toHaveBeenCalled();
+        expect(status()).toContain("Exploring on your own");
+        expect(tabs.value.tabs.find(tab => tab.id === "w")?.url).toBe(first);
+        expect(f.reads).toEqual([0, 3, 0, 4, 0]);
+        expect(f.guestHost.requests.every(request => request.method === "GET")).toBe(true);
+        expect(checkWalkthrough).not.toHaveBeenCalled();
+        expect(localWalkthrough.compareExchange).not.toHaveBeenCalled();
+        await f.share(last);
+        await act(async () => { f.announce(); });
+        expect(stillCurrent()).toBe(false);
+        await act(async () => { settle("explicit-background-tab"); await pending; });
+        await vi.waitFor(() => expect(button("Open step 5 in a new tab")).toBeDefined());
+        await act(async () => { press("Rejoin presenter"); });
+        await vi.waitFor(() => expect(openTab).toHaveBeenLastCalledWith(last, { private: false }));
+        expect(openTab).toHaveBeenCalledTimes(2);
+        expect(recap()).toBeNull();
+      } finally { release?.(); f.close(); }
+    });
+
+    it.each(["revoke", "end", "scope", "actor", "start", "audience revision", "leave"] as const)(
+      "retires old recap actions after %s", async reason => {
+        const f = await dual();
+        try {
+          await join();
+          await act(async () => { press("Explore on my own"); });
+          await f.share(same);
+          await act(async () => { f.announce(); });
+          await vi.waitFor(() => expect(recap()?.querySelector("summary")?.textContent).toBe("Review 2 observed steps"));
+          const details = need(recap(), "guest recap");
+          details.open = true;
+          const old = need(button("Open step 1 in a new tab"), "old observed step");
+          if (reason === "revoke") await f.guide.revoke(guestId);
+          else if (reason === "end") await f.guide.end();
+          else if (reason === "start") f.portal.set("meta", { title: "New fixture walkthrough", started: 800 }).by = presentingId;
+          else if (reason === "audience revision") await f.guide.invite([{ id: "another-guest", name: "Another" }]);
+          await act(async () => {
+            if (reason === "leave") press("Leave");
+            else if (reason === "scope") {
+              mini.context = { ...originalContext, project: "different-project" };
+              for (const fn of [...contextListeners]) fn();
+            } else if (reason === "actor") {
+              const next = { ...f.guestScope, self: { id: "different-guest", name: "Different" } };
+              fixtureScope = next;
+              f.guestHost.setScope(next);
+            } else f.announce();
+            old.click();
+          });
+          await vi.waitFor(() => expect(recap()).toBeNull());
+          expect(commitReviewedBackgroundTab).not.toHaveBeenCalled();
+          expect(openTab).toHaveBeenCalledTimes(1);
+          if (reason === "revoke" || reason === "audience revision") {
+            if (reason === "revoke") await f.guide.invite([f.invited]);
+            await f.share(last);
+            await act(async () => { f.announce(); });
+            await flush();
+            expect(recap()).toBeNull(); // A previously reviewed list never survives new access.
+          }
+        } finally { f.close(); }
+      },
+    );
+
+    it("does not advertise recap for a recovered presenter without a proven session", async () => {
+      const f = await dual("sessionless");
+      try {
+        await join();
+        await act(async () => { press("Explore on my own"); });
+        await f.share(same);
+        await act(async () => { f.announce(); });
+        await vi.waitFor(() => expect(status()).toContain("step 2"));
+        expect(recap()).toBeNull();
+        expect(commitReviewedBackgroundTab).not.toHaveBeenCalled();
+        expect(openTab).toHaveBeenCalledTimes(1);
+      } finally { f.close(); }
+    });
+
+    it("caps independently observed steps and preserves the verified Personal identity", async () => {
+      const f = await dual();
+      // Absence is Personal; set it before the ordinary follower's first open.
+      syntheticTabProfile = undefined;
+      try {
+        await join();
+        await act(async () => { press("Explore on my own"); });
+        for (let seq = 2; seq <= 14; seq++) {
+          await f.share(same);
+          await act(async () => { f.announce(); });
+          await vi.waitFor(() => expect(button("Open step " + seq + " in a new tab")).toBeDefined());
+        }
+        expect(recap()?.querySelector("summary")?.textContent).toBe("Review 12 observed steps");
+        expect(button("Open step 1 in a new tab")).toBeUndefined();
+        expect(button("Open step 2 in a new tab")).toBeUndefined();
+        need(recap(), "Personal recap").open = true;
+        await act(async () => { press("Open step 3 in a new tab"); });
+        expect(commitReviewedBackgroundTab).toHaveBeenCalledExactlyOnceWith(same, null, expect.any(Function));
+        expect(openTab).toHaveBeenCalledTimes(1);
+      } finally { f.close(); }
+    });
+  });
+
   it("retries a failed saved-walkthrough read without contacting Portal or joining", async () => {
     const owner = JSON.stringify(["acct-a", "org-a", "ws-a", "project-a", "u-me"]);
     const key = `browser.walkthrough.follow.v1.${createHash("sha256").update(owner).digest("hex")}`;
@@ -2185,7 +2405,7 @@ describe("teammate", () => {
         });
       }
       await flush();
-      expect(openRoom).toHaveBeenCalledExactlyOnceWith(mini.collab, "walkthrough-final");
+      expect(openRoom).toHaveBeenCalledExactlyOnceWith(mini.collab, "walkthrough-final", { observeSteps: true });
       expect(follow).toHaveBeenCalledExactlyOnceWith(room, "u-bea");
     },
   );
