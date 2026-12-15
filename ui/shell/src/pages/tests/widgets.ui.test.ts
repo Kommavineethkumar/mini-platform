@@ -194,6 +194,10 @@ describe("the Widget Gallery", () => {
     expect(invoke).not.toHaveBeenCalled();
     expect(read).not.toHaveBeenCalled();
     expect(root.querySelectorAll("iframe")).toHaveLength(0);
+    // The Glass / Flat preview choice rests until its card is hovered or focused; it stays in the card and the tab order.
+    const notes = card("dev.test.notes/recent");
+    expect(notes.hasAttribute("data-rest-scope")).toBe(true);
+    expect(notes.querySelector('[aria-label^="Preview "][aria-label$=" as"]')?.closest('[data-rest="hover"]')).not.toBeNull();
   });
 
   it("previews Schedule's Up next as the next two islands only while Schedule's River lab is on", async () => {
@@ -235,6 +239,11 @@ describe("the Widget Gallery", () => {
     await act(async () => { button(card("dev.test.notes/recent"), "Add to sidebar")!.click(); });
     await settle();
     expect(sidebarWidgets.value.map((w) => `${w.app}/${w.widget}`)).toEqual(["dev.test.notes/recent"]);
+    // Its row in "In your sidebar": the theme and Remove rest until the row is hovered or focused.
+    const row = root.querySelector('.wg-side-i[data-widget="dev.test.notes/recent"]') as HTMLElement;
+    expect(row.hasAttribute("data-rest-scope")).toBe(true);
+    expect(row.querySelector('button[aria-label$=" from the sidebar"]')?.closest('[data-rest="hover"]')).not.toBeNull();
+    expect(row.querySelector('[aria-label^="Theme of "]')?.closest('[data-rest="hover"]')).not.toBeNull();
     expect(save).toHaveBeenCalledWith({ "sidebar.widgets": expect.objectContaining({ items: [expect.objectContaining({ app: "dev.test.notes", widget: "recent" })] }) });
     await act(async () => { button(card("dev.test.sysmon/cpu"), "Add to Dashboard")!.click(); });
     await settle();

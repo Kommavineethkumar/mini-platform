@@ -54,12 +54,17 @@ function SidebarShelf({ widgets }: { widgets: GalleryWidget[] }) {
             const style = normalizeWidgetStyle(w.style);
             const title = g?.title ?? w.widget;
             return (
-              <div class="wg-side-i" key={w.id} data-widget={`${w.app}/${w.widget}`}>
+              // The theme and Remove rest until the row is hovered or focused (frame/quiet.css); they stay in the tab order.
+              <div class="wg-side-i" key={w.id} data-widget={`${w.app}/${w.widget}`} data-rest-scope="">
                 {g && <div class="wg-side-pv"><PreviewCard w={g} size="s" width={96} /></div>}
                 <div class="wg-side-tx"><b>{title}</b><span class="muted">{g?.appName ?? w.app}</span></div>
-                <Segmented<WidgetStyleMode> label={`Theme of ${title}`} value={style.mode} onChange={(m) => styleInSidebar(w.id, { mode: m })}
-                  items={[{ value: "auto", label: "Auto" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
-                <Button size="sm" kind="ghost" onClick={() => removeFromSidebar(w.id)} label={`Remove ${title} from the sidebar`}>Remove</Button>
+                <span data-rest="hover">
+                  <Segmented<WidgetStyleMode> label={`Theme of ${title}`} value={style.mode} onChange={(m) => styleInSidebar(w.id, { mode: m })}
+                    items={[{ value: "auto", label: "Auto" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
+                </span>
+                <span data-rest="hover">
+                  <Button size="sm" kind="ghost" onClick={() => removeFromSidebar(w.id)} label={`Remove ${title} from the sidebar`}>Remove</Button>
+                </span>
               </div>
             );
           })}

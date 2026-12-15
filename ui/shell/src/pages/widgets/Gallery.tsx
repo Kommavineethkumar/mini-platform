@@ -96,7 +96,7 @@ function Card({ w, busy, onAdd }: { w: GalleryWidget; busy: boolean; onAdd: (w: 
     (sizesRef.current?.children[sizes.indexOf(n.value)] as HTMLElement | undefined)?.focus();
   };
   return (
-    <article class="wg-card" aria-label={`${w.title}, ${w.appName}`} data-widget={w.key} draggable={w.placements.includes("sidebar")}
+    <article class="wg-card" aria-label={`${w.title}, ${w.appName}`} data-widget={w.key} data-rest-scope="" draggable={w.placements.includes("sidebar")}
       onDragStart={(e) => { draggingWidget.current = w; e.dataTransfer?.setData(WIDGET_DRAG_TYPE, w.key); e.dataTransfer?.setData("text/plain", w.title); if (e.dataTransfer) e.dataTransfer.effectAllowed = "copy"; }}
       onDragEnd={() => { draggingWidget.current = null; }}>
       <div class="wg-head">
@@ -115,7 +115,8 @@ function Card({ w, busy, onAdd }: { w: GalleryWidget; busy: boolean; onAdd: (w: 
             ))}
           </span>
         )}
-        <span title="Glass shows where your Mac supports it. Flat is the same widget with Reduce transparency.">
+        {/* A viewing choice, not an action: it rests until the card is hovered or focused (frame/quiet.css). */}
+        <span data-rest="hover" title="Glass shows where your Mac supports it. Flat is the same widget with Reduce transparency.">
           <Segmented<PreviewLook> label={`Preview ${w.title} as`} value={look} onChange={setLook} items={PREVIEW_LOOKS} />
         </span>
       </div>

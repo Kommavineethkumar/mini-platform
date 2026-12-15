@@ -220,6 +220,10 @@ describe("Mini Relay controls", () => {
     expect(root.querySelector('svg[role="img"]')).not.toBeNull();
     await click("Copy pairing link");
     expect(write).toHaveBeenLastCalledWith(grant.url);
+    // The two formats for Mini's own clients wait under "Other link formats", one press away.
+    const formats = root.querySelector('details[data-more="relay-pair-formats"]') as HTMLDetailsElement;
+    expect(formats.querySelector("summary")?.textContent).toBe("Other link formats");
+    expect([...formats.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["Copy mini:// link", "Copy JSON bundle"]);
     await click("Copy mini:// link");
     const native = new URL(write.mock.calls.at(-1)![0]);
     expect(native.protocol).toBe("mini:"); expect(native.hostname).toBe("pair");

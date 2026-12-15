@@ -405,6 +405,14 @@ describe("Channels settings", () => {
     await mount();
     expect(root.textContent).toContain("Give WhatsApp this callback URL and verify token");
     expect([...root.querySelectorAll("pre")].map((pre) => pre.textContent)).toEqual([webhook.url, webhook.verifyToken]);
+    // Needed once: under a fold named for where they go, closed while the channel is on and open until then.
+    const fold = root.querySelector('details[data-more="channel-whatsapp-webhook"]') as HTMLDetailsElement;
+    expect(fold.querySelector("summary")?.textContent).toBe("What to paste into WhatsApp's settings");
+    expect(fold.open).toBe(false);
+    expect(fold.querySelectorAll("pre").length).toBe(2);
+    channels = [telegram({ id: "whatsapp", name: "WhatsApp", state: "connecting", hasToken: true, enabled: true, webhook })];
+    await changed();
+    expect(root.querySelector<HTMLDetailsElement>('details[data-more="channel-whatsapp-webhook"]')?.open).toBe(true);
     // A platform with no webhook shows neither.
     channels = [ready()];
     await changed();

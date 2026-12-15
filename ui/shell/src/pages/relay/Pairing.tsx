@@ -59,11 +59,18 @@ export function RelayPairing({ enabled, toast }: { enabled: boolean; toast: (mes
       <Code>{pair.url}</Code>
       <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <Button icon="copy" disabled={action.busy} onClick={() => void copy("browser")}>Copy pairing link</Button>
-        <Button icon="copy" disabled={action.busy} onClick={() => void copy("native")}>Copy mini:// link</Button>
-        <Button icon="copy" disabled={action.busy} onClick={() => void copy("json")}>Copy JSON bundle</Button>
         <Button onClick={() => { request.current++; setPair(undefined); }}>Hide link</Button>
       </div>
-      <div class="hint">Native links and JSON bundles are for compatible Mini clients. Hiding a link does not revoke it; creating another link or stopping the tunnel does.</div>
+      <div class="hint">Hiding a link does not revoke it; creating another link or stopping the tunnel does.</div>
+      {/* The same link in the two forms only Mini's own clients read, one press away. */}
+      <details class="set-disc" data-more="relay-pair-formats">
+        <summary>Other link formats</summary>
+        <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+          <Button icon="copy" disabled={action.busy} onClick={() => void copy("native")}>Copy mini:// link</Button>
+          <Button icon="copy" disabled={action.busy} onClick={() => void copy("json")}>Copy JSON bundle</Button>
+        </div>
+        <div class="hint">Native links and JSON bundles are for compatible Mini clients.</div>
+      </details>
     </div>}
   </SettingGroup>;
 }
