@@ -34,6 +34,7 @@ document.body.append(host);
 afterEach(() => render(null, host));
 const tick = async (n = 4) => { for (let i = 0; i < n; i++) await act(async () => { await Promise.resolve(); }); };
 const button = (re: RegExp) => [...host.querySelectorAll("button")].find((b) => re.test(b.textContent ?? "") || re.test(b.getAttribute("aria-label") ?? "")) as HTMLButtonElement | undefined;
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 
 describe("Notes history", () => {
   it("reports a blocked history load when saving the open draft fails", async () => {
@@ -44,7 +45,7 @@ describe("Notes history", () => {
     const edited = "Plan\nCurrent unsaved wording";
     await act(() => render(<App />, host));
     await tick();
-    const field=host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note text"]')!;
+    const field=must(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note text"]'));
     await act(async () => {
       field.value = edited;
       field.dispatchEvent(new Event("input", {bubbles:true}));
@@ -104,7 +105,7 @@ describe("Notes history", () => {
     expect((host.querySelector('textarea[aria-label="Note text"]') as HTMLTextAreaElement).value).toBe(NOTE.text);
     expect(host.querySelector('[aria-label="Copy note Markdown"]')).toBeTruthy();
 
-    const toggle = button(/^History$/)!;
+    const toggle = must(button(/^History$/));
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
     await act(async () => { toggle.click(); });
     await tick();
@@ -177,11 +178,11 @@ describe("Notes history", () => {
     apiMocks.restoreRevision.mockClear().mockReturnValueOnce(pending);
     await act(async () => { render(<App />, host); });
     await tick();
-    await act(async () => { button(/^History$/)!.click(); });
+    await act(async () => { must(button(/^History$/)).click(); });
     await tick();
-    const slider = host.querySelector('.mk-rewind [role="slider"]')!;
+    const slider = must(host.querySelector('.mk-rewind [role="slider"]'));
     await act(async () => { slider.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); });
-    const restore = () => button(/^Restore$/)!;
+    const restore = () => must(button(/^Restore$/));
     try {
       await act(async () => { const press = restore(); press.click(); press.click(); });
       await tick();
@@ -209,7 +210,7 @@ describe("Notes history", () => {
     await tick();
     await act(() => button(/^History$/)?.click());
     await tick();
-    const slider = host.querySelector('.mk-rewind [role="slider"]')!;
+    const slider = must(host.querySelector('.mk-rewind [role="slider"]'));
     await act(() => { slider.dispatchEvent(new KeyboardEvent("keydown", {key:"Home", bubbles:true})); });
     const reads = apiMocks.revisions.mock.calls.length;
     await act(() => button(/^Restore$/)?.click());
@@ -232,14 +233,14 @@ describe("Notes history", () => {
     apiMocks.restoreRevision.mockClear().mockReturnValueOnce(pending);
     await act(async () => { render(<App />, host); });
     await tick();
-    await act(async () => { button(/^History$/)!.click(); });
+    await act(async () => { must(button(/^History$/)).click(); });
     await tick();
-    const slider = host.querySelector('.mk-rewind [role="slider"]')!;
+    const slider = must(host.querySelector('.mk-rewind [role="slider"]'));
     const pick = (key: string) => act(async () => {
       slider.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
     });
     await pick("Home");
-    await act(async () => { button(/^Restore$/)!.click(); });
+    await act(async () => { must(button(/^Restore$/)).click(); });
     await tick();
     expect(apiMocks.restoreRevision).toHaveBeenCalledExactlyOnceWith("n_1", "r_a", "local:ws_1");
     await pick("ArrowRight");
@@ -258,7 +259,7 @@ describe("Notes history", () => {
     const ta = host.querySelector('textarea[aria-label="Note text"]') as HTMLTextAreaElement;
     ta.value = "Plan\nunsaved words";
     await act(async () => { ta.dispatchEvent(new Event("input", { bubbles: true })); });
-    await act(async () => { button(/^History$/)!.click(); });
+    await act(async () => { must(button(/^History$/)).click(); });
     await tick();
     expect(apiMocks.update).toHaveBeenCalledWith("n_1", { text: "Plan\nunsaved words" }, "local:ws_1");
   });
@@ -270,7 +271,7 @@ describe("Notes history", () => {
     apiMocks.revisions.mockReset().mockReturnValueOnce(old).mockResolvedValue(REVS);
     await act(async () => { render(<App />, host); });
     await tick();
-    const toggle = button(/^History$/)!;
+    const toggle = must(button(/^History$/));
     await act(async () => { toggle.click(); });
     await tick();
     expect(apiMocks.revisions).toHaveBeenCalledWith("n_1");
@@ -280,7 +281,7 @@ describe("Notes history", () => {
     const count = () => host.querySelector('.mk-rewind [role="slider"]')?.getAttribute("aria-valuemax");
     expect(count()).toBe("2");
     await act(async () => {
-      if (late === "older result") finish([REVS[1]!]);
+      if (late === "older result") finish([must(REVS[1])]);
       else fail(new Error("The old History request failed."));
       await old.catch(() => {});
     });
@@ -294,7 +295,7 @@ describe("Notes history", () => {
     apiMocks.revisions.mockResolvedValue([]);
     await act(async () => { render(<App />, host); });
     await tick();
-    await act(async () => { button(/^History$/)!.click(); });
+    await act(async () => { must(button(/^History$/)).click(); });
     await tick();
     expect(host.textContent).toContain("No earlier versions yet");
     expect(host.querySelector(".mk-rewind")).toBeNull();

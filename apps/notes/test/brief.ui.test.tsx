@@ -1355,7 +1355,7 @@ it("reloads only kept brief drafts after a private device read fails", async () 
   const { portal, ada, ben } = await team();
   const authored = "Saved private recovery text, not shared";
   const seed = await ada.open();
-  const goal = orderedSections(seed)[0]!;
+  const goal = must(orderedSections(seed)[0]);
   await draftStore(ada.kv, seed.scope.key).put({
     sectionId: goal.id, heading: goal.heading, body: authored, reason: "denied", savedAt: 1, theirs: null,
   });

@@ -528,7 +528,7 @@ describe("Notes in a team workspace", () => {
     mocks.state.context = { workspace: "ws_1", account: "acc_1", org: "org_1", project: "proj_1" };
     const asha = await teammate();
     const original = "# Source plan\n\n[[Release notes]]";
-    const edited = original + "\n\nKeep the reviewed source edit.";
+    const edited = `${original}\n\nKeep the reviewed source edit.`;
     await asha.update("n_source", note("n_source", original));
     await mount(teamScope("member"));
     await click(host.querySelector(".item"));
@@ -678,7 +678,7 @@ describe("Notes in a team workspace", () => {
       await click(byText("Close task title review"));
       expect(document.activeElement).toBe(textarea());
       await click(byText("Review task title"));
-      await act(async () => { await asha.update("n_a", note("n_a", text + "\nRemote edit", false, 2)); });
+      await act(async () => { await asha.update("n_a", note("n_a", `${text}\nRemote edit`, false, 2)); });
       await vi.waitFor(() => expect(byText("Review task title")).toBeTruthy());
       expect(document.activeElement).toBe(textarea());
       expect(clipboard).not.toHaveBeenCalled();
