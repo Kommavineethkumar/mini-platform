@@ -511,7 +511,9 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   const [composing, setComposing] = useState(false);
   const composingNow = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
-  const [project, setProject] = useState("");
+  const [projectChoice, setProjectChoice] = useState({ key: "" });
+  const currentProjectChoice = useRef(projectChoice);
+  const project = projectChoice.key;
   const onSearch = (v: string) => { setQ(v); clearTimeout(timer.current); };
   const projectKey = (x: ConversationSummary) => x.projectId && x.projectWorkspace ? JSON.stringify([x.projectWorkspace, x.projectId]) : x.project || x.projectId || "";
   const filter: ChatFilter = s.chatFilter ?? "all";
@@ -568,7 +570,8 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   }, [c, q, eligibleKey, listRead, composing]);
   const query = q.trim();
   const search = s.search.query === query && s.search.scopeKey === eligibleKey ? s.search : undefined;
-  const currentSearch = () => !composingNow.current && search !== undefined && c.state.search === search && searchInput.current?.value.trim() === query;
+  const currentSearch = () => currentProjectChoice.current === projectChoice && !composingNow.current && search !== undefined &&
+    c.state.search === search && searchInput.current?.value.trim() === query;
   const retrySearch = () => {
     if (!search?.failed || !currentSearch()) return;
     clearTimeout(timer.current);
@@ -600,7 +603,11 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
           <select class="inp" aria-label="Project" value={missingProject ? unlistedOption : project}
             onChange={(e) => {
               const value = e.currentTarget.value;
-              if (!missingProject || value !== unlistedOption) setProject(value);
+              if ((missingProject && value === unlistedOption) || value === currentProjectChoice.current.key) return;
+              // Retire old hits and Retry before this selection paints, even if the last choice returns to the same key.
+              const next = { key: value };
+              currentProjectChoice.current = next;
+              setProjectChoice(next);
             }} style={{ width: "100%", height: 26, marginTop: "var(--sp-1)" }}>
             <option value="">All projects</option>
             {projects.map(([key, label]) => <option value={key}>{label}</option>)}

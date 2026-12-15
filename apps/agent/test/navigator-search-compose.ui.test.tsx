@@ -88,14 +88,57 @@ function projectList() {
   const runSearch = vi.fn<Controller["runSearch"]>().mockResolvedValue(undefined);
   const open = vi.fn<Controller["open"]>().mockResolvedValue(true);
   const retryChatList = vi.fn<Controller["retryChatList"]>().mockResolvedValue(undefined);
+  const picked = vi.fn();
   const c = { mini: {}, get state() { return s; }, runSearch, open, retryChatList } as unknown as Controller;
-  const show = () => render(<ConvList c={c} s={s} />, root);
+  const show = () => render(<ConvList c={c} s={s} onPicked={picked} />, root);
   const update = (next: Partial<Pick<UiState, "chatListRead" | "convs" | "search">>) => {
     s = { ...s, ...next };
     show();
   };
-  return { left, right, selected, read, runSearch, open, retryChatList, show, update };
+  return { left, right, selected, read, runSearch, open, retryChatList, picked, show, update };
 }
+
+it.each([false, true])("P3799 retires a previous project hit before repaint (returns to All: %s)", async (returnsToAll) => {
+  const { left, right, selected, read, open, picked, show, update } = projectList();
+  const all = read("left\nright", left, right);
+  await act(() => show());
+  await act(() => type("review"));
+  await act(() => update({ search: all }));
+  const hit = (title: string) => must([...root.querySelectorAll<HTMLButtonElement>("button.hit")]
+    .find((el) => el.textContent === title), title);
+  const stale = hit(right.title);
+  await act(() => {
+    chooseProject(selected);
+    if (returnsToAll) chooseProject("");
+    stale.click();
+  });
+  expect(open, "an older displayed hit must not open a chat after a project choice").not.toHaveBeenCalled();
+  expect(picked).not.toHaveBeenCalled();
+  const fresh = returnsToAll ? right : left;
+  if (!returnsToAll) await act(() => update({ search: read("left", left) }));
+  expect(field().value).toBe("review");
+  await act(() => hit(fresh.title).click());
+  expect(open).toHaveBeenCalledExactlyOnceWith(fresh.id);
+  expect(picked).toHaveBeenCalledOnce();
+});
+
+it("P3799 retires an old failed search Retry before repaint and searches the newly selected project", async () => {
+  const { left, right, selected, read, runSearch, open, picked, show, update } = projectList();
+  await act(() => show());
+  await act(() => type("review"));
+  await advance();
+  runSearch.mockClear();
+  await act(() => update({ search: { ...read("left\nright", left, right), failed: true, hits: [] } }));
+  const stale = must([...root.querySelectorAll<HTMLButtonElement>("button")]
+    .find((el) => el.textContent === "Retry search"), "old search Retry");
+  await act(() => { chooseProject(selected); stale.click(); });
+  expect(runSearch, "an older Retry must not search the previous set of chats").not.toHaveBeenCalled();
+  await advance();
+  expect(runSearch).toHaveBeenCalledExactlyOnceWith("review", [left.id]);
+  expect(field().value).toBe("review");
+  expect(open).not.toHaveBeenCalled();
+  expect(picked).not.toHaveBeenCalled();
+});
 
 it("keeps the exact project scope and query when that confirmed chat list drops the project", async () => {
   const { left, right, selected, read, runSearch, open, retryChatList, show, update } = projectList();
