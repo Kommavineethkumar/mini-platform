@@ -564,6 +564,80 @@ it("sender compares and recovers the exact revised agreement", async () => {
   await vi.waitFor(() => expect(button("Review counteroffer")?.disabled).toBe(false));
 });
 
+it.each(["direct reply", "exact recovery check"] as const)("P3769 keeps the exact confirmed agreement on its row after another review (%s)", async (mode) => {
+  const secondId = "different-counter-same-partner";
+  const secondRow = { ...historyRow, requestId: secondId, proposedAt: 2 };
+  const rows = [historyRow, secondRow];
+  const proposalPath = `/orgs/${org}/partner-work-orders/proposals`;
+  const firstCounter = `${proposalPath}/${counterId}/counter`;
+  const secondCounter = `${proposalPath}/${secondId}/counter`;
+  let receipt: Wire = counterReceipt;
+  let releaseSecond!: (value: unknown) => void;
+  const secondReview = new Promise(resolve => { releaseSecond = resolve; });
+  const secondReceipt = { ...counterReceipt, requestId: secondId, counter: null };
+  request.mockImplementation(async (account, method, path, body: Wire) => {
+    if (method === "GET" && path.endsWith("/drafts")) return { drafts: [], next: null };
+    if (method === "GET" && path === proposalPath) return { proposals: rows, next: null };
+    expect(account).toBe("author");
+    if (method === "GET" && path === secondCounter) return secondReview;
+    if (path !== firstCounter) throw new Error(`Unexpected request: ${method} ${path}`);
+    if (method === "GET") return receipt;
+    expect(method).toBe("POST");
+    expect(body).toEqual({ counterDigest: testingDigest, choice: "accept" });
+    receipt = { ...counterReceipt, counter: { ...proposedCounter, state: "accepted", accepted: true },
+      decision: { ...body, decidedAt: 3, workStarted: false } };
+    if (mode === "exact recovery check") throw new Error("Fixture discarded the recorded decision reply");
+    return receipt;
+  });
+  freshRequest.mockResolvedValue({ proposals: rows, next: null });
+  const row = (id: string) => need(root.querySelector(`[data-proposal-request="${id}"]`), id);
+  const rowButton = (id: string, label: string) =>
+    [...row(id).querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  const review = async (id: string) => {
+    const control = await vi.waitFor(() => {
+      const b = rowButton(id, "Review counteroffer");
+      expect(b?.disabled).toBe(false);
+      return need(b, "counteroffer control");
+    });
+    await act(async () => { control.click(); });
+  };
+
+  try {
+    await show();
+    await vi.waitFor(() => expect(row(counterId).textContent).toContain("Not accepted"));
+    expect(row(secondId).textContent).toContain("Not accepted");
+    await review(counterId);
+    await click("Accept revised terms");
+    await click("Confirm accept counteroffer");
+    if (mode === "exact recovery check") {
+      await vi.waitFor(() => expect(shown()).toContain("Portal did not confirm this decision"));
+      expect(rowButton(counterId, "Review result attachment")).toBeUndefined();
+      await click("Check counteroffer decision");
+    }
+    await vi.waitFor(() => expect(row(counterId).textContent).toContain("Revised terms accepted"));
+    await review(secondId);
+    expect(row(counterId).textContent, "A confirmed partner agreement must remain recorded when changing rows").toContain("Agreement recorded");
+    expect(rowButton(counterId, "Review result attachment")).toBeDefined();
+    expect(rowButton(counterId, "Review withdrawal")).toBeUndefined();
+    expect(row(secondId).textContent).toContain("Not accepted");
+    expect(rowButton(secondId, "Review result attachment")).toBeUndefined();
+    await act(async () => { releaseSecond(secondReceipt); });
+    await vi.waitFor(() => expect(row(secondId).textContent).toContain("No counteroffer has been recorded"));
+    expect(row(counterId).textContent).toContain("Agreement recorded");
+
+    const calls = request.mock.calls.map(([, method, path]) => [method, path]);
+    expect(calls).toEqual([
+      ["GET", `/orgs/${org}/partner-work-orders/drafts`], ["GET", proposalPath], ["GET", firstCounter],
+      ["POST", firstCounter], ...(mode === "exact recovery check" ? [["GET", firstCounter]] : []), ["GET", secondCounter],
+    ]);
+    expect(freshRequest).not.toHaveBeenCalled();
+    await click("Latest proposals");
+    await vi.waitFor(() => expect(row(counterId).textContent).toContain("Not accepted"));
+    expect(rowButton(counterId, "Review result attachment")).toBeUndefined();
+    expect(freshRequest.mock.calls).toEqual([["GET", `/api/v1/portal/author${proposalPath}`, undefined, { cache: "no-store" }]]);
+  } finally { releaseSecond(secondReceipt); }
+});
+
 it("sender review hides absent or late counter terms and cannot confirm after changing account", async () => {
   let response: Promise<unknown> | undefined;
   request.mockImplementation(async (_a, _m, p) => {

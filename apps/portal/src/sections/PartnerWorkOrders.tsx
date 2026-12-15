@@ -173,6 +173,10 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
       else throw e;
     }
   }
+  function recordCounterAgreement(id: string) {
+    setHistory(current => current && { ...current, proposals: current.proposals.map(p =>
+      p.requestId === id && !p.accepted && !validWithdrawal(p.withdrawal) ? { ...p, accepted: true } : p) });
+  }
   async function checkCounterDecision(expected: CounterAttempt) {
     const v = exactCounter(await api.withFreshPortalReads(() => api.partnerCounterReview(account, org, expected.requestId)), expected.requestId);
     if (!alive.current) return;
@@ -188,6 +192,8 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
     setCounterAttempt(undefined);
     if (v.decision.choice !== expected.choice) {
       setNotice("Portal recorded a different decision on this counteroffer. Your choice was not confirmed.");
+    } else if (v.decision.choice === "accept") {
+      recordCounterAgreement(v.requestId);
     }
   }
   async function confirmCounter(v: api.PartnerCounterView, choice: api.PartnerCounterChoice) {
@@ -211,6 +217,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
         throw new Error("Portal did not confirm this exact counteroffer decision.");
       }
       setCounterReview(next); setCounterAttempt(undefined);
+      if (choice === "accept") recordCounterAgreement(next.requestId);
     } catch (error) {
       if (!alive.current) return;
       const e = toPortalError(error);
