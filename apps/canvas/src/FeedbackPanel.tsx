@@ -221,6 +221,8 @@ export function FeedbackPanel(p: FeedbackProps) {
     const composing = localFeedback.composingFrame;
     return !!composing && composing.frame === focus && frameCompositionCurrent(composing.field);
   };
+  // If a teammate fills the last slot, finish this already-started composition but don't allow a send.
+  const finishAtCapacity = roomFull && canSend() && frameComposing();
   useLayoutEffect(() => { if (!frameComposing()) localFeedback.composingFrame = undefined; });
   const frameComposition = (field: HTMLTextAreaElement, active: boolean) => {
     if (!focus || !frameCompositionCurrent(field)) return;
@@ -229,6 +231,7 @@ export function FeedbackPanel(p: FeedbackProps) {
       localFeedback.composingFrame = undefined;
       // Some input methods finish without a trailing input event.
       if (field.value !== (localFeedback.frameDrafts.get(focus)?.text ?? "")) updateFrameDraft(field.value);
+      else if (finishAtCapacity) repaintLocalFeedback(n => n + 1);
     }
   };
   const copyable = removal?.page?.drafts.filter(({ frame }) => !p.frameExists(frame));
@@ -433,8 +436,9 @@ export function FeedbackPanel(p: FeedbackProps) {
               target={{ kind: "frame", id: focus }} me={me} canSend={canAddThread} frameExists={p.frameExists} {...(tags ? { tags } : {})}
               inputRef={composer} label={`Comment on ${p.frameName(focus)}`}
               copyLabel={readOnly || roomFull ? `Saved draft for ${p.frameName(focus)}` : undefined} />
-          : !readOnly && !roomFull && <Composer {...(tags ? { tags } : {})} inputRef={composer} label={`Comment on ${p.frameName(focus)}`} draft={frameDraft?.text ?? ""} setDraft={updateFrameDraft} onComposition={frameComposition} submit="Comment"
-              pending={!!frameSend} pendingText={frameSend?.waiting ? "Waiting for Canvas to confirm this comment…" : undefined}
+          : !readOnly && (!roomFull || finishAtCapacity) && <Composer {...(tags && !finishAtCapacity ? { tags } : {})} inputRef={composer} label={`Comment on ${p.frameName(focus)}`}
+              draft={(finishAtCapacity ? composer.current?.value : frameDraft?.text) ?? ""} setDraft={updateFrameDraft} onComposition={frameComposition} submit="Comment"
+              pending={!!frameSend || finishAtCapacity} pendingText={finishAtCapacity ? "Finish typing to keep your unsent comment." : frameSend?.waiting ? "Waiting for Canvas to confirm this comment…" : undefined}
               onSubmit={async t => {
                 const draft = localFeedback.frameDrafts.get(focus);
                 if (!currentLocalFeedback() || liveFocus.current !== focus || localFeedback.sendingFrame.has(focus) ||
@@ -468,7 +472,7 @@ export function FeedbackPanel(p: FeedbackProps) {
         <label class="chat-input">Comment awaiting confirmation
           <textarea class="inp" aria-label="Comment awaiting confirmation" readOnly value={frameSend.draft.text} />
         </label>}
-      {roomVisible && !readOnly && roomFull && !draftStorage && focus && frameDraft?.text.trim() &&
+      {roomVisible && !readOnly && roomFull && !finishAtCapacity && !draftStorage && focus && frameDraft?.text.trim() &&
         !localFeedback.sendingFrame.has(focus) && <div class="chat-compose">
           <label class="chat-input">Unsent comment for {p.frameName(focus)}
             <textarea class="inp" rows={2} value={frameDraft.text} readOnly />

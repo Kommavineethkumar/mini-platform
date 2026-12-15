@@ -3390,6 +3390,56 @@ describe("Comments on frames", () => {
     expect(comments.log).toHaveLength(peer.length + 2);
   });
 
+  it.each([true, false])("keeps first fallback comment composition when a teammate fills the room (finish: %s)", async finish => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf(), relay = net.room(FEEDBACK_ROOM);
+    const peer = Array.from({ length: COLLAB_LIMITS.roomEntries - 1 }, (_, i) => ({
+      op: "set" as const, id: noteId("t"), value: newThread("asha1:2", ASHA, `Peer comment ${i + 1}`, i + 1), ifSeq: 0,
+    }));
+    await notes.batch(peer);
+    await mount(teamScope("member")); // No local draft storage.
+    await pickFrame(1);
+    await click(commentButton());
+    await waitFor(() => expect(field("Comment on Frame 1")?.readOnly).toBe(false));
+    const editor = must(field("Comment on Frame 1"));
+    const interim = "確";
+    await act(() => {
+      editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      editor.value = interim; // A first preedit, no input event to stage it.
+    });
+    const peerId = noteId("t");
+    await act(async () => { await notes.update(peerId, newThread("asha1:2", ASHA, "Last available slot", 900)); });
+    await waitFor(() => expect(host.textContent).toContain("This canvas holds the most comments"));
+    expect(field("Comment on Frame 1")).toBe(editor);
+    expect(editor.value).toBe(interim);
+    expect(editor.readOnly).toBe(false);
+    const submit = must(editor.closest("form")?.querySelector<HTMLButtonElement>('button[type="submit"]'));
+    expect(submit.disabled).toBe(true);
+    const writes = relay.log.length;
+    const final = finish ? "  確認中のコメント  " : "";
+    await act(() => {
+      editor.value = final;
+      editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: final }));
+    });
+    expect(field("Comment on Frame 1")).toBeNull();
+    const copy = host.querySelector<HTMLTextAreaElement>(".feedback textarea[readonly]");
+    if (finish) {
+      expect(copy?.value).toBe(final);
+      expect(copy?.readOnly).toBe(true);
+    } else expect(copy).toBeNull();
+    expect(relay.log).toHaveLength(writes);
+
+    await act(async () => { await notes.remove(peerId); });
+    await waitFor(() => expect(field("Comment on Frame 1")?.value).toBe(final));
+    expect(relay.log).toHaveLength(writes + 1);
+    if (finish) {
+      await click(must(field("Comment on Frame 1")).closest("form")?.querySelector('button[type="submit"]') ?? null);
+      await waitFor(() => expect(notes.entries().map(row => row.value.text)).toContain(final.trim()));
+      expect(relay.log).toHaveLength(writes + 2);
+    }
+  });
+
   it("lets the original reviewer copy an unsent frame draft after becoming view-only", async () => {
     const asha = await teammate();
     await twoFrames(asha);
