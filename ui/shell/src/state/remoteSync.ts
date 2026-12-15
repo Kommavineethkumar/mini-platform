@@ -1,7 +1,7 @@
 import { effect } from "@preact/signals";
 import type { Slot } from "@mini/types";
 import type { ShellRemoteStatePayload } from "../../../../apps/remote/src/protocol";
-import { req } from "../api/client";
+import { HostError, req } from "../api/client";
 import { appCommand } from "../frame/appCommand";
 import { routeEnv } from "../frame/voice/routeEnv";
 import { audienceContext as audience, lockedNow, presenting, setPresenting } from "./audience";
@@ -19,6 +19,9 @@ import { appById, eventTaps, focused, focusedId, focusView, islands, isRuntimeWi
 
 /** How often an idle shell re-sends its copy. Keep below the host's SHELL_MIRROR_STALE_MS (crates/mini-host/src/remote.rs, 90 s). */
 const SHELL_STATE_HEARTBEAT_MS = 30_000;
+/** A failed send is tried again after this long, doubling up to the cap. */
+const RETRY_FIRST_MS = 250;
+const RETRY_MAX_MS = 5_000;
 
 let wired = false;
 
@@ -35,6 +38,7 @@ export function wireRemoteSync(): void {
   let latest: ShellRemoteStatePayload | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let pushing = false;
+  let retryMs = RETRY_FIRST_MS;
 
   // Serialize writes so a slow older PUT cannot overwrite a newer snapshot. A heartbeat push skips the
   // unchanged-signature check so the host's copy stays fresh while this shell is open but idle.
@@ -49,7 +53,16 @@ export function wireRemoteSync(): void {
     try {
       await req("PUT", "/api/v1/remote/shell-state", { ...payload, updatedAt: Date.now() });
       lastPushed = signature;
-    } catch { /* Older or offline hosts need no notification. */ }
+      retryMs = RETRY_FIRST_MS;
+    } catch (e) {
+      // Older hosts have no such route and never will; anything else (busy host, 429, 5xx, a token swap) is worth another try.
+      if (!(e instanceof HostError && (e.status === 404 || e.status === 405))) {
+        pending ??= payload;
+        // A failed heartbeat carries an unchanged signature, so its retry must skip the unchanged check too.
+        if (timer === undefined) timer = setTimeout(() => { void push(heartbeat); }, retryMs);
+        retryMs = Math.min(retryMs * 2, RETRY_MAX_MS);
+      }
+    }
     finally {
       pushing = false;
       if (pending && timer === undefined) timer = setTimeout(() => { void push(); }, 60);
