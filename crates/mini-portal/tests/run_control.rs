@@ -516,3 +516,61 @@ fn rendered_permission_loss_after_review_never_resumes_dispatch() {
     assert_eq!(actions.iter().filter(|kind| *kind == "task.dispatch_paused").count(), 1);
     assert!(!actions.iter().any(|kind| kind == "task.dispatch_resumed"));
 }
+
+#[test]
+#[ignore = "requires offline Portal app dependencies and Corepack"]
+fn rendered_acknowledged_decision_access_checks_the_holder_not_the_reader() {
+    let r = room();
+    let op = &r.c.w.op;
+    let decider = &r.c.w.eng;
+    let holder = me(&r.p, &r.c.priya);
+    let (manager, manager_id) = r.p.join(op, &r.org, "fiona@acme.test", "member", &[decider]);
+    r.p.ok(r.p.post(&format!("/workspaces/{decider}/members"), op, json!({"userId": manager_id, "role": "admin"})));
+    let base = format!("/orgs/{}", r.org);
+    let order = format!("{base}/work-orders/{}", r.root);
+    r.p.ok(r.p.put(&format!("{order}/escalation-owners"), op, json!({
+        "requesterWorkspaceId": r.c.w.support, "deciderWorkspaceId": decider, "primaryUserId": holder, "fallbackUserId": manager_id,
+    })));
+    let decision = r.p.ok(r.p.post(&format!("{order}/decisions"), op, json!({
+        "decisionRef": "Fixture cross-team approval", "kind": "approval", "deadlineAt": 1,
+    })));
+    let id = decision["decision"]["id"].as_str().unwrap();
+    r.p.ok(r.p.post(&format!("{base}/escalations/wake"), op, json!({})));
+    let ack = r.p.ok(r.p.post(&format!("/blocked-decisions/{id}/acknowledge"), &r.c.priya, json!({})))["decision"].clone();
+    let pending = || {
+        let choice = id.to_string();
+        r.p.rt.block_on(r.p.portal.as_ref().unwrap().state().store.read(move |tx| tx.esc_decision(&choice))).unwrap()
+    };
+    let audit = || r.p.ok(r.p.get(&format!("{base}/audit?limit=500"), op))["audit"].as_array().unwrap().clone();
+    let (before_pending, before_control, before_audit) = (pending(), control(&r, &manager), audit());
+    let status = std::process::Command::new("corepack")
+        .args(["pnpm", "--filter", "@mini-app/portal", "exec", "vitest", "run", "--maxWorkers=2", "--reporter=verbose",
+            "src/control-room-ui.test.ts", "-t", "checks real acknowledged decision access"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("COREPACK_ENABLE_NETWORK", "0")
+        .env("MINI_P3424_PORTAL", &r.p.base)
+        .env("MINI_P3424_ORG", &r.org)
+        .env("MINI_P3424_MANAGER", &manager)
+        .env("MINI_P3424_REQUESTER", &r.olga)
+        .env("MINI_P3424_OWNER", op)
+        .env("MINI_P3424_ACK", ack.to_string())
+        .status().unwrap();
+    assert!(status.success());
+
+    assert_eq!(pending(), before_pending, "checking access must not change the exact pending decision");
+    assert_eq!(control(&r, &manager), before_control, "checking access must not change the queued work");
+    let after = audit();
+    let mut added = Vec::new();
+    let mut retained = Vec::new();
+    for row in &after {
+        if before_audit.iter().any(|prior| prior["id"] == row["id"]) { retained.push(row.clone()); }
+        else { added.push(row); }
+    }
+    assert_eq!(retained, before_audit);
+    assert_eq!(added.len(), 2, "only the two deliberate membership edits may be recorded");
+    assert!(added.iter().all(|row| row["action"] == "workspace.members" && row["targetId"] == decider.as_str() &&
+        row["detail"]["userId"] == holder));
+    let mut roles: Vec<_> = added.iter().map(|row| row["detail"]["role"].as_str().unwrap()).collect();
+    roles.sort_unstable();
+    assert_eq!(roles, ["admin", "member"]);
+}

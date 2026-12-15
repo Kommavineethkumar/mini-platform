@@ -15,11 +15,11 @@ function need<T>(v: T | null | undefined, what: string): T {
 	return v;
 }
 
-const fx = vi.hoisted(() => ({ request: vi.fn() }));
-vi.mock("./session", () => ({ useSession: () => ({ account: "fixture", org: { id: process.env.MINI_P56_ORG ?? "org-1" }, me: { user: { id: "fixture-viewer" } } }) }));
+const fx = vi.hoisted(() => ({ request: vi.fn(), direct: vi.fn(), session: undefined as Wire }));
+vi.mock("./session", () => ({ useSession: () => fx.session ?? ({ account: "fixture", org: { id: process.env.MINI_P56_ORG ?? "org-1" }, me: { user: { id: "fixture-viewer" } } }) }));
 vi.mock("@mini/sdk", async (orig) => ({
   ...(await orig<typeof import("@mini/sdk")>()),
-  mini: { portal: { request: fx.request } },
+  mini: { portal: { request: fx.request }, request: fx.direct, activeInterval: () => () => {} },
 }));
 
 const root = document.createElement("div");
@@ -31,6 +31,8 @@ const paused = (revision: number, reason: string): ControlOrder => ({
 });
 
 beforeEach(() => {
+  fx.session = undefined;
+  fx.direct.mockReset();
   order = paused(1, "First pause");
   setAccount("fixture");
   fx.request.mockReset().mockImplementation(async (account: string, method: string, path: string, body?: { revision?: number; reviewed?: boolean }) => {
@@ -129,7 +131,8 @@ it("does not pause the previous order from a confirmation after selecting anothe
 });
 
 const realPortal = process.env.MINI_P56_PORTAL;
-function controlRequest(url: URL, token: string, method: string, path: string, body?: unknown): Promise<Wire> {
+function controlRequest(url: URL, token: string, method: string, path: string, body?: unknown,
+  observe?: (status: number, cache: string | undefined) => void): Promise<Wire> {
   return new Promise((resolve, reject) => {
     const uri = url.origin + url.pathname.replace(/\/$/, "") + path;
     const payload = body === undefined ? undefined : JSON.stringify(body);
@@ -143,7 +146,9 @@ function controlRequest(url: URL, token: string, method: string, path: string, b
       res.on("end", () => {
         try {
           const value = JSON.parse(bytes);
-          if ((res.statusCode ?? 500) >= 400) reject({ ...value.error, status: res.statusCode });
+          const status = res.statusCode ?? 500;
+          observe?.(status, res.headers["cache-control"]);
+          if (status >= 400) reject({ ...value.error, status });
           else resolve(value);
         } catch (error) { reject(error); }
       });
@@ -270,4 +275,76 @@ it("keeps intervention hidden if the permission check after a refusal cannot ref
   expect(button("Resume work").disabled).toBe(true);
   expect(root.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(false);
   expect(posts()).toHaveLength(1);
+});
+
+const decisionPortal = process.env.MINI_P3424_PORTAL;
+if (decisionPortal) it("checks real acknowledged decision access across two teams without deciding", async () => {
+  const url = new URL(decisionPortal);
+  const { MINI_P3424_MANAGER: manager, MINI_P3424_REQUESTER: requester, MINI_P3424_OWNER: owner, MINI_P3424_ORG: orgId, MINI_P3424_ACK: raw } = process.env;
+  if (url.origin !== decisionPortal.replace(/\/portal\/v1$/, "") || !/^http:\/\/127\.0\.0\.1:\d+$/.test(url.origin) ||
+    !manager || !requester || !owner || new Set([manager, requester, owner]).size !== 3 || !raw) {
+    throw new Error("Expected a disposable loopback Portal and separate synthetic sessions.");
+  }
+  const ack = JSON.parse(raw);
+  const { requesterTeam, deciderTeam, escalation: receipt } = ack;
+  const holder = receipt.acknowledgedBy;
+  const { workOrderId, id } = ack;
+  const safeId = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+  expect([orgId, workOrderId, id, requesterTeam.id, deciderTeam.id, holder.id].every(safeId)).toBe(true);
+  expect(requesterTeam.id).not.toBe(deciderTeam.id);
+  expect(ack.status).toBe("pending");
+  expect(receipt).toMatchObject({ state: "acknowledged", routedTo: { id: holder.id } });
+  const base = "/orgs/" + orgId;
+  const expected = base + "/work-orders/" + workOrderId + "/blocked-decisions/" + id + "/decision-access?" + new URLSearchParams({
+    deciderWorkspaceId: deciderTeam.id, escalatedAt: String(receipt.at), routeCount: String(receipt.routeCount), acknowledgedAt: String(receipt.acknowledgedAt),
+  });
+  const observed: [number, string | undefined][] = [];
+  const read = (token: string, path: string) => controlRequest(url, token, "GET", path);
+  async function openAs(token: string, team: string, title: string) {
+    const me = await read(token, "/me");
+    const org = me.orgs.find((row: { id: string }) => row.id === orgId);
+    expect(org?.role).toBe("member");
+    expect(org?.workspaces.find((w: { id: string }) => w.id === team)?.role).toBe("admin");
+    expect(me.user.id).not.toBe(holder.id);
+    expect(me.user.isOperator).not.toBe(true);
+    const account = team;
+    fx.session = { account, me, org, role: org.role, isOperator: false };
+    setAccount(account);
+    fx.request.mockImplementation((a, method, path, body) => {
+      expect([a, method, body]).toEqual([account, "GET", undefined]);
+      expect([base + "/control-room", base + "/blocked-decisions", base + "/blocked-decisions?workOrderId=" + workOrderId]).toContain(path);
+      return read(token, path);
+    });
+    fx.direct.mockImplementation((method, path, body, options) => {
+      expect(token).toBe(manager);
+      expect([method, path, body, options]).toEqual(["GET", "/api/v1/portal/" + account + expected, undefined, { cache: "no-store" }]);
+      return controlRequest(url, token, method, expected, undefined, (status, cache) => observed.push([status, cache]));
+    });
+    await act(async () => render(h(ControlRoom, null), root));
+    await vi.waitFor(() => expect(root.textContent).toContain(title));
+    await act(async () => button(title).click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Acknowledged by " + holder.name));
+  }
+  async function check(text: string, count: number) {
+    await act(async () => button("Check decision access").click());
+    await vi.waitFor(() => expect(root.textContent).toContain(text));
+    expect(observed).toEqual(Array(count).fill([200, "no-store"]));
+    expect(root.textContent).toContain("Acknowledged by " + holder.name);
+    expect(root.querySelector("time[datetime='" + new Date(receipt.acknowledgedAt).toISOString() + "']")).not.toBeNull();
+  }
+  await openAs(manager, deciderTeam.id, "Migrate billing to the new ledger");
+  expect(fx.direct).not.toHaveBeenCalled();
+  await check("owner had access to decide", 1);
+  const role = (value: "admin" | "member") => controlRequest(url, owner, "POST",
+    "/workspaces/" + deciderTeam.id + "/members", { userId: holder.id, role: value });
+  await role("member");
+  await check("owner did not have access to decide", 2);
+  expect(root.textContent).not.toContain("owner had access to decide");
+  await role("admin");
+  await check("owner had access to decide", 3);
+  await openAs(requester, requesterTeam.id, "Work order you cannot read");
+  expect(root.textContent).toContain("Check open refund tickets");
+  expect([...root.querySelectorAll("button")].some(b => b.textContent === "Check decision access")).toBe(false);
+  expect(fx.direct).toHaveBeenCalledTimes(3);
+  await expect(read(requester, expected)).rejects.toMatchObject({ status: 404 });
 });
