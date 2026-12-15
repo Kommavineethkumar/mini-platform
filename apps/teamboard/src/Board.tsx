@@ -262,7 +262,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [msFilter, setMsFilter] = useState("");
   const [msManager, setMsManager] = useState<{ focus: string | "new" | null } | null>(null);
   // a blocked move waiting on the reader; `refused` once the portal turned down "move anyway" (the reader cannot force)
-  const [held, setHeld] = useState<{ id: string; fromColumn: string; column: string; at: number | undefined; blockers: BlockedBy[]; refused?: boolean } | null>(null);
+  type HeldMove = { id: string; fromColumn: string; column: string; at: number | undefined; blockers: BlockedBy[]; refused?: boolean;
+    sharedRefusal?: { api: typeof api; boardRead: number | undefined } };
+  const [held, setHeld] = useState<HeldMove | null>(null);
   type CompletionRequest = { api: typeof api; id: string; column: string; at: number | undefined; record: boolean; force: boolean; workflowRevision: string };
   type CompletionReview = { task: string; workflow: string; view: ReviewedTaskView; authorized?: boolean };
   type CompletionPreview = { request: CompletionRequest } & (
@@ -376,8 +378,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [inspectionRead, setInspectionRead] = useState<{ scope: NonNullable<typeof inspectionScope>; epoch: number; data: BoardData }>();
   const nextBoardRead = useRef(0);
   const publishedBoardRead = useRef(0);
+  const confirmedBoardRead = useRef<{ read: number; data: BoardData }>();
   const nextMilestoneRead = useRef(0);
   const publishedMilestoneRead = useRef(0);
+  const confirmedMilestoneRead = useRef(0);
+  const heldMoveCurrent = (move: HeldMove) => !move.sharedRefusal || (
+    liveBoardApi.current === move.sharedRefusal.api && confirmedBoardRead.current?.read === move.sharedRefusal.boardRead
+  );
   const milestoneRetry = useRef<typeof api>();
   const readMilestones = useCallback(async () => {
     const read = ++nextMilestoneRead.current;
@@ -387,7 +394,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const publishMilestones = useCallback((result: Awaited<ReturnType<typeof readMilestones>>) => {
     if (liveBoardApi.current !== api || result.read <= publishedMilestoneRead.current) return;
     publishedMilestoneRead.current = result.read;
-    if (result.items !== null) setMilestones(result.items);
+    if (result.items !== null) {
+      confirmedMilestoneRead.current = result.read;
+      setMilestones(result.items);
+    }
     setMilestoneError(result.error);
   }, [api]);
 
@@ -417,6 +427,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         if (draft) setRecoveredTaskDraft(previous => previous?.api === api ? previous : { api, draft });
       }
       forLink.result = d;
+      confirmedBoardRead.current = { read, data: d };
       latestBoard.current = d;
       setData(d);
       if (read === nextBoardRead.current) {
@@ -1015,6 +1026,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
     if (!force && leavesFirstColumnBlocked(cur, columns, column)) { setHeld({ id, fromColumn: cur.column, column, at, blockers: openBlockers(cur) }); return; }
     const plan = record ? planUndo(tasks, columns, id, column, at, Date.now()) : null;
     const before = tasks;
+    const beforeRead = confirmedBoardRead.current;
+    const beforeMilestoneRead = confirmedMilestoneRead.current;
     const place = () => {
       setData((d) => (d ? { ...d, tasks: moveLocal(d.tasks, id, column, at) } : d));
       setMilestones((ms) => adjustProgress(ms, cur, column, doneColumn));
@@ -1103,11 +1116,31 @@ export function Board({ ctx }: { ctx: Ctx }) {
         if (saved && checkStore) await forgetCheck(checkStore, saved);
         if (reviewed && !currentChecks(checkStore)) return;
         if (gate) {
-          if (!confirmCompletion) {
-            setData((d) => (d ? { ...d, tasks: before } : d));
+          if (ordinarySharedMove && liveBoardApi.current !== api) return;
+          const confirmed = confirmedBoardRead.current;
+          const newer = ordinarySharedMove && confirmed !== beforeRead ? confirmed?.data : undefined;
+          if (!confirmCompletion && !newer) setData((d) => (d ? { ...d, tasks: before } : d));
+          // Milestone reads are independent. An unavailable read did not replace the optimistic count.
+          if (!confirmCompletion && (!ordinarySharedMove || beforeMilestoneRead === confirmedMilestoneRead.current)) {
             setMilestones((ms) => adjustProgress(ms, { milestoneId: cur.milestoneId, column }, cur.column, doneColumn));
           }
-          setHeld({ id, fromColumn: cur.column, column, at, blockers: gate.blockers, refused: force });
+          let blockers = gate.blockers;
+          if (newer) {
+            const current = newer.tasks.find(t => t.id === id && t.boardId === cur.boardId &&
+              t.workspaceId === cur.workspaceId && t.projectId === cur.projectId);
+            // Do not carry an old drop index or an unconfirmed dependency into a newer board.
+            if (newer.board.id !== cur.boardId || !newer.can.write || current?.column !== cur.column ||
+                (newer.board.workspaceId !== undefined && newer.board.workspaceId !== cur.workspaceId) ||
+                (newer.board.projectId !== undefined && newer.board.projectId !== cur.projectId) ||
+                at !== undefined || !newer.board.columns.some(c => c.id === column) ||
+                !leavesFirstColumnBlocked(current, newer.board.columns, column)) {
+              mini.ui.toast("Portal did not apply this move. Review the current board before moving the task again.");
+              return;
+            }
+            blockers = openBlockers(current);
+          }
+          setHeld({ id, fromColumn: cur.column, column, at, blockers, refused: force,
+            sharedRefusal: ordinarySharedMove ? { api, boardRead: confirmed?.read } : undefined });
         } else {
           const reason = typeof e === "object" && e !== null && "detail" in e
             && typeof e.detail === "object" && e.detail !== null && "reason" in e.detail ? e.detail.reason : undefined;
@@ -1655,10 +1688,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
           </div>}
         </Dialog>
       )}
-      {held && (
+      {held && heldMoveCurrent(held) && (
         <BlockedMoveDialog title={tasks.find((t) => t.id === held.id)?.title ?? "This task"} columnName={columns.find((c) => c.id === held.column)?.name ?? held.column} blockers={held.blockers}
           onCancel={() => setHeld(null)}
           onConfirm={canForce(can) && !held.refused ? () => {
+            if (!heldMoveCurrent(held)) return;
             setHeld(null);
             if (tasks.find((t) => t.id === held.id)?.column !== held.fromColumn) {
               mini.ui.toast("The task changed columns. Review its current status before moving it.");

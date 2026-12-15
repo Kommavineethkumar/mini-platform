@@ -1402,6 +1402,146 @@ describe("organisation board", () => {
     },
   );
 
+  it.each(["moved again", "still blocked", "unblocked", "no newer board read", "failed Board refresh", "refreshed after refusal"] as const)(
+    "keeps shared Board state after a delayed dependency refusal: %s", async scenario => {
+      const original = must(sdk.mini.portal.request.getMockImplementation());
+      const before = structuredClone(must(tasks.find(task => task.id === "t2")));
+      const denied = new MiniApiError("conflict", "Waiting on a dependency", 409, {
+        reason: "blocked_by_dependencies", blockers: [{ id: "then", title: "Original dependency" }],
+      });
+      let release!: () => void;
+      const held = new Promise<void>(resolve => { release = resolve; });
+      let failRead = false;
+      sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+        if (method === "POST" && path === "tasks/t2/move" && !body.force) {
+          expect(body.column).toBe("doing");
+          await held;
+          throw denied;
+        }
+        if (method === "GET" && /\/board$/.test(path) && failRead) {
+          boardCalls++;
+          throw new Error("Shared board temporarily unavailable");
+        }
+        return original(account, method, path, body);
+      });
+      const otherTitle = "Teammate’s newer sign-in task";
+      const exactTitle = "Teammate’s revised release notes";
+      const card = (id: string) => must(host.querySelector<HTMLElement>(`[data-task="${id}"]`));
+      const title = (id: string) => card(id).querySelector(".t-title")?.textContent;
+      const col = (id: string) => card(id).closest(".col")?.querySelector(".col-head")?.textContent;
+      const refresh = () => act(() => must(host.querySelector<HTMLButtonElement>('button[aria-label="Refresh board"]')).click());
+      const moves = () => sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "POST" && path.endsWith("/move"));
+      const prompt = () => [...document.querySelectorAll('[role="dialog"]')].find(n => n.textContent?.includes("Move a blocked task?"));
+      const publishLatest = async () => {
+        tasks = tasks.map(task => task.id === "t1"
+          ? { ...task, title: otherTitle, column: "done", updatedAt: 2 }
+          : task.id === "t2"
+            ? { ...task, title: exactTitle, column: scenario === "moved again" ? "review" : "todo", updatedAt: 2,
+                ...(scenario === "still blocked" ? { blocked: true, blockedBy: [{ id:"now", title:"Current dependency" }] } : {}) }
+            : task);
+        await refresh();
+        await vi.waitFor(() => expect(title("t1")).toBe(otherTitle));
+      };
+      try {
+        await mount();
+        const initial = boardCalls;
+        const unchangedTitle = title("t1");
+        await key("ArrowRight", card("t2"), { altKey: true });
+        expect(col("t2")).toContain("Doing");
+        expect(moves()).toHaveLength(1);
+        const newer = scenario === "moved again" || scenario === "still blocked" || scenario === "unblocked";
+        if (newer) await publishLatest();
+        if (scenario === "failed Board refresh") {
+          failRead = true;
+          await refresh();
+          await vi.waitFor(() => expect(host.textContent).toContain("Last confirmed"));
+        }
+        await act(async () => { release(); await held; });
+        await flush();
+        expect.soft(title("t1"), "do not replace a newly confirmed teammate card on refusal").toBe(newer ? otherTitle : unchangedTitle);
+        expect.soft(col("t1")).toContain(newer ? "Done" : "Doing");
+        expect.soft(title("t2")).toBe(newer ? exactTitle : before.title);
+        expect.soft(col("t2")).toContain(scenario === "moved again" ? "Review" : "To do");
+        expect(host.querySelector(".tb-undo")).toBeNull();
+        expect(moves()).toHaveLength(1);
+        expect(boardCalls).toBe(initial + (newer || failRead ? 1 : 0));
+
+        if (scenario === "moved again" || scenario === "unblocked") {
+          expect.soft(prompt()).toBeUndefined();
+          expect.soft(sdk.mini.ui.toast).toHaveBeenCalledWith("Portal did not apply this move. Review the current board before moving the task again.");
+        } else {
+          const blocked = must(prompt(), "dependency prompt");
+          expect.soft(blocked.textContent).toContain(scenario === "still blocked" ? "Current dependency" : "Original dependency");
+          const confirm = must(button("Move anyway", blocked));
+          if (scenario === "refreshed after refusal") {
+            await publishLatest();
+            expect.soft(prompt()).toBeUndefined();
+            await act(() => confirm.click());
+            expect(moves()).toHaveLength(1);
+          } else {
+            await act(() => confirm.click());
+            await flush();
+            expect(moves()).toHaveLength(2);
+            expect(moves()[1]?.[3]).toMatchObject({ column: "doing", force: true });
+            expect(col("t2")).toContain("Doing");
+          }
+        }
+      } finally {
+        release();
+      }
+    },
+  );
+
+  it.each(["confirmed", "unavailable"] as const)(
+    "preserves independent milestone progress after a delayed dependency refusal: %s", async milestoneRead => {
+      const original = must(sdk.mini.portal.request.getMockImplementation());
+      const denied = new MiniApiError("conflict", "Waiting on a dependency", 409, {
+        reason: "blocked_by_dependencies", blockers: [{ id: "then", title: "Original dependency" }],
+      });
+      let release!: () => void;
+      const held = new Promise<void>(resolve => { release = resolve; });
+      let nextRead = false;
+      const milestone = "release";
+      tasks = [mk("t2", "Release notes", "todo", 0, { milestoneId: milestone })];
+      sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+        if (method === "GET" && /\/board$/.test(path)) {
+          const data = await original(account, method, path, body);
+          return { ...data, board: { ...data.board, columns: data.board.columns.slice(0, 2) } };
+        }
+        if (method === "GET" && path === "projects/prj_1/milestones") {
+          if (nextRead && milestoneRead === "unavailable") throw new Error("Milestones temporarily unavailable");
+          return { milestones: [{ id: milestone, title: "Release milestone", status: "open", dueDate: null,
+            totalTasks: 3, doneTasks: nextRead ? 2 : 1 }] };
+        }
+        if (method === "POST" && path === "tasks/t2/move") {
+          await held;
+          throw denied;
+        }
+        return original(account, method, path, body);
+      });
+      const progress = () => must(host.querySelector('option[value="release"]')).textContent;
+      try {
+        await mount();
+        expect(progress()).toContain("1/3");
+        await key("ArrowRight", must(host.querySelector('[data-task="t2"]')), { altKey: true });
+        expect(progress()).toContain("2/3");
+        nextRead = true;
+        const beforeRefresh = boardCalls;
+        await act(() => must(host.querySelector<HTMLButtonElement>('button[aria-label="Refresh board"]')).click());
+        await vi.waitFor(() => expect(boardCalls).toBe(beforeRefresh + 1));
+        await flush();
+        expect(progress()).toContain("2/3");
+        await act(async () => { release(); await held; });
+        await flush();
+        expect(progress(), "keep the confirmed count but reverse the optimistic count after an unavailable read")
+          .toContain(milestoneRead === "confirmed" ? "2/3" : "1/3");
+        expect(sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "POST" && path.endsWith("/move"))).toHaveLength(1);
+      } finally {
+        release();
+      }
+    },
+  );
+
   it("does not announce an Undo as confirmed when the board refuses the move", async () => {
     await mount();
     const card = must(host.querySelector<HTMLElement>('[data-task="t2"]'));
