@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Banner, BotAvatar, Button, Empty, Icon, IconButton, Kbd, LinkButton, Listbox, type ListboxOption, Pill, Select, SettingRow, Spinner, Toggle, inShell } from "@mini/kit";
 import { detectPlatform, isDown, isUp, shortcutLabel } from "@mini/sdk/shortcut";
-import type { VoiceSessionState } from "@mini/sdk/voice-session";
 import { LANGUAGES, RATES, readSettings } from "../core/settings";
 import { ON_DEVICE, chooseSpeaker, type Speaker, type SpeechProvider } from "../core/providers";
 import { anyInstalling, packStatus, percent, type SpeechPack, type SpeechPacks } from "../core/installs";
