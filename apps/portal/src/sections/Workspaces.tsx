@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, IconButton, MenuItem, MenuSep, Popover, Section, Select, Sheet, TextArea, Tile, Who } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Page, confirmDialog, run, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, MoreMenu, Page, confirmDialog, run, useResource, PageHead } from "../kitx";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
@@ -42,7 +42,7 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
   const [orders, setOrders] = useState<WorkspaceView>();
   const [pilotChecks, setPilotChecks] = useState<WorkspaceView>();
   const [dlg, setDlg] = useState<Dlg>(null);
-  const [menu, paintMenu] = useState<{ kind: "agent" | "more"; scope: string; x: number; y: number } | null>(null);
+  const [menu, paintMenu] = useState<{ kind: "more"; scope: string; x: number; y: number } | null>(null);
   const activeMenu = useRef<typeof menu>(null);
   const setMenu = (next: typeof menu) => { activeMenu.current = next; paintMenu(next); };
   const [projectSheet, setProjectSheet] = useState<{ ws: Workspace; p: Project } | null>(null);
@@ -79,11 +79,12 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
   const refresh = async () => { await list.reload(); await s.reloadMe(); };
   const menuScope = JSON.stringify([s.account, org, sel]);
   const shownMenu = menu?.scope === menuScope ? menu : null;
-  const openMenu = (kind: "agent" | "more", e: MouseEvent) => {
+  const openMenu = (kind: "more", e: MouseEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setMenu(shownMenu?.kind === kind ? null : { kind, scope: menuScope, x: r.left, y: r.bottom + 4 });
   };
-  // The agent-operations screens for this workspace sit behind one "Agent tools" menu. Each keeps the permission it had as a button.
+  // The agent-operations screens for this workspace sit in its one "More for <workspace>" menu, above Rename and Delete.
+  // Each keeps the permission it had as a button.
   const view = (): WorkspaceView => ({ account: s.account, person: s.me.user.id, org, workspace: bare(ws?.id ?? "") });
   const inWs = !!ws && (s.isAdmin || !!myRole(ws.id));
   const agentTools: { label: string; sub: string; icon?: string; open: () => void }[] = !ws ? [] : [
@@ -131,18 +132,15 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
                     <div style={{ fontSize: 17, fontWeight: 650 }}>{ws.name}</div>
                     <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{myRole(ws.id) ? <>You are {myRole(ws.id) === "admin" ? "a workspace admin" : myRole(ws.id) === "viewer" ? "a viewer" : "a member"}</> : s.isAdmin ? "You can manage this as an organisation admin" : "You are not a member of this workspace"}</div>
                   </div>
-                  {staffs && <Button kind="primary" icon="users" onClick={() => setDlg({ kind: "team", ws })}>Edit team</Button>}
-                  {agentTools.length > 0 && <Button icon="agent" haspopup="menu" expanded={shownMenu?.kind === "agent"} onClick={(e) => openMenu("agent", e)}>Agent tools</Button>}
-                  {editable && <IconButton icon="more" label={`More for ${ws.name}`} haspopup="menu" expanded={shownMenu?.kind === "more"} onClick={(e) => openMenu("more", e)} />}
-                  {shownMenu?.kind === "agent" && (
-                    <Popover x={shownMenu.x} y={shownMenu.y} width={290} label={`Agent tools for ${ws.name}`} onClose={() => setMenu(null)}>
+                  {/* "New workspace" is the page's primary when the person can create one. */}
+                  {staffs && <Button kind={canCreateWs ? undefined : "primary"} icon="users" onClick={() => setDlg({ kind: "team", ws })}>Edit team</Button>}
+                  {(editable || agentTools.length > 0) && <IconButton icon="more" label={`More for ${ws.name}`} haspopup="menu" expanded={shownMenu?.kind === "more"} onClick={(e) => openMenu("more", e)} />}
+                  {shownMenu?.kind === "more" && (editable || agentTools.length > 0) && (
+                    <Popover x={shownMenu.x} y={shownMenu.y} width={290} label={`More for ${ws.name}`} onClose={() => setMenu(null)}>
                       {agentTools.map((t) => <MenuItem key={t.label} icon={t.icon} onClick={() => { if (activeMenu.current !== shownMenu) return; setMenu(null); t.open(); }}><span class="pt-mi-two"><span>{t.label}</span><span class="pt-mi-desc">{t.sub}</span></span></MenuItem>)}
-                    </Popover>
-                  )}
-                  {shownMenu?.kind === "more" && editable && (
-                    <Popover x={shownMenu.x} y={shownMenu.y} width={220} label={`More for ${ws.name}`} onClose={() => setMenu(null)}>
-                      <MenuItem icon="edit" onClick={() => { setMenu(null); setDlg({ kind: "renameWs", ws }); }}>Rename</MenuItem>
-                      {s.isAdmin && <><MenuSep /><MenuItem danger icon="trash" onClick={async () => {
+                      {editable && <>{agentTools.length > 0 && <MenuSep />}<MenuItem icon="edit" onClick={() => { if (activeMenu.current !== shownMenu) return; setMenu(null); setDlg({ kind: "renameWs", ws }); }}>Rename</MenuItem></>}
+                      {editable && s.isAdmin && <><MenuSep /><MenuItem danger icon="trash" onClick={async () => {
+                        if (activeMenu.current !== shownMenu) return;
                         setMenu(null);
                         if (!(await confirmDialog({ title: `Delete ${ws.name}?`, body: "This removes the workspace, its projects and their memberships. Apps installed only for it stop being available there. This cannot be undone.", confirmLabel: "Delete workspace" }))) return;
                         if (await run({ done: `${ws.name} deleted` }, () => api.deleteWorkspace(bare(ws.id)), refresh)) setSel("");
@@ -314,14 +312,16 @@ function ProjectsList({ ws, manage, editable, onOpen, onRename, onChanged }: { w
               <Tile icon="folder" size={26} />
               <div style={{ flex: "1 1 120px", minWidth: 0 }}><div class="ell" style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{p.name}</div><div class="muted mono ell" style={{ fontSize: "var(--fs-meta)" }}>{p.slug}</div></div>
               <Button size="sm" kind="ghost" icon="kanban" onClick={() => openBoard(s, { workspaceId: bare(ws.id), projectId: bare(p.id) })}>Board</Button>
-              <Button size="sm" onClick={() => onOpen(p)}>Members</Button>
-              {editable && <>
-                <IconButton icon="edit" label={`Rename ${p.name}`} onClick={() => onRename(p)} />
-                <IconButton icon="trash" label={`Delete ${p.name}`} onClick={async () => {
-                  if (!(await confirmDialog({ title: `Delete ${p.name}?`, body: "Its memberships and project-only apps go with it. This cannot be undone.", confirmLabel: "Delete project" }))) return;
-                  await run({ done: `${p.name} deleted` }, () => api.deleteProject(bare(p.id)), async () => { await res.reload(); await onChanged(); });
-                }} />
-              </>}
+              <MoreMenu label={`More for ${p.name}`} items={[
+                { label: "Members", icon: "users", onClick: () => onOpen(p) },
+                ...(editable ? [
+                  { label: "Rename", icon: "edit", onClick: () => onRename(p) },
+                  { label: "Delete", icon: "trash", danger: true, sep: true, onClick: async () => {
+                    if (!(await confirmDialog({ title: `Delete ${p.name}?`, body: "Its memberships and project-only apps go with it. This cannot be undone.", confirmLabel: "Delete project" }))) return;
+                    await run({ done: `${p.name} deleted` }, () => api.deleteProject(bare(p.id)), async () => { await res.reload(); await onChanged(); });
+                  } },
+                ] : []),
+              ]} />
             </div>
           ))}
           {!manage && <div class="hint">{plural(items.length, "project")}</div>}

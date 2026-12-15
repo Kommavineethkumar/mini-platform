@@ -616,15 +616,21 @@ it("keeps Edit team in front and every other workspace action one menu away", as
   await act(() => render(h(Harness, { edit: true }), root));
   await findText("Edit team");
   const names = () => [...root.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim());
-  // In front: the main action and two menu openers, not a row of nine buttons.
-  expect(names()).toEqual(expect.arrayContaining(["Edit team", "Agent tools", "More for Product"]));
-  for (const moved of ["Agent services", "Goal reviews", "Shared Agent actions", "Rehearsal reviews", "Work orders", "Pilot checks", "Rename", "Delete"]) expect(names()).not.toContain(moved);
+  // In front: the main action and one menu opener, not a row of nine buttons.
+  expect(names()).toEqual(expect.arrayContaining(["Edit team", "More for Product"]));
+  for (const moved of ["Agent tools", "Agent services", "Goal reviews", "Shared Agent actions", "Rehearsal reviews", "Work orders", "Pilot checks", "Rename", "Delete"]) expect(names()).not.toContain(moved);
+  // "New workspace" is the page's primary; "Edit team" is not a second one.
+  const primaries = [...root.querySelectorAll("button.primary")].map((b) => b.textContent?.trim());
+  expect(primaries).toContain("New workspace");
+  expect(primaries).not.toContain("Edit team");
   const menuItems = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')];
   const item = (label: string) => menuItems().find((m) => m.textContent?.startsWith(label));
   const press = (label: string) => act(() => { const m = item(label); if (!m) throw new Error(`Missing menu item ${label}`); m.click(); });
 
-  await click("Agent tools");
+  await act(() => { root.querySelector<HTMLElement>('button[aria-label="More for Product"]')?.click(); });
   await vi.waitFor(() => expect(menuItems().length).toBeGreaterThan(0));
+  // Rename and Delete follow the agent tools in the same menu.
+  expect(menuItems().slice(-2).map((m) => m.textContent)).toEqual(["Rename", "Delete"]);
   // An organisation admin who is a workspace admin sees all six, each with a line that says what it is.
   for (const tool of ["Agent services", "Goal reviews", "Shared Agent actions", "Rehearsal reviews", "Work orders", "Pilot checks"]) {
     expect(item(tool), tool).toBeTruthy();
@@ -640,6 +646,19 @@ it("keeps Edit team in front and every other workspace action one menu away", as
   expect(item("Delete")).toBeTruthy();
   await press("Rename");
   await vi.waitFor(() => expect(document.body.querySelector('[role="dialog"]')).not.toBeNull());
+});
+
+it("keeps one board button and one menu on each project row", async () => {
+  state.role = "admin";
+  state.workspaces = [ws("product", "Product", "admin")];
+  await act(() => render(h(Harness, { edit: true }), root));
+  await findText("P1");
+  const names = () => [...root.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim());
+  expect(names()).toEqual(expect.arrayContaining(["Board", "More for P1"]));
+  for (const moved of ["Members", "Rename P1", "Delete P1"]) expect(names()).not.toContain(moved);
+  const menuItems = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((m) => m.textContent);
+  await act(() => { root.querySelector<HTMLElement>('button[aria-label="More for P1"]')?.click(); });
+  await vi.waitFor(() => expect(menuItems()).toEqual(["Members", "Rename", "Delete"]));
 });
 
 
@@ -763,22 +782,22 @@ it.each([false, true])("keeps confirmed workspace creation exact when the direct
   expect(state.requests.filter(request => request.startsWith("POST "))).toEqual(["POST /orgs/acme/workspaces"]);
 });
 
-it("closes the old Agent tools menu when switching to another workspace", async () => {
+it("closes the old workspace menu when switching to another workspace", async () => {
   state.role = "admin";
   state.workspaces = [ws("product", "Product", "admin"), ws("platform", "Platform", "admin")];
   await act(() => render(h(Harness, { edit: true }), root));
   await findText("Edit team");
-  await click("Agent tools");
+  await act(() => { root.querySelector<HTMLElement>('button[aria-label="More for Product"]')?.click(); });
   const menu = () => document.body.querySelector('[role="menu"]');
-  await vi.waitFor(() => expect(menu()?.getAttribute("aria-label")).toBe("Agent tools for Product"));
+  await vi.waitFor(() => expect(menu()?.getAttribute("aria-label")).toBe("More for Product"));
   const platform = [...root.querySelectorAll("button.portal-cardbtn")].find(b => b.textContent?.startsWith("Platform"));
   if (!(platform instanceof HTMLButtonElement)) throw new Error("Missing Platform workspace");
   // Enter/Space activates the workspace button without a pointer-down outside the popover.
   await act(() => { platform.click(); });
   expect(platform.getAttribute("aria-current")).toBe("true");
   expect(menu()).toBeNull();
-  await click("Agent tools");
-  await vi.waitFor(() => expect(menu()?.getAttribute("aria-label")).toBe("Agent tools for Platform"));
+  await act(() => { root.querySelector<HTMLElement>('button[aria-label="More for Platform"]')?.click(); });
+  await vi.waitFor(() => expect(menu()?.getAttribute("aria-label")).toBe("More for Platform"));
   expect(state.requests.every(request => request.startsWith("GET "))).toBe(true);
 });
 
