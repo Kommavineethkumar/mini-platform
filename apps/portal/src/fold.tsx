@@ -30,10 +30,12 @@ async function writeKv(id: string, open: boolean) {
 
 /** A fold's open state and its toggle. Open when `autoOpen` (something in it needs the person) or when they opened it
  *  last time. Opening because of `autoOpen` is not remembered; a person's own toggle is, per `id`. Closing an
- *  auto-opened fold keeps it closed for as long as the page is shown. */
-export function useFold(id: string, autoOpen = false): [boolean, () => void] {
+ *  auto-opened fold keeps it closed for as long as the page is shown; a new `resetKey` (say, the open section) ends that,
+ *  so a later link into the fold shows it again. */
+export function useFold(id: string, autoOpen = false, resetKey?: string): [boolean, () => void] {
   const [saved, setSaved] = useState<boolean>(() => remembered.get(id) ?? false);
   const [dismissed, setDismissed] = useState(false);
+  useEffect(() => setDismissed(false), [resetKey]);
 
   useEffect(() => {
     let live = true;

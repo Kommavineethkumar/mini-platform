@@ -4,7 +4,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { Fold, ShowMore, foldKey, forgetFolds } from "./fold";
+import { Fold, ShowMore, foldKey, forgetFolds, useFold } from "./fold";
 
 const kv = vi.hoisted(() => ({ store: new Map<string, unknown>(), broken: false, sets: [] as [string, unknown][] }));
 vi.mock("@mini/sdk", async (orig) => ({
@@ -75,6 +75,22 @@ it("lets a person close a fold that opened because something needs them", async 
   await act(async () => { head().click(); });
   await flush();
   expect(head().getAttribute("aria-expanded")).toBe("false");
+});
+
+it("shows a closed auto-open fold again when the reset key changes (a link to another page in it)", async () => {
+  function Probe({ at }: { at: string }) {
+    const [open, toggle] = useFold("admin", true, at);
+    return <button class="probe" aria-expanded={open} onClick={toggle}>Admin</button>;
+  }
+  const probe = () => root.querySelector(".probe") as HTMLButtonElement;
+  await show(<Probe at="members" />);
+  await act(async () => { probe().click(); });
+  await flush();
+  expect(probe().getAttribute("aria-expanded")).toBe("false");
+  await show(<Probe at="members" />);
+  expect(probe().getAttribute("aria-expanded")).toBe("false");
+  await show(<Probe at="policies" />);
+  expect(probe().getAttribute("aria-expanded")).toBe("true");
 });
 
 it("shows the first few rows, then Show all (N) and Show fewer", async () => {

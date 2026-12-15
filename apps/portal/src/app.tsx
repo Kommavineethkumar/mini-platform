@@ -151,8 +151,8 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
   // Admin and operator items sit behind one Admin row, closed until opened (remembered) or until something there needs
   // the person: a count waits on one of them, or the open page is one of them.
   const inAdmin = !!item && isAdminItem(item);
-  const adminWaits = nav.some((n) => isAdminItem(n) && !!itemBadge(n));
-  const [adminOpen, toggleAdmin] = useFold(ADMIN_FOLD, inAdmin || adminWaits);
+  const adminCount = nav.filter(isAdminItem).reduce((sum, n) => sum + (itemBadge(n) ?? 0), 0);
+  const [adminOpen, toggleAdmin] = useFold(ADMIN_FOLD, inAdmin || adminCount > 0, s.nav.section);
   const hasAdmin = nav.some(isAdminItem);
   const whereLabel = useCallback((g: NavItem["group"]) => groupLabel(g, s.org.name), [s.org.name]);
 
@@ -206,7 +206,7 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "auto" }}>
           <NarrowSectionList groups={groups} current={item?.id ?? "home"} badge={(id) => { const n = nav.find((x) => x.id === id); return n && itemBadge(n); }}
             onOpen={openFromList} top={drillAdmin ? undefined : find}
-            admin={!drillAdmin && hasAdmin ? { badge: nav.filter(isAdminItem).reduce((sum, n) => sum + (itemBadge(n) ?? 0), 0) || undefined, current: inAdmin, onOpen: () => setDrillAdmin(true) } : undefined} />
+            admin={!drillAdmin && hasAdmin ? { badge: adminCount || undefined, current: inAdmin, onOpen: () => setDrillAdmin(true) } : undefined} />
         </div>
       )}
       <div class="portal-pane" hidden={narrow && picking}>
