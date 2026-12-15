@@ -6,7 +6,7 @@ import { MiniApiError } from "@mini/sdk";
 import { boardApi, type PortalClient } from "../src/portal";
 import { personalApi } from "../src/personal";
 import { TaskSheet } from "../src/TaskSheet";
-import type { Comment, FieldDef, Milestone, Task } from "../src/core";
+import type { Comment, FieldDef, Milestone, Person, Task } from "../src/core";
 const portal = vi.hoisted(() => ({ request: vi.fn() }));
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
 
@@ -676,7 +676,7 @@ it.each(["empty", "another task", "different decision"])("does not claim task ap
   expect(approveTask).toHaveBeenCalledExactlyOnceWith(task.id, 40);
 });
 
-async function sharedTitleFixture(writable = true, milestones: Milestone[] = [], fields?: FieldDef[]) {
+async function sharedTitleFixture(writable = true, milestones: Milestone[] = [], fields?: FieldDef[], people?: Person[]) {
   const seed = personalApi({ get: async () => undefined, set: async () => {} }, { workspace: "local:fixture" });
   const board = await seed.board();
   const first: Task = { ...must(board.tasks[0]), title: "Original task title", notes: "Original notes",
@@ -696,7 +696,15 @@ async function sharedTitleFixture(writable = true, milestones: Milestone[] = [],
     if (patch.column !== undefined && patch.base?.column !== current.column && patch.column !== current.column) {
       throw new Error("A teammate changed column. Review the latest task before saving.");
     }
-    const { title, notes, column, due, labels, milestoneId } = patch;
+    const { title, notes, column, due, labels, milestoneId, assignee } = patch;
+    if (assignee !== undefined) {
+      const wanted = typeof assignee === "string" ? assignee : assignee?.name ?? null;
+      const before = patch.base?.assignee ?? patch.base?.assigneeLabel ?? null;
+      const now = current.assignee ?? current.assigneeLabel;
+      if (before !== now && wanted !== now) throw new Error("A teammate changed assignee. Review the latest task before saving.");
+      current = { ...current, assignee: typeof assignee === "string" ? assignee : null,
+        assigneeLabel: typeof assignee === "string" ? people?.find(p => assignee === `user:${p.id}`)?.name ?? null : assignee?.name ?? null };
+    }
     current = { ...current, title: title ?? current.title, notes: notes ?? current.notes, column: column ?? current.column,
       due: due === undefined ? current.due : due, labels: labels ?? current.labels, ...(milestoneId !== undefined ? { milestoneId } : {}) };
     return current;
@@ -711,7 +719,7 @@ async function sharedTitleFixture(writable = true, milestones: Milestone[] = [],
   const show = (next: Task = current) => {
     current = next;
     const data = { ...board, board: { ...board.board, personal: false, workspaceId: first.workspaceId,
-      projectId: first.projectId, ...(fields ? { fields } : {}) }, can: { ...board.can, write: writable }, tasks: [current] };
+      projectId: first.projectId, ...(fields ? { fields } : {}) }, can: { ...board.can, write: writable }, tasks: [current], people: people ?? board.people };
     return act(() => render(<TaskSheet task={current} data={data} api={api} today="2026-12-13" meId="me" agents={[]} milestones={milestones}
       onClose={closed} onSaved={saved} onCommented={() => {}} onDeleted={() => {}} />, root));
   };
@@ -724,6 +732,88 @@ const editTaskText = (field: HTMLInputElement | HTMLTextAreaElement, value: stri
   field.value = value;
   field.dispatchEvent(new Event("input", { bubbles: true }));
 };
+
+const assignmentPeople: Person[] = [
+  { id:"priya", name:"Priya Raman", email:"priya@fixture.test", role:"member" },
+  { id:"casey", name:"Casey Ahuja", email:"casey@fixture.test", role:"member" },
+  { id:"remy", name:"Remy Chen", email:"remy@fixture.test", role:"member" },
+];
+const currentAssigneePicker = () => must(root.querySelector<HTMLButtonElement>('button[aria-label^="Assignee:"]'));
+const chooseAssignee = async (label: string) => {
+  await act(() => currentAssigneePicker().click());
+  await act(() => must([...document.querySelectorAll<HTMLButtonElement>('[role="option"]')]
+    .find(option => option.textContent?.trim() === label)).click());
+};
+
+it.each([
+  ["reassigned", "user:casey", "Casey Ahuja"],
+  ["unassigned", null, null],
+] as const)("follows the last confirmed owner in an editable shared task: %s", async (_change, assignee, assigneeLabel) => {
+  const fx = await sharedTitleFixture(true, [], undefined, assignmentPeople);
+  const first: Task = { ...fx.first, assignee:"user:priya", assigneeLabel:"Priya Raman" };
+  await fx.show(first);
+  const picker = currentAssigneePicker();
+  expect(picker.getAttribute("aria-label")).toBe("Assignee: Priya Raman");
+  expect(picker.disabled).toBe(false);
+  await act(() => editTaskText(fx.notes(), "My private handoff notes"));
+  await fx.show({ ...first, assignee, assigneeLabel, updatedAt: 11 });
+  expect(currentAssigneePicker()).toBe(picker);
+  expect.soft(picker.getAttribute("aria-label"), "editable picker shows delivered ownership").toBe(`Assignee: ${assigneeLabel ?? "Unassigned"}`);
+  expect(fx.notes().value).toBe("My private handoff notes");
+  expect(fx.updateTask).not.toHaveBeenCalled();
+  await act(async () => must(button("Save")).click());
+  expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(first.id, { notes:"My private handoff notes", base:first });
+  expect(fx.current()).toMatchObject({ assignee, assigneeLabel });
+  expect(fx.closed).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ["new teammate", "user:casey", "Casey Ahuja", false],
+  ["removed assignment", null, null, false],
+  ["legacy free-text agent", null, "Release teammate", false],
+  ["further change after local choice", "user:casey", "Casey Ahuja", true],
+] as const)("sends the last displayed assignee pair on a deliberate shared reassignment: %s", async (_change, assignee, assigneeLabel, conflict) => {
+  const fx = await sharedTitleFixture(true, [], undefined, assignmentPeople);
+  const first: Task = { ...fx.first, assignee:"user:priya", assigneeLabel:"Priya Raman" };
+  const shown: Task = { ...first, assignee, assigneeLabel, updatedAt:11 };
+  await fx.show(first);
+  await fx.show(shown);
+  expect.soft(currentAssigneePicker().getAttribute("aria-label")).toBe(`Assignee: ${assigneeLabel ? (assignee ? assigneeLabel : `Agent: ${assigneeLabel}`) : "Unassigned"}`);
+  await chooseAssignee("Remy Chen");
+  await act(() => editTaskText(fx.notes(), "My unfinished handoff"));
+  if (conflict) await fx.show({ ...shown, assignee:null, assigneeLabel:null, updatedAt:12 });
+  expect(currentAssigneePicker().getAttribute("aria-label")).toBe("Assignee: Remy Chen");
+  expect(fx.notes().value).toBe("My unfinished handoff");
+  expect(fx.updateTask).not.toHaveBeenCalled();
+  await act(async () => must(button("Save")).click());
+  expect.soft(fx.updateTask).toHaveBeenCalledExactlyOnceWith(first.id, {
+    notes:"My unfinished handoff", assignee:"user:remy", base:{ ...first, assignee, assigneeLabel },
+  });
+  if (conflict) {
+    expect(fx.current()).toMatchObject({ assignee:null, assigneeLabel:null });
+    expect(currentAssigneePicker().getAttribute("aria-label")).toBe("Assignee: Remy Chen");
+    expect(fx.notes().value).toBe("My unfinished handoff");
+    expect(root.textContent).toContain("A teammate changed assignee.");
+    expect(fx.closed).not.toHaveBeenCalled();
+  } else {
+    expect.soft(fx.current()).toMatchObject({ assignee:"user:remy", assigneeLabel:"Remy Chen" });
+    expect.soft(fx.closed).toHaveBeenCalledOnce();
+  }
+});
+
+it("keeps a locally chosen custom agent draft while the shared owner changes", async () => {
+  const fx = await sharedTitleFixture(true, [], undefined, assignmentPeople);
+  const first: Task = { ...fx.first, assignee:"user:priya", assigneeLabel:"Priya Raman" };
+  await fx.show(first);
+  await chooseAssignee("Another agent…");
+  const custom = must(root.querySelector<HTMLInputElement>('[aria-label="Agent name"]'));
+  await act(() => editTaskText(custom, "Reviewer on my device"));
+  await fx.show({ ...first, assignee:"user:casey", assigneeLabel:"Casey Ahuja", updatedAt:11 });
+  expect(currentAssigneePicker().getAttribute("aria-label")).toBe("Assignee: Another agent…");
+  expect(root.querySelector('[aria-label="Agent name"]')).toBe(custom);
+  expect(custom.value).toBe("Reviewer on my device");
+  expect(fx.updateTask).not.toHaveBeenCalled();
+});
 
 it.each([
   { change: "revises Notes", notes: "New instructions from the teammate\nReview date: 2026-12-10", due: "2026-12-10" },

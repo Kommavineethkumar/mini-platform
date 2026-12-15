@@ -102,6 +102,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const completionAuthority = task.projectId && data.board.reviewWorkflow?.requireExactReview ? "pending" : undefined;
   const moveReason = reviewMoveReason(data.board, task.column, column, meId, completionAuthority);
   const [assignee, paintAssignee] = useState(assigneeValue(task));
+  const [assigneeReview, setAssigneeReview] = useState(() => ({ assignee: task.assignee, assigneeLabel: task.assigneeLabel }));
+  const assigneeBase = assigneeValue(assigneeReview);
   const currentAssignee = useRef(assignee);
   const setAssignee = (value: string) => { currentAssignee.current = value; paintAssignee(value); };
   type TaskTextField = "title" | "notes" | "labels";
@@ -227,7 +229,12 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
       columnReview.current = task.column;
       setColumn(task.column);
     }
-  }, [sheet, task, title, notes, due, column, unfinishedTaskText, saving, data.board.personal]);
+    if (currentAssignee.current === assigneeBase &&
+        (task.assignee !== assigneeReview.assignee || task.assigneeLabel !== assigneeReview.assigneeLabel)) {
+      setAssigneeReview({ assignee: task.assignee, assigneeLabel: task.assigneeLabel });
+      setAssignee(assigneeValue(task));
+    }
+  }, [sheet, task, title, notes, due, column, assignee, assigneeReview, assigneeBase, unfinishedTaskText, saving, data.board.personal]);
   const editDraft = (change: () => void) => { if (sheet.open && canEdit && !savingTask.current) change(); };
   const [error, setError] = useState<string | null>(null);
   const [deletion, setDeletion] = useState<{
@@ -398,7 +405,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     if (notes.trimEnd() !== notesBase) p.notes = notes;
     if (column !== columnBase) p.column = column;
     const a: AssigneeIn | null | undefined = assignee === NEW_AGENT ? (agentName.trim() ? { kind: "agent", name: agentName.trim() } : undefined) : assigneeFromValue(assignee);
-    if (a !== undefined && assigneeInValue(a) !== assigneeValue(baseTask)) {
+    if (a !== undefined && assigneeInValue(a) !== assigneeBase) {
       p.assignee = a;
       // teammates see the bot by the name its owner gave it
       if (chosenBot) p.assigneeLabel = chosenBot.title;
@@ -411,14 +418,16 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     const f = fieldsPatch(defs, baseTask.fields, values);
     if (Object.keys(f).length) p.fields = f;
     return p;
-  }, [title, titleBase, notes, notesBase, column, columnBase, assignee, agentName, bots, due, dueBase, labels, milestoneId, risk, values, task]);
-  const patchBase = (change: Pick<TaskPatch, "title" | "notes" | "due" | "column">) => {
+  }, [title, titleBase, notes, notesBase, column, columnBase, assignee, assigneeBase, agentName, bots, due, dueBase, labels, milestoneId, risk, values, task]);
+  const patchBase = (change: Pick<TaskPatch, "title" | "notes" | "due" | "column" | "assignee">) => {
     const title = change.title === undefined ? baseTask.title : titleBase;
     const notes = change.notes === undefined ? baseTask.notes : notesBase;
     const due = change.due === undefined ? baseTask.due : dueBase || null;
     const column = change.column === undefined ? baseTask.column : columnBase;
-    return title === baseTask.title && notes === baseTask.notes && due === baseTask.due && column === baseTask.column
-      ? baseTask : { ...baseTask, title, notes, due, column };
+    const ownership = change.assignee === undefined ? baseTask : assigneeReview;
+    return title === baseTask.title && notes === baseTask.notes && due === baseTask.due && column === baseTask.column &&
+      ownership.assignee === baseTask.assignee && ownership.assigneeLabel === baseTask.assigneeLabel
+      ? baseTask : { ...baseTask, title, notes, due, column, assignee: ownership.assignee, assigneeLabel: ownership.assigneeLabel };
   };
   const draftDecision = { labels: parseLabels(labels), notes };
   const decision = isDecision(draftDecision);
