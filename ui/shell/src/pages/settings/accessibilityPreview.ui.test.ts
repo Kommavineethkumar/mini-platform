@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { getTextSize } from "@mini/kit";
+import { getTextSize, setTextSize } from "@mini/kit";
 import { AccessibilityGroup } from "./AccessibilityPreview";
 import { colorFilterPref, contrastPref, setAppearanceDepsForTests, targetsPref, transparencyPref } from "../../state/appearance";
 import { a11yApplied, a11yPreview, resetA11yPreviewForTest } from "../../state/a11yPreviewStore";
@@ -73,6 +73,64 @@ it("Apply keeps it, and Put back how it was undoes it in one step", async () => 
   expect(html().hasAttribute("data-targets")).toBe(false);
   expect(a11yApplied.value).toBeNull();
   expect(host.querySelector('[aria-label="Accessibility kept"]')).toBeNull();
+});
+
+it("an older Apply toast cannot put back the newer choice, whose own action works once", async () => {
+  await click(tab("Text size", "Larger"));
+  await click(button("Apply"));
+  const older = toasts.value.at(-1);
+  const undoOlder = older?.onAction;
+  if (!undoOlder) throw new Error("Missing the text size toast's Put back action");
+  expect(older?.text).toBe("Kept: Larger text.");
+  expect(getTextSize()).toBe("larger");
+
+  await click(tab("Bigger targets", "On"));
+  await click(button("Apply"));
+  const newer = toasts.value.at(-1);
+  const undoNewer = newer?.onAction;
+  if (!undoNewer) throw new Error("Missing the bigger targets toast's Put back action");
+  expect(newer?.text).toBe("Kept: Bigger targets.");
+  expect(toasts.value).toEqual(expect.arrayContaining([older, newer]));
+  const latest = a11yApplied.value;
+  expect(latest).not.toBeNull();
+
+  await act(undoOlder);
+  expect(getTextSize()).toBe("larger");
+  expect(targetsPref.value).toBe("large");
+  expect(a11yApplied.value).toBe(latest);
+  expect(button("Put back how it was")).toBeDefined();
+
+  await act(undoNewer);
+  expect(getTextSize()).toBe("larger");
+  expect(targetsPref.value).toBe("default");
+  expect(html().hasAttribute("data-targets")).toBe(false);
+  expect(a11yApplied.value).toBeNull();
+  expect(button("Put back how it was")).toBeUndefined();
+
+  const afterUndo = toasts.value;
+  await act(undoNewer);
+  expect(getTextSize()).toBe("larger");
+  expect(targetsPref.value).toBe("default");
+  expect(toasts.value).toBe(afterUndo);
+});
+
+it("Put back preserves a newer Look text size and says only that contrast was put back", async () => {
+  await click(tab("Text size", "Larger"));
+  await click(tab("Increase contrast", "On"));
+  await click(button("Apply"));
+  expect(getTextSize()).toBe("larger");
+  expect(contrastPref.value).toBe("more");
+
+  await act(() => { setTextSize("small"); }); // the Look panel's Text setter
+  expect(html().style.getPropertyValue("--text-scale")).toBe("0.9");
+  await click(button("Put back how it was"));
+
+  expect(getTextSize()).toBe("small");
+  expect(html().style.getPropertyValue("--text-scale")).toBe("0.9");
+  expect(contrastPref.value).toBe("system");
+  expect(html().hasAttribute("data-contrast")).toBe(false);
+  expect(toasts.value.at(-1)?.text).toBe("Put back how it was: Contrast as your system.");
+  expect(a11yApplied.value).toBeNull();
 });
 
 it("Put back keeps nothing", async () => {

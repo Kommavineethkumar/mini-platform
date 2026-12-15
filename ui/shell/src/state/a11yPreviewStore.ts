@@ -192,15 +192,18 @@ export function applyA11yPreview(): boolean {
   commit(cur.from, to);
   if (appliedTimer) deps.clearTimer(appliedTimer);
   const until = deps.now() + PUT_BACK_MS;
-  a11yApplied.value = { from: cur.from, to, until };
+  const applied = { from: cur.from, to, until };
+  a11yApplied.value = applied;
   appliedTimer = deps.setTimer(() => { appliedTimer = null; a11yApplied.value = null; }, PUT_BACK_MS);
   const said = describeChanges(cur.from, to);
-  toast(`Kept: ${said}.`, { action: "Put back", onAction: () => { putBackApplied(); }, icon: "check", ttl: 10_000 });
+  toast(`Kept: ${said}.`, {
+    action: "Put back", onAction: () => { if (a11yApplied.peek() === applied) putBackApplied(); }, icon: "check", ttl: 10_000,
+  });
   announce(`Kept: ${said}. Put back how it was stays in Settings for 10 minutes.`);
   return true;
 }
 
-/** The one step back after Apply: the settings from before it, kept again. False when there is nothing to put back. */
+/** Put back what Apply changed, except settings kept differently since. False when there is nothing to put back. */
 export function putBackApplied(): boolean {
   const cur = a11yApplied.peek();
   if (!cur || deps.now() > cur.until) { a11yApplied.value = null; return false; }
@@ -209,11 +212,20 @@ export function putBackApplied(): boolean {
   a11yApplied.value = null;
   const now = committedA11y();
   const back: A11ySettings = { ...now };
-  for (const f of changedFields(cur.from, cur.to)) (back as unknown as Record<string, unknown>)[f] = cur.from[f];
+  for (const f of changedFields(cur.from, cur.to)) {
+    if (now[f] === cur.to[f]) (back as unknown as Record<string, unknown>)[f] = cur.from[f];
+  }
+  const said = describeChanges(now, back);
+  if (!said) {
+    const text = "These accessibility settings changed after Apply. Nothing was put back.";
+    announce(text);
+    toast(text, { icon: "info" });
+    return false;
+  }
   commit(now, back);
-  const said = describeChanges(cur.to, cur.from);
-  announce(said ? `Put back how it was: ${said}.` : "Put back how it was.");
-  toast(said ? `Put back how it was: ${said}.` : "Put back how it was.", { icon: "history" });
+  const text = `Put back how it was: ${said}.`;
+  announce(text);
+  toast(text, { icon: "history" });
   return true;
 }
 
