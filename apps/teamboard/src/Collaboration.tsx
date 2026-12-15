@@ -140,22 +140,20 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: O
       );
     });
   }, [room]);
+  // The row shows only what applies: the status pill when the room needs attention, the follow picker when someone is here
+  // (or a follow is running or just ended), and recent activity once something happened. Alone and live, it takes no space.
+  const pill = state.status === "offline" || state.status === "access-removed" || state.status === "closed";
+  const canFollow = state.peers.length > 0 || !!following || followEnded;
+  if (!pill && !canFollow && !activity.length) return null;
   return (
-    <div
-      style={{
-        display: "flex",
-        gap: "var(--sp-25)",
-        alignItems: "center",
-        flexWrap: "wrap",
-      }}
-    >
-      <CollabStatusPill
+    <div class="tb-team">
+      {pill && <CollabStatusPill
         scope={room.scope}
         status={state.status}
         peers={state.peers}
-      />
+      />}
       <CollabAvatarStack peers={state.peers} />
-      <select
+      {canFollow && <select
         class="inp sm collab-follow"
         aria-label="Follow teammate"
         value={following}
@@ -170,17 +168,17 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: O
           followSelection(peer?.selection?.[0]);
         }}
       >
-        <option value="">Follow / watch teammate</option>
+        <option value="">Follow a teammate</option>
         {state.peers.map((p) => (
           <option key={p.session} value={p.session}>
             {p.name}
             {p.editing ? " · editing" : " · viewing"}
           </option>
         ))}
-      </select>
-      {followEnded && <span class="muted" role="status">Following stopped. Choose the teammate again to resume following.</span>}
-      <details class="collab-disclosure">
-        <summary>Activity stream</summary>
+      </select>}
+      {followEnded && <span class="muted" role="status">Stopped following. Choose them again to keep following.</span>}
+      {activity.length > 0 && <details class="collab-disclosure">
+        <summary>Recent activity</summary>
         {activity.length ? (
           <ul>
             {activity.map((text, i) => (
@@ -188,9 +186,9 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: O
             ))}
           </ul>
         ) : (
-          <p>Live board activity will appear here.</p>
+          <p>Nothing has happened yet.</p>
         )}
-      </details>
+      </details>}
     </div>
   );
 }
@@ -199,16 +197,22 @@ export function BoardMentions({
   account,
   org,
   onOpen,
+  defaultOpen = false,
+  onClosed,
 }: {
   account: string;
   org: string;
   onOpen(id: string, active: () => boolean): void | boolean | Promise<boolean | "routed">;
+  /** Start open, as a panel the board's More menu opened (the load runs from this state, not from a toggle event). */
+  defaultOpen?: boolean;
+  /** Called when the person closes the disclosure. */
+  onClosed?: () => void;
 }) {
   const [items, setItems] = useState<OrgNotification[] | null>(null);
   const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [notice, setNotice] = useState("");
   const disclosure = useRef<HTMLDetailsElement>(null);
   const scope = useMemo(() => ({
@@ -265,8 +269,8 @@ export function BoardMentions({
     } finally { scope.marking.delete(item.id); }
   };
   return (
-    <details ref={disclosure} class="collab-disclosure" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>Mentions inbox</summary>
+    <details ref={disclosure} class="collab-disclosure" onToggle={(e) => { const now = e.currentTarget.open; setOpen(now); if (!now) onClosed?.(); }} open={open}>
+      <summary>Mentions</summary>
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {loading && items === null && <p role="status">Checking mentions…</p>}

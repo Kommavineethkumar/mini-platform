@@ -1,0 +1,97 @@
+// @vitest-environment happy-dom
+// The board at rest: one toolbar row (search, Filters, view switch, More), the filters folded away until asked for, and
+// every action that left the toolbar still one click away in More (Share snapshot, Milestones, Board settings, Mentions,
+// Keyboard shortcuts, Refresh board). The F key shows and hides the filters row.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, expect, it, vi } from "vitest";
+import { Board } from "../src/Board";
+import type { Task } from "../src/core";
+import { keyIntent, SHORTCUTS } from "../src/keys";
+
+const request = vi.hoisted(() => vi.fn());
+vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
+  view: { id: "main" }, kv: { get: async () => undefined }, ui: { toast() {} },
+  on: () => () => {}, onActive: () => () => {}, activeInterval: () => () => {}, portal: { request },
+} }));
+vi.mock("../src/live", () => ({ useLiveSync: () => false }));
+vi.mock("../src/sidebar", () => ({ syncSidebar: async () => {}, onSidebarActivate: () => () => {} }));
+
+const task = (order: number): Task => ({
+  id: `task-${order}`, title: `Task ${order}`, order, boardId: "b1", workspaceId: "ws_1", projectId: "prj_1", column: "todo",
+  notes: "", assignee: null, assigneeLabel: null, due: null, labels: [], fields: {}, createdBy: { id: "u1", name: "Teammate" },
+  via: null, createdAt: 1, updatedAt: 1, commentCount: 0,
+});
+
+const root = document.createElement("div");
+document.body.append(root);
+afterEach(async () => {
+  await act(() => render(null, root));
+  request.mockReset();
+});
+
+async function mount(tasks: Task[]) {
+  request.mockImplementation(async (_account: string, method: string, path: string) => {
+    if (method === "GET" && path.endsWith("/board")) return {
+      board: { id: "b1", workspaceId: "ws_1", projectId: "prj_1", onboarded: true, columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }], fields: [] },
+      tasks, people: [], can: { write: true, columns: true },
+    };
+    if (method === "GET" && path.includes("/milestones")) return { milestones: [] };
+    if (method === "GET" && path.includes("/notifications")) return { notifications: [] };
+    throw new Error(`Unexpected fixture request: ${method} ${path}`);
+  });
+  await act(async () => render(<Board ctx={{ account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" }} />, root));
+  await vi.waitFor(() => expect(root.querySelectorAll("[data-task]")).toHaveLength(tasks.length));
+}
+
+const toolbar = () => root.querySelector('[data-mini-region="toolbar"]') as HTMLElement;
+const menuRows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="Board actions"] [role="menuitem"]')].map((b) => b.textContent?.trim() ?? "");
+
+it("has one toolbar row with search, Filters, the view switch and More last", async () => {
+  await mount([task(0), task(1)]);
+  expect(root.querySelectorAll('[data-mini-region="toolbar"]')).toHaveLength(1);
+  expect(toolbar().querySelector('input[aria-label="Search tasks"]')).toBeTruthy();
+  const buttons = [...toolbar().querySelectorAll("button")].filter((b) => !b.closest('[role="region"], section, [hidden]'));
+  expect(buttons.at(-1)?.getAttribute("aria-label")).toBe("More");
+  expect(toolbar().querySelector('button[aria-label="Refresh board"]')).toBeNull();
+  expect(toolbar().querySelector('button[aria-label="Manage milestones"]')).toBeNull();
+});
+
+it("keeps the filters row hidden at rest and opens it from Filters", async () => {
+  await mount([task(0)]);
+  const row = root.querySelector<HTMLElement>("#tb-filters");
+  expect(row?.hidden).toBe(true);
+  expect(row?.querySelector('[aria-label="Show tasks for"]')).toBeTruthy();
+  const filters = [...toolbar().querySelectorAll("button")].find((b) => b.textContent?.trim() === "Filters");
+  await act(() => filters?.click());
+  expect(row?.hidden).toBe(false);
+});
+
+it("puts every action that left the toolbar in More", async () => {
+  await mount([task(0)]);
+  await act(() => (toolbar().querySelector('button[aria-label="More"]') as HTMLButtonElement).click());
+  expect(menuRows()).toEqual(["Share snapshot", "Milestones", "Board settings", "Mentions", "Keyboard shortcuts?", "Refresh board"]);
+});
+
+it("shows Mentions as an open panel when picked from More", async () => {
+  await mount([task(0)]);
+  expect([...root.querySelectorAll("summary")].some((s) => s.textContent === "Mentions")).toBe(false);
+  await act(() => (toolbar().querySelector('button[aria-label="More"]') as HTMLButtonElement).click());
+  await act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Mentions")?.click());
+  const details = [...root.querySelectorAll("details")].find((d) => d.querySelector("summary")?.textContent === "Mentions");
+  expect(details?.open).toBe(true);
+});
+
+it("leaves the header New task to the empty state when the board is empty", async () => {
+  await mount([]);
+  await vi.waitFor(() => expect(root.querySelector(".tb-empty")?.textContent).toContain("No tasks yet"));
+  const news = [...root.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "New task");
+  expect(news).toHaveLength(1);
+  expect(news[0]?.closest(".tb-empty")).toBeTruthy();
+});
+
+it("toggles the filters with F and lists it among the shortcuts", () => {
+  expect(keyIntent({ key: "f" }, { tagName: "BODY" }, { canWrite: true, canUndo: false })).toBe("filters");
+  expect(keyIntent({ key: "f" }, { tagName: "INPUT" }, { canWrite: true, canUndo: false })).toBeNull();
+  expect(SHORTCUTS.some((s) => s.keys.includes("F"))).toBe(true);
+});
