@@ -22,6 +22,7 @@ import { recipeIdFor } from "../src/ui/controllerBots";
 import { DitherBackdrop, HeroOrb, ORB_SIZE } from "../src/ui/DitherBackdrop";
 import { THREAD_ALPHA_LANE, THREAD_ALPHA_OPEN, paintDither, paintOrb, threadAlpha } from "../src/ui/ditherArt";
 import { COMPACT_IMAGE_BYTES, IMAGE_ERRORS, MAX_IMAGES, base64Bytes, imageFromOutput, parseDataUrl, readImage, toBase64 } from "../src/ui/images";
+import { OFFICE_ATTACH, OFFICE_ERRORS } from "../src/ui/officeText";
 import { Panel } from "../src/ui/Panel";
 import { RunBody } from "../src/ui/parts";
 import { contextsOf, rewindTo } from "../src/ui/rewind";
@@ -244,7 +245,7 @@ describe("interrupted runs in the chat", () => {
     await show(c);
     expect(root.textContent).toContain("Interrupted");
     expect(root.querySelector(".ag-status-dot.waiting")).not.toBeNull();
-    await act(async () => { btn("Resume")!.click(); });
+    await act(async () => { need(btn("Resume"), "Resume").click(); });
     await idle(c);
     expect((await c.store.getRun(runId))?.status).toBe("done");
     expect((await c.store.getConversation("conv_1"))?.items.filter((item) => item.kind === "user")).toHaveLength(1);
@@ -284,7 +285,7 @@ describe("interrupted runs in the chat", () => {
   it("discards an interrupted run from the card", async () => {
     const { c, runId } = await interruptedChat();
     await show(c);
-    await act(async () => { btn("Discard")!.click(); });
+    await act(async () => { need(btn("Discard"), "Discard").click(); });
     await settle(40);
     expect(await c.store.getRun(runId)).toMatchObject({ status: "stopped", reason: "discarded" });
   });
@@ -293,7 +294,7 @@ describe("interrupted runs in the chat", () => {
     const { c, runId } = await interruptedChat();
     await show(c);
     const resume = vi.spyOn(c, "resumeInterrupted").mockResolvedValue();
-    const input = root.querySelector<HTMLTextAreaElement>("#ag-input")!;
+    const input = need(root.querySelector<HTMLTextAreaElement>("#ag-input"), "message box");
     await type(input, "/resume");
     await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
     await settle();
@@ -505,7 +506,7 @@ describe("2 · Bot Studio: a suggested schedule turns on in one click", () => {
   });
 
   it("scheduleSuggestion: the blueprint's at creation, then the bot's own hint, then its unchanged blueprint", () => {
-    const bp = BLUEPRINTS.find((b) => b.id === "research")!;
+    const bp = need(BLUEPRINTS.find((b) => b.id === "research"), "research blueprint");
     expect(scheduleSuggestion({ id: "c1", botRole: bp.role, botInstructions: bp.instructions })).toEqual({ when: "Daily at 17:00", prompt: bp.checkIn!.prompt, args: { daily: "17:00" } });
     expect(scheduleSuggestion({ id: "c1", botRole: "Assistant", botInstructions: "", botScheduleHint: "Every 30m" })).toEqual({ when: "Every 30m", prompt: DEFAULT_CHECKIN_PROMPT, args: { every: "30m" } });
     expect(scheduleSuggestion({ id: "c1", botRole: "Assistant", botInstructions: "" }, { convId: "c1", when: "Weekdays 09:00", prompt: "Hi" })).toMatchObject({ args: { daily: "09:00", weekdays: true } });
@@ -525,22 +526,22 @@ describe("2 · Bot Studio: a suggested schedule turns on in one click", () => {
         return { status: "ok", output: {} };
       },
     });
-    const bp = BLUEPRINTS.find((b) => b.id === "morning")!;
+    const bp = need(BLUEPRINTS.find((b) => b.id === "morning"), "morning blueprint");
     await act(async () => { await c.createBot("Daybreak", bp.role, bp.instructions, { mode: "read", scopes: bp.scopes, suggest: bp.checkIn }); });
     await show(c);
     await settle(10);
-    const strip = root.querySelector<HTMLElement>(".bot-duties")!;
+    const strip = need(root.querySelector<HTMLElement>(".bot-duties"), "duties strip");
     expect(strip.textContent).toContain("Weekdays at 08:30");
     expect(strip.querySelector('[aria-label="Suggested schedule"]')).not.toBeNull();
     const lists = invoked.filter((x) => x.action === "recipes.routine.list.v1").length;
-    await act(async () => { btn("Turn on schedule")!.click(); await new Promise((r) => setTimeout(r, 20)); });
-    const create = invoked.find((x) => x.action === "recipes.routine.create.v1")!;
+    await act(async () => { need(btn("Turn on schedule"), "Turn on schedule").click(); await new Promise((r) => setTimeout(r, 20)); });
+    const create = need(invoked.find((x) => x.action === "recipes.routine.create.v1"), "routine create call");
     expect(create.input).toEqual({ label: "Daybreak", conversationId: c.state.conv!.id, prompt: "Write this morning's briefing.", mode: "read", tzOffsetMinutes: -new Date().getTimezoneOffset(), daily: "08:30", weekdays: true });
     expect(invoked.filter((x) => x.action === "recipes.routine.list.v1").length).toBeGreaterThan(lists);
-    expect(root.querySelector(".bd-row .bd-t")!.textContent).toBe("Daybreak");
+    expect(need(root.querySelector(".bd-row .bd-t"), "duty title").textContent).toBe("Daybreak");
     expect(btn("Turn on schedule")).toBeUndefined();
     expect(toasts.join(" ")).toContain("Schedule on: Weekdays at 08:30");
-    expect(root.querySelector(".bd-note")!.textContent).toContain("checks in on its own");
+    expect(need(root.querySelector(".bd-note"), "duty note").textContent).toContain("checks in on its own");
   });
 
   it("the bot's own botScheduleHint is offered too; Customize… hands everything to Recipes; Not now puts it off", async () => {
@@ -551,14 +552,14 @@ describe("2 · Bot Studio: a suggested schedule turns on in one click", () => {
     await act(async () => { await c.open(id); });
     await show(c);
     await settle(10);
-    expect(root.querySelector(".bot-duties")!.textContent).toContain("Every 30m");
-    await act(() => { btn("Customize…")!.click(); });
+    expect(need(root.querySelector(".bot-duties"), "duties strip").textContent).toContain("Every 30m");
+    await act(() => { need(btn("Customize…"), "Customize").click(); });
     expect(views).toContainEqual(expect.objectContaining({ app: "dev.mini.recipes", view: "main", params: expect.objectContaining({ conversationId: id, label: "Watcher", prompt: DEFAULT_CHECKIN_PROMPT, schedule: "Every 30m" }) }));
     await act(async () => { btn("Turn on schedule")!.click(); await new Promise((r) => setTimeout(r, 20)); });
     expect(invoked.find((x) => x.action === "recipes.routine.create.v1")!.input).toMatchObject({ conversationId: id, label: "Watcher", every: "30m", mode: "ask", prompt: DEFAULT_CHECKIN_PROMPT });
     // This Recipes stub never lists the new routine, so the suggestion stays until "Not now" puts it off for the session.
     expect(root.querySelector('[aria-label="Suggested schedule"]')).not.toBeNull();
-    await act(() => { btn("Not now")!.click(); });
+    await act(() => { need(btn("Not now"), "Not now").click(); });
     expect(root.querySelector('[aria-label="Suggested schedule"]')).toBeNull();
     expect(c.scheduleSuggestion(c.state.conv!)).toBeUndefined();
   });
@@ -774,7 +775,91 @@ describe("4 · Images in the composer and in the thread", () => {
     expect(box.classList.contains("drag")).toBe(false);
     expect(c.state.attachments.map((x) => x.label)).toEqual(["shot.png"]);
     await act(async () => { drag(box, "drop", [new File(["hello"], "notes.txt", { type: "text/plain" })]); });
-    expect(root.querySelector(".composer-inner")!.textContent).toContain(IMAGE_ERRORS.type);
+    expect(root.querySelector(".composer-inner")?.textContent).toContain(OFFICE_ATTACH.refused);
+  });
+
+  /** A real .docx with one paragraph: a zip with nothing packed (the reader checks no checksums). */
+  const docxFile = (name: string, words: string) => {
+    const te = new TextEncoder();
+    const path = te.encode("word/document.xml");
+    const data = te.encode(`<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${words}</w:t></w:r></w:p></w:body></w:document>`);
+    const l = new DataView(new ArrayBuffer(30 + path.length));
+    l.setUint32(0, 0x04034b50, true); l.setUint16(4, 20, true); l.setUint32(18, data.length, true); l.setUint32(22, data.length, true); l.setUint16(26, path.length, true);
+    new Uint8Array(l.buffer).set(path, 30);
+    const k = new DataView(new ArrayBuffer(46 + path.length));
+    k.setUint32(0, 0x02014b50, true); k.setUint16(4, 20, true); k.setUint16(6, 20, true); k.setUint32(20, data.length, true); k.setUint32(24, data.length, true); k.setUint16(28, path.length, true);
+    new Uint8Array(k.buffer).set(path, 46);
+    const end = new DataView(new ArrayBuffer(22));
+    const at = 30 + path.length + data.length;
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, 1, true); end.setUint16(10, 1, true); end.setUint32(12, k.byteLength, true); end.setUint32(16, at, true);
+    const out = new Uint8Array(at + k.byteLength + 22);
+    out.set(new Uint8Array(l.buffer), 0); out.set(data, 30 + path.length); out.set(new Uint8Array(k.buffer), at); out.set(new Uint8Array(end.buffer), at + k.byteLength);
+    return new File([out], name);
+  };
+  /** Drop files, then wait for the picture and document reads they started. */
+  const dropping = async (c: Controller, box: Element, files: File[]) => {
+    const started = [vi.spyOn(c, "attachImageFiles"), vi.spyOn(c, "attachDocumentFiles")];
+    await act(async () => {
+      drag(box, "drop", files);
+      await Promise.all(started.flatMap((s) => s.mock.results.map((r) => r.value)));
+    });
+    for (const s of started) s.mockRestore();
+  };
+
+  it("dropping a .docx attaches it as a file chip, and the drop hint names Word, Excel and PowerPoint", async () => {
+    const { c } = await setup();
+    await show(c);
+    const box = need(root.querySelector<HTMLElement>(".composer"), ".composer");
+    await act(() => { drag(box, "dragenter", [docxFile("plan.docx", "Ship it")]); });
+    expect(root.querySelector(".drop-hint")?.textContent).toContain("Word, Excel or PowerPoint");
+    await dropping(c, box, [docxFile("plan.docx", "Ship it")]);
+    expect(c.state.attachments).toMatchObject([{ kind: "file", label: "plan.docx", untrusted: true }]);
+    expect(c.state.attachments[0]?.text).toContain("Ship it");
+    expect(c.state.error).toBeUndefined();
+  });
+
+  it("dropping a picture and a .docx together attaches both", async () => {
+    const { c } = await setup();
+    await show(c);
+    const box = need(root.querySelector<HTMLElement>(".composer"), ".composer");
+    await dropping(c, box, [png(16, "shot.png"), docxFile("plan.docx", "Ship it")]);
+    // The two reads run side by side, so which chip lands first is not fixed.
+    expect(c.state.attachments.map((x) => `${x.kind}:${x.label}`).sort()).toEqual(["file:plan.docx", "image:shot.png"]);
+  });
+
+  it("dropping a picture that cannot be read with a good .docx attaches the .docx and still says why the picture failed", async () => {
+    const { c } = await setup();
+    await show(c);
+    const box = need(root.querySelector<HTMLElement>(".composer"), ".composer");
+    await dropping(c, box, [new File([new Uint8Array(5 * 1024 * 1024)], "big.gif", { type: "image/gif" }), docxFile("plan.docx", "Ship it")]);
+    expect(c.state.attachments.map((x) => `${x.kind}:${x.label}`)).toEqual(["file:plan.docx"]);
+    expect(c.state.error).toContain("big.gif:");
+    expect(root.querySelector(".composer-inner")?.textContent).toContain("big.gif:");
+    expect(c.state.attaching).toBeUndefined();
+  });
+
+  it("dropping a good picture with a .docx that cannot be read attaches the picture and says why the .docx failed", async () => {
+    const { c } = await setup();
+    await show(c);
+    const box = need(root.querySelector<HTMLElement>(".composer"), ".composer");
+    await dropping(c, box, [png(16, "shot.png"), new File(["not a zip"], "broken.docx")]);
+    expect(c.state.attachments.map((x) => `${x.kind}:${x.label}`)).toEqual(["image:shot.png"]);
+    expect(c.state.error).toContain(`broken.docx: ${OFFICE_ERRORS.type}`);
+    expect(root.querySelector(".composer-inner")?.textContent).toContain("broken.docx:");
+    expect(c.state.attaching).toBeUndefined();
+  });
+
+  it("dropping a .pdf or .txt shows the refusal, starts no read and attaches nothing", async () => {
+    const { c } = await setup();
+    await show(c);
+    const box = need(root.querySelector<HTMLElement>(".composer"), ".composer");
+    const started = [vi.spyOn(c, "attachImageFiles"), vi.spyOn(c, "attachDocumentFiles")];
+    await act(async () => { drag(box, "drop", [new File(["%PDF-1.4"], "report.pdf", { type: "application/pdf" }), new File(["hi"], "notes.txt", { type: "text/plain" })]); });
+    expect(root.querySelector(".composer-inner")?.textContent).toContain(OFFICE_ATTACH.refused);
+    expect(started[0]).not.toHaveBeenCalled();
+    expect(started[1]).not.toHaveBeenCalled();
+    expect(c.state.attaching).toBeUndefined();
+    expect(c.state.attachments).toEqual([]);
   });
 
   it("dropping a HEIC photo attaches it as a JPEG chip; one the system cannot open is refused in words", async () => {
@@ -1707,6 +1792,25 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     // An older step-limit run says so, without Continue.
     expect((root.querySelector(".halted-card") as HTMLElement).textContent).toContain("Reached the step limit");
     expect(btn("Continue")).toBeUndefined();
+  });
+
+  it("a run the person stopped offers Continue, which carries on in the same chat and keeps what it did", async () => {
+    const { c, data } = await setup();
+    const stopped = run("r1", { status: "stopped", reason: "stopped", prompt: "Clean up the board" });
+    const partial = assistant("Half an answ");
+    await seed(c, chat([user("m1", "Clean up the board"), runItem("i1", "r1")], [{ role: "user", content: "Clean up the board" }, partial], { lastRunId: "r1", lastStatus: "stopped" }), [stopped]);
+    await show(c);
+    expect(btn("Continue")).toBeDefined();
+    expect(btn("Retry")).toBeDefined();
+    await act(async () => { btn("Continue")!.click(); });
+    await idle(c);
+    const saved = data.get("conv:conv_1") as Conversation;
+    expect(saved.items.filter((i) => i.kind === "user").map((i) => (i as { text: string }).text)).toEqual(["Clean up the board", "Continue from where you left off."]);
+    // Unlike Retry, nothing is cut: the stopped attempt stays in the thread, ahead of the new message.
+    const at = (pred: (i: ConvItem) => boolean) => saved.items.findIndex(pred);
+    expect(at((i) => i.kind === "run" && i.runId === "r1")).toBeGreaterThanOrEqual(0);
+    expect(at((i) => i.kind === "run" && i.runId === "r1")).toBeLessThan(at((i) => i.kind === "user" && i.text === "Continue from where you left off."));
+    expect(saved.history.slice(0, 3)).toEqual([{ role: "user", content: "Clean up the board" }, partial, { role: "user", content: "Continue from where you left off." }]);
   });
 });
 
@@ -4230,7 +4334,7 @@ describe("Prompt 18 · a run shows the skills that governed it, at the version i
     await c.store.saveRun(run("versionless_skill", { skills: [...recorded, earlier, newer], skillsContext: original }));
     await act(() => render(<RunView c={c} runId="versionless_skill" />, root));
     const list = () => need(root.querySelector('[aria-label="Skills used"]'), "skill receipt");
-    const row = (id: string) => need(list().querySelector('[data-skill="' + id + '"]'), id).textContent;
+    const row = (id: string) => need(list().querySelector(`[data-skill="${id}"]`), id).textContent;
     // Wait for both the saved receipt and its latest metadata to be presented.
     await vi.waitFor(() => expect(row(newer.id)).toContain("Superseded"));
     expect(skillCalls.slice(before)).toEqual([original]);

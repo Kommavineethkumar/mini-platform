@@ -90,16 +90,17 @@ export function TopbarActions() {
           disabled={running.value.has(`${appId}/${a.id}`)} onFocus={() => { setCur(i); if (trackCalls) setFocusId(a.id); }} onBlur={() => { if (focusId === a.id) setFocusId(null); }}
           onMouseEnter={() => { if (trackCalls) setHover(a.id); }} onMouseLeave={() => { if (hover === a.id) setHover(null); }}
           onClick={(e) => { const line = pressCopies(e) ? callOf(a) : null; if (line) copyCallLine(line); else press(a); }}>
-          <Icon name={a.icon} size={15} />
+          <Icon name={a.icon} size={16} />
         </button>
       ))}
       <button type="button" class="ib tb-act tb-more" data-tbact="more" aria-label="More actions" title="More actions" aria-haspopup="menu" aria-expanded={more.expanded ? "true" : "false"}
         tabIndex={model.visible.length === at ? 0 : -1} onFocus={() => { setCur(model.visible.length); if (trackCalls) setFocusId("more"); }} onBlur={() => { if (focusId === "more") setFocusId(null); }}
         onMouseEnter={() => { if (trackCalls) setHover("more"); }} onMouseLeave={() => { if (hover === "more") setHover(null); }}
         onClick={(e) => more.open(e.currentTarget as HTMLElement)}>
-        <Icon name="more" size={15} />
-        {model.more.length > 0 && <span class="tb-act-n num" aria-hidden="true">{model.more.length}</span>}
+        <Icon name="more" size={16} />
       </button>
+      {/* How many wait behind More actions: a quiet number beside it, not a badge on it. */}
+      {model.more.length > 0 && <span class="quiet-n" aria-hidden="true">{model.more.length}</span>}
       {more.element}
       {target && targetLine && targetEl && <CallChip line={targetLine} anchor={targetEl.getBoundingClientRect()} id={chipId} title={target.title} />}
     </div>

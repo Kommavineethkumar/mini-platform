@@ -22,8 +22,8 @@ function stub() {
     context: { workspace: "test" }, settings: {},
     on(ev: string, cb: (v: any) => void) {
       if (!listeners.has(ev)) listeners.set(ev, new Set());
-      listeners.get(ev)!.add(cb);
-      return () => listeners.get(ev)!.delete(cb);
+      must(listeners.get(ev), "the listener set").add(cb);
+      return () => must(listeners.get(ev), "the listener set").delete(cb);
     },
     kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
     model: { models: async () => [{ id: "fake", provider: "test", default: true }, { id: "deep", name: "Deep", provider: "test" }] },
@@ -73,8 +73,12 @@ const key = async (el: Element | Document, k: string, o: KeyboardEventInit = {})
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
 const btn = (text: string, within: ParentNode = document) => [...within.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 const byLabel = <T extends Element = HTMLElement>(label: string, within: ParentNode = document) => within.querySelector<T>(`[aria-label="${label}"]`);
-const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input")!;
-const options = (label: string) => [...root.querySelectorAll(`[role="listbox"][aria-label="${label}"] [role="option"]`)].map((o) => o.querySelector(".l")!.textContent!.trim());
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
+const input = () => must(root.querySelector<HTMLTextAreaElement>("#ag-input"), "the message box");
+const options = (label: string) => [...root.querySelectorAll(`[role="listbox"][aria-label="${label}"] [role="option"]`)].map((o) => must(must(o.querySelector(".l"), "the option label").textContent, "the option text").trim());
 
 const user = (id: string, text: string): ConvItem => ({ kind: "user", id, text, at: 1 });
 const runItem = (id: string, runId: string): ConvItem => ({ kind: "run", id, runId, at: 1 });
@@ -277,7 +281,7 @@ describe("4 · Queue tray, and plan and review cards", () => {
     expect(tray.getAttribute("aria-label")).toBe("1 queued message");
     const chip = tray.querySelector(".ag-queue-chip")!;
     expect(chip.textContent).toContain("Queued:");
-    const how = chip.querySelector<HTMLButtonElement>(".ag-queue-how")!;
+    const how = must(chip.querySelector<HTMLButtonElement>(".ag-queue-how"), "the how button");
     expect(how.textContent).toBe("Queue");
     expect(how.getAttribute("aria-pressed")).toBe("false");
     await click(how);
@@ -684,21 +688,21 @@ describe("6 · Inspector", () => {
     return r;
   };
   const pane = () => root.querySelector<HTMLElement>("aside.ag-inspector")!;
-  const tab = (name: string) => [...pane().querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((t) => t.textContent === name)!;
+  const tab = (name: string) => must([...pane().querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((t) => t.textContent === name), `the ${name} tab`);
 
   it("Run: the run's facts, its trace and its checkpoints", async () => {
     const { c, views } = await openOn();
     expect(c.state.inspectorOpen).toBe(true);
     expect([...pane().querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Agents", "Plan", "Changes", "Files", "Timeline", "Context", "Issues", "Rules", "Health"]);
     expect(tab("Run").getAttribute("aria-selected")).toBe("true");
-    const body = pane().querySelector(".ag-inspector-body")!;
+    const body = must(pane().querySelector(".ag-inspector-body"), "the inspector body");
     expect(body.getAttribute("aria-label")).toBe("Run");
     expect(body.textContent).toContain("Tidy my notes");
     expect(body.textContent).toContain("1 action of 25 allowed");
     expect(body.textContent).toContain("Act · ask");
     await click(btn("Open trace", body));
     expect(views[views.length - 1]).toMatchObject({ view: "run", params: { runId: "r1" } });
-    expect(body.querySelector(".ag-checkpoint-list")!.textContent).toContain("Before the edit");
+    expect(must(body.querySelector(".ag-checkpoint-list"), "the checkpoint list").textContent).toContain("Before the edit");
     const restore = vi.spyOn(c, "restoreCheckpointFiles").mockResolvedValue({ restored: 1, errors: [] });
     await click(byLabel("Restore files of checkpoint Before the edit", body));
     await settle();
@@ -737,13 +741,13 @@ describe("6 · Inspector", () => {
     await click(tab("Plan"));
     expect(c.state.inspectorTab).toBe("plan");
     const approve = vi.spyOn(c, "approvePlan").mockResolvedValue(true);
-    expect(pane().querySelector('[aria-label="Plan: Tag the notes"]')!.textContent).toContain("List the notes");
+    expect(must(pane().querySelector('[aria-label="Plan: Tag the notes"]'), "the plan").textContent).toContain("List the notes");
     await click(btn("Approve & Execute", pane()));
     expect(approve).toHaveBeenCalled();
     await click(tab("Changes"));
-    expect(pane().querySelector(".ag-inspector-body")!.getAttribute("aria-label")).toBe("Changes");
+    expect(must(pane().querySelector(".ag-inspector-body"), "the inspector body").getAttribute("aria-label")).toBe("Changes");
     expect(pane().textContent).toContain("src/a.ts");
-    const made = byLabel("Files this run made or replaced", pane())!;
+    const made = must(byLabel("Files this run made or replaced", pane()), "the made files list");
     expect(made.textContent).toContain("Summary note");
     expect(made.textContent).toContain("New");
   });
@@ -754,8 +758,8 @@ describe("6 · Inspector", () => {
     let finish!: () => void;
     const held = new Promise<void>(resolve => { finish = resolve; });
     const save = vi.spyOn(c, "pinContext").mockReturnValueOnce(held).mockResolvedValue(undefined);
-    const pin = byLabel<HTMLInputElement>("Context to pin", pane())!;
-    const submit = () => pin.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    const pin = must(byLabel<HTMLInputElement>("Context to pin", pane()), "the pin field");
+    const submit = () => must(pin.form, "the pin form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     try {
       await type(pin, "Old wording");
       await act(() => {
@@ -790,7 +794,7 @@ describe("6 · Inspector", () => {
       return el;
     };
     const submit = () => act(async () => {
-      pin().form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      must(pin().form, "the pin form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
       await Promise.resolve();
     });
     const first = "Keep the diagrams editable";

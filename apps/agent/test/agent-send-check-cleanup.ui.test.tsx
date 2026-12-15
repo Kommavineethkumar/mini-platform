@@ -5,6 +5,11 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AgentSendChecks } from "../src/ui/AssignedTaskPlan";
 
+const need = <T,>(value: T | null | undefined, what: string): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 const hash = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
 const ref = { account: "test", hostWorkspace: "test/work", orgId: "org", workspaceId: "work", projectId: "proj",
   boardId: "board", taskId: "plan-a", assigneeId: "alice", reviewedRevision: "a".repeat(64) };
@@ -78,9 +83,8 @@ it("keeps a confirmed check on a local refusal, then clears only it with a local
   await confirmed();
   expect(buttons("Check Agent send")).toHaveLength(1);
   expect(f.saved.get(index)).toEqual([a, b]);
-  const retry = buttons("Retry local cleanup")[0];
-  expect(retry).toBeDefined();
-  await act(async () => { retry!.click(); retry!.click(); });
+  const retry = need(buttons("Retry local cleanup")[0], "Retry local cleanup button");
+  await act(async () => { retry.click(); retry.click(); });
   await gone();
   expect(f.swap).toHaveBeenCalledTimes(2);
   expect(f.swap.mock.lastCall?.[0]).toEqual({ expectedWorkspace: ref.hostWorkspace,

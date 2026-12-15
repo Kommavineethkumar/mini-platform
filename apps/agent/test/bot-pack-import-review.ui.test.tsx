@@ -6,6 +6,11 @@ import type { Controller } from "../src/ui/controller";
 import { applyBotImport, previewBotImport, type BotImportResult } from "../src/ui/bots/actions";
 import { PackImport } from "../src/ui/bots/Fleet";
 
+const need = <T,>(value: T | null | undefined, what: string): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 vi.mock("../src/ui/bots/actions", async (original) => ({
   ...await original<typeof import("../src/ui/bots/actions")>(),
   applyBotImport: vi.fn(), previewBotImport: vi.fn(),
@@ -23,7 +28,7 @@ const done = { imported: 1, created: [], updated: ["fixture"], seeded: [], warni
 let root: HTMLDivElement;
 beforeEach(() => { vi.resetAllMocks(); root = document.createElement("div"); document.body.appendChild(root); });
 afterEach(() => { render(null, root); root.remove(); });
-const area = () => root.querySelector<HTMLTextAreaElement>('[aria-label="Pack to import"]')!;
+const area = () => need(root.querySelector<HTMLTextAreaElement>('[aria-label="Pack to import"]'), "pack textarea");
 const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
 const enter = (raw: string) => {
   area().value = raw;
@@ -39,7 +44,7 @@ it.each([second, first])("never offers a plan from before the last edit, even if
   apply.mockResolvedValue(done);
   await mount();
   await act(() => enter(first));
-  await act(async () => { button("Preview import")!.click(); });
+  await act(async () => { need(button("Preview import"), "Preview import button").click(); });
   expect(preview).toHaveBeenCalledExactlyOnceWith(c, first);
   await act(() => { enter(second); if (current === first) enter(first); });
   await act(async () => { finish(plan("Obsolete preview")); });
@@ -47,10 +52,10 @@ it.each([second, first])("never offers a plan from before the last edit, even if
   expect(root.textContent).not.toContain("Obsolete preview");
   expect(button("Apply import (1)")).toBeUndefined();
   expect(apply).not.toHaveBeenCalled();
-  await act(async () => { button("Preview import")!.click(); });
+  await act(async () => { need(button("Preview import"), "Preview import button").click(); });
   expect(preview).toHaveBeenLastCalledWith(c, current);
   expect(root.textContent).toContain("Current preview");
-  await act(async () => { button("Apply import (1)")!.click(); });
+  await act(async () => { need(button("Apply import (1)"), "Apply import button").click(); });
   expect(apply).toHaveBeenCalledExactlyOnceWith(c, fresh);
 });
 
@@ -59,8 +64,8 @@ it("retires a visible review before an old Apply button can act in the same even
   apply.mockResolvedValue(done);
   await mount();
   await act(() => enter(first));
-  await act(async () => { button("Preview import")!.click(); });
-  const stale = button("Apply import (1)")!;
+  await act(async () => { need(button("Preview import"), "Preview import button").click(); });
+  const stale = need(button("Apply import (1)"), "Apply import button");
   expect(stale).toBeDefined();
   await act(() => { enter(second); stale.click(); });
   expect(apply).not.toHaveBeenCalled();
@@ -73,7 +78,7 @@ it("does not replace newer pasted text with a previously chosen file that opened
   const file = { size: first.length, text: () => new Promise<string>(resolve => { finish = resolve; }) };
   preview.mockResolvedValue(plan("File preview"));
   await mount();
-  const picker = root.querySelector<HTMLInputElement>('input[type="file"]')!;
+  const picker = need(root.querySelector<HTMLInputElement>('input[type="file"]'), "file picker");
   Object.defineProperty(picker, "files", { value: [file] });
   await act(() => { picker.dispatchEvent(new Event("change", { bubbles: true })); });
   await act(() => enter(second));

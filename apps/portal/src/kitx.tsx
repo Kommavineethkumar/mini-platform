@@ -1,7 +1,7 @@
 // Shared UI plumbing on top of @mini/kit: async data, toasts, confirm dialogs, small widgets.
 import { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { Badge, Button, Dialog, Empty, ErrorNote, Icon, PageHead as KitPageHead, Pill, Skeleton, Toast, inShell, textPx } from "@mini/kit";
+import { Badge, Button, Dialog, Empty, ErrorNote, Icon, IconButton, MenuItem, PageHead as KitPageHead, Pill, Popover, Skeleton, Toast, inShell, textPx } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { PortalError, plainText, toPortalError } from "./host";
 import type { LiveScope } from "./live";
@@ -269,22 +269,53 @@ export function RiskPill({ risk }: { risk: string }) {
   return <Pill kind={risk === "high" ? "danger" : risk === "medium" ? "warn" : "neutral"}>{risk.charAt(0).toUpperCase() + risk.slice(1)}</Pill>;
 }
 
-const NOTE_TONE = { neutral: ["var(--wash)", "var(--muted)"], info: ["var(--info-wash)", "var(--ink)"], warn: ["var(--warn-wash)", "var(--ink)"], err: ["var(--danger-wash)", "var(--ink)"], ok: ["var(--ok-wash)", "var(--ink)"] } as const;
+const NOTE_TONE = { neutral: ["transparent", "var(--muted)"], info: ["var(--info-wash)", "var(--ink)"], warn: ["var(--warn-wash)", "var(--ink)"], err: ["var(--danger-wash)", "var(--ink)"], ok: ["var(--ok-wash)", "var(--ink)"] } as const;
 
-/** A note. `tone` picks the vision's `.nt` wash: info (accent), warn, err or ok; neutral is the plain wash. */
+/** A note. `tone` picks the vision's `.nt` wash: info (accent), warn, err or ok. Neutral has no tint: muted text and its
+ *  icon, so only notes that need attention stand out. */
 export function Note({ children, icon = "info", tone = "neutral" }: { children?: ComponentChildren; icon?: string; tone?: keyof typeof NOTE_TONE }) {
   const [bg, fg] = NOTE_TONE[tone];
   return <div role={tone === "warn" || tone === "err" ? "status" : undefined} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "9px var(--sp-3)", borderRadius: "var(--r-lg)", background: bg, color: fg, fontSize: 12.5 }}><Icon name={icon} size={14} /><div style={{ flex: 1 }}>{children}</div></div>;
 }
 
-type PageHeadProps = Parameters<typeof KitPageHead>[0];
+/** One extra action behind a section head's "More actions" menu. */
+export interface PageHeadMoreItem { label: string; icon?: string; onClick: () => void }
+type PageHeadProps = Parameters<typeof KitPageHead>[0] & {
+  /** Less used actions. When given, one "More actions" button follows `right` and opens them as a menu, so a section keeps
+   *  one primary and at most two secondary actions in view. */
+  more?: PageHeadMoreItem[];
+};
+
+/** The "More actions" button and its menu, anchored under the button. */
+function MoreActions({ items }: { items: PageHeadMoreItem[] }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  return (
+    <>
+      <IconButton icon="more" label="More actions" haspopup="menu" expanded={at !== null}
+        onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: r.right - 220, y: r.bottom + 4 }); }} />
+      {at && (
+        <Popover x={Math.max(8, at.x)} y={at.y} width={220} label="More actions" onClose={() => setAt(null)}>
+          {items.map((m) => <MenuItem key={m.label} icon={m.icon} onClick={() => { setAt(null); m.onClick(); }}>{m.label}</MenuItem>)}
+        </Popover>
+      )}
+    </>
+  );
+}
+
+/** `right` plus the optional "More actions" menu after it. */
+function headRight(right: ComponentChildren, more: PageHeadMoreItem[] | undefined): ComponentChildren {
+  if (!more?.length) return right;
+  return <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>{right}<MoreActions items={more} /></div>;
+}
 
 /** A section's head. Standalone it is the kit's PageHead. In Mini's shell the header already shows the section (Shell
  *  sets it as the live title next to the Portal's name), so the visible title is dropped and the heading stays for
  *  screen readers; the summary line, the count and the actions stay on one compact row. */
 export function PageHead(props: PageHeadProps) {
-  if (!inShell()) return <KitPageHead {...props} />;
-  const { title, sub, right, count } = props;
+  const { more, ...kitProps } = props;
+  const right = headRight(props.right, more);
+  if (!inShell()) return <KitPageHead {...kitProps} right={right} />;
+  const { title, sub, count } = props;
   if (count === undefined && !sub && !right) return <h1 class="sr-only">{title}</h1>;
   return (
     <div class="portal-head embedded">

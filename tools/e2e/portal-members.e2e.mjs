@@ -20,6 +20,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { portalNav } from "./portal-nav.mjs";
 import { renderedText } from "./rendered-text.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -566,7 +567,7 @@ if (withUi) {
     const f = await until("the Portal frame", () => page.frames().filter((x) => x !== page.mainFrame() && !x.isDetached() && x.url().includes(`/apps/${PORTAL}/`)).at(-1), 45000, 150);
     step("portal frame");
     const nav = f.getByRole("button", { name: /^People and access(\s*\d+)?$/ }).first(); // Members is its first tab; the sidebar item carries a count badge
-    await nav.waitFor({ timeout: 15000 }).catch(async (e) => {
+    await portalNav(f, /^People and access(\s*\d+)?$/).catch(async (e) => {
       const names = await f.getByRole("button").evaluateAll((els) => els.map((x) => x.getAttribute("aria-label") || x.textContent.trim()).filter(Boolean).slice(0, 40)).catch(() => []);
       const text = await renderedText(f.locator("body"), { timeout: 3000 }).catch(() => "");
       throw Object.assign(new Error(`Portal has no People and access button: ${e.message.split("\n")[0]}`), { detail: { buttons: names, body: text.slice(0, 400) } });

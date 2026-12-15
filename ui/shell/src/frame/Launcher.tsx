@@ -4,6 +4,8 @@
 // opened somewhere in particular: its arrange bar (the button, or Alt+Return) or a drag to a zone at the window's edge
 // (state/launcherArrange.ts). A click and Return still just open the app. The first nine apps, in the order drawn, carry a
 // number key (flow LIB-17): ⌘1 to ⌘9 on macOS, Ctrl+1 to Ctrl+9 elsewhere, shown on the tile, open that app.
+// Kept calm (docs/dev/SIMPLE_FIRST.md): All apps leaves out what Pinned and Recent already show (search still finds every app),
+// the field says how many apps there are, and the footer holds Library, Manage apps and More…, which shows the keyboard tips.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, Kbd, formatShortcut, useExit, useFocusScope, useOverlayHold } from "@mini/kit";
 import { numberedTiles, tileDigit, type LauncherApp } from "../state/launcherModel";
@@ -15,6 +17,7 @@ import { Tile, launcherOptionId, type TileProps } from "./launcher/Tile";
 import { DropTargets } from "./launcher/DropTargets";
 import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
 import { useLocalFlip } from "./launcher/useLocalFlip";
+import { MORE_LABEL, useMoreFold } from "./menuFold";
 import "./launcher.css";
 
 export { launcherOptionId } from "./launcher/Tile";
@@ -99,7 +102,12 @@ export function Launcher() {
     tileOf(r.id, r.group)?.focus();
   });
 
-  const g = launcherGroups(q);
+  const grouped = launcherGroups(q);
+  const above = new Set([...grouped.pinned, ...grouped.recent].map((r) => r.app.id));
+  const g = grouped.results ? grouped : { ...grouped, all: grouped.all.filter((r) => !above.has(r.app.id)) };
+  const [tips, showTips] = useMoreFold();
+  // The More… button goes as the tips come: the search field takes the focus it had.
+  useLayoutEffect(() => { if (tips && !root.current?.contains(document.activeElement)) input.current?.focus(); }, [tips]);
   const installed = launcherApps.value.length;
   const open = (r: LauncherApp) => { if (dragged.current) return; arrangeFor.value = null; wentOn.current = true; close(); openApp(r.app); focusFrontView(); };
   // Return in the field opens the first result: point the combobox at it (Z1).
@@ -239,9 +247,9 @@ export function Launcher() {
       <div ref={root} class="lc-panel" role="dialog" aria-modal="true" aria-label="All apps" data-dragging={drag ? "" : undefined} onKeyDown={onKey as any}>
         <div class="lc-head">
           <Icon name="search" size={17} color="var(--muted)" />
-          <input ref={input} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} placeholder="Search apps" aria-label="Search apps" autocomplete="off" spellcheck={false}
+          <input ref={input} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} placeholder={installed ? `Search ${installed} ${installed === 1 ? "app" : "apps"}` : "Search apps"} aria-label="Search apps" autocomplete="off" spellcheck={false}
             role="combobox" aria-expanded={shown > 0} aria-controls="lc-body" aria-autocomplete="list" aria-activedescendant={q.trim() && first ? launcherOptionId(first.app.id) : undefined} />
-          <span class="lc-count num" aria-hidden="true">{q.trim() ? `${g.results?.length ?? 0} of ${installed}` : `${installed} installed`}</span>
+          {q.trim() && <span class="lc-count num" aria-hidden="true">{`${g.results?.length ?? 0} of ${installed}`}</span>}
         </div>
         <div class="lc-body" id="lc-body" role="region" aria-label={g.results ? "Matching apps" : "Apps"}>
           {g.results ? (
@@ -258,10 +266,14 @@ export function Launcher() {
           )}
         </div>
         <div class="lc-foot">
-          <span><Kbd>↑↓←→</Kbd> move</span><span><Kbd>↵</Kbd> open</span>{numbered.length > 0 && <span><Kbd>{`${formatShortcut("Mod+1")}–${numbered.length}`}</Kbd> open by number</span>}<span><Kbd>{formatShortcut("Alt+Enter")}</Kbd> open as…</span><span>Drag a tile to arrange it</span>
-          <span style={{ flex: 1 }} />
           <Button size="sm" kind="ghost" onClick={() => { close(); openCore("library"); }}>Library</Button>
-          <span><Kbd>esc</Kbd> close</span>
+          <Button size="sm" kind="ghost" onClick={() => { close(); openCore("library", "installed"); }}>Manage apps</Button>
+          {tips ? (
+            <>
+              <span><Kbd>↑↓←→</Kbd> move</span><span><Kbd>↵</Kbd> open</span>{numbered.length > 0 && <span><Kbd>{`${formatShortcut("Mod+1")}–${numbered.length}`}</Kbd> open by number</span>}<span><Kbd>{formatShortcut("Alt+Enter")}</Kbd> open as…</span><span>Drag a tile to arrange it</span>
+              <span><Kbd>esc</Kbd> close</span>
+            </>
+          ) : <Button size="sm" kind="ghost" onClick={showTips}>{MORE_LABEL}</Button>}
         </div>
       </div>
       {drag && <DropTargets options={dragOptions} over={typeof drag.over === "string" ? drag.over : null} />}

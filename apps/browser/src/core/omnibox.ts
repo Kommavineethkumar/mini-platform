@@ -4,7 +4,7 @@ import { TAB_SEARCH_PREFIX } from "@mini/types/toolbar";
 import { displayHost, displayUrl, hostOf, isWebUrl, parseInput } from "./url";
 import { historyUrlKey } from "./history";
 import { suggest, type Suggestion, type SuggestInput } from "./suggest";
-import type { SearchEngine, Tab } from "./types";
+import type { SearchChoice, Tab } from "./types";
 
 function canSuggestTab(t: Tab, tab: Tab | null): boolean {
   return !t.agent && !t.peek && !t.snoozedUntil && t.private === !!tab?.private && t.profile === tab?.profile;
@@ -92,7 +92,7 @@ export function addressSuggestions(text: string, tab: Tab | null, source: Pick<S
  * Without moving the highlight, the typed text wins: a URL goes there, words search, unless the top hit starts with them; a question
  * asks Mini when the list leads with "Ask Mini: …" (BRW-02). After moving the highlight, the highlighted row wins.
  */
-export function enterPick(text: string, rows: readonly Suggestion[], sel: number, moved: boolean, engine: SearchEngine): Suggestion | undefined {
+export function enterPick(text: string, rows: readonly Suggestion[], sel: number, moved: boolean, engine: SearchChoice): Suggestion | undefined {
   if (moved) return rows[sel];
   if (TAB_SEARCH_PREFIX.test(text)) return rows[0];
   const q = text.trim().toLowerCase();
@@ -112,7 +112,7 @@ export type Commit =
  * Where a pick leads: ⌘↵ or the "Ask Mini" row asks the agent, a tab row switches, anything else opens (⌥↵ beside). Null when there
  * is nothing to do.
  */
-export function resolveCommit(text: string, row: Suggestion | undefined, mods: { alt?: boolean; meta?: boolean }, engine: SearchEngine, currentTabId?: string | null): Commit | null {
+export function resolveCommit(text: string, row: Suggestion | undefined, mods: { alt?: boolean; meta?: boolean }, engine: SearchChoice, currentTabId?: string | null): Commit | null {
   const raw = text.trim();
   if (TAB_SEARCH_PREFIX.test(raw)) return row?.kind === "tab" && row.tabId && row.tabId !== currentTabId ? { kind: "switch", tabId: row.tabId } : null;
   if ((mods.meta || row?.kind === "ask") && raw) return { kind: "ask", query: raw };
@@ -127,7 +127,7 @@ export function resolveCommit(text: string, row: Suggestion | undefined, mods: {
 export const PASTE_MAX = 32768;
 export type Pasted = { kind: "go"; url: string } | { kind: "empty" } | { kind: "long" };
 /** Paste and go: the clipboard text read as if it were typed and sent with Return: trimmed, then `parseInput`, nothing more (a line break inside the text makes it a search, as when typed). Never a tab search, an Ask Mini query or a suggestion pick. */
-export function pasteAndGo(clip: string, engine: SearchEngine): Pasted {
+export function pasteAndGo(clip: string, engine: SearchChoice): Pasted {
   if (clip.length > PASTE_MAX) return { kind: "long" };
   const text = clip.trim();
   if (!text) return { kind: "empty" };

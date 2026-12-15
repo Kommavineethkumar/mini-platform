@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { Button, Checkbox, Dialog, Empty, ErrorNote, Icon, NumberField, Pill, Segmented, Select, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Note, Page, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
+import { Fold } from "../fold";
 import { useSession } from "../session";
 import { bare } from "../util";
 import { toPortalError } from "../host";
@@ -253,7 +254,8 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved, edits: draftEdits,
 
       <div style={{ display: "flex", flexDirection: "column" }}>
         {defs.length === 0 && <div class="muted" style={{ padding: "var(--sp-3)" }}>This app has no settings for this level.</div>}
-        {defs.map((def, i) => {
+        {(() => {
+          const renderRow = (def: OrgSetting, i: number) => {
           const src = sourceWords(inheritedFrom(def.key), level, level === "project" ? (s.org.workspaces.find((w) => w.projects.some((p) => bare(p.id) === targetId))?.name) : undefined);
           const setHere = isSetHere(cfg, def.key);
           const edited = Object.hasOwn(edits, def.key);
@@ -273,7 +275,21 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved, edits: draftEdits,
               </div>
             </div>
           );
-        })}
+          };
+          const shown = defs.slice(0, ROWS_VISIBLE);
+          const more = defs.slice(ROWS_VISIBLE);
+          return (
+            <>
+              {shown.map(renderRow)}
+              {more.length > 0 && (
+                <Fold id={`app-settings-more-${cfg.appId}-${level}`} title="More settings" sub={`${more.length} more`}
+                  autoOpen={more.some(d => Object.hasOwn(edits, d.key) || problems[d.key])}>
+                  {more.map((def, i) => renderRow(def, i + ROWS_VISIBLE))}
+                </Fold>
+              )}
+            </>
+          );
+        })()}
       </div>
 
       {writable && (
@@ -286,6 +302,9 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved, edits: draftEdits,
     </div>
   );
 }
+
+/** Settings rows shown before the rest fold into "More settings". */
+const ROWS_VISIBLE = 7;
 
 // ---------------------------------------------------------------- controls by type
 

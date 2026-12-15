@@ -116,11 +116,11 @@ describe("what git lists for a plain move", () => {
     expect(none(del + addPatch("src/queue-ring.ts", QUEUE), [], ["src/queue-ring.ts"]), "not a gone file asked about").toBe(0);
     expect(none(del + del + addPatch("src/queue-ring.ts", QUEUE)), "a section seen twice").toBe(0);
     const empty = "diff --git a/src/queue.ts b/src/queue.ts\ndeleted file mode 100644\nindex e69de29..0000000\n";
-    expect(none(empty + "diff --git a/src/queue-ring.ts b/src/queue-ring.ts\nnew file mode 100644\n"), "an empty file").toBe(0);
+    expect(none(`${empty}diff --git a/src/queue-ring.ts b/src/queue-ring.ts\nnew file mode 100644\n`), "an empty file").toBe(0);
     const binary = "diff --git a/src/queue.ts b/src/queue.ts\ndeleted file mode 100644\nBinary files a/src/queue.ts and /dev/null differ\n";
     expect(none(binary + addPatch("src/queue-ring.ts", QUEUE)), "a binary file").toBe(0);
     const cut = del.split("\n").slice(0, -2).join("\n");
-    expect(none(cut + "\n" + addPatch("src/queue-ring.ts", QUEUE.slice(0, -1))), "a section cut short").toBe(0);
+    expect(none(`${cut}\n${addPatch("src/queue-ring.ts", QUEUE.slice(0, -1))}`), "a section cut short").toBe(0);
     expect(none(delPatch("dir", ["a"]) + addPatch("dir/inner", ["a"]), ["dir"], ["dir/inner"]), "a folder into itself").toBe(0);
     for (const odd of [undefined, null, 3, {}, { patch: 3 }, { patch: "" }, { patch: "garbage" }]) expect(exactMovesOf(odd, ["src/queue.ts"], ["src/queue-ring.ts"]).size).toBe(0);
   });

@@ -1,6 +1,7 @@
-import { Bars, Button, Card, Pill, Section, SegBar, Segmented, Stat, Who, ago } from "@mini/kit";
+import { Bars, Button, Card, ListRow, Pill, Section, SegBar, Segmented, Stat, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, Page, RiskPill, useResource, PageHead } from "../kitx";
+import { Async, Avatar, EmptyState, Note, Page, RiskPill, useResource, PageHead } from "../kitx";
+import { Fold, ShowMore } from "../fold";
 import { isAdminRole } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
@@ -63,8 +64,7 @@ export function Overview() {
     </Page>
   );
 }
-
-/** The Overview as it always was: counts, activity and what waits for an admin. */
+/** The Overview in numbers: counts that are not zero, what waits for an admin, and (folded) recent activity. */
 function OverviewNumbers() {
   const s = useSession();
   const org = bare(s.org.id);
@@ -82,23 +82,33 @@ function OverviewNumbers() {
   const waitRow = known ? waitingRow(agent.data!, listings.data!, Date.now()) : null;
   const hRow = s.isOperator && health.data ? healthRow(health.data) : null;
 
+  const catalogRow = catalogWaiting > 0
+    ? <ListRow key="catalog" icon="box" title={plural(catalogWaiting, "catalog request")} trail={<Pill kind="progress">Catalog</Pill>} onClick={() => s.go("catalog", { tab: "review" })} />
+    : null;
+
   return (
     <>
       <Async res={ov} rows={2}>
-        {(d) => (
-          <div style={{ display: "flex", gap: "var(--sp-3)", flexWrap: "wrap" }}>
-            <StatCard label="Members" onClick={() => s.go("members")}><Stat size={20} n={d.members} label={`members · ${d.invited} invited`} /></StatCard>
-            <StatCard label="Devices" onClick={() => s.go("devices")}>
-              <Stat size={20} n={d.devices} label={`devices · ${d.devicesWaiting} waiting`} />
-              <div style={{ marginTop: "var(--sp-25)" }}><SegBar parts={[[Math.max(0, d.devices - d.devicesWaiting), "var(--ok)"], [d.devicesWaiting, "var(--agent)"]]} height={5} /></div>
-            </StatCard>
-            <StatCard label="Activity this week"><Stat size={20} n={week} label="audit events this week" /></StatCard>
-            <StatCard label="Approvals waiting" onClick={() => s.go("approvals")}><Stat size={20} n={waitingTotal} label={`approvals waiting${catalogWaiting ? ` · ${catalogWaiting} in catalog` : ""}`} /></StatCard>
-            <StatCard label="Catalog" onClick={() => s.go("catalog")}>
-              <Stat size={20} n={d.listings.approved ?? 0} label={`approved listings · ${d.listings.pending ?? 0} pending`} />
-            </StatCard>
-          </div>
-        )}
+        {(d) => {
+          // A count of nothing says nothing: only the cards with something in them show.
+          const cards = [
+            d.members > 0 && <StatCard key="members" label="Members" onClick={() => s.go("members")}><Stat size={20} n={d.members} label={`members · ${d.invited} invited`} /></StatCard>,
+            d.devices > 0 && (
+              <StatCard key="devices" label="Devices" onClick={() => s.go("devices")}>
+                <Stat size={20} n={d.devices} label={`devices · ${d.devicesWaiting} waiting`} />
+                <div style={{ marginTop: "var(--sp-25)" }}><SegBar parts={[[Math.max(0, d.devices - d.devicesWaiting), "var(--ok)"], [d.devicesWaiting, "var(--agent)"]]} height={5} /></div>
+              </StatCard>
+            ),
+            week > 0 && <StatCard key="week" label="Activity this week"><Stat size={20} n={week} label="audit events this week" /></StatCard>,
+            waitingTotal !== 0 && <StatCard key="approvals" label="Approvals waiting" onClick={() => s.go("approvals")}><Stat size={20} n={waitingTotal} label={`approvals waiting${catalogWaiting ? ` · ${catalogWaiting} in catalog` : ""}`} /></StatCard>,
+            ((d.listings.approved ?? 0) > 0 || (d.listings.pending ?? 0) > 0) && (
+              <StatCard key="catalog" label="Catalog" onClick={() => s.go("catalog")}>
+                <Stat size={20} n={d.listings.approved ?? 0} label={`approved listings · ${d.listings.pending ?? 0} pending`} />
+              </StatCard>
+            ),
+          ].filter(Boolean);
+          return cards.length ? <div style={{ display: "flex", gap: "var(--sp-3)", flexWrap: "wrap" }}>{cards}</div> : null;
+        }}
       </Async>
 
       {(waitRow || hRow) && (
@@ -130,8 +140,43 @@ function OverviewNumbers() {
         </Card>
       )}
 
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1.5fr) minmax(0,1fr)", gap: 26 }}>
-        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-5)" }}>
+      <Section title="Waiting for an admin" right={<Button size="sm" kind="ghost" onClick={() => s.go("approvals")}>Approvals</Button>}>
+        {listings.error && <Note icon="warn">Could not check catalog approvals.{" "}
+          <Button size="sm" disabled={listings.loading} onClick={listings.reload}>Retry catalog approvals</Button>
+        </Note>}
+        <Async res={agent} rows={2} isEmpty={(d) => known && d.length === 0 && listings.data!.length === 0} empty={<EmptyState icon="check" title="Nothing waiting" sub="Agent requests routed to admins and catalog reviews show up here." />}>
+          {(rows) => (
+            <div class="portal-list" data-testid="overview-waiting">
+              <ShowMore items={[
+                ...rows.map((r) => {
+                  const who = r.user?.name ?? s.nameOf(r.userId);
+                  return <ListRow key={r.id} lead={<Avatar name={who} size={26} />} title={r.summary} sub={`${who}'s agent · ${ago(r.createdAt)}`}
+                    trail={<RiskPill risk={r.risk} />} onClick={() => s.go("approvals", { id: r.id })} />;
+                }),
+                ...(catalogRow ? [catalogRow] : []),
+              ]} />
+            </div>
+          )}
+        </Async>
+        {/* When agent requests cannot be read, the catalog requests that could still show. */}
+        {agent.error && catalogRow && <div class="portal-list">{catalogRow}</div>}
+      </Section>
+
+      <Section title="Catalog by status">
+        <Async res={ov} rows={2}>
+          {(d) => {
+            const entries = Object.entries(d.listings).filter(([, n]) => typeof n === "number");
+            return entries.length ? (
+              <div style={{ display: "flex", flexDirection: "column" }}>
+                {entries.map(([k, n]) => <div key={k} style={{ display: "flex", padding: "var(--sp-2) 0", borderTop: "1px solid var(--hair)", fontSize: "var(--fs-body)" }}><span style={{ flex: 1, textTransform: "capitalize" }}>{k}</span><span class="num">{n}</span></div>)}
+              </div>
+            ) : <div class="muted" style={{ fontSize: 12.5 }}>No listings yet.</div>;
+          }}
+        </Async>
+      </Section>
+
+      <Fold id="overview-activity" title="Recent activity">
+        <div class="portal-fold-stack">
           <Section title={`Activity across ${s.org.name}`} sub="audit events per day, last 14 days">
             <Async res={ov} rows={2}>
               {(d) => d.activity.some((n) => n > 0)
@@ -145,46 +190,7 @@ function OverviewNumbers() {
             </Async>
           </Section>
         </div>
-
-        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-5)" }}>
-          <Section title="Waiting for an admin" right={<Button size="sm" kind="ghost" onClick={() => s.go("approvals")}>Approvals</Button>}>
-            {listings.error && <Note icon="warn">Could not check catalog approvals.{" "}
-              <Button size="sm" disabled={listings.loading} onClick={listings.reload}>Retry catalog approvals</Button>
-            </Note>}
-            <Async res={agent} rows={2} isEmpty={(d) => known && d.length === 0 && listings.data!.length === 0} empty={<EmptyState icon="check" title="Nothing waiting" sub="Agent requests routed to admins and catalog reviews show up here." />}>
-              {(rows) => (
-                <div style={{ display: "flex", flexDirection: "column" }}>
-                  {rows.slice(0, 3).map((r) => (
-                    <button key={r.id} type="button" onClick={() => s.go("approvals", { id: r.id })} style={{ all: "unset", cursor: "pointer", display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "var(--sp-25) 0", borderTop: "1px solid var(--hair)" }}>
-                      <Who name={(r.user?.name ?? s.nameOf(r.userId))} size={26} />
-                      <span style={{ flex: 1, minWidth: 0, lineHeight: 1.25 }}><span style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.summary}</span><span class="muted" style={{ fontSize: 11.5 }}>{(r.user?.name ?? s.nameOf(r.userId))}'s agent · {ago(r.createdAt)}</span></span>
-                      <RiskPill risk={r.risk} />
-                    </button>
-                  ))}
-                </div>
-              )}
-            </Async>
-            {catalogWaiting > 0 && (
-              <button type="button" onClick={() => s.go("catalog", { tab: "review" })} style={{ all: "unset", cursor: "pointer", display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "var(--sp-25) 0", borderTop: "1px solid var(--hair)" }}>
-                <span style={{ flex: 1, fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{plural(catalogWaiting, "catalog request")}</span><Pill kind="progress">Catalog</Pill>
-              </button>
-            )}
-          </Section>
-
-          <Section title="Catalog by status">
-            <Async res={ov} rows={2}>
-              {(d) => {
-                const entries = Object.entries(d.listings).filter(([, n]) => typeof n === "number");
-                return entries.length ? (
-                  <div style={{ display: "flex", flexDirection: "column" }}>
-                    {entries.map(([k, n]) => <div key={k} style={{ display: "flex", padding: "var(--sp-2) 0", borderTop: "1px solid var(--hair)", fontSize: "var(--fs-body)" }}><span style={{ flex: 1, textTransform: "capitalize" }}>{k}</span><span class="num">{n}</span></div>)}
-                  </div>
-                ) : <div class="muted" style={{ fontSize: 12.5 }}>No listings yet.</div>;
-              }}
-            </Async>
-          </Section>
-        </div>
-      </div>
+      </Fold>
     </>
   );
 }

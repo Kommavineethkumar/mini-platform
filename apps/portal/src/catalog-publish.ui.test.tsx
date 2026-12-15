@@ -282,10 +282,25 @@ const namedButton = (root: HTMLElement, label: string) => {
   if (!el) throw new Error(`Missing ${label} button`);
   return el;
 };
+const labelledSelect = (root: HTMLElement, label: string) => {
+  const id = [...root.querySelectorAll("label")].find(node => node.textContent === label)?.htmlFor;
+  const field = id ? root.querySelector<HTMLSelectElement>(`select[id="${id}"]`) : null;
+  if (!field) throw new Error(`Missing ${label} picker`);
+  return field;
+};
 async function selectTemplate(root: HTMLElement, workspace: string) {
-  const field = root.querySelector("select");
-  if (!field) throw new Error("Missing template picker");
+  const field = labelledSelect(root, "Template for");
   await act(() => { field.value = workspace; field.dispatchEvent(new Event("change", { bubbles: true })); });
+}
+/** Templates moved out of the view strip: it is in "More actions" and in the "Show" picker. */
+async function openTemplates(root: HTMLElement) {
+  const more = root.querySelector<HTMLButtonElement>('button[aria-label="More actions"]');
+  if (!more) throw new Error("Missing More actions button");
+  await act(() => more.click());
+  expect(labelledSelect(root, "Show").value).toBe("listings");
+  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(b => b.textContent?.trim() === "Templates");
+  if (!item) throw new Error("Missing Templates in More actions");
+  await act(() => item.click());
 }
 const envelope = (workspaceId: string, items: unknown[]) => ({ orgId: "fixture-org", workspaceId, items });
 const app = (name: string | null, packageId: string, source: string, templateId: string | null, required = true) =>
@@ -304,7 +319,7 @@ it("checks exact published onboarding sources in Catalog without changing the wo
   ]));
   try {
     await draw();
-    await act(() => namedButton(root, "Templates").click());
+    await openTemplates(root);
     await vi.waitFor(() => expect(root.querySelector('option[value="w1"]')).not.toBeNull());
     expect(publishedPanel(root)).toBeNull();
     await selectTemplate(root, "w1");
@@ -351,7 +366,7 @@ it("retires a pending published check on target and actor changes and separates 
   const forText = (value: string) => vi.waitFor(() => expect(publishedPanel(root)?.textContent).toContain(value));
   try {
     await draw();
-    await act(() => namedButton(root, "Templates").click());
+    await openTemplates(root);
     await vi.waitFor(() => expect(root.querySelector('option[value="w1"]')).not.toBeNull());
     await selectTemplate(root, "w1");
     await check();

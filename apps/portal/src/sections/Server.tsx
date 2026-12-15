@@ -4,6 +4,7 @@ import { mini } from "@mini/sdk";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, Note, Page, confirmDialog, downloadText, LoadingRows, toast, useResource, PageHead } from "../kitx";
 import { importCommand, importSummary, keyLooksRight, verifySteps, type BundleStatus } from "../catalogbundle";
+import { Fold } from "../fold";
 import { useSession, type Session } from "../session";
 import { toPortalError } from "../host";
 import { fmtDate, fmtTime } from "../util";
@@ -494,10 +495,7 @@ function OperatorServer({ session: s }: { session: Session }) {
   return (
     <Page>
       <PageHead title="Server" sub={`${s.portalHost || "This portal"} · every organisation it holds stays isolated`} />
-      <DiagnosticExport account={s.account} />
       <Health account={s.account} />
-      <VersionBlock />
-      <PrivateCatalogStatus account={s.account} email={s.me.user.email} />
       <Async res={stats} rows={2}>
         {(d) => {
           const tiles = Object.entries(d).filter(([, v]) => typeof v === "number" || typeof v === "string");
@@ -509,6 +507,11 @@ function OperatorServer({ session: s }: { session: Session }) {
         }}
       </Async>
       <OrganisationDirectory account={s.account} />
+      <Fold id="server-advanced" title="Advanced" sub="Diagnostic report, blocked versions and the private catalog" autoOpen={s.nav.params.open === "advanced"}>
+        <DiagnosticExport account={s.account} />
+        <VersionBlock />
+        <PrivateCatalogStatus account={s.account} email={s.me.user.email} />
+      </Fold>
     </Page>
   );
 }

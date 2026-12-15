@@ -379,6 +379,21 @@ it("starts one Knowledge sync for a rapid double click and allows a later retry"
   expect(fx.sync.mock.calls).toEqual([["org-1"], ["org-1"]]);
 });
 
+it("keeps branch, sign-in and Disconnect reachable inside the repository's More options", async () => {
+  fx.role = "admin";
+  fx.trees = [tree([])];
+  await act(() => render(h(Knowledge, null), root));
+  const text = (sel: string) => [...root.querySelectorAll(sel)].map(el => el.textContent?.trim());
+  await vi.waitFor(() => expect(text("button")).toContain("Sync now"));
+  const fold = root.querySelector("#fold-knowledge-repo-options");
+  if (!fold) throw new Error("Missing More options fold");
+  expect(fold.textContent).toContain("More options");
+  expect(text("label")).toEqual(expect.arrayContaining(["Repository", "Branch", "User name"]));
+  expect(fold.contains([...root.querySelectorAll("label")].find(l => l.textContent === "Branch") ?? null)).toBe(true);
+  expect(fold.contains([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Disconnect") ?? null)).toBe(true);
+  expect(fold.contains([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Sync now") ?? null)).toBe(false);
+});
+
 it("hides previous Knowledge hits as soon as the query changes, before the next debounced read", async () => {
   fx.trees = [tree([entry("org/folder-note.md", 1)])];
   let finish!: (reply: ReturnType<typeof normHits>) => void;

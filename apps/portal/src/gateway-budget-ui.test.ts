@@ -200,7 +200,7 @@ it("requires fresh Gateway estimate confirmation after editing a reviewed amount
 
 it("shows only confirmed capacity and preserves a budget draft while the reservation settles", async () => {
   await mount();
-  expect(root.textContent).toContain("Only recorded Gateway spend is shown");
+  expect(root.textContent).toContain("Only recorded AI spend is shown");
   expect(root.textContent).not.toContain("Joint reserved");
   await type("4");
   budgetCapacity = { organization: { bookedMicros: 400_000, pendingMicros: 150_000, unconfirmedMicros: 25_000, jointReservedMicros: 600_000, jointSettledMicros: 0,
@@ -210,8 +210,8 @@ it("shows only confirmed capacity and preserves a budget draft while the reserva
   const reload = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Refresh capacity");
   await act(async () => reload()?.click());
   await vi.waitFor(() => expect(root.textContent).toContain("$0.85 available (organization limit)"));
-  expect(root.textContent).toContain("Gateway spend $0.40");
-  expect(root.textContent).toContain("Gateway estimates still pending $0.125");
+  expect(root.textContent).toContain("AI spend $0.40");
+  expect(root.textContent).toContain("AI estimates still pending $0.125");
   expect(root.textContent).toContain("Held for unconfirmed usage $0.025");
   expect(root.textContent).toContain("The booked estimate breakdown isn’t available.");
   expect(root.textContent).toContain("Joint reserved $0.60");
@@ -265,7 +265,7 @@ it("reviews only the selected Gateway hold, with no provider reference visible a
 
 const savedWrites = () => fx.request.mock.calls.filter(c => c[1] === "PUT");
 const compare = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Compare with current settings");
-const budgetReview = () => root.querySelector('table[aria-label="Gateway budget comparison"]');
+const budgetReview = () => root.querySelector('table[aria-label="AI budget comparison"]');
 const loadCurrent = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Discard draft and load current settings");
 
 it("preserves a draft when a fresh saved budget arrives and requires explicit review", async () => {
@@ -573,7 +573,7 @@ it("does not leave Gateway with an unsaved budget draft or after the account has
   await mount();
   await type("12.34");
   expect(findReviews()?.disabled).toBe(true);
-  expect(root.textContent).toContain("Finish editing Gateway settings before leaving");
+  expect(root.textContent).toContain("Finish editing AI budget settings before leaving");
   await act(async () => { findReviews()?.click(); });
   expect(read().value).toBe("12.34");
   expect(fx.go).not.toHaveBeenCalled();

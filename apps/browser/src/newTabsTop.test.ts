@@ -112,13 +112,13 @@ let beforeWrite: ((view: string, key: string) => Promise<void>) | undefined;
 type Value = { present: false } | { present: true; value: unknown };
 const serialize = (value: unknown) => JSON.stringify(asHostRead(value));
 
-async function frame(view: string, on: boolean | undefined) {
+async function frame(view: string, on: boolean | undefined, more: Record<string, unknown> = {}) {
   vi.resetModules();
   vi.doMock("./mini", () => ({
     viewInstance: () => view,
     viewParams: () => ({}),
     standalone: false,
-    ready: async () => ({ settings: on === undefined ? {} : { newTabsOnTop: on } }),
+    ready: async () => ({ settings: { ...(on === undefined ? {} : { newTabsOnTop: on }), ...more } }),
     mini: {
       app: { id: "dev.mini.browser" },
       context: { workspace: "desk" },
@@ -206,3 +206,37 @@ describe("dispatch with the setting", () => {
     expect(live(source)).toEqual(stored());
   });
 });
+
+// "Open new tabs in the current group" through the real dispatch(): it runs before "at the top", so the group wins.
+describe("dispatch with Open new tabs in the current group", () => {
+  const grouped = async (onTop: boolean, inGroup: boolean) => {
+    const v = await frame("a", onTop, { newTabsInGroup: inGroup });
+    await send(v, "x");
+    await send(v, "g1");
+    await v.dispatch({ type: "createGroup", id: "g", name: "Trip", tabId: "g1" });
+    await send(v, "g2", { after: "g1" });
+    await send(v, "y", { after: "g2" });
+    await v.dispatch({ type: "setGroup", id: "y", group: null });
+    await v.dispatch({ type: "activate", id: "g1", now: Date.now() });
+    return v;
+  };
+  const groupOf = (v: View, id: string) => v.tabs.value.tabs.find((t) => t.id === id)?.group;
+
+  it("on: a plain open lands after the group's last tab and joins it, even with new tabs at the top", async () => {
+    const v = await grouped(true, true);
+    const before = live(v);
+    await send(v, "n");
+    const at = before.indexOf("g2") + 1;
+    expect(live(v)).toEqual([...before.slice(0, at), "n", ...before.slice(at)]);
+    expect(groupOf(v, "n")).toBe("g");
+    expect(stored()).toEqual(live(v));
+  });
+
+  it("off: the same open follows new tabs at the top and joins no group", async () => {
+    const v = await grouped(true, false);
+    await send(v, "n");
+    expect(live(v)[0]).toBe("n");
+    expect(groupOf(v, "n")).toBeNull();
+  });
+});
+

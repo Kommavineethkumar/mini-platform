@@ -1221,7 +1221,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
   const retryPlain = () => void c.retryRun(run.id, { withoutAttachments: true });
   const retryNeedsReview = !live && attachmentRetryNeedsReview(run);
   const offerPlain = !retryNeedsReview && run.status === "error" && acts.latest && isAttachmentRejection(run.error) && carriedAttachments(run, c);
-  const maxSteps = run.reason === "max_steps";
+  const canContinue = run.reason === "max_steps" || run.reason === "stopped";
   // A step at work has the one spinner on screen; the foot then keeps only the run's clock.
   const stepLive = run.steps.some((s) => s.kind === "tool" && s.status === "running");
   // A request or question card is on screen (the run's own, or a sub-agent's): the card is the run's status, so the foot
@@ -1277,8 +1277,9 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
       )}
       {run.status === "stopped" && (
         <HaltedCard run={run} masked actions={<>
-          {maxSteps && acts.latest && <Button size="sm" kind="primary" icon="play" onClick={() => void c.continueAfterMaxSteps(run.id)}>Continue</Button>}
-          {!maxSteps && acts.can && <Button size="sm" kind="ghost" icon="refresh" onClick={retry}>Retry</Button>}
+          {/* Continue carries on in the same chat from what the run already finished; Retry starts the turn again. */}
+          {canContinue && acts.latest && <Button size="sm" kind="primary" icon="play" onClick={() => void c.continueRun(run.id)}>Continue</Button>}
+          {run.reason !== "max_steps" && acts.can && <Button size="sm" kind="ghost" icon="refresh" onClick={retry}>Retry</Button>}
           <Button size="sm" kind="ghost" onClick={() => openRun(c, run.id)}>Look at where it stopped</Button>
         </>} />
       )}

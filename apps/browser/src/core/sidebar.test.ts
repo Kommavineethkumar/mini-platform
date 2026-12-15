@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkEntryKin } from "@mini/types";
-import { buildEntries, CommandError, diffEntries, fitActions, planAction, planCommand, tabActions, tabToEntry, wakeEntries, MAX_ACTIONS, MAX_ENTRIES, TIDY_ACTION } from "./sidebar";
+import { buildEntries, CommandError, diffEntries, fitActions, planAction, planCommand, tabActions, tabToEntry, wakeEntries, CLOSE_GROUP_ACTION, MAX_ACTIONS, MAX_ENTRIES, TIDY_ACTION } from "./sidebar";
+import { MAX_GROUP_NAME } from "./groupName";
 import { markdownLink } from "./tabsMarkdown";
 import { COPY_LINKS_GROUP, COPY_LINKS_WINDOW } from "./tabLinks";
 import { emptyTabs, restoreTabs, tabsReducer as r } from "./tabs";
@@ -194,6 +195,18 @@ describe("sidebar commands", () => {
     expect(() => planCommand(base(), "sidebar.move", { id: "p", groupId: "g1" }, env)).toThrowError(expect.objectContaining({ code: "conflict" }));
   });
 
+  it("Add to new group names the group after the tab site", () => {
+    expect(planCommand(base(), "sidebar.action", { id: "a", action: "group:new" }, env).actions[0]).toMatchObject({ type: "createGroup", name: "A", tabId: "a" });
+  });
+  it("Add to new group avoids an existing name", () => {
+    const s = apply(base(), { type: "createGroup", id: "g1", name: "A", tabId: "a" }, { type: "open", id: "c", url: "https://a.example/more", now: 4 });
+    expect(planCommand(s, "sidebar.action", { id: "c", action: "group:new" }, env).actions[0]).toMatchObject({ type: "createGroup", name: "A 2", tabId: "c" });
+  });
+  it("Add to new group on an agent tab falls back to Group N", () => {
+    const s = apply(base(), { type: "open", id: "ag", url: "https://agent.example/", agent: true, now: 4, activate: false } as TabAction);
+    expect(planCommand(s, "sidebar.action", { id: "ag", action: "group:new" }, env).actions[0]).toMatchObject({ type: "createGroup", name: "Group 1", tabId: "ag" });
+  });
+
   describe("move (groups and order)", () => {
     const run = (s: TabsState, args: unknown) => apply(s, ...planCommand(s, "sidebar.move", args, env).actions);
     it("into an existing group", () => {
@@ -204,8 +217,32 @@ describe("sidebar commands", () => {
     });
     it("into a group that does not exist yet makes the group (Stacks drops a tab on a new pile)", () => {
       const s = run(base(), { id: "b", groupId: "pile_9" });
-      expect(s.groups).toEqual([expect.objectContaining({ id: "pile_9", name: "Group", collapsed: false })]);
+      expect(s.groups).toEqual([expect.objectContaining({ id: "pile_9", name: "B", collapsed: false })]);
       expect(s.tabs.find((t) => t.id === "b")!.group).toBe("pile_9");
+    });
+    it("moving into a missing group names it from the tab", () => {
+      expect(planCommand(base(), "sidebar.move", { id: "b", groupId: "pile_9" }, env).actions[0]).toMatchObject({ type: "moveTo", groupId: "pile_9", name: "B" });
+    });
+    it("moving into an existing group adds no name", () => {
+      const s = apply(base(), { type: "createGroup", id: "g1", name: "Research", tabId: "a" });
+      expect(planCommand(s, "sidebar.move", { id: "b", groupId: "g1" }, env).actions[0]).not.toHaveProperty("name");
+    });
+    it("the same moveTo action replayed on two bases gives the same group name", () => {
+      const [action] = planCommand(base(), "sidebar.move", { id: "b", groupId: "pile_9" }, env).actions;
+      if (!action) throw new Error("expected a planned action");
+      const other = apply(base(), { type: "createGroup", id: "g1", name: "B", tabId: "a" });
+      expect(apply(base(), action).groups.map((g) => g.name)).toEqual(["B"]);
+      expect(apply(other, action).groups.map((g) => g.name)).toEqual(["B", "B"]);
+    });
+    it("a moveTo into a missing group with a blank name makes a group called Group", () => {
+      const s = apply(base(), { type: "moveTo", id: "b", groupId: "pile_9", name: "   " });
+      expect(s.groups.map((g) => g.name)).toEqual(["Group"]);
+    });
+    it("a moveTo into a missing group cuts an over-long name to the limit, with no trailing space", () => {
+      const long = apply(base(), { type: "moveTo", id: "b", groupId: "pile_9", name: "x".repeat(100) });
+      expect(long.groups.map((g) => g.name)).toEqual(["x".repeat(MAX_GROUP_NAME)]);
+      const spaced = apply(base(), { type: "moveTo", id: "b", groupId: "pile_9", name: `${"x".repeat(MAX_GROUP_NAME - 1)} tail` });
+      expect(spaced.groups.map((g) => g.name)).toEqual(["x".repeat(MAX_GROUP_NAME - 1)]);
     });
     it("groupId null takes the tab out; a pinned tab joining a group is unpinned", () => {
       let s = apply(base(), { type: "createGroup", id: "g1", name: "R", tabId: "a" });
@@ -726,6 +763,84 @@ describe("Tidy inactive tabs (tab menu)", () => {
     );
     expect(() => planCommand(menu(), "sidebar.action", { id: "g", action: "tidyInactive" }, env)).toThrowError(
       expect.objectContaining({ code: "conflict", message: "Agent tabs can't tidy other tabs." }),
+    );
+  });
+});
+
+describe("Close group (tab menu)", () => {
+  /** a, b and c on the web, b and c in the group g1 ("Trip"); the shell says g1 can be closed whole. */
+  const trip = () => {
+    const s = open(open(open(emptyTabs(), "a"), "b"), "c");
+    return r(r(s, { type: "createGroup", id: "g1", name: "Trip", tabId: "b" }), { type: "setGroup", id: "c", group: "g1" });
+  };
+  const entryOf = (s: TabsState, id: string, closeGroups?: ReadonlySet<string>) => {
+    const found = buildEntries(s, { now: 5000, closeGroups }).find((e) => e.id === id);
+    if (!found) throw new Error(`No entry for ${id} in the test state`);
+    return found;
+  };
+  const rows = (s: TabsState, id: string, closeGroups?: ReadonlySet<string>) => entryOf(s, id, closeGroups).actions ?? [];
+  const ids = (s: TabsState, id: string, closeGroups?: ReadonlySet<string>) => rows(s, id, closeGroups).map((a) => a.id);
+  const plan = (s: TabsState, id: string, action: string) => planCommand(s, "sidebar.action", { id, action }, env);
+  const can = new Set(["g1"]);
+
+  it("puts a destructive Close group row just above Close tab, for a tab in a group the shell says can be closed", () => {
+    const s = trip();
+    const list = rows(s, "b", can);
+    expect(list.at(-2)).toEqual({ id: CLOSE_GROUP_ACTION, label: "Close group", destructive: true });
+    expect(list.at(-1)?.id).toBe("close");
+    expect(ids(s, "c", can)).toContain(CLOSE_GROUP_ACTION);
+  });
+
+  it("has no row without the shell's say-so, for an ungrouped tab, or for a group that is not in the set", () => {
+    const s = trip();
+    expect(ids(s, "b")).not.toContain(CLOSE_GROUP_ACTION);
+    expect(ids(s, "b", new Set())).not.toContain(CLOSE_GROUP_ACTION);
+    expect(ids(s, "b", new Set(["g2"]))).not.toContain(CLOSE_GROUP_ACTION);
+    expect(ids(s, "a", can)).not.toContain(CLOSE_GROUP_ACTION);
+    const tabB = s.tabs.find((t) => t.id === "b");
+    if (!tabB) throw new Error("Tab b is missing from the test state");
+    expect(tabActions(tabB, s).map((a) => a.id)).not.toContain(CLOSE_GROUP_ACTION);
+  });
+
+  it("has no row for a private tab or an agent tab, even when its group is in the set", () => {
+    const s = trip();
+    const odd = { ...s, tabs: s.tabs.map((t) => (t.id === "b" ? { ...t, private: true } : t.id === "c" ? { ...t, agent: true } : t)) };
+    expect(ids(odd, "b", can)).not.toContain(CLOSE_GROUP_ACTION);
+    expect(ids(odd, "c", can)).not.toContain(CLOSE_GROUP_ACTION);
+  });
+
+  it("refreshes a sibling's menu when the shell's set changes, and keeps the entry when nothing changed (the entry cache)", () => {
+    const s = trip();
+    const first = entryOf(s, "b", can);
+    expect(first.actions?.map((a) => a.id)).toContain(CLOSE_GROUP_ACTION);
+    // Nothing changed: the same entry comes back.
+    expect(buildEntries(s, { now: 5000, closeGroups: new Set(["g1"]) }).find((e) => e.id === "b")).toBe(first);
+    // The other tab closed, so the group is no longer worth closing whole: the tab that did not change loses the row.
+    const left = r(s, { type: "close", id: "c" });
+    expect(left.tabs.find((t) => t.id === "b")).toBe(s.tabs.find((t) => t.id === "b"));
+    const after = entryOf(left, "b", new Set());
+    expect(after).not.toBe(first);
+    expect(after.actions?.map((a) => a.id)).not.toContain(CLOSE_GROUP_ACTION);
+    // Another tab joins: the row comes back.
+    const joined = open(left, "d", { group: "g1" });
+    expect(buildEntries(joined, { now: 5000, closeGroups: can }).find((e) => e.id === "b")?.actions?.map((a) => a.id)).toContain(CLOSE_GROUP_ACTION);
+  });
+
+  it("plans one closeGroup effect with the tab's group and no tab actions", () => {
+    expect(plan(trip(), "b", CLOSE_GROUP_ACTION)).toEqual({ actions: [], effects: [{ kind: "closeGroup", id: "b", groupId: "g1" }] });
+  });
+
+  it("refuses a private tab, an agent tab and a tab with no group in plain words", () => {
+    const s = trip();
+    const odd = { ...s, tabs: s.tabs.map((t) => (t.id === "b" ? { ...t, private: true } : t.id === "c" ? { ...t, agent: true } : t)) };
+    expect(() => plan(odd, "b", CLOSE_GROUP_ACTION)).toThrowError(
+      expect.objectContaining({ code: "conflict", message: "Private tabs can't be closed as a group." }),
+    );
+    expect(() => plan(odd, "c", CLOSE_GROUP_ACTION)).toThrowError(
+      expect.objectContaining({ code: "conflict", message: "Agent tabs can't be closed as a group." }),
+    );
+    expect(() => plan(s, "a", CLOSE_GROUP_ACTION)).toThrowError(
+      expect.objectContaining({ code: "conflict", message: "This tab isn't in a group." }),
     );
   });
 });

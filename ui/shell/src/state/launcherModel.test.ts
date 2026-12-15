@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { InstalledApp } from "@mini/types";
 import type { ShellApp } from "../api/client";
-import { appItems, createLauncherState, groupApps, originOf, pinRows, pinSlots, pinnedApps, sidebarApps, togglePinned, touchRecent, insertPinned, movePinned, RECENT_KEPT, RECENT_SHOWN, type LauncherStorage } from "./launcherModel";
+import { DEFAULT_PIN_ROWS, MAX_PIN_ROWS, appItems, createLauncherState, groupApps, originOf, pinRows, pinSlots, pinnedApps, sidebarApps, togglePinned, touchRecent, insertPinned, movePinned, RECENT_KEPT, RECENT_SHOWN, type LauncherStorage } from "./launcherModel";
 
 const app = (name: string, o: { scope?: InstalledApp["scope"]; required?: boolean; category?: string; description?: string; id?: string } = {}): InstalledApp => ({
   id: o.id ?? `dev.test.${name.toLowerCase().replace(/\W+/g, "-")}`, version: "1.0.0",
@@ -12,15 +12,20 @@ const many = (n: number) => Array.from({ length: n }, (_, i) => app(`App ${Strin
 const ids = (xs: ShellApp[]) => xs.map((a) => a.manifest.name);
 
 describe("how many apps the sidebar shows", () => {
-  it("is adaptive to the window height, one to four rows of four", () => {
-    expect(pinRows(380)).toBe(1);
-    expect(pinRows(600)).toBe(2);
-    expect(pinRows(800)).toBe(3);
-    expect(pinRows(900)).toBe(4);
-    expect(pinRows(2400)).toBe(4);
-    expect(pinRows(0)).toBe(1);
-    expect(pinSlots(600)).toBe(8);
-    expect(pinSlots(900)).toBe(16);
+  it("is one row of four by default, at any window height", () => {
+    expect(DEFAULT_PIN_ROWS).toBe(1);
+    for (const h of [0, 380, 600, 900, 2400]) expect(pinRows(h)).toBe(1);
+    expect(pinSlots(600)).toBe(4);
+    expect(pinSlots(900)).toBe(4);
+  });
+  it("gives more rows when asked, as far as the window height has room, one to four rows", () => {
+    expect(pinRows(380, MAX_PIN_ROWS)).toBe(1);
+    expect(pinRows(600, MAX_PIN_ROWS)).toBe(2);
+    expect(pinRows(800, MAX_PIN_ROWS)).toBe(3);
+    expect(pinRows(900, MAX_PIN_ROWS)).toBe(4);
+    expect(pinRows(2400, 9)).toBe(4);
+    expect(pinRows(0, MAX_PIN_ROWS)).toBe(1);
+    expect(pinRows(900, 2)).toBe(2);
   });
 });
 

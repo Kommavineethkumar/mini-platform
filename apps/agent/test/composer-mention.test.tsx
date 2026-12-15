@@ -111,6 +111,17 @@ describe("@tab: mentionItems", () => {
     expect(names(withBot)).toEqual(["bot:Bot 0", "tab:Morning news", "tab:Birch quotes"]);
   });
 
+  it("offers a tab group with two or more unattached tabs as one row before the single tabs, filtered by its name", () => {
+    const tabs = [{ ...tab("t1"), group: "Research" }, { ...tab("t2"), group: "Research" }, { ...tab("t3"), group: "Solo" }, tab("t4")];
+    const rows = mentionItems(st(), "@", at("@"), [], tabs);
+    expect(rows[0]).toEqual({ kind: "tab", id: "group:Research", label: "Research tabs", sub: "Tab group · 2 tabs", icon: "layers", tabs: [tabs[0], tabs[1]] });
+    expect(names(rows)).toEqual(["tab:Research tabs", "tab:Tab t1", "tab:Tab t2", "tab:Tab t3", "tab:Tab t4"]);
+    expect(names(mentionItems(st(), "@tab:resea", at("@tab:resea"), [], tabs))).toEqual(["tab:Research tabs"]);
+    const chip: ContextAttachment = { kind: "page", label: "x", text: "", refId: "t1" };
+    expect(names(mentionItems(st({ attachments: [chip] }), "@", at("@"), [], tabs))).not.toContain("tab:Research tabs");
+    expect(names(mentionItems(st(), "@bot:", at("@bot:"), [], tabs))).toEqual([]);
+  });
+
   it("lists only tabs for @tab:", () => {
     const rows = mentionItems(st({ convs: bots(2) }), "@tab:", at("@tab:"), [], [tab("t1")]);
     expect(names(rows)).toEqual(["tab:Tab t1"]);
@@ -157,7 +168,7 @@ function stub(o: { tabs?: () => Promise<OpenTab[]>; attach?: () => Promise<void>
   const c: Record<string, unknown> = {
     followUpDefault: () => "queue", todoItems: () => [], attachSources: () => o.sources ?? sources, contextMeter: () => null,
     loadSkills: async () => {}, draftOf: async () => "", saveDraft: vi.fn(), consumePrefill: () => {}, attachChat: vi.fn(async () => {}),
-    attach: vi.fn(o.attach ?? (async () => {})), send: vi.fn(async () => {}), set: vi.fn(), mini: { ui: { toast: () => {} } },
+    attach: vi.fn(o.attach ?? (async () => {})), attachTabGroup: vi.fn(async () => {}), send: vi.fn(async () => {}), set: vi.fn(), mini: { ui: { toast: () => {} } },
   };
   if (!o.plain) c.openTabs = vi.fn(o.tabs ?? (async () => [tab("t1", "Morning news", "news.example"), tab("t2", "Birch quotes", "birch.example")]));
   return c as Record<string, ReturnType<typeof vi.fn>>;
@@ -207,6 +218,19 @@ describe("@tab: the composer", () => {
     expect(c.attach).toHaveBeenCalledTimes(1);
     expect(c.attach).toHaveBeenCalledWith(sources[0], undefined, { id: "t2", title: "Birch quotes" });
     expect(el<HTMLTextAreaElement>("textarea").value).toBe("look at ");
+  });
+
+  it("picks a tab group's row, attaches all of its tabs at once and takes the @ text out", async () => {
+    const grouped = [{ ...tab("t1", "Morning news", "news.example"), group: "Research" }, { ...tab("t2", "Birch quotes", "birch.example"), group: "Research" }];
+    const c = stub({ tabs: async () => grouped });
+    await show(c, base());
+    const ta = await type("compare @resea");
+    expect(rows()).toEqual(["@Research tabsTab group · 2 tabs"]);
+    await key(ta, "Enter");
+    expect(c.attachTabGroup).toHaveBeenCalledTimes(1);
+    expect(c.attachTabGroup).toHaveBeenCalledWith(sources[0], grouped);
+    expect(c.attach).not.toHaveBeenCalled();
+    expect(el<HTMLTextAreaElement>("textarea").value).toBe("compare ");
   });
 
   it("picks with the mouse, and Escape closes the list without attaching", async () => {
@@ -454,6 +478,48 @@ describe("@tab: Controller.attach with a tab", () => {
     c.set({ attachments: Array.from({ length: 8 }, (_, i) => ({ kind: "page" as const, label: `p${i}`, text: "" })) });
     await c.attach(page);
     expect(c.state.error ?? "").not.toContain("carry up to");
+  });
+});
+
+describe("@tab: Controller.attachTabGroup", () => {
+  const group = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `g${i}`, title: `G${i}` }));
+  const reads = (inv: { mock: { calls: unknown[][] } }) => inv.mock.calls.map((x) => (x[1] as { tabId: string }).tabId);
+  const byTab = async (_a: string, input: unknown) => readOf({ tabId: (input as { tabId: string }).tabId, title: (input as { tabId: string }).tabId });
+
+  it("reads each tab of the group by its id and makes one page chip for each", async () => {
+    const { c, inv } = start(byTab);
+    await c.attachTabGroup(page, group(3));
+    expect(reads(inv)).toEqual(["g0", "g1", "g2"]);
+    expect(chips(c).map((x) => x.refId)).toEqual(["g0", "g1", "g2"]);
+    expect(c.state.attaching).toBeUndefined();
+    expect(c.state.error).toBeUndefined();
+  });
+
+  it("reads only as many as the page cap leaves room for, in order, and says how many were left out", async () => {
+    const { c, inv } = start(byTab);
+    c.set({ attachments: [{ kind: "page", label: "This page", text: "" }, { kind: "page", label: "a", text: "", refId: "g0" }] });
+    await c.attachTabGroup(page, group(8));
+    expect(reads(inv)).toEqual(["g1", "g2", "g3", "g4"]);
+    expect(chips(c)).toHaveLength(MAX_ATTACHMENTS);
+    expect(c.state.error).toBe("Attached 4 of 7 tabs: a message can carry up to 6 pages.");
+  });
+
+  it("reads nothing when the pages are full, and does nothing when every tab is attached already", async () => {
+    const { c, inv } = start(byTab);
+    c.set({ attachments: Array.from({ length: MAX_ATTACHMENTS }, (_, i) => ({ kind: "page" as const, label: `p${i}`, text: "", refId: `g${i}` })) });
+    await c.attachTabGroup(page, [{ id: "g0", title: "G0" }, { id: "g1", title: "G1" }]);
+    expect(inv).not.toHaveBeenCalled();
+    expect(c.state.error).toBeUndefined();
+    await c.attachTabGroup(page, [{ id: "new", title: "New" }]);
+    expect(inv).not.toHaveBeenCalled();
+    expect(c.state.error).toBe("A message can carry up to 6 pages.");
+  });
+
+  it("keeps the tabs that were read when one fails, and says so in plain words", async () => {
+    const { c } = start(async (a, input) => ((input as { tabId: string }).tabId === "g1" ? Promise.reject(new Error("boom")) : byTab(a, input)));
+    await c.attachTabGroup(page, group(3));
+    expect(chips(c).map((x) => x.refId)).toEqual(["g0", "g2"]);
+    expect(c.state.error).toBe(tabReadError("failed"));
   });
 });
 

@@ -72,7 +72,13 @@ export function saveRunMessage(r: SavedRecipe): string {
 // ---------------------------------------------------------------- @tab
 
 /** An open tab the "@" list can offer: its title and its site, never its address or its id as a label. */
-export interface OpenTab { id: string; title: string; host: string }
+export interface OpenTab {
+  id: string; title: string; host: string;
+  /** Set only on the page the person is viewing; left out otherwise. */
+  active?: true;
+  /** The tab group's name, cleaned; left out when the tab is in none. Only compared, never shown or sent. */
+  group?: string;
+}
 
 /** One line of plain text: control, direction and zero-width characters dropped, spaces folded, cut to `max` with an ellipsis. */
 export function tabText(s: unknown, max: number): string {
@@ -102,9 +108,38 @@ export function openTabsFrom(raw: unknown): OpenTab[] {
       if (u.protocol !== "http:" && u.protocol !== "https:") continue;
       host = u.hostname.replace(/^www\./, "");
     } catch { continue; }
-    found.push({ id: t.id, title: tabText(t.title, 60) || host, host, last: typeof t.lastActive === "number" ? t.lastActive : -Infinity });
+    const group = tabText(t.group, 40);
+    found.push({ id: t.id, title: tabText(t.title, 60) || host, host, ...(t.active === true ? { active: true as const } : {}), ...(group ? { group } : {}), last: typeof t.lastActive === "number" ? t.lastActive : -Infinity });
   }
-  return found.sort((a, b) => b.last - a.last).slice(0, MAX_OPEN_TABS).map(({ id, title, host }) => ({ id, title, host }));
+  return found.sort((a, b) => b.last - a.last).slice(0, MAX_OPEN_TABS).map(({ id, title, host, active, group }) => ({ id, title, host, ...(active ? { active } : {}), ...(group ? { group } : {}) }));
+}
+
+/** A quiet suggestion for the empty chat. The prompt is fixed words: a page title or group name is shown at most, never sent. */
+export interface PageStarter { slug: string; label: string; prompt: string }
+
+/** Most tabs in a group that still read as "these tabs" to compare. */
+const COMPARE_MIN = 2;
+const COMPARE_MAX = 6;
+
+/** A title that is really a web address: one with a scheme, or a dotted site followed by a path ("AC/DC" is a title, not this). */
+const ADDRESS_LIKE = /^(?:[a-z][a-z0-9+.-]*:\/\/|[^\s/]+\.[^\s/]+\/\S*$)/i;
+
+/**
+ * Up to two chips for the page being viewed: "Sum up" it, and "Compare" the tabs in its group. Pure: no page is read here.
+ * With no viewed tab in the list (private, agent, asleep or snoozed tabs are left out by openTabsFrom) it offers nothing.
+ */
+export function pageStarters(tabs: readonly OpenTab[]): PageStarter[] {
+  const here = tabs.find((t) => t.active === true);
+  if (!here) return [];
+  const title = tabText(here.title, 40);
+  const name = !title || ADDRESS_LIKE.test(title) ? here.host : title;
+  const out: PageStarter[] = [{ slug: "sum-up-page", label: `Sum up “${name}”`, prompt: "Summarize the page I'm viewing in Browser" }];
+  const n = here.group ? tabs.filter((t) => t.group === here.group).length : 0;
+  if (n >= COMPARE_MIN && n <= COMPARE_MAX) {
+    // No count in the label: sleeping tabs are left out of `tabs`, so the number could differ from the group's real size.
+    out.push({ slug: "compare-tabs", label: "Compare these tabs", prompt: "Compare the open tabs in Browser that are awake and in the same group as the page I'm viewing" });
+  }
+  return out;
 }
 
 /** What a tab that could not be read says, in words that never claim who decided (a Stop also reads as a denial). */

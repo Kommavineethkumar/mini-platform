@@ -65,7 +65,7 @@ function ScopedTeamBots({ s }: { s: ReturnType<typeof useSession> }) {
           return (
             <>
               <PageHead icon="zap" title="Team bots" count={bots.length} sub="Ready-made agent roles your organisation publishes. Add one to your own agent in a click."
-                right={canPublish ? <Button kind="primary" icon="plus" onClick={() => setEditing({ bot: null })}>New team bot</Button> : undefined} />
+                right={canPublish && bots.length > 0 ? <Button kind="primary" icon="plus" onClick={() => setEditing({ bot: null })}>New team bot</Button> : undefined} />
               {!canPublish && <Note icon="lock">Developers, admins and owners publish team bots. You can add any of them to your agent.</Note>}
               {bots.length > 0 && <div style={{ display: "flex" }}><SearchBox value={q} onInput={setQ} placeholder="Search bots" /></div>}
               {bots.length === 0 ? (
@@ -124,8 +124,10 @@ export function BotCard({ bot, scope, access, onAdd, onEdit, onDelete }: { bot: 
       </div>
       <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
         <Pill kind={bot.defaultMode === "read" ? "neutral" : "agent"} icon={bot.defaultMode === "read" ? "eye" : "hand"}>{modeLabel(bot.defaultMode)}</Pill>
-        {bot.scheduleHint && <Pill icon="clock">{bot.scheduleHint}</Pill>}
-        {bot.recommendedModel && <Pill icon="cpu"><span class="mono">{bot.recommendedModel}</span></Pill>}
+        {(bot.scheduleHint || bot.recommendedModel) && <span hidden={!open} style={{ display: open ? "contents" : undefined }}>
+          {bot.scheduleHint && <Pill icon="clock">{bot.scheduleHint}</Pill>}
+          {bot.recommendedModel && <Pill icon="cpu"><span class="mono">{bot.recommendedModel}</span></Pill>}
+        </span>}
         <Pill icon={bot.workspaceId ? "layers" : "org"}>{scope}</Pill>
       </div>
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} class="muted" style={{ all: "unset", cursor: "pointer", fontSize: 12.5, lineHeight: 1.45, display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: open ? 100 : 3, overflow: "hidden", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }} title={open ? "Show less" : "Show all instructions"}>

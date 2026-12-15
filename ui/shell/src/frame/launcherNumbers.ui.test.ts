@@ -31,10 +31,15 @@ const hints = () => [...root.querySelectorAll<HTMLElement>(".lc-row")].map((r) =
 it("numbers Pinned first, then the apps not shown yet, one number per app", () => {
   expect(hints()).toEqual([
     ["pinned", "c", formatShortcut("Mod+1")], ["pinned", "a", formatShortcut("Mod+2")],
-    ["all", "a", null], ["all", "b", formatShortcut("Mod+3")], ["all", "d", formatShortcut("Mod+4")], ["all", "c", null],
+    ["all", "b", formatShortcut("Mod+3")], ["all", "d", formatShortcut("Mod+4")],
   ]);
   expect(root.querySelector('.lc-row[data-app="c"] .lc-open')?.getAttribute("aria-keyshortcuts")).toContain(isMac ? "Meta+1" : "Control+1");
-  expect(root.querySelector(".lc-foot")?.textContent).toContain("open by number");
+  // The keyboard tips wait behind the footer's More….
+  const foot = root.querySelector(".lc-foot") as HTMLElement;
+  expect(foot.textContent).not.toContain("open by number");
+  const more = [...foot.querySelectorAll("button")].find((b) => b.textContent === "More…") as HTMLButtonElement;
+  act(() => more.click());
+  expect(foot.textContent).toContain("open by number");
 });
 
 it("the number key opens that app from the search field, and the window's own keys never see it", () => {

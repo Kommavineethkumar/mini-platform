@@ -125,7 +125,7 @@ it.each([
   try {
     await act(() => { render(<BranchCompare c={c} conv={conv} choices={choices} initial="fork" onBack={() => {}} />, root); });
     await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).not.toBeNull());
-    const title = root.querySelector<HTMLElement>(".ag-compare-head b");
+    const title = root.querySelector<HTMLElement>(".ag-compare-head h2");
     const retry = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === button);
     if (!title || !retry) throw new Error("Missing the comparison title or retry button");
     const initialFocus = focusRetry ? retry : outside;

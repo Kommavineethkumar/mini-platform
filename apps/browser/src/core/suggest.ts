@@ -1,5 +1,5 @@
 // Omnibox suggestions: open tabs, bookmarks, history, search. One ranked list.
-import type { Bookmark, HistoryEntry, SearchEngine, Tab } from "./types";
+import type { Bookmark, HistoryEntry, SearchChoice, Tab } from "./types";
 import { displayUrl, hostOf, parseInput, parseUrl, searchName, searchUrl, unicodeHost, urlKey } from "./url";
 
 export type SuggestKind = "tab" | "bookmark" | "history" | "url" | "search" | "ask";
@@ -20,7 +20,7 @@ export interface SuggestInput {
   tabs: Tab[];
   history: HistoryEntry[];
   bookmarks: Bookmark[];
-  engine: SearchEngine;
+  engine: SearchChoice;
   now?: number;
   /** current tab id: excluded from "switch to tab" rows */
   currentTab?: string | null;

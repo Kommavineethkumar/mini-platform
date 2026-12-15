@@ -7,9 +7,10 @@
 // press cut and still holds here. With `widen`, that row also has Cut everywhere, which cuts the same sites on every site on
 // a second press (ui/XrayCutDone.tsx); its Undo puts them back to this site only. Nothing is cut until the press, and
 // nothing touches the Agent.
-import { useLayoutEffect, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { wv, type NetworkEntry } from "../webview";
+import { isUnsupported } from "../engines/model";
 import { stepUndoable, type CutStep } from "../core/xrayCutDone";
 import { XrayCutDone, type WidenCutting } from "./XrayCutDone";
 import { LOG_READ, layerAllCut, layerCutButton, layerCutSites, layerCutTitle, layerFigures, layersLine, layersOf, type Layer, type Layers } from "../core/xrayLayers";
@@ -41,16 +42,44 @@ export function XrayLayers(props: XrayLayersProps) {
 }
 
 function PageLayers({ wvId, top, since, cutting, onRead }: XrayLayersProps) {
-  const [l, setL] = useState<Layers | null>(null);
+  const [l, setL] = useState<Layers | "failed" | "unsupported" | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const canRetry = useRef(false);
   useLayoutEffect(() => {
     let live = true;
-    onRead?.(null);
+    if (attempt === 0) onRead?.(null);
     Promise.resolve()
-      .then(() => wv.network(wvId, { limit: LOG_READ }))
-      .then((r) => { if (!live) return; const entries = r.entries ?? []; const read = layersOf(entries, top, since); setL(read); onRead?.(read, { entries, since }); }, () => { if (live) { setL(null); onRead?.(null); } });
-    return () => { live = false; };
-  }, [wvId, top, since]);
-  if (!l) return null;
+      .then(() => live ? wv.network(wvId, { limit: LOG_READ }) : undefined)
+      .then((r) => {
+        if (!live || !r) return;
+        const entries = r.entries ?? [];
+        const read = layersOf(entries, top, since);
+        setL(read);
+        onRead?.(read, { entries, since });
+      }, (error: unknown) => {
+        if (!live) return;
+        canRetry.current = !isUnsupported(error);
+        setL(canRetry.current ? "failed" : "unsupported");
+        onRead?.(null);
+      });
+    return () => { live = false; canRetry.current = false; };
+  }, [wvId, top, since, attempt]);
+  const retry = () => {
+    if (!canRetry.current) return;
+    canRetry.current = false;
+    setL(null);
+    setAttempt(n => n + 1);
+  };
+  if (l === "unsupported") return null;
+  if (!l || l === "failed") return (
+    <div class="xray-layers" style={{ paddingTop: "var(--sp-15)" }}>
+      <div class="sec-title" style={{ padding: "0 0 var(--sp-1)" }}>Scripts by layer</div>
+      {l === "failed" ? <>
+        <div role="alert" class="muted">Couldn’t read the scripts for this page.</div>
+        <Button size="sm" kind="ghost" onClick={retry}>Retry scripts</Button>
+      </> : <div role="status" class="muted">Checking scripts…</div>}
+    </div>
+  );
   return (
     <div class="xray-layers" style={{ paddingTop: "var(--sp-15)" }}>
       <div class="sec-title" style={{ padding: "0 0 var(--sp-1)" }}>Scripts by layer</div>

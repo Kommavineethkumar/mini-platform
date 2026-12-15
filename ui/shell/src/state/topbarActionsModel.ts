@@ -3,9 +3,10 @@
 // in `@mini/types/topbar`, which the Builder's preview uses too.
 import type { ActionDef, TopbarAction } from "@mini/types";
 
-/** How many actions fit in the strip at this window width. The rest are behind "More" (a narrow window keeps only the menu). */
-export function stripCapacity(winWidth: number, max = 5): number {
-  return winWidth >= 1100 ? max : winWidth >= 800 ? Math.min(3, max) : 0;
+/** How many actions show in the strip at this window width: two in a wide window, one in a medium one. The rest wait behind
+ *  "More actions", and a narrow window keeps only the menu (docs/dev/SIMPLE_FIRST.md: a calm bar with one clear next step). */
+export function stripCapacity(winWidth: number, max = 2): number {
+  return winWidth >= 1100 ? max : winWidth >= 800 ? Math.min(1, max) : 0;
 }
 
 /**

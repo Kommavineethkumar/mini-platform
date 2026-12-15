@@ -382,7 +382,7 @@ it("removes saved worker evidence and retires its controls when Inspector change
     canPreviewTaskGraphProgress: () => false, inspectTaskGraph: inspect,
   } as unknown as Controller;
   const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent === label);
-  const move = (project: string) => { mini.context = { ...mini.context, project }; changes.forEach(listener => listener()); };
+  const move = (project: string) => { mini.context = { ...mini.context, project }; changes.forEach(listener => { listener(); }); };
   try {
     await act(() => render(<Inspector c={c} s={state} />, root));
     // A scope update must also repaint controls when no check was ever opened yet.

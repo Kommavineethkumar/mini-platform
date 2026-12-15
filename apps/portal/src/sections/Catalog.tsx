@@ -5,6 +5,7 @@ import { mini, publishPackage, toPortalError, type PortalError, type PublishResu
 import { Async, EmptyState, ErrorState, Note, Page, StatusPill, confirmDialog, toast, useResource, PageHead } from "../kitx";
 import { can, mayTry } from "../perms";
 import { useSession } from "../session";
+import { Fold } from "../fold";
 import { bare, fmtDate, plural } from "../util";
 import { scopeLabel, usePackageNames } from "./common";
 import { StagedRollouts } from "./StagedRollouts";
@@ -25,19 +26,26 @@ export function Catalog() {
   const [open, setOpen] = useState<Listing | null>(null);
   const pending = useResource(() => api.pendingListings(org), [org]);
   const refresh = async () => { await pending.reload(); await s.refreshBadges(); };
-  const tabs: { value: Tab; label: any }[] = [
+  const waiting = pending.data?.length ?? 0;
+  const views: { value: Tab; label: string }[] = [
     ...(s.isAdmin ? [{ value: "listings" as Tab, label: "All apps" }] : []),
-    { value: "review", label: <>Waiting for review{(pending.data?.length ?? 0) > 0 && <span class="num" style={{ marginLeft: "var(--sp-15)", color: "var(--agent-ink)" }}>{pending.data!.length}</span>}</> },
+    { value: "review", label: waiting > 0 ? `Waiting for review (${waiting})` : "Waiting for review" },
     ...(s.isAdmin ? [{ value: "templates" as Tab, label: "Templates" }] : []),
     ...(s.isAdmin || s.role === "approver" ? [{ value: "rollouts" as Tab, label: "Staged rollouts" }] : []),
   ];
-  const active: Tab = tabs.some((t) => t.value === tab) ? tab : "review";
+  const active: Tab = views.some((v) => v.value === tab) ? tab : "review";
+  // The less used views are also one click away in "More actions"; the "Show" picker still lists every view.
+  const more = [
+    ...views.filter((v) => v.value === "templates" || v.value === "rollouts").map((v) => ({ label: v.label, onClick: () => setTab(v.value) })),
+    ...(s.isOperator ? [{ label: "Import signed bundle", icon: "download", onClick: () => s.go("server", { open: "advanced" }) }] : []),
+  ];
 
   return (
     <Page>
-      <PageHead title="Catalog" sub="What members can find, get, or must have." right={mayTry(s.role, "publish") ? <Button kind="primary" icon="upload" onClick={() => setPublishing(true)}>Publish…</Button> : undefined} />
-      {/* Apps' page tabs sit above this section (nav.ts), so its own views are a Segmented control, one level down. */}
-      <div class="portal-subtabs"><Segmented label="Catalog views" value={active} onChange={setTab} items={tabs} /></div>
+      <PageHead title="Catalog" sub="What members can find, get, or must have." more={more}
+        right={mayTry(s.role, "publish") ? <Button kind="primary" icon="upload" onClick={() => setPublishing(true)}>Publish…</Button> : undefined} />
+      {/* Apps' page tabs sit above this section (nav.ts), so its own views are one picker, one level down. */}
+      {views.length > 1 && <div class="portal-subtabs"><Select label="Show" value={active} onChange={setTab} options={views} /></div>}
       {active === "listings" && <Listings onOpen={setOpen} />}
       {active === "review" && (
         <Async res={pending} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="check" title="Nothing to review" sub="Requests for project, workspace and organisation listings you can decide arrive here." />}>
@@ -234,6 +242,9 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
       </div>
       {listing.description && <div style={{ fontSize: "var(--fs-body)" }}>{listing.description}</div>}
 
+      {/* The package facts fold away; a scan warning opens them, because it bears on the decision. */}
+      <Fold id="catalog-listing-details" title="Details" sub="Security scan, what it can use, onboarding templates"
+        autoOpen={(listing.scan?.findings ?? []).some((f) => f.level !== "info")}>
       <ScanCard listing={listing} />
       <CapabilitiesCard listing={listing} />
       {canCheckTemplates && <Section title="Onboarding templates">
@@ -251,6 +262,7 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
           </>}
         </div>
       </Section>}
+      </Fold>
 
       {pending && canRequire && <Select label="Make it" disabled={busy} value={availability} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone it covers)" }]} onChange={chooseAvailability} />}
       {!pending && <div class="muted" style={{ fontSize: 12.5 }}>Members get it as: {listing.availability === "required" ? "required (installed for everyone it covers)" : "suggested (members choose)"}.</div>}

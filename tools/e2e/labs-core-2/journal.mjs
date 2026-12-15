@@ -6,6 +6,7 @@ const { page } = s;
 
 const menuItems = async () => {
   await page.getByRole("button", { name: "Sidebar menu: layout" }).click();
+  await page.locator("button.mi", { hasText: /^Layout: / }).click();
   await page.waitForTimeout(300);
   const items = await page.evaluate(() => [...document.querySelectorAll("[role=menuitem],[role=menuitemradio],[role=option],[role=dialog] button")].map((b) => (b.getAttribute("aria-label") || b.textContent || "").trim()).filter(Boolean));
   return items;
@@ -13,6 +14,7 @@ const menuItems = async () => {
 const closeMenu = async () => { await page.keyboard.press("Escape"); await page.waitForTimeout(200); };
 const pickJournal = async () => {
   await page.getByRole("button", { name: "Sidebar menu: layout" }).click();
+  await page.locator("button.mi", { hasText: /^Layout: / }).click();
   await page.waitForTimeout(300);
   await page.locator("button, [role=menuitem], [role=menuitemradio]").filter({ hasText: "A diary of your day" }).first().click();
   await page.waitForTimeout(500);

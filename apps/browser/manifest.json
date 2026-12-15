@@ -1699,7 +1699,7 @@
     {
       "id": "browser.tabs.list.v1",
       "title": "List tabs",
-      "description": "Lists open tabs. Private tabs are never included.",
+      "description": "Lists open tabs, each with the name of its tab group. Private tabs are never included.",
       "input": {
         "type": "object",
         "properties": {}
@@ -1710,7 +1710,39 @@
           "tabs": {
             "type": "array",
             "items": {
-              "type": "object"
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "pinned": {
+                  "type": "boolean"
+                },
+                "agent": {
+                  "type": "boolean"
+                },
+                "group": {
+                  "description": "The group's name, or null when the tab is in none"
+                },
+                "sleeping": {
+                  "type": "boolean"
+                },
+                "active": {
+                  "type": "boolean"
+                },
+                "lastActive": {
+                  "type": "number"
+                },
+                "snoozedUntil": {
+                  "description": "When a snoozed tab wakes, in epoch milliseconds; null when it is not snoozed"
+                }
+              }
             }
           }
         }
@@ -1752,7 +1784,7 @@
     {
       "id": "browser.tabs.group.v1",
       "title": "Tidy tabs into groups",
-      "description": "Lists the person's open tabs by id, title and host only (call it with no input), or files tabs into named groups and takes tabs out of groups. Pinned and snoozed tabs stay where they are; private tabs are never included.",
+      "description": "Lists the person's open tabs by id, title and host only, with duplicateOf naming a tab that already shows the same page (call it with no input), or files tabs into named groups and takes tabs out of groups. Pinned and snoozed tabs stay where they are; private tabs are never included.",
       "input": {
         "type": "object",
         "properties": {
@@ -1822,6 +1854,9 @@
                 },
                 "agent": {
                   "type": "boolean"
+                },
+                "duplicateOf": {
+                  "description": "The id of a tab that already shows the same page, so this one could be closed; null when it is the only one"
                 }
               }
             }
@@ -2107,6 +2142,106 @@
         }
       },
       "preview": { "kind": "text", "template": "Shows this page in Reader, or goes back to the page" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.tabs.closeUnpinned.v1",
+      "title": "Close unpinned tabs",
+      "description": "Closes every open tab that is not pinned, except the one in front, and offers Undo. Pinned tabs, private tabs and the agent's tabs stay. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Closes the tabs that are not pinned, with Undo" },
+      "sideEffect": "destructive",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.tabs.tidy.v1",
+      "title": "Tidy inactive tabs",
+      "description": "Closes tabs you have not looked at for a while, and offers Bring back. Turn it on and set the time with Count tabs as inactive after (days) in Browser settings. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Closes tabs you have not used for a while, with Bring back" },
+      "sideEffect": "destructive",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.site.mute.v1",
+      "title": "Mute or unmute this site",
+      "description": "Mutes the site in the front tab, or unmutes it if it is muted. Tabs on that site stay quiet. Private tabs, the agent's tabs and pages that are not on the web are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "muted": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Mutes this site, or unmutes it if it is muted" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.page.copyMarkdownLink.v1",
+      "title": "Copy page link as Markdown",
+      "description": "Copies the front tab's title and address as a Markdown link. Private tabs and pages that can't be linked are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Copies this page's link as Markdown" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.tabs.reopenAll.v1",
+      "title": "Reopen closed tabs",
+      "description": "Reopens the tabs you closed today. Needs Closed tabs in the sidebar turned on in Labs. A private tab in front is refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Reopens the tabs you closed today" },
       "sideEffect": "local",
       "handler": "ui"
     },
@@ -2785,6 +2920,20 @@
       "default": "duckduckgo"
     },
     {
+      "key": "customSearchName",
+      "type": "string",
+      "title": "Custom search name",
+      "description": "Shown on the search row, for example Kagi. Leave empty to use the site's name.",
+      "default": ""
+    },
+    {
+      "key": "customSearchUrl",
+      "type": "string",
+      "title": "Custom search address",
+      "description": "Use %s where your words go, for example https://kagi.com/search?q=%s. Words you type in the address bar are sent to that site. Leave empty to use the search engine above.",
+      "default": ""
+    },
+    {
       "key": "homePage",
       "type": "string",
       "title": "Home page",
@@ -2842,6 +2991,13 @@
       "type": "boolean",
       "title": "Open new tabs at the top",
       "description": "New tabs you open go above your other tabs, under any pinned ones, instead of at the end. Links opened from a page, copies and reopened tabs keep their place.",
+      "default": false
+    },
+    {
+      "key": "newTabsInGroup",
+      "type": "boolean",
+      "title": "Open new tabs in the current group",
+      "description": "A tab you open while you are in a group joins that group.",
       "default": false
     },
     {

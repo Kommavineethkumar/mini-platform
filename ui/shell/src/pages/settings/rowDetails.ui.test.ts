@@ -59,7 +59,7 @@ it("a box changes the choice and saves it; Reset appears and puts the defaults b
 });
 
 it("follows a choice made elsewhere", () => {
-  act(() => { rowShow.value = { ...DEFAULT_ROW_SHOW, spark: false }; });
-  expect(box("Live chart").checked).toBe(false);
+  act(() => { rowShow.value = { ...DEFAULT_ROW_SHOW, spark: true }; });
+  expect(box("Live chart").checked).toBe(true);
   expect(reset()).toBeDefined();
 });

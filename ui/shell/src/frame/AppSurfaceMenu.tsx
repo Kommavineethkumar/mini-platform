@@ -1,7 +1,9 @@
 // The context menu of an app's sidebar button (AK7): open it, its Library page, and the picker for its surfaces (a tick when
-// on). Right-click or the context-menu key. An app with no surfaces the shell draws gets the first two entries only. With the
+// on). Right-click or the context-menu key. An app with no surfaces the shell draws gets "Open" and its settings only. With the
 // Pair lab on it also does what Pair's drag and tap do, from the keyboard: "Side by side with" the apps open now, and on a pair
-// member "Fill the window" or "Restore Pair split".
+// member "Fill the window" or "Restore Pair split". Rows run in the shell's menu order (docs/dev/SIMPLE_FIRST.md): what acts on
+// the app first, then its settings and where it appears; when the menu would pass its budget, "Where it appears" waits behind
+// More… (menuFold.ts).
 import { useEffect } from "preact/hooks";
 import { MenuItem, MenuSep, Popover } from "@mini/kit";
 import { type ShellApp } from "../api/client";
@@ -11,6 +13,8 @@ import { layout, openCore, failToast, toast } from "../state/store";
 import { labPair } from "../state/labSignals";
 import { fillWithPair, pairApps, pairChoices, pairMenuFor, restorePair } from "../state/pair";
 import { menuRows, setSurface, surfaces, wireSurfaces } from "../state/surfaces";
+import { folds } from "./menuFold";
+import { MoreFold } from "./MoreFold";
 
 /** The click that does the same from the sidebar button itself: Option on a Mac, Alt elsewhere (Shift works on both). */
 const MODIFIER_CLICK = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌥-click" : "Alt-click";
@@ -25,19 +29,27 @@ export function AppSurfaceMenu({ a, x, y, onClose }: { a: ShellApp; x: number; y
   const pairOn = labPair.value;
   const beside = pairOn ? pairChoices(a.id) : [];
   const member = pairOn ? pairMenuFor(a.id) : null;
+  // Open, Open beside, Fill or Restore, the apps to pair with, and Settings stay; the surfaces' rows are the rest.
+  const core = 2 + (besideOpt ? 1 : 0) + (member ? 1 : 0) + beside.length;
+  const where = rows.length > 0 && (
+    <>
+      <MenuSep />
+      <div class="sb-mh">Where it appears</div>
+      {rows.map((r) => <MenuItem key={r.id} check={r.on} onClick={() => flip(r.id, r.on)}>{r.label}</MenuItem>)}
+    </>
+  );
   return (
     <Popover x={x} y={y} width={240} onClose={onClose} label={`${a.manifest.name} menu`}>
       <MenuItem icon="grid" onClick={() => { onClose(); openApp(a); }}>Open {a.manifest.name}</MenuItem>
-      <MenuItem icon="gear" onClick={() => { onClose(); openCore("library", "", { appId: a.id }); }}>Settings and permissions</MenuItem>
-      {besideOpt && <MenuItem icon="columns" shortcut={MODIFIER_CLICK} onClick={() => { onClose(); arrangeApp(a, "attach-right"); }}>{besideOpt.label === "Attach Right" ? "Open beside" : "Open in the focused pane"}</MenuItem>}
+      {besideOpt && <MenuItem icon="columns" shortcut={MODIFIER_CLICK} onClick={() => { onClose(); arrangeApp(a, "attach-right"); }}>{besideOpt.label === "Replace focused" ? "Open in the focused pane" : besideOpt.label}</MenuItem>}
       {member === "fill" && <MenuItem icon="lay1" onClick={() => { onClose(); fillWithPair(a.id); }}>Fill the window</MenuItem>}
       {member === "restore" && <MenuItem icon="columns" onClick={() => { onClose(); restorePair(); }}>Restore Pair split</MenuItem>}
       {beside.length > 0 && <MenuSep />}
       {beside.length > 0 && <div class="sb-mh">Side by side with</div>}
       {beside.map((b) => <MenuItem key={b.appId} icon="beside" onClick={() => { onClose(); pairApps(a.id, b.appId); }}>{b.name}</MenuItem>)}
-      {rows.length > 0 && <MenuSep />}
-      {rows.length > 0 && <div class="sb-mh">Where it appears</div>}
-      {rows.map((r) => <MenuItem key={r.id} check={r.on} onClick={() => flip(r.id, r.on)}>{r.label}</MenuItem>)}
+      <MenuSep />
+      <MenuItem icon="gear" onClick={() => { onClose(); openCore("library", "", { appId: a.id }); }}>Settings and permissions</MenuItem>
+      {where && (folds(core, rows.length) ? <MoreFold>{where}</MoreFold> : where)}
     </Popover>
   );
 }

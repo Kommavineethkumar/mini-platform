@@ -632,10 +632,10 @@ export class Store {
             return { runs: Array.isArray(out?.runs) ? (out.runs as BriefingRun[]) : [] };
           } catch (e) { return agentInstalled ? { runs: [], runsError: asDashError(e).message } : { runs: null }; }
         };
-        const [requests, agentRuns, bots, focus, due, recipes] = await Promise.all([
-          this.cachedRequests().catch(() => null), runs(), source("bots"), source("focus"), source("due"), source("recipes"),
+        const [requests, agentRuns, bots, focus, due, recipes, meetings] = await Promise.all([
+          this.cachedRequests().catch(() => null), runs(), source("bots"), source("focus"), source("due"), source("recipes"), source("meetings"),
         ]);
-        const input: BriefingInput = { requests, ...agentRuns, bots, focus, due, recipes };
+        const input: BriefingInput = { requests, ...agentRuns, bots, focus, due, recipes, meetings, now: this.now() };
         return input;
       }
       case "summary": {

@@ -28,8 +28,8 @@ export interface NeedsInput {
   approvals?: number | undefined;
 }
 
-/** How many rows show before "Show more". */
-export const NEEDS_LIMIT = 8;
+/** How many rows show before "Show all (N)": five keeps Home calm (docs/dev/SIMPLE_FIRST.md). */
+export const NEEDS_LIMIT = 5;
 
 export type NeedFilter = InboxFilter | "task";
 export const NEED_FILTERS: readonly NeedFilter[] = [...INBOX_FILTERS, "task"];

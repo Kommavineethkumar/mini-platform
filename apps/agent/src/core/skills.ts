@@ -55,9 +55,16 @@ export const promptSkills = (skills: SkillInfo[]) => usable(skills).slice(0, MAX
 
 const oneLine = (s: string, n: number) => s.replace(/[<>`]/g, "").replace(/\s+/g, " ").trim().slice(0, n);
 
-/** Where a skill comes from, in words. A team skill names its portal scope: the org, or one workspace or project of it. */
+/** The source the host gives the skills this Agent app ships itself. */
+const OWN_SKILLS_SOURCE = "app:dev.mini.agent";
+
+/**
+ * Where a skill comes from, in words. The Agent's own skills are "Mini's starter skills", never its app id. A team skill
+ * names its portal scope: the org, or one workspace or project of it.
+ */
 export function sourceLabel(source: string, scope?: SkillScope): string {
   if (source === "profile") return "your skills folder";
+  if (source === OWN_SKILLS_SOURCE) return "Mini's starter skills";
   if (source.startsWith("app:")) return `the app ${source.slice(4)}`;
   if (source.startsWith("team:")) {
     const org = source.slice(5);

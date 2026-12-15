@@ -10,6 +10,10 @@ type Preview = Awaited<ReturnType<Controller["deletePreview"]>>;
 let root: HTMLDivElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
 afterEach(() => { render(null, root); root.remove(); });
+function must<T>(v: T | null | undefined, what = "value"): T {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+}
 const button = (title: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === title);
 
 function setup() {
@@ -29,11 +33,11 @@ it("retries the same chat's cleanup preview once without calling deletion", asyn
   await act(async () => show());
   await vi.waitFor(() => expect(root.textContent).toContain("couldn’t check related notes or files"));
   const dialog = root.querySelector('[role="alertdialog"]');
-  const retry = button("Retry cleanup preview");
-  const confirm = button("Delete chat")!;
+  const retry = must(button("Retry cleanup preview"), "retry button");
+  const confirm = must(button("Delete chat"), "delete button");
   expect(retry).toBeDefined();
   expect(confirm.disabled).toBe(false);
-  await act(async () => { retry!.click(); retry!.click(); confirm.click(); });
+  await act(async () => { retry.click(); retry.click(); confirm.click(); });
   expect(deletePreview.mock.calls).toEqual([[cv.id], [cv.id]]);
   expect(remove).not.toHaveBeenCalled();
   expect(close).not.toHaveBeenCalled();
@@ -53,6 +57,6 @@ it("keeps the original explicit choice to delete only the chat after an unreadab
   await act(async () => show());
   expect(deletePreview).toHaveBeenCalledExactlyOnceWith(cv.id);
   await vi.waitFor(() => expect(root.textContent).toContain("Optional cleanup won’t run"));
-  await act(async () => { button("Delete chat")!.click(); });
+  await act(async () => { must(button("Delete chat"), "delete button").click(); });
   expect(remove).toHaveBeenCalledExactlyOnceWith(cv.id, { forgetMemory: false, deleteFiles: false });
 });

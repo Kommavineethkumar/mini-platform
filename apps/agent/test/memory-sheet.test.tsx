@@ -109,7 +109,7 @@ describe("the Memory sheet's Files and History tabs", () => {
     const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     try {
       await show(ui);
-      await act(() => { button("Export")!.click(); button("JSON")!.click(); });
+      await act(() => { must(button("Export"), "Export").click(); must(button("JSON"), "JSON").click(); });
       expect(c.exportMemory).toHaveBeenCalledExactlyOnceWith("markdown");
       expect(button("JSON")?.disabled).toBe(true);
       await act(async () => { refuse(new Error("Fixture temporarily unavailable")); });
@@ -126,14 +126,14 @@ describe("the Memory sheet's Files and History tabs", () => {
     let finish!: (ok: boolean) => void;
     c.addMemory.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
     await show(ui);
-    const field = root.querySelector<HTMLInputElement>('input[placeholder="I prefer short answers"]')!;
+    const field = must(root.querySelector<HTMLInputElement>('input[placeholder="I prefer short answers"]'));
     const type = (text: string) => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); };
     await act(() => type("Earlier synthetic preference"));
     try {
       await act(() => {
         type("First synthetic preference");
         field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-        button("Add")!.click();
+        must(button("Add"), "Add").click();
       });
       expect(c.addMemory).toHaveBeenCalledExactlyOnceWith("First synthetic preference", { type: "fact", scope: "workspace" });
       await act(() => type("New private draft"));
@@ -150,7 +150,7 @@ describe("the Memory sheet's Files and History tabs", () => {
     const field = must(root.querySelector<HTMLInputElement>('input[placeholder="I prefer short answers"]'));
     const type = (value: string) => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
     await act(() => type("Do not save these words"));
-    await act(() => { type(""); button("Add")!.click(); });
+    await act(() => { type(""); must(button("Add"), "Add").click(); });
     expect(field.value).toBe("");
     expect(c.addMemory).not.toHaveBeenCalled();
   });
@@ -164,14 +164,14 @@ describe("the Memory sheet's Files and History tabs", () => {
     c.editMemory.mockReturnValueOnce(pending).mockResolvedValueOnce(true);
     await show(ui);
     await click(root.querySelector('button[aria-label="Edit: Original synthetic note"]'));
-    const field = root.querySelector<HTMLInputElement>(".mem-item input")!;
+    const field = must(root.querySelector<HTMLInputElement>(".mem-item input"));
     const type = (text: string) => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); };
     await act(() => type("Earlier replacement"));
     try {
       await act(() => {
         type("Reviewed replacement");
         field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-        button("Save")!.click();
+        must(button("Save"), "Save").click();
       });
       expect(c.editMemory).toHaveBeenCalledExactlyOnceWith("fixture", "Reviewed replacement");
       expect(button("Cancel")?.disabled).toBe(true);
@@ -277,8 +277,8 @@ describe("the Memory sheet's Files and History tabs", () => {
     await click(tab("Files"));
     await click(memoryFileRows()[1]);
     const back = must(button("All files"));
-    const decoy = { ...files[0]!, path: "other-notes.md" };
-    await show(<MemorySheet c={c as unknown as Controller} s={{ ...s, memory: { ...s.memory, files: [files[0]!, decoy, files[1]!] } } as unknown as UiState} />);
+    const decoy = { ...must(files[0], "first file"), path: "other-notes.md" };
+    await show(<MemorySheet c={c as unknown as Controller} s={{ ...s, memory: { ...s.memory, files: [must(files[0], "first file"), decoy, must(files[1], "second file")] } } as unknown as UiState} />);
     expect(root.querySelector("pre.mem-file")?.textContent).toBe(files[1].text);
     await act(() => { back.focus(); back.click(); });
     expect(root.querySelector("pre.mem-file")).toBeNull();
@@ -317,7 +317,7 @@ describe("the Memory sheet's Files and History tabs", () => {
     await act(() => {
       back.focus();
       back.click();
-      render(<MemorySheet c={c as unknown as Controller} s={{ ...s, memory: { ...s.memory, files: [files[0]!] } } as unknown as UiState} />, root);
+      render(<MemorySheet c={c as unknown as Controller} s={{ ...s, memory: { ...s.memory, files: [must(files[0], "first file")] } } as unknown as UiState} />, root);
     });
     expect(root.querySelector("pre.mem-file")).toBeNull();
     expect(memoryFileRows()).toHaveLength(1);

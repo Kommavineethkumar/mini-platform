@@ -15,19 +15,20 @@ import { liveTabs } from "../liveTabs";
 import { KV, type Bookmark, type Tab } from "../core/types";
 import { displayUrl, hostOf, isInternal, isWebUrl, internalPage, securityOf } from "../core/url";
 import { openAction } from "../agent";
-import type { MiniApiError } from "@mini/sdk";
+import type { MiniApiError, UiHandlerCtx } from "@mini/sdk";
 import { isVisible, iframeRect, mini, onSidebar, onSlot, sidebarGuess, standalone } from "../mini";
 import { READER_JUMP_MS, readerJump } from "../highlights";
 import { acceptEngine, alwaysEngine, anchorIn, cover, control, declineEngine, engineInfoOfTab, evalIn, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, mode, onFrameLoad, onShellRect, pages, pageStill, navigate, retryPage, scheduleBounds, setContainer, startPageEffects, takePage, useBuiltIn, visible, owners } from "../pages";
 import { badgeFor, shortName, siteOf, usable } from "../engines/model";
-import { automationOf, engineById, engines as engineList, engineBusy } from "../engines/registry";
+import { automationOf, currentEngine, engineById, engines as engineList, engineBusy } from "../engines/registry";
 import { reportsUnsupported } from "../core/automation";
 import { accessRequests } from "../access";
 import { quietToast } from "../live";
 import { canCloseDuplicateTabs, canCloseUnpinned, closeDuplicatesWithUndo, closeTabWithUndo, closeUnpinnedWithUndo } from "../closeUndo";
+import { PALETTE_ACTION_IDS, runPaletteAction } from "../paletteActions";
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
-import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, settings, tabs, uid, wakeSnoozed } from "../state";
+import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, searchChoice, settings, tabs, uid, wakeSnoozed } from "../state";
 import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, startSidebarPublisher } from "../sidebar";
 import { activate, closedCount, closeTab, copyAndToast, loadClosed, newTab, openTab, reopenClosedTab, switchableTabs } from "../tabActions";
 import { elementView } from "../elementView";
@@ -363,7 +364,7 @@ export function Main() {
   const blockedInfo = activeBlocked.value;
   const covered = !!internal || !!rd;
   const engInfo = activeEngine.value;
-  const badge = web ? badgeFor(engInfo) : null;
+  const badge = web ? badgeFor(engInfo, currentEngine.value) : null;
   // Labs, Engine as a lens: the colour ring on the address for a web page (browse.html#engine-lens).
   const lens = lensOn.value && web && tab ? lensView(tab) : undefined;
   // The switch turned off (or the page stopped being a web page) while the lens is open: close it rather than leave it hanging, and
@@ -478,6 +479,8 @@ export function Main() {
     // Top-bar actions (AK17): "New tab" and "Reader" in the strip run the same commands as the keyboard shortcuts.
     const offNewTab = mini.handle("browser.tab.new.v1", async () => { commandRef.current("browser.newTab"); return { opened: true }; });
     stops.push(mini.handle("browser.open.v1", openAction));
+    // Command bar actions (Close unpinned tabs, Tidy inactive tabs, Mute or unmute this site): the menu rows' own code, person only.
+    for (const id of PALETTE_ACTION_IDS) stops.push(mini.handle(id, (_input: unknown, ctx?: UiHandlerCtx) => runPaletteAction(id, ctx)));
     // The shell's top band draws this view's bar (docs/design/browser-chrome-in-topbar.md): it says when, and sends its presses here.
     const offHosted = mini.handle("toolbar.hosted", async (a: { on?: boolean; tabs?: boolean }) => {
       if (!a?.on) idleBlank.current = null;
@@ -1094,7 +1097,7 @@ export function Main() {
     dismissPlaceReturn(tab.id);
   }, [placeBack?.seq, placeBack?.state]);
   const suggestFor = (text: string) => addressSuggestions(text, tab, {
-    tabs: tabs.value.tabs, history: historyFor(history.value, tab), bookmarks: bookmarks.value.items, engine: settings.value.searchEngine,
+    tabs: tabs.value.tabs, history: historyFor(history.value, tab), bookmarks: bookmarks.value.items, engine: searchChoice.value,
   });
   toolbarRef.current = {
     // Labs, Look again: the band's rows wear the same "2 changes since Tue" as this view's own field, which stepped aside for it.
@@ -1106,15 +1109,15 @@ export function Main() {
       const notes = new Map([...(await bandRowChanges(found, tab))].map(([i, c]) => [i, { text: barChipText(c, now), title: barChipTitle(c, now) }]));
       if (activeTab.peek()?.id !== tab?.id) return { rows: [] };
       // The row a plain Enter would open, so the band's footer only promises "open at the change" when Enter does that.
-      return { rows: suggestionRows(text, found, notes, enterPick(text, found, 0, false, settings.value.searchEngine)) };
+      return { rows: suggestionRows(text, found, notes, enterPick(text, found, 0, false, searchChoice.value)) };
     },
     commit: async ({ text, row, alt, meta }) => {
       const r = row && typeof row === "object" ? (row as Record<string, unknown>) : null;
       const given = r && typeof r.url === "string" && typeof r.kind === "string"
         ? { kind: r.kind as "tab" | "bookmark" | "history" | "url" | "search" | "ask", title: String(r.title ?? ""), url: r.url, label: String(r.label ?? ""), score: 0, tabId: typeof r.tabId === "string" ? r.tabId : undefined }
         : undefined;
-      const pick = given ?? enterPick(text, suggestFor(text), 0, false, settings.value.searchEngine);
-      const c = resolveCommit(text, pick, { alt, meta }, settings.value.searchEngine, tab?.id);
+      const pick = given ?? enterPick(text, suggestFor(text), 0, false, searchChoice.value);
+      const c = resolveCommit(text, pick, { alt, meta }, searchChoice.value, tab?.id);
       if (!c) return;
       const commit = ++toolbarCommit.current;
       // Read again here rather than trusting a note on the row: what opens at the change is what Mini holds now.
@@ -1308,7 +1311,7 @@ export function Main() {
         </>}
         <ReloadControl tab={tab} loading={!!info?.loading} disabled={!web} reload={(id) => control(id, "reload")} stop={(id) => control(id, "stop")} onError={toastErr} />
         <IdentityChip tab={tab ?? undefined} active={menu?.kind === "identity"} onOpen={(el) => open("identity", el, 300)} />
-        <Omnibox tab={tab} canCommit={paneAddressCurrent} engineBadge={badge?.label} lens={lens} onLens={(el) => open("lens", el, 320)} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id, atChange) => void activate(id).then(() => { if (atChange) showTabChanges(id); })} onSite={(el) => open("site", el, 300)} onCuts={(el) => open("cuts", el, 300)} />
+        <Omnibox tab={tab} canCommit={paneAddressCurrent} engineBadge={badge?.label} lens={lens} onLens={(el) => open("lens", el, 320)} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id, atChange) => void activate(id).then(() => { if (atChange) showTabChanges(id); })} onSite={(el) => open("site", el, 300)} onCuts={(el) => open("cuts", el, 300)} onBackground={(u) => void openTab(u, { after: tab?.id, activate: false }).catch(toastErr)} />
         <LookAgainChip tab={tab} />
         <LookAgainLinksChip tab={tab} />
         {holeAt && <HolePiece hole={hole} active={menu?.kind === "exthole"} onOpen={(el) => open("exthole", el, 320)} />}
@@ -1382,8 +1385,10 @@ export function Main() {
           {tab?.agent && offscreenTab && info?.wvId && !covered && !info.failed && !info.askEngine && !blockedInfo && <HandsLayer tab={tab} wvId={info.wvId} />}
           {internal === "newtab" && <StartPage key={JSON.stringify([startEpoch, tab?.id, tab?.openedAt, tab?.profile, tab?.private, tab?.agent])}
             privateTab={!!tab?.private} viewer={tab} searchDraft={savedStart?.draft} onSearchDraftChange={keepStartDraft}
-            onOpen={(u) => goFromStart(tab, u)} onOpenAtChange={(u) => goFromStart(tab, u, true)} />}
+            onOpen={(u) => goFromStart(tab, u)} onOpenAtChange={(u) => goFromStart(tab, u, true)}
+            onOpenBackground={tab?.private ? undefined : (u) => void openTab(u, { after: tab?.id, activate: false, profile: tab?.profile ?? null }).catch(toastErr)} />}
           {internal === "history" && <HistoryPage viewer={tab} onOpen={(u, profile) => void openTab(u, { after: tab?.id, profile: profile ?? null })}
+            onOpenBackground={(u, profile) => void openTab(u, { after: tab?.id, activate: false, profile: profile ?? null }).catch(toastErr)}
             onOpenAtChange={(u, profile) => void openNewTabAtChange(u, profile, () => openTab(u, { after: tab?.id, profile: profile ?? null })).catch(toastErr)} />}
           {internal === "bookmarks" && <BookmarksPage viewer={tab} onOpen={(u) => void openTab(u, { after: tab?.id })}
             onOpenBackground={(u, after) => openTab(u, { after: after ?? tab?.id, activate: false })}

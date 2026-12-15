@@ -60,7 +60,7 @@ function parallel(kids: FanoutChild[], moved: string): Step {
   });
 }
 
-const BEFORE = "Opened the booking page. ".repeat(6) + "Chose two seats, then typed the company card number";
+const BEFORE = `${"Opened the booking page. ".repeat(6)}Chose two seats, then typed the company card number`;
 /**
  * What the leaf sub-agent's last step says: `number` placed so it starts at character `at` of its progress line
  * ("Fill the payment form · " and this), and words after it.
@@ -71,9 +71,6 @@ const hiddenAfter = (line: string) => {
   const at = line.lastIndexOf("number ") + "number ".length;
   return `${line.slice(0, at)}${line.slice(at).replace(/\d/g, "•")}…`;
 };
-/** The parallel line's cut falls at character 102 of the child's last action, and that last action's own cut at 120. */
-const STEP_CUT = 102;
-
 /** A sub-agent ("mid") that split its work in two; its child t1 ("leaf") is filling a form and says `said`. */
 function nested(said: string) {
   const g = leaf("leaf", said);
@@ -204,7 +201,7 @@ const fan = (o: Partial<Step> = {}): Step => tool("f1", {
 });
 const lead = (step: Step, text: string, o: Partial<Run> = {}): Run => run("r1", { status: "done", endedAt: 9000, steps: [step], segments: [{ type: "step", stepId: step.id }, { type: "text", text }], ...o });
 
-async function crew(step: Step, runs: Record<string, Run>) {
+async function crew(runs: Record<string, Run>) {
   const c = new Controller(stub({ labsCrew: true }) as never, init);
   controllers.push(c);
   await c.load();
@@ -217,7 +214,7 @@ describe("the crew lead's summary (Labs: Crew)", () => {
     const step = fan();
     const r1 = lead(step, LEAD_SAID);
     const kept = structuredClone(r1);
-    const c = await crew(step, { r1 });
+    const c = await crew({ r1 });
     await act(() => render(<NumbersMasked.Provider value={true}><StepRow step={step} c={c} /></NumbersMasked.Provider>, root));
     const body = must(root.querySelector(".crew-sbody"), "summary");
     expect(body.textContent).toContain("Paid the ferry with card •••• 4242 and wired the deposit to routing •••••• 021.");
@@ -232,7 +229,7 @@ describe("the crew lead's summary (Labs: Crew)", () => {
   it("hides a number the lead is still writing, and shows it as written where numbers are not masked", async () => {
     const step = fan();
     const writing = lead(step, "Paid the ferry with card 4242 4242 42", { status: "running", endedAt: undefined });
-    const c = await crew(step, { r1: writing });
+    const c = await crew({ r1: writing });
     await act(() => render(<NumbersMasked.Provider value={true}><StepRow step={step} c={c} /></NumbersMasked.Provider>, root));
     expect(must(root.querySelector(".crew-sbody")).textContent).toContain("Paid the ferry with card •••• •••• ••");
     noneShown(must(root.querySelector(".crew-sbody")), "the summary being written");

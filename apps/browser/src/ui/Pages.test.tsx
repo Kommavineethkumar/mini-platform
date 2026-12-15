@@ -218,7 +218,7 @@ beforeEach(() => {
   delete context.workspace;
   store.clear(); onOpen.mockClear();
   S.history.value = []; S.bookmarks.value = emptyBookmarks(); S.settings.value = { ...S.settings.value, searchEngine: "duckduckgo" };
-  P.startersHidden.value = null;
+  P.startersHidden.value = null; P.bookmarkOrder.value = null;
   startCall.mockReset(); resetStartWidgets();
   root = document.createElement("div"); document.body.appendChild(root);
 });
@@ -235,6 +235,19 @@ describe("resolveStartInput", () => {
     expect(P.resolveStartInput("Ada Lovelace", "wikipedia")).toBe("https://en.wikipedia.org/w/index.php?search=Ada%20Lovelace");
     expect(P.resolveStartInput("javascript:alert(1)", "web", "duckduckgo")).toMatch(/^https:\/\/duckduckgo\.com\/\?q=/);
     expect(P.resolveStartInput("   ")).toBeNull();
+  });
+
+  it("searches the web with the person's own engine and keeps the site scopes on their sites", () => {
+    const kagi = { name: "Kagi", template: "https://kagi.com/search?q=%s" };
+    expect(P.resolveStartInput("rust lifetimes", "web", kagi)).toBe("https://kagi.com/search?q=rust%20lifetimes");
+    expect(P.resolveStartInput("rust lifetimes", "github", kagi)).toBe("https://github.com/search?type=repositories&q=rust%20lifetimes");
+    expect(P.resolveStartInput("example.com", "web", kagi)).toBe("https://example.com/");
+    S.settings.value = { ...S.settings.value, customSearch: kagi };
+    try {
+      expect(P.resolveStartInput("rust lifetimes")).toBe("https://kagi.com/search?q=rust%20lifetimes");
+    } finally {
+      S.settings.value = { ...S.settings.value, customSearch: null };
+    }
   });
 });
 
@@ -2236,6 +2249,61 @@ it.each([
   } finally { write.mockRestore(); S.history.value = []; }
 });
 
+describe("History search keys", () => {
+  const now = Date.now();
+  const rowsFixture = [
+    { url: "https://example.com/project", title: "Example project page", visitedAt: now - 1, by: "you" as const, profile: "proj" },
+    { url: "https://example.org/older", title: "Example older page", visitedAt: now - 2, by: "you" as const, profile: "work" },
+    { url: "https://elsewhere.fixture.invalid/", title: "Elsewhere", visitedAt: now - 3, by: "you" as const },
+  ];
+  const search = () => must(q<HTMLInputElement>('input[placeholder="Search history"]'));
+  const links = () => [...root.querySelectorAll<HTMLButtonElement>(".hist-row .lnk")];
+  const key = async (target: HTMLElement, k: string, init: KeyboardEventInit = {}) => {
+    const ev = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...init });
+    await act(() => { target.dispatchEvent(ev); });
+    return ev;
+  };
+  const show = async (text = "") => {
+    S.history.value = rowsFixture;
+    S.hostHistory.value = [];
+    await act(() => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+    await act(() => { search().value = text; search().dispatchEvent(new Event("input", { bubbles: true })); });
+  };
+  afterEach(() => { S.history.value = []; });
+
+  it("Enter opens the top match in the profile it was visited in", async () => {
+    await show("exa");
+    const shown = links().map((b) => b.querySelector(".ti")?.textContent);
+    expect([...shown].sort()).toEqual(["Example older page", "Example project page"]);
+    expect((await key(search(), "Enter")).defaultPrevented).toBe(true);
+    const top = must(rowsFixture.find((r) => r.title === shown[0]));
+    expect(onOpen.mock.calls).toEqual([[top.url, top.profile]]);
+  });
+
+  it("Enter with an empty search, while composing or held down opens nothing", async () => {
+    await show("");
+    await key(search(), "Enter");
+    await act(() => { search().value = "exa"; search().dispatchEvent(new Event("input", { bubbles: true })); });
+    await key(search(), "Enter", { isComposing: true });
+    await key(search(), "Enter", { keyCode: 229 });
+    await key(search(), "Enter", { repeat: true });
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("Down moves from the search through the rows, and Up walks back to the search", async () => {
+    await show("");
+    await key(search(), "ArrowDown");
+    expect(document.activeElement).toBe(links()[0]);
+    await key(links()[0], "ArrowDown");
+    expect(document.activeElement).toBe(links()[1]);
+    await key(links()[1], "ArrowUp");
+    expect(document.activeElement).toBe(links()[0]);
+    await key(links()[0], "ArrowUp");
+    expect(document.activeElement).toBe(search());
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+});
+
 const historySubtitle = () => q(".mini-pagehead-title > .muted")?.textContent;
 
 it.each([false, true])("distinguishes an unavailable History read from an empty list (cached visits: %s)", async (cached) => {
@@ -2839,4 +2907,97 @@ it("keeps bookmarks to different sections of the same page as separate entries",
   const scanned = parseBookmarkHtml(file, { existing: [first] });
   expect(scanned.items.map(row => row.url)).toEqual([second]);
   expect(scanned.skipped.duplicate).toBe(1);
+});
+
+describe("Middle-click on history rows and start tiles", () => {
+  const middle = async (el: HTMLElement) => {
+    const down = new MouseEvent("mousedown", { button: 1, bubbles: true, cancelable: true });
+    const aux = new MouseEvent("auxclick", { button: 1, bubbles: true, cancelable: true });
+    await act(async () => { el.dispatchEvent(down); el.dispatchEvent(aux); });
+    return { down, aux };
+  };
+  afterEach(() => { S.history.value = []; });
+
+  it("opens a history row in the background in the profile it was visited in", async () => {
+    S.history.value = [{ url: "https://example.com/project", title: "Example project page", visitedAt: Date.now(), by: "you", profile: "proj" }];
+    S.hostHistory.value = [];
+    const bg = vi.fn();
+    await act(() => { render(<P.HistoryPage onOpen={onOpen} onOpenBackground={bg} />, root); });
+    const { down, aux } = await middle(must(q<HTMLButtonElement>(".hist-row .lnk")));
+    expect(bg).toHaveBeenCalledExactlyOnceWith("https://example.com/project", "proj");
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(down.defaultPrevented && aux.defaultPrevented).toBe(true);
+  });
+
+  it("opens a recent start tile in the background and leaves the tab alone", async () => {
+    S.history.value = [{ url: "https://a.fixture.invalid/", title: "Fixture A", visitedAt: 1, by: "you" }];
+    P.startersHidden.value = false;
+    P.startPick.value = "recent";
+    const bg = vi.fn();
+    await act(() => { render(<P.StartPage onOpen={onOpen} onOpenBackground={bg} privateTab={false} />, root); });
+    await flush();
+    await middle(must(q<HTMLButtonElement>('[aria-label="Recently visited"] .start-tile')));
+    expect(bg).toHaveBeenCalledExactlyOnceWith("https://a.fixture.invalid/");
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("opens a suggested site in the background", async () => {
+    P.startersHidden.value = false;
+    const bg = vi.fn();
+    await act(() => { render(<P.StartPage onOpen={onOpen} onOpenBackground={bg} privateTab={false} />, root); });
+    await flush();
+    await middle(must(q<HTMLButtonElement>(".starter-open")));
+    expect(bg).toHaveBeenCalledOnce();
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("leaves a primary click and a page without the prop as they were", async () => {
+    S.history.value = [{ url: "https://a.fixture.invalid/", title: "Fixture A", visitedAt: 1, by: "you" }];
+    S.hostHistory.value = [];
+    await act(() => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+    const row = must(q<HTMLButtonElement>(".hist-row .lnk"));
+    const { down } = await middle(row);
+    expect(down.defaultPrevented).toBe(false);
+    await act(() => row.click());
+    expect(onOpen).toHaveBeenCalledOnce();
+  });
+});
+
+describe("BookmarksPage sort", () => {
+  const mark = (id: string, title: string, url: string, addedAt: number) => ({ id, title, url, folder: null, addedAt });
+  const ids = () => [...root.querySelectorAll<HTMLElement>("button[data-bookmark-id]")].map((b) => b.dataset.bookmarkId);
+  const sorter = () => q<HTMLSelectElement>('select[aria-label="Sort bookmarks"]');
+  const pick = async (v: string) => { await act(async () => { const s = must(sorter(), "sort picker"); s.value = v; s.dispatchEvent(new Event("change", { bubbles: true })); }); await flush(); };
+  const mount = async () => { await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); }); await flush(); };
+  const marks = [mark("a", "banana", "https://b.test/", 2), mark("b", "Apple", "https://a.test/", 3), mark("c", "cherry", "https://c.test/", 1)];
+
+  it("shows the saved order first, re-orders the view only, and keeps the choice", async () => {
+    S.bookmarks.value = { folders: [], items: marks };
+    await mount();
+    expect(ids()).toEqual(["a", "b", "c"]);
+    await pick("newest");
+    expect(ids()).toEqual(["b", "a", "c"]);
+    await pick("title");
+    expect(ids()).toEqual(["b", "a", "c"]);
+    expect(S.bookmarks.value.items.map((x) => x.id)).toEqual(["a", "b", "c"]);
+    await vi.waitFor(() => expect(store.get(P.BOOKMARK_ORDER_KEY)).toBe("title"));
+    await pick("saved");
+    expect(ids()).toEqual(["a", "b", "c"]);
+    await vi.waitFor(() => expect(store.get(P.BOOKMARK_ORDER_KEY)).toBe("saved"));
+  });
+
+  it("reads a stored choice, ignores an unknown one, and hides the picker with one bookmark", async () => {
+    store.set(P.BOOKMARK_ORDER_KEY, "newest");
+    S.bookmarks.value = { folders: [], items: marks };
+    await mount();
+    await vi.waitFor(() => expect(ids()).toEqual(["b", "a", "c"]));
+    act(() => { render(null, root); });
+    P.bookmarkOrder.value = null; store.set(P.BOOKMARK_ORDER_KEY, "sideways");
+    await mount();
+    expect(ids()).toEqual(["a", "b", "c"]);
+    act(() => { render(null, root); });
+    S.bookmarks.value = { folders: [], items: marks.slice(0, 1) };
+    await mount();
+    expect(sorter()).toBeNull();
+  });
 });

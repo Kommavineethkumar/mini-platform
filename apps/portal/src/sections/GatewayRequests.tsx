@@ -36,7 +36,7 @@ function RequestLog({ account, person, org, log, onRefresh }: { account: string;
       {log.canSeeEveryone && (
         <Section title="Who used the budget" sub={log.month}>
           {log.byMember.length === 0 ? (
-            <EmptyState icon="users" title="Nobody has used the gateway this month" />
+            <EmptyState icon="users" title="Nobody has used the organisation’s AI models this month" />
           ) : (
             <Table rows={log.byMember.map((m, i) => ({ key: m.user?.id ?? `m${i}`, ...m }))} columns={[
               { key: "u", title: "Member", render: (m) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{m.user?.name ?? m.user?.email ?? "Former member"}</b> },
@@ -54,7 +54,7 @@ function RequestLog({ account, person, org, log, onRefresh }: { account: string;
           <Note icon="warn"><b>{reasonText(blocked.reason, blocked.scope)}.</b> {blocked.nextStep}</Note>
         )}
         {log.requests.length === 0 ? (
-          <EmptyState icon="chart" title="No requests yet" sub="Each call an agent makes through the gateway is listed here with its decision." />
+          <EmptyState icon="chart" title="No requests yet" sub="Each AI request an agent makes is listed here with its decision." />
         ) : (
           <RequestTable rows={log.requests} showUser={log.canSeeEveryone} onReview={log.canSeeEveryone ? setReviewId : undefined} />
         )}
@@ -112,7 +112,7 @@ function HoldReview({ account, person, org, request, close, onRefresh }: {
   }, [account, org, request.id, request.workspaceId, request.heldMicros], !!terminal || (!!controlled.pending && !controlled.missing));
   const kind = controlled.pending ? controlled.pending.kind ?? "release" : terminal;
   const refreshAfter = (result: typeof controlled.receipt) => { if (result) onRefresh(); };
-  return <Section title={terminal === "release" ? "Gateway release receipt" : terminal === "booking" ? "Gateway booking receipt" : "Unconfirmed usage review"}
+  return <Section title={terminal === "release" ? "Usage release receipt" : terminal === "booking" ? "Usage booking receipt" : "Unconfirmed usage review"}
     right={<Button size="sm" kind="ghost" onClick={close}>Close usage review</Button>}>
     {controlled.error && <p role="alert">{controlled.error}</p>}
     {controlled.closed && <p role="status">Review closed for <code>{controlled.closed.requestId}</code>. The hold remains. Close this panel and reopen the hold to review it again.</p>}

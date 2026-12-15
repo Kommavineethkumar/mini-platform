@@ -4,6 +4,7 @@
 import { addPlace, dropStaleGiven, forgetPlace, forgetSpot, givePlace, isGivenPlace, isGonePlace, isMorePlaces, isSpot, keepSpot, markMoved, markPlaceMoved, matchesPrimarySpot, rehome, restorePlace, settleHome, settleHomes, takeBackPlace, type PrimarySpotReview, type Spot } from "./place";
 import { GROUP_COLORS, type Group, type Tab, type TabsState } from "./types";
 import { historyTitle } from "./history";
+import { MAX_GROUP_NAME } from "./groupName";
 import { isFoundBy } from "./kinFound";
 import { isOpenedBy } from "./kinOpened";
 
@@ -386,7 +387,7 @@ export type TabAction =
   | { type: "unsnooze"; id: string; now: number; expected?: SnoozeReview }
   | { type: "wakeDue"; now: number }
   /** Sidebar drag: `groupId` string = into that group (made when missing), null = out of any group, undefined = unchanged; `order` = index in the tab list. */
-  | { type: "moveTo"; id: string; groupId?: string | null; order?: number; now?: number }
+  | { type: "moveTo"; id: string; groupId?: string | null; order?: number; name?: string; now?: number }
   | { type: "closePrivate" }
   | { type: "openMany"; items: readonly { id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; sleeping?: boolean; now: number }[]; activateLast?: boolean }
   | { type: "replace"; state: TabsState };
@@ -571,6 +572,32 @@ export function topOpens(actions: TabAction[], on: boolean): TabAction[] {
     a.type === "open" && !a.top && !a.after && a.group === undefined && !a.pinned && !a.peek && !a.agent && !a.private;
   if (!on || !actions.some(plain)) return actions;
   return actions.map((a): TabAction => (plain(a) && a.type === "open" ? { ...a, top: true } : a));
+}
+
+/**
+ * With "Open new tabs in the current group" on, places each open that names no place (the same plain open `topOpens` moves)
+ * after the last tab of the active tab's group, so the open's `after` makes it join that group. Several opens in one call
+ * follow each other in order. Only an ordinary group counts: nothing joins while a private or agent tab is active, or when
+ * the group's last tab is private. Applied before `topOpens`, so the group wins over "new tabs at the top". Returns the same
+ * array when off or when nothing qualifies, and never changes the actions it is given.
+ */
+export function groupOpens(actions: TabAction[], on: boolean, s: TabsState): TabAction[] {
+  const plain = (a: TabAction): boolean =>
+    a.type === "open" && !a.top && !a.after && a.group === undefined && !a.pinned && !a.peek && !a.agent && !a.private;
+  if (!on || !actions.some(plain)) return actions;
+  const active = s.activeId ? findTab(s.tabs, s.activeId) : undefined;
+  const group = active && !active.private && !active.agent ? active.group : null;
+  if (!group || !s.groups.some((g) => g.id === group)) return actions;
+  let last: Tab | undefined;
+  for (const t of s.tabs) if (t.group === group) last = t;
+  if (!last || last.private) return actions;
+  let after = last.id;
+  return actions.map((a): TabAction => {
+    if (!plain(a) || a.type !== "open") return a;
+    const placed: TabAction = { ...a, after };
+    after = a.id;
+    return placed;
+  });
 }
 
 function reduce(s: TabsState, a: TabAction): TabsState {
@@ -912,7 +939,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       if (a.groupId !== undefined) {
         if (a.groupId === null) moved = { ...t, group: null };
         else {
-          if (!groups.some((g) => g.id === a.groupId)) groups = [...groups, { id: a.groupId, name: "Group", color: nth(GROUP_COLORS, groups.length % GROUP_COLORS.length), collapsed: false }];
+          if (!groups.some((g) => g.id === a.groupId)) groups = [...groups, { id: a.groupId, name: a.name?.trim().slice(0, MAX_GROUP_NAME).trimEnd() || "Group", color: nth(GROUP_COLORS, groups.length % GROUP_COLORS.length), collapsed: false }];
           moved = { ...t, group: a.groupId, pinned: false };
         }
       }

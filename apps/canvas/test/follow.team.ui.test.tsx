@@ -29,6 +29,8 @@ import type { BoxShape, Shape, ShapeId } from "../src/model";
 import { followSlide, type PresentState } from "../src/slides";
 import { fakeCollab, relay, teamScope } from "./teamNet";
 
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("expected a value"); return v; };
+
 for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as const) {
   Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get() { return (this as HTMLElement).classList.contains("stage") ? size : 0; } });
 }
@@ -481,7 +483,7 @@ describe("presenting to teammates", () => {
       expect(oldClose).toHaveBeenCalledOnce();
       // The fixture's transport only removes the old member on close; it doesn't send a goodbye.
       const outgoing = oldPresence.mock.calls.findIndex(([presence]) => presence.live === null);
-      expect(oldPresence.mock.invocationCallOrder[outgoing]).toBeLessThan(oldClose.mock.invocationCallOrder[0]!);
+      expect(oldPresence.mock.invocationCallOrder[outgoing]).toBeLessThan(must(oldClose.mock.invocationCallOrder[0]));
       expect(mine(leo)).toBeNull();
       expect(canvas.getAttribute("aria-label")).not.toContain("selected");
       expect([net.log.length, nextNet.log.length]).toEqual(writes);

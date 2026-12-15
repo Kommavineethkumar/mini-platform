@@ -9,6 +9,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { portalNav } from "./portal-nav.mjs";
 import { renderedText } from "./rendered-text.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -151,7 +152,7 @@ try {
     const fav=page.getByRole("toolbar",{name:"Favourites and apps"}).getByRole("button",{name:"Portal",exact:true});
     if(await fav.count()) await fav.click(); else {await page.getByRole("button",{name:/All apps/}).first().click();await page.getByRole("dialog").getByRole("button",{name:"Portal",exact:true}).first().click();}
     const frame=await until("Portal frame",()=>page.frames().filter(x=>x!==page.mainFrame()&&!x.isDetached()&&x.url().includes(`/apps/${PORTAL}/`)).at(-1),45000,150);
-    await frame.getByRole("button",{name:/^Policies(\s*\d+)?$/}).first().click({timeout:15000});
+    await (await portalNav(frame,/^Policies(\s*\d+)?$/)).click({timeout:15000});
     await frame.getByRole("tab",{name:"Data and sync"}).click({timeout:15000});
     await frame.getByText(/Retained snapshot payload: 6 bytes/).waitFor({timeout:15000});
     must((await renderedText(frame.locator("body"))).includes("24 of 30 bytes remaining"),"quota readout not correct");

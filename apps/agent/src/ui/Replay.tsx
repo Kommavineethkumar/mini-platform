@@ -9,7 +9,7 @@
 // listed too, each with its own ticked box and the app's own words: the ticked ones go back through their apps after the
 // files, newest first, and "Undo rewind" puts them back, also after a reload. Unticked, a step stays as it is.
 import { Button, Checkbox, Icon, IconButton, Pill, Popover, ToastStack } from "@mini/kit";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { AppTakeBackDone, AppStop } from "../core/replay-to-step-apps";
 import { stepUndoHeadline, stepUndoSub } from "../core/replay-step-undo";
 import { pendingTell } from "../core/replay-tell";

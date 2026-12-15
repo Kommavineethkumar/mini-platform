@@ -323,8 +323,10 @@ it.each(["reply tail", "reply before thinking", "owner heartbeat"] as const)(
         historyLength: 0, stepIndex: 0, segmentIndex: 0, tokens },
     });
     const savedRun = structuredClone(initial);
-    if (change === "owner heartbeat") savedRun.resume!.heartbeatAt = now;
-    else savedRun.segments[0] = { type: "text", text: "Fixture first words. New saved reply." };
+    if (change === "owner heartbeat") {
+      if (!savedRun.resume) throw new Error("missing resume");
+      savedRun.resume.heartbeatAt = now;
+    } else savedRun.segments[0] = { type: "text", text: "Fixture first words. New saved reply." };
     const reopen = vi.spyOn(c, "open");
     try {
       await c.store.saveConversation(savedChat);

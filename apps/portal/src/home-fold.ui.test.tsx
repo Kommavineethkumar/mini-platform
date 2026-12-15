@@ -1,0 +1,102 @@
+// @vitest-environment happy-dom
+// Home's calm layout: greeting and facts, Needs you, Your work (no stat cards), Your workspaces and projects, then one
+// closed "More on Home" fold. Every block moved into the fold stays in the DOM, and the fold opens by itself when a
+// workspace is chosen or something inside failed.
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { forgetFolds } from "./fold";
+import { Home } from "./sections/Home";
+
+const fx = vi.hoisted(() => ({
+  role: "admin",
+  apps: vi.fn(async () => [{ packageId: "notes.app", name: "Notes", required: true }] as unknown[]),
+  skills: vi.fn(async () => [{ id: "k1", name: "Plain replies", updatedAt: 1 }] as unknown[]),
+  snapshots: vi.fn(async () => [{ id: "s1", kind: "board", title: "Launch board", authorName: "Bo", createdAt: 1 }] as unknown[]),
+  tasks: vi.fn(async () => [] as unknown[]),
+  catalog: vi.fn(async () => [{ packageId: "notes.app", name: "Notes", version: "1.0.0", approvedAt: 1 }] as unknown[]),
+  go: vi.fn(),
+}));
+vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: { kv: { get: async () => undefined, set: async () => undefined } } }));
+vi.mock("./session", () => ({ useSession: () => ({
+  account: "acct", role: fx.role, isOperator: false,
+  me: { user: { id: "me", name: "Ari" } },
+  org: { id: "acme", name: "Halcyon Works", workspaces: [
+    { id: "a", name: "Studio", role: "admin", projects: [] },
+    { id: "b", name: "Ops", role: "member", projects: [] },
+  ] },
+  nav: { params: {} }, go: fx.go, nameOf: (id: string) => id,
+}) }));
+vi.mock("./portal", () => ({
+  effectiveTemplate: fx.apps, effectivePolicy: async () => ({}), skills: fx.skills, orgTasks: fx.tasks,
+  snapshots: fx.snapshots, people: async () => [], catalog: fx.catalog, audit: async () => [],
+  agentRequests: async () => [], pendingListings: async () => [],
+}));
+vi.mock("./sections/CollaborationInbox", () => ({
+  CollaborationInbox: ({ layout: Layout }: { layout: (props: { needs: () => null }) => ReturnType<typeof h> }) => h(Layout, { needs: () => null }),
+}));
+vi.mock("./sections/AccessNotices", () => ({ AccessNotices: () => null }));
+vi.mock("./sections/FederationSettings", () => ({ OutsideMail: () => h("section", { "data-testid": "outside-mail" }, "Mail from outside your organisations") }));
+vi.mock("./sections/Floor", () => ({ FloorOnHome: () => null }));
+vi.mock("./sections/PolicyRead", () => ({ usePolicyReadSwitch: () => false }));
+
+const root = document.createElement("div");
+const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const paint = async () => { await act(() => render(h(Home, {}), root)); await flush(); };
+const fold = () => root.querySelector<HTMLElement>("#fold-home-more");
+const head = () => fold()?.querySelector<HTMLButtonElement>(".mini-disc-head");
+const body = () => fold()?.querySelector<HTMLElement>(".mini-disc-body");
+const titled = (title: string) => [...root.querySelectorAll("section")].find((el) => el.querySelector("h3")?.textContent === title);
+
+beforeEach(() => { forgetFolds(); fx.role = "admin"; document.body.append(root); });
+afterEach(() => { render(null, root); root.remove(); vi.clearAllMocks(); });
+
+it("says who manages the organisation in the facts line, with no role pill per workspace but Workspace admin", async () => {
+  await paint();
+  expect(root.querySelector("h1")?.nextElementSibling?.textContent).toContain("You manage Halcyon Works");
+  const rows = root.querySelector('[aria-label="Your workspaces"]')?.textContent ?? "";
+  expect(rows).toContain("Workspace admin");
+  expect(rows).not.toContain("Org admin");
+  fx.role = "member";
+  await paint();
+  expect(root.querySelector("h1")?.nextElementSibling?.textContent).toContain("Member of Halcyon Works");
+});
+
+it("shows Your work with its count in the subtitle and no stat cards", async () => {
+  await paint();
+  const work = titled("Your work");
+  expect(work).toBeDefined();
+  expect(work?.textContent).toContain("0 open");
+  expect(root.querySelector(".portal-stats")).toBeNull();
+  expect(root.textContent).not.toContain("Assigned to you");
+});
+
+it("keeps every moved block inside one closed More on Home fold, still in the DOM", async () => {
+  await paint();
+  expect(head()?.textContent).toContain("More on Home");
+  expect(head()?.getAttribute("aria-expanded")).toBe("false");
+  expect(body()?.hidden).toBe(true);
+  for (const title of ["Apps for your workspace", "Shared with you", "Team skills", "Recently added to the catalog"]) {
+    expect(body()?.contains(titled(title) ?? null), title).toBe(true);
+  }
+  expect(body()?.querySelector('[data-testid="outside-mail"]')).not.toBeNull();
+  // The workspace picker in Apps is gone; each workspace row still switches.
+  expect(titled("Apps for your workspace")?.querySelector("select, [role='combobox']")).toBeNull();
+  expect(root.querySelector('button[aria-label="Ops: show its apps"]')).not.toBeNull();
+});
+
+it("opens More on Home when a workspace row is chosen, so its apps show", async () => {
+  await paint();
+  await act(() => root.querySelector<HTMLButtonElement>('button[aria-label="Ops: show its apps"]')?.click());
+  await flush();
+  expect(head()?.getAttribute("aria-expanded")).toBe("true");
+  expect(body()?.hidden).toBe(false);
+  expect(titled("Apps for your workspace")?.textContent).toContain("Ops");
+});
+
+it("opens More on Home by itself when something inside failed", async () => {
+  fx.snapshots.mockRejectedValueOnce(new Error("Shared items unavailable"));
+  await paint();
+  expect(head()?.getAttribute("aria-expanded")).toBe("true");
+  expect(body()?.textContent).toContain("Shared items unavailable");
+});

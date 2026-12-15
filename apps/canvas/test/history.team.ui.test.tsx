@@ -35,6 +35,8 @@ import { recordNow, WATCH_MS } from "../src/useBoardHistory";
 import type { BoxShape, ShapeId } from "../src/model";
 import { fakeCollab, relay, teamScope } from "./teamNet";
 
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("expected a value"); return v; };
+
 
 for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as const) {
   Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get() { return (this as HTMLElement).classList.contains("stage") ? size : 0; } });
@@ -239,8 +241,8 @@ it("records an emptied destination board after queued watches from the previous 
 
     const then = readNext();
     expect(then.moments, "the destination’s empty-board change must still be recorded").toHaveLength(2);
-    expect(then.docAt(then.moments[1]!.id)?.size).toBe(0);
-    expect(then.docAt(then.moments[0]!.id)?.get(B)).toEqual(box);
+    expect(then.docAt(must(then.moments[1]).id)?.size).toBe(0);
+    expect(then.docAt(must(then.moments[0]).id)?.get(B)).toEqual(box);
     expect(sourcePast.log).toHaveLength(1);
   } finally {
     sourcePast.resume();
@@ -344,7 +346,7 @@ it.each(["queued", "confirmed"] as const)("waits for Canvas History Copy to reac
     await asha.click("Board history");
     await asha.pickHistoryShape(70, 60);
     intercept = true;
-    const copy = asha.button("Copy 1 to board")!;
+    const copy = must(asha.button("Copy 1 to board"));
     await act(() => { copy.click(); copy.click(); });
     await vi.waitFor(() => expect(requests).toBe(1));
     expect(mine.ids()).toEqual(original);
@@ -400,7 +402,7 @@ it.each(["closed", "replaced", "already copied"] as const)("does not write a sec
   const before = asha.ids();
   await asha.click("Board history");
   await asha.pickHistoryShape(70, 60);
-  const copy = asha.button("Copy 1 to board")!;
+  const copy = must(asha.button("Copy 1 to board"));
   const logBefore = net.log.length;
 
   if (situation === "replaced") {
@@ -438,11 +440,11 @@ it("requires picking the shapes again when the shared history replica replaces t
   await asha.draw([10, 20], [130, 100]);
   await pass(L.quietMs + 2 * WATCH_MS);
   expect(shapesAt(0)).toBe(1);
-  const original = mine.ids(), id = original[0]!;
+  const original = mine.ids(), id = must(original[0]);
   const [row] = stored();
   if (!row) throw new Error("Expected a history snapshot");
   const [moment, old] = row, value = old.value as Moment;
-  const shape = value.set[id]!;
+  const shape = must(value.set[id]);
   await asha.click("Board history");
   await asha.pickHistoryShape(70, 60);
   expect(asha.button("Copy 1 to board")?.disabled).toBe(false);
@@ -473,8 +475,8 @@ it("requires picking the shapes again when the shared history replica replaces t
   await asha.click("Copy 1 to board");
   await vi.waitFor(() => expect(mine.ids()).toHaveLength(2));
   const added = mine.ids().find(shapeId => shapeId !== id);
-  expect(net.entries.get(added!)?.value).toMatchObject({ w: 150 });
-  expect([net.log.length, history.log.length]).toEqual([before[0]! + 1, before[1]]);
+  expect(net.entries.get(must(added))?.value).toMatchObject({ w: 150 });
+  expect([net.log.length, history.log.length]).toEqual([must(before[0]) + 1, before[1]]);
 });
 describe("restoring with two editors on the board", () => {
   it("does not overwrite a teammate edit made while the before-restore moment is being recorded", async () => {
@@ -929,7 +931,7 @@ it.each(["pending", "ready"] as const)("retires a %s Next Version draft when Can
     await a.selectAll();
     await a.click("Inspect");
     await vi.waitFor(() => expect(a.button("Draft next version")?.disabled).toBe(false));
-    const oldStart = a.button("Draft next version")!;
+    const oldStart = must(a.button("Draft next version"));
     await a.click("Draft next version");
     expect(call).toHaveBeenCalledTimes(1);
     if (status === "ready") {
@@ -1152,7 +1154,7 @@ it.each(["complete", "partial", "record refused", "source removed", "target remo
           const target = additions.find(id => (net.entries.get(id)?.value as { kind?: string })?.kind === "frame");
           expect(target).toBeDefined();
           const children = additions.filter(id => id !== target);
-          await act(async () => { await board.batch([...children, target!].map(id => ({ op: "del", id }))); });
+          await act(async () => { await board.batch([...children, must(target)].map(id => ({ op: "del", id }))); });
           await vi.waitFor(() => expect(asha.ids()).toEqual([frame]));
           logAfterPeerDeletion = net.log.length;
         }
@@ -1178,7 +1180,7 @@ it.each(["complete", "partial", "record refused", "source removed", "target remo
     expect(reply?.value).toMatchObject({ thread: "t:aaaaaaaaaaaa", text: "Done in “Sign up · v2”: Added Hello" });
     if (outcome === "complete") {
       const record = [...versions.entries.entries()][0];
-      const target = (record?.[1]?.value as { frame: ShapeId }).frame;
+      const target = (must(record?.[1]?.value) as { frame: ShapeId }).frame;
       expect(record?.[1]?.seq).toBeGreaterThan(0);
       expect(mine.ids()).toContain(target);
       expect(reply?.value).toHaveProperty("reviewRevision", { version: record?.[0], source: frame, target });
@@ -1199,7 +1201,7 @@ it("rejoins after a teammate restores and recovers an exact shape from the new b
   await recipient.draw([300, 200], [420, 300]);
   const lateId = author.ids().find(id => !originalIds.includes(id));
   expect(lateId).toBeDefined();
-  const late = net.entries.get(lateId!)?.value;
+  const late = net.entries.get(must(lateId))?.value;
   expect(late).toMatchObject({ x: 300, y: 200, w: 120, h: 100 });
   expect(timeline().moments).toHaveLength(1);
   await act(() => recipient.close());
@@ -1211,14 +1213,14 @@ it("rejoins after a teammate restores and recovers an exact shape from the new b
   const history = timeline();
   const backup = history.moments.find(moment => moment.note === "before-restore");
   expect(backup).toBeDefined();
-  expect(history.docAt(backup!.id)?.get(lateId!)).toEqual(late);
+  expect(history.docAt(must(backup).id)?.get(must(lateId))).toEqual(late);
 
   const writes = [net.log.length, net.room(HISTORY_ROOM).log.length];
   const seen = author.heard();
   const returned = await join(teamScope("member", ME));
   expect(returned.ids()).toEqual(originalIds);
   await returned.click("Board history");
-  await returned.scrub(history.moments.indexOf(backup!));
+  await returned.scrub(history.moments.indexOf(must(backup)));
   await returned.pickHistoryShape(350, 250);
   expect([net.log.length, net.room(HISTORY_ROOM).log.length]).toEqual(writes);
   expect(seen).toEqual([]);
@@ -1228,7 +1230,7 @@ it("rejoins after a teammate restores and recovers an exact shape from the new b
   const copiedId = author.ids().find(id => !originalIds.includes(id));
   expect(copiedId).toBeDefined();
   expect(copiedId).not.toBe(lateId);
-  expect(net.entries.get(copiedId!)?.value).toMatchObject({ x: 300, y: 200, w: 120, h: 100 });
+  expect(net.entries.get(must(copiedId))?.value).toMatchObject({ x: 300, y: 200, w: 120, h: 100 });
   expect(returned.ids()).toEqual(author.ids());
   expect(seen).toEqual([1]);
   expect([net.log.length, net.room(HISTORY_ROOM).log.length]).toEqual([writes[0] + 1, writes[1]]);

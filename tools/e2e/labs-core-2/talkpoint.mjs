@@ -3,7 +3,7 @@
 import { chromium } from "playwright-core";
 import { join } from "node:path";
 import { startRealHost } from "../lib.mjs";
-import { CHROME, assert, labIsOn, openLabs, reload, run, setLab, shot } from "./lib.mjs";
+import { CHROME, assert, labIsOn, openLabs, openLibrary, reload, run, setLab, shot } from "./lib.mjs";
 
 const host = await startRealHost(process.env.MINI_E2E_BINARY ?? join(process.env.HOME, ".cache/mini-labs-verify-bin/mini"));
 const browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox", "--no-proxy-server", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] });
@@ -57,7 +57,7 @@ try {
   await page.waitForTimeout(3000);
   for (const n of ["Dismiss", "Skip for now"]) { const b = page.getByRole("button", { name: n, exact: true }); if (await b.count()) await b.first().click(); }
   await page.waitForTimeout(500);
-  await page.getByRole("button", { name: "Library", exact: true }).first().click();
+  await openLibrary(page);
   await page.getByRole("button", { name: "Get Voice", exact: true }).click();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByRole("button", { name: /^Install for/ }).click();

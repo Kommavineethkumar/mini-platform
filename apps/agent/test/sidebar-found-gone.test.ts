@@ -186,7 +186,7 @@ describe("the marks a press keeps (pure)", () => {
     const mini = { context: ctx, cap: async () => { ctx.workspace = "w2"; return { exists: false }; } };
     expect(await fileGone({ mini }, "src/queue.ts")).toBe(false);
     const asked: unknown[] = [];
-    expect(await fileGone({ mini: { context: { workspace: "w1" }, cap: async (...a: unknown[]) => { asked.push(a); return { exists: false }; } } }, "${home}/x")).toBe(false);
+    expect(await fileGone({ mini: { context: { workspace: "w1" }, cap: async (...a: unknown[]) => { asked.push(a); return { exists: false }; } } }, `\${home}/x`)).toBe(false);
     expect(asked).toEqual([]);
     expect(await fileGone({ mini: { context: { workspace: "w1" }, cap: async () => ({ exists: false }) } }, "src/queue.ts")).toBe(true);
   });

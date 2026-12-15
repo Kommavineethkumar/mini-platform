@@ -274,12 +274,12 @@ it.each(["start", "finish"] as const)("does not claim a handoff step never start
   const handoff = "/orgs/org/handoffs/accepted/continuation";
   const request = vi.fn(async (_account: string, method: string, path: string, body?: { dispatchId: string }) => {
     if (path === handoff && method === "GET") return { ...receipt, preparation: admitted ? { ...preparation, state: "unconfirmed" } : preparation };
-    if (path === handoff + "/start" && method === "POST" && body) {
+    if (path === `${handoff}/start` && method === "POST" && body) {
       admitted = true;
       if (missing === "start") { await gate; throw Error("Fixture start reply lost"); }
       return { dispatch: { successorId: preparation.successorId, dispatchId: body.dispatchId, instruction: preparation.instruction } };
     }
-    if (path === handoff + "/finish" && method === "POST" && missing === "finish") {
+    if (path === `${handoff}/finish` && method === "POST" && missing === "finish") {
       await gate; throw Error("Fixture finish reply lost");
     }
     throw Error("Unexpected fixture request");
@@ -302,7 +302,7 @@ it.each(["start", "finish"] as const)("does not claim a handoff step never start
     const picker = await vi.waitFor(() => need(root.querySelector("select"), "model picker"));
     await act(() => { picker.value = "0"; picker.dispatchEvent(new Event("change", { bubbles: true })); });
     await click("Start text-only step");
-    await vi.waitFor(() => expect(request.mock.calls.some(([, , path]) => path === handoff + "/" + missing)).toBe(true));
+    await vi.waitFor(() => expect(request.mock.calls.some(([, , path]) => path === `${handoff}/${missing}`)).toBe(true));
     expect(root.textContent).toContain("Waiting for the start or result to be confirmed.");
     expect(root.textContent).not.toMatch(/Nothing is running|Nothing has started/);
     await act(async () => { release(); await gate; });

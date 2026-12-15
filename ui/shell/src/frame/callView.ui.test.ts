@@ -10,6 +10,7 @@ import { act } from "preact/test-utils";
 import { apps, focusedId, layout, winW } from "../state/store";
 import { labCopyCall } from "../state/labSignals";
 import { storedSettings } from "../state/topbarActions";
+import { topbarSettingKey } from "@mini/types/topbar";
 import { api } from "../api/client";
 import { TopbarActions } from "./TopbarActions";
 import { callHeld, callsToggled, isControlCopyKey, topbarCallLine } from "./callView";
@@ -45,6 +46,8 @@ const alt = async (down: boolean) => { act(() => { window.dispatchEvent(new Keyb
 const btn = (id: string) => root.querySelector<HTMLButtonElement>(`button[data-tbact="${id}"]`)!;
 const enter = async (id: string) => { act(() => { btn(id).dispatchEvent(new MouseEvent("mouseenter")); }); await flush(); };
 const leave = async (id: string) => { act(() => { btn(id).dispatchEvent(new MouseEvent("mouseleave")); }); await flush(); };
+// The strip shows two actions in a wide window; this puts the one with no real action second, in the strip, for its checks.
+const goneInStrip = async () => { act(() => { storedSettings.value = { [topbarSettingKey("app")]: { order: ["new", "gone", "tag"] } }; }); await flush(); };
 const chip = () => document.querySelector<HTMLElement>("[data-testid='call-chip']");
 const chipLine = () => chip()?.querySelector(".call-chip-line")?.textContent ?? null;
 /** Make the page report a platform (call view reads it through the kit's platformKind on each key). */
@@ -132,6 +135,7 @@ describe("top-bar strip, lab on", () => {
 
   it("a button with no real action, and More, show nothing", async () => {
     act(() => render(h(TopbarActions, {}), root)); await flush();
+    await goneInStrip();
     await alt(true);
     await enter("gone");
     expect(chip()).toBeNull();
@@ -153,6 +157,7 @@ describe("top-bar strip, lab on", () => {
     expect(api.invoke).not.toHaveBeenCalled();
     // A button with no line runs as usual and ⌥C there copies nothing.
     writeText.mockClear();
+    await goneInStrip();
     act(() => { btn("gone").focus(); }); await flush();
     expect(copyKey(btn("gone")).defaultPrevented).toBe(false);
     expect(writeText).not.toHaveBeenCalled();
@@ -255,6 +260,7 @@ describe("off a Mac: no lone Alt, the show-calls chord instead", () => {
     expect(writeText).toHaveBeenLastCalledWith("mini call app.new.v1");
     // A button with no line is pressed as usual, and Ctrl+C there is left alone.
     writeText.mockClear();
+    await goneInStrip();
     act(() => { btn("gone").focus(); }); await flush();
     expect(key(btn("gone"), { key: "c", code: "KeyC", ctrlKey: true }).defaultPrevented).toBe(false);
     expect(writeText).not.toHaveBeenCalled();

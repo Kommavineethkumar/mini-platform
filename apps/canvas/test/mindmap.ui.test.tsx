@@ -320,12 +320,12 @@ describe("Escape in the text field keeps the text", () => {
       await act(() => { input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
     }
     await type("へんか");
-    const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, isComposing: mode === "event flag" });
-    await act(() => { input.dispatchEvent(escape); });
+    const escapeKey = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, isComposing: mode === "event flag" });
+    await act(() => { input.dispatchEvent(escapeKey); });
     await tick();
     const saved = (await stored()).get("me1:1" as ShapeId);
     expect(isBox(saved) && saved.text, "IME Escape must not share unfinished text").toBe("plain");
-    expect(escape.defaultPrevented).toBe(false);
+    expect(escapeKey.defaultPrevented).toBe(false);
     expect(field()).toBe(input);
     expect(document.activeElement).toBe(input);
 

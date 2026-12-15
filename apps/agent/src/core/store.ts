@@ -153,7 +153,11 @@ export async function waitForMetadataClaim(kv: Pick<KvStore, "get">, conversatio
 /** The claim an (interrupted) recovery took over, followed through recoveries of recoveries; the claim itself otherwise. */
 function originalClaim(claim: Partial<BotClaim>): Partial<BotClaim> {
   let c = claim;
-  for (let depth = 0; depth < 20 && asClaim(c.recovering); depth++) c = asClaim(c.recovering)!;
+  for (let depth = 0; depth < 20; depth++) {
+    const next = asClaim(c.recovering);
+    if (!next) break;
+    c = next;
+  }
   return c;
 }
 

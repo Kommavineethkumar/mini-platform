@@ -15,6 +15,7 @@ import { PacketCorrections } from "./PacketCorrections";
 import { mini } from "../host";
 import { OpenPartnerShare, PartnerShares, ShareWithPartner } from "./PartnerReview";
 import { PartnerWorkOrders } from "./PartnerWorkOrders";
+import { Fold } from "../fold";
 
 type Tab = "snapshots" | "partners" | "skills";
 const isTab = (t: string | undefined): t is Tab => t === "snapshots" || t === "partners" || t === "skills";
@@ -32,7 +33,7 @@ export function Shared() {
   }, [params]);
   return (
     <Page>
-      <PageHead title="Shared" sub="Snapshots your teammates shared, partner reviews, and the instructions your organisation, workspaces and projects give their agents." />
+      <PageHead title="Shared" sub="Snapshots, partner reviews and team skills." />
       {/* Library's page tabs sit above this section (nav.ts), so its own views are a Segmented control, one level down. */}
       <div class="portal-subtabs"><Segmented<Tab> label="Shared views" value={tab} onChange={setTab} items={[{ value: "snapshots", label: "Shared snapshots" }, { value: "partners", label: "Partner review" }, { value: "skills", label: "Team skills" }]} /></div>
       {tab === "snapshots" ? <Snapshots key={JSON.stringify([s.account, s.org.id])} takeLaunch={takeSnapshotLaunch} /> : tab === "partners" ? <Partners initial={s.nav.params.ref} /> : <Skills />}
@@ -69,10 +70,14 @@ function Snapshots({ takeLaunch }: { takeLaunch: () => string | undefined }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
       <div class="portal-toolbar">
-        <Segmented<KindFilter> label="Kind" value={kind} onChange={setKind} items={[{ value: "", label: "All" }, ...SNAPSHOT_KINDS.map((k) => ({ value: k, label: snapshotLabel(k) }))]} />
-        {whereOptions.length > 1 && <Select label="" width={200} value={where} options={whereOptions} onChange={setWhere} />}
-        <Checkbox checked={mine} onChange={setMine} label="Only mine" />
+        <Select<KindFilter> label="Kind" width={200} value={kind} onChange={setKind} options={[{ value: "", label: "All" }, ...SNAPSHOT_KINDS.map((k) => ({ value: k, label: snapshotLabel(k) }))]} />
       </div>
+      <Fold id="shared-snapshot-filters" title="More options" sub="Where it was shared, and only yours" autoOpen={where !== "" || mine}>
+        <div class="portal-toolbar">
+          {whereOptions.length > 1 && <Select label="Where" width={200} value={where} options={whereOptions} onChange={setWhere} />}
+          <Checkbox checked={mine} onChange={setMine} label="Only mine" />
+        </div>
+      </Fold>
       <SnapshotList key={JSON.stringify([kind, where, mine])} kind={kind} where={where} mine={mine} takeLaunch={takeLaunch} />
     </div>
   );

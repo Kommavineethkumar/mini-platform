@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Card, IconButton, Pill, Section, Select, SettingRow, Table, TextArea, Toggle, Field } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, Page, run, useBusy, useResource, PageHead } from "../kitx";
+import { Fold } from "../fold";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { bare, fmtTime, plural } from "../util";
@@ -36,7 +37,9 @@ function GatewayScope({ account, org, operator }: { account: string; org: string
             workspaces={wsRes.data ?? []} onSaved={(v) => res.set(v)} onRefresh={() => void res.reload()} refreshing={res.loading} />
         )}
       </Async>
-      <GatewayRequests org={org} />
+      <Fold id="gateway.requests" title="Past requests" sub="Recent AI requests and usage holds.">
+        <GatewayRequests org={org} />
+      </Fold>
     </Page>
   );
 }
@@ -49,10 +52,10 @@ function CapacityDetail({ capacity }: { capacity: GatewayCapacity }) {
   return <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "grid", gap: 3 }}>
     <strong>{capacity.availableMicros === null ? "No monthly limit" :
       `${capacityUsd(capacity.availableMicros)} available${capacity.limitedByOrganization ? " (organization limit)" : ""}`}</strong>
-    <span>Gateway spend {capacityUsd(capacity.bookedMicros)}
+    <span>AI spend {capacityUsd(capacity.bookedMicros)}
       {capacity.bookedEstimatedMicros !== undefined && <> ({capacityUsd(capacity.bookedEstimatedMicros)} estimated and already counted)</>}
     </span>
-    <span>Gateway estimates still pending {capacityUsd(capacity.pendingMicros - (capacity.unconfirmedMicros ?? 0))}</span>
+    <span>AI estimates still pending {capacityUsd(capacity.pendingMicros - (capacity.unconfirmedMicros ?? 0))}</span>
     {!!capacity.unconfirmedMicros && <span>Held for unconfirmed usage {capacityUsd(capacity.unconfirmedMicros)}</span>}
     <span>Joint reserved {capacityUsd(capacity.jointReservedMicros)} · Joint settled {capacityUsd(capacity.jointSettledMicros)}</span>
   </div>;
@@ -120,13 +123,13 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
     setEdit(undefined); setRecovery(undefined); setCompared(undefined); setShowErrors(false); onSaved(next);
   };
   const loadCurrent = () => whenCurrent(async () => {
-    await run({ done: "Current Gateway settings loaded", signal }, async () => {
+    await run({ done: "Current AI budget settings loaded", signal }, async () => {
       acceptSaved(await api.gateway(org, account));
     });
   });
   const compareCurrent = () => whenCurrent(async () => {
     setCompared(undefined);
-    await run({ done: "Current Gateway budgets checked", signal }, async () => {
+    await run({ done: "Current AI budgets checked", signal }, async () => {
       const current = await api.gateway(org, account);
       if (!inScope()) return;
       const revision = current.gateway.updatedAt ?? null;
@@ -176,10 +179,10 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
       <PageHead icon="cpu" title="AI budgets" sub="Give members models without handing out provider keys. Booking, estimates, and joint reservations share the same monthly limits."
         right={guarded ? <Button kind="primary" disabled={busy || !dirty || stale || !!recovery} onClick={save}>Save changes</Button> : <Pill kind={saved.enabled ? "ok" : "neutral"} dot>{saved.enabled ? "On" : "Off"}</Pill>} />
       {!canEdit && <Note icon="lock">Only owners and admins can change the gateway. You can see the budget and your own spend.</Note>}
-      {canEdit && !view.supportsConditionalSave && <Note icon="lock">Update Portal to edit Gateway settings without overwriting another administrator’s changes.</Note>}
+      {canEdit && !view.supportsConditionalSave && <Note icon="lock">Update Portal to edit AI budget settings without overwriting another administrator’s changes.</Note>}
       {canEdit && (stale || recovery) && <Note icon="warn">
         {recovery === "unknown" ? "Portal did not confirm the save. Your draft was kept. Check the current settings before making another change."
-          : "The saved Gateway settings changed. Your draft was kept. Review the current settings before making another change."}
+          : "The saved AI budget settings changed. Your draft was kept. Review the current settings before making another change."}
         <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
           <Button size="sm" disabled={busy || !view.supportsConditionalSave} onClick={compareCurrent}>Compare with current settings</Button>
           <Button size="sm" disabled={busy} onClick={loadCurrent}>Discard draft and load current settings</Button>
@@ -192,25 +195,11 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
 
       <div class="portal-split">
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-6)", minWidth: 0 }}>
-          <Section title="Gateway">
-            <SettingRow first title="Turn on the org model gateway" sub={saved.enabled ? "Members' agents can use the organisation's models." : "Off: no one can spend through the portal."}
-              control={<Toggle on={draft.enabled} label="Turn on the org model gateway" disabled={!editable} onChange={(v) => set("enabled", v)} />} />
+          <Section title="AI access">
+            <SettingRow first title="Let members use the organisation’s AI models" sub={saved.enabled ? "Members' agents can use the organisation's models." : "Off: no one can spend through the portal."}
+              control={<Toggle on={draft.enabled} label="Let members use the organisation’s AI models" disabled={!editable} onChange={(v) => set("enabled", v)} />} />
             {err(errors.providers) && <div role="alert" class="hint" style={{ color: "var(--danger-ink)" }}>{errors.providers}</div>}
           </Section>
-
-          {canEdit && <Section title="Agent strategy rehearsal" sub="Compare synthetic team results before trying a new strategy.">
-            <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
-              <Button size="sm" onClick={() => setRehearsal(true)}>Open rehearsal file</Button>
-              <Button size="sm" disabled={leaveBlocked || rehearsal} onClick={() => {
-                const current = latestEdit.current;
-                if (current && isDirty(current.draft, current.base)) return;
-                if (!leaveBlocked && !rehearsal && !lock.current && inScope()) s.go("workspaces");
-              }}>Find shared rehearsal reviews</Button>
-            </div>
-            <p class="hint">In Workspaces, choose the team and open Rehearsal reviews. To share a new comparison, open Agent services and prepare it from a service you own.</p>
-            {leaveBlocked && <p class="hint">Finish editing Gateway settings before leaving to find reviews.</p>}
-            {rehearsal && <StrategyRehearsal onClose={() => setRehearsal(false)} />}
-          </Section>}
 
           <Section title="Budgets" sub="in US dollars · leave empty for no limit">
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "var(--sp-35)" }}>
@@ -221,6 +210,9 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
             </div>
           </Section>
 
+          <Fold id="gateway.advanced" title="Advanced tools" sub="Models, providers and rehearsal files."
+            autoOpen={(canEdit && draft.providers.length === 0) || rehearsal || leaveBlocked || (showErrors && (!!err(errors.providers) || !!err(errors.defaultModel) || Object.keys(errors.provider ?? {}).length > 0))}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-6)" }}>
           <Section title="Models" sub="what members can ask for">
             <Field label="Default model" placeholder="e.g. claude-sonnet-5-5" mono disabled={!editable} value={draft.defaultModel} onInput={(v) => set("defaultModel", v)} error={err(errors.defaultModel)}
               hint={err(errors.defaultModel) ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{errors.defaultModel}</span> : undefined} />
@@ -236,12 +228,27 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
                 onChange={patch => setProvider(key, patch)} onRemove={() => removeProvider(key)} />;
             })}
           </Section>
+          {canEdit && <Section title="Agent strategy rehearsal" sub="Compare synthetic team results before trying a new strategy.">
+            <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
+              <Button size="sm" onClick={() => setRehearsal(true)}>Open rehearsal file</Button>
+              <Button size="sm" disabled={leaveBlocked || rehearsal} onClick={() => {
+                const current = latestEdit.current;
+                if (current && isDirty(current.draft, current.base)) return;
+                if (!leaveBlocked && !rehearsal && !lock.current && inScope()) s.go("workspaces");
+              }}>Find shared rehearsal reviews</Button>
+            </div>
+            <p class="hint">In Workspaces, choose the team and open Rehearsal reviews. To share a new comparison, open Agent services and prepare it from a service you own.</p>
+            {leaveBlocked && <p class="hint">Finish editing AI budget settings before leaving to find reviews.</p>}
+            {rehearsal && <StrategyRehearsal onClose={() => setRehearsal(false)} />}
+          </Section>}
+            </div>
+          </Fold>
         </div>
 
         <aside style={{ display: "flex", flexDirection: "column", gap: "var(--sp-5)", minWidth: 0 }} aria-label="Usage this month">
           <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
             <div style={{ display: "flex", alignItems: "baseline", gap: "var(--sp-2)" }}>
-              <span class="cap">{orgCapacity ? "Committed" : "Gateway spend"} in {u.month || "this month"}</span>
+              <span class="cap">{orgCapacity ? "Committed" : "AI spend"} in {u.month || "this month"}</span>
               <span style={{ flex: 1 }} />
               {month.level === "danger" && <Pill kind="danger">Budget reached</Pill>}
               {month.level === "warn" && <Pill kind="warn">Almost used</Pill>}
@@ -250,10 +257,10 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
               <span style={{ fontSize: 26, fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{orgCapacity ? capacityUsd(orgCapacity.committedMicros) : formatUsd(u.spentMicros)}</span>
               <span class="muted" style={{ fontSize: "var(--fs-body)" }}>{monthly > 0 ? `of ${formatUsd(monthly)}` : "no limit set"}</span>
             </div>
-            <Meter pct={month.pct} level={month.level} label={`Monthly budget ${orgCapacity ? "committed" : "recorded Gateway spend"}: ${monthly > 0 ? `${month.pct}%` : "no limit"}`} />
+            <Meter pct={month.pct} level={month.level} label={`Monthly budget ${orgCapacity ? "committed" : "recorded AI spend"}: ${monthly > 0 ? `${month.pct}%` : "no limit"}`} />
             {orgCapacity ? <><CapacityDetail capacity={orgCapacity} />
               {orgCapacity.bookedEstimatedMicros === undefined && <span class="muted">The booked estimate breakdown isn’t available.</span>}</> :
-              <p class="muted">Shared budget availability isn’t available on this Portal. Only recorded Gateway spend is shown.</p>}
+              <p class="muted">Shared budget availability isn’t available on this Portal. Only recorded AI spend is shown.</p>}
             <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{plural(u.requests, "request")} · {formatTokens(u.inputTokens)} in / {formatTokens(u.outputTokens)} out</div>
             <div><Button size="sm" onClick={onRefresh} disabled={refreshing}>Refresh capacity</Button></div>
           </Card>
@@ -272,11 +279,11 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
 
       <Section title="Usage by workspace" sub={u.month} >
         {rows.list.length === 0 && !rows.none && u.byWorkspace.length === 0 ? (
-          <EmptyState icon="chart" title="No usage yet" sub="Spend appears here as members' agents use the gateway." />
+          <EmptyState icon="chart" title="No usage yet" sub="Spend appears here as members' agents use AI models." />
         ) : (
           <Table rows={[...rows.list.map((r) => ({ key: r.id, id: r.id as string | null, name: r.name, w: r.w, capacity: r.capacity })), ...(rows.none ? [{ key: "none", id: null as string | null, name: "No workspace", w: rows.none, capacity: undefined }] : [])]} columns={[
             { key: "n", title: "Workspace", render: (r) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{r.name}</b> },
-            { key: "s", title: "Gateway spend", width: 128, align: "right", render: (r) => <span class="num">{formatUsd(r.w?.spentMicros ?? 0)}</span> },
+            { key: "s", title: "AI spend", width: 128, align: "right", render: (r) => <span class="num">{formatUsd(r.w?.spentMicros ?? 0)}</span> },
             { key: "t", title: "Tokens in / out", width: 150, align: "right", render: (r) => <span class="num muted">{formatTokens(r.w?.inputTokens ?? 0)} / {formatTokens(r.w?.outputTokens ?? 0)}</span> },
             { key: "r", title: "Requests", width: 90, align: "right", render: (r) => <span class="num muted">{r.w?.requests ?? 0}</span> },
             { key: "b", title: "Budget (USD)", width: 170, render: (r) => {
@@ -289,7 +296,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
                   <input class="inp num" aria-label={`Monthly budget for ${r.name}, in dollars`} placeholder="No limit" inputMode="decimal" disabled={!editable} value={draft.workspaceUsd[id] ?? ""}
                     onInput={(e) => set("workspaceUsd", { ...draft.workspaceUsd, [id]: (e.target as HTMLInputElement).value })}
                     style={{ width: 110, boxShadow: err(errors.workspaces?.[id]) ? "0 0 0 1.5px var(--danger)" : undefined }} />
-                  {used.level !== "none" && <Meter pct={used.pct} level={used.level} label={`${r.name} budget ${r.capacity ? "committed" : "recorded Gateway spend"}: ${used.pct}%`} />}
+                  {used.level !== "none" && <Meter pct={used.pct} level={used.level} label={`${r.name} budget ${r.capacity ? "committed" : "recorded AI spend"}: ${used.pct}%`} />}
                   {r.capacity && <CapacityDetail capacity={r.capacity} />}
                 </div>
               );
@@ -314,9 +321,9 @@ function BudgetComparison({ base, current, draft, workspaces }: {
     })),
   ].map(r => ({ ...r, amount: dollarsToMicros(r.draft) })).filter(r => r.reviewed !== r.saved || r.amount !== r.saved);
   const budget = (amount: number | null) => amount === null ? "Invalid amount" : amount === 0 ? "No limit" : formatUsd(amount);
-  return <Section title="Compare Gateway budgets" sub="Read-only. This comparison does not apply your draft or show provider settings.">
+  return <Section title="Compare AI budgets" sub="Read-only. This comparison does not apply your draft or show provider settings.">
     {rows.length ? <div style={{ overflowX: "auto" }}>
-      <table aria-label="Gateway budget comparison" style={{ width: "100%", textAlign: "left" }}>
+      <table aria-label="AI budget comparison" style={{ width: "100%", textAlign: "left" }}>
         <thead><tr><th scope="col">Budget</th><th scope="col">Previously reviewed</th><th scope="col">Saved on Portal</th><th scope="col">Your draft</th></tr></thead>
         <tbody>{rows.map(r => <tr key={r.id}><th scope="row">{r.name}</th><td>{budget(r.reviewed)}</td><td>{budget(r.saved)}</td><td>{budget(r.amount)}</td></tr>)}</tbody>
       </table>

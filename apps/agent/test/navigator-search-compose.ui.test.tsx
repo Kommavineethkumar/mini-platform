@@ -5,10 +5,16 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ConvList } from "../src/ui/Chat";
 import type { Controller, UiState } from "../src/ui/controller";
 
+/** The value, or the test fails here saying it was missing. */
+function must<T>(value: T | null | undefined, what = "value"): T {
+  if (value === null || value === undefined) throw new Error(`Missing: ${what}`);
+  return value;
+}
+
 let root: HTMLDivElement;
 beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); root = document.createElement("div"); document.body.appendChild(root); });
 afterEach(() => { render(null, root); root.remove(); vi.useRealTimers(); });
-const field = () => root.querySelector<HTMLInputElement>('[aria-label="Search chats"]')!;
+const field = () => must(root.querySelector<HTMLInputElement>('[aria-label="Search chats"]'), "search field");
 const type = (v: string) => { field().value = v; field().dispatchEvent(new Event("input", { bubbles: true })); };
 const compose = (type: "compositionstart" | "compositionend") => { field().dispatchEvent(new CompositionEvent(type, { bubbles: true })); };
 const advance = () => act(async () => { await vi.advanceTimersByTimeAsync(400); });
@@ -47,8 +53,7 @@ it.each(["editing", "composing"] as const)("retires a Navigator chat hit before 
   const { open, picked, show, publish } = setup();
   await act(() => show());
   await act(() => type("review"));
-  const previous = root.querySelector<HTMLButtonElement>("button.hit")!;
-  expect(previous).not.toBeNull();
+  const previous = must(root.querySelector<HTMLButtonElement>("button.hit"), "first hit");
   await act(() => {
     if (kind === "editing") type("replaced");
     else compose("compositionstart");
@@ -58,14 +63,13 @@ it.each(["editing", "composing"] as const)("retires a Navigator chat hit before 
   expect(picked).not.toHaveBeenCalled();
   await act(() => { field().value = "確認メモ"; compose("compositionend"); });
   await act(() => publish("確認メモ"));
-  const fresh = root.querySelector<HTMLButtonElement>("button.hit")!;
-  expect(fresh).not.toBeNull();
+  const fresh = must(root.querySelector<HTMLButtonElement>("button.hit"), "fresh hit");
   await act(() => fresh.click());
   expect(open).toHaveBeenCalledExactlyOnceWith("fixture");
   expect(picked).toHaveBeenCalledOnce();
 });
 
-const projectPicker = () => root.querySelector<HTMLSelectElement>('select[aria-label="Project"]')!;
+const projectPicker = () => must(root.querySelector<HTMLSelectElement>('select[aria-label="Project"]'), "project picker");
 const chooseProject = (value: string) => {
   const picker = projectPicker();
   picker.value = value;

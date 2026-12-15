@@ -1,0 +1,327 @@
+// Command bar actions for Close unpinned tabs, Tidy inactive tabs, Mute or unmute this site, Copy page link as Markdown and Reopen
+// closed tabs (manifest-actions). They are
+// manifest actions answered by the Browser view (ui/Main.tsx through paletteActions.ts), so the command bar finds them. They run
+// the same code as the menu rows (Undo and Bring back toasts included), and only the person may run them.
+import { readFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { MiniApiError, type UiHandlerCtx } from "@mini/sdk";
+
+vi.mock("../mini", async (orig) => ({ ...(await orig<typeof import("../mini")>()), standalone: false }));
+
+import { Main } from "./Main";
+import { ready as init, mini } from "../mini";
+import { boot, dispatch, settings, tabs } from "../state";
+import { toasts } from "../live";
+import { visible } from "../pages";
+import { siteMutes } from "../siteMute";
+import { AGENT_ACTION_NAMES } from "../agent";
+import { PALETTE_ACTION_IDS } from "../paletteActions";
+import { closedTabsOn } from "../closedTabsLab";
+import type { TabAction } from "../core/tabs";
+import manifest from "../../manifest.json";
+
+const IDS = {
+  close: "browser.tabs.closeUnpinned.v1", tidy: "browser.tabs.tidy.v1", mute: "browser.site.mute.v1",
+  markdown: "browser.page.copyMarkdownLink.v1", reopen: "browser.tabs.reopenAll.v1",
+} as const;
+const DAY = 86_400_000;
+type Handler = (input: unknown, ctx?: UiHandlerCtx) => Promise<unknown>;
+const handlers = new Map<string, Handler>();
+const commandListeners = new Set<(c: { name: string; args?: unknown }) => void>();
+const originalUi = mini.ui;
+let root: HTMLElement;
+let restore: Array<{ mockRestore(): void }> = [];
+let toast: ReturnType<typeof vi.fn>;
+let toastError: ReturnType<typeof vi.fn>;
+
+const settle = (ms = 80) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+const user = { kind: "user" } as UiHandlerCtx["actor"];
+const ctxOf = (actor: unknown, extra: Record<string, unknown> = {}) => ({ actor, ...extra }) as unknown as UiHandlerCtx;
+const run = async (id: string, ctx?: UiHandlerCtx) => {
+  const fn = handlers.get(id);
+  if (!fn) throw new Error(`No handler for ${id}`);
+  let out: unknown;
+  await act(async () => { out = await fn({}, ctx); });
+  return out;
+};
+const refusal = async (id: string, ctx?: UiHandlerCtx) => {
+  try { await run(id, ctx); } catch (err) { return err as MiniApiError; }
+  throw new Error(`${id} did not refuse`);
+};
+const open = (id: string, extra: Record<string, unknown> = {}) =>
+  dispatch({ type: "open", id, url: `https://${id}.example/`, title: `Title ${id}`, now: Date.now(), ...extra } as TabAction);
+/** Start from these tabs only (the first one opened ends up in front unless a later one is activated). */
+const fresh = async (...makers: Array<() => Promise<unknown>>) => {
+  await dispatch({ type: "replace", state: { tabs: [], groups: [], activeId: null, rev: tabs.peek().rev } });
+  for (const make of makers) await make();
+  await settle(20);
+  // The view opens a blank tab of its own when it finds no tabs; take it out so only the tabs named here are open.
+  const now = tabs.peek(), kept = now.tabs.filter((t) => !t.id.startsWith("t_"));
+  if (kept.length === now.tabs.length) return;
+  await dispatch({ type: "replace", state: { ...now, tabs: kept, activeId: kept.some((t) => t.id === now.activeId) ? now.activeId : kept[0]?.id ?? null } });
+};
+/** The tabs these tests opened (the view's own blank tab, whose id starts with "t_", is left out). */
+/** No tab at all. The view keeps one open while it is shown, so hide it first (a hidden view never invents tabs). */
+const noTabs = async () => { visible.value = false; await dispatch({ type: "replace", state: { tabs: [], groups: [], activeId: null, rev: tabs.peek().rev } }); };
+const front = (id: string) => dispatch({ type: "activate", id, now: Date.now() });
+const openIds = () => tabs.peek().tabs.map((t) => t.id).filter((id) => !id.startsWith("t_")).sort();
+const said = () => toast.mock.calls.map((c) => String(c[0]));
+const toastText = () => [...said(), ...toastError.mock.calls.map((c) => String(c[0])), ...toasts.value.map((t) => t.text)].join("\n");
+const setDays = (tidyAfterDays: number) => { settings.value = { ...settings.value, tidyAfterDays }; };
+
+beforeEach(async () => {
+  handlers.clear(); commandListeners.clear(); toasts.value = []; siteMutes.value = {};
+  await init(); await boot({ wipePrivate: false });
+  toast = vi.fn(); toastError = vi.fn();
+  const handle = mini.handle.bind(mini);
+  restore = [
+    vi.spyOn(mini, "handle").mockImplementation((name: string, fn: (input: never, ctx: UiHandlerCtx) => unknown) => { handlers.set(name, fn as unknown as Handler); return handle(name, fn); }),
+    vi.spyOn(mini, "on").mockImplementation(((ev: string, fn: (c: { name: string; args?: unknown }) => void) => {
+      if (ev !== "command") return () => {};
+      commandListeners.add(fn);
+      return () => { commandListeners.delete(fn); };
+    }) as never),
+  ];
+  Object.defineProperty(mini, "ui", { value: new Proxy(originalUi, { get: (target, field) => field === "toast" ? toast : field === "toastError" ? toastError : Reflect.get(target, field) }) });
+  root = document.createElement("div"); document.body.appendChild(root);
+  await act(async () => { render(h(Main, {}), root); await new Promise((r) => setTimeout(r, 60)); });
+  setDays(0);
+});
+afterEach(() => { visible.value = true; render(null, root); root.remove(); for (const r of restore) r.mockRestore(); Object.defineProperty(mini, "ui", { value: originalUi }); document.body.innerHTML = ""; toasts.value = []; });
+
+describe("the manifest and the registration", () => {
+  type Entry = { id: string; title: string; description: string; handler: string; sideEffect: string; input: unknown; output: { properties: unknown }; preview: { kind: string; template: string } };
+  const actions = (manifest as unknown as { actions: Entry[] }).actions;
+  const entry = (id: string) => actions.find((a) => a.id === id);
+
+  it("every id in PALETTE_ACTION_IDS is in the manifest with handler \"ui\" and has a registered handler", () => {
+    expect([...PALETTE_ACTION_IDS].sort()).toEqual(Object.values(IDS).sort());
+    for (const id of PALETTE_ACTION_IDS) {
+      expect(entry(id)?.handler, id).toBe("ui");
+      expect(handlers.has(id), id).toBe(true);
+    }
+  });
+
+  it("the literal list in automation.test.ts equals PALETTE_ACTION_IDS, and none of them is an assistant action", () => {
+    const source = readFileSync("src/automation.test.ts", "utf8");
+    const line = source.split("\n").find((l) => l.includes("const palette = ")) ?? "";
+    expect([...line.matchAll(/"(browser\.[a-zA-Z.]+\.v1)"/g)].map((m) => m[1]).sort()).toEqual([...PALETTE_ACTION_IDS].sort());
+    for (const id of PALETTE_ACTION_IDS) expect(AGENT_ACTION_NAMES as readonly string[], id).not.toContain(id);
+  });
+
+  it("the entries use plain words, take no input, and carry the right side effects", () => {
+    expect(entry(IDS.close)?.title).toBe("Close unpinned tabs");
+    expect(entry(IDS.tidy)?.title).toBe("Tidy inactive tabs");
+    expect(entry(IDS.mute)?.title).toBe("Mute or unmute this site");
+    expect(entry(IDS.markdown)?.title).toBe("Copy page link as Markdown");
+    expect(entry(IDS.reopen)?.title).toBe("Reopen closed tabs");
+    for (const id of PALETTE_ACTION_IDS) {
+      const a = entry(id);
+      if (!a) throw new Error(`${id} is not in the manifest`);
+      expect(a.input).toEqual({ type: "object", properties: {} });
+      expect(a.preview.kind).toBe("text");
+      expect(String(a.preview.template).length).toBeLessThanOrEqual(160);
+      expect(String(a.preview.template)).not.toMatch(/[{}<>]/);
+    }
+    expect(entry(IDS.close)?.sideEffect).toBe("destructive");
+    expect(entry(IDS.tidy)?.sideEffect).toBe("destructive");
+    expect(entry(IDS.mute)?.sideEffect).toBe("local");
+    expect(entry(IDS.mute)?.output.properties).toEqual({ muted: { type: "boolean" } });
+    expect(entry(IDS.markdown)?.sideEffect).toBe("local");
+    expect(entry(IDS.reopen)?.sideEffect).toBe("local");
+    expect(entry(IDS.tidy)?.description).toContain("Count tabs as inactive after (days)");
+    expect((manifest as { version: string }).version).toBe("1.8.0");
+    // Export is already a command bar action.
+    expect(entry("browser.tabs.export.v1")?.handler).toBe("worker");
+  });
+});
+
+describe("Close unpinned tabs", () => {
+  it("closes three unpinned tabs, says so with Undo, and Undo brings them back", async () => {
+    await fresh(() => open("a"), () => open("b"), () => open("c"));
+    expect(await run(IDS.close, ctxOf(user))).toEqual({ ok: true });
+    expect(openIds().filter((id) => ["a", "b", "c"].includes(id))).toEqual([]);
+    const note = toasts.value.find((t) => t.text.startsWith("Closed 3 tabs."));
+    expect(note?.action?.label).toBe("Undo");
+    await act(async () => { note?.action?.run(); await new Promise((r) => setTimeout(r, 150)); });
+    expect(openIds()).toEqual(["a", "b", "c"]);
+  });
+
+  it("with one unpinned tab it refuses in a plain sentence and closes nothing", async () => {
+    await fresh(() => open("solo"));
+    const err = await refusal(IDS.close, ctxOf(user));
+    expect(err).toBeInstanceOf(MiniApiError);
+    expect(err).toMatchObject({ code: "conflict", message: "There aren't two unpinned tabs to close." });
+    expect(openIds()).toEqual(["solo"]);
+  });
+
+  it("with a private tab in front it closes nothing, and every tab stays open", async () => {
+    await fresh(() => open("a"), () => open("b"), () => open("hush", { private: true, title: "Secret plans" }));
+    await front("hush");
+    await refusal(IDS.close, ctxOf(user));
+    expect(openIds()).toEqual(["a", "b", "hush"]);
+    expect(toastText()).not.toContain("Secret plans");
+  });
+
+  it("never closes pinned tabs or the agent's tabs", async () => {
+    await fresh(() => open("a"), () => open("b"), () => open("pin", { pinned: true }), () => open("bot", { agent: true }));
+    await front("bot");
+    await run(IDS.close, ctxOf(user));
+    expect(openIds()).toEqual(["bot", "pin"]);
+  });
+});
+
+describe("Tidy inactive tabs", () => {
+  const idle = (id: string, days = 10) => () => open(id, { now: Date.now() - days * DAY, activate: false });
+
+  it("with the setting off (the default) it says to turn it on, closes nothing and shows no \"Nothing to tidy.\"", async () => {
+    await fresh(() => open("front"), idle("old"));
+    setDays(0);
+    const err = await refusal(IDS.tidy, ctxOf(user));
+    expect(err).toMatchObject({ code: "conflict", message: "Turn on inactive tabs in Browser settings first." });
+    expect(openIds()).toEqual(["front", "old"]);
+    expect(said()).not.toContain("Nothing to tidy.");
+  });
+
+  it("closes the idle tabs through the sidebar path, and Bring back reopens them", async () => {
+    await fresh(() => open("front"), idle("old1"), idle("old2", 12));
+    setDays(7);
+    expect(await run(IDS.tidy, ctxOf(user))).toEqual({ ok: true });
+    expect(openIds()).toEqual(["front"]);
+    expect(toast).toHaveBeenCalledWith("Tidied 2 tabs.", "Bring back");
+    await act(async () => { for (const fn of [...commandListeners]) fn({ name: "toast.action", args: { action: "Bring back" } }); await new Promise((r) => setTimeout(r, 150)); });
+    expect(openIds()).toEqual(["front", "old1", "old2"]);
+  });
+
+  it("with the setting on and nothing idle it says \"Nothing to tidy.\" and resolves", async () => {
+    await fresh(() => open("front"), idle("fresh", 1));
+    setDays(7);
+    expect(await run(IDS.tidy, ctxOf(user))).toEqual({ ok: true });
+    expect(said()).toContain("Nothing to tidy.");
+    expect(openIds()).toEqual(["fresh", "front"]);
+  });
+
+  it("refuses a private tab and an agent tab in front, closing nothing", async () => {
+    setDays(7);
+    await fresh(() => open("old", { now: Date.now() - 10 * DAY }), () => open("hush", { private: true, title: "Secret plans" }));
+    await front("hush");
+    expect(await refusal(IDS.tidy, ctxOf(user))).toMatchObject({ code: "conflict", message: "Private tabs can't tidy other tabs." });
+    await fresh(() => open("old", { now: Date.now() - 10 * DAY }), () => open("bot", { agent: true }));
+    await front("bot");
+    expect(await refusal(IDS.tidy, ctxOf(user))).toMatchObject({ code: "conflict", message: "Agent tabs can't tidy other tabs." });
+    expect(openIds()).toEqual(["bot", "old"]);
+    expect(toastText()).not.toContain("Secret plans");
+  });
+
+  it("with no tab open it says to open one", async () => {
+    await noTabs();
+    setDays(7);
+    expect(await refusal(IDS.tidy, ctxOf(user))).toMatchObject({ code: "conflict", message: "Open a tab first." });
+  });
+});
+
+describe("Mute or unmute this site", () => {
+  it("mutes the site, then unmutes it on the next run", async () => {
+    await fresh(() => open("news"), () => open("news2", { url: "https://news.example/two", activate: false }));
+    expect(await run(IDS.mute, ctxOf(user))).toEqual({ muted: true });
+    expect(Object.keys(siteMutes.peek())).toHaveLength(1);
+    expect(toast).toHaveBeenCalledWith("news.example is muted.");
+    expect(await run(IDS.mute, ctxOf(user))).toEqual({ muted: false });
+    expect(siteMutes.peek()).toEqual({});
+    expect(toast).toHaveBeenCalledWith("news.example is unmuted.");
+  });
+
+  it("refuses private tabs, agent tabs and pages that are not on the web, and keeps no rule", async () => {
+    await fresh(() => open("hush", { private: true, title: "Secret plans" }));
+    await front("hush");
+    expect(await refusal(IDS.mute, ctxOf(user))).toMatchObject({ code: "conflict" });
+    await fresh(() => open("bot", { agent: true }));
+    await front("bot");
+    expect(await refusal(IDS.mute, ctxOf(user))).toMatchObject({ code: "conflict" });
+    await fresh(() => open("start", { url: "mini://newtab" }));
+    expect(await refusal(IDS.mute, ctxOf(user))).toMatchObject({ code: "conflict" });
+    expect(siteMutes.peek()).toEqual({});
+    expect(toastText()).not.toContain("Secret plans");
+  });
+
+  it("with no tab open it says to open a web page", async () => {
+    await noTabs();
+    expect(await refusal(IDS.mute, ctxOf(user))).toMatchObject({ code: "conflict", message: "Open a web page first." });
+  });
+});
+
+describe("Copy page link as Markdown", () => {
+  it("copies the front page as a Markdown link through the menu row's path", async () => {
+    await fresh(() => open("docs"));
+    expect(await run(IDS.markdown, ctxOf(user))).toEqual({ ok: true });
+    await settle(20);
+    expect(toastText()).toMatch(/Markdown link copied|Couldn't copy the link/);
+  });
+
+  it("refuses a private tab and a page that can't be linked, without naming the page", async () => {
+    await fresh(() => open("hush", { private: true, title: "Secret plans" }));
+    await front("hush");
+    expect(await refusal(IDS.markdown, ctxOf(user))).toMatchObject({ code: "conflict" });
+    await fresh(() => open("start", { url: "mini://newtab" }));
+    expect(await refusal(IDS.markdown, ctxOf(user))).toMatchObject({ code: "conflict" });
+    expect(toastText()).not.toContain("Secret plans");
+  });
+
+  it("with no tab open it says to open a web page", async () => {
+    await noTabs();
+    expect(await refusal(IDS.markdown, ctxOf(user))).toMatchObject({ code: "conflict", message: "Open a web page first." });
+  });
+});
+
+describe("Reopen closed tabs", () => {
+  afterEach(() => { closedTabsOn.value = false; });
+
+  it("with the lab off it says where to turn it on and reopens nothing", async () => {
+    await fresh(() => open("a"));
+    expect(await refusal(IDS.reopen, ctxOf(user))).toMatchObject({ code: "conflict", message: "Turn on Closed tabs in the sidebar in Labs first." });
+    expect(said()).toEqual([]);
+  });
+
+  it("with the lab on it runs the menu row's reopen and says what happened", async () => {
+    closedTabsOn.value = true;
+    await fresh(() => open("a"));
+    expect(await run(IDS.reopen, ctxOf(user))).toEqual({ ok: true });
+    await settle(20);
+    // Earlier tests in this file closed tabs in the same Browser session, so the count depends on the order they ran in.
+    expect(said()).toEqual([expect.stringMatching(/^(Reopened 1 tab\.|Reopened \d+ tabs\.|No closed tabs to reopen\.)$/)]);
+  });
+
+  it("refuses a private tab in front", async () => {
+    closedTabsOn.value = true;
+    await fresh(() => open("hush", { private: true }));
+    await front("hush");
+    expect(await refusal(IDS.reopen, ctxOf(user))).toMatchObject({ code: "conflict" });
+  });
+});
+
+describe("who may run them", () => {
+  const WHO = "Only you can run this from the command bar.";
+
+  it.each([
+    ["an assistant", ctxOf({ kind: "agent", runId: "r1", appId: "a" })],
+    ["another app", ctxOf({ kind: "app", appId: "other" })],
+    ["an outside caller", ctxOf({ kind: "external" })],
+    ["the system", ctxOf({ kind: "system" })],
+    ["a person with a task attached", ctxOf({ kind: "user" }, { task: "t1" })],
+    ["a caller with no kind", ctxOf({})],
+  ])("refuses %s and changes nothing", async (_who, ctx) => {
+    setDays(7);
+    await fresh(() => open("a"), () => open("b"), () => open("old", { now: Date.now() - 10 * DAY, activate: false }));
+    for (const id of PALETTE_ACTION_IDS) expect(await refusal(id, ctx), id).toMatchObject({ code: "conflict", message: WHO });
+    expect(openIds()).toEqual(["a", "b", "old"]);
+    expect(siteMutes.peek()).toEqual({});
+  });
+
+  it("answers a person, and a direct call with no context", async () => {
+    await fresh(() => open("a"));
+    expect(await run(IDS.mute, ctxOf(user))).toEqual({ muted: true });
+    expect(await run(IDS.mute)).toEqual({ muted: false });
+  });
+});

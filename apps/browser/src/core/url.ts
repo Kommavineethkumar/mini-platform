@@ -1,5 +1,5 @@
 // Omnibox parsing: URL vs search vs internal page.
-import type { SearchEngine } from "./types";
+import type { CustomSearch, SearchChoice, SearchEngine } from "./types";
 
 export interface ParsedUrl { href: string; protocol: string; host: string; pathname: string; search: string }
 
@@ -169,7 +169,8 @@ export const SEARCH_URLS: Record<SearchEngine, string> = {
 const SEARCH_NAMES: Record<SearchEngine, string> = { duckduckgo: "DuckDuckGo", google: "Google", bing: "Bing" };
 
 /** The engine's plain name for words on screen, or "the web" when the saved value is not one we know. */
-export function searchName(engine: SearchEngine): string {
+export function searchName(engine: SearchChoice): string {
+  if (typeof engine === "object" && engine !== null) return engine.name || "the web";
   return Object.hasOwn(SEARCH_NAMES, engine) ? SEARCH_NAMES[engine] : "the web";
 }
 
@@ -188,8 +189,41 @@ const IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 const DOMAIN_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/i;
 const LOCAL_SUFFIX_RE = /\.(?:local|localhost|test|internal|lan|home)$/i;
 
-export function searchUrl(query: string, engine: SearchEngine = "duckduckgo"): string {
+export function searchUrl(query: string, engine: SearchChoice = "duckduckgo"): string {
+  // A person's own engine gets standard encoding; a function replacement keeps `$` in the words from being read as a pattern.
+  if (typeof engine === "object" && engine !== null) return engine.template.replaceAll("%s", () => encodeURIComponent(query));
   return SEARCH_URLS[engine] + encodeURIComponent(query).replace(/%20/g, "+");
+}
+
+const CUSTOM_ADDRESS_MAX = 500;
+const CUSTOM_NAME_MAX = 40;
+// Plain ASCII names only (xn-- for other scripts): no parser's own host rules, or a width-folded digit, can change the answer.
+const CUSTOM_HOST_RE = /^([a-z0-9._-]+)(?::(\d{1,5}))?$/i;
+
+/**
+ * A search engine the person typed in: a name and an https address with `%s` (one to three times) where the words go.
+ * Null for anything else: other schemes, credentials, a fragment, spaces, an IP, local or one-word host, a bad port.
+ * The same answer with or without a global URL, so the host is checked here and not left to the parser.
+ */
+export function parseCustomSearch(name: unknown, address: unknown): CustomSearch | null {
+  if (typeof name !== "string" || typeof address !== "string") return null;
+  const template = address.trim();
+  if (template.length > CUSTOM_ADDRESS_MAX || /[\s\\#]|\p{Cc}/u.test(template)) return null;
+  const marks = template.split("%s").length - 1;
+  if (marks < 1 || marks > 3 || !/^https:\/\//i.test(template)) return null;
+  const authority = template.slice("https://".length).replace(/[/?#].*$/, "");
+  if (authority.includes("@") || authority.includes("%s")) return null;
+  if (parseUrl(template)?.protocol !== "https:") return null;
+  // The host and port come from what was typed (an empty one, `%`, a bad character or a port past 65535 is refused here).
+  const hostPort = CUSTOM_HOST_RE.exec(authority);
+  if (!hostPort) return null;
+  const [, rawHost = "", port] = hostPort;
+  if (port !== undefined && (Number(port) < 1 || Number(port) > 65535)) return null;
+  const hostname = rawHost.toLowerCase().replace(/\.+$/, "");
+  // A last label that starts with a digit is a number in some spelling (127.1, 0x7f.1), never a real top-level name.
+  if (!hostname || hostname.split(".").some((label) => !label) || isLocalHost(hostname) || /(?:^|\.)\d[^.]*$/.test(hostname)) return null;
+  const cleaned = Array.from(name.replace(/\p{Cc}/gu, " ").trim()).slice(0, CUSTOM_NAME_MAX).join("").trim();
+  return { name: cleaned || displayHost(`https://${hostname}/`), template };
 }
 
 /** Split "host[:port]" out of an authority-like string (no scheme). Returns the bare host. */
@@ -232,7 +266,7 @@ export const isInternal = (url: string) => internalPage(url) !== null;
  * - explicit HTTP(S) URLs allow spaces after the authority. Other text with spaces is a search.
  * - javascript:, data:, file: ... -> search (never navigated to)
  */
-export function parseInput(raw: string, engine: SearchEngine = "duckduckgo"): Parsed {
+export function parseInput(raw: string, engine: SearchChoice = "duckduckgo"): Parsed {
   const query = raw.trim();
   if (!query) return { kind: "empty" };
   const search = (): Parsed => ({ kind: "search", url: searchUrl(query, engine), query });

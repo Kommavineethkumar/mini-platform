@@ -43,6 +43,24 @@ describe("browser.tabs.list.v1", () => {
   it("is empty with nothing stored", async () => {
     expect(await worker["browser.tabs.list.v1"]({}, ctx())).toEqual({ tabs: [] });
   });
+  it("gives every tab a group key: the name, or null when ungrouped or the group is gone", async () => {
+    const state: TabsState = {
+      ...tabsState,
+      tabs: [
+        ...tabsState.tabs,
+        { id: "lost", url: "https://c.example/", title: "C", group: "gone", pinned: false, private: false, agent: false, lastActive: 8 },
+        { id: "z", url: "https://d.example/", title: "D", group: "g1", pinned: false, private: false, agent: false, lastActive: 9, snoozedUntil: 10 },
+      ],
+    };
+    const out = await worker["browser.tabs.list.v1"]({}, ctx({ [KV.tabs]: state }));
+    expect(Object.fromEntries(out.tabs.map((t) => [t.id, t.group]))).toEqual({ a: "Research", ag: null, lost: null, z: "Research" });
+    expect(out.tabs.every((t) => "group" in t)).toBe(true);
+  });
+  it("documents the group key in the manifest's output schema", async () => {
+    const { default: manifest } = await import("../manifest.json");
+    const action = manifest.actions.find((a: { id: string }) => a.id === "browser.tabs.list.v1") as { output: { properties: { tabs: { items: { properties: Record<string, unknown> } } } } };
+    expect(Object.keys(action.output.properties.tabs.items.properties)).toEqual(expect.arrayContaining(["id", "title", "group"]));
+  });
 });
 
 describe("browser.tabs.export.v1", () => {
@@ -337,10 +355,23 @@ describe("browser.tabs.group.v1", () => {
     const c = ctx({ [KV.tabs]: many });
     const out = await worker["browser.tabs.group.v1"]({}, c);
     expect(out.tabs.map((t) => t.id)).toEqual(["a", "b", "c"]);
-    expect(out.tabs[0]).toEqual({ id: "a", title: "A", host: "a.example", group: "Research", pinned: false, agent: false });
+    expect(out.tabs[0]).toEqual({ id: "a", title: "A", host: "a.example", group: "Research", pinned: false, agent: false, duplicateOf: null });
     expect(JSON.stringify(out)).not.toMatch(/token=1|secret\.example|s\.example/);
     expect(out.applied).toEqual({ grouped: 0, ungrouped: 0, skipped: [] });
     expect(c.kv.get(KV.tabs)).toBe(many); // nothing written
+  });
+  it("names the twin a duplicate tab could close in favour of, by id only", async () => {
+    const twins: TabsState = {
+      rev: 1, activeId: "b", groups: [],
+      tabs: [
+        { id: "a", url: "https://a.example/doc?token=9&utm_source=x", title: "Doc", group: null, pinned: false, private: false, agent: false, lastActive: 1 },
+        { id: "b", url: "https://a.example/doc?token=9#part", title: "Doc", group: null, pinned: false, private: false, agent: false, lastActive: 2 },
+        { id: "p", url: "https://a.example/doc?token=9", title: "Doc", group: null, pinned: false, private: true, agent: false, lastActive: 3 },
+      ],
+    };
+    const out = await worker["browser.tabs.group.v1"]({}, ctx({ [KV.tabs]: twins }));
+    expect(out.tabs.map((t) => [t.id, t.duplicateOf])).toEqual([["a", "b"], ["b", null]]);
+    expect(JSON.stringify(out)).not.toMatch(/token=9|\/doc/);
   });
   it("files tabs into a new group and an existing one, and says what it skipped", async () => {
     const c = ctx({ [KV.tabs]: many });

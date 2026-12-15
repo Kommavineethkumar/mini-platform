@@ -258,7 +258,6 @@
     },
     "apps/portal/src/portal.css": {
       "color": 2,
-      "fontSize": 8,
       "radius": 4,
       "spacing": 18,
       "shadow": 10,
@@ -294,7 +293,7 @@
       "spacing": 1
     },
     "apps/portal/src/sections/Devices.tsx": {
-      "fontSize": 5,
+      "fontSize": 3,
       "spacing": 1
     },
     "apps/portal/src/sections/DocumentReviews.tsx": {
@@ -346,9 +345,9 @@
     },
     "apps/portal/src/sections/Overview.tsx": {
       "color": 5,
-      "fontSize": 2,
+      "fontSize": 1,
       "radius": 1,
-      "spacing": 4
+      "spacing": 3
     },
     "apps/portal/src/sections/PartnerReview.tsx": {
       "fontSize": 1,

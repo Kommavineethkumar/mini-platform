@@ -1,0 +1,183 @@
+// @vitest-environment happy-dom
+// The calm top bar (declutter WP-1): fewer things show at rest, and every one of them stays reachable. Inbox, the pane count,
+// Edit layout, View options (now the title ▾), More actions, Controls and the agent are in the DOM and take focus at rest, even
+// those that rest quiet until the band is hovered; the Layout picker has Panes and Edit layout rows; the status slot shows one
+// item and "N more", which opens Controls at Now with the rest; the Controls name says what is on.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { Frame } from "./Frame";
+import { apps, focusedId, layout, sidebarCollapsed, sidebarSheet, winW } from "../state/store";
+import { presenting } from "../state/audience";
+import { statusItems, type ShownStatus } from "../state/status";
+import { savedLayouts, type SavedLayout } from "../state/savedLayouts";
+import { rankStatus, slotStatus } from "./TopBand";
+import { must } from "../testSupport";
+vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
+vi.mock("./Panes", () => ({ Panes: () => null, isInteracting: () => false, ViewBody: () => null, PaneHeader: () => null, dropHoverSignal: { value: null }, startSoloMove: () => {} }));
+vi.mock("./layer/FrameLayer", () => ({ FrameLayer: () => null }));
+
+const APP = "dev.test.notes";
+const ACTIONS = [
+  { id: "notes.new.v1", title: "New note", sideEffect: "local", handler: "worker" },
+  { id: "notes.pin.v1", title: "Pin", sideEffect: "local", handler: "worker" },
+  { id: "notes.share.v1", title: "Share", sideEffect: "local", handler: "worker" },
+];
+const TOPBAR = [
+  { id: "new", title: "New note", icon: "plus", action: "notes.new.v1" },
+  { id: "pin", title: "Pin", icon: "pin", action: "notes.pin.v1" },
+  { id: "share", title: "Share", icon: "send", action: "notes.share.v1" },
+];
+const app = (id: string, name: string, extra: Record<string, unknown> = {}) =>
+  ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, category: "productivity", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, surface: "pane" }], ...extra } });
+const status = (appId: string, at: number, text: string): ShownStatus => ({ appId, icon: "clock", text, at } as ShownStatus);
+
+let root: HTMLElement;
+beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  localStorage.clear();
+  apps.value = [app(APP, "Notes", { actions: ACTIONS, topbar: { actions: TOPBAR } }), app("dev.test.timer", "Timer"), app("dev.test.music", "Music")] as never;
+  winW.value = 1400; sidebarCollapsed.value = false; sidebarSheet.value = false;
+  layout.value = { mode: 1, items: [{ id: "v1", appId: APP, viewId: "main", slot: "pane" }] } as never;
+  focusedId.value = "v1";
+  root = document.createElement("div"); document.body.appendChild(root);
+});
+afterEach(() => {
+  act(() => render(null, root)); root.remove(); document.getElementById("mini-overlay-root")?.remove();
+  statusItems.value = {}; presenting.value = false; savedLayouts.value = [];
+  apps.value = []; layout.value = { mode: 1, items: [] } as never; focusedId.value = null;
+  vi.unstubAllGlobals(); vi.clearAllMocks();
+});
+
+const mount = () => act(() => render(h(Frame, {}), root));
+const band = () => must(root.querySelector<HTMLElement>(".topband"), "top band");
+/** In the DOM, not hidden or disabled, and it takes the keyboard. */
+const reachable = (el: HTMLElement | null, what: string) => {
+  const b = must(el, what);
+  expect(b.closest("[hidden], [inert], [aria-hidden='true']"), what).toBeNull();
+  expect(b.hasAttribute("disabled"), what).toBe(false);
+  act(() => b.focus());
+  expect(document.activeElement, what).toBe(b);
+};
+
+describe("the top bar at rest", () => {
+  it("keeps every control in the DOM and focusable, the quiet ones included", () => {
+    mount();
+    const b = band();
+    reachable(b.querySelector(".tb-inbox"), "Inbox");
+    const panes = b.querySelector<HTMLElement>('.tb-layouts .ib[aria-label="2 panes"]');
+    reachable(panes, "Panes");
+    expect(must(panes, "panes").closest("[data-rest]")?.getAttribute("data-rest")).toBe("hover");
+    const edit = b.querySelector<HTMLElement>(".tb-edit");
+    reachable(edit, "Edit layout");
+    expect(must(edit, "edit").closest("[data-rest]")?.getAttribute("data-rest")).toBe("hover");
+    reachable(b.querySelector('.tb-view button[aria-label="View options"]'), "View options");
+    reachable(b.querySelector('[data-tbact="more"]'), "More actions");
+    reachable(b.querySelector('[data-testid="topbar-controls"]'), "Controls");
+    reachable(b.querySelector('button[aria-label="Open agent panel"]'), "Agent");
+    // Quiet controls fade in when the region is hovered or focused: the regions say so.
+    expect(must(b.querySelector(".tb-right"), "right").hasAttribute("data-rest-scope")).toBe(true);
+    expect(must(b.querySelector(".tb-center"), "centre").hasAttribute("data-rest-scope")).toBe(true);
+  });
+
+  it("puts View options beside the title as ▾, so the right side keeps one ⋯", () => {
+    mount();
+    const b = band();
+    expect(b.querySelector(".tb-right .tb-view")).toBeNull();
+    expect(b.querySelector(".tb-lead .tb-view")).not.toBeNull();
+    // Two app actions in a wide window; the third waits behind More actions, with a quiet count beside it.
+    expect(b.querySelectorAll(".tb-acts button[data-tbact]:not([data-tbact='more'])")).toHaveLength(2);
+    expect(b.querySelector(".tb-acts .quiet-n")?.textContent).toBe("1");
+  });
+
+  it("shows the pane count and Edit layout without hover while they are in use", () => {
+    layout.value = { mode: 2, items: [{ id: "v1", appId: APP, viewId: "main", slot: "pane" }, { id: "v2", appId: "dev.test.timer", viewId: "main", slot: "pane" }] } as never;
+    mount();
+    const panes = must(band().querySelector<HTMLElement>('.tb-layouts .ib[aria-label="1 pane"]'), "1 pane");
+    expect(panes.closest("[data-rest]")).toBeNull();
+  });
+
+  it("has Panes and Edit layout rows at the top of the Layout picker", () => {
+    mount();
+    act(() => must(band().querySelector<HTMLButtonElement>(".lp-btn"), "Layout picker").click());
+    const picker = must(document.querySelector<HTMLElement>('[role="menu"][aria-label="Arrange and saved layouts"]'), "picker");
+    expect(picker.querySelectorAll(".lp-panes .ib")).toHaveLength(3);
+    const rows = [...picker.querySelectorAll<HTMLElement>('[role="menuitem"].mi')];
+    expect(rows[0]?.textContent).toContain("Edit layout");
+  });
+});
+
+describe("saved layouts in the Layout picker", () => {
+  const saved = (n: number): SavedLayout => ({ id: `s${n}`, name: `Layout ${n}`, kind: n === 7 ? "recipe" : "structure", pinned: false, mode: 1, weights: [1], createdAt: n, updatedAt: n } as SavedLayout);
+  const openPicker = () => {
+    mount();
+    act(() => must(band().querySelector<HTMLButtonElement>(".lp-btn"), "Layout picker").click());
+    return must(document.querySelector<HTMLElement>('[role="menu"][aria-label="Arrange and saved layouts"]'), "picker");
+  };
+  const names = (p: HTMLElement) => [...p.querySelectorAll(".lp-saved .lp-name")].map((e) => e.textContent);
+  const more = (p: HTMLElement) => [...p.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("More…"));
+
+  it("shows the first five, and More… shows the rest (recipes too) in place", () => {
+    savedLayouts.value = [1, 2, 3, 4, 5, 6, 7].map(saved);
+    const p = openPicker();
+    expect(names(p)).toEqual(["Layout 1", "Layout 2", "Layout 3", "Layout 4", "Layout 5"]);
+    act(() => must(more(p), "More…").click());
+    expect(names(p)).toEqual(["Layout 1", "Layout 2", "Layout 3", "Layout 4", "Layout 5", "Layout 6", "Layout 7"]);
+    expect(more(p)).toBeUndefined();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Apply Layout 6");
+  });
+
+  it("shows a short list whole: one row behind More… would save nothing", () => {
+    savedLayouts.value = [1, 2, 3, 4, 5, 6].map(saved);
+    const p = openPicker();
+    expect(names(p)).toHaveLength(6);
+    expect(more(p)).toBeUndefined();
+  });
+});
+
+describe("the status slot", () => {
+  it("shows one item and opens Controls at Now with the rest", () => {
+    statusItems.value = { [APP]: status(APP, 3, "Synced"), "dev.test.timer": status("dev.test.timer", 2, "04:12"), "dev.test.music": status("dev.test.music", 1, "Playing") };
+    mount();
+    const slot = must(band().querySelector<HTMLElement>(".tb-status"), "status slot");
+    expect(slot.querySelectorAll(".tb-st-t")).toHaveLength(1);
+    expect(slot.textContent).toContain("Synced");
+    const more = must(slot.querySelector<HTMLButtonElement>('button[aria-label="2 more status items"]'), "2 more");
+    expect(more.querySelector(".quiet-n")?.textContent).toBe("2 more");
+    act(() => more.click());
+    const now = must(document.querySelector<HTMLElement>('[aria-label="Controls"] [role="group"][aria-label="Now"]'), "Controls › Now");
+    expect([...now.querySelectorAll('[role="menuitem"]')].map((r) => r.textContent)).toEqual([expect.stringContaining("Timer"), expect.stringContaining("Music")]);
+  });
+
+  it("ranks what the band already shows above an app's status", () => {
+    const items = [status("a", 2, "A"), status("b", 1, "B")];
+    expect(slotStatus(items, []).slot?.appId).toBe("a");
+    expect(slotStatus(items, []).now.map((i) => i.appId)).toEqual(["b"]);
+    expect(slotStatus(items, ["collab"]).slot).toBeNull();
+    expect(slotStatus(items, ["collab"]).now.map((i) => i.appId)).toEqual(["a", "b"]);
+    expect(rankStatus([{ kind: "app" }, { kind: "relay" }, { kind: "offline" }, { kind: "update" }, { kind: "collab" }, { kind: "presenting" }, { kind: "asks" }]).map((x) => x.kind))
+      .toEqual(["offline", "presenting", "asks", "update", "relay", "collab", "app"]);
+  });
+});
+
+describe("Controls", () => {
+  it("says what is on in its name, with a dot", () => {
+    mount();
+    const c = () => must(band().querySelector<HTMLButtonElement>('[data-testid="topbar-controls"]'), "Controls");
+    expect(c().getAttribute("aria-label")).toBe("Controls");
+    act(() => { presenting.value = true; });
+    expect(c().getAttribute("aria-label")).toBe("Controls: Presenting on");
+    // The Presenting chip is gone from the band; the dot and the name say it instead.
+    expect(band().querySelector(".tb-pres-chip")).toBeNull();
+    expect(c().querySelector(".tb-ctl-dot")).not.toBeNull();
+  });
+
+  it("names the windows row in plain words", () => {
+    mount();
+    act(() => must(band().querySelector<HTMLButtonElement>('[data-testid="topbar-controls"]'), "Controls").click());
+    const menu = must(document.querySelector<HTMLElement>('[role="menu"][aria-label="Controls"]'), "Controls menu");
+    expect(menu.textContent).toContain("Windows…");
+    expect(menu.textContent).toContain("Other windows and runtimes");
+    expect(menu.textContent).not.toContain("Windows and runtimes");
+  });
+});

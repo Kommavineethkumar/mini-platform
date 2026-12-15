@@ -402,7 +402,7 @@ it.each([
 ])("Test Bench batch receipts count $description accurately", async ({ tail, summary }) => {
   const output = [pass, ...tail];
   const cases = output.map((result, i) => ({
-    id: "wording-" + i, label: "Wording check " + i, prompt: "Check document wording " + i,
+    id: `wording-${i}`, label: `Wording check ${i}`, prompt: `Check document wording ${i}`,
     ...(result.assertions ? { expect: { contains: ["clear"] } } : {}),
   }));
   mocked.runSandbox.mockImplementation((_c, _conv, request) => {
@@ -416,7 +416,7 @@ it.each([
   await vi.waitFor(() => expect(buttonText("Run all cases").disabled).toBe(false));
   expect(mocked.runSandbox.mock.calls.map((call) => call[2])).toEqual(cases.map((test) => ({ testCaseId: test.id })));
   expect(root.querySelector('[role="status"]')?.textContent).toBe(summary);
-  expect(root.textContent).not.toContain("All " + cases.length + " test cases passed.");
+  expect(root.textContent).not.toContain(`All ${cases.length} test cases passed.`);
   expect(mocked.saveBotTestCases).not.toHaveBeenCalled();
 });
 

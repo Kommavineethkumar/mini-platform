@@ -1,8 +1,8 @@
 // The "All apps" launcher's model. Pure: no store, no DOM, so it is unit-tested; state/launcher.ts wires it to the shell.
 //
-// What the sidebar shows is a choice, not a limit. The person pins apps; the sidebar shows as many pins as fit its height
-// (`pinSlots`) and the rest are one press away in the launcher, which lists every installed app. Before the person has
-// pinned anything the sidebar shows the first apps in the usual order (Browser, Agent, Terminal …), as it always did.
+// What the sidebar shows is a choice, not a limit. The person pins apps; the sidebar shows one row of pins (`pinSlots`) and
+// the rest are one press away in the launcher, whose Pinned section lists every pin. Before the person has pinned anything
+// the sidebar shows the first apps in the usual order (Browser, Agent, Terminal …), as it always did.
 import { signal, type ReadonlySignal } from "@preact/signals";
 import type { ShellApp } from "../api/client";
 import { rankItems, type PaletteItem } from "./rank";
@@ -10,13 +10,16 @@ import { rankItems, type PaletteItem } from "./rank";
 export const PIN_COLS = 4;
 export const PIN_ROW_PX = 42;
 export const MAX_PIN_ROWS = 4;
+/** The sidebar shows one row of pins at rest (docs/dev/SIMPLE_FIRST.md); the others wait in the launcher's Pinned section. */
+export const DEFAULT_PIN_ROWS = 1;
 export const RECENT_KEPT = 12;
 export const RECENT_SHOWN = 6;
 
-/** Rows of pinned apps the sidebar has room for: about a fifth of the window's height, between one and four rows. */
-export function pinRows(windowHeight: number): number {
-  const rows = Math.floor((Math.max(0, windowHeight) * 0.2) / PIN_ROW_PX);
-  return Math.max(1, Math.min(MAX_PIN_ROWS, rows));
+/** Rows of pinned apps the sidebar shows: the rows asked for (one by default), as far as about a fifth of the window's height
+ *  has room, and always at least one, never more than `MAX_PIN_ROWS`. */
+export function pinRows(windowHeight: number, chosen = DEFAULT_PIN_ROWS): number {
+  const fit = Math.floor((Math.max(0, windowHeight) * 0.2) / PIN_ROW_PX);
+  return Math.max(1, Math.min(chosen, MAX_PIN_ROWS, fit));
 }
 
 /** How many pinned apps the sidebar can show at this window height. */

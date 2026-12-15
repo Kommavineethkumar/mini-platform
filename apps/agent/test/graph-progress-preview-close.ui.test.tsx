@@ -78,7 +78,7 @@ it.each(["refresh", "close", "fail to refresh"] as const)(
   "keeps the exact confirmed progress instructions when you %s the private preview", async action => {
     const root = document.createElement("div");
     const listeners = new Set<() => void>();
-    const receiptId = "agp_" + "a".repeat(32);
+    const receiptId = `agp_${"a".repeat(32)}`;
     let pending = true;
     const c = {
       mini: { context: { account: "fixture", org: "org", workspace: "fixture/work", project: "project" },
@@ -100,7 +100,7 @@ it.each(["refresh", "close", "fail to refresh"] as const)(
     const click = async (label: string) => {
       const found = await vi.waitFor(() => {
         const el = button(label);
-        if (!el || el.disabled) throw Error("Missing active " + label);
+        if (!el || el.disabled) throw Error(`Missing active ${label}`);
         return el;
       });
       await act(() => found.click());
@@ -141,7 +141,7 @@ it.each(["refresh", "close", "fail to refresh"] as const)(
       expect(c.checkAgentProgressSend).toHaveBeenCalledTimes(1);
       expect(c.sendAgentProgress).not.toHaveBeenCalled();
       expect(c.revokeAgentProgress).not.toHaveBeenCalled();
-      await act(() => { c.mini.context.project = "another"; listeners.forEach(fn => fn()); });
+      await act(() => { c.mini.context.project = "another"; for (const fn of listeners) fn(); });
       expect(receipt()).toBeNull();
       expect(preview()).toBeNull();
       expect(root.textContent).not.toContain(receiptId);

@@ -38,7 +38,7 @@ export function OfflineChip() {
   return (
     <span class="off-wrap nodrag" aria-live="polite" data-testid="offline-chip-region">
       {w && (
-        <button ref={btn} type="button" class="conn off-chip" data-testid="offline-chip" aria-label={w.label} title={w.label}
+        <button ref={btn} type="button" class="conn off-chip tb-chip" data-rank="0" data-testid="offline-chip" aria-label={w.label} title={w.label}
           aria-haspopup="dialog" aria-expanded={!!at} onClick={() => (at ? close() : open())}>
           <Icon name="cloudoff" size={13} /><span>{w.chip}</span>
         </button>

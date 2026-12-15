@@ -43,7 +43,7 @@ vi.mock("@mini/sdk", async (orig) => {
 });
 vi.mock("./session", async (orig) => ({
   ...(await orig<typeof import("./session")>()),
-  useSession: () => ({ account: fixture.account, me: { user: { id: "operator" } }, portalHost: "Fixture Portal", isOperator: fixture.operator }),
+  useSession: () => ({ account: fixture.account, me: { user: { id: "operator" } }, portalHost: "Fixture Portal", isOperator: fixture.operator, nav: { section: "server", params: {} } }),
 }));
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),

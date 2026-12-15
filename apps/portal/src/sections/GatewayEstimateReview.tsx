@@ -136,7 +136,7 @@ export function GatewayEstimateReview({ account, person, org, request, close, on
     }
   };
 
-  return <Section title={correct ? "Gateway correction receipt" : "Booked Gateway estimate"}
+  return <Section title={correct ? "Estimate correction receipt" : "Booked estimate"}
     right={<Button size="sm" kind="ghost" onClick={close}>Close estimate review</Button>}>
     {active() && <>
       {error && <p role="alert">{error}</p>}

@@ -108,11 +108,11 @@ it("does not confirm the earlier share for a changed answer with the same run ID
   const newer: Run = { ...run, endedAt: 2, segments: [{ type: "text", text: "Updated fixture answer, not submitted" }] };
   const original = {
     account: "acct", org: "org", workspace: "ws", project: "proj", author: "author",
-    key: "1740000000000." + "a".repeat(32), contentSha256: sha256Hex("Final displayed answer."),
+    key: `1740000000000.${"a".repeat(32)}`, contentSha256: sha256Hex("Final displayed answer."),
   };
-  const marker = "answer-share/v1/" + sha256Hex(JSON.stringify([
+  const marker = `answer-share/v1/${sha256Hex(JSON.stringify([
     original.account, original.org, original.workspace, original.project, original.author, run.id,
-  ]));
+  ]))}`;
   const requests = vi.fn(async (_account: string, method: string, path: string) => {
     expect(method).toBe("GET");
     if (path === "/me") return { projectAnswerSharing: 1, user: { id: original.author }, orgs: [{

@@ -6,11 +6,11 @@ import { historyScope, historyTitle, historyUrlKey, historyWindow, recordVisit, 
 import { fromHost, hostHistoryReadScope, hostHistoryRows, mergeByTime, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
 import { saveBatcher } from "./core/saveBatch";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
-import { emptyTabs, findTab, findTabIndex, restoreTabs, splitPrivate, tabsReducer, tabSummary, topOpens, type TabAction } from "./core/tabs";
-import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type Settings, type Tab, type TabsState } from "./core/types";
-import { isInternal, isWebUrl, parseInput, parseUrl } from "./core/url";
+import { emptyTabs, findTab, findTabIndex, restoreTabs, splitPrivate, tabsReducer, tabSummary, groupOpens, topOpens, type TabAction } from "./core/tabs";
+import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type SearchChoice, type Settings, type Tab, type TabsState } from "./core/types";
+import { isInternal, isWebUrl, parseCustomSearch, parseInput, parseUrl, searchName } from "./core/url";
 import { loadIcons } from "./icons";
-import { loadAskedFrom, loadDownloads, loadSitePerms } from "./live";
+import { loadAskedFrom, loadDownloads, loadSitePerms, quietToast } from "./live";
 import { mini, ready as miniReady, standalone, viewInstance, viewParams } from "./mini";
 import { loadThumbs } from "./thumbs";
 
@@ -25,6 +25,8 @@ export const hostHistory = signal<HistoryEntry[]>([]);
 export const allHistory = computed(() => mergeHistory(history.value, hostHistory.value));
 export const bookmarks = signal<BookmarksState>(emptyBookmarks());
 export const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
+/** The engine every search is built with: the person's own one when they added it, otherwise the chosen built-in. */
+export const searchChoice = computed<SearchChoice>(() => settings.value.customSearch ?? settings.value.searchEngine);
 export const ready = signal(false);
 
 export const activeTab = computed<Tab | null>(() => findTab(tabs.value.tabs, tabs.value.activeId) ?? null);
@@ -34,6 +36,7 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   const s = { ...DEFAULT_SETTINGS };
   if (!raw) return s;
   if (raw.searchEngine === "google" || raw.searchEngine === "bing" || raw.searchEngine === "duckduckgo") s.searchEngine = raw.searchEngine;
+  s.customSearch = parseCustomSearch(raw.customSearchName ?? "", raw.customSearchUrl);
   if (typeof raw.homePage === "string" && raw.homePage.trim()) s.homePage = raw.homePage.trim();
   if (typeof raw.startWidgets === "boolean") s.startWidgets = raw.startWidgets;
   if (typeof raw.sleepAfterMinutes === "number" && raw.sleepAfterMinutes >= 0) s.sleepAfterMinutes = raw.sleepAfterMinutes;
@@ -42,6 +45,7 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.blockThirdPartyCookies === "boolean") s.blockThirdPartyCookies = raw.blockThirdPartyCookies;
   if (raw.tabStrip === "auto" || raw.tabStrip === "always" || raw.tabStrip === "never") s.tabStrip = raw.tabStrip;
   if (typeof raw.newTabsOnTop === "boolean") s.newTabsOnTop = raw.newTabsOnTop;
+  if (typeof raw.newTabsInGroup === "boolean") s.newTabsInGroup = raw.newTabsInGroup;
   if (typeof raw.askBeforeEngineSwitch === "boolean") s.askBeforeEngineSwitch = raw.askBeforeEngineSwitch;
   if (raw.pdfLinks === "reader" || raw.pdfLinks === "ask" || raw.pdfLinks === "keep") s.pdfLinks = raw.pdfLinks;
   if (typeof raw.labsHands === "boolean") s.labsHands = raw.labsHands;
@@ -59,6 +63,18 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.labsDesignPick === "boolean") s.labsDesignPick = raw.labsDesignPick;
   if (typeof raw.labsFrameRefused === "boolean") s.labsFrameRefused = raw.labsFrameRefused;
   return s;
+}
+
+let customSearchWarned = false;
+/** Take saved settings. A custom search address that is refused is said once a session (never echoed), so a typo is never silent. */
+function applySettings(raw: Record<string, unknown> | undefined): void {
+  const s = readSettings(raw);
+  const typed = typeof raw?.customSearchUrl === "string" && raw.customSearchUrl.trim() !== "";
+  if (typed && !s.customSearch && !customSearchWarned) {
+    customSearchWarned = true;
+    quietToast(`Custom search address isn't valid. Using ${searchName(s.searchEngine)}.`);
+  }
+  settings.value = s;
 }
 
 // ---------------------------------------------------------------- tabs persistence
@@ -311,8 +327,10 @@ const tabSaves = saveBatcher<TabAction, TabsState>({
  * whatever else is dispatched meanwhile; awaiting it (or `.then`) stores it at once.
  */
 export function dispatch(...given: TabAction[]): Promise<TabsState> {
-  const actions = topOpens(given, settings.peek().newTabsOnTop);
   const local = tabs.peek();
+  const { newTabsInGroup, newTabsOnTop } = settings.peek();
+  // The group wins: an open placed in the current group names a place, so "at the top" leaves it alone.
+  const actions = topOpens(groupOpens(given, newTabsInGroup, local), newTabsOnTop);
   if (!pendingTabs.length) settledTabs = local;
   pendingTabs.push(actions);
   // Queue before publishing: a signal effect can synchronously dispatch another action (it joins this batch).
@@ -776,14 +794,14 @@ let settingsWired = false;
 /** Safe to run again after a failed attempt: the settings listener is added once and tabs are only read, never rewritten. */
 export async function boot(opts: { wipePrivate: boolean }) {
   const init = await miniReady();
-  settings.value = readSettings(init.settings);
+  applySettings(init.settings);
   if (standalone) {
     const stored = await mini.kv.get<Partial<Settings>>(KV.settings);
-    if (stored) settings.value = readSettings({ ...stored });
+    if (stored) applySettings({ ...stored });
   }
   if (!settingsWired) {
     settingsWired = true;
-    mini.on("settings", (s: Record<string, unknown>) => { settings.value = readSettings(s); });
+    mini.on("settings", (s: Record<string, unknown>) => { applySettings(s); });
     mini.on("storage.changed", (event) => {
       if (event.appId === mini.app?.id && event.workspace === mini.context?.workspace && event.key === KV.bookmarks) {
         void loadBookmarks().catch(() => {});

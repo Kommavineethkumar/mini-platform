@@ -1650,7 +1650,7 @@ it.each(["same", "changed", "failed"] as const)("guards unsent private revision 
         reviewerId:receipt.reviewerId, planDigest:digest, workflowRevision:receipt.workflowRevision,
         reviewedRevision:reviewedTaskRevision, recordedAt:7, feedback:refreshed && outcome === "changed" ? "Changed feedback" : "Please add a verification step." }};
     }
-    throw Error("Unexpected route " + route);
+    throw Error(`Unexpected route ${route}`);
   });
   const f = fixture(seed, portal);
   f.journal.set(`assigned-plan.v1.${createHash("sha256").update(JSON.stringify(seed)).digest("hex")}`,

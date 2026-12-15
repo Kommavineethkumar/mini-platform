@@ -311,3 +311,12 @@ export async function startEdge({ target: { host = "127.0.0.1", port }, key, cer
     },
   };
 }
+
+// The Library sits in the All apps launcher's footer; the sidebar footer keeps only Settings and the account.
+// Opens it through the sidebar's All apps tile, or with ⌘⇧A when no app is installed yet (the tile is then absent).
+export async function openLibrary(page) {
+  const tile = page.locator(".sidebar .sb-allapps").first();
+  if (await tile.isVisible().catch(() => false)) await tile.click();
+  else await page.keyboard.press("ControlOrMeta+Shift+KeyA");
+  await page.getByRole("dialog", { name: "All apps" }).getByRole("button", { name: "Library", exact: true }).click();
+}

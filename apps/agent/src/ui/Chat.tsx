@@ -8,6 +8,7 @@ import { MAIN_BRANCH_ID } from "../core/branch";
 import { folderRivals } from "../core/folder-collision";
 import { UNSAVED_MOVE_NOTE } from "../core/worktree";
 import type { ChatFilter, Controller, UiState } from "./controller";
+import { pageStarters, type PageStarter } from "./composerAdd";
 import { foreignRunWords } from "./uiState";
 import { useChatZoom } from "./Zoom";
 import { botActivity } from "./bot";
@@ -668,19 +669,39 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   );
 }
 
-/** The prompts offered under the hero card, for what the installed apps let the agent do. One ending in a space is for the person to finish. */
-function heroStarters(s: UiState): HeroStarter[] {
+/**
+ * The prompts offered under the hero card, for what the installed apps let the agent do. One ending in a space is for the
+ * person to finish. Starters for the page being viewed (`page`) come first and take the place of the general "Sum up this
+ * web page".
+ */
+function heroStarters(s: UiState, page: readonly PageStarter[] = []): HeroStarter[] {
   const ids = [...new Set(s.actions.map((a) => a.id.replace(/\.v\d+$/, "")))];
   const has = (re: RegExp) => ids.some((id) => re.test(id));
-  const out: HeroStarter[] = [];
+  const out: HeroStarter[] = [...page];
   if (has(/^notes\.(list|search)$/)) out.push({ slug: "summarize-notes", label: "Sum up my notes", prompt: "Summarize what's in my notes" });
   if (has(/^notes\.create$/)) out.push({ slug: "quick-note", label: "Make a note", prompt: "Make a note: " });
-  if (has(/^browser\./)) out.push({ slug: "summarize-page", label: "Sum up this web page", prompt: "Summarize the page I'm viewing in Browser" });
+  if (has(/^browser\./) && !page.length) out.push({ slug: "summarize-page", label: "Sum up this web page", prompt: "Summarize the page I'm viewing in Browser" });
   if (has(/^terminal\./)) out.push({ slug: "explain-error", label: "Explain the last error", prompt: "Explain the last terminal error and suggest a fix" });
   if (has(/(^|\.)tasks?\./)) out.push({ slug: "triage-tasks", label: "Sort my tasks", prompt: "Review open tasks and suggest priorities" });
   out.push({ slug: "workspace-brief", label: "What's going on here?", prompt: "Give me a brief of this workspace and open apps" });
   out.push({ slug: "draft-plan", label: "Make a plan", prompt: "Draft a step-by-step plan for " });
   return out;
+}
+
+/**
+ * Starters for the page the person is viewing, asked for each time the hero card shows: the same read-only tab list the "@"
+ * menu uses, with nothing read from any page. They appear late when the list is slow; a failed or empty list leaves none.
+ */
+function usePageStarters(c: Controller, show: boolean): PageStarter[] {
+  const [found, setFound] = useState<PageStarter[]>([]);
+  useEffect(() => {
+    // Hidden: forget the last page, so a later hero never shows a page that has since changed.
+    if (!show || typeof c.openTabs !== "function") { setFound((f) => (f.length ? [] : f)); return; }
+    let stale = false;
+    c.openTabs().then((tabs) => { if (!stale) setFound(pageStarters(tabs)); }, () => { if (!stale) setFound([]); });
+    return () => { stale = true; };
+  }, [c, show]);
+  return show ? found : [];
 }
 
 /** What the hero card of a new chat says under the agent's name: how many apps it can work through. */
@@ -819,9 +840,10 @@ export function Chat({ c }: { c: Controller }) {
   const earlierAnchor = useRef<{ h: number; top: number } | null>(null);
   const loadEarlier = useCallback(() => {
     if (!s.conv) return;
+    const convId = s.conv.id;
     const el = scroll.current;
     if (el) earlierAnchor.current = { h: el.scrollHeight, top: el.scrollTop };
-    setEarlier((prev) => ({ id: s.conv!.id, n: (prev.id === s.conv!.id ? prev.n : 0) + THREAD_WINDOW }));
+    setEarlier((prev) => ({ id: convId, n: (prev.id === convId ? prev.n : 0) + THREAD_WINDOW }));
   }, [s.conv, scroll]);
   useLayoutEffect(() => {
     const a = earlierAnchor.current;
@@ -854,6 +876,7 @@ export function Chat({ c }: { c: Controller }) {
   // A new chat is the hero: the full backdrop with the composer card in the middle of it. A thread keeps the forest as a
   // frame around the conversation, its text on smoked-glass cushions (`.ag-art-thread` in agent.css).
   const hero = page === "chat" && s.ready && !conv && !noModels;
+  const heroPage = usePageStarters(c, hero);
   const title = page === "tasks" ? "Tasks" : page === "mail" ? "Mail" : conv?.title || "New chat";
   useEffect(() => {
     // The shell's top band shows this next to the app's name, for every view and not only a chat that was just opened.
@@ -1075,7 +1098,7 @@ export function Chat({ c }: { c: Controller }) {
         {s.customsLab && page === "chat" && !conv && s.customsArrival && <CustomsArrivalLine arrival={s.customsArrival} />}
         {page === "chat" && conv && c.mini.git && <FolderCollisionNote conv={conv} s={s} onWorktree={() => setWorktreeOpen(true)} onMove={() => void c.moveToWorktree()} />}
         {page === "chat" && conv && <AgentsStrip c={c} s={s} run={carryingRun} />}
-        <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s), below: <HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} /> } : undefined} />
+        <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s, heroPage), below: <HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} /> } : undefined} />
         </>}
         {s.memory.open && <LazyMemorySheet c={c} s={s} />}
         {(replay !== undefined || checkpoints) && page === "chat" && <ReplayUndoToast c={c} s={s} lab={replay !== undefined} />}

@@ -228,8 +228,7 @@ export function transact(doc: Doc, ops: DocOp[]): { doc: Doc; applied: DocOp[]; 
   const applied: DocOp[] = [], inverse: DocOp[] = [];
   if (!ops.length) return { doc, applied, inverse };
   let next: Map<ShapeId, Shape> | null = null;
-  for (let i = 0; i < ops.length; i++) {
-    const op = ops[i]!;
+  for (const op of ops) {
     const src = next ?? doc;
     const cur = src.get(op.id);
     if (op.op === "create" ? cur : !cur) continue;
@@ -331,8 +330,7 @@ export function buildTree(doc: Doc): Tree {
   const walk = (p: ParentId) => {
     const list = children.get(p);
     if (!list) return;
-    for (let i = 0; i < list.length; i++) {
-      const id = list[i]!;
+    for (const id of list) {
       rank.set(id, order.length);
       order.push(id);
       walk(id);
@@ -444,8 +442,7 @@ export function frameAt(w: World, p: Pt, skip: ReadonlySet<ShapeId> = new Set())
     const candidates = seenFn.call(w, { x: p.x, y: p.y, w: 0, h: 0 });
     let best: ParentId = "root";
     let bestRank = -1;
-    for (let i = 0; i < candidates.length; i++) {
-      const id = candidates[i]!;
+    for (const id of candidates) {
       const rank = tree.rank.get(id) ?? -1;
       if (rank <= bestRank || skip.has(id)) continue;
       const s = doc.get(id);
@@ -533,5 +530,5 @@ export const CONNECTOR_STROKE: Fill = "accent";
 export function newClientId(): string {
   const c = (globalThis as { crypto?: { getRandomValues?: (a: Uint32Array) => Uint32Array } }).crypto;
   const n = c?.getRandomValues ? c.getRandomValues(new Uint32Array(2)) : [Math.random() * 2 ** 32, Math.random() * 2 ** 32];
-  return (n[0]! >>> 0).toString(36) + (n[1]! >>> 0).toString(36).slice(0, 3);
+  return ((n[0] ?? 0) >>> 0).toString(36) + ((n[1] ?? 0) >>> 0).toString(36).slice(0, 3);
 }

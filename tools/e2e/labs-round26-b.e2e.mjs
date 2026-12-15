@@ -153,6 +153,7 @@ try {
   };
   const sidebarLayout = async (name) => {
     await page.getByRole("button", { name: /Sidebar menu: layout/ }).click();
+    await page.locator("button.mi", { hasText: /^Layout: / }).click();
     await page.locator("button.mi", { hasText: name }).first().click();
     await settle(900);
   };

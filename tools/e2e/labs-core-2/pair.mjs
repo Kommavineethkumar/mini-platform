@@ -1,11 +1,11 @@
 // Live check for the "Pair" lab: drag an app icon onto another app icon; the two open side by side.
-import { assert, boot, labIsOn, openLabs, reload, run, setLab, shot } from "./lib.mjs";
+import { assert, boot, labIsOn, openLabs, openLibrary, reload, run, setLab, shot } from "./lib.mjs";
 
 const s = await boot();
 const { page } = s;
 
 async function install(app, open) {
-  await page.getByRole("button", { name: "Library", exact: true }).first().click();
+  await openLibrary(page);
   await page.getByRole("button", { name: `Get ${app}`, exact: true }).click();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByRole("button", { name: /^Install for/ }).click();

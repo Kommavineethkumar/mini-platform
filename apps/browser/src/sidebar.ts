@@ -6,7 +6,7 @@
 // by a remote shell paired through the relay, so closed tabs' titles and addresses go out only once the person turned it on.
 import { computed, effect } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
-import { buildEntries, closedEntries, CommandError, MAX_ENTRIES, PIN_GROUP_NOTICE, REOPEN_ACTION, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, planCommand, type Effect, type SentEntry, type SidebarEntry } from "./core/sidebar";
+import { buildEntries, closedEntries, CommandError, groupNameLine, MAX_ENTRIES, PIN_GROUP_NOTICE, REOPEN_ACTION, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, planCommand, type Effect, type ReopenGroupOffer, type SentEntry, type SidebarEntry } from "./core/sidebar";
 import { KV } from "./core/types";
 import { canPlace, OWNER_TTL, type Owners } from "./core/ownership";
 import { tidyList } from "./core/tidy";
@@ -22,8 +22,8 @@ import { siteIcons } from "./icons";
 import { mini, standalone, viewInstance } from "./mini";
 import { sidebarCap } from "./shell";
 import { activeTab, dispatch, noteSnoozed, refreshTabs, settings, tabs, uid } from "./state";
-import { closedList, closeTab, copyAndToast, duplicateTab, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, reopenSessionClosed, sleepNow, splitTab, tidyTabs, trackSidebarClose, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
-import { CLOSED_CAP, closedToday, isClosedId } from "./core/closed";
+import { closableGroups, closedList, closeGroupTabs, closeTab, copyAndToast, duplicateTab, groupToClose, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, reopenSessionClosed, reopenSessionGroup, sleepNow, splitTab, tidyTabs, trackSidebarClose, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
+import { CLOSED_CAP, closedGroups, closedToday, isClosedId } from "./core/closed";
 import { closedTabsOn } from "./closedTabsLab";
 import { thumbs } from "./thumbs";
 import { pauseAgent, resume, takeOver } from "./agent";
@@ -116,6 +116,11 @@ export const markSessionStart = (t = Date.now()) => { sessionStart = t; };
 const sessionClosed = (now: number) => closedToday(closedList.value, now).filter((x) => x.tab.closedAt >= sessionStart);
 /** How many closed tabs "Reopen closed tabs" would bring back: 0 while the closed-tabs lab is off, so both tab menus agree. */
 export const closedReopenCount = (now = Date.now()) => (closedTabsOn.value ? sessionClosed(now).length : 0);
+/** The group "Reopen group" offers: the one whose tab this view closed last, with 2 or more closed tabs; none while the lab is off. */
+const reopenGroupOffer = (now: number): ReopenGroupOffer | null => {
+  const g = closedTabsOn.value ? closedGroups(sessionClosed(now))[0] : undefined;
+  return g ? { id: g.id, name: g.name, count: g.ids.length } : null;
+};
 
 /**
  * Tabs the tidy must leave open though they are idle: the one in front, any tab another pane shows (it is not this view's to
@@ -165,6 +170,8 @@ const liveEntries = (now: number): SidebarEntry[] => {
     asking: askingLines.value,
     closedCount: closedReopenCount(now),
     tidyReady: tidyCandidates(now).ids.length > 0,
+    closeGroups: closableGroups(),
+    reopenGroup: reopenGroupOffer(now),
     siteMuted: (t) => (tabTakesSiteMute(t) ? siteMutedFor(siteMutes.value, t.url) : undefined),
   });
 };
@@ -297,6 +304,19 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
       }
       break;
     }
+    case "reopenGroup": {
+      // As "Reopen closed tabs": the Labs switch and the ring are read again now, so a stale row reopens only what is left.
+      const enabled = () => closedTabsOn.peek();
+      try {
+        const back = enabled() ? await reopenSessionGroup(e.groupId, sessionStart, enabled) : [];
+        if (!back.length) { mini.ui.toast("This group has no closed tabs to bring back."); break; }
+        const name = groupNameLine(back[0]?.entry.group?.name ?? "");
+        mini.ui.toast(`Reopened group${name ? ` “${name}”` : ""} (${back.length} ${back.length === 1 ? "tab" : "tabs"}).`);
+      } catch {
+        mini.ui.toastError("Couldn’t confirm which closed tabs this group has. Check your open tabs before trying again.");
+      }
+      break;
+    }
     case "tidyInactive": {
       // The idle tabs are worked out now, not when the menu was drawn, so a stale menu never closes a tab that was used since.
       if (tidying) break;
@@ -310,6 +330,27 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
       lastTidy = closed;
       let words = `Tidied ${closed.length} ${closed.length === 1 ? "tab" : "tabs"}.`;
       if (left > 0) words += ` ${left} more ${left === 1 ? "is" : "are"} still idle.`;
+      if (evicted > 0) words += ` ${evicted} older closed ${evicted === 1 ? "tab was" : "tabs were"} forgotten to make room.`;
+      mini.ui.toast(words, TIDY_UNDO);
+      break;
+    }
+    case "closeGroup": {
+      // Like Tidy: the tabs are worked out now, so a stale menu never closes a tab that moved, and the one "Bring back" is the same.
+      if (tidying) break;
+      const name = tabs.value.groups.find((g) => g.id === e.groupId)?.name.trim() ?? ""; // can be empty: a saved group without a name is restored as ""
+      const { ids, left } = groupToClose(e.groupId);
+      if (!ids.length) { mini.ui.toast("Nothing to close in this group."); break; }
+      if (left > 0) { mini.ui.toast("This group has too many tabs to close at once."); break; }
+      tidying = true;
+      let result: Awaited<ReturnType<ReturnType<typeof closeGroupTabs>>>;
+      try { result = await closeGroupTabs(e.groupId)(ids); } finally { tidying = false; }
+      const { closed, evicted } = result;
+      if (!closed.length) { mini.ui.toastError("Couldn't close this group just now. Nothing was closed."); break; }
+      lastTidy = closed;
+      // The group goes with its last tab (a pinned or snoozed tab kept it); "Bring back" and "Reopen group" make it again by id.
+      if (!tabs.peek().tabs.some((t) => t.group === e.groupId)) await dispatch({ type: "removeGroup", id: e.groupId });
+      const label = groupNameLine(name, 24);
+      let words = `Closed group${label ? ` “${label}”` : ""} (${closed.length} ${closed.length === 1 ? "tab" : "tabs"}).`;
       if (evicted > 0) words += ` ${evicted} older closed ${evicted === 1 ? "tab was" : "tabs were"} forgotten to make room.`;
       mini.ui.toast(words, TIDY_UNDO);
       break;

@@ -216,7 +216,7 @@ function lostReservation(scenario: "own marker" | "other marker" | "changed scop
     set: async () => { throw Error("Unexpected ordinary write"); }, compareExchange: swap };
   const cap = vi.fn(async (name: string, op: string, input: { share: { toUserId: string; status: string; observedAt: number } }) => {
     expect([name, op]).toEqual(["portal.api", "shareAgentProgress"]);
-    return { checkpoint: { ...input.share, id: "agp_" + "a".repeat(32), projectId: reservationScope.project, expiresAt: Date.now() + 60_000 } };
+    return { checkpoint: { ...input.share, id: `agp_${"a".repeat(32)}`, projectId: reservationScope.project, expiresAt: Date.now() + 60_000 } };
   });
   const mini = { cap, context: reservationScope, on: () => () => {} };
   const journal = (active = () => true) => progressSendJournal(mini as unknown as Parameters<typeof progressSendJournal>[0], store,
@@ -238,7 +238,7 @@ it("releases an exact pre-dispatch reservation after the local reply is lost and
   const click = async (label: string) => {
     const el = await vi.waitFor(() => {
       const found = button(label);
-      if (!found || found.disabled) throw Error("Missing or disabled: " + label);
+      if (!found || found.disabled) throw Error(`Missing or disabled: ${label}`);
       return found;
     });
     await act(() => el.click());

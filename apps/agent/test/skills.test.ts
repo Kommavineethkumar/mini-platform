@@ -28,6 +28,8 @@ describe("what the host returns", () => {
   it("names where a skill came from for people", () => {
     expect(sourceLabel("profile")).toBe("your skills folder");
     expect(sourceLabel("app:dev.x.reports")).toBe("the app dev.x.reports");
+    expect(sourceLabel("app:dev.mini.agent")).toBe("Mini's starter skills");
+    expect(sourceLabel("app:dev.mini.agent.extra")).toBe("the app dev.mini.agent.extra");
     expect(sourceLabel("team:acme")).toBe("your team (acme)");
   });
 });

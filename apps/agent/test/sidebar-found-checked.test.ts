@@ -170,7 +170,7 @@ describe("the shell's question: are a chat's found files still there", () => {
     expect(await fileState(at({ exists: true }), "a.ts")).toBe("there");
     expect(await fileState(at({ kind: "file" }), "a.ts")).toBeNull();
     expect(await fileState(at(null), "a.ts")).toBeNull();
-    expect(await fileState(at({ exists: false }), "${home}/a.ts")).toBeNull();
+    expect(await fileState(at({ exists: false }), `${"$"}{home}/a.ts`)).toBeNull();
     const ctx = { workspace: "w1" };
     expect(await fileState({ mini: { context: ctx, cap: async () => { ctx.workspace = "w2"; return { exists: true }; } } }, "a.ts")).toBeNull();
   });

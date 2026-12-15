@@ -34,16 +34,19 @@ export function RelayIndicator({ load }: { load: ReturnType<typeof useRelayStatu
   const state = STATE[status.state];
   const sessions = status.sessions ?? 0;
   const label = `Mini Relay: ${state}, ${sessions} paired session${sessions === 1 ? "" : "s"}. Show sessions and Relay settings`;
+  // Running, the chip says only what is live ("2 running"); starting and an error keep the Relay name so they read on their own.
+  const running = status.state === "running";
+  const tip = running ? `Mini Relay: ${sessions} session${sessions === 1 ? "" : "s"} running` : label;
   return <>
     <button type="button" class="tb-st nodrag" data-testid="relay-indicator" data-tint={status.state === "error" ? "danger" : "accent"}
-      aria-label={label} title={label} aria-haspopup="menu" aria-expanded={!!at}
+      aria-label={label} title={tip} aria-haspopup="menu" aria-expanded={!!at}
       onClick={(e) => {
         if (at) { setAt(null); return; }
         const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
         setAt({ x: r.right - 260, y: r.bottom + 4 });
       }}>
       <Icon name="link" size={15} />
-      <span class="tb-st-t" aria-live="polite">Relay · {state} · {sessions}</span>
+      <span class="tb-st-t" aria-live="polite">{running ? `${sessions} running` : `Relay · ${state}`}</span>
     </button>
     {at && <RelayMenu x={at.x} y={at.y} state={status.state} onClose={() => setAt(null)} />}
   </>;

@@ -271,8 +271,8 @@ export function usePins(host: PinsHost): PinsApi {
     }
     if (action === "forgetSpot") {
       const ws = workspaceNow(), r = roomRef.current;
-      const reviewed = placesWorkspace.current === ws && placesRef.current?.pins.find((p) => p.key === id);
-      if (!r || !reviewed || !reviewed.spot || stateOf(id, reviewed.spot) !== "moved") return { done: false };
+      const reviewed = placesWorkspace.current === ws ? placesRef.current?.pins.find((p) => p.key === id) : undefined;
+      if (!r || !reviewed?.spot || stateOf(id, reviewed.spot) !== "moved") return { done: false };
       const expected = JSON.stringify(reviewed);
       let forgotten = false;
       const current = await changePlaces((p) => {

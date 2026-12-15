@@ -1,35 +1,43 @@
 // "Rename tab…": ask for a name for a Browser tab (state/renameTab.ts). The dialog opens from the tab row's menu, with the title
 // prefilled and selected, so typing replaces it. It reads the tab's live row every time, and closes and sends nothing when that row
 // is gone or may no longer be renamed (private, redacted, agent-owned). An untouched Save is a Cancel, so a page's own title is
-// never frozen as a custom name.
+// never frozen as a custom name. "Rename group…" uses the same dialog for the tab's group: a group always has a name, so there is no
+// Reset, and an empty name is refused.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field } from "@mini/kit";
 import { announce } from "../../state/announce";
-import { TAB_RENAME_ACTION, TAB_RENAME_RESET_ACTION, cleanTabName, hasCustomName, liveTab, renameTabAsk, type RenameTabAsk } from "../../state/renameTab";
+import {
+  GROUP_NAME_MAX, GROUP_RENAME_ACTION, TAB_RENAME_ACTION, TAB_RENAME_RESET_ACTION, cleanTabName, hasCustomName, liveTab, renameTabAsk,
+  type RenameTabAsk,
+} from "../../state/renameTab";
 import { sidebarCommand } from "./commands";
 
 let busy = false;
 
 /**
- * Ask the Browser to give the tab `key` the name `name`, or (null) to clear its custom name. Resolves true when it did; a refusal
- * is toasted by `sidebarCommand` in the Browser's own words.
+ * Ask the Browser to give the tab `key` (or, with `group`, that tab's group) the name `name`, or (null) to clear the tab's custom
+ * name. Resolves true when it did; a refusal is toasted by `sidebarCommand` in the Browser's own words.
  */
-async function renameTab(key: string, name: string | null): Promise<boolean> {
+async function renameTab(key: string, name: string | null, group: boolean): Promise<boolean> {
   if (busy) return false;
-  const live = liveTab(key);
+  const live = liveTab(key, group);
   if (!live) return false;
   busy = true;
+  const what = group ? "group" : "tab";
   let answer: unknown = null;
   try {
-    answer = await sidebarCommand(live, "action", name === null ? { action: TAB_RENAME_RESET_ACTION } : { action: TAB_RENAME_ACTION, name });
+    answer = await sidebarCommand(live, "action",
+      name === null ? { action: TAB_RENAME_RESET_ACTION } : { action: group ? GROUP_RENAME_ACTION : TAB_RENAME_ACTION, name });
   } finally { busy = false; }
-  if (!answer) { announce("The tab was not renamed."); return false; }
-  announce(name === null ? "Tab name reset." : `Tab renamed to “${name}”.`);
+  if (!answer) { announce(`The ${what} was not renamed.`); return false; }
+  announce(name === null ? "Tab name reset." : `${group ? "Group" : "Tab"} renamed to “${name}”.`);
   return true;
 }
 
 function RenameTabDialog({ ask }: { ask: RenameTabAsk }) {
-  const live = liveTab(ask.key);
+  const group = !!ask.group;
+  const live = liveTab(ask.key, group);
+  const max = group ? GROUP_NAME_MAX : undefined;
   const [typed, setTyped] = useState<string | null>(null);
   const [err, setErr] = useState("");
   const [sending, setSending] = useState(false);
@@ -44,20 +52,20 @@ function RenameTabDialog({ ask }: { ask: RenameTabAsk }) {
   const name = typed ?? ask.current;
   const send = async (to: string | null) => {
     setErr(""); setSending(true);
-    const ok = await renameTab(ask.key, to);
+    const ok = await renameTab(ask.key, to, group);
     setSending(false);
     if (ok) close();
   };
   const save = () => {
-    const clean = cleanTabName(name);
-    if (typed === null || clean === cleanTabName(ask.current)) { close(); return; }
-    if (!clean) { setErr(hasCustomName(live) ? "Give the tab a name, or use Reset name." : "Give the tab a name."); return; }
+    const clean = cleanTabName(name, max);
+    if (typed === null || clean === cleanTabName(ask.current, max)) { close(); return; }
+    if (!clean) { setErr(group ? "Give the group a name." : hasCustomName(live) ? "Give the tab a name, or use Reset name." : "Give the tab a name."); return; }
     void send(clean);
   };
   return (
-    <Dialog title="Rename tab" sub="Only you see this name." width={420} onClose={close}
+    <Dialog title={group ? "Rename group" : "Rename tab"} sub="Only you see this name." width={420} onClose={close}
       footer={<>
-        {hasCustomName(live) && <Button kind="ghost" disabled={sending} onClick={() => void send(null)}>Reset name</Button>}
+        {!group && hasCustomName(live) && <Button kind="ghost" disabled={sending} onClick={() => void send(null)}>Reset name</Button>}
         <Button kind="ghost" onClick={close}>Cancel</Button>
         <Button kind="primary" disabled={sending} onClick={save}>Save</Button>
       </>}>
@@ -70,5 +78,5 @@ function RenameTabDialog({ ask }: { ask: RenameTabAsk }) {
 /** Mounted with the window's overlays: the dialog while it is asked for. */
 export function RenameTabMount() {
   const ask = renameTabAsk.value;
-  return ask ? <RenameTabDialog key={ask.key} ask={ask} /> : null;
+  return ask ? <RenameTabDialog key={`${ask.group ? "g" : "t"}:${ask.key}`} ask={ask} /> : null;
 }

@@ -64,13 +64,45 @@ export function switchableTabs() {
  * private tab nothing qualifies: the other mode's tabs are off screen.
  */
 export function unpinnedToClose(): { ids: string[]; left: number } {
-  const { tabs: list, activeId, groups } = tabs.peek();
+  const { tabs: list, activeId } = tabs.peek();
   if (findTab(list, activeId)?.private) return { ids: [], left: 0 };
+  return oldestFirst(list.filter(closableHere()));
+}
+
+/** The tabs "Close unpinned tabs" and "Close group" may take now: one rule, so a menu row and its press cannot disagree. */
+function closableHere(): (t: Tab) => boolean {
+  const { groups } = tabs.peek();
   const held = owners.peek(), me = viewInstance(), now = Date.now();
-  const picked = list.filter(t => !t.pinned && !t.private && !t.agent && !t.peek && !t.snoozedUntil && !pagesClosing.has(t.id)
-    && canPlace(held, t.id, me, now) && closedEntry(t, groups, undefined, now) !== null)
-    .sort((a, b) => a.lastActive - b.lastActive);
+  return t => !t.pinned && !t.private && !t.agent && !t.peek && !t.snoozedUntil && !pagesClosing.has(t.id)
+    && canPlace(held, t.id, me, now) && closedEntry(t, groups, undefined, now) !== null;
+}
+
+/** Least recently used first, at most what recently closed tabs can hold (`left` is how many more there are). */
+function oldestFirst(picked: Tab[]): { ids: string[]; left: number } {
+  picked.sort((a, b) => a.lastActive - b.lastActive);
   return { ids: picked.slice(0, CLOSED_CAP).map(t => t.id), left: Math.max(0, picked.length - CLOSED_CAP) };
+}
+
+/** What "Close group" would close now: the group's tabs `unpinnedToClose` would take, in the same order. Nothing from a private tab. */
+export function groupToClose(groupId: string): { ids: string[]; left: number } {
+  const { tabs: list, activeId } = tabs.peek();
+  if (!groupId || findTab(list, activeId)?.private) return { ids: [], left: 0 };
+  const ok = closableHere();
+  return oldestFirst(list.filter(t => t.group === groupId && ok(t)));
+}
+
+/**
+ * The groups whose menus offer "Close group": 2 to `CLOSED_CAP` tabs the press would close (a bigger group gets no row, so no tab of
+ * it can fall out of recently closed tabs). One pass for all tabs, with the same rule as `groupToClose`.
+ */
+export function closableGroups(): ReadonlySet<string> {
+  const { tabs: list, activeId } = tabs.peek();
+  const out = new Set<string>();
+  if (findTab(list, activeId)?.private) return out;
+  const ok = closableHere(), counts = new Map<string, number>();
+  for (const t of list) if (t.group && ok(t)) counts.set(t.group, (counts.get(t.group) ?? 0) + 1);
+  for (const [id, n] of counts) if (n >= 2 && n <= CLOSED_CAP) out.add(id);
+  return out;
 }
 
 /** Whether `unpinnedToClose` finds two or more tabs, for the menus' row. The same rules in a loop that stops at the second. */
@@ -289,6 +321,10 @@ export const tidyTabs = (ids: readonly string[]) => closeBatch(ids, (cur, was, a
 /** Close unpinned tabs: the tab in front may go (`batchCloseActions` picks where focus lands); a tab pinned or snoozed since it was picked stays. */
 export const closeUnpinnedTabs = (ids: readonly string[]) => closeBatch(ids, (cur) => !cur.pinned && !cur.snoozedUntil && !cur.private && !cur.agent);
 
+/** Close group: as above, and a tab moved out of the group since it was picked stays open. */
+export const closeGroupTabs = (groupId: string) => (ids: readonly string[]) =>
+  closeBatch(ids, (cur) => !cur.pinned && !cur.snoozedUntil && !cur.private && !cur.agent && cur.group === groupId);
+
 /**
  * Which tabs may count as copies of a page for "Close duplicate tabs": the ones this pane could close and the ring can keep. A pinned tab
  * is not left out, so a pinned twin still counts as the page being shown. `mine` are the batch's own tabs, which `closeBatch` has
@@ -361,6 +397,16 @@ export function reopenClosed(ids?: readonly string[]): Promise<{ id: string; ent
     const { entry, rest } = popClosed(list);
     return { taken: entry ? [entry] : [], rest };
   }, ids === undefined);
+}
+
+/**
+ * "Reopen group": bring back this view's closed tabs of one group (closed since `since`, not pinned, as `closedGroups` counts
+ * them), chosen from the same complete read that it consumes, so a stale menu reopens only what the ring still has.
+ */
+export function reopenSessionGroup(groupId: string, since: number, enabled: () => boolean) {
+  return reopenFromHistory(list => takeClosedById(list, enabled()
+    ? closedToday(list, Date.now()).filter(x => x.tab.closedAt >= since && !x.tab.pinned && x.tab.group?.id === groupId).map(x => x.id)
+    : []), true);
 }
 
 /** Batch Reopen selects today's session entries from the same complete read that it consumes. */

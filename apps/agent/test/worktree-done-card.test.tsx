@@ -119,7 +119,8 @@ describe("WorktreeDoneCard", () => {
   it("ignores a retry outcome after switching worktrees", async () => {
     const c = ctl({ diffFiles: [dfile("src/old.ts")] });
     let finish!: () => void;
-    const original = c.gitChanges.getMockImplementation()!;
+    const original = c.gitChanges.getMockImplementation();
+    if (!original) throw new Error("Missing git changes mock");
     c.gitChanges.mockRejectedValueOnce(new Error("offline")).mockImplementationOnce(() =>
       new Promise((resolve) => { finish = () => { void original().then(resolve); }; }),
     );

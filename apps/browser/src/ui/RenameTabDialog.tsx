@@ -1,0 +1,74 @@
+// "Rename tab…" in the Browser's own tab strip menu: the same small prompt as the shell's sidebar (same words), with the tab's
+// title filled in and selected so typing replaces it. Each answer from the caller is `null` (done) or a plain sentence to show.
+// An untouched Save is a Cancel, so a page's own title is never frozen as a custom name. It holds only what the person types.
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Button, Dialog, ErrorNote, Field } from "@mini/kit";
+import { tabName } from "../core/tabs";
+import { useOcclusion } from "../tabActions";
+
+export function RenameTabDialog(props: {
+  /** The title shown on the tab now. */
+  current: string;
+  /** Whether the person has already named this tab (offers Reset name). */
+  hasName: boolean;
+  onSave: (name: string) => Promise<string | null>;
+  onReset: () => Promise<string | null>;
+  onClose: () => void;
+}) {
+  useOcclusion(true, "rename-tab");
+  const [name, setName] = useState(props.current);
+  const draft = useRef(props.current);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const sending = useRef(false);
+  const composing = useRef(false);
+  const retired = useRef(false);
+  const nameBox = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { const el = nameBox.current?.querySelector("input"); if (el) { el.focus(); el.select(); } }, []);
+  useLayoutEffect(() => () => { retired.current = true; }, []);
+  const updateName = (next: string) => { draft.current = next; setName(next); setError(""); };
+  const close = () => {
+    if (retired.current || sending.current || composing.current) return;
+    retired.current = true;
+    props.onClose();
+  };
+  const send = async (ask: () => Promise<string | null>) => {
+    sending.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const problem = await ask();
+      if (retired.current) return;
+      if (problem) setError(problem);
+      else { retired.current = true; props.onClose(); }
+    } finally {
+      sending.current = false;
+      if (!retired.current) setBusy(false);
+    }
+  };
+  const save = () => {
+    if (retired.current || sending.current || composing.current) return;
+    const clean = tabName(draft.current);
+    if (clean === tabName(props.current)) { close(); return; }
+    if (!clean) { setError(props.hasName ? "Give the tab a name, or use Reset name." : "Give the tab a name."); return; }
+    void send(() => props.onSave(clean));
+  };
+  const reset = () => {
+    if (retired.current || sending.current || composing.current) return;
+    void send(props.onReset);
+  };
+  return (
+    <Dialog title="Rename tab" sub="Only you see this name." width={420} onClose={close}
+      footer={<>
+        {props.hasName && <Button kind="ghost" onClick={reset} disabled={busy}>Reset name</Button>}
+        <Button kind="ghost" onClick={close} disabled={busy}>Cancel</Button>
+        <Button kind="primary" onClick={save} disabled={busy}>Save</Button>
+      </>}>
+      <div ref={nameBox}>
+        <Field label="Name" value={name} onInput={updateName} onCompositionStart={() => { composing.current = true; }}
+          onCompositionEnd={(next) => { updateName(next); composing.current = false; }} onEnter={save} disabled={busy} />
+      </div>
+      <ErrorNote error={error} />
+    </Dialog>
+  );
+}

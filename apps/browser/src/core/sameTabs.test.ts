@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CLOSED_CAP } from "./closed";
-import { canCloseDuplicates, duplicatesToClose } from "./sameTabs";
+import { canCloseDuplicates, duplicateOf, duplicatesToClose } from "./sameTabs";
 import { emptyTabs, tabsReducer as r } from "./tabs";
 import type { TabAction } from "./tabs";
 import type { Tab, TabsState } from "./types";
@@ -207,5 +207,29 @@ describe("finding tabs on the same page", () => {
     canCloseDuplicates(s.tabs, "b");
     expect(s.tabs).toEqual(copy);
     expect(duplicatesToClose([], null)).toEqual({ ids: [], left: 0 });
+  });
+});
+
+describe("telling the agent which tab a duplicate is a twin of", () => {
+  it("maps each tab the menu would close to the twin it keeps, and nothing else", () => {
+    const s = build([["a", PAGE, 10], ["b", `${PAGE}?utm_source=x`, 20], ["c", `${PAGE}#top`, 30], ["d", "https://b.example/", 5]]);
+    expect(Object.fromEntries(duplicateOf(s.tabs, null))).toEqual({ a: "c", b: "c" });
+    expect([...duplicateOf(s.tabs, null).keys()].sort()).toEqual([...duplicatesToClose(s.tabs, null).ids].sort());
+  });
+
+  it("keeps the tab in front, as the menu does", () => {
+    const s = build([["a", PAGE, 10], ["b", PAGE, 20]]);
+    expect(Object.fromEntries(duplicateOf(s.tabs, "a"))).toEqual({ b: "a" });
+  });
+
+  it("leaves private tabs out, and a private tab in front changes nothing", () => {
+    const s = build([["a", PAGE, 10], ["b", PAGE, 20], ["p", PAGE, 30, { private: true }]]);
+    expect(Object.fromEntries(duplicateOf(s.tabs, null))).toEqual({ a: "b" });
+    expect(Object.fromEntries(duplicateOf(s.tabs, "p"))).toEqual({ a: "b" });
+  });
+
+  it("is empty when every page is open once", () => {
+    expect(duplicateOf(build([["a", PAGE, 1], ["b", "https://b.example/", 2]]).tabs, null).size).toBe(0);
+    expect(duplicateOf([], null).size).toBe(0);
   });
 });
