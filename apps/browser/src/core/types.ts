@@ -121,6 +121,8 @@ export interface Settings {
   tabStrip: TabStripMode;
   /** New tabs opened with no place named go under the pinned tabs instead of at the end. Links opened beside a tab, pop-ups, Duplicate, reopened tabs, peek, private and agent-panel tabs keep their place. */
   newTabsOnTop: boolean;
+  /** A tab opened with no place named, while an ordinary tab in a group is active, joins that group (after its last tab). Wins over `newTabsOnTop`; private, peek, pinned and agent opens keep their place. */
+  newTabsInGroup: boolean;
   /** Ask before a site rule ("Always open in Chromium") opens a tab in another engine. */
   askBeforeEngineSwitch: boolean;
   /** Flow BRW-33 (core/pdfLinks.ts): a PDF a link downloads opens in Reader, is offered, or is only kept as a download. */
@@ -165,6 +167,7 @@ export const DEFAULT_SETTINGS: Settings = {
   blockThirdPartyCookies: true,
   tabStrip: "auto",
   newTabsOnTop: false,
+  newTabsInGroup: false,
   askBeforeEngineSwitch: true,
   pdfLinks: "reader",
   labsHands: false,

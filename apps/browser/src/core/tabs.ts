@@ -574,6 +574,32 @@ export function topOpens(actions: TabAction[], on: boolean): TabAction[] {
   return actions.map((a): TabAction => (plain(a) && a.type === "open" ? { ...a, top: true } : a));
 }
 
+/**
+ * With "Open new tabs in the current group" on, places each open that names no place (the same plain open `topOpens` moves)
+ * after the last tab of the active tab's group, so the open's `after` makes it join that group. Several opens in one call
+ * follow each other in order. Only an ordinary group counts: nothing joins while a private or agent tab is active, or when
+ * the group's last tab is private. Applied before `topOpens`, so the group wins over "new tabs at the top". Returns the same
+ * array when off or when nothing qualifies, and never changes the actions it is given.
+ */
+export function groupOpens(actions: TabAction[], on: boolean, s: TabsState): TabAction[] {
+  const plain = (a: TabAction): boolean =>
+    a.type === "open" && !a.top && !a.after && a.group === undefined && !a.pinned && !a.peek && !a.agent && !a.private;
+  if (!on || !actions.some(plain)) return actions;
+  const active = s.activeId ? findTab(s.tabs, s.activeId) : undefined;
+  const group = active && !active.private && !active.agent ? active.group : null;
+  if (!group || !s.groups.some((g) => g.id === group)) return actions;
+  let last: Tab | undefined;
+  for (const t of s.tabs) if (t.group === group) last = t;
+  if (!last || last.private) return actions;
+  let after = last.id;
+  return actions.map((a): TabAction => {
+    if (!plain(a) || a.type !== "open") return a;
+    const placed: TabAction = { ...a, after };
+    after = a.id;
+    return placed;
+  });
+}
+
 function reduce(s: TabsState, a: TabAction): TabsState {
   switch (a.type) {
     case "replace":

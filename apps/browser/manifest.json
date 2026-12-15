@@ -2962,6 +2962,13 @@
       "default": false
     },
     {
+      "key": "newTabsInGroup",
+      "type": "boolean",
+      "title": "Open new tabs in the current group",
+      "description": "A tab you open while you are in a group joins that group.",
+      "default": false
+    },
+    {
       "key": "askBeforeEngineSwitch",
       "type": "boolean",
       "title": "Ask before opening a tab in another engine",
