@@ -457,7 +457,13 @@ it("keeps refused Portal handoffs hidden until Retry has a fresh list", async ()
   const held = new Promise<{ received: RunHandoff[]; sent: RunHandoff[] }>(resolve => { finish = resolve; });
   fx.request.mockImplementationOnce(() => held);
   try {
-    await click("Try again");
+    const retry = button("Try again"), refresh = button("Refresh handoffs");
+    if (!retry || !refresh) throw new Error("Missing handoff list controls");
+    const before = fx.request.mock.calls.length;
+    await act(() => { retry.click(); retry.click(); refresh.click(); });
+    const reads = fx.request.mock.calls.slice(before);
+    expect(reads, "Refresh and Retry must share one current handoff list read").toHaveLength(1);
+    expect(reads[0]?.[1]).toBe("GET");
     expect(root.textContent).not.toContain("Release notes");
     expect(root.textContent).not.toContain("Shared test log");
     expect(button("Accept handoff")).toBeUndefined();

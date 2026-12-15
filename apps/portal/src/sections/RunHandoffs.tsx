@@ -76,7 +76,7 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
   const hidingAfterFailure = useRef(false);
   if (res.error) hidingAfterFailure.current = true;
   else if (!res.loading) hidingAfterFailure.current = false;
-  const view = hidingAfterFailure.current ? { ...res, data: undefined, loadedAt: undefined } : res;
+  const view = { ...res, reload: refresh, ...(hidingAfterFailure.current ? { data: undefined, loadedAt: undefined } : {}) };
   const latestList = useRef(view.data);
   latestList.current = view.data;
   const listed = view.data?.[direction] ?? [];
