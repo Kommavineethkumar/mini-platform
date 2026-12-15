@@ -250,9 +250,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
   }, [view, data, colsCue]);
   const [sort, setSort] = useState<Sort | null>(DEFAULT_PREFS.sort);
   const currentViewPrefs = useRef<ViewPrefs>(DEFAULT_PREFS);
-  const [undo, paintUndo] = useState<UndoMove | null>(null);
-  const activeUndo = useRef<UndoMove | null>(null);
-  const setUndo = (next: UndoMove | null) => { activeUndo.current = next; paintUndo(next); };
+  type BoardUndo = UndoMove & { placement?: Pick<Task, "boardId" | "workspaceId" | "projectId" | "order" | "updatedAt"> };
+  const [undo, paintUndo] = useState<BoardUndo | null>(null);
+  const activeUndo = useRef<BoardUndo | null>(null);
+  const setUndo = (next: BoardUndo | null) => { activeUndo.current = next; paintUndo(next); };
   const [helpOpen, setHelpOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [milestones, setMilestones] = useState<Milestone[]>([]);
@@ -1084,7 +1085,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
       replaceTask(done, { keepNewer: sharedColumnMove });
       if (cur.column !== column) void sync(true);
       if (plan) {
-        const action = newer ? { ...plan, title: newer.title } : plan;
+        const placement = ordinarySharedMove && exactDestination && done.workspaceId === cur.workspaceId &&
+          done.projectId === cur.projectId && Number.isSafeInteger(done.order) && Number.isSafeInteger(done.updatedAt)
+          ? { boardId: done.boardId, workspaceId: done.workspaceId, projectId: done.projectId, order: done.order, updatedAt: done.updatedAt }
+          : undefined;
+        const action: BoardUndo = { ...plan, title: newer?.title ?? plan.title, placement };
         setUndo(action);
         say(moveAnnouncement(action));
       }
@@ -1136,9 +1141,19 @@ export function Board({ ctx }: { ctx: Ctx }) {
     if (!u || activeUndo.current !== u) return;
     setUndo(null);
     if (!undoLive(u, Date.now())) return;
-    // A refresh already showed that the task has left the column this move put it in.
-    if (tasks.find((t) => t.id === u.id)?.column !== u.toColumn) {
+    const placed = u.placement;
+    const current = placed
+      ? latestBoard.current?.tasks.find(t => t.id === u.id && t.boardId === placed.boardId &&
+        t.workspaceId === placed.workspaceId && t.projectId === placed.projectId)
+      : tasks.find(t => t.id === u.id);
+    if (current?.column !== u.toColumn) {
       mini.ui.toast("This task has moved again. The earlier move was not undone.");
+      return;
+    }
+    // Neighbor renumbering alone changes order, and an unrelated edit alone changes updatedAt.
+    if (placed && Number.isSafeInteger(current.order) && Number.isSafeInteger(current.updatedAt) &&
+        current.order !== placed.order && current.updatedAt > placed.updatedAt) {
+      mini.ui.toast("This task’s position changed. The earlier move was not undone.");
       return;
     }
     void applyMove(u.id, u.fromColumn, u.fromIndex, false, false, undefined, () => say(undoAnnouncement(u)));

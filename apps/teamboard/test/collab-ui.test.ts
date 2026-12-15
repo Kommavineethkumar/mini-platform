@@ -1345,6 +1345,63 @@ describe("organisation board", () => {
     },
   );
 
+  it.each(["newer placement", "newer title only", "neighbor renumbering only"] as const)(
+    "keeps a delivered newer shared placement from being overwritten by Undo: %s", async change => {
+      const original = must(sdk.mini.portal.request.getMockImplementation());
+      const card = (id: string) => must(host.querySelector<HTMLElement>(`[data-task="${id}"]`));
+      const visibleOrder = () => [...must(card("t2").closest(".col")).querySelectorAll<HTMLElement>("[data-task]")].map(el => el.dataset.task);
+      const current = () => must(tasks.find(t => t.id === "t2"));
+      const title = "A newer title from the shared board";
+      const moves = () => sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "POST" && path === "tasks/t2/move");
+      sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+        if (method !== "POST" || path !== "tasks/t2/move") return original(account, method, path, body);
+        const t = current();
+        if (body.column === "doing") Object.assign(t, { column: "doing", order: 1, updatedAt: 2 });
+        else Object.assign(t, { column: "todo", order: 0, updatedAt: t.updatedAt + 1 });
+        return { task: structuredClone(t) };
+      });
+
+      await mount();
+      await key("ArrowRight", card("t2"), { altKey: true });
+      const undo = await vi.waitFor(() => must(button("Undo", host)));
+      expect(current()).toMatchObject({ column: "doing", order: 1, updatedAt: 2 });
+      expect(visibleOrder()).toEqual(["t1", "t2"]);
+      expect(moves()).toHaveLength(1);
+
+      // Both variants can shift the observed ordinal. Only the explicitly moved target has a newer placement revision.
+      if (change === "newer placement") {
+        Object.assign(current(), { order: 0, updatedAt: 3 });
+        Object.assign(must(tasks.find(t => t.id === "t1")), { order: 1 });
+      } else if (change === "newer title only") {
+        Object.assign(current(), { title, updatedAt: 3 });
+      } else {
+        Object.assign(current(), { order: 2 });
+        tasks.push(mk("neighbor-moved", "Other teammate’s card", "doing", 1));
+      }
+
+      const reads = boardCalls;
+      await act(() => must(host.querySelector<HTMLButtonElement>('[aria-label="Refresh board"]')).click());
+      if (change === "newer title only") await vi.waitFor(() => expect(card("t2").textContent).toContain(title));
+      else await vi.waitFor(() => expect(visibleOrder()).toEqual(change === "newer placement" ? ["t2", "t1"] : ["t1", "neighbor-moved", "t2"]));
+      await act(() => { undo.click(); undo.click(); });
+      await flush();
+      if (change === "newer placement") {
+        expect(moves(), "Undo must not write over the exact card’s newer position").toHaveLength(1);
+        expect(current()).toMatchObject({ column: "doing", order: 0, updatedAt: 3 });
+        expect(visibleOrder()).toEqual(["t2", "t1"]);
+        expect(sdk.mini.ui.toast).toHaveBeenCalledWith("This task’s position changed. The earlier move was not undone.");
+        expect(host.querySelector(".tb-sr")?.textContent).not.toContain("Move undone");
+      } else {
+        expect(moves()).toHaveLength(2);
+        expect(moves()[1]).toEqual(["acct", "POST", "tasks/t2/move", { column: "todo", index: 0 }]);
+        expect(current().column).toBe("todo");
+        if (change === "newer title only") expect(current().title).toBe(title);
+        else expect(must(tasks.find(t => t.id === "neighbor-moved"))).toMatchObject({ column: "doing", order: 1 });
+      }
+      expect(boardCalls).toBe(reads + 1);
+    },
+  );
+
   it("does not announce an Undo as confirmed when the board refuses the move", async () => {
     await mount();
     const card = must(host.querySelector<HTMLElement>('[data-task="t2"]'));
