@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { Chip, Icon, IconButton, ListRow, Segmented, Tabs } from "@mini/kit";
 import { draftToManifest, skillName } from "../core/generate";
-import { previewTabs, type PreviewTab } from "../core/preview";
+import { previewSandbox, previewTabs, type PreviewTab } from "../core/preview";
 import type { Draft } from "../core/types";
 import type { WidgetDef } from "../core/widget";
 import { usePreview, type RunResult } from "./usePreview";
@@ -41,10 +41,10 @@ export function PreviewPane({ draft, theme, onTheme, active = true, only, saves 
       </div>
 
       <div class="stage" hidden={tab !== "view"}>
-        {/* Opaque origin, scripts only: the person's code cannot reach Builder or the real Mini. */}
-        <iframe ref={p.frame} title="Preview of the app's main view" sandbox="allow-scripts" srcDoc={p.doc} class="frame" onLoad={p.loaded} />
+        {/* Opaque origin, scripts (and an html app's dialogs) only: the person's code cannot reach Builder or the real Mini. */}
+        <iframe ref={p.frame} title="Preview of the app's main view" sandbox={previewSandbox(draft)} srcDoc={p.doc} class="frame" onLoad={p.loaded} />
       </div>
-      {tab === "view" && !draft.surfaces.includes("main") && <p class="muted pad">The main view is off.</p>}
+      {tab === "view" && !draft.app && !draft.surfaces.includes("main") && <p class="muted pad">The main view is off.</p>}
 
       {tab === "widget" && <WidgetSimulator widgets={manifest.widgets ?? []} run={p.run} />}
       {tab === "command" && <CommandStage manifest={manifest} run={p.run} view={draft.surfaces.includes("main")} />}

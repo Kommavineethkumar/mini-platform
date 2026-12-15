@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { buildFixtureDoc, buildPreviewDoc } from "../core/preview";
+import { buildAppDoc, buildFixtureDoc, buildPreviewDoc } from "../core/preview";
 import type { PreviewConfig } from "../core/previewRuntime";
 import type { Draft } from "../core/types";
 import type { Fixture } from "../core/workshop";
@@ -146,13 +146,14 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
   const lastSaves = useRef(saves);
   const buildDoc = () => {
     const channel = previewChannel();
-    return { channel, html: buildPreviewDoc(draft, { theme, endpointUp }, channel) };
+    const html = draft.app ? buildAppDoc(draft.app.html, { theme }, channel) : buildPreviewDoc(draft, { theme, endpointUp }, channel);
+    return { channel, html };
   };
   const [doc, setDoc] = useState(() => (active ? buildDoc() : { channel: "", html: "" }));
   const first = useRef(true);
   const dirty = useRef(!active);
   const liveHot = useRef({ theme, endpointUp, styles: draft.files.styles });
-  // Full srcdoc rebuild only when code, manifest, capabilities, visual blocks, blueprint, or explicit save/reload change.
+  // Full srcdoc rebuild only when code (an html app's page included), manifest, capabilities, visual blocks, blueprint, or explicit save/reload change.
   // Theme, CSS styles, and endpointUp hot-update the warm iframe instantaneously via postMessage (<1ms, zero flash).
   useEffect(() => {
     if (first.current) {
@@ -181,7 +182,7 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
       swap();
     }, 180);
     return () => clearTimeout(t);
-  }, [draft.id, draft.version, draft.surfaces, draft.capabilities, draft.blueprint, draft.tailor, draft.visual, draft.files.view, draft.files.worker, nonce, active, saves]);
+  }, [draft.id, draft.version, draft.surfaces, draft.capabilities, draft.blueprint, draft.tailor, draft.visual, draft.files.view, draft.files.worker, draft.app?.html, nonce, active, saves]);
 
   // Instant <1ms postMessage hot-updates for theme, CSS styles, and endpoint toggle on the already-warm preview iframe.
   useEffect(() => {

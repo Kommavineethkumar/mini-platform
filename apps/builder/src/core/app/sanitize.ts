@@ -99,6 +99,29 @@ function scriptType(attrs: string): string {
   return (attrValue(attrs, "type") ?? "").trim().toLowerCase();
 }
 
+/** Where the page's first runnable inline script is (after `sanitize` there is at most one) and what it says. */
+export interface RunnableScript {
+  /** Offsets of the whole `<script …>…</script>` element. */
+  start: number;
+  end: number;
+  /** True for `type="module"`, which runs after the document is parsed. */
+  module: boolean;
+  body: string;
+  /** Offset of the first character of `body`. */
+  bodyStart: number;
+}
+
+export function runnableScript(html: string): RunnableScript | null {
+  for (const m of html.matchAll(SCRIPT_RE)) {
+    const attrs = m[1] ?? "";
+    const type = scriptType(attrs);
+    if (hasAttr(attrs, "src") || !JS_TYPES.has(type)) continue;
+    const start = m.index ?? 0;
+    return { start, end: start + m[0].length, module: type === "module", body: m[2] ?? "", bodyStart: start + m[0].indexOf(">") + 1 };
+  }
+  return null;
+}
+
 // ---- 2. kit-owned variables in theme blocks -----------------------------------------------------
 
 const STYLE_RE = /<style\b([^>]*)>([\s\S]*?)<\/style\s*>/gi;
