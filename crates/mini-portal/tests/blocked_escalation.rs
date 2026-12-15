@@ -349,6 +349,125 @@ fn the_routes_carry_the_whole_flow_and_a_late_call_is_a_typed_409() {
     assert_eq!(all["decisions"][0]["resolution"]["outcome"], "approved");
 }
 
+#[test]
+fn decision_access_checks_only_the_exact_acknowledged_holder_without_writes() {
+    let c = cast();
+    let p = &c.p;
+    c.owners(&c.priya_id, &c.fiona_id);
+    c.wake(DEADLINE);
+    let id = c.decision_id();
+    let order = format!("/orgs/{}/work-orders/wo_1", c.org);
+    let route = |org: &str, wo: &str, chosen: &str, workspace: &str, escalated: i64, generation: i64, at: i64| {
+        format!("/orgs/{org}/work-orders/{wo}/blocked-decisions/{chosen}/decision-access?deciderWorkspaceId={workspace}&escalatedAt={escalated}&routeCount={generation}&acknowledgedAt={at}")
+    };
+    let ack_path = format!("/blocked-decisions/{id}/acknowledge");
+    let acked = p.ok(p.post(&ack_path, &c.priya, json!({})));
+    let ack = acked["decision"]["escalation"]["acknowledgedAt"].as_i64().unwrap();
+    let path = route(&c.org, "wo_1", &id, &c.eng, DEADLINE, 1, ack);
+
+    // A deliberately stale-but-unexpired manager token remains usable without a sliding session write.
+    // TestPortal owns this temporary DB and all identities are synthetic.
+    let db = rusqlite::Connection::open(p._dir.as_ref().unwrap().path().join("portal.db")).unwrap();
+    db.busy_timeout(std::time::Duration::from_secs(2)).unwrap();
+    let manager = mini_portal::service::hash_token(&c.fiona);
+    db.execute("UPDATE tokens SET last_used_at = 1 WHERE token_hash = ?1", [&manager]).unwrap();
+    let session = || db.query_row("SELECT last_used_at, expires_at FROM tokens WHERE token_hash = ?1", [&manager], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+    }).unwrap();
+    let session_before = session();
+    assert_eq!(session_before.0, 1);
+    let snapshot = || {
+        let (org, id) = (c.org.clone(), id.clone());
+        p.rt.block_on(p.portal.as_ref().unwrap().state().store.read(move |tx| {
+            Ok((tx.esc_decision(&id)?, tx.esc_work_order(&org, "wo_1")?,
+                tx.audit(&mini_portal::model::AuditQuery { org_id: Some(org), limit: 1000, ..Default::default() })?
+                    .into_iter().map(|row| row.id).collect::<Vec<_>>()))
+        })).unwrap()
+    };
+    let assert_status = |token: &str, expected| {
+        let (status, headers, body) = p.get_with_headers(&path, Some(token), &[]);
+        assert_eq!(status, 200, "authorized exact acknowledged decision should return its current decision access: {body}");
+        assert!(headers.iter().any(|(k, v)| k == "cache-control" && v == "no-store"));
+        let checked = body["checkedAt"].as_i64().unwrap();
+        assert!(checked >= ack);
+        assert_eq!(body, json!({
+            "v": 1, "orgId": c.org, "workOrderId": "wo_1", "decisionId": id,
+            "deciderWorkspaceId": c.eng, "escalatedAt": DEADLINE, "routeCount": 1, "acknowledgedAt": ack,
+            "checkedAt": checked, "status": expected,
+        }));
+    };
+    let before = snapshot();
+    assert_status(&c.fiona, "eligible");
+    assert_status(&c.op, "eligible"); // ordinary existing operator policy, not a new grant
+    assert_eq!(snapshot(), before);
+    assert_eq!(session(), session_before);
+
+    // A second work order has the same human decision reference, but is not this receipt.
+    let other = format!("/orgs/{}/work-orders/wo_2", c.org);
+    p.ok(p.put(&format!("{other}/escalation-owners"), &c.op, json!({
+        "requesterWorkspaceId": c.support, "deciderWorkspaceId": c.eng, "primaryUserId": c.priya_id,
+    })));
+    let second = p.ok(p.post(&format!("{other}/decisions"), &c.op, json!({
+        "decisionRef": "d1", "kind": "approval", "deadlineAt": DEADLINE,
+    })));
+    let second_id = second["decision"]["id"].as_str().unwrap();
+    c.wake(DEADLINE);
+    for stale in [
+        route(&c.org, "wo_2", &id, &c.eng, DEADLINE, 1, ack),
+        route(&c.org, "wo_1", second_id, &c.eng, DEADLINE, 1, ack),
+        route(&c.org, "wo_2", second_id, &c.eng, DEADLINE, 1, ack), // not yet acknowledged
+        route(&c.org, "wo_1", &id, &c.finance, DEADLINE, 1, ack),
+        route(&c.org, "wo_1", &id, &c.eng, DEADLINE + 1, 1, ack),
+        route(&c.org, "wo_1", &id, &c.eng, DEADLINE, 2, ack),
+        route(&c.org, "wo_1", &id, &c.eng, DEADLINE, 1, ack + 1),
+    ] {
+        assert_eq!(p.get(&stale, &c.fiona).0, 404, "{stale}");
+    }
+    let denied = p.get(&path, &c.fran);
+    assert_eq!(denied.0, 404);
+    for token in [&c.rahul, &c.olga] {
+        assert_eq!(p.get(&path, token), denied);
+    }
+    let anon = p.get_with_headers(&path, None, &[]);
+    assert_eq!(anon.0, 401);
+    assert!(anon.1.iter().any(|(k, v)| k == "cache-control" && v == "no-store"));
+    assert_eq!(p.get(&path, "invalid_synthetic_token").0, 401);
+
+    p.ok(p.put(&format!("{order}/escalation-owners/away"), &c.priya, json!({"away": true})));
+    assert_status(&c.fiona, "eligible"); // being away is not a loss of decision permission
+    let count = snapshot();
+    let member = format!("/workspaces/{}/members", c.eng);
+    let change_role = |role| p.ok(p.post(&member, &c.op, json!({"userId": c.priya_id, "role": role})));
+    change_role("member");
+    assert_status(&c.fiona, "ineligible"); // Fiona qualifies but is not the holder who acknowledged
+    assert_eq!(p.get(&path, &c.priya), denied);
+    assert_eq!(db.execute("DELETE FROM workspace_members WHERE workspace_id = ?1 AND user_id = ?2",
+        [&c.eng, &c.priya_id]).unwrap(), 1);
+    let mine = p.ok(p.get(&format!("/orgs/{}/blocked-decisions?routedToMe=true", c.org), &c.priya));
+    assert_eq!(mine["decisions"].as_array().unwrap().len(), 2); // both existing routed rows still visible via old list
+    assert_eq!(p.get(&path, &c.priya), denied); // being shown the historical acknowledgment confers no read access here
+    assert_status(&c.fiona, "ineligible");
+    change_role("admin");
+
+    // Fail only the holder's policy lookup in this disposable fixture, not the manager auth/read.
+    assert_eq!(db.execute("UPDATE workspace_members SET role = ?1 WHERE workspace_id = ?2 AND user_id = ?3",
+        rusqlite::params![&[0_u8, 1][..], c.eng, c.priya_id]).unwrap(), 1);
+    let (status, headers, error) = p.get_with_headers(&path, Some(&c.fiona), &[]);
+    assert_eq!(status, 500);
+    assert!(headers.iter().any(|(k, v)| k == "cache-control" && v == "no-store"));
+    assert_eq!(error, MiniError::internal("Decision access could not be checked.").to_body());
+    assert_eq!(db.execute("UPDATE workspace_members SET role = 'admin' WHERE workspace_id = ?1 AND user_id = ?2",
+        [&c.eng, &c.priya_id]).unwrap(), 1);
+    let before_recheck = snapshot();
+    assert_status(&c.fiona, "eligible");
+    assert_eq!(snapshot(), before_recheck);
+    assert_eq!(snapshot().0, count.0); // every permission change left the exact acknowledgment untouched
+    assert_eq!(session(), session_before);
+
+    p.ok(p.post(&format!("/blocked-decisions/{id}/resolve"), &c.fiona, json!({"outcome": "approved"})));
+    assert_eq!(p.get(&path, &c.fiona).0, 404);
+}
+
 /// Ruling 20 c, f: escalation and decision events reach who can read the decision by reloading (who can see the requesting
 /// or the deciding team) and carry only the kind and the team's id. An unrelated team gets none of them.
 #[test]

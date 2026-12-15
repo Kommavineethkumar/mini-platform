@@ -21,6 +21,7 @@ use crate::store::escalation::{EscDecision, EscWorkOrder};
 use crate::store::Tx;
 use crate::model::User;
 use mini_contract::{new_id, ErrorCode, MiniError, MiniResult};
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 /// Decision kinds and the permission each demands, on the deciding team's workspace.
@@ -403,6 +404,71 @@ fn already_resolved(tx: &mut dyn Tx, d: &EscDecision) -> MiniResult<MiniError> {
 }
 
 // ---------------------------------------------------------------- reading
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DecisionAccessQuery {
+    decider_workspace_id: String,
+    escalated_at: i64,
+    route_count: i64,
+    acknowledged_at: i64,
+}
+
+/// Check current eligibility for the holder of one exact, still-pending acknowledgment. The receipt is immutable,
+/// but being named, acknowledging, and remaining able to decide are separate states.
+pub(crate) fn decision_access(
+    tx: &mut dyn Tx,
+    user: &User,
+    org: &str,
+    work_order: &str,
+    id: &str,
+    expected: &DecisionAccessQuery,
+    now: i64,
+) -> MiniResult<Value> {
+    let hidden = || MiniError::not_found("The exact acknowledged decision is unavailable.");
+    let wo = tx.esc_work_order(org, work_order)?.ok_or_else(hidden)?;
+    if wo.decider_ws != expected.decider_workspace_id
+        || !tx.workspace_by_id(&wo.decider_ws)?.is_some_and(|ws| ws.org_id == org)
+    {
+        return Err(hidden());
+    }
+    let target = Target::Workspace(wo.decider_ws.clone());
+    if !perm::can(tx, user, Perm::ViewWorkspace, &target)? || !perm::can(tx, user, Perm::ManageWorkspace, &target)? {
+        return Err(hidden());
+    }
+    let d = tx.esc_decision(id)?.ok_or_else(hidden)?;
+    let Some(holder_id) = d.ack_by.as_deref().filter(|holder| !holder.is_empty()) else {
+        return Err(hidden());
+    };
+    if d.org_id != org || d.work_order_id != work_order || d.status != "pending"
+        || d.escalated_at != Some(expected.escalated_at) || d.ack_at != Some(expected.acknowledged_at)
+        || expected.escalated_at <= 0 || expected.acknowledged_at < expected.escalated_at
+        || d.route_count != expected.route_count || d.route_count <= 0
+        || d.route_user.as_deref() != Some(holder_id)
+    {
+        return Err(hidden());
+    }
+    if !KINDS.contains(&d.kind.as_str()) {
+        return Err(MiniError::internal("Decision access could not be checked."));
+    }
+    let eligible = match tx.user_by_id(holder_id)? {
+        Some(holder) => perm::can(tx, &holder, Perm::ViewWorkspace, &target)?
+            && perm::can(tx, &holder, kind_perm(&d.kind), &target)?,
+        None => false,
+    };
+    Ok(json!({
+        "v": 1,
+        "orgId": d.org_id,
+        "workOrderId": d.work_order_id,
+        "decisionId": d.id,
+        "deciderWorkspaceId": wo.decider_ws,
+        "escalatedAt": expected.escalated_at,
+        "routeCount": d.route_count,
+        "acknowledgedAt": expected.acknowledged_at,
+        "checkedAt": now,
+        "status": if eligible { "eligible" } else { "ineligible" },
+    }))
+}
 
 /// Decisions the caller's teams can see. `workOrderId` narrows to one job; `routedToMe` to what waits on the caller.
 pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str, work_order: Option<&str>, routed_to_me: bool, now: i64) -> MiniResult<Value> {
