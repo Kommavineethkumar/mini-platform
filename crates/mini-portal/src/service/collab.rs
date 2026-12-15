@@ -1037,3 +1037,240 @@ pub fn delete(tx: &mut dyn Tx, user: &User, p: &RoomPath) -> MiniResult<(Value, 
     let event = deleted.then(|| room.draft(user, json!({"deleted": true, "head": 0})));
     Ok((json!({"ok": true, "deleted": deleted}), event))
 }
+
+// Prompt 3420: test-only evidence for a read transaction, not an exported claim API.
+#[cfg(test)]
+mod canvas_review_preview_tests {
+    use super::*;
+    use crate::collaboration_tests::common::{crew, start, Crew, TestPortal};
+    use mini_contract::ErrorCode;
+    use serde::Serialize;
+    use std::{sync::mpsc::sync_channel, time::Duration};
+
+    const THREAD: &str = "t:previewabc1";
+    const FRAME: &str = "preview:1";
+
+    #[derive(Debug, PartialEq, Eq, Serialize)]
+    struct Preview {
+        org: String,
+        project: String,
+        canvas_generation: String,
+        feedback_generation: String,
+        thread: String,
+        root_seq: i64,
+        frame: String,
+        kind_revision: i64,
+    }
+
+    fn path(org: &str, project: &str, room: &str) -> RoomPath {
+        RoomPath { org: org.into(), scope_kind: "project".into(), scope_id: project.into(),
+            app_id: "dev.mini.canvas".into(), room: room.into() }
+    }
+
+    fn frame_kind_revision(row: &CollabEntryRow) -> Option<i64> {
+        if row.seq <= 0 || row.tomb || row.value["kind"] != "frame" {
+            return None;
+        }
+        // Only a missing kind field uses the old row number. It is the value the existing
+        // field merge backfills on the next edit. An invalid stored marker is not legacy.
+        row.field_versions.as_object()?.get("kind").map_or(Some(row.seq), |value| {
+            value.as_i64().filter(|&seq| seq > 0 && seq <= row.seq)
+        })
+    }
+
+    fn preview_in_tx(
+        tx: &mut dyn Tx, user: &User, org: &str, project: &str, thread: &str, frame: &str,
+        after_root: impl FnOnce(),
+    ) -> MiniResult<Option<Preview>> {
+        let (board, _) = open(tx, user, &path(org, project, "canvas"))?;
+        let (feedback, _) = open(tx, user, &path(org, project, "canvas-feedback"))?;
+        let Some(root) = tx.collab_entry(&feedback.key, "e", thread)? else { return Ok(None) };
+        if root.tomb || root.seq <= 0 || root.value["kind"] != "thread" ||
+            root.value["frame"].as_str() != Some(frame) || !root.value.get("resolved").is_some_and(Value::is_null) {
+            return Ok(None);
+        }
+        after_root(); // Only for the test that verifies the SQLite snapshot across both exact row reads.
+        let Some(shape) = tx.collab_entry(&board.key, "e", frame)? else { return Ok(None) };
+        let Some(kind_revision) = frame_kind_revision(&shape) else { return Ok(None) };
+        Ok(Some(Preview {
+            org: board.key.org_id.clone(), project: board.key.scope_id.clone(),
+            canvas_generation: generation(tx, &board.key)?, feedback_generation: generation(tx, &feedback.key)?,
+            thread: thread.into(), root_seq: root.seq, frame: frame.into(), kind_revision,
+        }))
+    }
+
+    struct Fixture { p: TestPortal, c: Crew }
+
+    impl Fixture {
+        fn start() -> Self {
+            let p = start();
+            let c = crew(&p);
+            let f = Self { p, c };
+            assert_eq!(f.write("canvas", json!({"op":"set","id":FRAME,"ifSeq":0,"value":frame(20, "frame")})), 1);
+            assert_eq!(f.write("canvas-feedback", json!({"op":"set","id":THREAD,"ifSeq":0,"value":f.root()})), 1);
+            f
+        }
+
+        fn room(&self, name: &str) -> String {
+            format!("/orgs/{}/collab/project/{}/dev.mini.canvas/{name}", self.c.w.org, self.c.w.project)
+        }
+
+        fn root(&self) -> Value {
+            json!({"kind":"thread","frame":FRAME,"author":{"id":self.c.rahul_id,"name":"Rahul"},
+                "text":"Synthetic note not part of a witness","created":100,"resolved":null})
+        }
+
+        fn write(&self, room: &str, operation: Value) -> i64 {
+            let result = self.p.ok(self.p.post(
+                &format!("{}/ops", self.room(room)), &self.c.rahul, json!({"ops":[operation]}),
+            ));
+            assert_eq!(result["rejected"], json!([]), "{result}");
+            result["applied"][0]["seq"].as_i64().unwrap()
+        }
+
+        fn load(&self, room: &str) -> Value {
+            self.p.ok(self.p.get(&self.room(room), &self.c.rahul))
+        }
+
+        fn read(&self, token: &str, org: &str, project: &str, candidate_frame: &str,
+            after_root: impl FnOnce() + Send + 'static) -> MiniResult<Option<Preview>> {
+            let (token, org, project, candidate_frame) =
+                (token.to_owned(), org.to_owned(), project.to_owned(), candidate_frame.to_owned());
+            self.p.rt.block_on(self.p.portal.as_ref().unwrap().state().store.read(move |tx| {
+                let (caller, _) = crate::service::authenticate(tx, &token)?;
+                preview_in_tx(tx, &caller.user, &org, &project, THREAD, &candidate_frame, after_root)
+            }))
+        }
+
+        fn exact(&self) -> Option<Preview> {
+            self.read(&self.c.rahul, &self.c.w.org, &self.c.w.project, FRAME, || {}).unwrap()
+        }
+
+        fn set_test_frame_metadata(&self, versions: Value) {
+            let scope = path(&self.c.w.org, &self.c.w.project, "canvas");
+            let token = self.c.rahul.clone();
+            // Seed the old SQLite row shape that the field-version migration produced.
+            self.p.rt.block_on(self.p.portal.as_ref().unwrap().state().store.write(move |tx| {
+                let (caller, _) = crate::service::authenticate(tx, &token)?;
+                let (room, _) = open(tx, &caller.user, &scope)?;
+                let mut row = tx.collab_entry(&room.key, "e", FRAME)?.unwrap();
+                row.field_versions = versions;
+                tx.collab_put_entry(&room.key, &row)
+            })).unwrap();
+        }
+    }
+
+    fn frame(x: u32, kind: &str) -> Value {
+        json!({"kind":kind,"parent":{"id":"root","pos":"V"},"x":x,"y":30,"w":320,"h":200,
+            "rot":0,"fill":"neutral","stroke":"accent","text":"Synthetic frame title"})
+    }
+
+    #[test]
+    fn canvas_review_preview_keeps_kind_revision_on_moves_and_retires_same_id_restore_and_recreation() {
+        let f = Fixture::start();
+        let original = f.exact().unwrap();
+        assert_eq!(original.kind_revision, 1);
+        let moved = f.write("canvas", json!({"op":"set","id":FRAME,"ifSeq":1,"base":frame(20, "frame"),"value":frame(55, "frame")}));
+        let board = f.load("canvas");
+        assert_eq!(board["entries"][FRAME]["seq"], moved);
+        assert_eq!(board["entries"][FRAME]["fieldVersions"]["kind"], original.kind_revision);
+        assert_eq!(f.exact().as_ref(), Some(&original));
+
+        let dead = f.write("canvas", json!({"op":"del","id":FRAME,"ifSeq":moved}));
+        assert!(f.exact().is_none());
+        let restored_seq = f.write("canvas", json!({"op":"restore","restoreOp":"set","id":FRAME,"ifSeq":dead,
+            "roomGeneration":original.canvas_generation,"value":frame(55,"frame")}));
+        let restored = f.exact().unwrap();
+        assert_eq!(restored.kind_revision, restored_seq);
+        assert_eq!(restored.canvas_generation, original.canvas_generation);
+        assert_eq!(restored.feedback_generation, original.feedback_generation);
+        assert_eq!(restored.root_seq, original.root_seq);
+        assert_ne!(restored, original);
+
+        f.write("canvas", json!({"op":"del","id":FRAME,"ifSeq":restored_seq}));
+        let recreated_seq = f.write("canvas", json!({"op":"set","id":FRAME,"ifSeq":0,"value":frame(55,"frame")}));
+        let recreated = f.exact().unwrap();
+        assert_eq!(recreated.kind_revision, recreated_seq);
+        assert_eq!(recreated.canvas_generation, original.canvas_generation);
+        assert_ne!(recreated, restored);
+        let other_kind = f.write("canvas", json!({"op":"set","id":FRAME,"ifSeq":recreated_seq,"value":frame(55,"rect")}));
+        assert!(f.exact().is_none());
+        let same_kind = f.write("canvas", json!({"op":"set","id":FRAME,"ifSeq":other_kind,"value":frame(55,"frame")}));
+        assert_eq!(f.exact().unwrap().kind_revision, same_kind);
+        assert!(same_kind > recreated_seq);
+    }
+
+    #[test]
+    fn canvas_review_preview_legacy_revision_matches_backfill_and_refuses_malformed_metadata() {
+        let f = Fixture::start();
+        let move_seq = f.write("canvas", json!({"op":"set","id":FRAME,"ifSeq":1,"value":frame(35,"frame")}));
+        f.set_test_frame_metadata(json!({}));
+        let before = f.exact().unwrap();
+        assert_eq!(before.kind_revision, move_seq);
+        let next_move = f.write("canvas", json!({"op":"set","id":FRAME,"ifSeq":move_seq,"value":frame(49,"frame")}));
+        let board = f.load("canvas");
+        assert_eq!(board["entries"][FRAME]["seq"], next_move);
+        assert_eq!(board["entries"][FRAME]["fieldVersions"]["kind"], move_seq);
+        assert_eq!(f.exact().as_ref(), Some(&before));
+        for invalid in [json!({"kind":null}), json!({"kind":0}), json!({"kind":next_move + 1}), json!([])] {
+            f.set_test_frame_metadata(invalid);
+            assert!(f.exact().is_none(), "invalid metadata cannot name a current frame");
+        }
+    }
+
+    #[test]
+    fn canvas_review_preview_uses_one_authorized_read_snapshot_during_a_concurrent_frame_removal() {
+        let f = Fixture::start();
+        let old = f.exact().unwrap();
+        let (root_read, wait_for_read) = sync_channel(0);
+        let (frame_removed, wait_for_removal) = sync_channel(0);
+        let got = std::thread::scope(|s| {
+            let fixture = &f;
+            let writer = s.spawn(move || {
+                wait_for_read.recv_timeout(Duration::from_secs(5)).unwrap();
+                assert_eq!(fixture.write("canvas", json!({"op":"del","id":FRAME,"ifSeq":1})), 2);
+                frame_removed.send(()).unwrap();
+            });
+            let result = f.read(&f.c.rahul, &f.c.w.org, &f.c.w.project, FRAME, move || {
+                root_read.send(()).unwrap();
+                wait_for_removal.recv_timeout(Duration::from_secs(5)).unwrap();
+            });
+            writer.join().unwrap();
+            result.unwrap()
+        });
+        assert_eq!(got.as_ref(), Some(&old), "the ongoing read must not combine snapshots");
+        assert!(f.exact().is_none(), "a new read sees the committed frame removal");
+    }
+
+    #[test]
+    fn canvas_review_preview_rechecks_role_scope_root_version_and_returns_only_evidence() {
+        let f = Fixture::start();
+        let (viewer, viewer_id) = f.p.join(&f.c.w.op, &f.c.w.org, "preview-reader@acme.test", "member", &[]);
+        f.p.ok(f.p.put(&format!("/projects/{}/members", f.c.w.project), &f.c.w.op, json!({"members":[{"userId":viewer_id,"role":"viewer"}]})));
+        let permitted = f.p.ok(f.p.get(&f.room("canvas-feedback"), &viewer));
+        assert_eq!(permitted["role"], "viewer");
+        assert_eq!(permitted["capabilities"]["canWrite"], false);
+        let old = f.exact().unwrap();
+        assert_eq!(f.read(&viewer, &f.c.w.org, &f.c.w.project, FRAME, || {}).unwrap().as_ref(), Some(&old));
+        assert_eq!(serde_json::to_value(&old).unwrap(), json!({
+            "org":f.c.w.org,"project":f.c.w.project,"canvas_generation":old.canvas_generation,"feedback_generation":old.feedback_generation,
+            "thread":THREAD,"root_seq":1,"frame":FRAME,"kind_revision":1,
+        }));
+        assert!(f.read(&viewer, &f.c.w.org, &f.c.w.project, "preview:2", || {}).unwrap().is_none());
+        assert_eq!(f.read(&f.c.outsider, &f.c.w.org, &f.c.w.project, FRAME, || {}).unwrap_err().code, ErrorCode::NotFound);
+        let other_org = f.p.ok(f.p.post("/orgs", &f.c.w.op, json!({"name":"Other preview","slug":"other-preview"})));
+        assert_eq!(f.read(&f.c.w.op, other_org["org"]["id"].as_str().unwrap(), &f.c.w.project, FRAME, || {}).unwrap_err().code, ErrorCode::NotFound);
+
+        let mut done = f.root();
+        done["resolved"] = json!({"by":{"id":f.c.rahul_id,"name":"Rahul"},"at":102});
+        let closed = f.write("canvas-feedback", json!({"op":"set","id":THREAD,"ifSeq":1,"value":done}));
+        assert!(f.exact().is_none());
+        let reopened = f.write("canvas-feedback", json!({"op":"set","id":THREAD,"ifSeq":closed,"value":f.root()}));
+        let new = f.exact().unwrap();
+        assert_eq!(new.root_seq, reopened);
+        assert_eq!(new.kind_revision, old.kind_revision);
+        assert_ne!(new, old);
+        f.p.ok(f.p.delete(&format!("/projects/{}/members/{viewer_id}", f.c.w.project), &f.c.w.op));
+        assert_eq!(f.read(&viewer, &f.c.w.org, &f.c.w.project, FRAME, || {}).unwrap_err().code, ErrorCode::NotFound);
+    }
+}
