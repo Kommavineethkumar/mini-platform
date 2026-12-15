@@ -175,7 +175,7 @@ export function diffCapabilities(next: readonly CapDraft[], approved: readonly C
 }
 
 /** A manifest's `intro`, read defensively (a package from elsewhere may carry anything): plain strings only, or undefined. */
-export function introFromManifest(raw: unknown): Omit<IntroReview, "change"> | undefined {
+function introFromManifest(raw: unknown): Omit<IntroReview, "change"> | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const r = raw as { badge?: unknown; notes?: unknown };
   const notes = (Array.isArray(r.notes) ? r.notes : []).flatMap((n) => {
@@ -228,7 +228,7 @@ export function fixturePreviewConfig(d: Draft, fixture: Pick<Fixture, "kv">): Pr
 }
 
 /** In-process fixture entry point for Node callers. */
-export function bootFixture(d: Draft, fixture: Pick<Fixture, "kv">, env: Partial<PreviewEnv> = {}): PreviewApi {
+function bootFixture(d: Draft, fixture: Pick<Fixture, "kv">, env: Partial<PreviewEnv> = {}): PreviewApi {
   return bootFixtureConfig(fixturePreviewConfig(d, fixture), env);
 }
 

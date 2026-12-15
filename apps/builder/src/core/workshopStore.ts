@@ -482,11 +482,6 @@ async function readPackage(bytes: Uint8Array) {
   return { files, manifest };
 }
 
-/** In-process package preview for Node callers. */
-export async function previewFromPackage(bytes: Uint8Array, fixture: Pick<Fixture, "kv">): Promise<PreviewApi> {
-  return bootFixtureConfig(await packagePreviewConfig(await readPackage(bytes), fixture));
-}
-
 async function packagePreviewConfig(
   { files, manifest }: Awaited<ReturnType<typeof readPackage>>,
   fixture: Pick<Fixture, "kv">,
