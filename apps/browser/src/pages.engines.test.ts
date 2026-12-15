@@ -319,9 +319,11 @@ describe("adapter selection", () => {
     useEngines(chr.id);
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(O.surfaceOf("wv1")).toBeDefined());
-    evHandler!({ type: "webview.event", id: "wv1", event: "dialog", requestId: "rq_1", kind: "beforeunload", message: "" });
+    const emit = evHandler;
+    if (!emit) throw new Error("the page never subscribed to webview events");
+    emit({ type: "webview.event", id: "wv1", event: "dialog", requestId: "rq_1", kind: "beforeunload", message: "" });
     await vi.waitFor(() => expect(L.promptsOf("a")).toHaveLength(1));
-    evHandler!({ type: "webview.event", id: "wv1", event: "loadError", crashed: true, reason: "helper_restarted", promptsDropped: 1, error: "The browser engine restarted to recover. Reloading restores this page." });
+    emit({ type: "webview.event", id: "wv1", event: "loadError", crashed: true, reason: "helper_restarted", promptsDropped: 1, error: "The browser engine restarted to recover. Reloading restores this page." });
     expect(L.promptsOf("a")).toHaveLength(0);
     expect(P.pages.value.a?.failed).toContain("restarted");
   });
