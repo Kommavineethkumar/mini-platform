@@ -26,7 +26,7 @@ vi.mock("../mini", () => ({
 }));
 
 const { StartWidgets } = await import("./StartWidgets");
-const { readStartStale, readStartWidgets, resetStartWidgets, START_WIDGETS_ACTION, START_WIDGETS_FRESH_MS, START_WIDGETS_MAX, START_WIDGETS_MAX_AGE_MS } = await import("../startWidgets");
+const { readStartStale, readStartWidgets, resetStartWidgets, startWidgets, START_WIDGETS_ACTION, START_WIDGETS_FRESH_MS, START_WIDGETS_MAX, START_WIDGETS_MAX_AGE_MS } = await import("../startWidgets");
 
 const card = (id: string, extra: Record<string, unknown> = {}) => ({ id, title: `Widget ${id}`, data: { kind: "metric", value: id, caption: `c-${id}` }, at: Date.now() - 60_000, ...extra });
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve(); }); };
@@ -189,6 +189,62 @@ describe("StartWidgets", () => {
     expect(openView.mock.calls[0]?.[0]).not.toHaveProperty("slot");
     expect(toastError).not.toHaveBeenCalled();
   });
+
+  it("does not open a stale Start widget after elapsed wall time but before repaint", async () => {
+    vi.useFakeTimers();
+    const now = 1_700_000_000_000;
+    vi.setSystemTime(now);
+    interactive = true;
+    call.mockResolvedValue({ widgets: [card("a", { at: now - START_WIDGETS_MAX_AGE_MS + 5_000, data: withOpen })] });
+    try {
+      await mount();
+      const button = root.querySelector<HTMLButtonElement>("button.wv-row")!;
+      button.focus();
+      vi.setSystemTime(now + 5_001); // A suspended view's timeout still has not run.
+      expect(button.isConnected).toBe(true);
+      await act(() => button.click());
+      expect(openView).not.toHaveBeenCalled();
+      expect(call).toHaveBeenCalledTimes(1);
+      await act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      expect(root.querySelector("button.wv-row")).toBeNull();
+      expect(root.textContent).toContain("Open Dashboard to bring your widgets back here");
+      await act(() => root.querySelector<HTMLButtonElement>(".start-widgets .start-link")!.click());
+      expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.dashboard", view: "main", slot: "full-page" });
+      expect(call).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(() => { render(null, root); });
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["workspace switch", "same-id replacement", "setting disabled", "audience changed"] as const)(
+    "does not open a stale Start widget after %s, before the next paint", async change => {
+      interactive = true;
+      call.mockResolvedValue({ widgets: [card("a", { data: withOpen })] });
+      await mount();
+      const previous = root.querySelector<HTMLButtonElement>("button.wv-row")!;
+      expect(previous.textContent).toContain("Made a note");
+      const replacement = { kind: "list", items: [{ id: "i", title: "Current task", open: { app: "dev.mini.board", view: "main" } }] };
+      await act(() => {
+        if (change === "workspace switch") context.workspace = "w2";
+        else if (change === "same-id replacement") {
+          const state = startWidgets.peek();
+          startWidgets.value = { ...state, widgets: [{ ...state.widgets[0], data: replacement }] };
+        } else if (change === "setting disabled") settings.value = { startWidgets: false };
+        else interactive = false;
+        previous.click();
+      });
+      expect(openView).not.toHaveBeenCalled();
+      expect(call).toHaveBeenCalledTimes(1);
+      if (change === "same-id replacement") {
+        const current = root.querySelector<HTMLButtonElement>("button.wv-row")!;
+        expect(current.textContent).toContain("Current task");
+        await act(() => current.click());
+        expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.board", view: "main", params: undefined });
+        expect(call).toHaveBeenCalledTimes(1);
+      }
+    },
+  );
 
   it("says so, and does not throw, when the shell refuses to open what a card shows", async () => {
     interactive = true;

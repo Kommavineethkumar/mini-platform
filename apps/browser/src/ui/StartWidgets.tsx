@@ -2,7 +2,7 @@
 // at all when there is nothing to show, one "Open Dashboard" link beside it when there is. When the Dashboard has widgets but none
 // is fresh, the row's place holds one quiet line that is itself the link, never old numbers.
 import { signal } from "@preact/signals";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { GlanceBody, HiddenBody, Icon, RedactedBody, WidgetBody, WidgetCard, type WgActions, type WgData } from "@mini/kit";
 import { widgetPreset, type AudienceContext, type RedactedWidget } from "@mini/types";
 import { mini } from "../mini";
@@ -25,10 +25,7 @@ function open(target: Parameters<typeof mini.ui.openView>[0], what: string): voi
   try { mini.ui.openView(target); } catch (e) { mini.ui.toastError(e instanceof Error && e.message ? e.message : `Couldn't open ${what}. Try again.`); }
 }
 
-const act: WgActions = {
-  // A card opens the thing it shows, the way the Dashboard's does. Its buttons are not here: the Browser runs no one else's actions.
-  open: (t) => open({ app: t.app, view: t.view ?? "main", params: t.params }, "that"),
-};
+const fresh = (w: StartWidgetCard, now: number) => now - w.at <= START_WIDGETS_MAX_AGE_MS;
 
 const hiddenText = (why?: string) => (why === "presenting" ? "Hidden while presenting" : why === "locked" ? "Hidden while locked" : "Hidden");
 
@@ -36,6 +33,21 @@ type Item = { title?: string; redacted?: boolean };
 
 /** One widget at the level the audience allows: `mini.redactWidget` decides, this only draws what it returns. */
 function Body({ w }: { w: StartWidgetCard }) {
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const act: WgActions = {
+    // The old row can still be painted after its card, workspace, or audience changed.
+    open: (t) => {
+      if (!mounted.current || settings.peek().startWidgets === false || !fresh(w, Date.now()) ||
+          !startWidgetsHere(startWidgets.peek()).includes(w)) return;
+      const current = mini.redactWidget(w.data, w.privacy, "dashboard");
+      if (current.level !== "full" || !current.interactive) return;
+      open({ app: t.app, view: t.view ?? "main", params: t.params }, "that");
+    },
+  };
   void audience.value; // subscribe: `mini.redactWidget` reads the current audience
   const r: RedactedWidget = mini.redactWidget(w.data, w.privacy, "dashboard");
   if (r.level === "hidden") return <HiddenBody text={hiddenText(r.limitedBy)} />;
@@ -56,7 +68,7 @@ export function StartWidgets({ privateTab }: { privateTab: boolean }) {
   const now = Date.now();
   const state = startWidgets.value;
   const cached = privateTab || !on ? [] : startWidgetsHere(state);
-  const widgets = cached.filter(w => now - w.at <= START_WIDGETS_MAX_AGE_MS);
+  const widgets = cached.filter(w => fresh(w, now));
   const nextExpiry = Math.min(...widgets.map(w => Math.floor(w.at + START_WIDGETS_MAX_AGE_MS) + 1));
   useEffect(() => {
     if (!Number.isFinite(nextExpiry)) return;
