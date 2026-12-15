@@ -68,6 +68,35 @@ describe("Reader chrome in and out of Mini's shell", () => {
     expect(host.querySelector('[aria-label="Workspace PDF path"]')).toBeTruthy();
     expect(host.textContent).toContain("Open a PDF…");
   });
+
+  it("starts calm: one sentence, one primary, and the path and shortcuts folded under More options", async () => {
+    await act(async () => { render(<Empty recent={[]} notice="" onPick={vi.fn()} onOpen={vi.fn()} onShortcuts={vi.fn()} />, host); });
+    expect(host.querySelector(".lead")?.textContent).toBe("Read, search and cite your PDFs.");
+    const fold = host.querySelector<HTMLDetailsElement>("details.more-opts");
+    expect(fold?.open).toBe(false);
+    expect(fold?.querySelector("summary")?.textContent).toBe("More options");
+    expect(fold?.querySelector('[aria-label="Workspace PDF path"]')?.getAttribute("placeholder")).toBe("Path in your workspace, like notes/a.pdf");
+    expect(fold?.querySelector(".shortcuts-open")).toBeTruthy();
+    expect(host.querySelector(".open-row")?.querySelectorAll("button, input")).toHaveLength(1);
+  });
+
+  it("opens More options itself for a path or a notice", async () => {
+    await act(async () => { render(<Empty recent={[]} notice="" initialPath="notes/a.pdf" onPick={vi.fn()} onOpen={vi.fn()} />, host); });
+    expect(host.querySelector<HTMLDetailsElement>("details.more-opts")?.open).toBe(true);
+    render(null, host);
+    await act(async () => { render(<Empty recent={[]} notice="Couldn't open notes/a.pdf." onPick={vi.fn()} onOpen={vi.fn()} />, host); });
+    expect(host.querySelector<HTMLDetailsElement>("details.more-opts")?.open).toBe(true);
+  });
+
+  it("shows a recent PDF's place once, with its path as the tooltip", async () => {
+    const doc = { path: "papers/ring.pdf", title: "Ring buffers", page: 3, pages: 12, progress: 0.25, updatedAt: 1 };
+    await act(async () => { render(<Empty recent={[doc]} notice="" onPick={vi.fn()} onOpen={vi.fn()} />, host); });
+    const row = host.querySelector<HTMLButtonElement>(".recent button");
+    expect(row?.getAttribute("title")).toBe("papers/ring.pdf");
+    expect(row?.querySelector(".rm")?.textContent).toBe("page 3 of 12");
+    expect(row?.textContent).not.toContain("%");
+    expect(row?.textContent).not.toContain("papers/");
+  });
 });
 
 const noop = vi.fn();

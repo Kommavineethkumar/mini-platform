@@ -1587,26 +1587,20 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
     }
   }, [focusInitialPath]);
   const composingPath = useRef(false);
+  const openPrimary = useRef<HTMLButtonElement>(null);
+  // The path field and the shortcuts sit under More options, which opens itself (and stays open) once there is a path,
+  // a notice, or the field is to take focus. Once open it is the person's to close.
+  const moreOpen = useRef(false);
+  if (path || notice || focusInitialPath) moreOpen.current = true;
   const shell = inShell();
   return (
     <div class={`empty-state${shell ? " in-shell" : ""}`}>
       {shell
         ? <><h1 class="sr">Open a PDF</h1><span class="empty-icon" aria-hidden="true"><Icon name="book" size={22} /></span><p class="empty-heading">Open a document</p></>
         : <><div class="hero" aria-hidden="true"><Icon name="book" size={22} /></div><h1>{APP_NAME}</h1></>}
-      <p class="lead">Read, search, and cite PDFs in page or reflow view.</p>
+      <p class="lead">Read, search and cite your PDFs.</p>
       <div class="open-row">
-        <button type="button" class="open-primary" onClick={onPick}><Icon name="folder" size={14} />Open a PDF…</button>
-        <form class="path-field" onSubmit={(e) => {
-          e.preventDefault();
-          if (composingPath.current) return;
-          const current = pathField.current?.value.trim();
-          if (current) onOpen(current);
-        }}>
-          <Icon name="search" size={14} />
-          <input ref={pathField} class="inp" value={path} onInput={(e) => setPath(e.currentTarget.value)}
-            onCompositionStart={() => { composingPath.current = true; }} onCompositionEnd={() => { composingPath.current = false; }}
-            placeholder="Workspace path, e.g. notes/a.pdf" aria-label="Workspace PDF path" spellcheck={false} />
-        </form>
+        <button ref={openPrimary} type="button" class="open-primary" onClick={onPick}><Icon name="folder" size={14} />Open a PDF…</button>
       </div>
       {notice && <div class="err-line"><p role="alert">{notice}</p>{onRetryReview && <Button size="sm" onClick={onRetryReview}>Retry opening review</Button>}</div>}
       {(recentLoading || onRetryRecent) && <section aria-label="Continue reading">
@@ -1614,19 +1608,36 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
         {recentLoading ? <p role="status">Checking recent PDFs…</p> : <>
           <p class="err-line" role="alert">Could not load recent PDFs.</p>
           <Button onClick={(event) => {
-            const pathInput = pathField.current;
-            const focused = pathInput?.ownerDocument.activeElement === event.currentTarget;
-            if (onRetryRecent?.() && focused) pathInput?.focus({ preventScroll: true });
+            // The button goes once the retry starts: focus moves to Open a PDF…, always on screen.
+            const primary = openPrimary.current;
+            const focused = primary?.ownerDocument.activeElement === event.currentTarget;
+            if (onRetryRecent?.() && focused) primary?.focus({ preventScroll: true });
           }}>Retry recent PDFs</Button>
         </>}
       </section>}
       {recent.length > 0 && (
         <section aria-label="Continue reading">
           <h2>Continue reading</h2>
-          <ul class="recent">{recent.map((d) => <li key={d.path}><button type="button" onClick={() => (onOpenRecent ?? onOpen)(d.path)}><span class="doc-badge" aria-hidden="true"><Icon name="doc" size={15} /></span><span class="rbody"><span class="rt">{d.title}</span><span class="rm">{d.path} · page {d.page} of {d.pages}</span><span class="bar" aria-hidden="true"><i style={{ width: `${Math.round(d.progress * 100)}%` }} /></span></span><span class="pct" aria-hidden="true">{Math.round(d.progress * 100)}%</span></button></li>)}</ul>
+          <ul class="recent">{recent.map((d) => <li key={d.path}><button type="button" title={d.path} onClick={() => (onOpenRecent ?? onOpen)(d.path)}><span class="doc-badge" aria-hidden="true"><Icon name="doc" size={15} /></span><span class="rbody"><span class="rt">{d.title}</span><span class="rm">page {d.page} of {d.pages}</span><span class="bar" aria-hidden="true"><i style={{ width: `${Math.round(d.progress * 100)}%` }} /></span></span></button></li>)}</ul>
         </section>
       )}
-      {onShortcuts && <button type="button" class="shortcuts-open" onClick={onShortcuts}>Keyboard shortcuts{shownKeys("shortcuts").map((k) => <Kbd key={k}>{k}</Kbd>)}</button>}
+      <details class="more-opts" open={moreOpen.current || undefined}>
+        <summary>More options</summary>
+        <div class="more-opts-body">
+          <form class="path-field" onSubmit={(e) => {
+            e.preventDefault();
+            if (composingPath.current) return;
+            const current = pathField.current?.value.trim();
+            if (current) onOpen(current);
+          }}>
+            <Icon name="search" size={14} />
+            <input ref={pathField} class="inp" value={path} onInput={(e) => setPath(e.currentTarget.value)}
+              onCompositionStart={() => { composingPath.current = true; }} onCompositionEnd={() => { composingPath.current = false; }}
+              placeholder="Path in your workspace, like notes/a.pdf" aria-label="Workspace PDF path" spellcheck={false} />
+          </form>
+          {onShortcuts && <button type="button" class="shortcuts-open" onClick={onShortcuts}>Keyboard shortcuts{shownKeys("shortcuts").map((k) => <Kbd key={k}>{k}</Kbd>)}</button>}
+        </div>
+      </details>
     </div>
   );
 }

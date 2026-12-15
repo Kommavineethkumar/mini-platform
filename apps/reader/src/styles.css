@@ -428,20 +428,19 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 }
 .rbody { flex: 1; min-width: 0; display: grid; gap: var(--sp-05); }
 .recent .rt { font-size: var(--fs-body); font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.recent .rm { font: 11.5px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent .rm { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recent .bar { height: 2.5px; border-radius: var(--r-2xs); background: var(--fill2); overflow: hidden; margin-top: var(--sp-1); }
 .recent .bar i { display: block; height: 100%; border-radius: inherit; background: var(--ink2); }
-.recent .pct {
-  flex: none;
-  font: 500 11px var(--mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
-}
-
+/* The start screen's More options: the path field and the shortcuts, folded under the one primary. */
+.empty-state .more-opts { width: min(100%, 320px); margin-top: var(--sp-2); }
+.empty-state .more-opts > summary { justify-content: center; }
+.empty-state .more-opts > summary:hover { color: var(--ink); }
+.more-opts-body { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-2); margin-top: var(--sp-2); }
 /* The start screen's one quiet way to the shortcuts sheet: a text button with its key beside it. */
 .shortcuts-open { display: inline-flex; align-items: center; gap: var(--sp-15); margin: var(--sp-25) 0 0; padding: var(--sp-1) var(--sp-15); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .shortcuts-open:hover { color: var(--ink); background: var(--fill); }
 .shortcuts-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.more-opts-body .shortcuts-open { align-self: center; margin: 0; }
 
 .extract { position: absolute; z-index: 12; bottom: calc(12px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: var(--sp-2); padding: 5px var(--sp-25); border-radius: 7px; background: var(--raised); color: var(--ink); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); }
 /* The bottom-centre stack of notices: the copy strip above an alert, so both stay visible and reachable. */

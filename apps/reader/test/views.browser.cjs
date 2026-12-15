@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const { run } = require('./browser-kit.cjs');
 
-run('views', async ({ page, openDoc, goto, readerInfo, frames, topPage, topOf, until, widthOf, settledFrom, DEEP, percent, readingTop, srcConst }) => {
+run('views', async ({ page, startOptions, openDoc, goto, readerInfo, frames, topPage, topOf, until, widthOf, settledFrom, DEEP, percent, readingTop, srcConst }) => {
   const view = () => page.evaluate(() => document.querySelector('.reader').dataset.view);
   /** Key presses dispatched in one task, so no frame or render runs between them. */
   const keys = (...ks) => page.evaluate((list) => {
@@ -97,6 +97,7 @@ run('views', async ({ page, openDoc, goto, readerInfo, frames, topPage, topOf, u
   await page.addInitScript((lib) => { window.__library = lib; }, library);
   await page.reload();
   await page.getByRole('heading', { name: 'Reader' }).waitFor();
+  await startOptions();
   await page.getByLabel('Workspace PDF path').fill('docs/long.pdf');
   await page.getByLabel('Workspace PDF path').press('Enter');
   await until(`reopened long.pdf to report page ${DEEP}`, async (k) => (await window.__handlers['reader.info.v1']({}).catch(() => null))?.page === k, DEEP); // it throws until the PDF is open

@@ -5,7 +5,7 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { run } = require('./browser-kit.cjs');
 
-run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, viewMenu, zoomMenu, K, LETTER }) => {
+run('menus', async ({ page, startOptions, openDoc, goto, topOf, until, reports, pinPageView, viewMenu, zoomMenu, K, LETTER }) => {
   const START = 5;
   const FITS = ['Fit width', 'Fit page', 'Actual size'];
   const ZOOM = [...FITS, 'Other sizes…'];
@@ -70,6 +70,8 @@ run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, v
   {
     const OPEN = '.empty-state button.shortcuts-open';
     await until('D0: the start screen', () => !!document.querySelector('.empty-state'));
+    assert.equal(await page.locator('.empty-state details.more-opts[open]').count(), 0, 'D0: More options is folded at rest');
+    await startOptions();
     assert.equal(await page.evaluate(() => !!document.querySelector('.empty-state .keys') || document.querySelector('.empty-state').textContent.includes('Shortcuts:')), false,
       'D0: the hand-written "Shortcuts:" line is gone');
     assert.equal(await page.evaluate((s) => document.querySelector(s)?.textContent.trim(), OPEN), 'Keyboard shortcuts?', 'D0: the button reads "Keyboard shortcuts" with its key, ?');

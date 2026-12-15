@@ -3,8 +3,9 @@
 const assert = require('node:assert/strict');
 const { run } = require('./browser-kit.cjs');
 
-run('shell', async ({ page, shot }) => {
-  // ---- open a workspace PDF -------------------------------------------------------------------------------
+run('shell', async ({ page, shot, startOptions }) => {
+  // ---- open a workspace PDF (the path field sits under the start screen's More options) ---------------------
+  await startOptions();
   await page.getByLabel('Workspace PDF path').fill('docs/structured.pdf');
   await page.getByLabel('Workspace PDF path').press('Enter');
   await page.waitForSelector('.page.drawn', { timeout: 20000 });

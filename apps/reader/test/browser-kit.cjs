@@ -357,7 +357,12 @@ function run(name, body) {
       await page.waitForSelector('article.reflow', { state: 'detached', timeout: 10000 });
     };
 
-    await body({ page, shot, LIVE_PAGES, liveWindow, openDoc, goto, readerInfo, frames, scrollTop, topPage, rectOf, inkOf, mounted, pictures, topOf, K, LETTER, until, widthOf, zoomMenu, rotateMenu, fitted, DEEP, readingButton, turned, afterTurn, centreOf, settledFrom, percent, readingTop, allDrawn, srcConst, viewMenu, reports, edgeOf, leadPage, pinPageView, TURN_REST_MS, swipeRest, middle, row });
+    /** Open the start screen's More options (unless open), where the path field and the shortcuts button live. */
+    const startOptions = async () => {
+      if (!(await page.locator('.empty-state details.more-opts[open]').count())) await page.click('.empty-state details.more-opts > summary');
+    };
+
+    await body({ page, shot, startOptions, LIVE_PAGES, liveWindow, openDoc, goto, readerInfo, frames, scrollTop, topPage, rectOf, inkOf, mounted, pictures, topOf, K, LETTER, until, widthOf, zoomMenu, rotateMenu, fitted, DEEP, readingButton, turned, afterTurn, centreOf, settledFrom, percent, readingTop, allDrawn, srcConst, viewMenu, reports, edgeOf, leadPage, pinPageView, TURN_REST_MS, swipeRest, middle, row });
     assert.deepEqual(errors, [], 'no console or page errors');
     console.log(`${name}: passed in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
     await browser.close();
