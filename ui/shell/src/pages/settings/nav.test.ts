@@ -10,9 +10,9 @@ import { ROW_IDS, SECTION_KEYWORDS, searchSettings } from "./search";
 const TYPE_IDS = (/export type Section = ([^;]+);/.exec(readFileSync(join(__dirname, "nav.ts"), "utf8"))?.[1] ?? "").split("|").map((s) => s.trim().replace(/"/g, "")).filter(Boolean);
 
 describe("the Settings nav model", () => {
-  it("lists eleven items in order", () => {
-    expect(SETTINGS_NAV.map((i) => i.label)).toEqual(["General", "Appearance", "Notifications", "Voice", "Agent", "Privacy and security", "Accounts", "Shortcuts", "Devices and remote access", "Advanced", "About"]);
-    expect(new Set(SETTINGS_NAV.map((i) => i.id)).size).toBe(11);
+  it("lists ten items in order, within the SIMPLE_FIRST nav budget", () => {
+    expect(SETTINGS_NAV.map((i) => i.label)).toEqual(["General", "Appearance", "Notifications", "Voice", "Agent", "Privacy and security", "Accounts", "Devices and remote access", "Advanced", "About"]);
+    expect(new Set(SETTINGS_NAV.map((i) => i.id)).size).toBe(10);
   });
 
   it("gives every Section id exactly one nav item and tab", () => {
@@ -42,6 +42,8 @@ describe("the Settings nav model", () => {
     expect(at("workspaces")).toEqual(["Accounts", "Workspaces"]);
     expect(at("vault")).toEqual(["Privacy and security", "Vault"]);
     expect(at("labs")).toEqual(["Advanced", "Labs"]);
+    expect(at("shortcuts")).toEqual(["General", "Shortcuts"]);
+    expect(navItemById("general")?.tabs.map((t) => t.section)).toEqual(["general", "shortcuts"]);
     expect(navItemById("agent")?.tabs.map((t) => [t.section, !!t.advanced])).toEqual([["agent", false], ["models", false], ["lasso", false], ["agents", true], ["mcp-servers", true]]);
     expect(navItemById("advanced")?.tabs.map((t) => t.section)).toEqual(["engine", "running", "diagnostics", "developer", "labs"]);
     // An item with one section is named as its section; the less-used tabs are always last.
@@ -58,6 +60,7 @@ describe("the Settings nav model", () => {
 
   it("names where a section is", () => {
     expect(sectionPath("general")).toBe("General");
+    expect(sectionPath("shortcuts")).toBe("General › Shortcuts");
     expect(sectionPath("models")).toBe("Agent › Models");
     expect(sectionPath("nowhere")).toBeUndefined();
     expect(sectionNames("models")).toEqual(["Models", "Agent"]);

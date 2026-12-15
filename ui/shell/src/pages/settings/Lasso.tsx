@@ -8,7 +8,7 @@ import { BUILTIN_ACTIONS, LASSO_ICONS, moveAction, newAction, restoreBuiltins, v
 import { ConfirmDialog } from "../common/ui";
 import { appName } from "../../state/sidebar";
 import type { PageProps } from "../common/shell";
-import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { actionsOf, appOfAction, type ActionRow, defaultRun, handlersFor, inputHint, KIND_OPTIONS, ON_OPTIONS, PLACEHOLDERS, parsePatterns, previewLine, runSummary, scopeSummary, SEND_INTENTS, withScope } from "./lassoModel";
 
 export function LassoSettings(_props: PageProps) {
@@ -43,10 +43,13 @@ export function LassoSettings(_props: PageProps) {
                 <div class="su">{runSummary(a, appName)}{scope && ` · ${scope}`}</div>
               </div>
               <Toggle on={a.enabled} label={`${a.label} enabled`} onChange={(v) => put({ ...a, enabled: v })} />
-              <IconButton icon="up" label={`Move ${a.label} up`} disabled={i === 0} onClick={() => save(moveAction(p, a.id, i - 1))} />
-              <IconButton icon="down" label={`Move ${a.label} down`} disabled={i === p.actions.length - 1} onClick={() => save(moveAction(p, a.id, i + 1))} />
-              <IconButton icon="edit" label={`Edit ${a.label}`} onClick={() => setEdit({ draft: structuredClone(a), isNew: false })} />
-              <IconButton icon="trash" label={`${a.builtin ? "Remove" : "Delete"} ${a.label}`} onClick={() => setDel(a)} />
+              {/* The switch, then one More: editing, order and removal are not daily, so they share the row's menu. */}
+              <RowMenu label={`More for ${a.label}`} items={() => [
+                { text: "Edit", icon: "edit", run: () => setEdit({ draft: structuredClone(a), isNew: false }) },
+                ...(i > 0 ? [{ text: "Move up", icon: "up", run: () => save(moveAction(p, a.id, i - 1)) }] : []),
+                ...(i < p.actions.length - 1 ? [{ text: "Move down", icon: "down", run: () => save(moveAction(p, a.id, i + 1)) }] : []),
+                { text: a.builtin ? "Remove" : "Delete", icon: "trash", danger: true, run: () => setDel(a) },
+              ]} />
             </div>
           );
         })}

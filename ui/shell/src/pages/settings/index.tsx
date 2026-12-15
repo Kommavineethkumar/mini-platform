@@ -1,4 +1,4 @@
-// Settings (A7, V1, V2, V3, PM4, SET-04). Eleven items in the side list (nav.ts); an item that owns several sections shows
+// Settings (A7, V1, V2, V3, PM4, SET-04). Ten items in the side list (nav.ts); an item that owns several sections shows
 // them as tabs under the page title. Every section keeps its id, so old links and aliases still land where the setting now lives.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Banner, EmptyPanel, SubNav, Tabs, formatShortcut } from "@mini/kit";
@@ -200,7 +200,7 @@ export function SettingsPage(props: PageProps) {
   const warnings = policy.data?.warnings ?? [];
   const pages = settingsPages(surfaces.value);
   const flags = { cairn: labCairn.value };
-  // The side list: the eleven items, then the pages apps add under "Apps".
+  // The side list: the ten items, then the pages apps add under "Apps".
   const sideNav: NavItem[] = [
     ...SETTINGS_NAV.map((i) => ({ value: i.id, label: i.label, icon: i.icon })),
     ...(pages.length ? [{ group: "Apps" }, ...pages.map((p) => ({ value: pageValue(p), label: p.surface.title, icon: "grid" }))] : []),

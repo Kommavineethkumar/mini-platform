@@ -26,8 +26,8 @@ afterEach(() => { act(() => render(null, root)); root.remove(); vi.unstubAllGlob
 
 it("keeps navigation selected and navigable", () => {
   const rows = [...root.querySelectorAll<HTMLButtonElement>(".set-layout nav button.row")];
-  // Eleven items, no group headings; an item with several sections shows them as tabs on its page.
-  expect(rows.map((row) => row.textContent)).toEqual(["General", "Appearance", "Notifications", "Voice", "Agent", "Privacy and security", "Accounts", "Shortcuts", "Devices and remote access", "Advanced", "About"]);
+  // Ten items, no group headings; an item with several sections shows them as tabs on its page (Shortcuts is General's second).
+  expect(rows.map((row) => row.textContent)).toEqual(["General", "Appearance", "Notifications", "Voice", "Agent", "Privacy and security", "Accounts", "Devices and remote access", "Advanced", "About"]);
   expect(root.querySelector(".set-layout nav .sec")).toBeNull();
   expect(rows.find((row) => row.textContent === "General")?.getAttribute("aria-current")).toBe("page");
   act(() => rows.find((row) => row.textContent === "Notifications")!.click());
@@ -87,8 +87,8 @@ it("moves through results with the arrow keys", async () => {
   expect(field().getAttribute("aria-activedescendant")).toBe(opts()[opts().length - 1]!.id);
 });
 
-it("lists eleven items, each section id still reachable", () => {
-  expect(SETTINGS_NAV.map((g) => g.label)).toEqual(["General", "Appearance", "Notifications", "Voice", "Agent", "Privacy and security", "Accounts", "Shortcuts", "Devices and remote access", "Advanced", "About"]);
+it("lists ten items, each section id still reachable", () => {
+  expect(SETTINGS_NAV.map((g) => g.label)).toEqual(["General", "Appearance", "Notifications", "Voice", "Agent", "Privacy and security", "Accounts", "Devices and remote access", "Advanced", "About"]);
   const ids = [...SECTIONS].sort();
   expect(ids).toEqual(["about", "accounts", "agent", "agents", "appearance", "channels", "developer", "diagnostics", "engine", "general", "handoff", "labs", "lasso", "mcp-servers", "menubar", "models", "notifications", "privacy", "relay", "running", "shortcuts", "vault", "voice", "workspaces"]);
   // Old links keep landing somewhere sensible.
@@ -143,6 +143,13 @@ const open = (section: string) => act(() => render(h(SettingsPage, { params: { s
 
 it("titles the page with the item's name once, and shows no tabs for an item with one section", () => {
   expect([...root.querySelectorAll("h1")].map((x) => x.textContent)).toEqual(["General"]);
+  // General holds Shortcuts as its second tab, which keeps the side list within ten items.
+  expect(tabs().map((t) => t.textContent)).toEqual(["General", "Shortcuts"]);
+  open("shortcuts");
+  expect(root.querySelector(".set-layout nav button.row[aria-current]")?.textContent).toBe("General");
+  expect(tabs().find((t) => t.getAttribute("aria-selected") === "true")?.textContent).toBe("Shortcuts");
+  open("notifications");
+  expect([...root.querySelectorAll("h1")].map((x) => x.textContent)).toEqual(["Notifications"]);
   expect(tabs()).toHaveLength(0);
 });
 

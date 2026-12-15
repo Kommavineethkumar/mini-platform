@@ -1,7 +1,7 @@
 import { createContext, type ComponentChildren, type JSX } from "preact";
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
-import { Icon, IconButton, MenuItem, Popover, reducedMotion, textPx } from "@mini/kit";
+import { Icon, IconButton, MenuItem, MenuSep, Popover, reducedMotion, textPx } from "@mini/kit";
 import "./settingsUi.css";
 
 /**
@@ -47,8 +47,14 @@ export function SettingsSubsection({ title, sub, right, children }: { title: str
 }
 
 type RowMenuItem = { text: string; icon?: string; danger?: boolean; run: () => void };
+/** A menu's rows in the order SIMPLE_FIRST asks for: the everyday rows first, then the destructive ones last after a separator. */
+export function rowMenuOrder(items: readonly RowMenuItem[]): (RowMenuItem | "sep")[] {
+  const safe = items.filter((i) => !i.danger);
+  const danger = items.filter((i) => i.danger);
+  return safe.length && danger.length ? [...safe, "sep", ...danger] : [...safe, ...danger];
+}
 /** "..." menu for a table row. `items` may be a function, worked out only while the menu is open (round two hundred and eighty-three: a
- *  list of hundreds of rows need not build every row's menu on every draw). */
+ *  list of hundreds of rows need not build every row's menu on every draw). Destructive rows are drawn last (`rowMenuOrder`). */
 export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] | (() => RowMenuItem[]) }) {
   const [at, setAt] = useState<{ x: number; y: number } | undefined>();
   return (
@@ -56,7 +62,7 @@ export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] 
       <IconButton icon="more" label={label} haspopup="menu" expanded={!!at} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt({ x: Math.max(8, r.right - 180), y: r.bottom + 4 }); }} />
       {at && (
         <Popover x={at.x} y={at.y} width={180} label={label} onClose={() => setAt(undefined)}>
-          {(typeof items === "function" ? items() : items).map((i) => <MenuItem icon={i.icon} danger={i.danger} onClick={() => { setAt(undefined); i.run(); }}>{i.text}</MenuItem>)}
+          {rowMenuOrder(typeof items === "function" ? items() : items).map((i) => i === "sep" ? <MenuSep key="sep" /> : <MenuItem key={i.text} icon={i.icon} danger={i.danger} onClick={() => { setAt(undefined); i.run(); }}>{i.text}</MenuItem>)}
         </Popover>
       )}
     </>
