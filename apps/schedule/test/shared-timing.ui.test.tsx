@@ -770,6 +770,63 @@ it.each(["Escape", "backdrop", "header close"] as const)("protects a new shared 
   expect(fx.request).toHaveBeenCalledTimes(requestCount);
 });
 
+it.each(["Escape", "backdrop", "header Close", "footer Close"] as const)("keeps the unsent shared agenda on %s after write access becomes read-only", async trigger => {
+  const { a, project, net, peer } = await setup();
+  const note = draft();
+  const text = note.value;
+  const agenda = peer.get("first");
+  const decoy = peer.get("decoy");
+  await act(() => {
+    note.focus();
+    a.setScope({ ...project, role: "viewer", capabilities: capabilitiesFor("viewer", "project") });
+  });
+  await vi.waitFor(() => expect(draft()?.disabled).toBe(true));
+  expect(draft()).toBe(note);
+  expect(note.value).toBe(text);
+  expect(button("Save")).toBeUndefined();
+  expect(button("Delete")).toBeUndefined();
+  const requests = fx.request.mock.calls.length;
+
+  const dismiss = () => {
+    const header = root.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!;
+    if (trigger === "Escape") {
+      header.focus();
+      header.dispatchEvent(new KeyboardEvent("keydown", { key:"Escape", bubbles:true, cancelable:true }));
+    } else if (trigger === "backdrop") root.querySelector<HTMLElement>(".mini-scrim")!.click();
+    else if (trigger === "header Close") header.click();
+    else button("Close").click();
+  };
+  await act(dismiss);
+  expect(draft(), "passive close must not throw away the last editor's draft").toBe(note);
+  expect(root.textContent).toContain("Discard unsaved changes to this event?");
+  expect(document.activeElement).toBe(button("Keep draft"));
+  const retiredDiscard = button("Discard draft");
+  await act(() => { button("Keep draft").click(); retiredDiscard.click(); });
+  expect(draft()).toBe(note);
+  expect(note.value).toBe(text);
+  expect(note.disabled).toBe(true);
+  expect(document.activeElement).toBe(button("Close"));
+  expect(button("Save")).toBeUndefined();
+
+  await act(dismiss);
+  await act(() => button("Discard draft").click());
+  expect(draft()).toBeNull();
+  expect(peer.get("first")).toEqual(agenda);
+  expect(peer.get("decoy")).toEqual(decoy);
+  expect(net.log.filter(row => row.by === "a")).toEqual([]);
+  expect(fx.request).toHaveBeenCalledTimes(requests);
+});
+
+it("closes an unchanged read-only event normally", async () => {
+  const { net, selectOccurrence } = await recurringFixture("viewer");
+  await selectOccurrence(9);
+  expect(draft().disabled).toBe(true);
+  await act(() => button("Close").click());
+  expect(draft()).toBeNull();
+  expect(button("Discard draft")).toBeUndefined();
+  expect(net.log.filter(row => row.by === "a")).toEqual([]);
+});
+
 it("still closes a clean new team event passively or a dirty one by explicit Cancel", async () => {
   const { net } = await setup();
   await act(() => { button("Cancel").click(); button("New event").click(); });

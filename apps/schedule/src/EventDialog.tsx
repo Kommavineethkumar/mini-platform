@@ -87,12 +87,13 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   const composing = useRef(false);
   const form = useRef<HTMLFormElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
+  const readOnlyClose = useRef<HTMLButtonElement>(null);
   const lastField = useRef<HTMLElement | null>(null);
   const returnToField = useRef<HTMLElement | null>(null);
   const [discard, setDiscard] = useState<{ field: HTMLElement | null }>();
   const currentDiscard = useRef<typeof discard>();
   const protectDismiss = useRef(false);
-  protectDismiss.current = !!(sharedEvent || protectNewDraft) && !readOnly;
+  protectDismiss.current = !!sharedEvent || (!!protectNewDraft && !readOnly);
   const reviewingDeletion = useRef(false);
   const focusedReview = useRef(false);
   const setDeleteReview = (open: boolean) => {
@@ -108,9 +109,9 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
       const previous = returnToField.current;
       returnToField.current = null;
       (previous && form.current?.contains(previous) && !previous.matches(":disabled")
-        ? previous : form.current?.querySelector("input"))?.focus({ preventScroll: true });
+        ? previous : readOnly ? readOnlyClose.current : form.current?.querySelector("input"))?.focus({ preventScroll: true });
     }
-  }, [confirming, discard]);
+  }, [confirming, discard, readOnly]);
   const active = useRef(true);
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   // Opening the links in Browser: ask first, naming the pages. What was asked about is what opens, even if the notes change meanwhile.
@@ -295,9 +296,9 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
       footer={
         discard ? <>
           <span class="confirm" role="status">Discard unsaved changes to this event?</span>
-          <button ref={keep} type="button" class="btn" onClick={() => settleDiscard(discard, false)}>Keep editing</button>
+          <button ref={keep} type="button" class="btn" onClick={() => settleDiscard(discard, false)}>{readOnly ? "Keep draft" : "Keep editing"}</button>
           <Button kind="danger" onClick={() => settleDiscard(discard, true)}>Discard draft</Button>
-        </> : readOnly ? <Button onClick={dismiss}>Close</Button> : confirming ? (
+        </> : readOnly ? <button ref={readOnlyClose} type="button" class="btn" onClick={passiveDismiss}>Close</button> : confirming ? (
           <>
             <span class="confirm">
               {series ? `Delete only ${occurrence ?? "this one"}, or every time it happens?`
