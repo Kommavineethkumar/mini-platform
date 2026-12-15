@@ -382,7 +382,11 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
             setNote(undefined); selectAfterFocus.current = true; setFocused(true); setText(blank ? "" : url); setDraft("initial");
             e.currentTarget.select();
           }}
-          onInput={(e) => { supersedePaste(); suggestionsDismissed.current = false; setText((e.target as HTMLInputElement).value); setDraft("edited"); }}
+          onInput={(e) => {
+            // An edit before the focus effect runs owns the caret. Reselecting it would lose the first character.
+            selectAfterFocus.current = false;
+            supersedePaste(); suggestionsDismissed.current = false; setText(e.currentTarget.value); setDraft("edited");
+          }}
           onCompositionStart={() => { supersedePaste(); composing.current = true; setComposingText(true); }}
           onCompositionEnd={(e) => {
             supersedePaste();

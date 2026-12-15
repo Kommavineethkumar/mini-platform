@@ -54,6 +54,20 @@ describe("Omnibox focus", () => {
     expect(input().selectionEnd).toBe("https://example.com/path".length);
   });
 
+  it.each(["mini://newtab", "https://example.com/path"])("does not reselect a first keystroke before the focus effect runs on %s", async (url) => {
+    await show(url);
+    const field = input();
+    await act(() => {
+      field.focus();
+      // The first edit can arrive before the full-address selection runs.
+      field.value = "c";
+      field.setSelectionRange(1, 1);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(field.value).toBe("c");
+    expect([field.selectionStart, field.selectionEnd]).toEqual([1, 1]);
+  });
+
   it("tracks a redirect while the same focused tab's address is still untouched", async () => {
     const go = vi.fn();
     const next = "https://fixture.invalid/after";
