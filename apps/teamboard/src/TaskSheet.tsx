@@ -246,7 +246,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     setDeletion(undefined);
     return () => { deleteRequest.current++; sendingDelete.current = false; };
   }, [deleteScope, api]);
-  const [discard, renderDiscard] = useState<{ then: () => void }>();
+  const [discard, renderDiscard] = useState<{ then: () => void; comment?: boolean }>();
   const currentDiscard = useRef<typeof discard>();
   const decisionDraftDirty = useRef(false);
   const setDiscard = (review?: typeof discard) => { currentDiscard.current = review; renderDiscard(review); };
@@ -277,6 +277,11 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const setReplyTo = (value: string | null) => { commentDraft.current.parent = value; renderReplyTo(value); };
   const [posting, setPosting] = useState(false);
   const postingComment = useRef(false);
+  const heldComment = useRef<typeof sheet>();
+  const [shownHeldComment, showHeldComment] = useState<typeof sheet>();
+  const commentHeld = shownHeldComment === sheet;
+  const commentEditBlocked = () => postingComment.current || !!currentDiscard.current || heldComment.current === sheet;
+  const checkCommentList = useRef<() => void>();
   useLayoutEffect(() => {
     if (!openTaskDraft || data.board.personal) return;
     const read: ReadOpenTaskDraft = {
@@ -337,9 +342,10 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
 
   useEffect(() => {
     let live = true;
-    let latest = 0;
+    let latest = 0, reading = false;
     const refresh = async () => {
       const request = ++latest;
+      reading = true;
       const confirmed = commentWrites.current;
       const scope = currentCommentScope.current;
       setCommentListStatus({ scope, phase: "checking" });
@@ -350,6 +356,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
         void refresh();
         return;
       }
+      reading = false;
       setCommentListStatus("rows" in result && Array.isArray(result.rows) && result.rows.length === 0
         ? { scope, phase: "empty" } : undefined);
       if ("rows" in result) {
@@ -369,9 +376,19 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
         }
       } else setCommentLoadError(result.error);
     };
+    const check = () => {
+      if (!live || reading) return;
+      setCommentLoadError(null);
+      void refresh();
+    };
+    checkCommentList.current = check;
     void refresh();
     const off = data.board.personal ? undefined : onTaskChanges(() => void refresh());
-    return () => { live = false; off?.(); };
+    return () => {
+      live = false;
+      if (checkCommentList.current === check) checkCommentList.current = undefined;
+      off?.();
+    };
   }, [api, task.id, task.commentCount, data.board.personal, commentRefresh, reactionsUnverified]);
 
   // everything that is not "unchanged" goes into one patch
@@ -586,7 +603,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const post = async () => {
     const { text, parent } = commentDraft.current;
     const body = text.trim();
-    if (!sheet.open || !canEdit || !body || postingComment.current || composingComment.current || currentDiscard.current) return;
+    if (!sheet.open || !canEdit || !body || commentEditBlocked() || composingComment.current) return;
     // Cancel reply keeps the wording, but a send from the old reply UI must not publish it to the whole task.
     if (replyTo && !parent) return;
     stopCommentReveal.current?.();
@@ -613,6 +630,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
       if (!data.board.personal && (!c || typeof c.id !== "string" || !c.id.trim() || c.taskId !== task.id ||
           c.body !== body || typeof c.author?.name !== "string" || (meId && c.author.id !== meId) ||
           (c.thread?.parentId ?? null) !== parent || (c.thread && !Array.isArray(c.thread.reactions)))) {
+        heldComment.current = sheet;
+        showHeldComment(sheet);
         setPostError("Team Board could not confirm this comment. Your draft is still here. Check the comments before posting again.");
         return;
       }
@@ -637,16 +656,29 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     }
   };
 
+  const beginNewComment = () => {
+    if (!sheet.open || !canEdit || heldComment.current !== sheet || currentDiscard.current) return;
+    setDiscard({ comment: true, then: () => {
+      if (!sheet.open || heldComment.current !== sheet) return;
+      heldComment.current = undefined;
+      showHeldComment(undefined);
+      setText("");
+      setReplyTo(null);
+      setPostError(null);
+      setDiscard();
+    } });
+  };
+
   const chooseCommentMention = (select: HTMLSelectElement) => {
     const id = select.value;
     select.value = "";
-    if (!id || !sheet.open || postingComment.current || currentDiscard.current || composingComment.current) return;
+    if (!id || !sheet.open || commentEditBlocked() || composingComment.current) return;
     setText(`${commentDraft.current.text} @{${id}} `);
   };
 
   const chooseReply = (id: string) => {
     const { text, parent } = commentDraft.current;
-    if (postingComment.current || currentDiscard.current || composingComment.current ||
+    if (commentEditBlocked() || composingComment.current ||
         (parent && parent !== id && text.trim())) return;
     setReplyTo(id);
   };
@@ -744,8 +776,10 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
         sub={<span class="sheet-sub"><AssigneeMark task={task} size={16} /> {colName}{data.board.project ? ` · ${data.board.project.name}` : data.board.workspace ? ` · ${data.board.workspace.name}` : ""}</span>}
         footer={
           discard ? (
-            <><span class="grow muted">Discard your changes?</span><Button onClick={() => { if (currentDiscard.current === discard) setDiscard(); }}>Keep editing</Button><Button kind="danger"
-              onClick={() => { if (currentDiscard.current === discard) discard.then(); }}>Discard</Button></>
+            <><span class="grow muted">{discard.comment ? "Discard only this private draft? Any comment already posted will remain." : "Discard your changes?"}</span>
+              <Button onClick={() => { if (currentDiscard.current === discard) setDiscard(); }}>{discard.comment ? "Keep draft" : "Keep editing"}</Button>
+              <Button kind="danger" onClick={() => { if (currentDiscard.current === discard) discard.then(); }}>
+                {discard.comment ? "Discard draft and start over" : "Discard"}</Button></>
           ) : canEdit ? (
             <>
               {canDelete && <Button kind="danger" icon="trash" disabled={saving || !!deletionHere} onClick={() => void beginDelete()}>Delete</Button>}
@@ -923,7 +957,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
             <div class="cap">Comments{comments && comments.length > 0 ? ` · ${comments.length}` : ""}</div>
             {commentLoadError && <div class="cm">
               <div role="status">Could not load comments. {comments?.length ? "Showing the last loaded comments. " : ""}{commentLoadError}</div>
-              <Button size="sm" onClick={() => { setCommentLoadError(null); setCommentRefresh(value => value + 1); }}>Retry comments</Button>
+              {(!commentHeld || !canEdit) && <Button size="sm" onClick={() => { if (heldComment.current === sheet && canEdit) return; setCommentLoadError(null); setCommentRefresh(value => value + 1); }}>Retry comments</Button>}
             </div>}
             {comments === null && !commentLoadError && <div class="cm"><Skeleton width="60%" height={11} /><div style={{ height: 6 }} /><Skeleton width="90%" height={10} /></div>}
             {comments?.length === 0 && !commentLoadError && commentListPhase === "checking" && <div class="cm" role="status">Checking comments…</div>}
@@ -935,30 +969,37 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                   <div class="cm-head">{c.from && c.fromName ? <><b>{c.fromName}</b><span class="muted">bot of {c.author.name}</span></> : <b>{c.author.name}</b>}{c.via && <Pill kind="agent" icon="agent">via {c.via}</Pill>}<span class="muted">{ago(c.createdAt)}</span></div>
                   {c.thread?.parentId && <small class="muted">Reply to {savedParentAuthors.get(c.thread.parentId) || "a comment"}</small>}
                   <div class="cm-body">{c.body.replace(/@\{([^}]+)\}/g,(_,id)=>`@${data.people.find(p=>p.id===id)?.name??id}`)}</div>
-                  {!personal && canEdit && <div style={{display:"flex",gap:"var(--sp-1)"}}><button class="btn ghost sm" disabled={posting || !!discard || unfinishedComment || (!!replyTo && replyTo !== c.id && !!text.trim())} onClick={() => chooseReply(c.id)}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button class="btn ghost sm" aria-label={`React ${emoji}`} disabled={reactionLocked(c.id, emoji)} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={() => void reactToComment(c.id, emoji)}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}
+                  {!personal && canEdit && <div style={{display:"flex",gap:"var(--sp-1)"}}><button class="btn ghost sm" disabled={posting || !!discard || commentHeld || unfinishedComment || (!!replyTo && replyTo !== c.id && !!text.trim())} onClick={() => chooseReply(c.id)}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button class="btn ghost sm" aria-label={`React ${emoji}`} disabled={reactionLocked(c.id, emoji)} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={() => void reactToComment(c.id, emoji)}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}
                 </div>
               </div>
             ))}
             <div ref={listEnd} />
             {posting && <p role="status">Posting comment…</p>}
             <ErrorNote error={postError} />
+            {canEdit && commentHeld && <div class="cm">
+              <p>Checking shows the current comments, but cannot confirm this submission. Your draft won’t be sent again.</p>
+              <Button size="sm" disabled={!!discard || commentListPhase === "checking"} onClick={() => {
+                if (sheet.open && heldComment.current === sheet && !currentDiscard.current) checkCommentList.current?.();
+              }}>{commentListPhase === "checking" ? "Checking comments…" : "Check comments"}</Button>
+              <Button size="sm" disabled={!!discard} onClick={beginNewComment}>Start a new comment</Button>
+            </div>}
             {canEdit && (
               <div><div class="cm-new">
-                <input class="inp" aria-label="Write a comment" aria-describedby={replyTo ? "ts-reply-context" : undefined} placeholder="Write a comment" value={text} maxLength={4000} disabled={posting} readOnly={!!discard}
-                  onInput={(e) => { if (!postingComment.current && !currentDiscard.current) setText(e.currentTarget.value); }}
-                  onCompositionStart={() => composeComment(true)}
-                  onCompositionEnd={e => { if (!postingComment.current) setText(e.currentTarget.value); composeComment(false); }}
+                <input class="inp" aria-label="Write a comment" aria-describedby={replyTo ? "ts-reply-context" : undefined} placeholder="Write a comment" value={text} maxLength={4000} disabled={posting} readOnly={!!discard || commentHeld}
+                  onInput={(e) => { if (!commentEditBlocked()) setText(e.currentTarget.value); }}
+                  onCompositionStart={() => { if (heldComment.current !== sheet) composeComment(true); }}
+                  onCompositionEnd={e => { if (!postingComment.current && heldComment.current !== sheet) setText(e.currentTarget.value); composeComment(false); }}
                   onKeyDown={(e) => {
                     if (e.key !== "Enter" || composingComment.current || e.isComposing || e.keyCode === 229) return;
                     e.preventDefault();
                     if (!e.repeat) void post();
                   }} />
-                <Button size="sm" icon="send" label="Post comment" onClick={() => void post()} disabled={!text.trim() || posting || unfinishedComment || !!discard} />
+                <Button size="sm" icon="send" label="Post comment" onClick={() => void post()} disabled={!text.trim() || posting || unfinishedComment || !!discard || commentHeld} />
               </div>{replyTo && <p><span id="ts-reply-context" role="status">Replying to a comment{typeof parentAuthor === "string" && parentAuthor.trim() && parentExcerpt
                 ? ` by ${parentAuthor} · “${parentExcerpt}”` : ". Parent context isn’t confirmed."}</span>{" "}
-                <button class="btn ghost sm" disabled={posting || !!discard} onClick={() => { if (!postingComment.current && !currentDiscard.current) setReplyTo(null); }}>Cancel reply</button>
+                <button class="btn ghost sm" disabled={posting || !!discard || commentHeld} onClick={() => { if (!commentEditBlocked()) setReplyTo(null); }}>Cancel reply</button>
               </p>}{!personal && <label class="muted">Mention a teammate <select class="inp sm" aria-label="Mention teammate" value=""
-                disabled={posting || !!discard || unfinishedComment} onChange={e => chooseCommentMention(e.currentTarget)}>
+                disabled={posting || !!discard || commentHeld || unfinishedComment} onChange={e => chooseCommentMention(e.currentTarget)}>
                 <option value="">Choose a person…</option>{data.people.map(person => <option value={person.id}>{person.name}</option>)}
               </select></label>}</div>
             )}

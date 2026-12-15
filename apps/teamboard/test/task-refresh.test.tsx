@@ -645,6 +645,110 @@ describe("task sheet comments", () => {
     },
   );
 
+  it.each(["unusable reply id", "unusable top-level body"] as const)(
+    "holds an unconfirmed shared comment without posting it again: %s", async shape => {
+      const original: Comment = { id: "original", taskId: task.id, author: { id: "b", name: "Teammate" }, via: null, body: "Original thread", createdAt: 10 };
+      const sibling: Comment = { ...original, id: "neighbor", body: "Other teammate thread" };
+      const wording = "  Exact wording that may have been posted  ";
+      const parentId = shape === "unusable reply id" ? original.id : undefined;
+      const prior: Comment = { ...original, id: "older-match", author: task.createdBy, body: wording.trim(), createdAt: 11,
+        ...(parentId ? { thread: { parentId, reactions: [] } } : {}) };
+      const stored = [original, sibling, prior];
+      let checks = 0;
+      let finish!: () => void;
+      const held = new Promise<void>(resolve => { finish = resolve; });
+      const confirm = vi.fn();
+      const request = await show(false, async (method, path, raw) => {
+        if (path !== "/tasks/t1/comments") return { members: [], decisions: [] };
+        if (method === "GET") {
+          if (++checks === 2) await held;
+          return { comments: [...stored] };
+        }
+        const next = raw as { body: string; parentId?: string };
+        const comment: Comment = { ...original, id: `stored-${stored.length}`, author: task.createdBy, body: next.body, createdAt: 20,
+          ...(next.parentId ? { thread: { parentId: next.parentId, reactions: [] } } : {}) };
+        stored.push(comment);
+        if (stored.length === 4) return { comment: shape === "unusable reply id" ? { ...comment, id: "" } : { ...comment, body: "Unusable echo" } };
+        return { comment };
+      }, undefined, confirm);
+      const btn = (label: string) => must([...root.querySelectorAll<HTMLButtonElement>("button")].find(el => el.textContent?.trim() === label || el.getAttribute("aria-label") === label), label);
+      const input = must(root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]'));
+      const send = btn("Post comment");
+      const enter = () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      const type = (value: string) => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); };
+      const replies = () => [...root.querySelectorAll<HTMLButtonElement>(".cm-main button")].filter(el => el.textContent?.trim() === "Reply");
+      const posts = () => request.mock.calls.filter(([method]) => method === "POST");
+      const tick = () => vi.advanceTimersByTimeAsync(0);
+      try {
+        await act(async () => {
+          if (parentId) must(replies()[0]).click();
+          type(wording);
+          enter();
+          await tick();
+        });
+        expect(posts()).toHaveLength(1);
+        expect(stored).toHaveLength(4);
+        expect(confirm).not.toHaveBeenCalled();
+        await act(async () => {
+          enter();
+          send.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+          await tick();
+        });
+        expect(posts(), "ordinary Post or Enter must not replay a possibly committed comment").toHaveLength(1);
+        expect(input.value).toBe(wording);
+        expect(input.readOnly).toBe(true);
+        if (parentId) expect(root.querySelector("#ts-reply-context")).not.toBeNull();
+
+        await act(async () => {
+          const check = btn("Check comments");
+          check.click(); check.click();
+          await tick();
+        });
+        expect(reads(request)).toBe(2);
+        expect(btn("Checking comments…").disabled).toBe(true);
+        await act(async () => { finish(); await held; await tick(); });
+        expect(root.querySelectorAll(".cm-body")).toHaveLength(4);
+        expect(input.value).toBe(wording);
+        expect(send.disabled).toBe(true);
+        expect(confirm).not.toHaveBeenCalled();
+
+        await act(() => btn("Start a new comment").click());
+        expect(input.value).toBe(wording);
+        expect(root.textContent).toContain("Any comment already posted will remain.");
+        await act(() => btn("Keep draft").click());
+        expect(input.value).toBe(wording);
+        expect(send.disabled).toBe(true);
+
+        await act(async () => {
+          btn("Start a new comment").click();
+          await tick();
+        });
+        await act(async () => {
+          btn("Discard draft and start over").click();
+          enter();
+          await tick();
+        });
+        expect(posts()).toHaveLength(1);
+        expect(input.value).toBe("");
+        expect(input.readOnly).toBe(false);
+        expect(root.querySelector("#ts-reply-context")).toBeNull();
+
+        await act(async () => {
+          must(replies()[1]).click();
+          type("Separate follow-up");
+          enter();
+          await tick();
+        });
+        expect(posts()).toEqual([
+          ["POST", "/tasks/t1/comments", { body: wording.trim(), via: undefined, ...(parentId ? { parentId } : {}) }],
+          ["POST", "/tasks/t1/comments", { body: "Separate follow-up", via: undefined, parentId: sibling.id }],
+        ]);
+        expect(confirm).toHaveBeenCalledExactlyOnceWith(task.id);
+        expect(reads(request)).toBe(2);
+      } finally { finish(); }
+    },
+  );
+
   it("clears the earlier comment refusal after a successful retry", async () => {
     const post: Comment = { id: "comment", taskId: task.id, author: task.createdBy, via: null, body: "One reviewed fixture comment", createdAt: 1 };
     let writes = 0;
