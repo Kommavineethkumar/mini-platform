@@ -2445,6 +2445,76 @@ describe("a facilitated workshop", () => {
     expect(board.tasks.map(task => task.title)).toEqual(["Revised follow-up", "An onboarding checklist"]);
   });
 
+  it.each(["selected owner leaves", "roster unchanged", "idea author stays listed", "frozen retry"] as const)("rechecks exact Workshop follow-up owner before the first freeze (%s)", async change => {
+    const net = relay(), board = fakeBoard();
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let checks = 0, attemptedPost = 0;
+    const request: PortalRequest = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
+      if (method === "GET" && path === "/me" && ++checks === 1) await held;
+      if (method === "POST" && path.endsWith("/workshop-publication") && ++attemptedPost === 1 && change === "frozen retry") {
+        throw new MiniApiError("upstream_error", "The fixture held publication back.", 503);
+      }
+      return board.request<T>(method, path, body);
+    };
+    const { a, b } = await startWorkshop(net, { ...board, request });
+    await b.addIdea("An onboarding checklist");
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(a.ideas()).toEqual(["An onboarding checklist"]));
+    await a.click("Close voting");
+    const title = 'input[aria-label="Follow-up 1 title"]', owner = 'select[aria-label="Follow-up 1 owner"]';
+    const due = 'input[aria-label="Follow-up 1 due date"]';
+    const draft = "Write the onboarding checklist";
+    const assignee = change === "idea author stays listed" ? ben : carl;
+    const changedRoster = [asha, ben, { id: "usr_same_name", name: carl.name }];
+    const useRoster = async () => {
+      await act(() => render(<Harness room={a.room} me={asha} kv={a.kv} request={request} people={changedRoster} />, a.host));
+      const field = must(a.host.querySelector<HTMLSelectElement>(owner), "owner picker");
+      expect([...field.options].some(option => option.value === carl.id)).toBe(false);
+      expect([...field.options].some(option => option.value === "usr_same_name")).toBe(true);
+    };
+    await a.type(title, draft);
+    await a.type(due, "2030-05-12");
+    await a.choose(owner, assignee.id);
+    const workshop = net.room(WORKSHOP_ROOM), before = workshop.log.length;
+    try {
+      await a.click("Publish decision and tasks");
+      expect(checks).toBe(1);
+      expect(workshop.log).toHaveLength(before);
+      if (change === "selected owner leaves" || change === "idea author stays listed") await useRoster();
+    } finally { await act(async () => { release(); await held; }); }
+
+    if (change === "selected owner leaves") {
+      await vi.waitFor(() => {
+        expect(board.writes(), "a disappeared exact owner must not reach Portal after preflight").toBe(0);
+        expect(a.text()).toContain("Follow-up 1’s selected owner is no longer listed.");
+      });
+      expect(workshop.log).toHaveLength(before);
+      expect(sessionIn(net)?.publication).toBeUndefined();
+      expect(a.host.querySelector<HTMLInputElement>(title)?.value).toBe(draft);
+      expect(a.host.querySelector<HTMLInputElement>(due)?.value).toBe("2030-05-12");
+      expect(a.button("Publish decision and tasks")?.disabled).toBe(true);
+      await a.choose(owner, ben.id);
+      await a.click("Publish decision and tasks");
+    }
+    if (change === "frozen retry") {
+      await vi.waitFor(() => expect(a.text()).toContain("started publishing"));
+      expect(board.writes()).toBe(0);
+      expect(sessionIn(net)?.decision?.followUps[0]?.assignee.id).toBe(carl.id);
+      await act(() => render(<Harness room={a.room} me={asha} kv={a.kv} request={request} people={changedRoster} />, a.host));
+      await a.click("Check publication");
+      expect(board.writes()).toBe(0);
+      await a.click("Review retry");
+      expect(a.text()).toContain(carl.name);
+      await a.click("Confirm retry");
+    }
+    await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+    expect(board.writes()).toBe(1);
+    expect(board.tasks.find(task => task.title === draft)).toMatchObject({
+      assignee: `user:${change === "selected owner leaves" ? ben.id : assignee.id}`, due: "2030-05-12",
+    });
+  });
+
   it("does not publish when the facilitator closes the workshop during the preflight read", async () => {
     const net = relay();
     const board = fakeBoard();

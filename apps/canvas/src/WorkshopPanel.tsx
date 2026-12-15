@@ -949,6 +949,8 @@ function Decide(p: { isOpen(): boolean; unfinishedDecision: { current?: Decision
     receiptCheck.current = undefined;
   }, []);
   const people = p.people;
+  const peopleNow = useRef(people);
+  peopleNow.current = people;
   const scopeKey = p.room.scope.key;
   const base = boardBase(p.room.scope);
 
@@ -1046,6 +1048,10 @@ function Decide(p: { isOpen(): boolean; unfinishedDecision: { current?: Decision
           throw new Error("Another pane started publishing. Review that decision before retrying.");
         }
       } else {
+        if (!retry) {
+          const missingOwner = d.followUps.findIndex(f => !peopleNow.current.some(person => person.id === f.assignee.id));
+          if (missingOwner >= 0) throw new Error(`Follow-up ${missingOwner + 1}’s selected owner is no longer listed. Review the owner before publishing again.`);
+        }
         freezing.current = true; setFreezingDraft(true);
         const claimed = await p.room.update(mine, publishing(seen.session, d, me, Date.now()), { ifSeq: seen.entry.seq });
         if (claimed.pending) throw new Error("Canvas hasn’t confirmed the reviewed decision. Nothing was sent to Teamboard.");
