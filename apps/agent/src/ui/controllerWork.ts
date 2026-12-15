@@ -142,6 +142,9 @@ export class ControllerWork {
         review ? this.readReport(review, path) : this.call(sc)("GET", path), this.members(sc).catch(() => undefined),
       ]);
       if (!current()) return;
+      if (!reply || typeof reply !== "object" || !("tasks" in reply) || !Array.isArray(reply.tasks)) {
+        throw new Error("The portal sent a work queue Mini cannot read.");
+      }
       const queue = workQueueTasks(reply);
       const reportRows = review && reviewCurrent() ? heldWorkRows(reply, review, new Set(bots.map(b => b.id))) : undefined;
       const localAddresses = new Set<string | null>(bots.map(b => botAddress(sc.owner, b.id)));

@@ -9,7 +9,7 @@ function team() {
   const events = new Map<string, () => void>();
   const listen = (event: string, cb: () => void) => { events.set(event, cb); return () => events.delete(event); };
   const state = { convs: [{ bot: true, id: "scout", title: "Scout" }], work: undefined as WorkViewState | undefined };
-  const queue = vi.fn(async () => ({ tasks: [assigned] }));
+  const queue = vi.fn<() => Promise<unknown>>().mockResolvedValue({ tasks: [assigned] });
   const move = vi.fn(async () => ({ task: assigned }));
   const work = new ControllerWork({
     state, disposed: false,
@@ -128,5 +128,34 @@ it("rejects a same-owner retry when the workspace changed before the queue notif
   await work.load();
   scope.workspaceId = "ws/other";
   await expect(work.act("retry", failed)).rejects.toThrow(/changed/i);
+  expect(move).not.toHaveBeenCalled();
+});
+
+it.each([{}, { tasks: null }, null])("P3823 preserves last confirmed assignments when the owner queue reply is incomplete (%j)", async reply => {
+  const { work, state, queue, move } = team();
+  await work.load();
+  expect(state.work?.bots[0]?.tasks).toEqual([assigned]);
+  queue.mockResolvedValueOnce(reply);
+  await work.load();
+  expect(state.work?.bots[0]?.tasks, "an incomplete queue is not proof that the teammate assignment disappeared").toEqual([assigned]);
+  expect(state.work).toMatchObject({ loading: false, team: true, error: expect.any(String) });
+  expect(queue).toHaveBeenCalledTimes(2);
+  expect(move).not.toHaveBeenCalled();
+
+  queue.mockResolvedValueOnce({ tasks: [] });
+  await work.load();
+  expect(state.work?.bots[0]?.tasks).toEqual([]);
+  expect(state.work?.error).toBeUndefined();
+  expect(queue).toHaveBeenCalledTimes(3);
+  expect(move).not.toHaveBeenCalled();
+});
+
+it("P3823 does not confirm an empty queue on first load without a task list", async () => {
+  const { work, state, queue, move } = team();
+  queue.mockResolvedValueOnce({});
+  await work.load();
+  expect(state.work?.error, "a first queue read without tasks is unconfirmed").toEqual(expect.any(String));
+  expect(state.work?.bots).toEqual([]);
+  expect(queue).toHaveBeenCalledTimes(1);
   expect(move).not.toHaveBeenCalled();
 });
