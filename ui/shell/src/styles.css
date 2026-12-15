@@ -53,8 +53,8 @@ button { -webkit-tap-highlight-color: transparent; }
 }
 .shell.traffic.sb-sliding > .topband { --closed-pad: 80px; }
 .tb-title { min-width: 0; max-width: 300px; margin-left: var(--sp-1); }
-.tb-title .a { font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tb-title .b { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tb-title .a { font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tb-title .b { font-size: var(--fs-body); font-weight: var(--fw-regular); color: var(--muted); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tb-center { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 6; transition: opacity var(--dur-base) var(--ease); }
 .tb-center > * { pointer-events: auto; }
 /* An island with nothing to say rests as a quiet pill (never gone: it is the way into Voice) and wakes when the pointer or the keyboard reaches it (frame/TopBand.tsx islandIdle). */
@@ -66,15 +66,18 @@ button { -webkit-tap-highlight-color: transparent; }
 /* Declared before the .phead.tb-crumb .app rules below so the lower-specificity selector comes first (the docked strip, frame/BandDock.tsx, is not inside .phead). */
 .band-dock-bar .app { font-weight: var(--fw-semibold); white-space: nowrap; }
 .phead.tb-crumb { display: flex; flex: 0 1 auto; align-items: center; gap: var(--sp-15); min-width: 0; height: auto; padding: 0; background: none; border: 0; font-size: var(--fs-body); cursor: inherit; }
-.phead.tb-crumb .app { color: var(--ink); font-weight: var(--fw-semibold); }
-.phead.tb-crumb:has(.ttl) .app { color: var(--ink2); font-weight: var(--fw-medium); }
+.phead.tb-crumb .app { color: var(--ink); font-weight: var(--fw-medium); }
+.phead.tb-crumb:has(.ttl) .app { color: var(--muted); font-weight: var(--fw-regular); }
+/* One type scale on the band: the title in --fs-body medium, the crumb before it and the subtitle after it in --fs-body regular and muted. */
+.phead.tb-crumb .ttl { font-weight: var(--fw-medium); }
+.phead.tb-crumb .sub { font-size: var(--fs-body); font-weight: var(--fw-regular); }
 /* A long title must give way inside its band slot (.tb-title.solo is capped above), not run past it under the island: the crumb shrinks, so the title (.ttl) and subtitle end in an ellipsis. */
 .tb-title.solo > .phead.tb-crumb { flex: 0 1 auto; max-width: 100%; }
 .phead .sub { color: var(--muted); font-size: calc(11.5px * var(--text-scale)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
 .phead .sub::before { content: "·"; margin-right: var(--sp-15); color: var(--faint); }
-.tb-view { display: flex; align-items: center; gap: var(--sp-05); }
+.tb-view { display: flex; align-items: center; gap: var(--sp-1); }
 /* Flat, crisp icon buttons: no boxed well. The current pane count and an open picker read as a selected button. */
-.tb-layouts { display: flex; align-items: center; gap: var(--sp-05); }
+.tb-layouts { display: flex; align-items: center; gap: var(--sp-1); }
 .tb-layouts .ib, .tb-layouts .lp-btn { border-radius: var(--c-btn-r, var(--r-sm)); color: var(--ink2); }
 .tb-layouts .ib[data-on="1"], .tb-layouts .lp-btn[aria-expanded="true"] { background: var(--c-tab-sel-c, var(--sel)); color: var(--ink); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
 /* The count that is on keeps its fill and hairline under the pointer (a hovered neighbour has the fill alone), a shade deeper.
@@ -83,14 +86,28 @@ button { -webkit-tap-highlight-color: transparent; }
 .tb-layouts .ib[data-on="1"]:active:not(:disabled) { background-color: var(--c-tab-sel-c, color-mix(in srgb, var(--sel), var(--ink) 14%)); }
 .tb-layouts .ib:disabled { opacity: var(--op-disabled); }
 /* The band's right-hand cluster: one flex group, so the shell can measure it (TopBand.tsx writes --tb-right-w for the mic chip). */
-.tb-right { display: flex; align-items: center; gap: var(--sp-15); flex: none; min-width: 0; }
+.tb-right { display: flex; align-items: center; gap: var(--sp-1); flex: none; min-width: 0; }
+/* Groups are told apart by space, never by a line: 4 px inside a group and 12 px before the next one, so app actions, Inbox,
+   the layout buttons (Panes, Layouts, Edit layout) and Controls with the agent read as four groups. */
+.tb-right > :is(.tb-inbox-wrap, .tb-layouts, .tb-ctl):not(:first-child) { margin-inline-start: calc(var(--sp-3) - var(--sp-1)); }
 .tb-ctl { position: relative; display: inline-flex; }
 .tb-controls { position: relative; }
 .tb-ctl-dot { position: absolute; right: 4px; top: 4px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--agent); box-shadow: 0 0 0 1.5px var(--ground); }
-.tb-chip { border: 0; cursor: default; }
-.tb-chip:hover { background: color-mix(in srgb, var(--agent) 18%, transparent); }
+/* One chip shape on the band (offline, widgets, the status slot): a filled pill without a border and with small medium text.
+   Scoped to the band so it wins over each chip's own file (offlineChip.css, topbarActions.css, intents.css), which load later. */
+.topband .tb-chip { border: 0; cursor: default; border-radius: var(--r-pill); background: var(--fill2); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.topband .tb-chip:hover { background: color-mix(in srgb, var(--fill2), var(--ink) 8%); }
 .tb-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.conn { font-size: calc(11.5px * var(--text-scale)); color: var(--warn-ink); background: var(--warn-wash); border-radius: var(--r-pill); padding: 3px var(--sp-2); display: inline-flex; align-items: center; gap: 5px; }
+.tb-status .tb-st { border-radius: var(--r-pill); background: var(--fill2); }
+.tb-status .tb-st:hover { background: color-mix(in srgb, var(--fill2), var(--ink) 8%); }
+.tb-right .tb-st { font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+/* Quiet counts (quiet.css): the number sits beside its icon instead of in a badge over it, so the button grows to hold it.
+   A needs-you or on-state dot sits in the corner, where the old dots were. */
+.tb-right .ib:has(> .quiet-n) { width: auto; min-width: var(--icon-hit); gap: var(--sp-05); padding: 0 var(--sp-15); }
+.tb-right .ib > .quiet-n { position: static; min-width: 0; height: auto; padding: 0; border-radius: 0; background: none; font-size: var(--fs-meta); font-weight: var(--fw-medium); line-height: 1; color: var(--muted); }
+.tb-right .ib:has(> .quiet-dot) { position: relative; }
+.tb-right .ib > .quiet-dot { position: absolute; right: var(--sp-1); top: var(--sp-1); box-shadow: 0 0 0 1.5px var(--ground); }
+.conn { font-size: var(--fs-meta); color: var(--warn-ink); background: var(--warn-wash); border-radius: var(--r-pill); padding: 3px var(--sp-2); display: inline-flex; align-items: center; gap: 5px; }
 @media (max-width: 1000px) { .tb-title { display: none; } }
 
 /* island */
@@ -108,6 +125,14 @@ button { -webkit-tap-highlight-color: transparent; }
 .island-wrap .island { box-shadow: none; background: transparent; color: var(--ink2); }
 .island-wrap .island:hover, .island-wrap .island:focus-visible { color: var(--ink); }
 .island-wrap .island .isl-idle-t { font-weight: var(--fw-medium); }
+/* An idle island (Island.tsx marks it data-idle) is not a pill: no fill and no shadow, only a 6 px dot where the pill was. It stays
+   the same button in the same place (the way into the activity list and Voice); the dot darkens under the pointer or the keyboard.
+   A live microphone keeps its pill, because then the island carries the banner. */
+.island-wrap:has(> .island[data-idle]):not(:has(> .mic-live)) { background: transparent; box-shadow: none; }
+.island-wrap:has(> .island[data-idle]) .voice::before { display: none; }
+.island-wrap > .island[data-idle]:not(.rest) > svg { display: none; }
+.island-wrap > .island[data-idle]:not(.rest)::before { content: ""; inline-size: 6px; block-size: 6px; flex: none; border-radius: var(--r-round); background: var(--faint); transition: background-color var(--dur-fast) var(--ease); }
+.island-wrap > .island[data-idle]:not(.rest):is(:hover, :focus-visible)::before { background: var(--ink2); }
 /* Voice beside Mini or an activity: uses the same --ink2 → --ink contrast so Mini and Voice read as one pill. */
 .island-wrap .voice { position: relative; min-height: var(--isl-h, 30px); min-width: var(--isl-h, 30px); border: 0; background: transparent; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 11px 0 var(--sp-25); color: var(--ink2); font-weight: var(--fw-medium); font-size: var(--fs-sm); border-radius: 0 var(--r-pill) var(--r-pill) 0; -webkit-app-region: no-drag; transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .island-wrap .voice:hover, .island-wrap .voice:focus-visible { color: var(--ink); background: var(--hover); }
@@ -434,7 +459,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .lb-x:focus-visible, .lb-n:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 
 /* ---- single-surface layout modes (X8) ---- */
-.tb-mode { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--hover); color: var(--ink2); font: inherit; font-size: var(--fs-sm); white-space: nowrap; transition: background-color var(--dur-fast) var(--ease); }
+.tb-mode { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--hover); color: var(--ink2); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-medium); white-space: nowrap; transition: background-color var(--dur-fast) var(--ease); }
 .tb-mode:hover { background: var(--press); }
 .tb-mode:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }
 .tb-mode .sep { width: 1px; height: 12px; background: var(--hair2); }
@@ -540,6 +565,7 @@ body { overscroll-behavior: none; }
   .tb-layouts { display: none; }
   .topband { gap: var(--sp-05); padding-right: var(--sp-15); }
   .tb-right { gap: var(--sp-05); }
+  .tb-right > :is(.tb-inbox-wrap, .tb-layouts, .tb-ctl):not(:first-child) { margin-inline-start: 0; }
   .island { max-width: min(520px, calc(100vw - 210px)); }
   .shell { --card-gap: 6px; }
   .main { right: calc(max(6px, var(--card-gap)) + var(--safe-right)); bottom: calc(max(6px, var(--card-gap)) + var(--safe-bottom)); }

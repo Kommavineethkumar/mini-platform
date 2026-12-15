@@ -2,7 +2,7 @@
    height, so it never reaches down over a pane header. */
 .isl-cc { display: flex; align-items: center; gap: var(--sp-05); min-height: var(--isl-h, 30px); padding: 0 var(--sp-05) 0 var(--sp-1); max-width: max(120px, var(--tb-room-w, 100vw)); overflow-x: auto; scrollbar-width: none; animation: isl-cc-in var(--dur-base) var(--ease-pop); -webkit-app-region: no-drag; }
 .isl-cc::-webkit-scrollbar { display: none; }
-.isl-cc-t { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; min-height: calc(var(--isl-h, 30px) - 6px); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.isl-cc-t { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; min-height: calc(var(--isl-h, 30px) - 6px); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--ink2); font-size: var(--fs-meta); font-weight: var(--fw-medium); white-space: nowrap; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .isl-cc-t:hover:not(:disabled), .isl-cc-t:focus-visible { background: var(--hover); color: var(--ink); }
 .isl-cc-t[aria-pressed="true"] { background: var(--sel); color: var(--ink); }
 .isl-cc-t[data-cc="mic"][aria-pressed="true"] { color: var(--danger-ink); }

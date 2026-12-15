@@ -35,7 +35,7 @@
 /* The built-in island's extras: the other visible activities (icons) and an opened row's detail. */
 .island .isl-more { display: inline-flex; align-items: center; gap: var(--sp-1); margin-left: var(--sp-05); color: var(--muted); }
 .island .isl-dot { display: inline-flex; }
-.island .isl-n { font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.island .isl-n { font-size: var(--fs-meta); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
 .island-slot { flex: none; }
 .island-card .isl-act { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
 .island-card .isl-act[data-stale] { opacity: .6; }
