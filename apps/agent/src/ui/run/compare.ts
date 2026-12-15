@@ -12,17 +12,29 @@ export interface CompareChoice {
   label: string;
   /** How it relates to the open thread, in a few words. */
   detail: string;
+  /** Latest known saved summary of a selected source/fork, not a snapshot or an access check. */
+  summaryWitness?: string;
+}
+
+type CompareChat = Pick<ConversationSummary, "id" | "title" | "forkOf"> &
+  Partial<Pick<ConversationSummary, "updatedAt" | "lastRunId" | "lastStatus">>;
+
+function chatChoice(chat: CompareChat, detail: string, label = chat.title): CompareChoice {
+  return { key: "chat:" + chat.id, label, detail,
+    ...(chat.updatedAt === undefined ? {} : {
+      summaryWitness: JSON.stringify([chat.updatedAt, chat.lastRunId, chat.lastStatus, label]),
+    }) };
 }
 
 /**
  * What the open thread can be compared with, the likeliest first: the chat it was forked from, the branch it was made
  * from, the chat's other branches, then chats forked from it. Empty when there is nothing to compare.
  */
-export function compareChoices(conv: Pick<Conversation, "id" | "branches" | "activeBranchId" | "forkOf">, convs: readonly Pick<ConversationSummary, "id" | "title" | "forkOf">[]): CompareChoice[] {
+export function compareChoices(conv: Pick<Conversation, "id" | "branches" | "activeBranchId" | "forkOf">, convs: readonly CompareChat[]): CompareChoice[] {
   const out: CompareChoice[] = [];
   const src = conv.forkOf;
   const source = src ? convs.find((x) => x.id === src.conversationId) : undefined;
-  if (src && source) out.push({ key: `chat:${src.conversationId}`, label: source.title || src.title, detail: "The chat this was forked from" });
+  if (src && source) out.push(chatChoice(source, "The chat this was forked from", source.title || src.title));
   const branches = conv.branches ?? [];
   if (branches.length > 1) {
     const activeId = conv.activeBranchId ?? MAIN_BRANCH_ID;
@@ -31,7 +43,7 @@ export function compareChoices(conv: Pick<Conversation, "id" | "branches" | "act
     for (const b of others) out.push({ key: `branch:${b.id}`, label: b.label, detail: b.id === parent ? "The branch this one started from" : "Another branch of this chat" });
   }
   for (const x of convs) {
-    if (x.id !== conv.id && x.forkOf?.conversationId === conv.id) out.push({ key: `chat:${x.id}`, label: x.title, detail: "Forked from this chat" });
+    if (x.id !== conv.id && x.forkOf?.conversationId === conv.id) out.push(chatChoice(x, "Forked from this chat"));
   }
   return out;
 }
@@ -86,7 +98,7 @@ export function openThreadLabel(conv: Pick<Conversation, "title" | "branches" | 
  * Read both sides of a comparison: the open thread and the one `key` names, split, with the runs each shows after the
  * split. Reads only; an unknown key, a branch that is gone or a chat that was deleted answers with the reason.
  */
-export async function loadBranchCompare(store: CompareStore, conv: Conversation, convs: readonly Pick<ConversationSummary, "id" | "title" | "forkOf">[], key: string, known: Record<string, Run> = {}): Promise<BranchCompare | { error: string }> {
+export async function loadBranchCompare(store: CompareStore, conv: Conversation, convs: readonly CompareChat[], key: string, known: Record<string, Run> = {}): Promise<BranchCompare | { error: string }> {
   const choice = compareChoices(conv, convs).find((x) => x.key === key);
   if (!choice) return { error: "There is nothing to compare with here any more." };
   let right: CompareSide;

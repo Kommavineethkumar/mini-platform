@@ -75,6 +75,49 @@ it("rechecks the exact same fork when the current transcript advances, ignoring 
   } finally { finish(result(before, "Earlier saved thread")); await act(() => render(null, root)); }
 });
 
+it.each(["saved fork", "source chat"] as const)("rechecks the exact right-hand thread when its saved summary advances: %s", async side => {
+  const root = document.createElement("div");
+  const conv: Conversation = { id: "left", title: "Left", createdAt: 1, updatedAt: 2, activeBranchId: "original", items: [], history: [],
+    ...(side === "source chat" ? { forkOf: { conversationId: "right", title: "Same title", at: 1 } } : {}) };
+  const exact = { id: "right", title: "Same title", updatedAt: 10, lastRunId: "right-running", lastStatus: "running" as const,
+    ...(side === "saved fork" ? { forkOf: { conversationId: "left", title: "Left" } } : {}) };
+  const decoy = { ...exact, id: "decoy", forkOf: { conversationId: "left", title: "Left" } };
+  const item = { kind: "note", id: "new-right", text: "New saved message from the other thread", at: 20 } as const;
+  const result = (right: { label: string; items: Comparison["split"]["right"] }): Comparison => ({
+    key: "chat:right", left: { label: "Left", items: [] }, right,
+    split: { left: [], right: right.items, shared: 0 }, runs: {},
+  });
+  const earlier = result({ label: "Earlier right-hand thread", items: [] });
+  const latest = result({ label: "Current right-hand thread", items: [item] });
+  let finish!: (data: Comparison) => void;
+  const held = new Promise<Comparison>(resolve => { finish = resolve; });
+  const load = vi.fn().mockReturnValueOnce(held).mockResolvedValueOnce(latest);
+  const c = { loadBranchCompare: load } as unknown as Controller;
+  const draw = (forks: Parameters<typeof compareChoices>[1]) => act(() => render(
+    <BranchCompare c={c} conv={conv} choices={compareChoices(conv, forks)} initial="chat:right" onBack={() => {}} />, root));
+  try {
+    await draw([exact, decoy]);
+    expect(load.mock.calls).toEqual([["chat:right"]]);
+
+    const newerDecoy = { ...decoy, updatedAt: 20 };
+    await draw([{ ...exact }, newerDecoy]);
+    expect(load.mock.calls).toEqual([["chat:right"]]);
+
+    const updated = side === "saved fork" ? { ...exact, updatedAt: 20 }
+      : { ...exact, lastStatus: "done" as const };
+    await draw([updated, newerDecoy]);
+    expect(load.mock.calls).toEqual([["chat:right"], ["chat:right"]]);
+    await vi.waitFor(() => expect(root.textContent).toContain(item.text));
+    await act(async () => { finish(earlier); await held; });
+    expect(root.textContent).not.toContain(earlier.right.label);
+    expect(root.textContent).toContain(latest.right.label);
+
+    await draw([{ ...updated }, { ...newerDecoy, updatedAt: 21 }]);
+    expect(load.mock.calls).toEqual([["chat:right"], ["chat:right"]]);
+    expect(root.querySelector<HTMLSelectElement>('select[aria-label="Compare with"]')?.value).toBe("chat:right");
+  } finally { finish(earlier); await act(() => render(null, root)); }
+});
+
 it("can retry reading the same selected comparison after a transient failure", async () => {
   const root = document.createElement("div");
   const choices: CompareChoice[] = [{ key: "fork", label: "Selected fork", detail: "Forked from this chat" }, { key: "other", label: "Other fork", detail: "Forked from this chat" }];

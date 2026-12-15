@@ -52,8 +52,8 @@ export function BranchCompare({ c, conv, choices, initial, onBack }: { c: Contro
   const selected = choice?.key ?? "";
   const missing = !!key && !choice;
   const options = choices.map((x) => ({ value: x.key, label: x.label }));
-  // Selecting the same fork does not make a read of an earlier current transcript valid.
-  const scope = useMemo(() => ({}), [c, conv.id, conv.activeBranchId, conv.title, conv.items, conv.branches, selected]);
+  // A change to either selected thread retires a comparison of its earlier saved state.
+  const scope = useMemo(() => ({}), [c, conv.id, conv.activeBranchId, conv.title, conv.items, conv.branches, selected, choice?.summaryWitness]);
   const [read, setRead] = useState<{ scope: typeof scope; result: Compare | { error: string } }>();
   const data = read?.scope === scope ? read.result : undefined;
   const retried = useRef<typeof read>();
