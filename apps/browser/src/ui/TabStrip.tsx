@@ -4,8 +4,9 @@ import { memo } from "preact/compat";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useComputed } from "@preact/signals";
 import { Icon, IconButton, MenuItem, MenuSep } from "@mini/kit";
+import { MiniApiError } from "@mini/sdk";
 import { canPlace, type Owners } from "../core/ownership";
-import { tabActions } from "../core/sidebar";
+import { RENAME_ACTION, RENAME_RESET_ACTION, tabActions } from "../core/sidebar";
 import { findTab, findTabIndex, tabSummary } from "../core/tabs";
 import { handleSidebarCommand } from "../sidebar";
 import { quietToast } from "../live";
@@ -21,6 +22,7 @@ import { anchorBelow, Popup, SiteTile, titleOf } from "./common";
 import { askingLines } from "../askPulse";
 import { stripAsking } from "../core/askPulse";
 import { AskEdgeButton, revealChip, useAskEdges } from "./AskEdge";
+import { RenameTabDialog } from "./RenameTabDialog";
 import { SLEEP_MARK, SLEEP_TITLE } from "../core/sleepWake";
 
 type StripFocusKey = "ArrowLeft" | "ArrowRight" | "Home" | "End";
@@ -83,6 +85,8 @@ export const TabStrip = memo(function TabStrip() {
     return true;
   }, []);
   useLayoutEffect(() => () => { activeMenu.current = null; }, []);
+  // "Rename tab…" asks for the name here, then sends it as one sidebar action; the title is only the field's starting text.
+  const [renameAsk, setRenameAsk] = useState<{ id: string; current: string; hasName: boolean } | null>(null);
   const rawGroups = tabs.value.groups;
   const groups = useMemo(() => new Map(rawGroups.map((g) => [g.id, g])), [rawGroups]);
   const held = owners.value;
@@ -119,6 +123,11 @@ export const TabStrip = memo(function TabStrip() {
   useLayoutEffect(() => {
     if (menu && !mt) closeMenu(menu);
   }, [menu, mt, closeMenu]);
+  // A tab that closed, went away or turned private or agent-owned takes the rename prompt with it.
+  const renaming = renameAsk ? findTab(shown, renameAsk.id) : undefined;
+  useLayoutEffect(() => {
+    if (renameAsk && (!renaming || renaming.private || renaming.agent)) setRenameAsk(null);
+  }, [renameAsk, renaming]);
   // Labs, Ask from where it asked: tabs whose permission card waits for the person (empty with the switch off).
   const asking = askingLines.value;
   // Round forty-eight: a pointer at the strip's edge for an asking chip scrolled out of view (only scrolls to it).
@@ -157,6 +166,12 @@ export const TabStrip = memo(function TabStrip() {
   }, [virtualized]);
   const runMenuAction = (menu: StripMenu, action: string) => {
     if (!closeMenu(menu) || !currentStripTab(menu.id)) return;
+    if (action === RENAME_ACTION) {
+      // The name is asked for first; nothing is sent until Save.
+      const t = currentStripTab(menu.id);
+      if (t && !t.private && !t.agent) setRenameAsk({ id: t.id, current: titleOf(t), hasName: !!t.name });
+      return;
+    }
     const from = stripRef.current;
     const { account, workspace, project } = mini.context ?? {};
     void handleSidebarCommand("sidebar.action", { id: menu.id, action }).catch(() => {
@@ -165,6 +180,23 @@ export const TabStrip = memo(function TabStrip() {
         quietToast("Browser couldn’t confirm that tab action. Check the tab before trying again.");
       }
     });
+  };
+  /** Sends the typed name (or, with null, takes the name away). Resolves null when done, else the sentence the prompt shows. */
+  const sendRename = async (id: string, name: string | null): Promise<string | null> => {
+    const from = stripRef.current;
+    const { account, workspace, project } = mini.context ?? {};
+    try {
+      await handleSidebarCommand("sidebar.action", name === null ? { id, action: RENAME_RESET_ACTION } : { id, action: RENAME_ACTION, name });
+      return null;
+    } catch (err) {
+      const current = mini.context;
+      if (!from?.isConnected || current?.account !== account || current?.workspace !== workspace || current?.project !== project) {
+        return "The account, workspace or project changed. Check the tab before trying again.";
+      }
+      // Only the Browser's own refusals (made here, so status 0) are worded for the person; host and storage text is never shown.
+      if (err instanceof MiniApiError && err.status === 0 && (err.code === "invalid_input" || err.code === "conflict" || err.code === "not_found")) return err.message;
+      return "Browser couldn’t rename that tab. Check the tab before trying again.";
+    }
   };
   useLayoutEffect(() => {
     // Keep keyboard switches visible without moving focus out of the address field or page.
@@ -230,13 +262,18 @@ export const TabStrip = memo(function TabStrip() {
       <IconButton icon="plus" label="New tab" onClick={() => newTab()} />
       {menu && mt && (
         <Popup label="Tab options" x={menu.x} y={menu.y} width={TAB_MENU_WIDTH} onClose={() => closeMenu(menu)}>
-          {tabActions(mt, tabs.value, engines.value.length > 1 ? menuCtx(engineOfTab) : undefined).map((a, i, all) => (
+          {/* "Reset name" is left out of the menu, as in the sidebar's: the rename prompt offers it for a tab that has a name. */}
+          {tabActions(mt, tabs.value, engines.value.length > 1 ? menuCtx(engineOfTab) : undefined, false, undefined, 0, undefined, false, true).filter((a) => a.id !== RENAME_RESET_ACTION).map((a, i, all) => (
             <div key={a.id}>
               {(a.id === "close" || (i > 0 && all[i - 1]!.id.startsWith("snooze:") && !a.id.startsWith("snooze:")) || (a.id.startsWith("snooze:") && !all[i - 1]!.id.startsWith("snooze:") && i > 0)) && <MenuSep />}
               <MenuItem danger={a.destructive} onClick={() => runMenuAction(menu, a.id)}>{a.label}</MenuItem>
             </div>
           ))}
         </Popup>
+      )}
+      {renameAsk && renaming && (
+        <RenameTabDialog current={renameAsk.current} hasName={renameAsk.hasName} onSave={(name) => sendRename(renameAsk.id, name)}
+          onReset={() => sendRename(renameAsk.id, null)} onClose={() => setRenameAsk(null)} />
       )}
     </div>
   );
