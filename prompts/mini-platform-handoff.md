@@ -28864,3 +28864,13 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Distinguish checking and a failed read from an unsupported view. Retry only the current existing bounded read, once per click sequence. Ignore retired views and leave access rules and retention unchanged.
 
 **Verification:** Two old-source failures reproduced. All 75 offline tests and Browser TypeScript passed with synthetic data only.
+
+## Prompt 3410: Open an assigned Team Board task from its published Canvas Workshop
+
+**Status:** Proposed; not implemented. This is a direct route from Canvas, distinct from #2327's reverse provenance, #2355's facilitator status check, and #2779's discovery through My Tasks.
+
+**Why:** A teammate reopening Workshop sees the published follow-up as plain text and has to find the matching task in Team Board. Ordinary cross-app opening can fall back to the workspace if a project is missing. The existing exact-context open does not carry a task ID.
+
+**Task:** Let the teammate named on the current confirmed published follow-up explicitly open its exact Team Board task. Treat the publication as a routing hint, not proof of current assignment or access. Use a narrow task-ID route with no context change or fallback. Require the existing explicit cross-app grant, check the originating room and publication and the exact account, organization, workspace, and project at dispatch and receipt, then use Team Board's normal authorization and unsaved-edit guard. Do not send arbitrary parameters, write either app's data, queue navigation, or say the task opened until Team Board confirms it.
+
+**Acceptance:** With separate disposable profiles, publish a follow-up to the teammate, reopen Canvas as that teammate, and confirm one deliberate click opens the original authorized task despite a same-title decoy. Refuse access denial, a replaced publication, a changed context while the request is pending, or an unavailable app without a fallback. An unsaved task edit must not be replaced. Verify the Host/Shell route and the two-member journey separately, with zero writes from opening. Report installed-client restart evidence separately from rendered tests.
