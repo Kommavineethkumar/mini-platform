@@ -718,6 +718,74 @@ describe("Follow the exact live run after taking it over from Tasks", () => {
   );
 });
 
+it.each([
+  { race: "left workspace", choice: "Resume" },
+  { race: "left and returned", choice: "Resume" },
+  { race: "already running", choice: "Resume" },
+  { race: "now paused", choice: "Cancel pause" },
+  { race: "closed menu", choice: "Resume" },
+] as const)("P3838 retires live Tasks $choice after $race before repaint", async ({ race, choice }) => {
+  const { c, mini, views, streams } = await setup();
+  vi.spyOn(c, "watchTasks").mockReturnValue(() => {});
+  const previous = mini.context.workspace;
+  let contextListener: ((event: unknown) => void) | undefined;
+  const listen = mini.on.bind(mini);
+  vi.spyOn(mini, "on").mockImplementation((key, callback) => {
+    if (key !== "context") return listen(key, callback);
+    contextListener = callback;
+    return () => {
+      if (contextListener !== callback) return false;
+      contextListener = undefined;
+      return true;
+    };
+  });
+  const switchTo = (workspace: string) => {
+    mini.context.workspace = workspace;
+    contextListener?.({ context: { ...mini.context } });
+  };
+  const paused = choice === "Resume";
+  const name = "Live report";
+  const summary = { ...runSummary(run("r_resume", { title: name, status: "running", endedAt: undefined })), paused };
+  const showRun = (nextPaused = paused, pausing = !paused) => c.set({ tasks: {
+    ...c.state.tasks, loaded: true, runs: [{ ...summary, paused: nextPaused }], pausing: pausing ? [summary.id] : [],
+  } });
+  const cap = vi.spyOn(mini, "cap");
+  const resume = vi.spyOn(c, "requestResume");
+  const writes = () => cap.mock.calls.filter(([kind, op, data]) => kind === "storage.kv" && op === "compareExchange" && data.key === K.ctl(summary.id));
+  const trigger = () => need(btn(paused ? "Resume…" : "Control", rowWith(name)), "live run menu");
+  const menuItem = () => need([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+    .find(item => item.querySelector(".run-menu-label")?.textContent === choice), choice);
+
+  showRun();
+  await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+  await click(trigger());
+  const stale = menuItem();
+  await act(() => {
+    if (race === "left workspace" || race === "left and returned") switchTo("other-workspace");
+    if (race === "left and returned") switchTo(previous);
+    if (race === "already running") showRun(false, false);
+    if (race === "now paused") showRun(true, false);
+    if (race === "closed menu") trigger().click();
+    expect(stale.isConnected).toBe(true);
+    stale.click();
+  });
+  expect(resume, "a retired Tasks menu must not request resume").not.toHaveBeenCalled();
+  expect(writes()).toEqual([]);
+
+  await act(() => {
+    if (race === "left workspace") switchTo(previous);
+    showRun();
+  });
+  await click(trigger());
+  const current = menuItem();
+  await act(async () => { current.click(); current.click(); await resume.mock.results[0]?.value; });
+  expect(resume).toHaveBeenCalledExactlyOnceWith(summary.id);
+  expect(writes()).toHaveLength(1);
+  expect(writes()[0][2].replacement.value).toMatchObject({ cmd: "resume" });
+  expect(streams()).toBe(0);
+  expect(views).toEqual([]);
+});
+
 describe("AGT-11 · open a task's run in a pane", () => {
   it("asks the shell to open the run in a pane and to say so with Undo (the task's title names it)", async () => {
     const { c, views } = await setup();
