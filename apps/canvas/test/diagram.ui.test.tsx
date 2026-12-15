@@ -10,6 +10,35 @@ import { capabilitiesFor, collabScopeKey, personalCollabScope, type CollabScope 
 
 const mocks = vi.hoisted(() => ({ collab: undefined as unknown, params: {} as Record<string, unknown>, setTitle: (() => {}) as (...a: unknown[]) => void, toast: (() => {}) as (...a: unknown[]) => void,
   listeners: new Map<string, Set<(v: unknown) => void>>(), settings: {} as Record<string, unknown>, complete: (() => undefined) as (...a: unknown[]) => unknown, call: (() => undefined) as (...a: unknown[]) => unknown }));
+
+const approval = vi.hoisted(() => ({
+  receipt: undefined as (() => Promise<"not-started">) | undefined,
+  retained: undefined as (() => void) | undefined,
+}));
+vi.mock("../src/edits", async (actual) => {
+  const real = await actual<typeof import("../src/edits")>();
+  return {
+    ...real,
+    boardEdits(...args: Parameters<typeof real.boardEdits>) {
+      const edits = real.boardEdits(...args);
+      return {
+        ...edits,
+        commitConfirmed: (...input: Parameters<typeof edits.commitConfirmed>) => approval.receipt?.() ?? edits.commitConfirmed(...input),
+      };
+    },
+  };
+});
+vi.mock("../src/DiagramPanel", async (actual) => {
+  const real = await actual<typeof import("../src/DiagramPanel")>();
+  return {
+    ...real,
+    DiagramPanel(props: Parameters<typeof real.DiagramPanel>[0]) {
+      if (props.draft && !props.placement) approval.retained = props.onDone;
+      return <real.DiagramPanel {...props} />;
+    },
+  };
+});
+
 const handlers = vi.hoisted(() => new Map<string, (input: unknown) => unknown>());
 vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
@@ -106,6 +135,8 @@ beforeEach(async () => {
   scopeHeard.clear();
   reopening = null;
   mocks.settings = { labsDiagram: true };
+  approval.receipt = undefined;
+  approval.retained = undefined;
   call = vi.fn();
   mocks.complete = (...a: unknown[]) => call(...a);
   action = vi.fn();
@@ -187,6 +218,93 @@ describe("the Labs switch", () => {
 });
 
 describe("describing a diagram", () => {
+
+  it("consumes approval even if a retained Insert callback runs after a no-write receipt", async () => {
+    call.mockReturnValueOnce(answer(FLOW));
+    await mount();
+    await describe_("How we ship");
+    const commit = vi.fn(async () => "not-started" as const);
+    approval.receipt = commit;
+    const insert = need(approval.retained, "the original Insert handler");
+    await act(async () => {
+      insert();
+      await Promise.resolve();
+      insert();
+    });
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(panel()?.textContent).toContain("The diagram was not added.");
+
+    await click(button("Close", need(panel(), "the receipt")));
+    call.mockReturnValueOnce(answer(FLOW));
+    await describe_("How we ship, revised");
+    const fresh = need(approval.retained, "the new Insert handler");
+    expect(fresh).not.toBe(insert);
+    await act(() => insert());
+    expect(commit).toHaveBeenCalledTimes(1);
+    await act(async () => { fresh(); await Promise.resolve(); });
+    expect(commit).toHaveBeenCalledTimes(2);
+    expect(await shapes()).toHaveLength(0);
+  });
+
+
+  it("previews the exact labeled drawing before Insert and Back writes nothing", async () => {
+    call.mockReturnValueOnce(answer(FLOW));
+    await mount();
+    await describe_("How we ship");
+    const preview = need(panel()?.querySelector('figure[aria-label="Diagram preview"]'), "the visual preview");
+    expect(preview.querySelector("canvas")).not.toBeNull();
+    const details = need(preview.querySelector("details"), "the diagram description");
+    expect(details.textContent).toContain("Start → Ready?");
+    expect(details.textContent).toContain("Ready? → Ship (yes)");
+    expect(await shapes()).toHaveLength(0);
+
+    const insert = button("Insert", need(panel(), "the panel"));
+    await click(button("Back", need(panel(), "the preview")));
+    await click(insert);
+    expect(await shapes()).toHaveLength(0);
+  });
+
+
+  it("retires the exact drawing when a board edit arrives before approval", async () => {
+    call.mockReturnValueOnce(answer(FLOW));
+    await mount();
+    await describe_("How we ship");
+    const insert = button("Insert", need(panel(), "the preview"));
+    const board = need(await opened.get("canvas"), "the board's room");
+    await act(async () => { await board.update("teammate:1", rect({ text: "Keep this edit" })); });
+    await click(insert);
+    expect(alertText()).toBe("The board changed. Go back to make a new preview.");
+    expect(panel()?.querySelector('figure[aria-label="Diagram preview"]')).toBeNull();
+    expect(board.entries().map(e => e.id)).toEqual(["teammate:1"]);
+    expect(call).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for confirmations, reports a partial write without replay, and keeps the confirmed shape", async () => {
+    call.mockReturnValueOnce(answer(FLOW));
+    await mount();
+    await describe_("How we ship");
+    const board = need(await opened.get("canvas"), "the board's room");
+    const original = board.batch.bind(board);
+    let fail = () => {};
+    const pending = new Promise<void>(resolve => { fail = resolve; });
+    const sent = vi.spyOn(board, "batch").mockImplementationOnce(async (ops, opts) => {
+      await original(ops.slice(0, 1), opts);
+      await pending;
+      throw new Error("Receipt lost");
+    });
+    const insert = button("Insert", need(panel(), "the preview"));
+    // The same user press cannot start more work, even when the original control is still mounted.
+    await act(() => { insert.click(); insert.click(); });
+    expect(panel()?.textContent).toContain("Saving the diagram…");
+    expect(sent).toHaveBeenCalledTimes(1);
+    await act(() => fail());
+    await vi.waitFor(() => expect(panel()?.textContent).toContain("Some or all shapes may be on the board."));
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(board.entries().filter(e => !e.pending)).toHaveLength(1);
+    expect(panel()?.querySelector('figure[aria-label="Diagram preview"]')).toBeNull();
+    expect([...need(panel(), "the receipt").querySelectorAll("button")].some(b => b.textContent === "Insert")).toBe(false);
+  });
+
   it("asks the model once, with a bounded answer and no agent run, previews the answer, and writes nothing until Insert", async () => {
     call.mockReturnValueOnce(answer(fenced(FLOW)));
     await mount();

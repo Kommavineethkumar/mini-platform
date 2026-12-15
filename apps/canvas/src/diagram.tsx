@@ -1,6 +1,6 @@
 // Describe a diagram, get it on the board (Labs: `labsDiagram`). The person's words go to the model set in Settings ›
 // Models as one streamed completion (`mini.model.complete`, the `model` capability); the answer is read as Mermaid by
-// the parsers the import dialog uses, shown as counts and warnings, and written only when the person presses Insert
+// the parsers the import dialog uses, privately previewed when new, and written only when the person presses Insert
 // or Apply. It is a plain completion with no tools: nothing is run, read or saved on the person's behalf, and no
 // conversation is left behind in the Agent app.
 //
@@ -17,15 +17,19 @@ import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { commands, needsEditable, type CommandContext } from "./commands";
 import { MAX_CHILDREN, MAX_REPLY_TOKENS, acceptDiagram, childrenPrompt, generatePrompt, linesSoFar, readReply, refinePrompt, runAsk, type Ask, type Diagram, type Reply, type ReplyChunk, type Want } from "./diagramAsk";
-import { DiagramPanel, type DiagramMode, type RefinePath } from "./DiagramPanel";
+import { DiagramPanel, type DiagramDraft, type DiagramMode, type RefinePath } from "./DiagramPanel";
 import { changeWords, childrenGraph, refineBase, refineOps, type RefineBase, type RefineResult } from "./diagramRefine";
 import { canvasTextMeasure } from "./exportImage";
+import type { EditConfirmation } from "./edits";
 import type { Graph } from "./graph/types";
 import type { Measure } from "./graph/measure";
 import { TEXT_SIZE } from "./graph/measure";
-import { refusalFor } from "./graphBoard";
+import { lossWords, type PlaceResult, type PlacedDiagram } from "./graphBoard";
+import { costWords } from "./mermaidBoard";
 import { mindBase, mindChildrenOps, mindNodeOf, mindRefineOps, mindTarget, type MindBase } from "./mindRefine";
-import { isBox, type DocOp, type ShapeId, type World } from "./model";
+import { attached, isBox, isConnector, transact, type Doc, type DocOp, type ShapeId, type World } from "./model";
+import type { Palette } from "./render";
+import { Layout } from "./spatial";
 
 export interface DiagramHost {
   /** The Labs switch. */
@@ -43,8 +47,11 @@ export interface DiagramHost {
   say: (text: string, ok: boolean) => void;
   /** A streamed completion from the person's model (`mini.model.complete`); aborting `signal` drops the request. */
   complete: (req: { messages: { role: "user"; content: string }[]; maxTokens: number }, opts: { signal: AbortSignal }) => AsyncIterable<ReplyChunk>;
-  /** Put a new diagram mid-view (mermaid.tsx). */
-  place: (read: Diagram, from?: string) => boolean;
+  plan: (read: Diagram) => PlaceResult | undefined;
+  /** Keep an approval only for the exact open, writable board. */
+  draftTarget: () => DraftTarget | null;
+  commitConfirmed: (ops: DocOp[]) => Promise<EditConfirmation>;
+  palette: () => Palette | null;
 }
 
 export interface DiagramFeature {
@@ -60,6 +67,35 @@ export interface DiagramFeature {
  * mind-map node children are for. `path` is how a refine is sent, which the panel says before it is; `under` names the node above several picked branches.
  */
 interface Open { board: string; mode: DiagramMode; base: RefineBase | null; mind: MindBase | null; node: ShapeId | null; subject: string; path: RefinePath | null; under: string | null }
+
+type DraftTarget = { current: () => boolean; writable: () => boolean };
+type Review = { draft: DiagramDraft; plan: PlacedDiagram; doc: Doc; target: DraftTarget };
+type Placement = "saving" | "unconfirmed" | "not-started";
+const BOARD_CHANGED = "The board changed. Go back to make a new preview.";
+const WAIT_FOR_BOARD = "The board is not ready to save this diagram.";
+function reviewOf(h: DiagramHost, read: Diagram, target: DraftTarget | null): Review | string {
+  if (!target?.writable()) return WAIT_FOR_BOARD;
+  const { doc } = h.layout(), plan = h.plan(read);
+  if (!plan) return WAIT_FOR_BOARD;
+  if (!plan.ok) return plan.message;
+  const loss = lossWords(plan.losses);
+  if (loss) return `This diagram cannot be added as written: ${loss}.`;
+  if (plan.ops.some(op => op.op !== "create")) return "This preview can only add new shapes.";
+  const next = transact(doc, plan.ops);
+  if (next.applied.length !== plan.ops.length || !plan.ops.length) return BOARD_CHANGED;
+  const layout = new Layout(next.doc);
+  const label = (id: ShapeId) => {
+    const s = next.doc.get(id);
+    return isBox(s) ? s.text?.trim() || s.kind : "Shape";
+  };
+  const description = plan.ops.flatMap(({ id }) => {
+    const s = next.doc.get(id);
+    if (isBox(s)) return [label(id)];
+    if (!isConnector(s) || !attached(s.from) || !attached(s.to)) return [];
+    return [`${label(s.from.shape)} → ${label(s.to.shape)}${s.text ? ` (${s.text})` : ""}`];
+  });
+  return { draft: { layout, shapes: plan.ops.map(o => o.id), description, palette: h.palette() }, plan, doc, target };
+}
 
 const count = (n: number): string => `${n} ${n === 1 ? "shape" : "shapes"}`;
 /** A node's text as the panel names it: quoted, and cut when long. */
@@ -83,6 +119,10 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
   const setState = useCallback((next: Ask | null) => { liveState.current = next; paintState(next); }, []);
   const live = useRef(host);
   live.current = host;
+  const [review, setReview] = useState<Review | string | null>(null);
+  const [placement, setPlacement] = useState<Placement>();
+  const placing = useRef(false);
+  const consumedReview = useRef<Review | null>(null);
   /** Lines of the answer that have streamed in so far, for the wait. */
   const [written, setWritten] = useState(0);
   /** The ask being waited on. Raised to drop one: its answer finds another number and is ignored. */
@@ -98,7 +138,7 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
   const gone = !host.on || (host.ready && host.readOnly);
 
   /** Drops the ask being waited on, if any: its request is aborted and whatever still arrives is ignored. */
-  const drop = useCallback(() => { run.current++; request.current?.abort(); request.current = null; setWritten(0); }, []);
+  const drop = useCallback(() => { run.current++; request.current?.abort(); request.current = null; consumedReview.current = null; setWritten(0); setReview(null); setPlacement(undefined); }, []);
   useEffect(() => drop, [drop]);
 
   const start = useCallback((at: Open, text: string, kind: Want) => {
@@ -109,6 +149,7 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
     if (!allowed() || liveOpen.current !== at || composing.current || (at.mode !== "children" && !text.trim()) ||
         liveState.current?.step === "asking" || liveState.current?.step === "ready") return;
     drop();
+    const current = at.mode === "new" ? live.current.draftTarget() : null;
     const mine = run.current, abort = new AbortController();
     request.current = abort;
     const send = (prompt: string): Promise<Reply> => {
@@ -129,14 +170,17 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
       const activeBoard = live.current.boardIdentity();
       return run.current === mine && liveOpen.current === at && (activeBoard === null || activeBoard === at.board);
     };
-    void runAsk(send, prompt, { accept, live: stillOnBoard, watch: setState });
+    void runAsk(send, prompt, { accept, live: stillOnBoard, watch(next) {
+      if (next.step === "ready" && at.mode === "new") setReview(reviewOf(live.current, next.read, current));
+      setState(next);
+    } });
   }, [drop, setState]);
 
-  const close = useCallback(() => { drop(); setOpen(null); setState(null); }, [drop, setOpen, setState]);
+  const close = useCallback(() => { if (placing.current) return; drop(); setOpen(null); setState(null); }, [drop, setOpen, setState]);
   const begin = useCallback((mode: DiagramMode) => {
     const h = live.current;
     const board = h.boardIdentity();
-    if (!h.on || !h.ready || h.readOnly || !board) return;
+    if (placing.current || !h.on || !h.ready || h.readOnly || !board) return;
     drop();
     setState(null);
     setAsk("");
@@ -176,7 +220,30 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
   const done = () => {
     const h = live.current;
     if (!open || liveOpen.current !== open || state?.step !== "ready" || liveState.current !== state || !h.on || !h.ready || h.readOnly || h.boardIdentity() !== open.board) return;
-    if (open.mode === "new") { if (h.place(state.read, " from your description")) close(); return; }
+    if (open.mode === "new") {
+      if (!review || typeof review === "string" || consumedReview.current === review || placing.current) return;
+      if (!review.target.current() || h.layout().doc !== review.doc) { setReview(BOARD_CHANGED); return; }
+      if (!review.target.writable()) return;
+      // Consume the exact review before sending; a queued handler may outlive the receipt and the old render.
+      consumedReview.current = review;
+      placing.current = true;
+      setPlacement("saving");
+      const { plan, target } = review, { read } = state;
+      void (async () => {
+        let receipt: EditConfirmation = "unconfirmed";
+        try { receipt = await h.commitConfirmed(plan.ops); } catch { /* A lost receipt is not a reason to replay. */ }
+        placing.current = false;
+        if (liveOpen.current !== open || liveState.current !== state) return;
+        const now = live.current;
+        if (!now.on || !target.current()) { close(); return; }
+        if (receipt === "confirmed" && plan.ops.every(op => now.layout().doc.has(op.id))) {
+          now.setSelection(plan.top);
+          now.say(`Added ${costWords(read.cost)} from your description.`, true);
+          close();
+        } else setPlacement(receipt === "not-started" ? "not-started" : "unconfirmed");
+      })();
+      return;
+    }
     const out = refine(open, state.read, h.nextId);
     if (!out.ok) { h.say(out.message, false); if (out.reason === "changed") close(); return; }
     if (!out.ops.length) { close(); return; }
@@ -202,14 +269,14 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
   // only being opened again is not that: the dialog stays, and waits (`paused`) rather than vanishing under the person.
   useEffect(() => { if (gone) close(); }, [gone, close]);
   useEffect(() => {
-    if (!changed) return;
+    if (!changed || placing.current) return;
     drop();
     if (liveState.current?.step === "asking") setState(null);
   }, [changed, drop, setState]);
 
   // What applying would do, worked out against the board as it is now with ids that are never written.
   const ready = state?.step === "ready" ? state : null;
-  const doc = host.ready && !changed ? host.layout().doc : null, size = doc?.size ?? 0;
+  const doc = host.ready && !changed ? host.layout().doc : null;
   const change = useMemo(() => {
     if (!open || !ready || !doc || open.mode === "new") return null;
     let n = 0;
@@ -218,16 +285,20 @@ export function useDiagram(host: DiagramHost): DiagramFeature {
     // `refine` reads the live host; the document is a new map after every change, a teammate's included, so the
     // preview is worked out again against the board as it is now.
   }, [open, ready, doc]);
-  const full = ready && open?.mode === "new" ? (refusalFor(size, ready.read.cost.total)?.message ?? null) : null;
+  const draftCurrent = !!review && typeof review !== "string" && review.target.current() && doc === review.doc;
+  const draft = draftCurrent && typeof review !== "string" ? review?.draft ?? null : null;
+  const full = ready && open?.mode === "new" && !placement
+    ? typeof review === "string" ? review : !draftCurrent || !review ? BOARD_CHANGED : review.target.writable() ? null : WAIT_FOR_BOARD
+    : null;
 
   const currentPanel = () => liveOpen.current === open && liveState.current === state;
   const clearPreview = () => {
-    if (!currentPanel()) return;
+    if (!currentPanel() || placing.current) return;
     drop();
     setState(null);
   };
   const overlay = open && !gone
-    ? <DiagramPanel paused={reopening || changed} pausedReason={changed ? "This diagram belongs to another board. Return to it to continue." : undefined} mode={open.mode} subject={open.subject} path={open.path} under={open.under} ask={ask} want={want} state={state} written={written} change={change} full={full}
+    ? <DiagramPanel paused={reopening || changed} pausedReason={changed ? "This diagram belongs to another board. Return to it to continue." : undefined} mode={open.mode} subject={open.subject} path={open.path} under={open.under} ask={ask} want={want} state={state} written={written} change={change} full={full} draft={draft} placement={placement}
         unfinished={unfinished} onComposition={composition} onAsk={setAsk} onWant={setWant}
         onSend={() => { if (currentPanel()) start(open, askNow.current, wantNow.current); }}
         onCancel={() => { if (open.mode === "children") { if (currentPanel()) close(); } else clearPreview(); }}

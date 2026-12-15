@@ -50,8 +50,8 @@ export interface Mermaid {
   copy: (ids?: readonly ShapeId[]) => void;
   /** Open the import dialog. */
   open: () => void;
-  /** Put a diagram that was read mid-view, selected, as one undo step. `from` ends the words said: " from Mermaid". */
-  place: (read: Extract<MermaidRead, { ok: true }>, from?: string) => boolean;
+  /** Plan a diagram mid-view, without writing it. Used by the private Describe a diagram review. */
+  plan: (read: Diagram) => PlaceResult | undefined;
 }
 
 type Diagram = Extract<MermaidRead, { ok: true }>;
@@ -89,21 +89,24 @@ export function useMermaid(host: MermaidHost): Mermaid {
     return { x: v.x + at.x / v.zoom, y: v.y + at.y / v.zoom };
   };
 
-  const prepare = (read: Diagram, at: Pt) => {
+  const plan = (read: Diagram, at: Pt) => {
     const h = live.current;
     if (!h.ready || h.readOnly) return;
     const world = h.layout(), parent = frameAt(world, at), font = h.font();
     let measure: Measure | undefined;
     if (font) { const m = canvasTextMeasure(font); measure = (text) => m.width(text, TEXT_SIZE); }
-    const placed = placeMermaid(read, { doc: world.doc, tree: world.tree, parent, anchor: toLocal(world, parent, at), nextId: h.nextId, ...(measure ? { measure } : {}) });
-    if (!placed.ok) { h.say(placed.message, false); return; }
-    return placed;
+    return placeMermaid(read, { doc: world.doc, tree: world.tree, parent, anchor: toLocal(world, parent, at), nextId: h.nextId, ...(measure ? { measure } : {}) });
+  };
+  const prepare = (read: Diagram, at: Pt) => {
+    const result = plan(read, at);
+    if (result && !result.ok) live.current.say(result.message, false);
+    return result?.ok ? result : undefined;
   };
   const tellAdded = (h: MermaidHost, read: Diagram, placed: Extract<PlaceResult, { ok: true }>, from = " from Mermaid") => {
     const lost = lossWords(placed.losses);
     h.say(`Added ${costWords(read.cost)}${from}.${lost ? ` Not drawn as written: ${lost}.` : ""}`, true);
   };
-  /** Direct paste and diagram placement keep their existing synchronous path. */
+  /** Direct paste keeps its existing synchronous path. */
   const insert = useCallback((read: Diagram, at: Pt, from = " from Mermaid"): boolean => {
     const h = live.current, placed = prepare(read, at);
     if (!placed) return false;
@@ -189,5 +192,5 @@ export function useMermaid(host: MermaidHost): Mermaid {
           return receipt;
         }} />
     : null;
-  return { overlay, copy, open, place: (read, from) => insert(read, spot(false), from) };
+  return { overlay, copy, open, plan: (read) => plan(read, spot(false)) };
 }

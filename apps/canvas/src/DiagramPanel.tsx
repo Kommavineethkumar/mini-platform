@@ -2,6 +2,11 @@
 // board. It only reads and reports: the owner (diagram.tsx) asks the model and writes the shapes, and nothing is
 // written until Insert or Apply is pressed.
 import { Button, Dialog, Segmented, Spinner, TextArea } from "@mini/kit";
+import { useLayoutEffect, useRef } from "preact/hooks";
+import { paintBoard, pictureView } from "./boardPicture";
+import type { ShapeId } from "./model";
+import type { Palette } from "./render";
+import type { Layout } from "./spatial";
 import type { Ask, Want } from "./diagramAsk";
 import { MAX_ASK } from "./diagramAsk";
 import { costWords } from "./mermaidBoard";
@@ -31,6 +36,39 @@ export function pathNote(path: RefinePath, under: string | null): string {
   return under !== null && path !== "flowchart" ? SEVERAL_NOTE[path](under) : PATH_NOTE[path];
 }
 
+export interface DiagramDraft {
+  layout: Layout;
+  shapes: ShapeId[];
+  description: string[];
+  palette: Palette | null;
+}
+
+function DrawingPreview({ draft }: { draft: DiagramDraft }) {
+  const sample = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const around = draft.shapes.flatMap(id => { const bounds = draft.layout.bounds(id); return bounds ? [bounds] : []; });
+    const frame = pictureView(around, { w: 506, h: 320 });
+    const picture = frame && draft.palette && paintBoard(draft.layout, draft.palette, { ...frame, dpr: window.devicePixelRatio || 1 });
+    if (!sample.current || !picture) return;
+    picture.canvas.style.display = "block";
+    picture.canvas.style.marginInline = "auto";
+    picture.canvas.style.maxWidth = "100%";
+    picture.canvas.style.height = "auto";
+    picture.canvas.style.width = `${frame.w}px`;
+    sample.current.replaceChildren(picture.canvas);
+  }, [draft]);
+  return (
+    <figure aria-label="Diagram preview" class="canvas-diagram-found" style={{ marginInline: 0 }}>
+      <div ref={sample} aria-hidden="true" />
+      <figcaption class="canvas-diagram-note">Only you can see this preview until you insert it.</figcaption>
+      <details class="canvas-diagram-note">
+        <summary>Diagram text</summary>
+        <ul>{draft.description.map((line, i) => <li key={i}>{line}</li>)}</ul>
+      </details>
+    </figure>
+  );
+}
+
 export interface DiagramPanelProps {
   mode: DiagramMode;
   /** What is being refined, in a few words: "5 shapes" or the shape's label. */
@@ -52,6 +90,8 @@ export interface DiagramPanelProps {
   change: { words: string; problem?: string } | null;
   /** Why a new diagram that was read cannot go on the board, when it cannot. */
   full: string | null;
+  draft: DiagramDraft | null;
+  placement?: "saving" | "unconfirmed" | "not-started";
   unfinished: boolean;
   onComposition: (active: boolean) => void;
   onAsk: (text: string) => void;
@@ -77,12 +117,14 @@ export function DiagramPanel(p: DiagramPanelProps) {
   const blank = !p.ask.trim(), paused = !!p.paused;
   const pausedReason = p.pausedReason ?? PAUSED;
   const wait = paused ? { disabled: true, title: pausedReason, describedBy: PAUSED_ID } : {};
-  const sub = mode === "new" ? "Your model writes it as Mermaid; the Canvas turns that into shapes you can edit."
+  const sub = mode === "new" ? "Describe what to draw, then review it before adding it to the board."
     : mode === "refine" ? `Changes ${p.subject} in place: shapes that stay keep their position and comments.`
       : `Adds a few ideas under ${p.subject}.`;
   const problem = ready ? (mode === "new" ? p.full : p.change?.problem) : null;
   const nothing = !!ready && mode !== "new" && !p.change?.problem && !p.change?.words;
-  const footer = asking ? <Button kind="ghost" onClick={p.onCancel}>Cancel</Button>
+  const footer = p.placement === "saving" ? null
+    : p.placement === "unconfirmed" || p.placement === "not-started" ? <Button kind="ghost" onClick={p.onClose}>Close</Button>
+    : asking ? <Button kind="ghost" onClick={p.onCancel}>Cancel</Button>
     : ready ? <>
       <Button kind="ghost" onClick={mode === "children" ? p.onClose : p.onBack}>{mode === "children" ? "Discard" : "Back"}</Button>
       <Button kind="primary" disabled={!!problem || nothing} {...wait} onClick={p.onDone}>{mode === "new" ? "Insert" : "Apply"}</Button>
@@ -97,9 +139,9 @@ export function DiagramPanel(p: DiagramPanelProps) {
         </>;
 
   return (
-    <Dialog title={TITLE[mode]} sub={sub} width={560} onClose={p.onClose} class="canvas-diagram" footer={footer}>
+    <Dialog title={TITLE[mode]} sub={sub} width={560} onClose={p.placement === "saving" ? undefined : p.onClose} class="canvas-diagram" footer={footer}>
       {paused && <p id={PAUSED_ID} class="canvas-diagram-note" role="status">{pausedReason}</p>}
-      {mode !== "children" && (
+      {mode !== "children" && !(mode === "new" && ready) && (
         <div onCompositionStartCapture={() => p.onComposition(true)}
           onCompositionEndCapture={event => {
             if (event.target instanceof HTMLTextAreaElement) p.onAsk(event.target.value);
@@ -121,7 +163,7 @@ export function DiagramPanel(p: DiagramPanelProps) {
       )}
       {/* Outside the live region: it changes with every line and would be read out each time. */}
       {asking && p.written > 0 && <p class="canvas-diagram-note canvas-diagram-progress">{p.written} {p.written === 1 ? "line" : "lines"} written so far</p>}
-      {ready && (
+      {ready && !p.placement && (
         <p class="canvas-diagram-found" role="status" aria-live="polite">
           {mode === "new"
             ? `${ready.read.kind === "mindmap" ? "Mind map" : "Flowchart"}: adds ${costWords(ready.read.cost)}.`
@@ -129,6 +171,10 @@ export function DiagramPanel(p: DiagramPanelProps) {
           {ready.repaired ? " Read on the second try." : ""}
         </p>
       )}
+      {p.draft && ready && mode === "new" && !p.placement && <DrawingPreview draft={p.draft} />}
+      {p.placement === "saving" && <p class="canvas-diagram-wait" role="status"><Spinner /> Saving the diagram…</p>}
+      {p.placement === "unconfirmed" && <p class="canvas-diagram-note" role="alert">Some or all shapes may be on the board. Check it before trying again.</p>}
+      {p.placement === "not-started" && <p class="canvas-diagram-note" role="alert">The diagram was not added. Close to check the board.</p>}
       {problem && <p class="canvas-mermaid-error" role="alert">{problem}</p>}
       {ready && ready.read.warnings.length > 0 && (
         <div class="canvas-mermaid-warnings">

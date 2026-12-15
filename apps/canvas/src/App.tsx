@@ -616,7 +616,17 @@ export function App() {
   const diagram = useDiagram({
     on: diagramLab, ready: !!room && roomBoard === copyBoard && rs.status !== "loading", readOnly, selection, layout: () => store.current, nextId,
     boardIdentity: diagramBoard,
-    commit: (ops) => commit(ops), setSelection, say: sayDone, complete: (req, opts) => mini.model.complete(req, opts), place: mermaid.place,
+    commit: (ops) => commit(ops), setSelection, say: sayDone, complete: (req, opts) => mini.model.complete(req, opts),
+    plan: mermaid.plan, commitConfirmed: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
+    draftTarget: () => {
+      const r = roomRef.current, edit = edits.current, epoch = boardEpoch.current;
+      if (!r || !edit) return null;
+      const { key, self } = r.scope;
+      const current = () => roomRef.current === r && edits.current === edit && boardEpoch.current === epoch &&
+        r.scope.key === key && r.scope.self?.id === self?.id && r.capabilities.canRead && r.status !== "closed";
+      return { current, writable: () => current() && r.status === "live" && !r.readOnly };
+    },
+    palette: () => stageRef.current ? readPalette(stageRef.current) : palette.current,
     font: () => (palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null))?.font ?? null,
   });
   const canComment = !!feedback.room && !fs.readOnly;
