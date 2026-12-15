@@ -62,6 +62,11 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .tb-btn.sm { height: 24px; padding: 0 var(--sp-2); font-size: var(--fs-meta); border-radius: var(--c-btn-r, var(--r-md)); gap: var(--sp-1); }
 .tb-btn.icon { width: var(--touch); padding: 0; justify-content: center; position: relative; }
 .tb-btn.sm.icon { width: 24px; }
+/* The bar's More (kit IconButton) sits with the bar's icon buttons. */
+.tb .mini-ib { width: var(--touch); height: var(--touch); border-radius: var(--c-btn-r, var(--tb-radius)); }
+/* In the strip, More's rows take the bar's place and run along it. */
+.tb-scrub.tb-menu .mi { width: auto; }
+.tb-scrub.tb-menu .mi-sep { width: 1px; height: auto; align-self: stretch; margin: var(--sp-1) var(--sp-05); }
 .tb-btn.on, .tb-pill.on { background: var(--accent); color: var(--on-accent); }
 .tb-btn.ok { color: var(--ok-ink); }
 .tb-btn.danger { color: var(--danger-ink); }
@@ -289,7 +294,7 @@ textarea { resize: vertical; min-height: 64px; }
 .mobile { display: flex; flex-direction: column; height: 100%; min-height: 0; padding: var(--safe-top) var(--safe-right) 0 var(--safe-left); --touch: 44px; }
 .mobile .tb-btn, .mobile .tb-pill, .mobile .chip[role="option"] { min-height: 44px; }
 .mobile .tb-btn.sm { min-height: 36px; height: 36px; }
-.mobile .tb-btn.icon { width: 44px; }
+.mobile .tb-btn.icon, .mobile .tb .mini-ib { width: 44px; }
 .mobile input, .mobile select, .mobile textarea { font-size: max(16px, var(--fs-body)); min-height: 44px; }
 .m-top { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); }
 .m-desk { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: var(--sp-15); justify-content: center; font-weight: var(--fw-medium); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -298,7 +303,7 @@ textarea { resize: vertical; min-height: 64px; }
 .m-strip { padding: var(--sp-15) var(--sp-2) var(--sp-1); border-top: 1px solid var(--hair); }
 .m-strip .tb { --touch: 44px; }
 .m-strip .tb-left { max-width: 50%; }
-.m-strip .app-pill .mini-chip, .m-strip .app-pill > svg:last-child { display: none; }
+.m-strip .app-pill > svg:last-child { display: none; }
 .m-tabs { display: flex; border-top: 1px solid var(--hair); padding-bottom: var(--safe-bottom); background: var(--tb-bg); }
 .m-tabs button { flex: 1; min-height: 54px; border: 0; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-05); font-size: var(--fs-micro); color: var(--muted); }
 .m-tabs button.on { color: var(--accent); }
@@ -436,3 +441,18 @@ textarea { resize: vertical; min-height: 64px; }
 .phone-terminal-screen[hidden] { display: none; }
 .phone-term-keys { border: 0; padding: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-15); }
 .phone-term-key { min-width: var(--touch); justify-content: center; font-family: var(--mono); }
+
+/* A fold: "App options" on the deck and the phone, "More pairing options" in the pairing dialog (as in Settings). */
+.set-disc > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); cursor: default; min-height: var(--row); color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-medium); border-radius: var(--r-xs); }
+.set-disc > summary::-webkit-details-marker { display: none; }
+.set-disc > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); transition: transform var(--dur-fast) var(--ease); }
+.set-disc[open] > summary::before { transform: rotate(45deg); }
+.set-disc > summary:hover { color: var(--ink); }
+.set-disc > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* Calm rows: with a pointer, an action's star (unless pinned) and a view's Focus button show on hover or focus. Touch
+   screens keep them visible. */
+@media (hover: hover) {
+  .act-row .star:not(.on), .view-row .tb-btn { opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+  .act-row:is(:hover, :focus-within) .star, .view-row:is(:hover, :focus-within) .tb-btn { opacity: 1; }
+}

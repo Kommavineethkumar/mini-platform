@@ -8,7 +8,6 @@ import { AppGlyph, ConnBanner, ConnPill } from "./bits";
 import { ActionsList, AppOptions, AppRail, FocusedApp } from "./Deck";
 import { NeedsList } from "./Requests";
 import type { RemoteCtl } from "./state";
-import { TopbarList, alertCount } from "./Topbar";
 import { Capture } from "./Capture";
 import { sessionOf, useSayLand } from "./sayLandQueue";
 import { wireCommand, type SayWire } from "../sayland";
@@ -20,7 +19,7 @@ import { RunCards } from "./RunCards";
 import { runCardCommand, type RunCardWire } from "../runcard";
 import { deviceName } from "../model";
 
-type Tab = "controls" | "needs" | "topbar" | "apps" | "capture" | "hand";
+type Tab = "controls" | "needs" | "apps" | "capture" | "hand";
 
 export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void }) {
   const [tab, setTab] = useState<Tab>("controls");
@@ -31,7 +30,6 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
   const activeShell = ctl.target.source === "relay" && s.relayShell ? s.relayShell : s.shell;
   const desktopApp = s.apps.find((a) => a.id === activeShell.activeAppId) ?? null;
   const needs = s.requests.length;
-  const alerts = ctl.settings.showTopbarActivities ? alertCount(s) : 0;
   const pick = (t: Tab) => { ctl.haptic(); setTab(t); };
   // Say it, land it (labs.sayland): only on a paired phone, and only while the Mac publishes its Rooms. With the lab
   // off there is no tab at all: captures still on their way stay in this phone's queue and go when the lab is back.
@@ -47,21 +45,23 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
   const capture = phone && land.on;
   // The run on the phone (labs.runcard): pinned run cards, only on a paired phone and only while the Mac publishes them.
   const sendRunCard = useCallback((params: RunCardWire) => ctl.source.send(runCardCommand(params), null), [ctl.source]);
-  const sys = (op: "set_dnd" | "set_presenting") => {
+  // Presenting and the top bar are one tap away in the strip: its alerts pill, or More → "Top bar and system".
+  const toggleDnd = () => {
     ctl.haptic();
-    const on = op === "set_dnd" ? !s.shell.dnd.enabled : !s.shell.presenting;
-    ctl.patchSnapshot((x) => ({ ...x, shell: { ...x.shell, ...(op === "set_dnd" ? { dnd: { enabled: on } } : { presenting: on }) } }));
-    void ctl.send(op === "set_dnd" ? { op, enabled: on } : { op, presenting: on }, op);
+    const enabled = !s.shell.dnd.enabled;
+    ctl.patchSnapshot((x) => ({ ...x, shell: { ...x.shell, dnd: { enabled } } }));
+    void ctl.send({ op: "set_dnd", enabled }, "set_dnd");
   };
   const tabs: { id: Tab; label: string; icon: string; badge?: number }[] = [
     { id: "controls", label: "Controls", icon: "keyboard" },
-    { id: "needs", label: "Needs You", icon: "bell", badge: needs },
-    { id: "topbar", label: "Topbar", icon: "zap", badge: alerts },
+    // Needs you only while something does (or while it is the open tab, so answering the last one does not jump away).
+    ...(needs > 0 || tab === "needs" ? [{ id: "needs" as const, label: "Needs you", icon: "bell", badge: needs }] : []),
     { id: "apps", label: "Apps", icon: "grid" },
     ...(capture ? [{ id: "capture" as const, label: "Capture", icon: "mic", badge: land.queue.filter((x) => x.state === "waiting").length }] : []),
     ...(hand ? [{ id: "hand" as const, label: "Hand", icon: "cursor" }] : []),
   ];
-  const shownTab: Tab = (tab === "capture" && !capture) || (tab === "hand" && !hand) ? "controls" : tab;
+  // A tab that has gone (its lab switched off) falls back to Controls.
+  const shownTab: Tab = tabs.some((t) => t.id === tab) ? tab : "controls";
   return (
     <div class="mobile">
       <header class="m-top">
@@ -69,8 +69,7 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
         <span class="m-desk" title={ctl.target.source === "relay" && s.relayShell ? "Active in Mini Relay" : "Active on your desktop"}>
           {desktopApp ? <><AppGlyph app={desktopApp} size={14} via={ctl.via} /><span>{desktopApp.name}</span></> : <span class="muted">{s.context.workspaceName ?? "Mini"}</span>}
         </span>
-        <button type="button" class={`tb-btn icon${s.shell.dnd.enabled ? " on" : ""}`} aria-pressed={s.shell.dnd.enabled} aria-label="Do Not Disturb" onClick={() => sys("set_dnd")}><Icon name="bell" size={15} /></button>
-        <button type="button" class={`tb-btn icon${s.shell.presenting ? " on" : ""}`} aria-pressed={s.shell.presenting} aria-label="Presenting" onClick={() => sys("set_presenting")}><Icon name="eyeoff" size={15} /></button>
+        <button type="button" class={`tb-btn icon${s.shell.dnd.enabled ? " on" : ""}`} aria-pressed={s.shell.dnd.enabled} aria-label="Do Not Disturb" onClick={toggleDnd}><Icon name="bell" size={15} /></button>
         {onPair && <button type="button" class="tb-btn icon" aria-label="Pair a phone" onClick={onPair}><Icon name="qr" size={15} /></button>}
       </header>
       {ctl.conn !== "live" && ctl.conn !== "unpaired" && <ConnBanner conn={ctl.conn} detail={ctl.connError} onRetry={() => void ctl.source.refresh()} />}
@@ -83,11 +82,10 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
             <LiveOutput ctl={ctl} /><PhoneTerminal ctl={ctl} />
             <h2 class="m-h">Actions</h2>
             <ActionsList ctl={ctl} />
-            {(ctl.target.app?.settingsSchema.length ?? 0) > 0 && <><h2 class="m-h">Options</h2><AppOptions ctl={ctl} /></>}
+            <AppOptions ctl={ctl} />
           </>
         )}
         {shownTab === "needs" && <NeedsList ctl={ctl} />}
-        {shownTab === "topbar" && <TopbarList ctl={ctl} />}
         {shownTab === "capture" && <Capture land={land} say={ctl.say} haptic={ctl.haptic} />}
         {shownTab === "hand" && (
           <Hand send={sendHand} digest={s.remotehand ?? null} online={ctl.conn === "live" && s.hostOnline !== false} haptic={ctl.haptic}
@@ -98,7 +96,7 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
           <>
             <AppRail ctl={ctl} />
             {ctl.via !== "mini" && (
-              <button type="button" class="tb-btn danger m-forget" onClick={() => (ctl.source as LinkSource).forget?.()}><Icon name="logout" size={14} />Disconnect this phone</button>
+              <button type="button" class="tb-btn danger m-forget" onClick={() => (ctl.source as LinkSource).forget?.()}><Icon name="logout" size={14} />Unpair this phone</button>
             )}
           </>
         )}
