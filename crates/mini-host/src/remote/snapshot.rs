@@ -3,7 +3,7 @@
 
 #[cfg(test)]
 use super::probe;
-use super::{RelayShellEntry, REMOTE_APP_ID};
+use super::{RelayShellEntry, ShellMirror, REMOTE_APP_ID};
 use crate::error::ApiError;
 use crate::state::{sha256_hex, HostState, S};
 use crate::{apps, bgwork, proactive, schedule};
@@ -434,10 +434,12 @@ pub(super) fn build_snapshot_in(
         .shell
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .clone();
+        .clone()
+        // A shell that stopped sending is gone: its views and activities are not shown as if they were live.
+        .filter(|m| m.is_fresh(now));
     let relay_entry: Option<(String, RelayShellEntry)> = match caller_relay_session {
         Some(sid) => {
-            let entry = state
+            let mut entry = state
                 .remote
                 .relay_shells
                 .lock()
@@ -445,9 +447,12 @@ pub(super) fn build_snapshot_in(
                 .get(sid)
                 .cloned()
                 .unwrap_or_default();
+            if !entry.mirror.is_fresh(now) {
+                entry.mirror = ShellMirror::default();
+            }
             Some((sid.to_string(), entry))
         }
-        None => latest_relay_entry(state),
+        None => latest_relay_entry(state).filter(|(_, r)| r.mirror.is_fresh(now)),
     };
 
     let (active_app_id, focused_item_id, open_views, activities, status_items, presenting) =

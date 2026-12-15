@@ -102,6 +102,19 @@ pub struct ShellMirror {
     pub updated_at: Option<i64>,
 }
 
+/// How long a shell's mirror stands without a fresh PUT. A live shell re-sends every `SHELL_STATE_HEARTBEAT_MS`
+/// (ui/shell/src/state/remoteSync.ts, 30 s), so three missed beats mean the shell is gone (a closed `mini serve` tab,
+/// a crashed webview) and phones should stop seeing its open views and activities.
+pub(crate) const SHELL_MIRROR_STALE_MS: i64 = 90_000;
+
+impl ShellMirror {
+    /// A mirror no shell has PUT (only set by a phone command) has no age and stays as it is.
+    pub(crate) fn is_fresh(&self, now: i64) -> bool {
+        self.updated_at
+            .is_none_or(|at| now.saturating_sub(at) < SHELL_MIRROR_STALE_MS)
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct RelayShellEntry {
     pub mirror: ShellMirror,
@@ -1180,6 +1193,42 @@ fn portal_bearer_for_url(state: &S, relay_url: &str) -> Option<String> {
     portal::token(state, &acct).ok()
 }
 
+/// What the Remote screen shows once the relay refuses this host for good (session expired, closed or its secret revoked).
+pub(crate) const RELAY_SESSION_ENDED: &str = "This phone link ended. Pair again.";
+/// First wait after a failed relay poll; it doubles per consecutive failure up to `RELAY_RETRY_MAX_MS`.
+const RELAY_RETRY_BASE_MS: u64 = 500;
+const RELAY_RETRY_MAX_MS: u64 = 30_000;
+
+/// The relay's answers that mean this session will never work again: retrying only hammers the portal.
+fn relay_status_is_terminal(status: u16) -> bool {
+    matches!(status, 401 | 403 | 404)
+}
+
+/// Wait before relay poll retry number `failures` (1-based): capped exponential with equal jitter, so many hosts that
+/// lost the same portal do not come back in step, and each wait is at least half its base.
+pub(crate) fn relay_retry_delay(failures: u32) -> Duration {
+    let base = (RELAY_RETRY_BASE_MS << failures.saturating_sub(1).min(16)).min(RELAY_RETRY_MAX_MS);
+    let half = base / 2;
+    Duration::from_millis(half + rand::random::<u64>() % (half + 1))
+}
+
+/// Mark the pairing's relay session as over; both the poller and the pusher land here, so they agree on one message.
+/// A pairing that has moved to another session is left alone.
+fn mark_relay_session_ended(state: &S, relay_session_id: &str) {
+    let mut guard = state
+        .remote
+        .pairing
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some(p) = guard
+        .as_mut()
+        .filter(|p| p.relay_session_id.as_deref() == Some(relay_session_id))
+    {
+        p.relay_connected = false;
+        p.relay_error = Some(RELAY_SESSION_ENDED.into());
+    }
+}
+
 fn spawn_relay_pump(
     state: S,
     relay_url: String,
@@ -1240,6 +1289,10 @@ fn spawn_relay_pump(
             .ok()
             .flatten();
 
+            if matches!(res, Some((status, _)) if relay_status_is_terminal(status)) {
+                mark_relay_session_ended(&s_push, &sid_push);
+                break;
+            }
             let mut guard = s_push
                 .remote
                 .pairing
@@ -1247,6 +1300,10 @@ fn spawn_relay_pump(
                 .unwrap_or_else(|e| e.into_inner());
             let Some(p) = guard.as_mut() else { break };
             if p.relay_session_id.as_deref() != Some(sid_push.as_str()) {
+                break;
+            }
+            // The poller already heard the session end: stop, and keep its message rather than a transport error.
+            if p.relay_error.as_deref() == Some(RELAY_SESSION_ENDED) {
                 break;
             }
             pushed = matches!(res, Some((200..=299, _))).then_some(digest);
@@ -1277,9 +1334,18 @@ fn spawn_relay_pump(
 
     // 2. Command Poller task
     tokio::spawn(async move {
+        // Consecutive failed polls; a 2xx resets it. Connection refused and DNS failures return at once, so without
+        // this the host would ask an unreachable portal about twice a second for as long as it runs.
+        let mut failures: u32 = 0;
         loop {
             if *stop_rx.borrow() {
                 break;
+            }
+            if failures > 0 {
+                tokio::select! {
+                    _ = stop_rx.changed() => break,
+                    _ = tokio::time::sleep(relay_retry_delay(failures)) => {}
+                }
             }
             let poll_url = format!(
                 "{}/portal/v1/relay/sessions/{}/host/poll?waitMs=12000",
@@ -1305,28 +1371,19 @@ fn spawn_relay_pump(
                 r = poll_task => r.ok().flatten(),
             };
 
-            let Some((status, Some(body))) = polled else {
-                tokio::time::sleep(Duration::from_millis(500)).await;
-                continue;
-            };
-            if status == 404 {
-                let mut guard = state
-                    .remote
-                    .pairing
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
-                if let Some(p) = guard.as_mut() {
-                    if p.relay_session_id.as_deref() == Some(relay_session_id.as_str()) {
-                        p.relay_connected = false;
-                        p.relay_error = Some("Relay session expired or was closed.".into());
-                    }
-                }
+            if matches!(polled, Some((status, _)) if relay_status_is_terminal(status)) {
+                mark_relay_session_ended(&state, &relay_session_id);
                 break;
             }
+            let Some((status, Some(body))) = polled else {
+                failures = failures.saturating_add(1);
+                continue;
+            };
             if !(200..=299).contains(&status) {
-                tokio::time::sleep(Duration::from_millis(500)).await;
+                failures = failures.saturating_add(1);
                 continue;
             }
+            failures = 0;
 
             {
                 let mut guard = state
@@ -1491,6 +1548,24 @@ async fn http_put_shell_state(
                     }),
                 ));
             }
+        }
+    }
+    broadcast_remote_update(&s, "shell");
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// A shell going away (`pagehide`) drops its mirror so phones fall back to the host's own view of open apps instead of
+/// showing the gone shell's views and activities as live.
+async fn http_delete_shell_state(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    match c.relay_session {
+        Some(sid) => s.remote.remove_relay_session(&sid),
+        None => {
+            s.remote
+                .shell
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take();
         }
     }
     broadcast_remote_update(&s, "shell");
@@ -2495,12 +2570,51 @@ fn snapshot_digest(snapshot: &Value) -> u64 {
     h.finish()
 }
 
+/// When each shell mirror (the host shell's and every relay shell's) stops counting as live, in epoch ms.
+fn mirror_age_outs(state: &S) -> Vec<i64> {
+    let host = state
+        .remote
+        .shell
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.updated_at);
+    let relays: Vec<i64> = state
+        .remote
+        .relay_shells
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .values()
+        .filter_map(|r| r.mirror.updated_at)
+        .collect();
+    host.into_iter()
+        .chain(relays)
+        .map(|at| at.saturating_add(SHELL_MIRROR_STALE_MS))
+        .collect()
+}
+
 pub fn spawn(state: S, mut stop_rx: watch::Receiver<bool>) {
     tokio::spawn(async move {
         let mut rx = state.events.subscribe();
+        // A shell that dies without a word (a crashed webview, a killed tab) sends nothing more, so phones are told its
+        // views are gone when its mirror ages out rather than at the next unrelated change.
+        let mut aged_until = now_ms();
         loop {
+            let now = now_ms();
+            let age_outs = mirror_age_outs(&state);
+            if age_outs.iter().any(|&t| t > aged_until && t <= now) {
+                broadcast_remote_update(&state, "shell");
+            }
+            aged_until = now;
+            let next_age_out = age_outs.into_iter().filter(|&t| t > now).min();
             let ev = tokio::select! {
                 _ = stop_rx.changed() => break,
+                _ = async {
+                    match next_age_out {
+                        Some(t) => tokio::time::sleep(Duration::from_millis((t - now) as u64)).await,
+                        None => std::future::pending::<()>().await,
+                    }
+                } => continue,
                 r = rx.recv() => r,
             };
             let should_emit = match ev {
@@ -2540,7 +2654,10 @@ pub fn spawn(state: S, mut stop_rx: watch::Receiver<bool>) {
 
 pub fn router(state: S) -> Router {
     Router::new()
-        .route("/api/v1/remote/shell-state", put(http_put_shell_state))
+        .route(
+            "/api/v1/remote/shell-state",
+            put(http_put_shell_state).delete(http_delete_shell_state),
+        )
         .route("/api/v1/remote/state", get(http_get_state))
         .route("/api/v1/remote/act", post(http_post_act))
         .route("/api/v1/remote/pairing", get(http_get_pairing))
@@ -3752,5 +3869,254 @@ mod tests {
             json!("auto")
         );
         let _ = stop_tx.send(true);
+    }
+
+    /// Serves a fake relay for session `rs_1` and points the pairing at it. Returns the relay URL.
+    async fn fake_relay(state: &S, relay: Router) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, relay).await.unwrap() });
+        if let Some(p) = state.remote.pairing.lock().unwrap().as_mut() {
+            p.relay_session_id = Some("rs_1".into());
+        }
+        url
+    }
+
+    fn relay_error(state: &S) -> Option<String> {
+        state
+            .remote
+            .pairing
+            .lock()
+            .unwrap()
+            .as_ref()
+            .and_then(|p| p.relay_error.clone())
+    }
+
+    fn counter() -> Arc<std::sync::atomic::AtomicUsize> {
+        Arc::default()
+    }
+
+    fn hits(c: &Arc<std::sync::atomic::AtomicUsize>) -> usize {
+        c.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_relay_that_refuses_the_poll_stops_the_poller_in_one_try() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _stop, _sid, _headers) = paired_host(dir.path()).await;
+        let state = &host.state;
+        let polls = counter();
+        let p = polls.clone();
+        let relay = Router::new()
+            .route(
+                "/portal/v1/relay/sessions/rs_1/state",
+                put(|| async { Json(json!({ "ok": true, "devices": [] })) }),
+            )
+            .route(
+                "/portal/v1/relay/sessions/rs_1/host/poll",
+                get(move || async move {
+                    p.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    axum::http::StatusCode::FORBIDDEN
+                }),
+            );
+        let url = fake_relay(state, relay).await;
+        let (stop_tx, stop_rx) = watch::channel(false);
+        spawn_relay_pump(state.clone(), url, "rs_1".into(), "secret".into(), stop_rx);
+
+        until("the relay is asked once", || hits(&polls) == 1).await;
+        until("the session is marked over", || {
+            relay_error(state).as_deref() == Some(RELAY_SESSION_ENDED)
+        })
+        .await;
+        tokio::time::sleep(Duration::from_millis(1_500)).await;
+        assert_eq!(hits(&polls), 1, "a 403 is final; the poller must not ask again");
+        assert!(!state.remote.pairing.lock().unwrap().as_ref().unwrap().relay_connected);
+        let _ = stop_tx.send(true);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_relay_that_forgot_the_session_stops_the_pusher_and_keeps_the_message() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _stop, _sid, _headers) = paired_host(dir.path()).await;
+        let state = &host.state;
+        let puts = counter();
+        let p = puts.clone();
+        let relay = Router::new()
+            .route(
+                "/portal/v1/relay/sessions/rs_1/state",
+                put(move || async move {
+                    p.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    axum::http::StatusCode::NOT_FOUND
+                }),
+            )
+            .route(
+                "/portal/v1/relay/sessions/rs_1/host/poll",
+                get(|| async {
+                    tokio::time::sleep(Duration::from_secs(30)).await;
+                    Json(json!({ "commands": [], "devices": [] }))
+                }),
+            );
+        let url = fake_relay(state, relay).await;
+        let (stop_tx, stop_rx) = watch::channel(false);
+        spawn_relay_pump(state.clone(), url, "rs_1".into(), "secret".into(), stop_rx);
+        state.remote.notify_changed();
+
+        until("the pusher hears the 404", || {
+            relay_error(state).as_deref() == Some(RELAY_SESSION_ENDED)
+        })
+        .await;
+        assert_eq!(hits(&puts), 1);
+        set_agent_mode(state, "auto");
+        state.remote.notify_changed();
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        assert_eq!(hits(&puts), 1, "a stopped pusher sends nothing more");
+        assert_eq!(relay_error(state).as_deref(), Some(RELAY_SESSION_ENDED));
+        let _ = stop_tx.send(true);
+    }
+
+    #[test]
+    fn relay_retry_waits_double_with_jitter_up_to_the_cap() {
+        for failures in 1..=12u32 {
+            let base =
+                (RELAY_RETRY_BASE_MS << (failures - 1).min(16)).min(RELAY_RETRY_MAX_MS);
+            for _ in 0..50 {
+                let ms = relay_retry_delay(failures).as_millis() as u64;
+                assert!(
+                    (base / 2..=base).contains(&ms),
+                    "retry {failures}: {ms} ms is outside {}..={base}",
+                    base / 2
+                );
+            }
+        }
+        assert!(relay_retry_delay(u32::MAX) <= Duration::from_millis(RELAY_RETRY_MAX_MS));
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn consecutive_failed_polls_space_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _stop, _sid, _headers) = paired_host(dir.path()).await;
+        let state = &host.state;
+        let polls = counter();
+        let p = polls.clone();
+        let relay = Router::new()
+            .route(
+                "/portal/v1/relay/sessions/rs_1/state",
+                put(|| async { Json(json!({ "ok": true, "devices": [] })) }),
+            )
+            .route(
+                "/portal/v1/relay/sessions/rs_1/host/poll",
+                get(move || async move {
+                    p.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    axum::http::StatusCode::BAD_GATEWAY
+                }),
+            );
+        let url = fake_relay(state, relay).await;
+        let (stop_tx, stop_rx) = watch::channel(false);
+        spawn_relay_pump(state.clone(), url, "rs_1".into(), "secret".into(), stop_rx);
+
+        // Shortest waits are 250, 500 and 1000 ms, so by 2.5 s there are at most four polls (a fixed
+        // 500 ms retry would make six). A transient error is not final: the poller keeps trying.
+        tokio::time::sleep(Duration::from_millis(2_500)).await;
+        let n = hits(&polls);
+        assert!((2..=4).contains(&n), "{n} polls in 2.5 s");
+        assert_ne!(relay_error(state).as_deref(), Some(RELAY_SESSION_ENDED));
+
+        // A stop is still immediate while the poller waits out its backoff.
+        let _ = stop_tx.send(true);
+        tokio::time::sleep(Duration::from_millis(2_500)).await;
+        assert_eq!(hits(&polls), n, "no poll after stop");
+    }
+
+    #[tokio::test]
+    async fn a_closed_or_silent_shell_stops_showing_its_views() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("host"))
+            .memory_keystore()
+            .write_runtime_file(false)
+            .dev(true)
+            .port(0)
+            .capabilities(crate::default_capabilities())
+            .build()
+            .unwrap()
+            .serve()
+            .await
+            .unwrap();
+        link_fixture_app(dir.path(), &host.state, "dev.mini.notes", "Notes", vec![]);
+        let host_tok = &host.shell_token;
+        let (relay_tok, _) = host
+            .state
+            .mint_token(
+                mini_store::TokenKind::Shell,
+                None,
+                None,
+                json!({ "relay": true, "relaySession": "mrs_full", "scope": "full" }),
+                Some(60_000),
+            )
+            .unwrap();
+        let client = reqwest::Client::new();
+        let shell_state = format!("{}/api/v1/remote/shell-state", host.url());
+        let mirror = json!({
+            "activeAppId": "dev.mini.notes",
+            "focusedItemId": "p1",
+            "openViews": [{ "id": "p1", "appId": "dev.mini.notes", "viewId": "main", "slot": "pane", "focused": true }]
+        });
+        let snapshot = || async {
+            client
+                .get(format!("{}/api/v1/remote/state", host.url()))
+                .bearer_auth(host_tok)
+                .send()
+                .await
+                .unwrap()
+                .json::<Value>()
+                .await
+                .unwrap()
+        };
+        let send = |req: reqwest::RequestBuilder, tok: &str| {
+            let req = req.bearer_auth(tok);
+            async move { req.send().await.unwrap().status().as_u16() }
+        };
+
+        // PUT then DELETE: the host shell's copy is gone and the snapshot falls back to the stored layout.
+        assert_eq!(send(client.put(&shell_state).json(&mirror), host_tok).await, 200);
+        assert_eq!(snapshot().await["shell"]["activeAppId"], "dev.mini.notes");
+        assert_eq!(send(client.delete(&shell_state), host_tok).await, 200);
+        let snap = snapshot().await;
+        assert_ne!(snap["shell"]["activeAppId"], "dev.mini.notes");
+        assert_eq!(snap["shell"]["openViews"], json!([]));
+
+        // A relay shell's DELETE removes only its own entry.
+        assert_eq!(send(client.put(&shell_state).json(&mirror), &relay_tok).await, 200);
+        assert_eq!(snapshot().await["relayShell"]["relaySession"], "mrs_full");
+        assert_eq!(send(client.delete(&shell_state), &relay_tok).await, 200);
+        assert!(snapshot().await["relayShell"].is_null());
+
+        // PUT, then no heartbeat past the window: the mirror ages out without a DELETE.
+        assert_eq!(send(client.put(&shell_state).json(&mirror), host_tok).await, 200);
+        assert_eq!(snapshot().await["shell"]["activeAppId"], "dev.mini.notes");
+        if let Some(m) = host.state.remote.shell.lock().unwrap().as_mut() {
+            m.updated_at = Some(now_ms() - SHELL_MIRROR_STALE_MS - 1);
+        }
+        let snap = snapshot().await;
+        assert_ne!(snap["shell"]["activeAppId"], "dev.mini.notes");
+        assert_eq!(snap["shell"]["openViews"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn phones_hear_when_a_silent_shell_mirror_ages_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("host")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let state = host.state.clone();
+        // Last heard from just under the window ago, and nothing else happens on the host after it.
+        *state.remote.shell.lock().unwrap() = Some(ShellMirror {
+            active_app_id: Some("dev.mini.notes".into()),
+            updated_at: Some(now_ms() - SHELL_MIRROR_STALE_MS + 300),
+            ..ShellMirror::default()
+        });
+        let notified = state.remote.change_notify.clone();
+        let (stop_tx, stop_rx) = watch::channel(false);
+        spawn(state.clone(), stop_rx);
+        let heard = tokio::time::timeout(Duration::from_secs(3), notified.notified()).await;
+        let _ = stop_tx.send(true);
+        assert!(heard.is_ok(), "an aged-out shell mirror pushes a fresh snapshot without waiting for another change");
     }
 }
