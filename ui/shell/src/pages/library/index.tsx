@@ -44,7 +44,7 @@ import { BlockWords } from "./BlockWords";
 import { AddsToFoot } from "./AddOnParts";
 import { ThemeShelf } from "./ThemeShelf";
 import { InstalledUseLine } from "./InstalledUseLine";
-import { KIND_CHIPS, canSummary, programsOf, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, appHue, noticesOf, scopeFilterOptions, slotsOf, type KindFilter, type LibTab, type RichEntry } from "./logic";
+import { KIND_CHIPS, canSummary, programsOf, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, kindOf, appHue, noticesOf, scopeFilterOptions, type KindFilter, type LibTab, type RichEntry } from "./logic";
 import { openLedgerLinkOr } from "../../frame/PaneTouch";
 
 const BROWSER_ID = "dev.mini.browser";
@@ -64,14 +64,15 @@ function recommendationScope(tree: ContextsTree | null | undefined, relay: strin
     key:JSON.stringify([account.id, account.portalUrl, account.user.id, active.org, workspace.id]) };
 }
 
-function WorkspaceRecommendations() {
+/** `nameOf` gives the app's name when the catalogue knows the package; otherwise the list shows the id itself. */
+function WorkspaceRecommendations({ nameOf }: { nameOf: (id: string) => string | undefined }) {
   const scope = recommendationScope(contexts.value, relaySessionId.value);
-  return scope ? <ScopedRecommendations key={scope.key} scope={scope} /> : null;
+  return scope ? <ScopedRecommendations key={scope.key} scope={scope} nameOf={nameOf} /> : null;
 }
 
 type RecommendationRead = { kind:"idle" | "loading" | "failed" } | { kind:"checked"; ids:string[] };
 
-function ScopedRecommendations({ scope }: { scope: NonNullable<ReturnType<typeof recommendationScope>> }) {
+function ScopedRecommendations({ scope, nameOf }: { scope: NonNullable<ReturnType<typeof recommendationScope>>; nameOf: (id: string) => string | undefined }) {
   const [read, setRead] = useState<RecommendationRead>({ kind:"idle" });
   const live = useRef(false);
   const attempt = useRef<object>();
@@ -130,7 +131,7 @@ function ScopedRecommendations({ scope }: { scope: NonNullable<ReturnType<typeof
     {read.kind === "failed" && <p role="status">Could not verify workspace recommendations.</p>}
     {read.kind === "checked" && (read.ids.length
       ? <><p>Recommended by this workspace’s template. This list does not check installation.</p>
-        <ul aria-label="Recommended packages">{read.ids.map(id => <li key={id}>{id}</li>)}</ul></>
+        <ul aria-label="Recommended packages">{read.ids.map(id => { const name = nameOf(id); return <li key={id} title={name ? id : undefined}>{name ?? id}</li>; })}</ul></>
       : <p role="status">No apps recommended for this workspace.</p>)}
   </section>;
 }
@@ -197,6 +198,7 @@ export function LibraryPage(props: PageProps) {
   const [fileDlg, setFileDlg] = useState(false);
   const [publishDlg, setPublishDlg] = useState<false | true | { account: string; row: ListingRow }>(false);
   const [sourcesDlg, setSourcesDlg] = useState(false);
+  const [allNotices, setAllNotices] = useState(false);
   const [listings, setListings] = useState<{ account?: string; outcome?: PublishOutcome } | undefined>();
   const toggle = useAction();
   const growOn = labGrow.value;
@@ -255,6 +257,8 @@ export function LibraryPage(props: PageProps) {
   const updates = useMemo(() => entries.filter(e => e.packageId === BROWSER_ID ? !!browserUpdate : e.updateAvailable)
     .map(e => e.packageId === BROWSER_ID && browserUpdate ? browserUpdate : e), [entries, browserUpdate]);
   const counts = useMemo(() => kindCounts(entries), [entries]);
+  // A kind with nothing in it is not a filter yet: its chip shows once it has apps, or while it is the one pressed.
+  const kindChips = KIND_CHIPS.filter((c) => c.value === "all" || counts[c.value] > 0 || kind === c.value);
   const tabEntries = tab === "updates" ? updates : entries;
   const shown = useMemo(() => filterCatalog(tabEntries, { tab: tab === "installed" ? "apps" : tab, scope, query, kind, tree: tree.data }) as RichEntry[], [tabEntries, tab, scope, query, kind, tree.data]);
   const entry = tab === "updates" && selected === catalogKey({ packageId: BROWSER_ID, source: "local" })
@@ -298,6 +302,7 @@ export function LibraryPage(props: PageProps) {
   };
   const installedAll = dedupedApps(tree.data);
   const installedApps = installedAll.filter(({ app: a }) => !query.trim() || [a.manifest.name, a.manifest.description, a.id].some((x) => x?.toLowerCase().includes(query.trim().toLowerCase())));
+  const notices = installedAll.flatMap(({ app: a }) => noticesOf(a).map((n) => ({ a, n })));
 
   const installedEmpty = inventory ? null : <Empty icon="grid" title={query ? "No installed apps match" : "No apps installed yet"} sub="Get an app from the Apps tab, or install one from a file." action={<Button onClick={() => setTab("apps")}>Browse apps</Button>} />;
   const body = () => {
@@ -334,11 +339,12 @@ export function LibraryPage(props: PageProps) {
                   <Pill kind={blocked ? "warn" : i.active && i.enabled ? "ok" : "neutral"}>{i.label} · <span class="num">{i.version}</span></Pill>
                 </span>;
               })}</span> },
-              { key: "slots", title: "Appears as", render: ({ app: a }) => <span class="muted">{slotsOf(a).join(", ") || "Headless"}</span> },
-              { key: "status", title: "Status", render: ({ app: a }) => { const s = blockedHostNotice(a) ? installedStatus(a) : noteOf(a)?.status ?? installedStatus(a); return <Pill kind={s.kind}>{s.text}</Pill>; } },
+              // Where an app appears is in its settings and its details sheet. "On" and "Disabled" are what the toggle beside says already.
+              { key: "status", title: "Status", render: ({ app: a }) => { const s = blockedHostNotice(a) ? installedStatus(a) : noteOf(a)?.status ?? installedStatus(a); return s.text === "On" || s.text === "Disabled" ? null : <Pill kind={s.kind}>{s.text}</Pill>; } },
               { key: "on", title: "Enabled", width: 70, align: "center", render: ({ app: a }) => <span role="presentation" onClick={(e) => e.stopPropagation()}><Toggle label={`Enable ${a.manifest.name}`} on={a.enabled || !!blockedHostNotice(a)} disabled={a.required || toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) refresh(); }} /></span> },
             ]} />}
-          {installedAll.some((e) => e.installs.length > 1) && <p class="muted" style={{ fontSize: "var(--fs-sm)", margin: 0 }}>Some apps are installed more than once. Mini selects the most specific copy that is turned on. An incompatible copy stays selected but cannot run. Removing one copy never removes the others.</p>}
+          {installedAll.some((e) => e.installs.length > 1) && <details class="set-disc"><summary>Some apps are installed more than once</summary>
+            <p class="muted" style={{ fontSize: "var(--fs-sm)", margin: "var(--sp-1) 0 0" }}>Mini selects the most specific copy that is turned on. An incompatible copy stays selected but cannot run. Removing one copy never removes the others.</p></details>}
         </>
       );
     }
@@ -356,7 +362,7 @@ export function LibraryPage(props: PageProps) {
         return <Empty icon="check" title="Everything is up to date" sub="When an app has a new version, it shows here with any new permissions." />;
       }
       if (unavailable) return unavailable;
-      return <Empty icon="search" title={query || scope !== "all" || kind !== "all" ? "Nothing matches" : "The catalog is empty"} sub={query || scope !== "all" || kind !== "all" ? "Try another search, scope or kind." : "No apps are available in this context yet."}
+      return <Empty icon="search" title={query || scope !== "all" || kind !== "all" ? "Nothing matches" : "The catalogue is empty"} sub={query || scope !== "all" || kind !== "all" ? "Try another search, scope or kind." : "No apps are available in this context yet."}
             action={(query || scope !== "all" || kind !== "all") ? <Button onClick={() => { setQuery(""); setScope("all"); setKind("all"); }}>Clear filters</Button> : undefined} />;
     }
     if (tab === "updates") {
@@ -384,36 +390,40 @@ export function LibraryPage(props: PageProps) {
             { value: "updates", label: `Updates${updates.length ? ` · ${updates.length}` : ""}` },
           ]} />
           <span style={{ flex: 1 }} />
-          {tab !== "installed" && <Select width={190} ariaLabel="Library scope" value={scope} onChange={setScope}
+          {/* Everywhere and Global are always there; the select is a choice only once an organisation adds its own row (or one was chosen). */}
+          {tab !== "installed" && (scopeOptions.length > 2 || scope !== "all") && <Select width={190} ariaLabel="Library scope" value={scope} onChange={setScope}
             options={scopeUnavailable ? [...scopeOptions, { value: scope, label: "Organization unavailable" }] : scopeOptions} />}
           <Field width={240} icon="search" value={query} onInput={setQuery} placeholder="Search library" />
           <LibraryMenu installFile={() => setFileDlg(true)} publish={() => setPublishDlg(true)} sources={() => setSourcesDlg(true)}
             listings={() => setListings({})} developer={() => props.navigate("settings", { section: "developer" })} />
         </div>
-        {tab !== "installed" && (
+        {tab !== "installed" && (kindChips.length > 2 || kind !== "all") && (
           <div class="kind-chips" role="group" aria-label="Kind">
-            {KIND_CHIPS.map((c) => <button type="button" class="kind-chip" aria-pressed={kind === c.value} onClick={() => setKind(c.value)}>{c.label}<span class="num"> {counts[c.value]}</span></button>)}
+            {kindChips.map((c) => <button type="button" class="kind-chip" aria-pressed={kind === c.value} onClick={() => setKind(c.value)}>{c.label}<span class="num"> {counts[c.value]}</span></button>)}
           </div>
         )}
         {/* A standing notice is part of the page, not news: a note, so it is not read out on every visit. Its button names the app. */}
-        {installedAll.flatMap(({ app: a }) => noticesOf(a).map((n) => (
+        {/* One notice at a time (SIMPLE_FIRST): the first shows, the rest open in place. */}
+        {(allNotices ? notices : notices.slice(0, 1)).map(({ a, n }) => (
           <Banner key={`${a.id}:${n.scope?.kind}:${n.scope?.id ?? ""}`} tone="warn" role="note"
             action={<Button size="sm" label={`Open ${a.manifest.name} settings`} onClick={() => openSettings(a.id)}>Open</Button>}>
             {n.message}
           </Banner>
-        )))}
+        ))}
+        {notices.length > 1 && <span><Button size="sm" kind="ghost" expanded={allNotices} onClick={() => setAllNotices(!allNotices)}>
+          {allNotices ? "Show fewer notices" : `Show ${notices.length - 1} more ${notices.length === 2 ? "notice" : "notices"}`}</Button></span>}
         {streetOn && tab === "apps" && <fieldset class="street-view"><legend class="sr-only">Show the apps as</legend>
           <Button size="sm" kind={streetMode === "street" ? "" : "ghost"} pressed={streetMode === "street"} onClick={() => setStreetMode("street")}>Walk the street</Button>
           <Button size="sm" kind={streetMode === "list" ? "" : "ghost"} pressed={streetMode === "list"} onClick={() => setStreetMode("list")}>Plain list</Button>
         </fieldset>}
-        {tab === "apps" && <WorkspaceRecommendations />}
+        {tab === "apps" && <WorkspaceRecommendations nameOf={(id) => entries.find((e) => e.packageId === id)?.name} />}
         {tab === "apps" && <OfflineNote />}
         {tab === "apps" && <CatalogSources rows={sourceList} busy={catalog.loading} onRetry={() => void catalog.reload()} />}
         {tab === "apps" && updates.length > 0 && (
-          <div role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-35)", borderRadius: "var(--r-lg)", background: "var(--progress-wash)", color: "var(--ink)", fontSize: "var(--fs-body)" }}>
+          // A quiet line, not a banner: the Updates tab carries the count and the review shows new permissions first.
+          <div role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", color: "var(--ink)", fontSize: "var(--fs-body)" }}>
             <span style={{ color: "var(--progress)", display: "flex" }}><Icon name="refresh" size={15} /></span>
-            <span><b style={{ fontWeight: "var(--fw-semibold)" }}>{updates.length} {updates.length === 1 ? "update" : "updates"}.</b> <span class="muted">{updates.slice(0, 2).map((u) => u.name).join(" and ")}{updates.length > 2 ? ` and ${updates.length - 2} more` : ""} can be updated. New permissions are shown first.</span></span>
-            <span style={{ flex: 1 }} />
+            <span><b style={{ fontWeight: "var(--fw-semibold)" }}>{updates.length} {updates.length === 1 ? "update" : "updates"} ready:</b> <span class="muted">{updates.slice(0, 2).map((u) => u.name).join(" and ")}{updates.length > 2 ? ` and ${updates.length - 2} more` : ""}</span></span>
             <Button size="sm" onClick={() => setTab("updates")}>Review updates</Button>
           </div>
         )}
@@ -484,6 +494,9 @@ function CatalogCard({ entry: e, all, sources, tree, installedApp, onOpen, onGet
   // LIB-23 (labs.libblocked): Blocked or Yanked with who and when, and a plain line in place of Get.
   const block = labLibBlocked.value && !dev ? blockLine(e, installedApp) : undefined;
   const can = canSummary(e);
+  // One update control per card: when the "Update" button (review flow) shows, the one-click icon steps aside.
+  // It is still on the launcher tile, the sidebar and the Updates tab rows; UpdateStatus below still shows progress and retry.
+  const updateButton = block ? !!block.update : !dev && !!e.updateAvailable;
   return (
     <div role="listitem" data-grid-cell class={`card lib-card${selected ? " sel" : ""}`} style={{ "--h": appHue(e.packageId) }}>
       <span class="lib-aw" aria-hidden="true" />
@@ -493,7 +506,7 @@ function CatalogCard({ entry: e, all, sources, tree, installedApp, onOpen, onGet
           <button type="button" class="lib-open" data-grid-focus tabIndex={tabIndex} title={e.name} aria-haspopup="dialog" aria-describedby={`${id}-by ${id}-sum${block ? ` ${id}-blk` : ""}`} onClick={onOpen}><span class="lib-open-t">{e.name}</span></button>
           <div id={`${id}-by`} class="lib-by muted">{entryByline(e, tree)}</div>
         </div>
-        {showUpdate && <UpdateButton appId={e.packageId} offer={offer} tabIndex={tabIndex} mayStart={mayStartUpdate} />}
+        {showUpdate && !updateButton && <UpdateButton appId={e.packageId} offer={offer} tabIndex={tabIndex} mayStart={mayStartUpdate} />}
         {block ? <>
           <Pill kind={block.kind === "yanked" ? "warn" : "danger"}>{block.pill}</Pill>
           {block.update && <Button size="sm" kind="primary" label={`Update ${e.name}`} tabIndex={tabIndex} onClick={onUpdate}>Update</Button>}
@@ -513,8 +526,9 @@ function CatalogCard({ entry: e, all, sources, tree, installedApp, onOpen, onGet
       {block && <BlockWords id={`${id}-blk`} block={block} />}
       <span style={{ flex: 1 }} />
       <div class="lib-tags">
-        <Pill>{kindLabel(e)}</Pill>
-        {sources.map((s) => <span key={s} class="lib-src" data-source={s} title={s === e.source ? (e.savedAt ? `Saved from ${sourceLabel(s, tree)}` : `From ${sourceLabel(s, tree)}`) : `Also offered by ${sourceLabel(s, tree)}`}><Pill>{sourceLabel(s, tree)}</Pill></span>)}
+        {/* Tags say only what is not the usual: a plain app built into Mini needs neither. The detail sheet and settings still say both. */}
+        {kindOf(e) !== "app" && <Pill>{kindLabel(e)}</Pill>}
+        {!(sources.length === 1 && sources[0] === "local") && sources.map((s) => <span key={s} class="lib-src" data-source={s} title={s === e.source ? (e.savedAt ? `Saved from ${sourceLabel(s, tree)}` : `From ${sourceLabel(s, tree)}`) : `Also offered by ${sourceLabel(s, tree)}`}><Pill>{sourceLabel(s, tree)}</Pill></span>)}
         {e.slots && e.slots.length > 0 && <Chips items={e.slots} />}
       </div>
       <AddsToFoot entry={e} all={all} />

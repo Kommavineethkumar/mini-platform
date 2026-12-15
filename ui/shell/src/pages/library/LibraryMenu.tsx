@@ -1,5 +1,5 @@
 // LIB-05: the Library's ⋯ menu, next to Search (portal.html, flow LIB-05). It holds what the header used to show as a row of
-// buttons: Install from file…, Publish… and Catalog sources, then My listings and Developer settings. Each row only opens
+// buttons: Install from file…, Publish… and Catalogue sources, then My listings and Developer settings. Each row only opens
 // something that already exists; nothing here installs, publishes or sends anything by itself.
 import { useState } from "preact/hooks";
 import { IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
@@ -10,7 +10,7 @@ export interface LibraryMenuActions { installFile: () => void; publish: () => vo
 export const LIBRARY_MENU: readonly { key: keyof LibraryMenuActions; text: string; icon: string; sep?: boolean }[] = [
   { key: "installFile", text: "Install from file…", icon: "upload" },
   { key: "publish", text: "Publish…", icon: "send" },
-  { key: "sources", text: "Catalog sources", icon: "list" },
+  { key: "sources", text: "Catalogue sources", icon: "list" },
   { key: "listings", text: "My listings", icon: "grid", sep: true },
   { key: "developer", text: "Developer settings", icon: "code" },
 ];

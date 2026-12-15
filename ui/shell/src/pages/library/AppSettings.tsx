@@ -38,6 +38,7 @@ import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged,
 import { isJsonDef, jsonError, rangeHint, typedBuildSettings, typedInitialValues } from "./typedFields";
 import { appPartCount, appPartDefs, appPartMarksStatus, appPartSays, type AppPartFilter } from "./appPartFilter";
 import { partMarksSay } from "../settings/partMarks";
+import { MoreOptions } from "../settings/SettingsUi";
 import { libraryFormDefs } from "./labKeys";
 import "../settings/partFilter.css";
 
@@ -401,7 +402,8 @@ export function AppSettings(props: {
 
         {formDefs.length > 0 && settingsSection(formDefs)}
 
-        <Section title="Actions it exports" sub="What people, agents and the CLI can call.">
+        {/* Action ids are technical: the list sits behind one press, each action's title first and its id under it. */}
+        <MoreOptions summary="Technical details" name="actions"><Section title="Actions it exports" sub="What people, agents and the CLI can call.">
           {m.actions.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>It exports no actions.</div> : (
             <div>
               {m.actions.map((act, i) => {
@@ -411,8 +413,8 @@ export function AppSettings(props: {
                 return (
                   <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", padding: "11px var(--sp-05)", borderTop: i ? "1px solid var(--hair)" : "1px solid var(--hair)" }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div class="mono" style={{ fontSize: textPx(12.5) }}>{act.id}</div>
-                      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{act.title}{act.description ? ` · ${act.description}` : ""}</div>
+                      <div style={{ fontSize: textPx(12.5) }}>{act.title}{act.description ? <span class="muted"> · {act.description}</span> : null}</div>
+                      <div class="mono muted" style={{ fontSize: "var(--fs-sm)" }}>{act.id}</div>
                       {free.length > 0 && <div data-testid="action-agent-free" style={{ fontSize: "var(--fs-sm)", color: "var(--warn-ink)" }}>{andList(free)} {free.length === 1 ? "runs" : "run"} it without asking, from your yes.</div>}
                     </div>
                     <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{sideEffectText(act.sideEffect)}</span>
@@ -422,7 +424,7 @@ export function AppSettings(props: {
               })}
             </div>
           )}
-        </Section>
+        </Section></MoreOptions>
 
         {labTouch.value && <AppAgentTouch appId={a.id} appName={m.name} actions={m.actions} onYeses={setAgentYeses} onOpenLine={props.openLedgerLine} readAgain={agentsRead} />}
 
@@ -436,7 +438,7 @@ export function AppSettings(props: {
           </div>
           <ErrorNote error={toggle.error} />
         </Section></div>
-        {m.capabilities.length > 0 && <div><div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Declared in its manifest</div><p data-testid="capability-summary" style={{ margin: "0 0 var(--sp-15)", fontSize: textPx(12.5) }}>{capabilitySummary(m.capabilities)}</p><Chips items={m.capabilities.map((c) => c.id)} /></div>}
+        {m.capabilities.length > 0 && <div><div class="cap" style={{ marginBottom: "var(--sp-15)" }}>What it asks to use</div><p data-testid="capability-summary" style={{ margin: "0 0 var(--sp-15)", fontSize: textPx(12.5) }}>{capabilitySummary(m.capabilities)}</p><Chips items={m.capabilities.map((c) => c.id)} /></div>}
         </>}
       </Body>
 
