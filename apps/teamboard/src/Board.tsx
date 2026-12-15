@@ -827,6 +827,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     };
     if (personal) { handoff(t); return; }
     const navigation = openEpoch.current;
+    const beforeBoard = confirmedBoardRead.current;
     if (!ctx.account || (handoffRead.current?.api === api && handoffRead.current.taskId === t.id && handoffRead.current.openEpoch === navigation)) return;
     // Repeated presses share one read, but a task selection or closing a sheet supersedes it.
     const attempt = { api, taskId: t.id, openEpoch: navigation };
@@ -837,6 +838,20 @@ export function Board({ ctx }: { ctx: Ctx }) {
       const [review, who] = await Promise.all([api.task(t.id), whoAmI(ctx.account)]);
       const fresh = review.task;
       if (!currentHandoff()) return;
+      const confirmed = confirmedBoardRead.current;
+      if (confirmed && confirmed !== beforeBoard) {
+        const latest = confirmed.data;
+        const seen = latest.board.id === t.boardId ? latest.tasks.find(task => task.id === t.id && task.boardId === t.boardId &&
+          task.workspaceId === t.workspaceId && (task.projectId ?? null) === (t.projectId ?? null)) : undefined;
+        // A newer Board can veto this response, but never replace the exact Portal handoff read.
+        const disagree = seen && fresh && seen.updatedAt === fresh.updatedAt &&
+          (seen.assignee !== fresh.assignee || (!seen.assignee && seen.assigneeLabel !== fresh.assigneeLabel) ||
+            runBlockedReason(seen, latest.board) !== runBlockedReason(fresh, data?.board));
+        if (!seen || (fresh && seen.updatedAt > fresh.updatedAt) || disagree) {
+          mini.ui.toastError("This task changed while Mini checked it. Review the current board before opening Agent.");
+          return;
+        }
+      }
       const blocked = sharedHandoffReason(t, fresh, who?.id);
       if (blocked) {
         if (fresh?.id === t.id && fresh.boardId === t.boardId && fresh.workspaceId === t.workspaceId && fresh.projectId === t.projectId) replaceTask(fresh);

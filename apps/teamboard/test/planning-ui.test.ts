@@ -1397,6 +1397,88 @@ describe("risk and the approval gate for Run with Agent", () => {
   });
 });
 
+it.each(["reassigned", "same-timestamp reassignment", "removed", "approval withdrawn", "older refused assignment", "unchanged exact card"] as const)(
+  "uses a confirmed Board refresh only to veto a stale Agent handoff: %s", async scenario => {
+    const first = mk("pending-handoff", "Check delivery plan", "doing", 12, {
+      assignee:"user:u1", assigneeLabel:"Priya Raman", risk:"high", approvalStatus:"approved", updatedAt:10,
+    });
+    const decoy = mk("decoy-handoff", first.title, "doing", 13, { assignee:"user:u1", assigneeLabel:"Priya Raman", updatedAt:10 });
+    const denied = scenario === "older refused assignment";
+    const stale = denied ? { ...first, title:"Obsolete refused card", assignee:"user:u2", assigneeLabel:"Earlier owner" } : first;
+    const unchanged = scenario === "unchanged exact card";
+    tasks.push(first, decoy);
+    const original = must(sdk.mini.portal.request.getMockImplementation());
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let exactReads = 0;
+    sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+      if (method === "GET" && path === "tasks/pending-handoff") {
+        exactReads++;
+        if (exactReads === 1) {
+          await held;
+          return { task: stale, reviewedRevision: "a".repeat(64) };
+        }
+        return { ...(await original(account, method, path, body)), reviewedRevision: "b".repeat(64) };
+      }
+      return original(account, method, path, body);
+    });
+    const card = (id = first.id) => host.querySelector<HTMLElement>(`[data-task="${id}"]`);
+    const title = (id = first.id) => card(id)?.querySelector(".t-title")?.textContent;
+    const run = () => must(card()?.parentElement?.querySelector<HTMLButtonElement>(".t-run"));
+    const refresh = () => act(() => must(host.querySelector<HTMLButtonElement>('button[aria-label="Refresh board"]')).click());
+    const shown = { ...first, title:"Current delivery plan", updatedAt:scenario === "same-timestamp reassignment" ? 10 : 12,
+      ...((scenario === "reassigned" || scenario === "same-timestamp reassignment")
+        ? { assignee:"user:u2" as const, assigneeLabel:"New owner" } : {}),
+      ...(scenario === "approval withdrawn" ? { approvalStatus:"rejected" as const } : {}) };
+    try {
+      await mount();
+      const reads = sent("GET", /\/board$/).length;
+      await click(run());
+      await click(run());
+      expect(exactReads).toBe(1);
+      tasks = tasks.filter(task => scenario !== "removed" || task.id !== first.id).map(task => {
+        if (task.id === decoy.id) return { ...task, title:"Unrelated teammate edit", updatedAt:15 };
+        return task.id === first.id && !unchanged ? shown : task;
+      });
+      await refresh();
+      await vi.waitFor(() => expect(title(decoy.id)).toBe("Unrelated teammate edit"));
+      expect(title()).toBe(scenario === "removed" ? undefined : unchanged ? first.title : shown.title);
+      if (scenario === "approval withdrawn") expect(card()?.textContent).toContain("Approval rejected");
+
+      await act(async () => { release(); await held; });
+      await flush();
+      expect.soft(sdk.mini.ui.openView, "do not open a superseded assignment after current Board is visible").toHaveBeenCalledTimes(unchanged ? 1 : 0);
+      expect.soft(title()).toBe(scenario === "removed" ? undefined : unchanged ? first.title : shown.title);
+      expect(title(decoy.id)).toBe("Unrelated teammate edit");
+      if (!unchanged) {
+        expect.soft(sdk.mini.ui.toastError).toHaveBeenCalledWith("This task changed while Mini checked it. Review the current board before opening Agent.");
+      }
+      expect(exactReads).toBe(1);
+      expect(sent("GET", /\/board$/)).toHaveLength(reads + 1);
+      expect(seen().every(call => call.method === "GET")).toBe(true);
+
+      if (!unchanged && scenario !== "removed") {
+        sdk.mini.ui.openView.mockClear();
+        const eligible = { ...first, title:"Verified current assignment", updatedAt:16 };
+        tasks = tasks.map(task => task.id === eligible.id ? eligible : task);
+        await refresh();
+        await vi.waitFor(() => expect(title()).toBe(eligible.title));
+        expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
+        await click(run());
+        expect(exactReads).toBe(2);
+        expect(sdk.mini.ui.openView).toHaveBeenCalledExactlyOnceWith({
+          app:"dev.mini.agent", view:"assigned-task-plan", slot:"pane", newInstance:true,
+          params:{ assignment:{ account:"acct", hostWorkspace:"acct/ws_1", orgId:"org_1", workspaceId:"ws_1",
+            projectId:"prj_1", boardId:"b1", taskId:first.id, assigneeId:"u1", reviewedRevision:"b".repeat(64) } },
+        });
+        expect(seen().every(call => call.method === "GET")).toBe(true);
+      }
+    } finally {
+      release();
+    }
+  },
+);
+
 it("P110 checks the live assignee before opening a shared card in Agent", async () => {
   tasks.push(mk("assigned-card", "Team handoff", "todo", 9, { assignee: "user:u1", assigneeLabel: "Same name" }));
   tasks.push(mk("other-card", "Other handoff", "todo", 10, { assignee: "user:u2", assigneeLabel: "Same name" }));
