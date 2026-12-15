@@ -12,10 +12,15 @@ export function PacketHistory({ account, project, lineage, opened, onOpen, onRev
   account: string; project: string; lineage: PacketLineage; opened: string; onOpen: (id: string) => void; onRevise?: () => void;
 }) {
   // Newer and older pages use exclusive revision cursors, not mutable list offsets.
-  const [pages, setPages] = useState<(number | undefined)[]>([undefined]);
+  const [{ pages, returnToNewest }, setPaging] = useState<{ pages: (number | undefined)[]; returnToNewest: boolean }>({
+    pages: [undefined], returnToNewest: false,
+  });
   const [compare, setCompare] = useState<PacketRevision>();
   const before = pages.at(-1);
-  const res = useResource(async () => ({ before, page: await api.packetHistory(account, project, lineage.packetId, before) }),
+  const res = useResource(async () => {
+    const read = () => api.packetHistory(account, project, lineage.packetId, before);
+    return { before, page: await (returnToNewest ? api.withFreshPortalReads(read) : read()) };
+  },
     [account, project, lineage.packetId, before], false, ["snapshots"]);
   const page = res.data?.before === before ? res.data?.page : undefined;
   const next = page?.nextBefore;
@@ -56,9 +61,11 @@ export function PacketHistory({ account, project, lineage, opened, onOpen, onRev
         {onRevise && before === undefined && !res.loading && !res.error
           && page?.revisions[0]?.snapshotId === opened && page.revisions[0].readable
           && <Button onClick={onRevise}>Revise this packet</Button>}
-        {pages.length > 1 && <Button disabled={res.loading} onClick={event => { focusHistory(event); setPages((p) => p.at(-1) === before ? p.slice(0, -1) : p); }}>Newer revisions</Button>}
+        {pages.length > 1 && <Button disabled={res.loading} onClick={event => { focusHistory(event); setPaging((current) => current.pages.at(-1) === before
+            ? { pages: current.pages.slice(0, -1), returnToNewest: current.pages.length === 2 } : current); }}>Newer revisions</Button>}
         {!res.error && !res.loading && next != null && (
-          <Button onClick={event => { focusHistory(event); setPages((p) => p.at(-1) === before ? [...p, next] : p); }}>Older revisions</Button>
+          <Button onClick={event => { focusHistory(event); setPaging((current) => current.pages.at(-1) === before
+            ? { pages: [...current.pages, next], returnToNewest: false } : current); }}>Older revisions</Button>
         )}
       </div>
     </Section>

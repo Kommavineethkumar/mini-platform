@@ -285,13 +285,18 @@ it("opens an exact older snapshot and never offers to open an unavailable one", 
   expect(fx.request.mock.calls.every((c) => c[1] === "GET")).toBe(true);
 });
 
-it("returns just one newer packet page when Newer revisions is clicked twice before repaint", async () => {
+it.each([false, true])("returns one cursor per click and freshly checks only the newest packet page (retry: %s)", async fail => {
   const original = fixtureRequest();
-  fx.request.mockImplementation(async (...args) => args[2] === history
-    ? { packetId: packet, revisions: [item(6, true), item(4, true)], nextBefore: 4 }
-    : args[2] === `${history}?before=4`
-      ? { packetId: packet, revisions: [item(3, true), item(2, true)], nextBefore: 2 }
-      : original(...args));
+  let newestReads = 0;
+  fx.request.mockImplementation(async (...args) => {
+    if (args[2] === history) {
+      newestReads++;
+      if (fail && newestReads === 2) throw { status: 503, code: "unavailable", message: "Newest revisions temporarily unavailable" };
+      return { packetId: packet, revisions: [...(newestReads > 1 ? [item(7, true)] : []), item(6, true), item(4, true)], nextBefore: 4 };
+    }
+    if (args[2] === `${history}?before=4`) return { packetId: packet, revisions: [item(3, true), item(2, true)], nextBefore: 2 };
+    return original(...args);
+  });
   const onOpen = vi.fn();
   await act(() => render(h(PacketHistory, { account: "reader-account", project: "project",
     lineage: { packetId: packet, revision: 5 }, opened: "snap_5", onOpen }), root));
@@ -305,12 +310,23 @@ it("returns just one newer packet page when Newer revisions is clicked twice bef
   await act(async () => { newer.click(); newer.click(); });
   await waitText("Open revision 3");
   expect(button("Open revision 6")).toBeUndefined();
-  await click("Newer revisions");
-  await waitText("Open revision 6");
+  expect(newestReads).toBe(1);
+  const finalBack = need(button("Newer revisions"), "return to newest");
+  await act(async () => { finalBack.click(); finalBack.click(); });
+  expect(newestReads, "Returning to newest must check Portal rather than reuse the first page").toBe(2);
+  if (fail) {
+    await waitText("Newest revisions temporarily unavailable");
+    expect(button("Open revision 6")).toBeUndefined();
+    expect(root.textContent).not.toContain("Most recent");
+    await click("Try again");
+  }
+  await waitText("Open revision 7");
+  expect(button("Open revision 6")).toBeDefined();
   expect(button("Newer revisions")).toBeUndefined();
   expect(onOpen).not.toHaveBeenCalled();
   expect(fx.request.mock.calls.map(([, method, path]) => [method, path])).toEqual([
     ["GET", history], ["GET", `${history}?before=4`], ["GET", `${history}?before=2`],
+    ["GET", history], ...(fail ? [["GET", history]] : []),
   ]);
 });
 
@@ -354,6 +370,7 @@ it("keeps focused packet paging at the history heading without moving later focu
     expect(fx.request.mock.calls).toEqual([
       ["reader-account", "GET", history, undefined],
       ["reader-account", "GET", `${history}?before=2`, undefined],
+      ["reader-account", "GET", history, undefined],
     ]);
   } finally {
     release(previous);
