@@ -75,8 +75,10 @@ async function loadStartersHidden() {
   if (startersHidden.peek() === null) startersHidden.value = hidden;
 }
 let starterVisibilityWrites = Promise.resolve();
-function setStartersHidden(v: boolean) {
+const latestStarterVisibilityWrite = signal<symbol>();
+function setStartersHidden(v: boolean, id: symbol, unconfirmed: () => void) {
   const { account, workspace, project } = mini.context ?? {};
+  latestStarterVisibilityWrite.value = id;
   startersHidden.value = v;
   // Paint each deliberate choice immediately, but do not let an older save win on disk.
   starterVisibilityWrites = starterVisibilityWrites.then(async () => {
@@ -84,7 +86,7 @@ function setStartersHidden(v: boolean) {
     if (live?.account === account && live?.workspace === workspace && live?.project === project) {
       await mini.kv.set(HIDE_STARTERS_KEY, v, workspace);
     }
-  }).catch(() => { /* kept for this session */ });
+  }).catch(() => { if (latestStarterVisibilityWrite.peek() === id) unconfirmed(); });
 }
 
 export type StartPick = "recent" | "bookmarks";
@@ -463,13 +465,32 @@ export function StartPage({ onOpen, onOpenAtChange, privateTab, viewer, searchDr
   const suggestionFocus = useRef<{ from: HTMLButtonElement; hidden: boolean; owner: string }>();
   const suggestionOwner = () => {
     const { account, org, workspace, project } = mini.context ?? {};
-    return JSON.stringify([account, org, workspace, project, viewer?.id, viewer?.profile, privateTab]);
+    return JSON.stringify([account, org, workspace, project, viewer?.id, viewer?.profile, viewer?.agent, privateTab]);
   };
+  const suggestionWrite = useRef<{ id: symbol; owner: string }>();
+  const [suggestionSaveFailure, setSuggestionSaveFailure] = useState<symbol>();
+  useLayoutEffect(() => {
+    const off = mini.on?.("context", () => {
+      if (suggestionWrite.current && suggestionWrite.current.owner !== suggestionOwner()) {
+        suggestionWrite.current = undefined;
+        setSuggestionSaveFailure(undefined);
+      }
+    });
+    return () => { suggestionWrite.current = undefined; off?.(); };
+  }, [viewer?.id, viewer?.profile, viewer?.agent, privateTab]);
+  const suggestionSaveUnconfirmed = suggestionSaveFailure !== undefined
+    && suggestionSaveFailure === latestStarterVisibilityWrite.value
+    && suggestionWrite.current?.id === suggestionSaveFailure && suggestionWrite.current.owner === suggestionOwner();
   const toggleSuggestions = (hide: boolean, e: MouseEvent) => {
     const from = e.currentTarget;
     suggestionFocus.current = from instanceof HTMLButtonElement && from === document.activeElement
       ? { from, hidden: hide, owner: suggestionOwner() } : undefined;
-    setStartersHidden(hide);
+    const write = { id: Symbol(), owner: suggestionOwner() };
+    suggestionWrite.current = write;
+    setSuggestionSaveFailure(undefined);
+    setStartersHidden(hide, write.id, () => {
+      if (suggestionWrite.current === write && suggestionOwner() === write.owner) setSuggestionSaveFailure(write.id);
+    });
   };
   useLayoutEffect(() => {
     const focus = suggestionFocus.current;
@@ -520,6 +541,7 @@ export function StartPage({ onOpen, onOpenAtChange, privateTab, viewer, searchDr
         <div class="start-import">
           <ImportBookmarksButton kind="ghost" label="Bring your bookmarks from another browser" />
           {hidden === true && <button ref={showSuggestions} type="button" class="btn ghost sm" onClick={e => toggleSuggestions(false, e)}>Show suggestions</button>}
+          <div role="status" class="muted">{suggestionSaveUnconfirmed && "Browser couldn’t confirm saving your suggestions preference."}</div>
         </div>
       )}
       {/* Last, so it arrives under everything else and nothing above it moves when the Dashboard answers. */}

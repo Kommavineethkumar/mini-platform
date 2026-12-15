@@ -690,6 +690,63 @@ describe("StartPage", () => {
     await vi.waitFor(() => expect(store.get(P.HIDE_STARTERS_KEY)).toBe(!hidden));
   });
 
+  it.each(["current", "newer choice", "new workspace", "workspace round trip", "unmounted"] as const)(
+    "reports an unconfirmed Start suggestions save only for the exact current view (%s)", async (after) => {
+      context.workspace = "start-fixture";
+      await mount();
+      const key = P.HIDE_STARTERS_KEY;
+      const input = must(q<HTMLInputElement>('input[aria-label="Search or enter address"]'), "Start input");
+      await act(() => { input.value = "Unsubmitted fixture draft"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+      let reject!: (reason: Error) => void;
+      const held = new Promise<void>((_, fail) => { reject = fail; });
+      const observed = held.catch(() => {});
+      const writes: unknown[] = [];
+      const set = mini.kv.set.bind(mini.kv);
+      const write = vi.spyOn(mini.kv, "set").mockImplementation(async (name, value, workspace) => {
+        if (name === key) {
+          writes.push(value);
+          if (value === true) await held;
+        }
+        await set(name, value, workspace);
+      });
+      const read = vi.spyOn(mini.kv, "get");
+      const wording = "Browser couldn’t confirm saving your suggestions preference.";
+      try {
+        await act(() => must(btn("Hide suggestions")).click());
+        await vi.waitFor(() => expect(writes).toEqual([true]));
+        expect(btn("Show suggestions")).toBeDefined();
+        if (after === "newer choice") await act(() => must(btn("Show suggestions")).click());
+        if (after === "new workspace" || after === "workspace round trip") await act(() => {
+          context.workspace = "different-fixture";
+          for (const fn of frameContextListeners) fn();
+          if (after === "workspace round trip") {
+            context.workspace = "start-fixture";
+            for (const fn of frameContextListeners) fn();
+          }
+        });
+        if (after === "unmounted") await act(() => { render(null, root); });
+        await act(async () => { reject(new Error("Fixture lost the save response")); await observed; });
+        await flush();
+        expect(writes).toEqual(after === "newer choice" ? [true, false] : [true]);
+        expect(read.mock.calls.filter(([k]) => k === key)).toEqual([]);
+        expect(onOpen).not.toHaveBeenCalled();
+        if (after === "current") {
+          expect([...root.querySelectorAll('.start-import [role="status"]')].map(status => status.textContent)).toContain(wording);
+          expect(btn("Show suggestions")).toBeDefined();
+          expect(q('[aria-label="Suggested sites"]')).toBeNull();
+          expect(input.value).toBe("Unsubmitted fixture draft");
+        } else {
+          expect(root.textContent).not.toContain(wording);
+          if (after === "newer choice") expect(store.get(key)).toBe(false);
+          if (after === "unmounted") {
+            await mount();
+            expect(root.textContent).not.toContain(wording);
+          }
+        }
+      } finally { reject(new Error("Fixture cleanup")); read.mockRestore(); write.mockRestore(); }
+    },
+  );
+
   it.each([false, true])("keeps rapid Hide then Show preference saves ordered (workspace changes: %s)", async (changed) => {
     context.workspace = "start-fixture";
     await mount();
