@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ICONS } from "@mini/kit";
-import { NAV_ITEMS, hasTabs, navFor, navFrom, navItemOf } from "./nav";
+import { ADMIN_FOLD, NAV_ITEMS, groupLabel, hasTabs, isAdminItem, navFor, navFrom, navItemOf } from "./nav";
 import { ORG_ROLES, RELEASE_READINESS_ENABLED, SECTIONS, canOpenSection, sectionsFor, type SectionDef } from "./perms";
 
 /** The nav as "Label: tab, tab" lines, so a failure reads like the nav itself. */
@@ -116,5 +116,19 @@ describe("Release readiness in the nav", () => {
     expect(nav).toHaveLength(7);
     expect(nav.find((n) => n.id === "agentwork")?.sections.map((s) => s.label)).toEqual(["Agent runs", "Runs with partners", "Shared compute", "App rollouts", "Release readiness"]);
     expect(navItemOf("releases")?.id).toBe("agentwork");
+  });
+});
+
+describe("the Admin row", () => {
+  it("holds the admin and operator items and nothing of the organisation's", () => {
+    expect(navFor("owner", true).filter(isAdminItem).map((n) => n.id)).toEqual(["overview", "approvals", "access", "adminws", "apps", "policies", "activity", "organisation", "server"]);
+    expect(navFor("member").some(isAdminItem)).toBe(false);
+  });
+
+  it("is remembered under one fold id, and groups have plain headings", () => {
+    expect(ADMIN_FOLD).toBe("nav-admin");
+    expect(groupLabel("org", "Acme")).toBe("Acme");
+    expect(groupLabel("admin", "Acme")).toBe("Admin");
+    expect(groupLabel("operator", "Acme")).toBe("Operator");
   });
 });
