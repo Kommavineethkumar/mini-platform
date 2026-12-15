@@ -1,7 +1,7 @@
 import { TAB_SEARCH_PREFIX } from "@mini/types/toolbar";
 import { historyFor } from "../core/identity";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Chip, Icon, Kbd, ListRow, MenuItem, formatShortcut } from "@mini/kit";
+import { Button, Chip, Icon, Kbd, ListRow, MenuItem, formatShortcut, modPressed } from "@mini/kit";
 import { completion, type Suggestion } from "../core/suggest";
 import { displayUrl, fieldText, parseInput, securityOf } from "../core/url";
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
@@ -72,6 +72,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
     setDraft("dismissed");
   };
   const committed = useRef(false);
+  const touchCaret = useRef(false);
   const composing = useRef(false);
   const [composingText, setComposingText] = useState(false);
   // Paste and go: a one-item menu on the field. While it is up it holds focus, which the field must not read as the person leaving.
@@ -162,6 +163,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
   useLayoutEffect(() => {
     if (prevTabId.current === tabId) return;
     prevTabId.current = tabId;
+    touchCaret.current = false;
     // Paste and go belongs to the tab it was opened on: a menu, a read in flight and a note about it all end here.
     paste.current++;
     held.current = false;
@@ -246,6 +248,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
     const region = box.current;
     if (!region) return;
     const reset = () => {
+      touchCaret.current = false;
       supersedePaste();
       clearTimeout(blurTimer.current);
       selectAfterFocus.current = false;
@@ -325,7 +328,17 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
   };
 
   const onKey = (e: KeyboardEvent) => {
+    const afterTouch = touchCaret.current;
+    if (e.key !== "Control" && e.key !== "Meta") touchCaret.current = false;
     if (e.defaultPrevented || composing.current || e.isComposing || e.keyCode === 229) return;
+    // With a touch caret, Chromium follows keyboard Select All with a context menu that takes focus from the field.
+    // Select directly for that first chord only. Long press, right click and the menu key still open Paste and go.
+    if (afterTouch && e.isTrusted && e.key.toLowerCase() === "a" && !e.shiftKey && !e.altKey && e.ctrlKey !== e.metaKey && modPressed(e)
+        && input.current?.value && document.activeElement === input.current) {
+      e.preventDefault();
+      input.current.select();
+      return;
+    }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       // Only plain arrows navigate visible options; leave text editing and system shortcuts to the field.
       if (!open || suggestionsDismissed.current || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -386,13 +399,21 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
             setNote(undefined); selectAfterFocus.current = true; setFocused(true); setText(blank ? "" : url); setDraft("initial");
             e.currentTarget.select();
           }}
+          onPointerUp={(e) => {
+            touchCaret.current = e.isTrusted && e.isPrimary && e.pointerType === "touch" && e.button === 0
+              && !composing.current && e.currentTarget === input.current && document.activeElement === e.currentTarget;
+          }}
+          onPointerCancel={() => { touchCaret.current = false; }}
+          onBlur={() => { touchCaret.current = false; }}
           onInput={(e) => {
+            touchCaret.current = false;
             // An edit before the focus effect runs owns the caret. Reselecting it would lose the first character.
             selectAfterFocus.current = false;
             supersedePaste(); suggestionsDismissed.current = false; setText(e.currentTarget.value); setDraft("edited");
           }}
-          onCompositionStart={() => { supersedePaste(); composing.current = true; setComposingText(true); }}
+          onCompositionStart={() => { touchCaret.current = false; supersedePaste(); composing.current = true; setComposingText(true); }}
           onCompositionEnd={(e) => {
+            touchCaret.current = false;
             supersedePaste();
             composing.current = false;
             setComposingText(false);

@@ -68,6 +68,66 @@ describe("Omnibox focus", () => {
     expect([field.selectionStart, field.selectionEnd]).toEqual([1, 1]);
   });
 
+  describe("touch then Select All", () => {
+    // Happy DOM never supplies a real device. Model its trusted events here; leave synthetic controls untrusted.
+    const dispatch = (event: Event, trusted = true) => {
+      if (trusted) Object.defineProperty(event, "isTrusted", { value: true });
+      input().dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const tap = (init: PointerEventInit = {}, trusted = true) =>
+      dispatch(new PointerEvent("pointerup", { pointerType: "touch", button: 0, isPrimary: true, bubbles: true, ...init }), trusted);
+    const key = (init: KeyboardEventInit = {}, trusted = true) =>
+      dispatch(new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true, cancelable: true, ...init }), trusted);
+
+    it.each(["Linux x86_64", "MacIntel"])("keeps the first primary shortcut in the address field on %s", async platform => {
+      const nav = vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+      try {
+        await show("https://fixture.invalid/path");
+        await act(() => input().focus());
+        const apple = platform === "MacIntel";
+        const primary = { metaKey: apple, ctrlKey: !apple };
+        input().setSelectionRange(5, 5);
+        for (const other of [{ shiftKey: true }, { altKey: true }, { ctrlKey: true, metaKey: true },
+          { metaKey: !apple, ctrlKey: apple }, { isComposing: true }]) {
+          tap();
+          expect(key({ ...primary, ...other })).toBe(false);
+        }
+        expect([input().selectionStart, input().selectionEnd]).toEqual([5, 5]);
+        tap();
+        expect(key({ ...primary, key: apple ? "Meta" : "Control" })).toBe(false);
+        expect(key(primary)).toBe(true);
+        expect([input().selectionStart, input().selectionEnd]).toEqual([0, input().value.length]);
+        expect(document.activeElement).toBe(input());
+        expect(key(primary)).toBe(false); // Subsequent keyboard shortcuts are native again.
+      } finally { nav.mockRestore(); }
+    });
+
+    it.each(["synthetic touch", "synthetic key", "secondary touch", "other button", "unfocused tap", "pointer cancel",
+      "mouse", "arrow", "typing", "composition", "blur", "tab switch"])("leaves Select All native after %s", async change => {
+      const nav = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+      try {
+        await show("https://fixture.invalid/path");
+        if (change !== "unfocused tap") await act(() => input().focus());
+        tap({ isPrimary: change !== "secondary touch", button: change === "other button" ? 1 : 0 }, change !== "synthetic touch");
+        if (change === "pointer cancel") dispatch(new PointerEvent("pointercancel", { bubbles: true }));
+        if (change === "mouse") tap({ pointerType: "mouse" });
+        if (change === "arrow") key({ key: "ArrowLeft", ctrlKey: false });
+        if (change === "typing") await type("Updated");
+        if (change === "composition") await act(() => {
+          dispatch(new CompositionEvent("compositionstart", { bubbles: true }));
+          dispatch(new CompositionEvent("compositionend", { bubbles: true }));
+        });
+        if (change === "blur") await act(() => input().blur());
+        if (change === "tab switch") await show("https://other.invalid/", noop, "other");
+        await act(() => input().focus());
+        input().setSelectionRange(3, 3);
+        expect(key({}, change !== "synthetic key")).toBe(false);
+        expect([input().selectionStart, input().selectionEnd]).toEqual([3, 3]);
+      } finally { nav.mockRestore(); }
+    });
+  });
+
   it("tracks a redirect while the same focused tab's address is still untouched", async () => {
     const go = vi.fn();
     const next = "https://fixture.invalid/after";
