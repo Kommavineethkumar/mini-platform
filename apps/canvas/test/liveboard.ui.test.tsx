@@ -8,6 +8,7 @@ import { act } from "preact/test-utils";
 
 const mocks = vi.hoisted(() => ({
   collab: undefined as unknown,
+  context: { workspace: "ws_1" } as { workspace: string; project?: string },
   commands: new Set<(c: unknown) => void>(),
   handlers: new Map<string, (input: unknown) => unknown>(),
   call: undefined as unknown as (action: string, input: unknown) => Promise<unknown>,
@@ -21,7 +22,7 @@ vi.mock("@mini/sdk", async (actual) => {
   return {
     ...real,
     mini: {
-      get collab() { return mocks.collab; }, get context() { return { workspace: "ws_1" }; }, settings: {},
+      get collab() { return mocks.collab; }, get context() { return mocks.context; }, settings: {},
       view: { params: {} }, on(name: string, fn: (c: unknown) => void) {
         if (name !== "command") return () => {};
         mocks.commands.add(fn);
@@ -84,6 +85,7 @@ const invoke = async <O,>(action: string, input: unknown): Promise<O> => {
 const sent = () => calls.filter((c) => c.action === EDITS_ACTION).map((c) => c.input as { task: string; link: string; edits: BoardEdit[] });
 
 beforeEach(async () => {
+  mocks.context = { workspace: "ws_1" };
   net = relay();
   calls = [];
   mocks.handlers.clear();
@@ -278,6 +280,46 @@ describe("the live board in the app", () => {
     expect(asha.entry()?.title).toBe("Fresh plan on the replacement");
     expect(asha.text(step)).toBe("The teammate's own change");
     expect(net.log.length).toBeGreaterThan(boardWrites);
+    asha.board.close();
+  });
+
+  it("rejects a queued drawing if this pane moved to another project before the turn began", async () => {
+    const fn = mocks.handlers.get(APPLY_ACTION);
+    if (!fn) throw new Error("the apply handler is not registered");
+    const before = net.log.length;
+    // A target with no project must not follow the host into a different project.
+    const pending = Promise.resolve(fn({ doc: doc(), board: { ws: "ws_1" } }));
+    mocks.context = { workspace: "ws_1", project: "atlas" };
+    await act(async () => { expect(await pending).toEqual({ applied: false }); });
+    expect(net.log).toHaveLength(before);
+    expect(net.room(LIVEBOARD_ROOM).log).toHaveLength(0);
+    expect(sent()).toEqual([]);
+  });
+
+  it("does not draw or return a link for a different workspace after waiting for a teammate's edit", async () => {
+    const first = await invoke<ApplyOutput>(APPLY_ACTION, { doc: doc() });
+    expect(first.applied).toBe(true);
+    const asha = await hers();
+    const step = asha.entry()?.steps.b[0], original = step && asha.board.get(step);
+    if (!step || !original) throw new Error("the shared task is not ready");
+    await act(async () => { await asha.board.update(step, { ...original.value, text: "Asha's draft" } as never); });
+    await tick();
+
+    const fn = mocks.handlers.get(APPLY_ACTION);
+    if (!fn) throw new Error("the apply handler is not registered");
+    const books = net.room(LIVEBOARD_ROOM);
+    const before = net.log.length;
+    books.pause();
+    const pending = Promise.resolve(fn({ doc: doc({ title: "Plan in the original workspace" }) }));
+    try {
+      await vi.waitFor(() => expect(books.waiting).toBe(1));
+      mocks.context = { workspace: "ws_2" };
+    } finally { books.resume(); }
+    await act(async () => { expect(await pending).toEqual({ applied: false }); });
+    expect(net.log).toHaveLength(before);
+    expect(asha.entry()?.title).toBe("Ship the report");
+    expect(asha.text(step)).toBe("Asha's draft");
+    expect(sent()).toEqual([]);
     asha.board.close();
   });
 

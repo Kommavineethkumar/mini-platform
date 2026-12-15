@@ -194,7 +194,6 @@ export function App() {
   const [annotateOn, setAnnotateOn] = useState(() => { try { return annotateLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   // Describe a diagram (Labs): the Canvas's own `labsDiagram` setting, off by default, heard on the same listener.
   const [diagramLab, setDiagramLab] = useState(() => { try { return diagramOn(mini.settings); } catch { return false; /* not hosted yet */ } });
-  useEffect(() => mini.on("settings", (s) => { setAnnotateOn(annotateLab(s)); setDiagramLab(diagramOn(s)); }), []);
   // Doorway (Labs): the Canvas's own `labsDoorway` setting, followed live. On, teammates arrive and leave with motion,
   // their pointers fly out of their chips and glide between updates; off, the stack and pointers are as before.
   const [doorwayOn, setDoorwayOn] = useState(() => { try { return doorwayLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -574,6 +573,13 @@ export function App() {
     commit: (ops) => commit(ops), setSelection, say: sayDone, complete: (req, opts) => mini.model.complete(req, opts), place: mermaid.place,
     font: () => (palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null))?.font ?? null,
   });
+  const syncDiagram = diagram.syncSwitch;
+  useEffect(() => mini.on("settings", (s) => {
+    setAnnotateOn(annotateLab(s));
+    const on = diagramOn(s);
+    syncDiagram(on);
+    setDiagramLab(on);
+  }), [syncDiagram]);
   const canComment = !!feedback.room && !fs.readOnly;
   const commentOnFrame = () => only("feedback", () => setComposeRequest((n) => n + 1));
   const canAnnotate = annotateOn && !readOnly;

@@ -6,7 +6,8 @@ import type { ActionInfo, InvokeRequest } from "@mini/types";
 import type { PaletteItem } from "../state/rank";
 import { schemaToFields, initialValues } from "../state/schema";
 import { reviewRequestId, toasts } from "../state/store";
-import { labBar } from "../state/labs";
+import { labBar, labBarAnswers } from "../state/labs";
+import { barAnswers } from "./palette/barAnswers";
 import { clearLabUse, quietDays } from "../state/labUse";
 import { BAR_OWN_CAP } from "./palette/bar";
 import { confirmWhy, fullAction, ownCommands, paneActions, planRun, runAction, runsAsLine } from "./paneRun";
@@ -36,7 +37,7 @@ const NEEDS_TEXT = { type: "object", properties: { text: { type: "string" } }, r
 const lastToast = () => toasts.value[toasts.value.length - 1];
 
 beforeEach(() => { answer.invokes = []; answer.next = { status: "ok", invocation: "i", output: {} }; answer.list = []; toasts.value = []; labBar.value = false; clearLabUse(); });
-afterEach(() => { toasts.value = []; reviewRequestId.value = null; vi.clearAllMocks(); });
+afterEach(() => { labBarAnswers.value = false; toasts.value = []; reviewRequestId.value = null; vi.clearAllMocks(); });
 
 describe("planRun: what a press does", () => {
   it("marks a missing required field and runs nothing", () => {
@@ -169,5 +170,36 @@ describe("runAction: use of the bar (labUse)", () => {
     answer.next = new Error("offline");
     await runAction(act("x", "notes"), {}, { viaBar: true });
     expect(used()).toBe(false);
+  });
+});
+
+describe("recent answers are scoped to this opt-in and the bar", () => {
+  const list = act("notes.list.v1", "notes", { sideEffect: "none" });
+  const result = { status: "ok", invocation: "list", output: { message: "2 notes" } };
+
+  it.each(["answers off at launch", "answers toggled", "pane bar toggled"])("drops a late answer: %s", async (scenario) => {
+    labBar.value = true;
+    labBarAnswers.value = scenario !== "answers off at launch";
+    let finish!: () => void;
+    answer.next = new Promise((resolve) => { finish = () => resolve(result); });
+    const pending = runAction(list, {}, { viaBar: true });
+    expect(answer.invokes).toHaveLength(1);
+    const flag = scenario === "pane bar toggled" ? labBar : labBarAnswers;
+    flag.value = false;
+    flag.value = true;
+    finish();
+    expect(await pending).toBe("ok");
+    expect(barAnswers.value).toEqual([]);
+    answer.next = result;
+    await runAction(list, {}, { viaBar: true });
+    expect(barAnswers.value.map((a) => a.text)).toEqual(["2 notes"]);
+  });
+
+  it("does not put a phone fan action into the bar", async () => {
+    labBar.value = true;
+    labBarAnswers.value = true;
+    answer.next = result;
+    expect(await runAction(list, {})).toBe("ok");
+    expect(barAnswers.value).toEqual([]);
   });
 });

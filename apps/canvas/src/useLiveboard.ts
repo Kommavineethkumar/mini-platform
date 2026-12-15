@@ -161,9 +161,15 @@ export class LiveboardEngine {
     const problem = validDoc(raw?.doc);
     if (problem) return Promise.reject(new Error(`${APPLY_ACTION}: ${problem}`));
     const doc = input.doc, resolves = readResolves(raw?.resolve);
-    if (!this.here(raw?.board)) return Promise.resolve({ applied: false });
-    const generation = this.boardGeneration;
-    const current = () => this.boardGeneration === generation && this.canApply();
+    const place = this.host().place();
+    if (!place || !boardIsHere(raw?.board, place)) return Promise.resolve({ applied: false });
+    // An omitted target means this board at receipt, not whichever board is open after a queued turn or an awaited write.
+    const { workspace, project } = place, generation = this.boardGeneration;
+    const current = () => {
+      if (this.boardGeneration !== generation || !this.canApply()) return false;
+      const here = this.host().place();
+      return !!here && here.workspace === workspace && here.project === project;
+    };
     return this.next(async () => {
       if (!current()) return { applied: false };
       // People's edits first: one not yet in the books would be drawn over.

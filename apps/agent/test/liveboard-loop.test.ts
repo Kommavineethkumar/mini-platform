@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { deliverEdits, requestBoard } from "../src/core/liveboard/inbox";
 import { APPLY_ACTION, READ_ACTION, type ApplyInput, type BoardEdit, type LiveBoardOptions } from "../src/core/liveboard/types";
 import { boardStatus } from "../src/core/liveboard/view";
 import { runTurn } from "../src/core/loop";
-import type { CompleteRequest } from "../src/core/types";
+import type { CompleteRequest, Run } from "../src/core/types";
+import { boardLine, boardPhase } from "../src/ui/boardModel";
 import { action, done, FakePlatform, opts, text, tool, type Script } from "./fake";
 
 const ACTIONS = [action("notes.create.v1", "local"), action("notes.list.v1"), action("mail.send.v1", "external")];
@@ -273,6 +274,70 @@ describe("live board: the hold rule", () => {
 });
 
 describe("live board: the finish rule", () => {
+  it.each([true, false])("does not count an earlier drawing as confirmation while the final reply is late (applied: %s)", async applied => {
+    let release!: () => void;
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    const p = platform([[tool("t1", "todo", TODO), done("tool_use")], [text("Done."), done()]], async (_, input) => {
+      const final = (input as ApplyInput).doc.status === "complete";
+      if (final) await hold;
+      return { status: "ok", output: final && !applied ? { applied: false } : { applied: true, frame: "frame_1" } };
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const finishing = runTurn(p, { text: "Reply", options: board() });
+      await vi.advanceTimersByTimeAsync(4001);
+      const { run } = await finishing;
+      const saved = await p.store.get<Run>(`run:${run.id}`);
+      expect(saved?.status).toBe("done");
+      expect(saved?.liveBoard?.lastApply?.applied).toBe(true); // The earlier, active frame.
+      expect(boardLine(saved)).toContain("The board may be out of date.");
+      const attempts = applies(p).length;
+      expect(applies(p).filter(a => a.doc.status === "complete")).toHaveLength(1);
+
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+      const settled = await p.store.get<Run>(`run:${run.id}`);
+      expect(settled?.liveBoard?.lastApply?.applied).toBe(applied);
+      expect(boardPhase(settled)).toBe(applied ? "done" : "missing");
+      expect(applies(p)).toHaveLength(attempts);
+    } finally {
+      release();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([true, false])("an earlier reply after the flush deadline cannot confirm the finished drawing (denied: %s)", async denied => {
+    let active!: () => void, final!: () => void;
+    const first = new Promise<void>(resolve => { active = resolve; });
+    const last = new Promise<void>(resolve => { final = resolve; });
+    const p = platform([[text("Done."), done()]], async (_, input) => {
+      const complete = (input as ApplyInput).doc.status === "complete";
+      await (complete ? last : first);
+      if (denied) return { status: "denied", error: { code: "forbidden", message: "no" }, invocation: "i" };
+      return { status: "ok", output: { applied: true, frame: "frame_1" } };
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const finishing = runTurn(p, { text: "Reply", options: board() });
+      await vi.advanceTimersByTimeAsync(4001);
+      const { run } = await finishing;
+      expect(applies(p).map(a => a.doc.status)).toEqual(["active"]);
+      expect(boardPhase(run)).toBe("missing");
+
+      active();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(boardPhase(await p.store.get<Run>(`run:${run.id}`))).toBe(denied ? "refused" : "missing");
+      final();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(boardPhase(await p.store.get<Run>(`run:${run.id}`))).toBe(denied ? "refused" : "done");
+      expect(applies(p).map(a => a.doc.status)).toEqual(denied ? ["active"] : ["active", "complete"]);
+    } finally {
+      active();
+      final();
+      vi.useRealTimers();
+    }
+  });
+
   it("does not end with an edit unanswered", async () => {
     const p = platform([
       async () => {

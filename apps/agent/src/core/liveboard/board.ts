@@ -254,7 +254,10 @@ export class LiveBoard {
     const state = this.state;
     if (!state?.on) return;
     state.held = [];
-    if (status === "done") state.doc.status = "complete";
+    if (status === "done") {
+      state.doc.status = "complete";
+      if (!this.refused) state.finalApplyPending = true;
+    }
     this.writer.schedule();
     await this.writer.flush();
   }
@@ -297,9 +300,11 @@ export class LiveBoard {
     if (!state || this.refused) return;
     // A closed board gets one last write so it does not show a step as held or under way for ever; then nothing.
     if (!state.on && !state.closed) return;
-    const sent = [...state.resolves];
+    const sent = [...state.resolves], doc = renderDoc(state);
     const { p, run, mode, context, now, signal } = this.deps;
-    const { result, output } = await applyToCanvas({ p, runId: run.id, mode: mode(), now, ...(context ? { context } : {}), ...(signal ? { signal } : {}) }, { doc: renderDoc(state), ...(sent.length ? { resolve: sent } : {}), ...(state.board ? { board: state.board } : {}) });
+    const { result, output } = await applyToCanvas({ p, runId: run.id, mode: mode(), now, ...(context ? { context } : {}), ...(signal ? { signal } : {}) }, { doc, ...(sent.length ? { resolve: sent } : {}), ...(state.board ? { board: state.board } : {}) });
+    // An older, active drawing may still be in flight when finish queues the final one. A refusal stops the queue.
+    if (doc.status === "complete" || result.reason === "denied") delete state.finalApplyPending;
     state.lastApply = result;
     if (result.applied) {
       state.resolves = state.resolves.filter((r) => !sent.includes(r));

@@ -135,8 +135,6 @@ const CALC_ICON: Record<CalcResult["kind"], string> = { math: "plus", unit: "mov
 const OPEN_KINDS: ReadonlySet<string> = new Set(["quicklink", "web", "tab", "bookmark", "history", "recent", "chat", "note", "file", "task", "recipe", "bot"]);
 const NOTE_CREATE = "notes.create.v1", TASK_CREATE = "teamboard.task.create.v1", RECIPE_RUN = "recipes.run.v1", BOT_TRIGGER = "agent.bot.trigger.v1";
 const NO_ANSWERS: BarAnswer[] = [];
-// Recent answers switched off (or the bar it rides on): what was kept goes with it, so turning it on again starts empty.
-effect(() => { if (!(labBar.value && labBarAnswers.value)) forgetBarAnswer(); });
 // The bar switched off: its one undo goes with it.
 effect(() => { if (!labBar.value) forgetBarUndo(); });
 /** A DOM id for a result (ids may hold URLs). */
@@ -1174,7 +1172,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (!c) return;
     close();
     if (standalone) { dispatchPalettePayload({ kind: "action", actionId: c.action.id, title: c.action.title, input: c.input, asked: true }); return; }
-    const ran = runAction(c.action, c.input, c.itemId.startsWith(UNDO_PREFIX) ? { undoId: c.itemId.slice(UNDO_PREFIX.length), asked: true } : { asked: true, viaBar: true });
+    const ran = runAction(c.action, c.input, c.itemId.startsWith(UNDO_PREFIX) ? { undoId: c.itemId.slice(UNDO_PREFIX.length), asked: true, viaBar: true } : { asked: true, viaBar: true });
     // A pasted line that ran: Mini points at the control on screen that runs the same action (PastedHand.tsx). It only shows.
     if (isPastedRow(c.itemId)) {
       const run = { appId: c.action.appId, actionId: c.action.id, title: c.action.title, input: c.input };
@@ -1204,7 +1202,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       return;
     }
     close();
-    void runAction(u.action, u.undo.input, { undoId: u.undo.id });
+    void runAction(u.action, u.undo.input, { undoId: u.undo.id, viaBar: true });
   };
   /** Opening an app or view from the bar while only the launcher strip shows brings the workspace back, even when that
    *  view was already open (a new pane attaches it by itself, state/stageMode.ts). */
