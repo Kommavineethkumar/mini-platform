@@ -100,6 +100,7 @@ describe("the rail beside the list", () => {
     await mount();
     expect(rail()).toBeTruthy();
     expect(texts(".rail-cap")).toEqual(["Written", "Captured", "Agent", "Browser"]);
+    expect(root.querySelector(".rail-foot")?.textContent).toContain("keeps no copy");
     expect(texts(".rail-row")).toEqual(["All notes3", "Notes1", "Clips1", "Transcripts1", "Memory3", "Bookmarks7"]);
     expect(entry(MEM)?.querySelector(".lock")?.getAttribute("aria-label")).toBe("Only you can see this");
     expect(entry("kept:dev.mini.browser/bookmarks")?.querySelector(".lock")).toBeNull();
@@ -125,6 +126,8 @@ describe("the rail beside the list", () => {
     await wait(200);
     expect(texts(".rail-cap")).toEqual(["Written", "Captured"]);
     expect(root.querySelector(".rail-row[data-entry^='kept:']")).toBeNull();
+    // With nothing of another app's here, the line about other apps' things is not either.
+    expect(root.querySelector(".rail-foot")).toBeNull();
   });
 
   it("arrow keys walk the rail", async () => {

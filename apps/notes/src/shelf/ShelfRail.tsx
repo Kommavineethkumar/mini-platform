@@ -53,7 +53,8 @@ export function ShelfRail({ groups, current, loading, onPick, onRefresh }: RailP
         </div>
       ))}
       {loading && <div class="rail-wait" role="status" aria-label="Looking for other apps' things"><Skeleton width="50%" height={9} /><Skeleton width="70%" height={9} /></div>}
-      <p class="rail-foot">Other apps keep their own things. Notes shows them here and keeps no copy. Vault never shows here.</p>
+      {/* The line about other apps only once there is something of theirs here, or while they are being asked. */}
+      {(loading || groups.some((g) => g.id.startsWith("app:"))) && <p class="rail-foot">Other apps keep their own things. Notes shows them here and keeps no copy. Vault never shows here.</p>}
       {onRefresh && <div class="rail-refresh"><Button size="sm" kind="ghost" icon="refresh" onClick={onRefresh} label="Refresh what other apps keep">Refresh</Button></div>}
     </nav>
   );
