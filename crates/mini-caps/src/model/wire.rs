@@ -718,6 +718,9 @@ pub struct Request {
     pub max_tokens: Option<u64>,
     pub temperature: Option<f64>,
     pub thinking: Thinking,
+    /// The caller named `thinking` (for example `"off"`) rather than leaving it out. Ollama is then told
+    /// `think: false` too, so a model that reasons by default (Qwen 3) answers straight away.
+    pub thinking_asked: bool,
     /// `cache: false` in the request: do not mark the stable prefix (tools, system, conversation so far) for the
     /// provider's cache. Marking is the default.
     pub no_cache: bool,
@@ -802,6 +805,7 @@ impl Request {
         };
         let mut req = Request {
             thinking: Thinking::parse(args.get("thinking").unwrap_or(&Value::Null))?,
+            thinking_asked: args.get("thinking").is_some_and(|v| !v.is_null()),
             no_cache: args.get("cache").and_then(Value::as_bool) == Some(false),
             prompt_cache_key: cache_key,
             provider: s("provider"),
@@ -1324,9 +1328,13 @@ pub fn ollama_body(req: &Request, model: &str, num_ctx: Option<u64>) -> Value {
         messages.push(json!({ "role": "user", "content": t }));
     }
     let mut body = json!({ "model": model, "messages": messages, "stream": true });
-    // `think` makes models that can reason send it separately as `message.thinking`.
+    // `think` makes models that can reason send it separately as `message.thinking`. An explicit "off" sends
+    // `think: false`, because some models reason unless told not to. Left out, `think` is not sent at all, so
+    // callers that never asked keep the model's own default. A server that refuses the field is retried without it.
     if req.thinking.is_on() {
         body["think"] = json!(true);
+    } else if req.thinking_asked {
+        body["think"] = json!(false);
     }
     let mut options = Map::new();
     if let Some(t) = req.temperature {
