@@ -386,6 +386,90 @@ it("does not infer a clean ownership handoff when the older Portal has only orde
   expect(sent()).toHaveLength(0);
 });
 
+it.each(["direct", "recovered", "changed scope"] as const)(
+  "P3743 keeps the verified ownership decision apart from the listing refresh (%s)", async mode => {
+    const directoryPath = "/workspaces/eng/agent-services";
+    const stewardshipPath = `${directoryPath}/svc1/stewardship`;
+    const offer = {
+      id: "offer1", serviceId: "svc1", workspaceId: "eng", listingRevision: 1, fromUserId: "lead", toUserId: "reviewer", state: "offered",
+    };
+    const recorded = { ...offer, state: "accepted", acceptedRevision: 2 };
+    const managed = { ...listing, canRevise: true, requesterWorkspaceIds: ["support"] };
+    const directory = (revision = 1) => ({ offered: [], canManage: true, requesterTeams: [],
+      managed: [{ ...managed, revision, owner: revision === 1 ? managed.owner : { id: "reviewer", name: "New fixture owner" } }],
+    });
+    const known = "Portal recorded acceptance of this ownership offer.";
+    let failRefresh!: (e: Error) => void;
+    const held = new Promise<never>((_resolve, reject) => { failRefresh = reject; });
+    let lists = 0;
+    fx.request.mockImplementation(async (account, method, path) => {
+      if (account === "other-account" && method === "GET" && path === directoryPath) return directory();
+      expect(account).toBe("fixture");
+      if (method === "GET" && path === directoryPath) {
+        if (++lists === 2) return held;
+        return directory(lists < 4 ? 1 : 2);
+      }
+      if (method === "GET" && path === stewardshipPath) return {
+        transfer: offer, revision: 1, nominees: [], stale: false, canAccept: true,
+        impact: { awaitingDecision: 1, accepted: 2, existingWorkChanges: false },
+      };
+      if (method === "POST" && path === `${stewardshipPath}/offer1/accept`) {
+        if (mode === "recovered") throw { code: "network_error", message: "Fixture lost the reply" };
+        return { transfer: recorded };
+      }
+      if (method === "GET" && path === `${stewardshipPath}/offer1`) return { transfer: recorded };
+      throw new Error("Unexpected fixture request");
+    });
+    await show("eng");
+    await click("Manage services");
+    await click("Listing ownership: Release review");
+    await vi.waitFor(() => expect(button("Accept listing ownership")?.disabled).toBe(false));
+    await click("Accept listing ownership");
+    if (mode === "recovered") {
+      await vi.waitFor(() => expect(root.textContent).toContain("Fixture lost the reply"));
+      expect(root.textContent).not.toContain(known);
+      await click("Check ownership decision");
+    }
+    await vi.waitFor(() => expect(lists).toBe(2));
+    try {
+      expect(root.textContent, "A verified decision must be visible before the listing refresh").toContain(known);
+      expect(button("New service listing")?.disabled).toBe(true);
+      expect(button("Edit Release review")?.disabled).toBe(true);
+      expect(button("Check ownership decision")).toBeUndefined();
+      if (mode === "changed scope") {
+        await show("eng", "other-account", "another-reviewer");
+        await click("Manage services");
+        expect(root.textContent).not.toContain(known);
+      }
+    } finally {
+      await act(() => { failRefresh(new Error("Fixture listing read interrupted")); });
+    }
+    expect(sent()).toEqual([["fixture", "POST", `${stewardshipPath}/offer1/accept`, {}]]);
+    expect(fx.saved.size).toBe(0);
+    if (mode === "changed scope") {
+      expect(root.textContent).not.toContain(known);
+      expect(root.textContent).not.toContain("Mini couldn’t refresh the listings.");
+      return;
+    }
+    await vi.waitFor(() => expect(button("Reload listings")?.disabled).toBe(false));
+    expect(root.textContent).toContain("Mini couldn’t refresh the listings.");
+    expect(root.textContent).toContain(known);
+    expect(button("Edit Release review")?.disabled).toBe(true);
+    await click("Reload listings");
+    await vi.waitFor(() => expect(lists).toBe(3));
+    await vi.waitFor(() => expect(button("Reload listings")?.disabled).toBe(false));
+    expect(root.textContent).toContain(known);
+    expect(button("Edit Release review")?.disabled).toBe(true);
+    await click("Reload listings");
+    await vi.waitFor(() => expect(root.textContent).toContain("New fixture owner"));
+    expect(root.textContent).toContain(known);
+    expect(button("Edit Release review")?.disabled).toBe(false);
+    expect(sent()).toHaveLength(1);
+    expect(fx.request.mock.calls.filter(([, method, path]) => method === "GET" && path === `${stewardshipPath}/offer1`))
+      .toHaveLength(mode === "recovered" ? 1 : 0);
+  },
+);
+
 if (portal) it("publishes, revises and retires an offer through the rendered lead controls", async () => {
   const call = testPortal(portal);
   const { MINI_P61_REQUESTER: requester, MINI_P61_PROVIDER: provider, MINI_P61_FROM: support, MINI_P61_TO: eng } = process.env;

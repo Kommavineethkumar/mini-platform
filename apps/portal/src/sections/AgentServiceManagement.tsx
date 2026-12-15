@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Field, NumberField, Pill, TextArea } from "@mini/kit";
-import { agentServices, getAccount, type ManagedAgentService, type ServiceListingDraft, type ServiceStewardship, type ServiceTransfer, type StewardshipAction } from "../portal";
+import { agentServices, getAccount, withFreshPortalReads, type ManagedAgentService, type ServiceListingDraft, type ServiceStewardship, type ServiceTransfer, type StewardshipAction } from "../portal";
 import { PrepareRehearsalShare } from "./PrepareRehearsalShare";
 import { mini, toPortalError } from "../host";
 import { ownershipDecisionStore, type PendingOwnershipDecision } from "../serviceReceipt";
@@ -52,7 +52,7 @@ export function AgentServiceManagement({ account, person, workspace, rows, teams
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [needsReload, setNeedsReload] = useState(false);
+  const [reloadRequired, setNeedsReload] = useState(false);
   useEffect(() => { live.current = true; return () => { live.current = false; onBusy(false); }; }, []);
   const [steward, setSteward] = useState<{ row: ManagedAgentService; view: ServiceStewardship }>();
   const [nominee, setNominee] = useState("");
@@ -61,6 +61,11 @@ export function AgentServiceManagement({ account, person, workspace, rows, teams
   const scope = useRef(identity);
   scope.current = identity;
   const current = () => live.current && scope.current === identity && getAccount() === account && mini.context?.workspace === hostWorkspace;
+  const [ownershipResult, setOwnershipResult] = useState<{ identity: string; transfer: Pick<ServiceTransfer, "state" | "serviceId" | "acceptedRevision"> }>();
+  const confirmedOwnership = ownershipResult?.identity === identity && current() ? ownershipResult.transfer : undefined;
+  const acceptedRevision = confirmedOwnership?.state === "accepted" ? confirmedOwnership.acceptedRevision : undefined;
+  const needsReload = reloadRequired || (acceptedRevision != null &&
+    rows.some(row => row.id === confirmedOwnership?.serviceId && row.revision < acceptedRevision));
   const receipts = ownershipDecisionStore(account, person, workspace, hostWorkspace);
   const [decision, setDecision] = useState<{ identity: string; pending?: PendingOwnershipDecision }>();
   const decisionReady = decision?.identity === identity;
@@ -76,9 +81,10 @@ export function AgentServiceManagement({ account, person, workspace, rows, teams
     });
     return () => { active = false; };
   }, [identity]);
-  const run = async (work: () => Promise<void>) => {
+  const run = async (work: () => Promise<void>, preserveOwnership = false) => {
     if (lock.current || !current()) return;
     lock.current = true; setBusy(true); onBusy(true); setError(""); setNotice("");
+    if (!preserveOwnership && !needsReload) setOwnershipResult(undefined);
     try { await work(); }
     catch (e) {
       if (current()) {
@@ -156,6 +162,17 @@ export function AgentServiceManagement({ account, person, workspace, rows, teams
     setSteward(undefined);
     setNotice("Offer sent. Ownership won’t change until the teammate accepts.");
   });
+  const reloadAfterDecision = async (transfer: ServiceTransfer) => {
+    const { state, serviceId, acceptedRevision } = transfer;
+    setOwnershipResult({ identity, transfer: { state, serviceId, acceptedRevision } });
+    setNeedsReload(true);
+    try { await withFreshPortalReads(reload); }
+    catch {
+      if (current()) setError("Mini couldn’t refresh the listings. Reload to check what’s current.");
+      return;
+    }
+    if (current()) setNeedsReload(false);
+  };
   const settle = (action: StewardshipAction) => run(async () => {
     if (!steward || needsReload || pending || !decisionReady) return;
     const { row, view } = steward;
@@ -188,9 +205,7 @@ export function AgentServiceManagement({ account, person, workspace, rows, teams
       setDecision({ identity, pending: remaining });
     }
     setSteward(undefined);
-    await reload();
-    if (current()) setNotice(action === "accept" ? "You now own this listing. Existing work orders did not change." :
-      action === "decline" ? "Ownership offer declined." : "Ownership offer cancelled.");
+    await reloadAfterDecision(transfer);
   });
   const matchesDecision = (transfer: ServiceTransfer | undefined, expected: PendingOwnershipDecision) =>
     transfer?.id === expected.offer && transfer.serviceId === expected.service &&
@@ -216,11 +231,7 @@ export function AgentServiceManagement({ account, person, workspace, rows, teams
     setDecision({ identity, pending: remaining });
     setSteward(undefined);
     setRetry(undefined);
-    setNeedsReload(false);
-    await reload();
-    if (current()) setNotice(transfer.state === "accepted"
-      ? "Portal recorded acceptance of this ownership offer. Existing work orders did not change."
-      : transfer.state === "declined" ? "Ownership offer declined." : "This ownership offer was cancelled.");
+    await reloadAfterDecision(transfer);
   };
   const checkDecision = () => run(async () => {
     if (!pending) return;
@@ -266,14 +277,17 @@ export function AgentServiceManagement({ account, person, workspace, rows, teams
   });
   const refresh = () => run(async () => {
     setEditor(false); setRetiring(undefined); setSteward(undefined);
-    await reload();
+    await withFreshPortalReads(reload);
     if (current()) setNeedsReload(false);
-  });
+  }, true);
 
   return <section aria-label="Manage service listings" aria-busy={busy}>
     <h3>Manage your team’s listings</h3>
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
+    {confirmedOwnership && <p role="status">{confirmedOwnership.state === "accepted"
+      ? "Portal recorded acceptance of this ownership offer. Existing work orders did not change."
+      : confirmedOwnership.state === "declined" ? "Ownership offer declined." : "This ownership offer was cancelled."}</p>}
     {pending && <p>Mini has an ownership decision to check. Checking does not send it again.{" "}
       <Button size="sm" disabled={busy} onClick={() => void checkDecision()}>Check ownership decision</Button>
     </p>}
