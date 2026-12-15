@@ -47,6 +47,14 @@ const must = <T>(value: T | null | undefined, what: string): T => {
 };
 const root = document.createElement("div");
 document.body.append(root);
+/** Opens a "⋯" menu by its button's label (the last one, so a sheet's own menu wins) and picks one of its rows. Menus
+ *  render through a portal into `document.body`, so rows are looked up there. */
+const pick = async (menu: string, row: string) => {
+  await act(() => must([...document.querySelectorAll<HTMLButtonElement>("button[aria-label]")].filter(b => b.getAttribute("aria-label") === menu).at(-1), menu).click());
+  const item = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(b => b.textContent?.trim() === row);
+  await vi.waitFor(() => must(item(), row));
+  await act(() => must(item(), row).click());
+};
 const advance = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
 const type = async (value: string) => {
   const input = root.querySelector<HTMLInputElement>('input[type="search"]');
@@ -67,14 +75,17 @@ it("does not show empty project task counts when the first task read fails", asy
   expect(card.textContent).not.toContain("No tasks yet");
   expect(card.textContent).toContain("Task counts unavailable");
   const stats = () => [...root.querySelectorAll(".portal-stats > .card")].map(el => el.querySelector(".num")?.textContent);
-  expect(stats()).toEqual(["–", "–", "–", "–"]);
+  // Only "Open tasks" holds its place while the counts are unknown; the others show only above zero.
+  expect(stats()).toEqual(["–"]);
   const retry = [...root.querySelectorAll("button")].find(b => b.textContent === "Try again");
   if (!retry) throw new Error("Missing task count retry");
   await act(async () => { retry.click(); });
   await advance(0);
   expect(spy.orgTasks).toHaveBeenCalledTimes(2);
   expect(card.textContent).toContain("No tasks yet");
-  expect(stats()).toEqual(["0", "0", "0", "0"]);
+  expect(stats()).toEqual(["0"]);
+  expect(root.querySelector(".portal-stats")?.textContent).toContain("Open tasks");
+  expect(root.querySelector(".portal-stats")?.textContent).not.toContain("Overdue");
 });
 
 it("does not claim the project task and review lists are empty after a read fails", async () => {
@@ -88,7 +99,9 @@ it("does not claim the project task and review lists are empty after a read fail
   };
   const card = root.querySelector('article[aria-label="Payments"]');
   if (!card) throw new Error("Missing Payments project");
-  await act(() => control(card, "Details").click());
+  // The project's name opens its details; the card has no separate "Details" button.
+  expect([...card.querySelectorAll("button")].some(b => b.textContent?.trim() === "Details")).toBe(false);
+  await act(() => must(card.querySelector<HTMLButtonElement>('button[title="Details"]'), "name button").click());
   await advance(0);
   const sheet = () => {
     const dialog = root.querySelector('[role="dialog"]');
@@ -137,11 +150,11 @@ it("saves current Portal project fields once and ignores a canceled editor", asy
     field.value = value;
     field.dispatchEvent(new Event("input", { bubbles: true }));
   };
-  await act(() => button("Edit project").click());
+  await pick("More for Payments", "Edit project");
   await act(() => type("First draft"));
   await act(() => { const save = button("Save project"); button("Cancel").click(); save.click(); });
   expect(spy.patchProject).not.toHaveBeenCalled();
-  await act(() => button("Edit project").click());
+  await pick("More for Payments", "Edit project");
   await act(() => type("Previous draft"));
   await act(() => { type("Latest reviewed scope"); const save = button("Save project"); save.click(); save.click(); });
   expect(spy.patchProject).toHaveBeenCalledExactlyOnceWith("p1", { description: "Latest reviewed scope" });
@@ -161,7 +174,7 @@ it("does not overwrite a teammate's updated metadata while saving a project desc
     return found;
   };
   await act(() => show({ ...row, status: "planned" }));
-  await act(() => button("Edit project").click());
+  await pick("More for Payments", "Edit project");
   const description = root.querySelector<HTMLTextAreaElement>('textarea[placeholder="What this project delivers and for whom"]');
   if (!description) throw new Error("Missing project description");
   await act(() => {
@@ -216,8 +229,8 @@ it.each(["title", "description"] as const)("changes only the edited Portal miles
   try {
     await act(() => render(h(ProjectSheet, { row, initialTab: "milestones", tasks: [], today: "2026-12-08", onClose: () => {}, onChanged: async () => {} }), root));
     await advance(0);
-    const edit = must(root.querySelector<HTMLButtonElement>('[aria-label="Edit Original milestone"]'), "edit");
-    await act(() => edit.click());
+    // Edit and Delete sit in the milestone row's "More for …" menu, next to Close.
+    await pick("More for Original milestone", "Edit");
     const save = must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save milestone"), "save");
     const initiallyDisabled = save.disabled;
     if (field === "title") stored = { ...stored, description: "Teammate notes", dueDate: "2027-01-12", status: "closed" };
@@ -447,7 +460,8 @@ it.each(["updates", "milestones"] as const)("cancels the old %s delete when the 
       initialTab:tab, tasks:[], today:"2026-12-08", onClose:() => {}, onChanged:async () => {} }), h(ConfirmHost, {})), root));
     await advance(0);
   };
-  const choose = () => act(() => root.querySelector<HTMLButtonElement>('button[aria-label^="Delete "]')!.click());
+  const choose = () => tab === "updates" ? act(() => root.querySelector<HTMLButtonElement>('button[aria-label^="Delete "]')!.click())
+    : pick("More for Milestone", "Delete");
   const confirm = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === (tab === "updates" ? "Delete check-in" : "Delete milestone"));
   await draw("p1");
   try {
@@ -549,10 +563,12 @@ it("keeps the selected project tab consistent when Access is unavailable", async
   await show(false, "access");
   expect(access()).toBeNull();
   await show(true);
-  const tab = [...root.querySelectorAll('[role="tab"]')].find(b => b.textContent?.trim() === "Access");
-  if (!(tab instanceof HTMLButtonElement)) throw new Error("Missing Access tab");
-  await act(() => { tab.click(); });
+  const accessTab = () => [...root.querySelectorAll('[role="tab"]')].find(b => b.textContent?.trim() === "Access");
+  // Access is a tab only while it is open; the sheet's "More" menu opens it.
+  expect(accessTab()).toBeUndefined();
+  await pick("More for Payments", "Who has access");
   expect(access()).not.toBeNull();
+  expect(accessTab()?.getAttribute("aria-selected")).toBe("true");
   await show(false);
   expect(access()).toBeNull();
   expect(overview()?.getAttribute("aria-selected")).toBe("true");
@@ -647,7 +663,7 @@ it("waits for a composed project description before saving shared metadata", asy
     return found;
   };
   await act(() => render(h(ProjectSheet, { row, initialTab: "overview", tasks: [], today: "2026-12-08", onClose: () => {}, onChanged: async () => {} }), root));
-  await act(() => button("Edit project").click());
+  await pick("More for Payments", "Edit project");
   const field = root.querySelector<HTMLTextAreaElement>('textarea[placeholder="What this project delivers and for whom"]');
   if (!field) throw new Error("Missing project description");
   const input = (description: string) => { field.value = description; field.dispatchEvent(new Event("input", { bubbles: true })); };
@@ -710,10 +726,11 @@ it.each(["new", "existing"] as const)("keeps an unsaved %s milestone on incident
   await act(() => render(h(ProjectSheet, { row, initialTab: "milestones", tasks: [], today, onClose: () => {}, onChanged: async () => {} }), root));
   const editor = () => [...root.querySelectorAll('[role="dialog"]')].find(el => el.getAttribute("aria-label") === (kind === "new" ? "New milestone in Planning" : "Edit Design review"));
   const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
-  const opener = () => kind === "new" ? button("New milestone") : root.querySelector<HTMLButtonElement>('button[aria-label="Edit Design review"]');
+  const opener = () => kind === "new" ? button("New milestone") : root.querySelector<HTMLButtonElement>('button[aria-label="More for Design review"]');
   const scrim = () => editor()?.previousElementSibling as HTMLElement | null;
   await vi.waitFor(() => expect(opener()).toBeTruthy());
-  await act(() => { opener()?.click(); });
+  if (kind === "new") await act(() => { opener()?.click(); });
+  else await pick("More for Design review", "Edit");
   const name = editor()?.querySelector<HTMLInputElement>('input[placeholder="Beta"]');
   const backdrop = scrim();
   const close = editor()?.querySelector<HTMLButtonElement>('button[aria-label="Close"]');
@@ -732,7 +749,8 @@ it.each(["new", "existing"] as const)("keeps an unsaved %s milestone on incident
   expect(editor()?.querySelector('input[placeholder="Beta"]')).toBe(name);
   await act(() => { button("Cancel")?.click(); });
   expect(editor()).toBeUndefined();
-  await act(() => { opener()?.click(); });
+  if (kind === "new") await act(() => { opener()?.click(); });
+  else await pick("More for Design review", "Edit");
   expect(editor()?.querySelector<HTMLInputElement>('input[placeholder="Beta"]')?.value).toBe(kind === "new" ? "" : "Design review");
   await act(() => { scrim()?.click(); });
   expect(editor()).toBeUndefined();
@@ -749,7 +767,7 @@ it.each([false, true])("does not incidentally dismiss a project metadata draft (
   const editor = () => root.querySelector('[role="dialog"][aria-label="Edit Payments"]');
   const field = () => editor()?.querySelector<HTMLTextAreaElement>("textarea");
   await act(() => render(h(ProjectSheet, { row, initialTab: "overview", tasks: [], today: "2026-12-08", onClose: () => {}, onChanged: async () => {} }), root));
-  await act(() => button("Edit project")?.click());
+  await pick("More for Payments", "Edit project");
   const input = field();
   const scrim = editor()?.previousElementSibling;
   if (!input || !(scrim instanceof HTMLElement) || !scrim.classList.contains("mini-scrim")) throw new Error("Missing editor controls");
@@ -769,7 +787,7 @@ it.each([false, true])("does not incidentally dismiss a project metadata draft (
   expect(input.value).toBe(text);
   await act(() => button("Cancel")?.click());
   expect(editor()).toBeNull();
-  await act(() => button("Edit project")?.click());
+  await pick("More for Payments", "Edit project");
   expect(field()?.value).toBe("");
   await act(() => editor()?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click());
   expect(editor()).toBeNull();
@@ -805,4 +823,31 @@ it("keeps a private project check-in draft after accidental dismissal", async ()
   await act(() => editor()?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click());
   expect(editor()).toBeNull();
   expect(spy.postCheckIn).not.toHaveBeenCalled();
+});
+
+it("keeps one primary in the Projects head and one calm action on each card", async () => {
+  spy.orgTasks.mockResolvedValueOnce([
+    { id: "t1", workspaceId: "ws_1", projectId: "p1", title: "Late and waiting", due: "2020-01-01", blockedBy: ["t9"], assignee: "user:u1" },
+  ] as never);
+  await act(async () => { render(h(Projects, {}), root); });
+  await advance(0);
+  const card = must(root.querySelector('article[aria-label="Payments"]'), "Payments card");
+  // The board is a normal button and there is no "Details" button: the name opens the details.
+  expect(card.querySelector("button.primary")).toBeNull();
+  expect([...card.querySelectorAll("button")].map(b => b.textContent?.trim())).not.toContain("Details");
+  expect(card.querySelector('button[title="Details"]')?.textContent).toContain("Payments");
+  // The most pressing pills, without the person's role (the sheet's sub line says it).
+  expect(card.textContent).toContain("1 overdue task");
+  expect(card.textContent).toContain("1 blocked");
+  expect(card.textContent).toContain("1 yours");
+  expect(card.textContent).not.toContain("Org admin");
+  // The other counts show because they are above zero.
+  expect(root.querySelector(".portal-stats")?.textContent).toContain("Overdue");
+  expect(root.querySelector(".portal-stats")?.textContent).toContain("Assigned to you");
+  // "New project" is the page's one primary; importing is one menu away.
+  const primaries = [...root.querySelectorAll<HTMLButtonElement>("button.primary")].map(b => b.textContent?.trim());
+  expect(primaries).toEqual(["New project"]);
+  expect([...root.querySelectorAll("button")].map(b => b.textContent?.trim())).not.toContain("Import project");
+  await pick("More actions", "Import project…");
+  expect(document.querySelector('[role="dialog"]')).not.toBeNull();
 });

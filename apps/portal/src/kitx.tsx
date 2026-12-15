@@ -1,7 +1,7 @@
 // Shared UI plumbing on top of @mini/kit: async data, toasts, confirm dialogs, small widgets.
-import { ComponentChildren } from "preact";
+import { ComponentChildren, Fragment } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { Badge, Button, Dialog, Empty, ErrorNote, Icon, IconButton, MenuItem, PageHead as KitPageHead, Pill, Popover, Skeleton, Toast, inShell, textPx } from "@mini/kit";
+import { Badge, Button, Dialog, Empty, ErrorNote, Icon, IconButton, MenuItem, MenuSep, PageHead as KitPageHead, Pill, Popover, Skeleton, Toast, inShell, textPx } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { PortalError, plainText, toPortalError } from "./host";
 import type { LiveScope } from "./live";
@@ -278,24 +278,30 @@ export function Note({ children, icon = "info", tone = "neutral" }: { children?:
   return <div role={tone === "warn" || tone === "err" ? "status" : undefined} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "9px var(--sp-3)", borderRadius: "var(--r-lg)", background: bg, color: fg, fontSize: 12.5 }}><Icon name={icon} size={14} /><div style={{ flex: 1 }}>{children}</div></div>;
 }
 
-/** One extra action behind a section head's "More actions" menu. */
-export interface PageHeadMoreItem { label: string; icon?: string; onClick: () => void }
+/** One extra action behind a "More" menu. `danger` marks a destructive row, `check` a row that is on, and `sep` draws a
+ *  separator before the row. */
+export interface PageHeadMoreItem { label: string; icon?: string; onClick: () => void; danger?: boolean; check?: boolean; sep?: boolean }
 type PageHeadProps = Parameters<typeof KitPageHead>[0] & {
   /** Less used actions. When given, one "More actions" button follows `right` and opens them as a menu, so a section keeps
    *  one primary and at most two secondary actions in view. */
   more?: PageHeadMoreItem[];
 };
 
-/** The "More actions" button and its menu, anchored under the button. */
-function MoreActions({ items }: { items: PageHeadMoreItem[] }) {
+/** A "⋯" button and its menu of less used actions, anchored under the button (above it with `up`, for sheet footers).
+ *  `label` names the button and the menu ("More for Design review" on a row). Renders nothing without items. */
+export function MoreMenu({ items, label = "More actions", up }: { items: PageHeadMoreItem[]; label?: string; up?: boolean }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  if (!items.length) return null;
   return (
     <>
-      <IconButton icon="more" label="More actions" haspopup="menu" expanded={at !== null}
-        onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: r.right - 220, y: r.bottom + 4 }); }} />
+      <IconButton icon="more" label={label} haspopup="menu" expanded={at !== null}
+        onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: r.right - 220, y: up ? r.top - 4 : r.bottom + 4 }); }} />
       {at && (
-        <Popover x={Math.max(8, at.x)} y={at.y} width={220} label="More actions" onClose={() => setAt(null)}>
-          {items.map((m) => <MenuItem key={m.label} icon={m.icon} onClick={() => { setAt(null); m.onClick(); }}>{m.label}</MenuItem>)}
+        <Popover x={Math.max(8, at.x)} y={at.y} up={up} width={220} label={label} onClose={() => setAt(null)}>
+          {items.map((m) => <Fragment key={m.label}>
+            {m.sep && <MenuSep />}
+            <MenuItem icon={m.icon} danger={m.danger} check={m.check} onClick={() => { setAt(null); m.onClick(); }}>{m.label}</MenuItem>
+          </Fragment>)}
         </Popover>
       )}
     </>
@@ -305,7 +311,7 @@ function MoreActions({ items }: { items: PageHeadMoreItem[] }) {
 /** `right` plus the optional "More actions" menu after it. */
 function headRight(right: ComponentChildren, more: PageHeadMoreItem[] | undefined): ComponentChildren {
   if (!more?.length) return right;
-  return <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>{right}<MoreActions items={more} /></div>;
+  return <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>{right}<MoreMenu items={more} /></div>;
 }
 
 /** A section's head. Standalone it is the kit's PageHead. In Mini's shell the header already shows the section (Shell
