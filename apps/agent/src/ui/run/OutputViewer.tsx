@@ -99,6 +99,9 @@ function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: Ou
   const [text, setText] = useState("");
   const [page, setPage] = useState<ReadOutputResult | null | undefined>(undefined);
   const [pageReadFailed, setPageReadFailed] = useState(false);
+  const [retryingPage, setRetryingPage] = useState(false);
+  const pageRetryFlight = useRef(false);
+  const outputRegion = useRef<HTMLDivElement>(null);
   const [failedJump, setFailedJump] = useState<number>();
   const retryingJump = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -158,12 +161,26 @@ function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: Ou
     return request;
   };
   const loadMore = async () => {
-    if (!alive.current || gone.current) return;
+    if (!alive.current || gone.current) return false;
     setBusy(true);
     setPageReadFailed(false);
-    try { await more(); }
-    catch { if (alive.current) setPageReadFailed(true); }
+    try { return (await more()) >= 0; }
+    catch { if (alive.current) setPageReadFailed(true); return false; }
     finally { if (alive.current) setBusy(false); }
+  };
+  const retryPage = async (from: EventTarget | null) => {
+    if (!alive.current || gone.current || !pageReadFailed || pageRetryFlight.current) return;
+    pageRetryFlight.current = true;
+    setRetryingPage(true);
+    const trigger = from instanceof HTMLButtonElement && from.ownerDocument.activeElement === from ? from : undefined;
+    try {
+      if (await loadMore() && alive.current && trigger && trigger.ownerDocument.activeElement === trigger) {
+        outputRegion.current?.focus({ preventScroll: true });
+      }
+    } finally {
+      pageRetryFlight.current = false;
+      if (alive.current) setRetryingPage(false);
+    }
   };
   useEffect(() => { void loadMore(); }, [outputRef]);
 
@@ -276,7 +293,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: Ou
         <IconSwapButton icon="copy" activeIcon="check" label={page?.remaining ? "Copy what is loaded" : "Copy output"} activeLabel="Copied" size={14} disabled={!text.length} onClick={() => copyText(shown, () => alive.current && loaded.current.text === text)}>Copy</IconSwapButton>
         <Button onClick={close}>Close</Button>
       </>}>
-      <div class="out-viewer" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0 }}>
+      <div ref={outputRegion} class="out-viewer" role="group" aria-label="Saved output" tabIndex={-1} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0 }}>
         <div class="out-search" role="search" style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)" }}>
           <Icon name="search" size={13} color="var(--muted)" />
           <input ref={searchInput} class="inp" type="search" aria-label="Search the full output" placeholder="Search the full output" value={query} disabled={page === null} spellcheck={false} autoComplete="off" style={{ flex: 1, minWidth: 0 }}
@@ -309,7 +326,10 @@ function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: Ou
           retryingJump.current = true;
           void jump(failedJump, currentFound.query, event.currentTarget as HTMLButtonElement, true).finally(() => { retryingJump.current = false; });
         }}>{busy ? "Retrying…" : "Retry jump"}</Button></Banner>}
-        {pageReadFailed && <Banner tone="warn" role="alert">Could not read the output. <Button size="sm" onClick={() => void loadMore()}>Retry output</Button></Banner>}
+        {(pageReadFailed || retryingPage) && <Banner tone="warn" role={retryingPage ? "status" : "alert"}>
+          {retryingPage ? "Checking this output page…" : "Could not read the output."}{" "}
+          <Button size="sm" busy={retryingPage} onClick={event => void retryPage(event.currentTarget)}>Retry output</Button>
+        </Banner>}
         {page === null ? (
           <div class="muted" role="status">This output is no longer kept.</div>
         ) : page === undefined ? (
@@ -328,7 +348,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose, masked }: Ou
           <div ref={body} class="out-body">
             <pre class="out-text">{hit < 0 ? shown : <>{lines.slice(0, hit).join("\n")}{hit > 0 ? "\n" : ""}<mark class="out-focus" tabIndex={-1}>{lines[hit]}</mark>{hit < lines.length - 1 ? "\n" : ""}{lines.slice(hit + 1).join("\n")}</>}</pre>
             {page && !pageReadFailed && page.remaining > 0 && (
-              <AutoChunkSentinel enabled={!busy} root={body.current} rootMargin="360px 0px" onReach={loadMore} />
+              <AutoChunkSentinel enabled={!busy} root={body.current} rootMargin="360px 0px" onReach={() => void loadMore()} />
             )}
           </div>
         )}

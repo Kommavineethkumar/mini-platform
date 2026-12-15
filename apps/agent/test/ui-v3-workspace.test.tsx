@@ -835,6 +835,49 @@ it.each(["first", "next"] as const)("retries the %s page of Agent output without
   expect(store.set).not.toHaveBeenCalled();
 });
 
+it.each(["first", "next"] as const)("keeps exact focused Retry through a failed %s-page recheck", async failedPage => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const prefix = "first page ".padEnd(20_000, "x");
+  const output = prefix + "last page";
+  let finish!: (s: string) => void;
+  let refuse!: (e: Error) => void;
+  const hold = () => new Promise<string>((yes, no) => { finish = yes; refuse = no; });
+  const get = vi.fn<() => Promise<string>>().mockResolvedValue(output);
+  if (failedPage === "next") get.mockResolvedValueOnce(output);
+  get.mockRejectedValueOnce(new Error("Initial failed page")).mockImplementationOnce(hold).mockImplementationOnce(hold);
+  const store = { get: <T,>() => get() as Promise<T>, set: vi.fn(async () => {}) };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:focused-retry" title="Saved page fixture" onClose={() => {}} />, root));
+  const sheet = () => must(byLabel("Full output of Saved page fixture"));
+  const button = (text: string) => [...sheet().querySelectorAll("button")].find(el => el.textContent?.includes(text));
+  const visible = () => sheet().querySelector(".out-text")?.textContent;
+  if (failedPage === "next") {
+    await vi.waitFor(() => expect(visible()).toBe(prefix));
+    await click(button("Load more"));
+  }
+  const retry = await vi.waitFor(() => must(button("Retry output")));
+  const failedReads = failedPage === "first" ? 1 : 2;
+  retry.focus();
+  await act(() => { retry.click(); retry.click(); });
+  expect(document.activeElement).toBe(retry);
+  expect(retry.getAttribute("aria-busy")).toBe("true");
+  await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(failedReads + 1));
+  expect(visible()).toBe(failedPage === "first" ? undefined : prefix);
+  await act(async () => { refuse(new Error("Still unavailable")); });
+  await vi.waitFor(() => expect(retry.getAttribute("aria-busy")).not.toBe("true"));
+  expect(button("Retry output")).toBe(retry);
+  expect(document.activeElement).toBe(retry);
+  await act(() => retry.click());
+  const search = must(byLabel<HTMLInputElement>("Search the full output", sheet()));
+  if (failedPage === "next") search.focus();
+  await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(failedReads + 2));
+  await act(async () => { finish(output); });
+  await vi.waitFor(() => expect(visible()).toBe(failedPage === "first" ? prefix : output));
+  expect(document.activeElement).toBe(failedPage === "first" ? sheet().querySelector('[aria-label="Saved output"]') : search);
+  expect(button("Retry output")).toBeUndefined();
+  expect(get).toHaveBeenCalledTimes(failedReads + 2);
+  expect(store.set).not.toHaveBeenCalled();
+});
+
 it.each(["first", "next"] as const)("makes saved-output search usable after a %s-page failure", async (failedPage) => {
   const { OutputViewer } = await import("../src/ui/run/OutputViewer");
   const output = `${"x\n".repeat(10_000)}search target in the output\n${"z\n".repeat(10_000)}`;
