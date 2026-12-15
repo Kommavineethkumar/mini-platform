@@ -148,7 +148,7 @@ export function useAutoChunk(total: number, opts: AutoChunkOptions = {}): AutoCh
 
   const ensureShown = useCallback((count: number) => {
     if (disabled) return;
-    setLimit((prev) => (count > prev ? count : prev));
+    setLimit((prev) => Math.max(count, prev));
   }, [disabled]);
 
   const sentinelRef = useScrollAhead(loadMore, {

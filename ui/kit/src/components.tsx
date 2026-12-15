@@ -794,8 +794,7 @@ const isEditable = (t: EventTarget | null): boolean => t instanceof HTMLElement 
 const escapeScopes: { el: HTMLElement | null }[] = [];
 // A pre-mounted sidebar can become inert without unmounting its document listener.
 function topEscapeScope() {
-  for (let i = escapeScopes.length - 1; i >= 0; i--) {
-    const scope = escapeScopes[i]!;
+  for (const scope of [...escapeScopes].reverse()) {
     if (scope.el && !scope.el.closest("[inert]")) return scope;
   }
 }
