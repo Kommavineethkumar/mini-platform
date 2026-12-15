@@ -1,9 +1,9 @@
 import "@mini/kit";
-import { Banner, Button, Chip, ChipGroup, EmptyPanel, Icon, IconSwapButton, ProgressRing, Range, inShell } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, IconButton, IconSwapButton, MenuItem, Popover, ProgressRing, Range, inShell } from "@mini/kit";
 import { mini, type VaultItemMeta } from "@mini/sdk";
 import { render } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { entropy, filterItems, generatePassphrase, generatePassword, groups, passphraseEntropy, strength, type Filter, type Group, type Item } from "./core";
+import { entropy, filterItems, generatePassphrase, generatePassword, groups, kindLabel, passphraseEntropy, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
 import { WAIT_HINT_MS, refusalMessage, refusalOf } from "./approval";
 import { clearCopied, copyText } from "./clipboard";
 import "./styles.css";
@@ -21,9 +21,20 @@ const appItems = (items: VaultItemMeta[]): Item[] => items.map(item => ({
   username: item.username,
   hasTotp: item.hasTotp ?? false,
 }));
-const filters: [Filter, string][] = [["all", "All"], ["login", "Logins"], ["api_key", "API Keys"], ["note", "Notes"], ["totp", "2FA"]];
+const filters: [Filter, string][] = [["all", "All"], ["login", "Logins"], ["api_key", "API keys"], ["note", "Secure notes"], ["totp", "2FA"]];
+const filterLabel = Object.fromEntries(filters) as Record<Filter, string>;
 const labels: Record<Group, string> = { lower: "a–z", upper: "A–Z", digits: "0–9", symbols: "Symbols" };
 const groupOrder: Group[] = ["lower", "upper", "digits", "symbols"];
+const MENU_WIDTH = 220;
+// The generator folds away by default; whether the person left it open is remembered on this device. Storage can throw
+// in a sandboxed frame, so both ways are guarded.
+const GEN_OPEN_KEY = "vault.generatorOpen";
+function readGenOpen(): boolean {
+  try { return localStorage.getItem(GEN_OPEN_KEY) === "1"; } catch { return false; }
+}
+function storeGenOpen(open: boolean) {
+  try { localStorage.setItem(GEN_OPEN_KEY, open ? "1" : "0"); } catch { /* not stored: it opens closed next time */ }
+}
 
 interface GeneratedStore {
   secret: string;
@@ -38,7 +49,7 @@ function UseGeneratedButton({ store, onUse }: { store: GeneratedStore; onUse: (s
     store.listeners.add(fn);
     return () => { store.listeners.delete(fn); };
   }, [store]);
-  return <button type="button" class="use-generated" disabled={!store.secret} onClick={() => onUse(store.secret)}>Use generated · {store.rating}</button>;
+  return <button type="button" class="use-generated" disabled={!store.secret} title={`Fill in a strong generated password · ${store.rating}`} onClick={() => onUse(store.secret)}>Suggest password</button>;
 }
 
 function TotpCard({ itemId, waitingOn, onCopy, onMessage }: {
@@ -90,12 +101,11 @@ function TotpCard({ itemId, waitingOn, onCopy, onMessage }: {
   const formattedCode = liveCode?.code.length === 8 ? `${liveCode.code.slice(0, 4)} ${liveCode.code.slice(4)}` : liveCode ? `${liveCode.code.slice(0, 3)} ${liveCode.code.slice(3)}` : "";
 
   return <div class="totp-card">
-    <div class="totp-heading">
-      <strong>Two-factor code</strong>
-      {liveCode?.code && <ProgressRing done={liveCode.secondsRemaining} total={liveCode.period} size={34} label={`${liveCode.secondsRemaining} seconds remaining`} />}
-    </div>
     {liveCode?.code ? <>
-      <div class="totp-code" aria-live="polite">{formattedCode}</div>
+      <div class="totp-heading">
+        <div class="totp-code" aria-live="polite">{formattedCode}</div>
+        <ProgressRing done={liveCode.secondsRemaining} total={liveCode.period} size={34} label={`${liveCode.secondsRemaining} seconds remaining`} />
+      </div>
       <div class="totp-actions">
         <span>{liveCode.secondsRemaining}s remaining</span>
         <IconSwapButton icon="copy" activeIcon="check" label="Copy 2FA code" activeLabel="Copied" kind="ghost" onClick={() => onCopy(liveCode.code)}>Copy code</IconSwapButton>
@@ -171,9 +181,10 @@ function PasswordGenerator({ store, hideSignal, onCopy, onMessage }: {
     setSelected(current => current.includes(group) ? (current.length === 1 ? current : current.filter(g => g !== group)) : [...current, group]);
   }
 
-  return <aside class="studio" aria-labelledby="studio-title">
+  const charSummary = selected.length === groupOrder.length ? "All types" : groupOrder.filter(g => selected.includes(g)).map(g => labels[g]).join(", ");
+
+  return <aside class="studio" aria-label="Password generator">
     <div class="studio-head">
-      <h2 id="studio-title">Password generator</h2>
       <div class="segments" role="group" aria-label="Generator type">
         <button type="button" class={mode === "password" ? "active" : ""} aria-pressed={mode === "password"} onClick={() => setMode("password")}>Password</button>
         <button type="button" class={mode === "phrase" ? "active" : ""} aria-pressed={mode === "phrase"} onClick={() => setMode("phrase")}>Passphrase</button>
@@ -194,7 +205,13 @@ function PasswordGenerator({ store, hideSignal, onCopy, onMessage }: {
         <Range label={mode === "password" ? "Password length" : "Words"} min={mode === "password" ? 8 : 3} max={mode === "password" ? 64 : 10} value={mode === "password" ? length : count} onInput={v => mode === "password" ? setLength(v) : setCount(v)} />
       </div>
 
-      {mode === "password" && <fieldset class="char-sets">
+      <div class="strength" title={`${bits.toFixed(1)} bits of entropy`}>
+        <Chip tone={rating === "Excellent" || rating === "Strong" ? "ok" : "neutral"}>{rating}</Chip>
+      </div>
+    </div>
+
+    {mode === "password" && <Disclosure id="vault-gen-chars" title="Characters" sub={charSummary}>
+      <fieldset class="char-sets">
         <legend class="sr-only">Include characters</legend>
         <div class="checks">
           {groupOrder.map(group => <label key={group}>
@@ -202,13 +219,8 @@ function PasswordGenerator({ store, hideSignal, onCopy, onMessage }: {
             <span>{labels[group]}</span>
           </label>)}
         </div>
-      </fieldset>}
-
-      <div class="strength">
-        <span class="mono">{bits.toFixed(1)} bits</span>
-        <Chip tone={rating === "Excellent" || rating === "Strong" ? "ok" : "neutral"}>{rating}</Chip>
-      </div>
-    </div>
+      </fieldset>
+    </Disclosure>}
   </aside>;
 }
 
@@ -230,7 +242,13 @@ export function App() {
   };
   const savePending = useRef(false);
   const [formError, setFormError] = useState("");
+  const [userDetailsOpen, setDetailsOpen] = useState(false);
+  // The rare login fields fold under "More details", which opens itself while one of them holds a value or a save failed.
+  const detailsOpen = userDetailsOpen || !!form.totpSecret || !!form.notes || !!formError;
   const [saving, setSaving] = useState(false);
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
+  const [genOpen, setGenOpen] = useState(readGenOpen);
+  const setGenOpenAndStore = (open: boolean) => { setGenOpen(open); storeGenOpen(open); };
   const [deleteReview, paintDeleteReview] = useState<{ id: string }>();
   const reviewedDelete = useRef<typeof deleteReview>();
   const pendingDeletes = useRef(new Set<string>());
@@ -352,25 +370,51 @@ export function App() {
     } finally { pendingDeletes.current.delete(id); }
   }
 
-  function startCreate() { setForm(blankForm()); setFormError(""); setNewKind("login"); setFormOpen(true); }
+  function startCreate() { setForm(blankForm()); setFormError(""); setDetailsOpen(false); setNewKind("login"); setFormOpen(true); }
+  function closeForm() { setFormOpen(false); setForm(blankForm()); }
 
-  const stateLabel = vault.status === "connecting" ? (waiting ? "Waiting for approval" : "Connecting") : vault.status === "unlocked" ? "Vault unlocked" : vault.status === "locked" ? "Vault locked" : vault.status === "declined" ? "Not allowed" : "Preview mode";
+  function openMenu(e: MouseEvent) {
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setMenuAt(menuAt ? null : { x: rect.right - MENU_WIDTH, y: rect.bottom + 4 });
+  }
+  function toggleGenerator() {
+    const next = !genOpen;
+    setGenOpenAndStore(next);
+    if (!next) return;
+    // After the menu has closed and handed focus back, take the person to the generator they asked for.
+    setTimeout(() => {
+      const head = document.getElementById("vault-gen-btn");
+      head?.scrollIntoView?.({ block: "nearest" });
+      head?.focus();
+    }, 0);
+  }
+
+  const stateLabel = vault.status === "connecting" ? (waiting ? "Waiting for approval" : "Connecting") : vault.status === "unlocked" ? "Vault unlocked" : vault.status === "locked" ? "Vault locked" : vault.status === "declined" ? "Not allowed in Mini" : "Running outside Mini";
   const activeTitle = detail ? detail.name : formOpen ? "New item" : filters.find(([value]) => value === filter)?.[1] ?? "All";
   useEffect(() => { try { mini.ui?.setTitle?.(activeTitle, "Vault"); } catch { /* not hosted */ } }, [activeTitle]);
 
-  const notice = vault.status === "locked" ? { title: "Your vault is locked", body: "Unlock it in Mini Settings → Vault, then refresh here." }
+  const notice = vault.status === "locked" ? { title: "Your vault is locked", body: "Unlock it in Mini Settings → Vault, then choose Refresh." }
     : vault.status === "declined" ? { title: vault.expired ? "Nobody answered in Mini" : "Mini didn't open your vault", body: vault.expired ? "Mini asked before Vault could read your items, and the request timed out." : "You didn't allow Vault to read your items. Try again and choose Allow when Mini asks." }
     : vault.status === "connecting" && waiting ? { title: "Waiting for your approval in Mini", body: "Mini asks before Vault reads your items. Open Requests in Mini and choose Allow." }
     : vault.status === "connecting" ? { title: "Connecting to Mini", body: "Checking for your saved items…" }
     : { title: "Running outside the vault", body: "Open this app in Mini to browse and manage saved items." };
-  const status = <div class="status"><span class={`dot ${vault.status}`} />{stateLabel}</div>;
+  const status = <div class="status" title={stateLabel}><span class={`dot ${vault.status}`} aria-hidden="true" /><span class="sr-only">{stateLabel}</span></div>;
+  // One banner at a time: something that just went wrong, else why the vault cannot be read, else a pending approval.
+  const banner = message ? <Banner key="message" role="status" onDismiss={() => setMessage("")}>{message}</Banner>
+    : vault.status !== "unlocked" ? <Banner key="state" role="status" icon={vault.status === "locked" ? "lock" : "shield"} title={notice.title}
+      action={vault.status === "declined" ? <Button size="sm" onClick={() => { setVault({ status: "connecting", items: [] }); void refresh(); }}>Try again</Button>
+        : vault.status === "locked" ? <Button size="sm" onClick={() => void refresh()}>Refresh</Button> : undefined}>
+      {notice.body}
+    </Banner>
+    : waiting ? <Banner key="waiting" role="status">Waiting for your approval in Mini. Open Requests in Mini and choose Allow.</Banner> : null;
+  const hasItems = vault.status === "unlocked" && vault.items.length > 0;
+  const chips = visibleFilters(vault.items, filter);
 
   return <main class={`shell${embedded ? " embedded" : ""}`}>
     {!embedded && <header class="top">
       <div class="brand">
         <Icon name="lock" size={14} />
         <span>Vault</span>
-        <span class="sr-only">VAULT</span>
       </div>
       {status}
     </header>}
@@ -381,42 +425,38 @@ export function App() {
     <div class="layout">
       <section class="library" aria-labelledby="library-title">
         <div class="section-heading">
-          <h2 id="library-title">Items <span class="count">{vault.status === "unlocked" ? vault.items.length : "—"}</span></h2>
+          <h2 id="library-title">Items {hasItems && <span class="count">{vault.items.length}</span>}</h2>
           <div class="heading-actions">
             {embedded && status}
-            <Button kind="ghost" icon="refresh" onClick={() => void refresh()}>Refresh</Button>
-            <Button kind="primary" icon="plus" class="new-item" onClick={startCreate} disabled={vault.status !== "unlocked"}>New item</Button>
+            {hasItems && !formOpen && <Button kind="primary" icon="plus" class="new-item" onClick={startCreate}>New item</Button>}
+            <IconButton icon="more" label="More" haspopup="menu" expanded={!!menuAt} onClick={openMenu} />
           </div>
         </div>
+        {menuAt && <Popover x={menuAt.x} y={menuAt.y} width={MENU_WIDTH} label="Vault" onClose={() => setMenuAt(null)}>
+          <MenuItem icon="refresh" onClick={() => { setMenuAt(null); void refresh(); }}>Refresh</MenuItem>
+          <MenuItem icon="key" check={genOpen} onClick={() => { setMenuAt(null); toggleGenerator(); }}>Password generator</MenuItem>
+        </Popover>}
 
-        {vault.status !== "unlocked" && (
-          <Banner role="status" icon={vault.status === "locked" ? "lock" : "shield"} title={notice.title}
-            action={vault.status === "declined" ? <Button size="sm" onClick={() => { setVault({ status: "connecting", items: [] }); void refresh(); }}>Try again</Button> : undefined}>
-            {notice.body}
-          </Banner>
-        )}
+        {banner}
 
-        {waiting && vault.status === "unlocked" && <Banner role="status">Waiting for your approval in Mini. Open Requests in Mini and choose Allow.</Banner>}
-        {message && <Banner role="status">{message}</Banner>}
-
-        <div class="find">
+        {hasItems && <div class="find">
           <label class="search">
             <Icon name="search" size={14} />
             <span class="sr-only">Search vault</span>
             <input type="search" placeholder="Search items…" value={query} onInput={e => setQuery(e.currentTarget.value)} />
           </label>
-          <ChipGroup label="Filter vault items">
-            {filters.map(([value, label]) => <Chip key={value} pressed={filter === value} onClick={() => setFilter(value)}>{label}</Chip>)}
-          </ChipGroup>
-        </div>
+          {chips.length > 1 && <ChipGroup label="Filter vault items">
+            {chips.map(value => <Chip key={value} pressed={filter === value} onClick={() => setFilter(value)}>{filterLabel[value]}</Chip>)}
+          </ChipGroup>}
+        </div>}
 
-        {formOpen && <section class="create-card" aria-labelledby="create-title">
+        {formOpen && <section class="create-card" aria-labelledby="create-title" onKeyDown={e => { if (e.key === "Escape") closeForm(); }}>
           <div class="card-head">
             <h2 id="create-title">New item</h2>
-            <button type="button" class="close" aria-label="Close new item form" onClick={() => { setFormOpen(false); setForm(blankForm()); }}>×</button>
+            <IconButton icon="x" label="Close new item form" onClick={closeForm} />
           </div>
           <div class="segments kind-picker" role="group" aria-label="Item type">
-            {([["login", "Login"], ["api_key", "API Key"], ["note", "Secure Note"]] as [NewKind, string][]).map(([kind, label]) => (
+            {([["login", "Login"], ["api_key", "API key"], ["note", "Secure note"]] as [NewKind, string][]).map(([kind, label]) => (
               <button type="button" class={newKind === kind ? "active" : ""} aria-pressed={newKind === kind} onClick={() => { setNewKind(kind); setFormError(""); }}>{label}</button>
             ))}
           </div>
@@ -431,8 +471,10 @@ export function App() {
                   <UseGeneratedButton store={generatedStore} onUse={password => setForm(current => ({ ...current, password }))} />
                 </div>
               </label>
-              <label class="field">2FA TOTP secret <span class="optional">Optional</span><input type="password" autoComplete="off" value={form.totpSecret} onInput={e => setForm(current => ({ ...current, totpSecret: e.currentTarget.value }))} placeholder="Base32 or otpauth://totp/..." /><small>Paste a Base32 secret or a complete otpauth://totp/ URI.</small></label>
-              <label class="field">Notes <span class="optional">Optional</span><textarea value={form.notes} onInput={e => setForm(current => ({ ...current, notes: e.currentTarget.value }))} rows={3} /></label>
+              <Disclosure id="vault-more-details" title="More details" sub="2FA setup key, notes" open={detailsOpen} onToggle={setDetailsOpen}>
+                <label class="field">2FA setup key<input type="password" autoComplete="off" value={form.totpSecret} onInput={e => setForm(current => ({ ...current, totpSecret: e.currentTarget.value }))} placeholder="Setup key (Base32) or otpauth:// link" /><small>The key or link from the site's 2FA setup page.</small></label>
+                <label class="field">Notes<textarea value={form.notes} onInput={e => setForm(current => ({ ...current, notes: e.currentTarget.value }))} rows={3} /></label>
+              </Disclosure>
             </>}
             {newKind === "api_key" && <>
               <label class="field">Provider<input required value={form.provider} onInput={e => setForm(current => ({ ...current, provider: e.currentTarget.value }))} placeholder="e.g. OpenAI" /></label>
@@ -441,7 +483,6 @@ export function App() {
             {newKind === "note" && <label class="field">Secure note<textarea required value={form.text} onInput={e => setForm(current => ({ ...current, text: e.currentTarget.value }))} rows={4} /></label>}
             {formError && <p class="error" role="alert">{formError}</p>}
             <div class="form-actions">
-              <Button kind="ghost" onClick={() => { setFormOpen(false); setForm(blankForm()); }}>Cancel</Button>
               <Button kind="primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Save item"}</Button>
             </div>
           </form>
@@ -454,25 +495,25 @@ export function App() {
                 <span class="item-icon"><Icon name={item.kind === "login" ? "globe" : item.kind === "api_key" ? "key" : "note"} size={15} /></span>
                 <span class="item-text">
                   <strong>{item.name}</strong>
-                  <small>{item.site || item.username || item.kind.replace("_", " ")}</small>
+                  <small>{item.site || item.username || kindLabel(item.kind)}</small>
                 </span>
                 {item.hasTotp && <Chip size="sm" icon="clock">2FA</Chip>}
                 <Icon name="right" size={13} />
               </button>
             </div>)}
-          </div> : <EmptyPanel size="compact" icon={vault.items.length ? "search" : "lock"}
+          </div> : (vault.items.length > 0 || !formOpen) && <EmptyPanel size="compact" icon={vault.items.length ? "search" : "lock"}
             title={vault.items.length ? "No matches found" : "Your vault is ready for its first item"}
             body={vault.items.length ? "Try another search or filter." : "Save logins, API keys, and secure notes in your encrypted vault."}
-            action={vault.items.length ? undefined : { label: "Add first item", icon: "plus", onClick: startCreate }} />)}
+            action={vault.items.length ? undefined : { label: "New item", icon: "plus", onClick: startCreate }} />)}
 
-          {detail && <section class="detail" aria-label="Item details">
+          {detail && <section class="detail" aria-label="Item details" onKeyDown={e => { if (e.key === "Escape") setDetail(null); }}>
             <span class="sr-only">ITEM DETAILS</span>
-            <button type="button" class="close" aria-label="Close item details" onClick={() => setDetail(null)}>×</button>
+            <span class="detail-close"><IconButton icon="x" label="Close item details" onClick={() => setDetail(null)} /></span>
             <div class="detail-head">
               <span class="item-icon lg" aria-hidden="true"><Icon name={detail.kind === "login" ? "globe" : detail.kind === "api_key" ? "key" : "note"} size={16} /></span>
               <div class="detail-title">
                 <h3>{detail.name}</h3>
-                <p>{detail.site || detail.kind.replace("_", " ")}{detail.username ? ` · ${detail.username}` : ""}</p>
+                <p>{kindLabel(detail.kind)}{detail.hasTotp && <Chip size="sm" icon="clock">2FA</Chip>}</p>
               </div>
             </div>
             <dl class="fields">
@@ -481,17 +522,12 @@ export function App() {
               <div>
                 <dt>{detail.kind === "api_key" ? "Key" : detail.kind === "note" ? "Note" : "Password"}</dt>
                 <dd class="mono masked">
-                  <span class="sr-only">Hidden; stored in the vault</span>
+                  <span class="sr-only">Hidden. Stays in the vault; Vault reads only names, sites and short-lived 2FA codes.</span>
                   <span aria-hidden="true">••••••••••••</span>
-                  <Chip tone="private" size="sm" icon="lock">Protected</Chip>
+                  <span class="masked-lock" title="Stays in the vault. Vault reads only names, sites and short-lived 2FA codes." aria-hidden="true"><Icon name="lock" size={12} /></span>
                 </dd>
               </div>
-              <div>
-                <dt>Type</dt>
-                <dd>{detail.kind === "api_key" ? "API key" : detail.kind === "note" ? "Secure note" : "Login"}{detail.hasTotp && <Chip size="sm" icon="clock">2FA</Chip>}</dd>
-              </div>
             </dl>
-            <p class="metadata-note"><Icon name="shield" size={13} /> Secrets stay in the vault; only metadata and short-lived 2FA codes are read here.</p>
             {detail.kind === "login" && detail.hasTotp && <TotpCard key={detail.id} itemId={detail.id} waitingOn={waitingOn} onCopy={copyAndReport} onMessage={setMessage} />}
             <div class="delete-area">
               {deleteReview?.id === detail.id
@@ -502,7 +538,9 @@ export function App() {
         </div>
       </section>
 
-      <PasswordGenerator store={generatedStore} hideSignal={hideSignal} onCopy={copyAndReport} onMessage={setMessage} />
+      <Disclosure id="vault-gen" title="Password generator" sub="Strong passwords and passphrases" open={genOpen} onToggle={setGenOpenAndStore}>
+        <PasswordGenerator store={generatedStore} hideSignal={hideSignal} onCopy={copyAndReport} onMessage={setMessage} />
+      </Disclosure>
     </div>
   </main>;
 }

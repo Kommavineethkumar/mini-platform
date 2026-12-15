@@ -4,6 +4,16 @@ export function filterItems(items: Item[], query: string, filter: Filter): Item[
   const q = query.trim().toLocaleLowerCase();
   return items.filter(item => (filter === "all" || (filter === "totp" ? item.hasTotp : item.kind === filter)) && [item.name, item.site, item.username].some(value => value?.toLocaleLowerCase().includes(q)));
 }
+export const kindLabel = (kind: string): string => kind === "login" ? "Login" : kind === "api_key" ? "API key" : "Secure note";
+const filterOrder: Filter[] = ["login", "api_key", "note", "totp"];
+// A chip is offered only when it would split the list (some items match, not all); the chosen one always stays.
+export function visibleFilters(items: Item[], selected: Filter): Filter[] {
+  return ["all", ...filterOrder.filter(f => {
+    if (f === selected) return true;
+    const n = items.filter(item => f === "totp" ? item.hasTotp : item.kind === f).length;
+    return n > 0 && n < items.length;
+  })];
+}
 export const groups = { lower: "abcdefghijklmnopqrstuvwxyz", upper: "ABCDEFGHIJKLMNOPQRSTUVWXYZ", digits: "0123456789", symbols: "!@#$%^&*()-_=+" };
 export type Group = keyof typeof groups;
 const words = "acorn amber anchor apple arch arrow aspen atlas bamboo bay beach birch bloom blue breeze brook cedar cherry cloud clover coral cove dawn dune elm ember fern field finch flame flint forest frost garden glade gold harbor hazel hill honey island ivy jade lake leaf lemon light maple meadow moon moss north ocean olive orbit otter pearl pine rain reed river robin rose sage shore sky snow stone sun tide willow".split(" ");

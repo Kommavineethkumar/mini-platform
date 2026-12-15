@@ -36,6 +36,13 @@ const press = (name: string) => {
   target.click();
 };
 const button = (name: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === name) as HTMLButtonElement | undefined;
+// The More menu renders in a portal on document.body, outside `host`.
+const anywhere = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button,[role=menuitem]")].find(b => b.textContent?.trim() === name);
+const isHidden = (selector: string) => document.querySelector(selector)?.hasAttribute("hidden");
+const found = <T,>(what: string, value: T | null | undefined): T => { if (!value) throw new Error(`no ${what}`); return value; };
+const clickOn = (selector: string) => found(selector, document.querySelector<HTMLElement>(selector)).click();
+const choose = (name: string) => found(`"${name}" menu row`, anywhere(name)).click();
+const escapeFrom = (target: Element) => target.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 const field = (name: string) => [...host.querySelectorAll<HTMLLabelElement>("label.field")].find(l => l.textContent?.startsWith(name));
 const input = (name: string) => field(name)?.querySelector<HTMLInputElement | HTMLTextAreaElement>("input,textarea")!;
 async function fill(name: string, value: string) {
@@ -47,6 +54,7 @@ async function fill(name: string, value: string) {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   mock.handlers = {};
   mock.locked = false;
   mock.items = [];
@@ -60,7 +68,11 @@ beforeEach(() => {
   mock.remove.mockImplementation(async (id: string) => { mock.items = mock.items.filter(item => item.id !== id); return { ok: true, id }; });
   mock.totp.mockImplementation(async () => ({ code: "123456", digits: 6, period: 30, secondsRemaining: 2 }));
 });
-afterEach(() => { render(null, host); vi.useRealTimers(); });
+afterEach(() => {
+  render(null, host);
+  vi.useRealTimers();
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+});
 
 it("creates a Login with TOTP, refreshes the list, and selects the new metadata", async () => {
   await act(async () => render(<App />, host));
@@ -70,7 +82,7 @@ it("creates a Login with TOTP, refreshes the list, and selects the new metadata"
   await fill("Site", "https://example.com");
   await fill("Username", "ava");
   await fill("Password", "S3cure!");
-  await fill("2FA TOTP secret", "JBSWY3DP");
+  await fill("2FA setup key", "JBSWY3DP");
   await act(async () => {
     press("Save item");
     await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
@@ -86,7 +98,7 @@ it("saves the current secure note once before the form repaints", async () => {
   mock.create.mockImplementation(() => new Promise(() => {}));
   await act(async () => render(<App />, host)); await flush();
   await act(() => press("New item"));
-  await act(() => press("Secure Note"));
+  await act(() => press("Secure note"));
   await fill("Name", "Fixture note");
   await fill("Secure note", "Earlier text");
   const note = input("Secure note");
@@ -108,10 +120,10 @@ it("clears entered secrets from the form while a save is still pending", async (
   await fill("Name", "Work");
   await fill("Site", "https://example.com");
   await fill("Password", "private-password");
-  await fill("2FA TOTP secret", "JBSWY3DP");
+  await fill("2FA setup key", "JBSWY3DP");
   await act(async () => button("Save item")!.click());
   expect(input("Password").value).toBe("");
-  expect(input("2FA TOTP secret").value).toBe("");
+  expect(input("2FA setup key").value).toBe("");
 });
 
 it("gives the typed values back when the save is refused, with the error shown", async () => {
@@ -121,12 +133,13 @@ it("gives the typed values back when the save is refused, with the error shown",
   await fill("Name", "Work");
   await fill("Site", "https://example.com");
   await fill("Password", "private-password");
-  await fill("2FA TOTP secret", "!!!");
+  await fill("2FA setup key", "!!!");
   await act(async () => { press("Save item"); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
   expect(host.querySelector('.error[role="alert"]')?.textContent).toContain("not valid Base32");
   expect(input("Name").value).toBe("Work");
   expect(input("Password").value).toBe("private-password");
-  expect(input("2FA TOTP secret").value).toBe("!!!");
+  expect(input("2FA setup key").value).toBe("!!!");
+  expect(host.querySelector("#vault-more-details-body")?.hasAttribute("hidden")).toBe(false);
 });
 
 it("reads the vault again when the person returns to the app, so a lock made elsewhere shows", async () => {
@@ -211,12 +224,16 @@ it("retires a canceled delete, requests one confirmed deletion, and keeps a late
   expect(host.querySelectorAll(".item")).toHaveLength(1);
 });
 
-it("shows locked-vault status and disables item creation", async () => {
+it("shows locked-vault status without item creation and offers Refresh in the banner", async () => {
   mock.locked = true;
   await act(async () => render(<App />, host)); await flush();
   expect(host.textContent).toContain("Your vault is locked");
-  expect(host.querySelector<HTMLButtonElement>(".heading-actions .btn.primary")?.disabled).toBe(true);
+  expect(host.querySelector(".heading-actions .btn.primary")).toBeNull();
   expect(button("Save item")).toBeUndefined();
+  expect(host.querySelector(".mini-banner")?.querySelector("button")?.textContent?.trim()).toBe("Refresh");
+  const calls = mock.listStatus.mock.calls.length;
+  await act(async () => press("Refresh")); await flush();
+  expect(mock.listStatus.mock.calls.length).toBe(calls + 1);
 });
 
 it("prefills a new login password from the generator studio", async () => {
@@ -224,7 +241,7 @@ it("prefills a new login password from the generator studio", async () => {
   await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Reveal generated secret"]')!.click());
   const generated = host.querySelector<HTMLInputElement>('[aria-label="Generated secret"]')!.value;
   await act(async () => press("New item"));
-  await act(async () => button("Use generated · Excellent")?.click());
+  await act(async () => button("Suggest password")?.click());
   expect(input("Password").value).toBe(generated);
 });
 
@@ -257,7 +274,7 @@ it("drops the Vault brand, hero and footer inside Mini's shell and titles the vi
 
 it("keeps the standalone brand header outside the shell", async () => {
   await act(async () => render(<App />, host)); await flush();
-  expect(host.querySelector(".top .brand")?.textContent).toContain("VAULT");
+  expect(host.querySelector(".top .brand")?.textContent?.trim()).toBe("Vault");
   expect(host.querySelector(".intro")).toBeTruthy();
 });
 
@@ -305,4 +322,129 @@ it("shows a denied approval on a save, a 2FA read and a delete in plain words", 
   await act(async () => button("Show 2FA code")?.click());
   await flush();
   expect(host.textContent).toContain("You didn't allow that in Mini");
+});
+
+it("keeps Refresh one More menu away", async () => {
+  mock.items = [{ id: "v1", name: "Work", kind: "login", site: "example.com", hasTotp: false }];
+  await act(async () => render(<App />, host)); await flush();
+  expect(button("Refresh")).toBeUndefined();
+  const calls = mock.listStatus.mock.calls.length;
+  expect(host.querySelector('[aria-label="More"]')?.getAttribute("aria-haspopup")).toBe("menu");
+  await act(async () => clickOn('[aria-label="More"]'));
+  await act(async () => choose("Refresh")); await flush();
+  expect(mock.listStatus.mock.calls.length).toBe(calls + 1);
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+});
+
+it("folds the generator but keeps every control reachable", async () => {
+  await act(async () => render(<App />, host)); await flush();
+  expect(isHidden("#vault-gen-body")).toBe(true);
+  await act(async () => clickOn("#vault-gen-btn"));
+  expect(isHidden("#vault-gen-body")).toBe(false);
+  expect(localStorage.getItem("vault.generatorOpen")).toBe("1");
+  expect(host.querySelector('[title="Generate again"]')).not.toBeNull();
+  expect(host.querySelector('[aria-label="Copy generated secret"]')).not.toBeNull();
+  expect(host.querySelector('input[type="range"]')).not.toBeNull();
+  expect(host.querySelector(".strength")?.getAttribute("title")).toMatch(/bits of entropy/);
+  expect(host.querySelectorAll(".strength .mini-chip")).toHaveLength(1);
+  expect(isHidden("#vault-gen-chars-body")).toBe(true);
+  expect(host.querySelector("#vault-gen-chars-btn")?.textContent).toContain("All types");
+  await act(async () => clickOn("#vault-gen-chars-btn"));
+  expect(isHidden("#vault-gen-chars-body")).toBe(false);
+  expect(host.querySelectorAll('.checks input[type="checkbox"]')).toHaveLength(4);
+  await act(async () => clickOn("#vault-gen-btn"));
+  expect(isHidden("#vault-gen-body")).toBe(true);
+  expect(localStorage.getItem("vault.generatorOpen")).toBe("0");
+});
+
+it("opens the generator from the More menu and remembers it is open", async () => {
+  await act(async () => render(<App />, host)); await flush();
+  await act(async () => clickOn('[aria-label="More"]'));
+  await act(async () => choose("Password generator"));
+  expect(isHidden("#vault-gen-body")).toBe(false);
+  render(null, host);
+  await act(async () => render(<App />, host)); await flush();
+  expect(isHidden("#vault-gen-body")).toBe(false);
+});
+
+it("shows four fields in the login form and keeps the 2FA key and notes one click away", async () => {
+  await act(async () => render(<App />, host)); await flush();
+  await act(async () => press("New item"));
+  expect(isHidden("#vault-more-details-body")).toBe(true);
+  expect(button("Cancel")).toBeUndefined();
+  expect([...host.querySelectorAll(".btn.primary")].map(b => b.textContent?.trim())).toEqual(["Save item"]);
+  await act(async () => clickOn("#vault-more-details-btn"));
+  expect(isHidden("#vault-more-details-body")).toBe(false);
+  await act(async () => clickOn('[aria-label="Close new item form"]'));
+  expect(host.querySelector(".create-card")).toBeNull();
+  await act(async () => press("New item"));
+  await act(async () => { escapeFrom(input("Name")); });
+  expect(host.querySelector(".create-card")).toBeNull();
+});
+
+it("shows search and filters only when they can narrow the list", async () => {
+  await act(async () => render(<App />, host)); await flush();
+  expect(host.querySelector('input[type="search"]')).toBeNull();
+  expect(host.querySelector('[aria-label="Filter vault items"]')).toBeNull();
+  expect([...host.querySelectorAll(".btn.primary")].map(b => b.textContent?.trim())).toEqual(["New item"]);
+  render(null, host);
+  const chips = () => [...host.querySelectorAll('[aria-label="Filter vault items"] .mini-chip')].map(c => c.textContent?.trim());
+  mock.items = [
+    { id: "v1", name: "Work", kind: "login", hasTotp: true },
+    { id: "v2", name: "Home", kind: "login", hasTotp: false },
+  ];
+  await act(async () => render(<App />, host)); await flush();
+  expect(host.querySelector('input[type="search"]')).not.toBeNull();
+  expect(chips()).toEqual(["All", "2FA"]);
+  render(null, host);
+  mock.items = [
+    { id: "v1", name: "Work", kind: "login", hasTotp: false },
+    { id: "v2", name: "Recovery", kind: "note", hasTotp: false },
+  ];
+  await act(async () => render(<App />, host)); await flush();
+  expect(chips()).toEqual(["All", "Logins", "Secure notes"]);
+  render(null, host);
+  mock.locked = true;
+  await act(async () => render(<App />, host)); await flush();
+  expect(host.querySelector('input[type="search"]')).toBeNull();
+});
+
+it("says each fact about an item once", async () => {
+  mock.items = [{ id: "v1", name: "Work", kind: "login", site: "example.com", username: "ava", hasTotp: true }];
+  await act(async () => render(<App />, host)); await flush();
+  await act(async () => clickOn(".item"));
+  const detail = found(".detail", host.querySelector(".detail"));
+  const text = detail.textContent ?? "";
+  expect(text.split("example.com")).toHaveLength(2);
+  expect(text.split("ava")).toHaveLength(2);
+  expect(text).not.toContain("Type");
+  expect(text).not.toContain("Protected");
+  expect([...detail.querySelectorAll(".mini-chip")].map(c => c.textContent?.trim())).toEqual(["2FA"]);
+  expect(button("Show 2FA code")).toBeDefined();
+  await act(async () => { escapeFrom(found("detail button", detail.querySelector("button"))); });
+  expect(host.querySelector(".detail")).toBeNull();
+});
+
+it("shows one banner at a time and lets the person dismiss a failure", async () => {
+  vi.useFakeTimers();
+  let allow: (value: unknown) => void = () => {};
+  mock.items = [{ id: "v1", name: "Work", kind: "login", site: "example.com", hasTotp: true }];
+  await act(async () => render(<App />, host)); await flush();
+  await act(async () => clickOn(".item"));
+  mock.totp.mockImplementationOnce(() => Promise.reject(Object.assign(new Error("x"), { code: "request_denied" })));
+  mock.listStatus.mockImplementationOnce(() => new Promise(resolve => { allow = resolve; }));
+  await act(async () => clickOn('[aria-label="More"]'));
+  await act(async () => choose("Refresh"));
+  await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+  expect(host.querySelectorAll(".mini-banner")).toHaveLength(1);
+  expect(host.textContent).toContain("Waiting for your approval in Mini");
+  await act(async () => press("Show 2FA code")); await flush();
+  expect(host.querySelectorAll(".mini-banner")).toHaveLength(1);
+  expect(host.textContent).toContain("You didn't allow that in Mini");
+  await act(async () => clickOn('.mini-banner [aria-label="Dismiss"]'));
+  expect(host.textContent).not.toContain("You didn't allow that in Mini");
+  expect(host.querySelectorAll(".mini-banner")).toHaveLength(1);
+  expect(host.textContent).toContain("Waiting for your approval in Mini");
+  await act(async () => { allow({ items: mock.items, locked: false }); await Promise.resolve(); await Promise.resolve(); });
+  expect(host.querySelector(".mini-banner")).toBeNull();
 });
