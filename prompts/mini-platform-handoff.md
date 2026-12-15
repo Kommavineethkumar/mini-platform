@@ -29075,3 +29075,16 @@ Either still-authorized team can deliberately check the marker after reopening. 
 **Keep out:** No free text, report content, digest display, general audit projection, broadcast, polling, alerts, acknowledgment, dispatch, assignments, grants, or task changes.
 
 **Accept:** In a disposable two-team Portal and rendered fixture, verify a restarted requester can check exactly the producer’s marker and cannot publish one. Cover same-title work orders, tied timestamps, two competing saves, a late submit or verdict, a lost reply, retention and a held reply after switching orders. Test former members/outsiders and unchanged task, run, grant, and acceptance state. Report installed proof separately.
+
+
+## Prompt 3429: Compare one received research reference in two local Browser engines
+
+**Status: Proposed.** A teammate reviewing a shared research packet cannot easily tell whether a difference comes from the evidence or from how their Browser renders it. Opening the reference today uses the generic link path. Engine Lens switches the existing tab and can change site rules; ordinary engine fallback may replace a requested engine silently. This differs from comparing saved packet versions or revisiting Walkthrough steps.
+
+**Build:** Start with one immutable, already visible entry in an exact received project packet revision. **Review in another engine** previews the exact source entry, the recipient’s own eligible Browser identity, and only installed, ready, compatible local engines. Bind the original entry ID or ordinal as received, not the URL or its index after filtering. Use current recipient authorization, not the author’s saved draft or another person’s session. The preview opens, prefetches and changes nothing.
+
+After explicit selection, open one separate ordinary tab only if the Browser can still prove the account, project, packet revision, entry, identity and exact chosen engine. Leave the first tab and site/default rules unchanged. If the current create path cannot guarantee no fallback under these conditions, ship only the preview and show why opening is unavailable. On actual open, distinguish Loading, the engine reported by the opened tab, and Unavailable. A sign-in screen or redirect is not evidence that the pages are equivalent.
+
+**Keep out:** No cookie/session copying, per-recipient credentials, tokenized or user-info URLs, page body, screenshots, history export, publishing, prefetch, engine install, control of anyone else’s tab, added grants, or Agent action. Each site session remains in the recipient’s already-authorized local identity.
+
+**Accept:** With two synthetic readers and an outsider, cover two source entries with the same URL, revised or revoked packets, stale recipient identity, missing or blocked engine, stalled engine selection, and a scope switch before open. Count no navigation or source changes on Preview and no fallback opening in the denied cases. The successful strict path opens one tab using the actual designated engine only. Report source and installed dual-engine evidence separately; do not infer installed rendering parity from a stub.
