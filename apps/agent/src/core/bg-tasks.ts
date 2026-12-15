@@ -42,7 +42,8 @@ export async function execBg(p: AgentPlatform, run: Run, name: string, input: un
     if (cwd !== undefined && typeof cwd !== "string") throw new Error("cwd must be a string");
     if (!p.bgStart) throw new Error("Background processes unavailable");
     const result = await p.bgStart({ command: input.command, args, cwd }, scope);
-    (run.bgTasks ??= []).push({ ...result, runId: run.id, command: [input.command, ...(args ?? [])].join(" "), state: "running", outputCursor: 0, tail: "" });
+    run.bgTasks ??= [];
+    run.bgTasks.push({ ...result, runId: run.id, command: [input.command, ...(args ?? [])].join(" "), state: "running", outputCursor: 0, tail: "" });
     return result;
   }
   const task = "taskId" in input ? run.bgTasks?.find(t => t.taskId === input.taskId) : undefined;

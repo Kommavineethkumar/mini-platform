@@ -8970,7 +8970,7 @@ export class Controller {
   async resumeInterrupted(runId: string): Promise<void | "unconfirmed"> {
     try {
       const run = await this.store.getRun(runId);
-      if (!run || run.status !== "interrupted") throw new Error("This run is not interrupted.");
+      if (run?.status !== "interrupted") throw new Error("This run is not interrupted.");
       let session = this.sessionMap.get(run.conversationId);
       if (!session) this.sessionMap.set(run.conversationId, (session = this.makeSession(run.conversationId)));
       await session.resumeInterrupted(runId);

@@ -274,12 +274,12 @@ body { overflow: hidden; }
 .term .snippick .sniprow:hover .snipedit, .term .snippick .sniprow[aria-selected="true"] .snipedit { opacity: 1; }
 .term .snipform { display: flex; flex-direction: column; gap: var(--sp-2); }
 .term :is(.snipfield, .pfield) { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
-.term :is(.snipfield, .pfield) .inp { font-family: var(--mono); font-size: calc(12.5px * var(--text-scale)); }
 .term .snipcheck { font-size: calc(12.5px * var(--text-scale)); color: var(--ink2); display: inline-flex; gap: var(--sp-15); align-items: center; }
 .term .snipacts { display: flex; justify-content: flex-end; gap: var(--sp-2); }
 .pform { display: flex; flex-direction: column; gap: var(--sp-25); }
 .pform .pfield { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
 .pform .inp { font-family: var(--mono); font-size: calc(12.5px * var(--text-scale)); }
+.term :is(.snipfield, .pfield) .inp { font-family: var(--mono); font-size: calc(12.5px * var(--text-scale)); }
 .plist { display: flex; flex-direction: column; gap: var(--sp-05); }
 .plist .prow { display: flex; align-items: baseline; gap: var(--sp-25); padding: var(--sp-2) var(--sp-15); border-bottom: 1px solid var(--hair); font-size: calc(12.5px * var(--text-scale)); }
 .plist .prow .muted { font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

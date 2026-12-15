@@ -138,7 +138,7 @@ export class ChildJobs {
   }
   async send(id: string, text: string) {
     const job = this.list([id])[0];
-    if (!job || job.state !== "running") throw new Error("Child is not running.");
+    if (job?.state !== "running") throw new Error("Child is not running.");
     await this.boundRun(job);
     if (job.state !== "running" || !job.runId) throw new Error("Child is not running yet; try again shortly.");
     await updateKv<RemoteCommand>(this.p.store, K.ctl(job.runId), (cur) => withRemoteSteer(cur, { id: `${Date.now()}-${Math.random()}`, text, at: Date.now() }));

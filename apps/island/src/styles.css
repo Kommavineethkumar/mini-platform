@@ -194,8 +194,8 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 
 @media (prefers-reduced-motion: reduce) {
   .card { animation: none; }
-  .d-rec, .d-line.ind i { animation: none; }
   .d-line i, .row-bar i, .dock .row, .dock .row :is(.act-more, .x, .row-more) { transition: none; }
+  .d-rec, .d-line.ind i { animation: none; }
 }
 
 /* ---- the main view */

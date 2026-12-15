@@ -228,7 +228,7 @@ it.each([
     const title = required(dlg.querySelector<HTMLInputElement>('input[type="text"]'));
     const notes = required(dlg.querySelector<HTMLInputElement>('input[type="checkbox"]'));
     const button = (name: string) => required([...dlg.querySelectorAll("button")].find(e => e.textContent?.trim() === name));
-    const escape = () => {
+    const pressEscape = () => {
       const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
       title.dispatchEvent(event);
       return event;
@@ -241,7 +241,7 @@ it.each([
       title.dispatchEvent(new Event("compositionstart", { bubbles: true }));
       title.value = "きょうどう";
       title.dispatchEvent(new Event("input", { bubbles: true }));
-      if (dismiss === "unflagged Escape") key = escape();
+      if (dismiss === "unflagged Escape") key = pressEscape();
       else if (dismiss === "header Close") required(dlg.querySelector<HTMLButtonElement>('button[aria-label="Close"]')).click();
       else required(dlg.previousElementSibling as HTMLElement | null).click();
     });
@@ -260,7 +260,7 @@ it.each([
         title.dispatchEvent(new Event("compositionend", { bubbles: true }));
       });
       expect(title.value).toBe(titleText);
-      if (done === "clean Escape") await act(() => { escape(); });
+      if (done === "clean Escape") await act(() => { pressEscape(); });
       else {
         const share = button("Share snapshot");
         await act(async () => { share.click(); share.click(); });

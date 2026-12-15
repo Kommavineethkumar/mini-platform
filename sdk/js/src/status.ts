@@ -34,7 +34,7 @@ export function makeStatus(c: CapCaller, handle: Handle): MiniStatus {
     async clear() { await c.cap("notify", "status", { clear: true }); },
     onClick(fn) {
       click.add(fn);
-      offClick ??= handle("status.click", () => run(click as Set<(a: void) => unknown>, undefined));
+      offClick ??= handle("status.click", () => run(click as Set<(a: undefined) => unknown>, undefined));
       return () => { click.delete(fn); if (!click.size && offClick) { offClick(); offClick = null; } };
     },
     onMenu(fn) {

@@ -12,7 +12,7 @@ import { guardedHostFixture } from "../../../../../tools/e2e/guarded-host-fixtur
 const fixture = (id: string, name: string, version = "1.0.0", workspace = "test-a", reviewed = true) => ({
   id, version, scope: { kind: "workspace", id: workspace }, source: "local", sha256: version,
   installedAt: 1, enabled: true, required: false, settings: {}, grants: [],
-  ...(reviewed ? { uninstallReview: { keep: "keep-" + id, purge: "purge-" + id } } : {}),
+  ...(reviewed ? { uninstallReview: { keep: `keep-${id}`, purge: `purge-${id}` } } : {}),
   manifest: { id, name, version, publisher: { name: "Fixture" }, actions: [], views: [], capabilities: [] },
 }) as unknown as Awaited<ReturnType<typeof api.app>>;
 
@@ -52,7 +52,7 @@ it("does not carry an uninstall confirmation over to a different app", async () 
   expect(uninstall).not.toHaveBeenCalled();
   await openReview();
   await act(() => button("Uninstall", dialog()!)!.click());
-  expect(uninstall).toHaveBeenCalledExactlyOnceWith(second.id, "workspace:test-b", "keep-" + second.id, false);
+  expect(uninstall).toHaveBeenCalledExactlyOnceWith(second.id, "workspace:test-b", `keep-${second.id}`, false);
 });
 
 it("sends only one uninstall when Confirm is pressed twice before repaint", async () => {
@@ -66,7 +66,7 @@ it("sends only one uninstall when Confirm is pressed twice before repaint", asyn
   await openReview();
   const confirm = button("Uninstall", dialog()!)!;
   await act(() => { confirm.click(); confirm.click(); });
-  expect(uninstall).toHaveBeenCalledExactlyOnceWith(app.id, "workspace:test-a", "keep-" + app.id, false);
+  expect(uninstall).toHaveBeenCalledExactlyOnceWith(app.id, "workspace:test-a", `keep-${app.id}`, false);
   await act(async () => { finish(removalReceipt(app)); await pending; });
   expect(gone).toHaveBeenCalledTimes(1);
 });
@@ -82,7 +82,7 @@ it("does not navigate away from a replacement app when the original removal fini
   await mount(first.id, gone);
   await openReview();
   await act(() => button("Uninstall", dialog()!)!.click());
-  expect(uninstall).toHaveBeenCalledExactlyOnceWith(first.id, "workspace:test-a", "keep-" + first.id, false);
+  expect(uninstall).toHaveBeenCalledExactlyOnceWith(first.id, "workspace:test-a", `keep-${first.id}`, false);
   await mount(second.id, gone);
   await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("Second fixture"));
   await act(async () => { finish(removalReceipt(first)); await pending; });
@@ -113,7 +113,7 @@ it.each([409, 404])("uses the exact Delete data proof and requires a read after 
   await openReview();
   await act(() => dialog()!.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]!.click());
   await act(() => button("Uninstall", dialog()!)!.click());
-  expect(guarded).toHaveBeenCalledExactlyOnceWith(app.id, "workspace:test-a", "purge-" + app.id, true);
+  expect(guarded).toHaveBeenCalledExactlyOnceWith(app.id, "workspace:test-a", `purge-${app.id}`, true);
   await vi.waitFor(() => expect(button("Check installation", dialog()!)).toBeDefined());
   expect(button("Uninstall", dialog()!)?.disabled).toBe(true);
   expect(legacy).not.toHaveBeenCalled();
@@ -144,7 +144,7 @@ it.each(["empty response", "generic success", "other app", "other workspace", "o
     await act(() => dialog()!.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]!.click());
     const confirm = button("Uninstall", dialog()!)!;
     await act(() => confirm.click());
-    expect(guarded).toHaveBeenCalledExactlyOnceWith(app.id, "workspace:test-a", "purge-" + app.id, true);
+    expect(guarded).toHaveBeenCalledExactlyOnceWith(app.id, "workspace:test-a", `purge-${app.id}`, true);
     await vi.waitFor(() => expect(gone.mock.calls.length > 0 || !!button("Check installation", dialog() ?? root)).toBe(true));
     expect(gone).not.toHaveBeenCalled();
     expect(toast).not.toHaveBeenCalled();
@@ -169,7 +169,7 @@ it("confirms the exact reviewed Delete data receipt", async () => {
   await openReview();
   await act(() => dialog()!.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]!.click());
   await act(() => button("Uninstall", dialog()!)!.click());
-  expect(guarded).toHaveBeenCalledExactlyOnceWith(app.id, "workspace:test-a", "purge-" + app.id, true);
+  expect(guarded).toHaveBeenCalledExactlyOnceWith(app.id, "workspace:test-a", `purge-${app.id}`, true);
   await vi.waitFor(() => expect(gone).toHaveBeenCalledTimes(1));
   expect(toast).toHaveBeenCalledExactlyOnceWith("First fixture and its data were removed");
   expect(dialog()).toBeNull();
@@ -182,12 +182,12 @@ it.skipIf(!process.env.MINI_P380_BASE)("keeps replacement data when the real Hos
   expect(base.port).not.toBe("");
   const auth = process.env.MINI_P380_TOKEN!, id = process.env.MINI_P380_APP!, pkg = process.env.MINI_P380_PACKAGE!;
   expect(id).toMatch(/^dev\.test\.shell-removal-[a-z0-9]+$/);
-  const appPath = "/api/v1/apps/" + id;
-  const guardedPath = appPath + "/uninstall-reviewed";
+  const appPath = `/api/v1/apps/${id}`;
+  const guardedPath = `${appPath}/uninstall-reviewed`;
   const call = (method: string, path: string, body?: string, token = auth): Promise<Response> =>
     new Promise((resolve, reject) => {
       const req = httpRequest(new URL(path, base), {
-        method, headers: { Authorization: "Bearer " + token,
+        method, headers: { Authorization: `Bearer ${token}`,
           ...(body === undefined ? {} : { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) }) },
       }, res => {
         let raw = "";
@@ -219,8 +219,8 @@ it.skipIf(!process.env.MINI_P380_BASE)("keeps replacement data when the real Hos
     expect((await call("POST", "/api/v1/apps/install/confirm", JSON.stringify({ reviewId: state.review.id, grants: [] }))).status).toBe(200);
   };
   const storage = async (op: "set" | "get", value?: string) => {
-    const token = await call("POST", appPath + "/token", JSON.stringify({ instance: "fixture" })).then(r => r.json());
-    const result = await call("POST", "/api/v1/cap/storage.kv/" + op, JSON.stringify({ key: "fixture-copy", value }), token.token);
+    const token = await call("POST", `${appPath}/token`, JSON.stringify({ instance: "fixture" })).then(r => r.json());
+    const result = await call("POST", `/api/v1/cap/storage.kv/${op}`, JSON.stringify({ key: "fixture-copy", value }), token.token);
     expect(result.status).toBe(200);
     return result.json();
   };
@@ -235,7 +235,7 @@ it.skipIf(!process.env.MINI_P380_BASE)("keeps replacement data when the real Hos
   await act(() => dialog()!.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]!.click());
 
   // The fixture owner replaces the reviewed package with its identical archive while the dialog stays open.
-  expect((await call("DELETE", appPath + "?scope=user")).status).toBe(200);
+  expect((await call("DELETE", `${appPath}?scope=user`)).status).toBe(200);
   await install();
   const replacement = await call("GET", appPath).then(r => r.json());
   expect(replacement.sha256).toBe(initial.sha256);
@@ -274,16 +274,16 @@ it.skipIf(!process.env.MINI_P381_OLDER_HOST)("keeps a real older Host's installe
     expect(await host.shell("GET", "/models/providers")).toEqual([]);
     const installed = await host.shell("POST", "/apps/install", { source: { kind: "file", path: pkg }, scope: { kind: "user" } });
     if (installed.status === "review") await host.shell("POST", "/apps/install/confirm", { reviewId: installed.review.id, grants: [] });
-    const before = await host.shell("GET", "/apps/" + id);
+    const before = await host.shell("GET", `/apps/${id}`);
     expect(before.id).toBe(id);
     expect(before.uninstallReview).toBeUndefined();
-    vi.spyOn(api, "app").mockImplementation(() => host.shell("GET", "/apps/" + id));
+    vi.spyOn(api, "app").mockImplementation(() => host.shell("GET", `/apps/${id}`));
     vi.spyOn(api, "surfaces").mockImplementation(() => host.shell("GET", "/surfaces"));
     const fetchFixture = globalThis.fetch;
     vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
-      if (input === "/api/v1/apps/" + id + "/icon") return Promise.resolve(new Response("", { status: 404 }));
+      if (input === `/api/v1/apps/${id}/icon`) return Promise.resolve(new Response("", { status: 404 }));
       const url = new URL(input);
-      if (url.hostname !== "127.0.0.1" || !["/api/v1/apps/" + id, "/api/v1/surfaces"].includes(url.pathname)) {
+      if (url.hostname !== "127.0.0.1" || ![`/api/v1/apps/${id}`, "/api/v1/surfaces"].includes(url.pathname)) {
         throw new Error("Unexpected read outside the disposable older Host fixture.");
       }
       return fetchFixture(input, init);
@@ -297,7 +297,7 @@ it.skipIf(!process.env.MINI_P381_OLDER_HOST)("keeps a real older Host's installe
     expect(dialog()).toBeNull();
     expect(legacy).not.toHaveBeenCalled();
     expect(guarded).not.toHaveBeenCalled();
-    const after = await host.shell("GET", "/apps/" + id);
+    const after = await host.shell("GET", `/apps/${id}`);
     expect(after.sha256).toBe(before.sha256);
     expect(after.enabled).toBe(true);
   } finally { await fixture.close(); }

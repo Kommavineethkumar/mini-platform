@@ -138,7 +138,7 @@ it.each(["bookmark-changed", "context-changed"] as const)("requires a fresh dial
 });
 
 it("lets a missing folder be corrected without reopening the bookmark dialog", async () => {
-  const onSave = vi.fn<(choice: { title: string; folder: string | null }) => Promise<void | "folder-missing">>()
+  const onSave = vi.fn<(choice: { title: string; folder: string | null }) => Promise<"folder-missing" | undefined>>()
     .mockResolvedValueOnce("folder-missing").mockResolvedValueOnce(undefined);
   await act(() => render(h(BookmarkDialog, { title: "Ferry timetable", folders, onSave, onClose: vi.fn() }), root));
   const select = must(root.querySelector("select"));

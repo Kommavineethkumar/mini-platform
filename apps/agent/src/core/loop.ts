@@ -345,7 +345,7 @@ function partitionToolWaves(uses: readonly ToolUse[], tools: ToolMap, guardMode:
     if (SEQUENTIAL_TOOLS.has(u.name)) return false;
     if (READ_ONLY_VIRTUAL.has(u.name)) return true;
     const action = resolveTool(tools, u.name);
-    if (!action || action.sideEffect !== "none") return false;
+    if (action?.sideEffect !== "none") return false;
     if (action.id === "agent.memory.remember.v1" || action.id === "agent.memory.forget.v1") return false;
     const isBrowser = action.appId === BROWSER_APP || action.id.startsWith("browser.");
     return !(isBrowser && browserUses > 1);
