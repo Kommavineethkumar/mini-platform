@@ -13,7 +13,7 @@
 .tidy-name:hover { background: var(--sb-fill); }
 .tidy-name:focus-visible { outline: none; background: var(--sb-fill); box-shadow: inset 0 0 0 var(--bw-md) var(--sb-accent); }
 .tidy-why { font-size: var(--fs-meta); color: var(--sb-label3); padding-left: var(--sp-1); }
-.tidy-tab { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm, 24px); min-width: 0; font-size: var(--fs-meta); color: var(--sb-label2); cursor: pointer; }
+.tidy-tab { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm, 24px); min-width: 0; font-size: var(--fs-meta); color: var(--sb-label2); }
 .tidy-tab input { margin: 0; accent-color: var(--sb-accent); flex: none; }
 .tidy-tab .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tidy-tab:has(input:not(:checked)) .t { color: var(--sb-label3); text-decoration: line-through; }

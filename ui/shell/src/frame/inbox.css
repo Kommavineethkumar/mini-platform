@@ -15,7 +15,7 @@
 .inbox-group { margin: var(--sp-2) var(--sp-3) var(--sp-05); font-size: calc(11px * var(--text-scale)); letter-spacing: .04em; text-transform: uppercase; color: var(--muted, #6b7280); }
 .inbox-list { list-style: none; margin: 0; padding: 0; }
 .inbox-row { display: flex; gap: var(--sp-2); align-items: center; justify-content: space-between; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); margin: 0 var(--sp-1); }
-.inbox-row:focus-visible, .inbox-row:focus { outline: 2px solid var(--accent, #3b82f6); outline-offset: -2px; }
+.inbox-row:focus-visible { outline: 2px solid var(--accent, #3b82f6); outline-offset: -2px; }
 .inbox-row.unread { background: color-mix(in srgb, var(--accent, #3b82f6) 8%, transparent); }
 .inbox-text { min-width: 0; font-size: calc(13px * var(--text-scale)); }
 .inbox-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

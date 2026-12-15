@@ -70,3 +70,19 @@ it("the organisation's name and the where-and-when line are cut with an ellipsis
   expect(css).toMatch(/\.inbox-body \{[^}]*overflow-y: auto/);
   expect(css).toMatch(/\.inbox-head \{[^}]*gap:/);
 });
+
+it("a clicked inbox row shows no focus ring: only keyboard focus does", () => {
+  const css = readFileSync("src/frame/inbox.css", "utf8");
+  expect(css).toMatch(/\.inbox-row:focus-visible \{[^}]*outline:/);
+  expect(css).not.toMatch(/\.inbox-row:focus(?!-visible)/);
+});
+
+it("the Retry pill and the Tidy checkbox row keep the kit's arrow cursor", () => {
+  const rule = (file: string, sel: string) => new RegExp(`${sel} \\{[^}]*\\}`).exec(readFileSync(file, "utf8"))?.[0] ?? "";
+  const retry = rule("src/pages/library/library.css", "\\.upd-retry");
+  const tidy = rule("src/frame/sidebar/tidy.css", "\\.tidy-tab");
+  expect(retry).not.toBe("");
+  expect(tidy).not.toBe("");
+  expect(retry).not.toMatch(/cursor:/);
+  expect(tidy).not.toMatch(/cursor:/);
+});

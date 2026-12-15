@@ -269,9 +269,9 @@
 /* LIB-08: an update's progress, its failure with Retry, and the "updated" mark after it, on a Library card and an Updates row. */
 .upd-status { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; font-size: var(--fs-sm); }
 .upd-status[data-state="failed"] .upd-still { color: var(--muted); }
-.upd-retry { display: inline-flex; align-items: center; gap: var(--sp-1); border: 0; cursor: pointer; font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-pill); background: var(--danger-wash); color: var(--danger-ink); }
+.upd-retry { display: inline-flex; align-items: center; gap: var(--sp-1); border: 0; font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-pill); background: var(--danger-wash); color: var(--danger-ink); }
 .upd-retry:hover { box-shadow: inset 0 0 0 var(--bw) var(--danger-ink); }
-.upd-retry:disabled { opacity: var(--op-disabled); cursor: default; }
+.upd-retry:disabled { opacity: var(--op-disabled); }
 
 /* LIB-14: an add-on card's foot ("Adds to Editor") and the details' diagram of the host app with the parts the add-on fills. */
 .lib-adds { font-size: var(--fs-sm); color: var(--muted); padding-top: var(--sp-15); border-top: 1px solid var(--hair); }
