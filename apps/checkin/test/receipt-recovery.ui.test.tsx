@@ -46,13 +46,14 @@ afterEach(async () => {
   root.remove();
 });
 
+const must = <T,>(value: T | null | undefined, what: string): T => { if (value == null) throw new Error(`Missing ${what}`); return value; };
 const button = (name: string) => [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === name);
 const mount = () => act(async () => { render(<App />, root); });
 const unmount = () => act(async () => { render(null, root); });
-const field = () => root.querySelector("textarea")!;
+const field = () => must(root.querySelector("textarea"), "textarea");
 const draft = (text: string) => act(() => { field().value = text; field().dispatchEvent(new Event("input", { bubbles: true })); });
 const writes = () => state.request.mock.calls.filter(([, method, path]) => method === "POST" && /check-in-operations|\/updates$|snapshots/.test(path));
-const click = (name: string) => act(async () => { const el = button(name); expect(el).toBeDefined(); el!.click(); });
+const click = (name: string) => act(async () => { const el = button(name); expect(el).toBeDefined(); must(el, `button ${name}`).click(); });
 function transport(options: { dropped?: boolean; committed?: boolean; legacy?: boolean; failProbe?: boolean } = {}) {
   state.request.mockImplementation(async (_account: string, method: string, path: string, body?: { body: string; health: string }) => {
     if (method === "GET" && path === "me") return { user: { id: state.actor } };
@@ -161,7 +162,7 @@ it.each([false, true])("requires a reviewed retry and rechecks for late delivery
   await click("Post check-in");
   await vi.waitFor(() => expect(root.textContent).toContain("Reply was lost"));
   expect(button("Retry reviewed check-in")).toBeUndefined();
-  const [, , originalPath, originalBody] = writes()[0]!;
+  const [, , originalPath, originalBody] = must(writes()[0], "first write");
   await draft("Different text reserved for a later check-in");
   await click("Check saved check-in");
   await vi.waitFor(() => expect(button("Retry reviewed check-in")).toBeDefined());

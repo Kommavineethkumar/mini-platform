@@ -20,13 +20,14 @@ if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {}
 const host = document.createElement("div"); document.body.append(host);
 afterEach(() => { render(null, host); mocks.store.clear(); mocks.fail.clear(); mocks.empty.clear(); });
 const tick = async () => { for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve(); }); };
-const button = (s: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === s)!;
+const must = <T,>(value: T | null | undefined, what: string): T => { if (value == null) throw new Error(`Missing ${what}`); return value; };
+const button = (s: string) => must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === s), `button ${s}`);
 const box = (name: string) => [...host.querySelectorAll<HTMLInputElement>("input[type=checkbox]")].find(i => i.closest("label")?.textContent?.includes(name))!;
-const area = (label: string) => [...host.querySelectorAll("textarea")].find(t => host.querySelector(`label[for="${t.id}"]`)?.textContent === label)! as HTMLTextAreaElement;
+const area = (label: string) => must([...host.querySelectorAll("textarea")].find(t => host.querySelector(`label[for="${t.id}"]`)?.textContent === label), `textarea ${label}`) as HTMLTextAreaElement;
 // "Pick what to include" lives in the composer's More (⋯) menu, which portals outside `host`.
 const pick = async () => {
-  await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="More"]')!.click(); });
-  await act(async () => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent?.trim() === "Pick what to include")!.click(); });
+  await act(async () => { must(host.querySelector<HTMLButtonElement>('[aria-label="More"]'), "More button").click(); });
+  await act(async () => { must([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent?.trim() === "Pick what to include"), "Pick what to include menu item").click(); });
 };
 const open = async () => { await act(async () => { render(<App />, host); }); await tick(); await pick(); await tick(); };
 
@@ -75,7 +76,7 @@ it("does not add a just-excluded source to the check-in draft", async () => {
 
 it("builds using a source item just moved to a new bucket before repaint", async () => {
   await open();
-  const move = host.querySelector<HTMLSelectElement>('select[aria-label="Move Board next to"]')!;
+  const move = must(host.querySelector<HTMLSelectElement>('select[aria-label="Move Board next to"]'), "Move Board next select");
   const build = button("Add to draft");
   expect(move.value).toBe("today");
   await act(() => {
@@ -89,7 +90,7 @@ it("builds using a source item just moved to a new bucket before repaint", async
 
 it("keeps the health just explicitly selected before building from sources", async () => {
   await open();
-  const health = [...host.querySelectorAll("select")].find(s => [...s.options].some(o => o.value === "off_track"))!;
+  const health = must([...host.querySelectorAll("select")].find(s => [...s.options].some(o => o.value === "off_track")), "health select");
   await act(() => {
     health.value = "at_risk";
     health.dispatchEvent(new Event("change", { bubbles: true }));
@@ -104,7 +105,7 @@ it("keeps explicit source exclusions, selections and buckets when refreshing sug
     box("Board shipped").click();
     box("Note plan").click();
   });
-  const move = () => host.querySelector<HTMLSelectElement>('select[aria-label="Move Note plan to"]')!;
+  const move = () => must(host.querySelector<HTMLSelectElement>('select[aria-label="Move Note plan to"]'), "Move Note plan select");
   await act(() => {
     move().value = "blockers";
     move().dispatchEvent(new Event("change", { bubbles: true }));

@@ -6,7 +6,7 @@ const listeners = vi.hoisted(() => new Map<string, (event: unknown) => void>());
 const mocks = vi.hoisted(() => ({ openView: vi.fn(), setTitle: vi.fn(), store: new Map<string, unknown>(), afterMilestoneSet: vi.fn<() => void>(), beforeSet: vi.fn<() => Promise<void>>(), beforeGet: vi.fn<(key: string) => Promise<void>>(), portalRequest: vi.fn<(account: string, method: string, path: string, body?: unknown) => Promise<unknown>>(), call: vi.fn(async () => ({ board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [{ id: "1", title: "Done work", columnId: "done", column: "Done" }] })) }));
 vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" }, on: (name: string, listener: (event: unknown) => void) => { listeners.set(name, listener); return () => { listeners.delete(name); }; }, ui: { setTitle: mocks.setTitle, openView: mocks.openView }, cap: async (capability: string, op: string, a: { key: string; keys: string[]; expectedWorkspace?: string; value?: unknown; expected?: { present: boolean; value?: unknown }; replacement?: { value?: unknown } }) => {
   if (capability === "actions.invoke" && op === "list") return { actions: [{ id: "teamboard.tasks.list.v1" }] };
-  if (capability !== "storage.kv") throw new Error("Unexpected capability: " + capability);
+  if (capability !== "storage.kv") throw new Error(`Unexpected capability: ${capability}`);
   if (op === "getMany") {
     expect(a.expectedWorkspace).toBe("local:one");
     await mocks.beforeGet(a.keys[0]);
@@ -22,9 +22,10 @@ vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" }, on: (
     if (swapped) { mocks.store.set(a.key, a.replacement?.value); if (a.key.endsWith(":milestones")) mocks.afterMilestoneSet(); }
     return { swapped };
   }
-  throw new Error("Unexpected storage operation: " + op);
+  throw new Error(`Unexpected storage operation: ${op}`);
 }, call: mocks.call, portal: { request: mocks.portalRequest } } }));
 import { App } from "../src/App";
+const must = <T,>(value: T | null | undefined, what: string): T => { if (value == null) throw new Error(`Missing ${what}`); return value; };
 import { key } from "../src/service";
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as typeof ResizeObserver;
 const host = document.createElement("div"); document.body.append(host);
@@ -41,7 +42,7 @@ afterEach(() => { render(null, host); mocks.store.clear(); mocks.portalRequest.m
 it("drafts and hands the live text to the Agent", async () => {
   await act(async () => { render(<App />, host); });
   await act(async () => { await Promise.resolve(); });
-  const button = (s: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === s)!;
+  const button = (s: string) => must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === s), "element");
   await act(async () => { button("Draft from my tasks").click(); });
   for (let i = 0; i < 5; i++) await act(async () => { await Promise.resolve(); });
   expect(host.querySelector("textarea")?.value).toContain("Done work");
@@ -53,7 +54,7 @@ it("drafts and hands the live text to the Agent", async () => {
 it("standalone keeps the Check-ins heading", async () => {
   hostInShell(false);
   await act(async () => { render(<App />, host); });
-  const h1 = host.querySelector("h1")!;
+  const h1 = must(host.querySelector("h1"), "element");
   expect(h1.textContent).toBe("Check-ins");
   expect(h1.classList.contains("sr-only")).toBe(false);
   expect(mocks.setTitle).toHaveBeenLastCalledWith("Check-ins", undefined);
@@ -65,7 +66,7 @@ it("in the shell hides the duplicate heading and retitles when switching to rele
   await act(async () => { await Promise.resolve(); });
   expect(host.querySelector("h1")?.classList.contains("sr-only")).toBe(true);
   expect(host.querySelector(".viewbar")).not.toBeNull();
-  const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates")!;
+  const gates = must([...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates"), "element");
   await act(async () => { gates.click(); });
   expect(mocks.setTitle).toHaveBeenLastCalledWith(expect.stringMatching(/^Release gates/), "Check-ins");
   expect(host.querySelector("h1")?.textContent).toMatch(/^Release gates/);
@@ -87,7 +88,7 @@ it.each(["pending", "failed"])("protects saved release sign-offs when the checkl
 
   await act(async () => { render(<App />, host); });
   const mode = (name: string) => [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === name) as HTMLElement;
-  const add = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add sign-off")!;
+  const add = () => must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add sign-off"), "element");
   await act(() => mode("Release gates").click());
   await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
   const field = host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]') as HTMLInputElement;
@@ -108,7 +109,7 @@ it.each(["pending", "failed"])("protects saved release sign-offs when the checkl
   if (outcome === "pending") await act(() => finish!());
   else {
     mocks.beforeGet.mockResolvedValue(undefined);
-    const retry = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Reload sign-offs")!;
+    const retry = must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Reload sign-offs"), "element");
     expect(retry).toBeDefined();
     await act(() => { retry.click(); retry.click(); });
     expect(mocks.beforeGet.mock.calls.filter(([asked]) => asked === signs)).toHaveLength(2);
@@ -156,7 +157,7 @@ it("does not paint a completed sign-off save onto a different release checklist"
   let finish!: () => void;
   mocks.beforeSet.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   await act(async () => { render(<App />, host); });
-  const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates")!;
+  const gates = must([...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates"), "element");
   await act(() => gates.click());
   await vi.waitFor(() => expect(host.textContent).toContain("Original A"));
   const write = (title: string) => act(() => {
@@ -165,11 +166,11 @@ it("does not paint a completed sign-off save onto a different release checklist"
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
   const pick = (id: string) => act(() => {
-    const chosen = host.querySelector("select")!;
+    const chosen = must(host.querySelector("select"), "element");
     chosen.value = id;
     chosen.dispatchEvent(new Event("change", { bubbles: true }));
   });
-  const add = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add sign-off")!;
+  const add = () => must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add sign-off"), "element");
   await write("Saved for A");
   await act(() => add().click());
   await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
@@ -200,12 +201,12 @@ it.each(["refreshes", "needs a read-only retry"])("preserves another window’s 
   // A different window writes while our attempt is reaching local storage.
   mocks.beforeSet.mockImplementationOnce(async () => { mocks.store.set(k, [elsewhere]); });
   await act(async () => { render(<App />, host); });
-  const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates")!;
+  const gates = must([...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates"), "element");
   await act(() => gates.click());
   await vi.waitFor(() => expect(host.textContent).toContain("QA"));
   const field = host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]') as HTMLInputElement;
   await act(() => { field.value = "New gate"; field.dispatchEvent(new Event("input", { bubbles: true })); });
-  const add = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add sign-off")!;
+  const add = () => must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add sign-off"), "element");
   await vi.waitFor(() => expect(add().disabled).toBe(false));
   if (outcome === "needs a read-only retry") {
     mocks.beforeGet.mockRejectedValueOnce(new Error("Checklist refresh failed"));
@@ -214,7 +215,7 @@ it.each(["refreshes", "needs a read-only retry"])("preserves another window’s 
   if (outcome === "needs a read-only retry") {
     await vi.waitFor(() => expect(host.textContent).toContain("Checklist refresh failed"));
     expect(add().disabled).toBe(true);
-    const retry = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Reload sign-offs")!;
+    const retry = must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Reload sign-offs"), "element");
     expect(retry).toBeDefined();
     await act(() => retry.click());
     await vi.waitFor(() => expect(host.textContent).not.toContain("Checklist refresh failed"));
@@ -235,10 +236,10 @@ it("keeps newer typing when a requested task draft arrives late", async () => {
   const board = await mocks.call();
   let finish!: (value: typeof board) => void;
   mocks.call.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-  const draft = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Draft from my tasks")!;
+  const draft = must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Draft from my tasks"), "element");
   await act(() => draft.click());
   await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
-  const completed = host.querySelector("textarea")!;
+  const completed = must(host.querySelector("textarea"), "element");
   await act(async () => {
     completed.value = "A newer manual check-in";
     completed.dispatchEvent(new Event("input", { bubbles: true }));
@@ -256,12 +257,12 @@ it.each(["success", "failure"])("ignores task draft %s from the previous workspa
   mocks.call.mockImplementationOnce(() => new Promise((resolve, reject) => {
     finish = () => outcome === "success" ? resolve(board) : reject(new Error("Old workspace task error"));
   }));
-  const draft = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Draft from my tasks")!;
+  const draft = must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Draft from my tasks"), "element");
   await act(() => draft.click());
   await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
   await act(async () => { listeners.get("context")?.({ workspace: "local:two" }); });
   await act(async () => {
-    const completed = host.querySelector("textarea")!;
+    const completed = must(host.querySelector("textarea"), "element");
     completed.value = "Second workspace draft";
     completed.dispatchEvent(new Event("input", { bubbles: true }));
   });
@@ -278,13 +279,13 @@ it("ignores pulled draft sources that arrive after a workspace switch", async ()
   const board = await mocks.call();
   let finish!: (value: typeof board) => void;
   mocks.call.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-  const button = (text: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
+  const button = (text: string) => must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === text), "element");
   await act(() => openMore());
   await act(() => menuItem("Pick what to include").click());
   await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
 
   await act(() => { listeners.get("context")?.({ workspace: "local:two" }); });
-  const completed = host.querySelector("textarea")!;
+  const completed = must(host.querySelector("textarea"), "element");
   await act(() => {
     completed.value = "New workspace draft";
     completed.dispatchEvent(new Event("input", { bubbles: true }));
@@ -309,10 +310,10 @@ it("keeps an explicitly chosen health when a task draft arrives late", async () 
   const board = await mocks.call();
   let finish!: (value: typeof board) => void;
   mocks.call.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-  const draft = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Draft from my tasks")!;
+  const draft = must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Draft from my tasks"), "element");
   await act(() => draft.click());
   await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
-  const health = host.querySelector("select")!;
+  const health = must(host.querySelector("select"), "element");
   await act(async () => {
     health.value = "off_track";
     health.dispatchEvent(new Event("change", { bubbles: true }));
@@ -348,14 +349,14 @@ it.each(["unsupported", "invalid", "unconfirmed"])("keeps the draft when a local
 it("keeps a newer draft after the previous check-in is posted", async () => {
   await act(async () => { render(<App />, host); });
   const write = (text: string) => act(async () => {
-    const field = host.querySelector("textarea")!;
+    const field = must(host.querySelector("textarea"), "element");
     field.value = text;
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await write("Previously submitted check-in");
   let finish!: () => void;
   mocks.beforeSet.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-  const post = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Post check-in")!;
+  const post = must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Post check-in"), "element");
   await act(() => post.click());
   await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
   await write("Still writing the next check-in");
@@ -370,14 +371,14 @@ it("keeps a newer draft after the previous check-in is posted", async () => {
 it("keeps a late post confirmation out of the next workspace", async () => {
   await act(async () => { render(<App />, host); });
   const write = (text: string) => act(async () => {
-    const field = host.querySelector("textarea")!;
+    const field = must(host.querySelector("textarea"), "element");
     field.value = text;
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await write("Original workspace post");
   let finish!: () => void;
   mocks.beforeSet.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-  const post = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Post check-in")!;
+  const post = must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Post check-in"), "element");
   await act(() => post.click());
   await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
   await act(async () => { listeners.get("context")?.({ workspace: "local:two" }); });
@@ -400,18 +401,18 @@ it("keeps the posted check-in and newer draft when the snapshot is refused", asy
       return { update: { id: "old-post", createdAt: 1, ...(body as { body: string; health: string }) } };
     }
     if (method === "POST" && path === "orgs/org-a/snapshots") throw new Error("Fixture refused the snapshot");
-    throw new Error("Unexpected mocked Portal request: " + method + " " + path);
+    throw new Error(`Unexpected mocked Portal request: ${method} ${path}`);
   });
   await act(async () => { render(<App />, host); });
   await act(async () => { listeners.get("context")?.({ account: "fixture-a", org: "org-a", workspace: "workspace-a", project: "project-a" }); });
   const write = (text: string) => act(async () => {
-    const field = host.querySelector("textarea")!;
+    const field = must(host.querySelector("textarea"), "element");
     field.value = text;
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await write("Original shared check-in");
   await act(async () => { host.querySelector<HTMLInputElement>("input[type=checkbox]")!.click(); });
-  const post = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Post check-in")!;
+  const post = must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Post check-in"), "element");
   await act(() => post.click());
   await vi.waitFor(() => expect(acknowledge).toBeTypeOf("function"));
   await write("Private newer check-in");
@@ -436,7 +437,7 @@ it("requires choosing the snapshot audience again after switching projects", asy
   await act(async () => { render(<App />, host); });
   const scope = { account: "fixture", org: "org", workspace: "workspace" };
   await act(async () => { listeners.get("context")?.({ ...scope, project: "first" }); });
-  const checkbox = () => host.querySelector<HTMLInputElement>("input[type=checkbox]")!;
+  const checkbox = () => must(host.querySelector<HTMLInputElement>("input[type=checkbox]"), "element");
   await act(async () => { checkbox().click(); });
   expect(checkbox().checked).toBe(true);
   await act(async () => { listeners.get("context")?.({ ...scope, project: "second" }); });
@@ -454,7 +455,7 @@ it("does not share a release report without a confirmed board", async () => {
   });
   await act(async () => { render(<App />, host); });
   await act(async () => { listeners.get("context")?.(project); });
-  const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(el => el.textContent?.trim() === "Release gates")!;
+  const gates = must([...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(el => el.textContent?.trim() === "Release gates"), "element");
   await act(async () => { gates.click(); });
   const capture = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Capture release snapshot");
   await vi.waitFor(() => expect(capture()?.disabled).toBe(true));
@@ -477,7 +478,7 @@ it("does not confirm release readiness from an incomplete task board", async () 
   });
   await act(async () => { render(<App />, host); });
   await act(async () => { listeners.get("context")?.(project); });
-  const control = (label: string) => [...host.querySelectorAll<HTMLButtonElement>("button, [role=radio]")].find(el => el.textContent?.trim() === label)!;
+  const control = (label: string) => must([...host.querySelectorAll<HTMLButtonElement>("button, [role=radio]")].find(el => el.textContent?.trim() === label), "element");
   await act(async () => { control("Release gates").click(); });
   await vi.waitFor(() => expect(host.textContent).toContain("Portal returned an incomplete task board."));
   expect(host.textContent).toContain("Readiness not confirmed");
@@ -503,9 +504,9 @@ it("captures one release snapshot for two rapid clicks", async () => {
   const posts = () => mocks.portalRequest.mock.calls.filter(([, method]) => method === "POST");
   await act(async () => { render(<App />, host); });
   await act(() => { listeners.get("context")?.(project); });
-  const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(el => el.textContent?.trim() === "Release gates")!;
+  const gates = must([...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(el => el.textContent?.trim() === "Release gates"), "element");
   await act(() => gates.click());
-  const capture = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Capture release snapshot")!;
+  const capture = () => must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Capture release snapshot"), "element");
   await vi.waitFor(() => expect(capture()?.disabled).toBe(false));
   await act(() => { capture().click(); capture().click(); });
   try {
@@ -885,7 +886,7 @@ it("keeps a confirmed check-in visible when an earlier feed refresh returns", as
     if (method === "POST" && path === "projects/project-a/updates") {
       return { update: { id: "sent", createdAt: 10, ...(body as object) } };
     }
-    throw Error("Unexpected mocked Portal request: " + method + " " + path);
+    throw Error(`Unexpected mocked Portal request: ${method} ${path}`);
   });
   await act(async () => { render(<App />, host); });
   await act(async () => listeners.get("context")?.({ account:"fixture-a", org:"org-a", workspace:"workspace-a", project:"project-a" }));
@@ -893,7 +894,7 @@ it("keeps a confirmed check-in visible when an earlier feed refresh returns", as
   hold = true;
   await act(async () => listeners.get("portal.invalidate")?.({}));
   await vi.waitFor(() => expect(release).toBeTypeOf("function"));
-  const field = host.querySelector("textarea")!;
+  const field = must(host.querySelector("textarea"), "element");
   await act(() => {
     field.value = "Confirmed later than the list";
     field.dispatchEvent(new Event("input", { bubbles: true }));
@@ -909,8 +910,8 @@ it("keeps a confirmed check-in visible when an earlier feed refresh returns", as
 it("does not let a feed refresh erase or replace an unrelated post refusal", async () => {
   await act(async () => { render(<App />, host); });
   await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet."));
-  const field = host.querySelector("textarea")!;
-  const post = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Post check-in")!;
+  const field = must(host.querySelector("textarea"), "element");
+  const post = must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Post check-in"), "element");
   mocks.beforeSet.mockRejectedValueOnce(new Error("Submission confirmation lost"));
   await act(() => {
     field.value = "My unsent check-in";
@@ -939,12 +940,12 @@ it("keeps an unsent sign-off item in its original milestone when switching", asy
   const scope = { workspace: "local:one" };
   mocks.store.set(key(scope, "milestones"), [{ id:"release-a", title:"Release A" }, { id:"release-b", title:"Release B" }]);
   await act(async () => { render(<App />, host); });
-  const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates")!;
+  const gates = must([...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates"), "element");
   await act(() => gates.click());
   const field = () => host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]')!;
   await vi.waitFor(() => expect(field()).not.toBeNull());
   const milestone = () => [...host.querySelectorAll("select")].find(s => [...s.options].some(o => o.value === "release-a"))!;
-  const add = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add sign-off")!;
+  const add = () => must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add sign-off"), "element");
   const edit = (value: string) => { field().value = value; field().dispatchEvent(new Event("input", { bubbles: true })); };
   const select = (value: string) => { milestone().value = value; milestone().dispatchEvent(new Event("change", { bubbles: true })); };
   await act(() => edit("Private notes for Release A"));
@@ -1025,9 +1026,9 @@ it("retries an incomplete team check-in list without showing or marking partial 
   expect(host.querySelector("article")).toBeNull();
   expect(host.textContent).not.toContain("No check-ins yet");
   expect(mocks.portalRequest.mock.calls.filter(([,method]) => method === "POST")).toEqual([]);
-  const field = host.querySelector("textarea")!;
+  const field = must(host.querySelector("textarea"), "element");
   await act(() => { field.value = "Unsent team draft"; field.dispatchEvent(new Event("input", { bubbles: true })); });
-  const retry = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry recent check-ins")!;
+  const retry = must([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry recent check-ins"), "element");
   await act(async () => { retry.click(); retry.click(); });
   await vi.waitFor(() => expect(host.querySelector("article")?.textContent).toContain(row.body));
   expect(field.value).toBe("Unsent team draft");
@@ -1041,7 +1042,7 @@ it("retries recent check-ins in place without replacing a private draft or posti
   mocks.beforeGet.mockRejectedValueOnce(new Error("Recent check-ins temporarily unavailable"));
   await act(async () => { render(<App />, host); });
   await vi.waitFor(() => expect(host.textContent).toContain("Recent check-ins temporarily unavailable"));
-  const field = host.querySelector("textarea")!;
+  const field = must(host.querySelector("textarea"), "element");
   await act(() => { field.value = "Unsent draft stays here"; field.dispatchEvent(new Event("input", { bubbles:true })); });
   const retry = [...host.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === "Retry recent check-ins");
   expect(retry).toBeDefined();
