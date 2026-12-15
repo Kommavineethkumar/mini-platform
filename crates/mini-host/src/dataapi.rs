@@ -89,7 +89,7 @@ async fn unlock(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResul
                 return Err(MiniError::new(ErrorCode::Conflict, "Touch ID can open Mini only after you locked it and while its key is in the keychain.").with_detail(json!({ "reason": "touch_id_unavailable" })));
             }
             let gate = crate::biometric::installed();
-            crate::biometric::require_with(gate.as_deref(), crate::biometric::enabled(&st.store), "unlock Mini")?;
+            crate::biometric::require_with(gate.as_deref(), crate::biometric::enabled(&st.store), "unlock your data")?;
             st.protection.retry_os(&st.store).map(|_| json!({}))
         })
         .await?
@@ -209,7 +209,7 @@ async fn touch_id_put(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> Ap
         if on != was {
             let gate = crate::biometric::installed();
             // `require_with(.., true, ..)`: the setting is not on yet when turning it on, and turning it off must ask too.
-            match crate::biometric::require_with(gate.as_deref(), true, if on { "turn on Touch ID for Mini" } else { "turn off Touch ID for Mini" }) {
+            match crate::biometric::require_with(gate.as_deref(), true, if on { "turn Touch ID on" } else { "turn Touch ID off" }) {
                 Ok(()) => {}
                 // Turning it off when this computer cannot ask any more (restored settings, no fingerprints left):
                 // there is nothing left to protect, and the person must not be stuck with a setting they cannot clear.

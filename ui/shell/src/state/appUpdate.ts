@@ -2,8 +2,8 @@
 // tells us when a newer Mini exists and, when the person asks, fetches it and checks it against the release key (stage). Nothing is
 // installed here: the file is kept ready.
 import { signal } from "@preact/signals";
-import { api, explain, type AppUpdateStatus } from "../api/client";
-import { eventTaps, openCore, toast } from "./store";
+import { api, type AppUpdateStatus } from "../api/client";
+import { eventTaps, failToast, openCore, toast } from "./store";
 
 export const appUpdate = signal<AppUpdateStatus | null>(null);
 
@@ -34,7 +34,7 @@ export function stageSentence(s: AppUpdateStatus): string {
 export function downloadAction(s: AppUpdateStatus | null): { label: string; disabled: boolean } | undefined {
   if (!s?.available || !s.canDownload) return undefined;
   switch (s.stage?.state) {
-    case "downloading": return { label: "Downloading...", disabled: true };
+    case "downloading": return { label: "Downloading…", disabled: true };
     case "ready": return undefined;
     case "failed": return { label: "Try the download again", disabled: false };
     default: return { label: "Download update", disabled: false };
@@ -61,7 +61,7 @@ export async function checkAppUpdate(): Promise<AppUpdateStatus | undefined> {
     appUpdate.value = s;
     return s;
   } catch (e) {
-    toast(explain(e));
+    failToast(e, { retry: checkAppUpdate });
     return undefined;
   }
 }
@@ -71,7 +71,7 @@ export async function downloadAppUpdate(): Promise<void> {
   try {
     appUpdate.value = await api.appUpdateDownload();
   } catch (e) {
-    toast(explain(e));
+    failToast(e);
     await refreshAppUpdate();
   }
 }
@@ -87,7 +87,9 @@ export async function checkFromMenu(): Promise<void> {
   void openCore("settings", "", { section: "about" });
   const s = await checkAppUpdate();
   if (!s) return;
-  toast(s.available ? `Mini ${s.available.version} is available` : s.error && !s.checkedAt ? s.error : s.configured ? "Mini is up to date" : "This build has no release page to check");
+  // A check that never reached the release page is a failure, so it wears the warning mark rather than the kit's default check.
+  if (!s.available && s.error && !s.checkedAt) { toast(s.error, { icon: "warn", action: "Try again", onAction: () => void checkFromMenu() }); return; }
+  toast(s.available ? `Mini ${s.available.version} is available` : s.configured ? "Mini is up to date" : "This build has no release page to check");
 }
 
 let wired = false;
@@ -99,7 +101,7 @@ export function wireAppUpdate() {
     if (ev.type === "app.update.stage") {
       void refreshAppUpdate();
       if (ev.state === "ready") toast("Mini's update is downloaded and checked", { action: "See details", onAction: () => void openCore("settings", "", { section: "about" }), ttl: 12_000 });
-      else if (ev.state === "failed") toast(typeof ev.error === "string" ? ev.error : "The download of Mini's update did not finish");
+      else if (ev.state === "failed") toast(typeof ev.error === "string" ? ev.error : "The download of Mini's update did not finish", { icon: "warn", action: "Try again", onAction: () => void downloadAppUpdate(), ttl: 12_000 });
       return;
     }
     if (ev.type !== "app.update.available") return;

@@ -52,6 +52,10 @@ function StatusLine({ p, rail }: { p: Placed; rail: boolean }) {
   const data = useStatus(p);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   if (!data) return null;
+  // The bar is drawn for the eye only (a progress bar cannot sit inside a button); the button's name carries the percent,
+  // unless the status text already says it.
+  const pct = data.progress === undefined ? null : Math.round(data.progress * 100);
+  const name = `${p.appName}: ${data.text}${pct !== null && !data.text.includes(`${pct}%`) ? `, ${pct}% done` : ""}`;
   const open = (view?: string) => { setMenu(null); openView({ appId: p.appId, viewId: view ?? p.surface.view }); };
   const onClick = (e: MouseEvent) => {
     if (data.menu?.length) { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.left, y: r.top }); } else open();
@@ -59,10 +63,10 @@ function StatusLine({ p, rail }: { p: Placed; rail: boolean }) {
   return (
     <>
       <button type="button" class={`sb-status${data.tint ? ` t-${data.tint}` : ""}`} data-testid="sidebar-status" data-surface={statusKey(p)} title={data.tooltip ?? `${p.appName}: ${data.text}`}
-        aria-label={`${p.appName}: ${data.text}`} aria-haspopup={data.menu?.length ? "menu" : undefined} onClick={onClick as never}>
+        aria-label={name} aria-haspopup={data.menu?.length ? "menu" : undefined} onClick={onClick as never}>
         <Icon name={data.icon ?? "info"} size={13} />
         {!rail && <span class="t num">{data.text}</span>}
-        {data.progress !== undefined && <span class="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(data.progress * 100)}><i style={{ width: `${Math.round(data.progress * 100)}%` }} /></span>}
+        {pct !== null && <span class="bar" aria-hidden="true"><i style={{ width: `${pct}%` }} /></span>}
       </button>
       {menu && data.menu && (
         <Popover x={menu.x} y={Math.max(8, menu.y - 8 - 30 * data.menu.length)} width={220} onClose={() => setMenu(null)} label={`${p.appName} menu`}>

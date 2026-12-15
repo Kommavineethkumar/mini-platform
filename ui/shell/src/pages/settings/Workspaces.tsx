@@ -91,7 +91,7 @@ function WorkspaceDialog({ ws, pickFolder, names, onClose, onSaved }: { ws?: Loc
   };
   return (
     <Dialog title={ws ? (pickFolder ? `Choose a folder for ${ws.name}` : "Edit workspace") : "New workspace"} width={480} onClose={onClose}
-      footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Saving..." : ws ? "Save" : "Create"}</Button></>}>
+      footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Saving…" : ws ? "Save" : "Create"}</Button></>}>
       <Field label="Name" value={f.name} onInput={(v) => setF({ ...f, name: v })} error={errs.name} autoFocus={!pickFolder} onEnter={save} placeholder="Mini planning" />
       <div ref={folderBox}><Field label="Folder (optional)" value={f.folder} onInput={(v) => setF({ ...f, folder: v })} mono error={errs.folder} placeholder="~/projects/mini" onEnter={pickFolder ? save : undefined} hint={current.value.kind === "remote" ? `Path on ${current.value.name}` : "Apps that work with files start in this folder."} /></div>
       <ErrorNote error={act.error} />
@@ -170,7 +170,7 @@ function KeptWorkspaces({ toast }: { toast: Toast }) {
             <div class="ti">{e.name}</div>
             <div class="su mono">{keptSub(e, now)}</div>
           </div>
-          <Button size="sm" disabled={busy !== undefined} onClick={() => void addBack(e.key, e.name)}>{busy === e.key ? "Adding back..." : "Add back"}</Button>
+          <Button size="sm" disabled={busy !== undefined} onClick={() => void addBack(e.key, e.name)}>{busy === e.key ? "Adding back…" : "Add back"}</Button>
           <RowMenu label={`Removed workspace ${e.name}`} items={[{ text: "Forget it", icon: "trash", danger: true, run: () => forget(e.key) }]} />
         </div>
       ))}

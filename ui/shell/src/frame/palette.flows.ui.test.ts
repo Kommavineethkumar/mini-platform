@@ -56,6 +56,12 @@ const sections = () => [...root.querySelectorAll(".pal-sec")].map((s) => s.textC
 const rows = () => [...root.querySelectorAll('[role="option"] .tl .a')].map((s) => s.textContent);
 const selected = () => root.querySelector<HTMLElement>('[role="option"][aria-selected="true"] .tl .a')?.textContent;
 const button = (text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === text);
+/** The red Run button of a destructive confirm step (focus lands on Back, so tests press Run on purpose). */
+const dangerRun = () => {
+  const b = root.querySelector<HTMLButtonElement>(".pal-confirm button.danger");
+  if (!b) throw new Error("no destructive Run button");
+  return b;
+};
 async function press(key: string, o: KeyboardEventInit = {}) {
   const t = (document.activeElement ?? document.body) as HTMLElement;
   await act(async () => {
@@ -121,8 +127,14 @@ describe("SRC-17: keyboard only", () => {
 
   it("a number past the list does nothing; an action with a field to fill is selected for its form", async () => {
     await mount();
-    await type("create a note");
-    await press("9", { code: "Digit9", metaKey: true, ctrlKey: true });
+    // A query tight enough to leave fewer than nine rows (looser ones fill all nine as the command set grows), so the digit
+    // just past the last row exists.
+    await type("createnote");
+    const past = rows().length + 1;
+    expect(rows()).toContain("Create a note");
+    expect(past).toBeLessThanOrEqual(9);
+    await press(String(past), { code: `Digit${past}`, metaKey: true, ctrlKey: true });
+    expect(invokes).toEqual([]);
     expect(paletteOpen.value).toBe(true);
     const at = rows().indexOf("Create a note");
     await press(String(at + 1), { code: `Digit${at + 1}`, metaKey: true, ctrlKey: true });
@@ -213,19 +225,26 @@ describe("SRC-06: confirm if risky", () => {
     expect(invokes).toEqual([]);
   });
 
-  it("the second press runs exactly what the first one showed", async () => {
+  it("a destructive step lands on Back, so a second Return cancels; its own Run runs exactly what it showed", async () => {
     await mount();
     await type("purge");
     await arrowTo("Purge the outbox");
     await press("Enter");
     expect(root.querySelector(".pal-confirm")?.textContent).toContain("may not be undone");
+    expect(document.activeElement?.textContent).toBe("Back");
     await press("Enter");
+    await flush();
+    expect(root.querySelector(".pal-confirm")).toBeNull();
+    expect(document.activeElement).toBe(field());
+    expect(invokes).toEqual([]);
+    await press("Enter");
+    await act(async () => { dangerRun().click(); });
     await flush();
     expect(invokes.map((r) => r.action)).toEqual(["mail.purge.v1"]);
     expect(paletteOpen.value).toBe(false);
   });
 
-  it("Recipes by doing hears the second press as a run that asked first, and a local action's run as a plain one", async () => {
+  it("Recipes by doing hears the confirmed run as a run that asked first, and a local action's run as a plain one", async () => {
     const heard: { id: string; how: unknown }[] = [];
     const off = tapActionsSeen((a, _i, _s, _at, how) => { heard.push({ id: a.id, how }); });
     try {
@@ -233,7 +252,7 @@ describe("SRC-06: confirm if risky", () => {
       await type("purge");
       await arrowTo("Purge the outbox");
       await press("Enter");
-      await press("Enter");
+      await act(async () => { dangerRun().click(); });
       await flush();
       act(() => render(null, root));
       paletteOpen.value = true;

@@ -1,8 +1,8 @@
 // Install flow (LIB-03): pick a scope, confirm the app, version and scope, call api.install, show the review (L2) when
 // permissions need consent, then an Installing step while the host works and the installed screen.
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { CapabilityRequest, ContextsTree, InstalledApp, Scope } from "@mini/types";
-import { Badge, Button, Checkbox, Dialog, ErrorNote, Icon, Pill, ProgressLine, Radio, textPx } from "@mini/kit";
+import { Badge, Banner, Button, Checkbox, Dialog, ErrorNote, Icon, Pill, ProgressLine, Radio, textPx } from "@mini/kit";
 import { api, HostError, type ExistingApp, type InstallReview, type ShellApp } from "../../api/client";
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
 import { useAction } from "../common/hooks";
@@ -114,7 +114,7 @@ export function InstallFlow(props: {
       <Dialog title={`${target.name} would replace another app`} sub="Nothing was installed." width={520} onClose={props.onClose}
         footer={<>
           <Button onClick={props.onClose} disabled={act.busy}>Cancel</Button>
-          <Button kind="danger" onClick={() => start(true)} disabled={act.busy}>{act.busy ? "Working..." : "Replace"}</Button>
+          <Button kind="danger" onClick={() => start(true)} disabled={act.busy}>{act.busy ? "Working…" : "Replace"}</Button>
         </>}>
         <TakenNote existing={taken} name={target.name} />
         <ErrorNote error={act.error} />
@@ -137,7 +137,7 @@ export function InstallFlow(props: {
       <Dialog title="Confirm" sub={`${target.name} ${target.version}`} width={480} onClose={props.onClose}
         footer={<>
           <Button onClick={() => setConfirming(false)} disabled={act.busy}>Back</Button>
-          <Button kind="primary" onClick={() => start(false, final)} disabled={act.busy}>{act.busy ? "Checking..." : copy.button}</Button>
+          <Button kind="primary" onClick={() => start(false, final)} disabled={act.busy}>{act.busy ? "Checking…" : copy.button}</Button>
         </>}>
         <div data-testid="install-confirm" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
           <AppIcon icon={target.icon} name={target.name} category={target.category} size={44} />
@@ -155,15 +155,13 @@ export function InstallFlow(props: {
       footer={<>
         <Button onClick={props.onClose} disabled={act.busy && !fixed}>Cancel</Button>
         {fixed ? act.error && <Button kind="primary" onClick={() => start()}>Try again</Button>
-          : <Button kind="primary" onClick={() => (confirmable ? setConfirming(true) : void start())} disabled={act.busy}>{act.busy ? "Checking..." : "Continue"}</Button>}
+          : <Button kind="primary" onClick={() => (confirmable ? setConfirming(true) : void start())} disabled={act.busy}>{act.busy ? "Checking…" : "Continue"}</Button>}
       </>}>
-      {fixed && !act.error && <div class="muted" style={{ fontSize: "var(--fs-body)" }}>{target.local && !target.updating ? "Checking what it asks for..." : "Checking what changed in this version..."}</div>}
+      {fixed && !act.error && <div class="muted" role="status" style={{ fontSize: "var(--fs-body)" }}>{target.local && !target.updating ? "Checking what it asks for…" : "Checking what changed in this version…"}</div>}
       {!fixed && (
         <div role="radiogroup" aria-label="Install for" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
           {opts.map((o) => (
-            <div style={{ opacity: o.disabled ? "var(--op-disabled)" : 1 }}>
-              <Radio name="scope" checked={pick === o.value} onChange={() => !o.disabled && setPick(o.value)} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>{o.label}</b>} sub={o.disabled ?? o.hint} />
-            </div>
+            <Radio name="scope" checked={pick === o.value} disabled={Boolean(o.disabled)} onChange={() => setPick(o.value)} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>{o.label}</b>} sub={o.disabled ?? o.hint} />
           ))}
         </div>
       )}
@@ -204,27 +202,33 @@ function TakenNote({ existing, name }: { existing: ExistingApp; name: string }) 
       <div style={{ fontSize: textPx(13.5) }}>
         You already have <b>{existingText(existing)}</b>. {name} uses the same app id but comes from someone else, so Mini did not install it over the top.
       </div>
-      <div role="alert" style={{ borderRadius: "var(--r-lg)", background: "var(--danger-wash)", color: "var(--danger-ink)", padding: "var(--sp-25) var(--sp-3)", fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
-        <b>Replacing removes {existing.name} and cannot be undone.</b>
-        <span>You lose:</span>
-        <ul style={{ margin: 0, paddingLeft: 18 }}>{REPLACE_LOSSES.map((t) => <li key={t}>{t}</li>)}</ul>
-        <span>{name} starts empty. You see its permissions before anything changes.</span>
-      </div>
+      <Banner tone="danger" toneLabel="Warning" title={`Replacing removes ${existing.name} and cannot be undone.`}>
+        <div>You lose:</div>
+        <ul style={{ margin: 0 }}>{REPLACE_LOSSES.map((t) => <li key={t}>{t}</li>)}</ul>
+        <div>{name} starts empty. You see its permissions before anything changes.</div>
+      </Banner>
     </>
   );
 }
 
-/** Permission rows with a plain sentence each; New marks a change (L2). */
+/** Permission rows, each led by the permission's plain title with its exact id after it in small mono, then a plain sentence;
+ *  New marks a change (L2). Each checkbox is named for its permission ("Terminal: Allow") so the name stays put while its
+ *  checked state says on or off. */
 export function PermissionLines({ lines, onToggle }: { lines: ReviewLine[]; onToggle?: (id: string, on: boolean) => void }) {
   return (
     <div style={{ display: "flex", flexDirection: "column" }}>
-      {lines.map((l, i) => {
+      {lines.map((l) => {
         const info = capabilityInfo(l.id, { ...(l.constraints as object), reason: l.reason } as Partial<CapabilityRequest>);
+        // An id this Mini does not know has no title but itself: it is shown once, as the id it is.
+        const titled = info.title !== l.id;
         return (
-          <div style={{ display: "flex", gap: "var(--sp-25)", padding: "var(--sp-25) 0", borderTop: i ? "1px solid var(--hair)" : "1px solid var(--hair)" }}>
+          <div style={{ display: "flex", gap: "var(--sp-25)", padding: "var(--sp-25) 0", borderTop: "1px solid var(--hair)" }}>
             <span style={{ color: info.sensitive ? "var(--warn-ink)" : "var(--muted)", paddingTop: 1 }}><Icon name={info.sensitive ? "warn" : "shield"} size={14} /></span>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div class="mono" style={{ fontSize: textPx(12.5), fontWeight: "var(--fw-semibold)" }}>{l.id}</div>
+              <div style={{ fontSize: textPx(12.5), display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: "var(--sp-15)" }}>
+                <span class={titled ? undefined : "mono"} style={{ fontWeight: "var(--fw-semibold)" }}>{info.title}</span>
+                {titled && <span class="mono muted" style={{ fontSize: "var(--fs-meta)" }}>{l.id}</span>}
+              </div>
               <div style={{ fontSize: textPx(12.5) }}>{info.sentence}</div>
               {l.reason && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Why: {l.reason}</div>}
               {l.perUse && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Allowing this only lets the app ask. You decide each time.</div>}
@@ -233,7 +237,7 @@ export function PermissionLines({ lines, onToggle }: { lines: ReviewLine[]; onTo
             {l.isNew && <Badge kind="warn">New</Badge>}
             {l.autoGranted
               ? <span style={{ flex: "none", alignSelf: "flex-start" }}><Pill>Automatic</Pill></span>
-              : onToggle && <Checkbox checked={l.accepted} onChange={(v) => onToggle(l.id, v)} label={<span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{l.accepted ? "Allow" : "Off"}</span>} />}
+              : onToggle && <Checkbox checked={l.accepted} onChange={(v) => onToggle(l.id, v)} label={<span class="muted" style={{ fontSize: "var(--fs-sm)" }}><span class="sr-only">{info.title}: </span>Allow</span>} />}
           </div>
         );
       })}
@@ -283,6 +287,10 @@ export function useReviewConfirmation(reviewId: string | undefined, updating: bo
   return { busy: act.busy, error: act.error, stale, confirm };
 }
 
+/** A section heading in the review sheet: a real h3 for assistive tech that keeps the `.cap` label's look, so it drops
+ *  the heading margin and display face it would otherwise take from the kit. */
+const CAP_HEADING = { margin: 0, fontFamily: "inherit" };
+
 export function ReviewDialog(props: {
   target: InstallTarget; review: InstallReview; lines: ReviewLine[]; tree: ContextsTree | undefined; updating: boolean; busy: boolean; error?: string;
   onChange: (l: ReviewLine[]) => void; onConfirm: (l: ReviewLine[]) => void; onCheckUpdates?: () => void; onClose: () => void;
@@ -323,7 +331,8 @@ export function ReviewDialog(props: {
   const away = props.elsewhere && !replaces && !needsMore && !localBuild
     ? elsewhereHeading({ name: review.app.name, version: review.app.version, source: review.source, updating: props.updating, where }) : undefined;
   const sub = away?.sub ?? plainSub;
-  const working = lab ? (props.updating ? "Updating..." : "Installing...") : "Working...";
+  const working = lab ? (props.updating ? "Updating…" : "Installing…") : "Working…";
+  const permsHead = `perms-${useId()}`;
   const primary = props.busy ? working : replaces ? "Replace and install" : props.updating ? (needsMore ? "Accept and update" : "Update and allow")
     : localBuild ? "Install" : fromFile ? "Install anyway" : lab ? `Install for ${where}` : n ? "Install and allow" : "Install";
   return (
@@ -332,21 +341,20 @@ export function ReviewDialog(props: {
         {(!lab || props.updating || replaces || fromFile) && <span class="muted" style={{ marginRight: "auto", fontSize: "var(--fs-sm)" }}>Installs for {where}</span>}
         <Button onClick={needsMore ? props.onKeep ?? props.onClose : props.onClose} disabled={props.busy}>{needsMore ? "Keep current" : "Not now"}</Button>
         {needsMore && <Button onClick={() => props.onConfirm(newOff)} disabled={props.busy || stale}>Update without new access</Button>}
-        <Button kind={replaces ? "danger" : "primary"} onClick={() => props.onConfirm(lines)} disabled={props.busy || stale}>{primary}</Button>
+        {/* A stale offer cannot be accepted: its button stays, plain and disabled, so "Check for updates" is the one default. */}
+        <Button kind={stale ? undefined : replaces ? "danger" : "primary"} onClick={() => props.onConfirm(lines)} disabled={props.busy || stale}>{primary}</Button>
         {stale && <span ref={recovery}><Button kind="primary" onClick={props.onCheckUpdates}>Check for updates</Button></span>}
       </>}>
       {(replaces || review.warning) && (
-        <div role="alert" data-testid="replace-warning" style={{ borderRadius: "var(--r-lg)", background: "var(--danger-wash)", color: "var(--danger-ink)", padding: "var(--sp-25) var(--sp-3)", fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
-          <b>{replaces ? `This replaces ${existingText(replaces)}.` : "Read this first."}</b>
-          {review.warning && <span>{review.warning}</span>}
-          {replaces && <span>You lose: {REPLACE_LOSSES.map((t) => t.charAt(0).toLowerCase() + t.slice(1)).join(", ")}.</span>}
-        </div>
+        <Banner tone="danger" toneLabel="Warning" attrs={{ "data-testid": "replace-warning" }} title={replaces ? `This replaces ${existingText(replaces)}.` : "Read this first."}>
+          {review.warning && <div>{review.warning}</div>}
+          {replaces && <div>You lose: {REPLACE_LOSSES.map((t) => t.charAt(0).toLowerCase() + t.slice(1)).join(", ")}.</div>}
+        </Banner>
       )}
       {fromFile && (
-        <div data-testid="file-warning" style={{ borderRadius: "var(--r-lg)", background: "var(--warn-wash)", color: "var(--warn-ink)", padding: "var(--sp-25) var(--sp-3)", fontSize: textPx(12.5), display: "flex", gap: "var(--sp-2)", alignItems: "flex-start" }}>
-          <span style={{ paddingTop: 1 }}><Icon name="warn" size={14} /></span>
-          <span>Mini can't check who made this file, so the publisher named below is only what the file says. Only install files you trust.</span>
-        </div>
+        <Banner tone="warn" attrs={{ "data-testid": "file-warning" }}>
+          Mini can't check who made this file, so the publisher named below is only what the file says. Only install files you trust.
+        </Banner>
       )}
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
         <AppIcon icon={target.icon} appId={target.appId ?? review.app.id} name={review.app.name} category={target.category} size={44} />
@@ -364,11 +372,12 @@ export function ReviewDialog(props: {
         </p>
       )}
       <NeedsNote names={props.target.needs} />
+      {/* Without the lab, the permission rows are a <fieldset> (a group) named by the heading above them, with no fieldset frame. */}
       {lab ? <CapabilityMap lines={mapLines} appName={review.app.name} onToggle={stale ? undefined : toggle} busy={props.busy} /> : (
-        <div>
-          <div class="cap">Permissions</div>
+        <fieldset aria-labelledby={permsHead} style={{ border: 0, margin: 0, padding: 0, minInlineSize: 0 }}>
+          <h3 class="cap" style={CAP_HEADING} id={permsHead}>Permissions</h3>
           {lines.length ? <PermissionLines lines={lines} onToggle={stale ? undefined : toggle} /> : <div class="muted" style={{ padding: "var(--sp-25) 0", fontSize: textPx(12.5) }}>It asks for no permissions.</div>}
-        </div>
+        </fieldset>
       )}
       {lab && <FourCells cells={reviewCells({
         lines: mapLines, name: review.app.name, version: review.app.version, where, scopeKind: scope.kind,
@@ -376,7 +385,7 @@ export function ReviewDialog(props: {
       })} />}
       {review.background && (
         <div data-testid="background-review">
-          <div class="cap">Works in the background</div>
+          <h3 class="cap" style={CAP_HEADING}>Works in the background</h3>
           <ul style={{ margin: "var(--sp-15) 0 0", paddingLeft: 18, fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: 3 }}>
             {review.background.lines.map((l) => <li key={l}>{l}</li>)}
           </ul>

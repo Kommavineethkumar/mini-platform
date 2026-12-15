@@ -1,4 +1,4 @@
-import { useEffect } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 import { Button, Icon } from "@mini/kit";
 import { lazyComponent } from "./frame/lazy";
 import { boot, firstRun, init, isAuxiliaryWindow, isIslandWindow, isMenubarWindow, isPaletteWindow, isRuntimeWindow, desktopAppearance, resolvedTheme } from "./state/store";
@@ -14,7 +14,7 @@ import { labPremended, labsKnown } from "./state/labSignals";
 import { watchLabUse } from "./state/labUse";
 import { HostLost } from "./frame/HostLost";
 import { BootDrag } from "./frame/WindowCaption";
-import { keepBootSwitch, readBootSwitch } from "./frame/hostLostModel";
+import { bootWords, keepBootSwitch, readBootSwitch } from "./frame/hostLostModel";
 
 // Each kind of window loads only what it draws: the frame (frame/WindowApp.tsx, through windowModule.ts) for a main or
 // runtime window, one small chunk for the palette, the menu bar popover or the notch island.
@@ -49,13 +49,32 @@ function keepPremendedSwitch() {
 function Failed({ detail, code }: { detail?: string; code?: boolean }) {
   // With Pre-mended on (as this device last read it), the three-part card: what happened, what is safe, the one thing to do.
   if (readBootSwitch(store())) return <HostLost error={detail ?? ""} code={code} />;
+  return <FailedLine detail={detail} code={code} />;
+}
+
+/** The plain start screen: the same words as the card (hostLostModel.ts) for what failed, the raw text behind Technical
+ *  details, and the keyboard focus on the one button, which starts the window again. */
+function FailedLine({ detail, code }: { detail?: string; code?: boolean }) {
+  const w = bootWords({ error: detail ?? "", code });
+  // `autofocus` does not fire for a screen drawn after the page loaded, so the button is focused once it is up. Only the
+  // card's own button (a direct child): the window buttons inside BootDrag on Windows are not the next step.
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { box.current?.querySelector<HTMLButtonElement>(":scope > button")?.focus({ preventScroll: true }); }, []);
   return (
-    <div class="boot" role="alert">
+    <div ref={box} class="boot" role="alert">
       <BootDrag />
       <Icon name="warn" size={22} />
-      <div style={{ fontSize: "var(--fs-lead)", fontWeight: "var(--fw-semibold)", color: "var(--ink)" }}>Mini cannot reach its host</div>
-      <div style={{ maxWidth: 420 }}>{detail}</div>
-      <Button onClick={() => location.reload()}>Try again</Button>
+      <div style={{ fontSize: "var(--fs-lead)", fontWeight: "var(--fw-semibold)", color: "var(--ink)" }}>{w.title}</div>
+      <div style={{ maxWidth: 420 }}>
+        <div>{w.happened}</div>
+        {w.details && (
+          <details class="muted" style={{ marginTop: "var(--sp-2)" }}>
+            <summary>Technical details</summary>
+            <div class="mono" style={{ overflowWrap: "anywhere" }}>{w.details}</div>
+          </details>
+        )}
+      </div>
+      <Button onClick={() => location.reload()}>{w.action.label}</Button>
     </div>
   );
 }

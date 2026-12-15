@@ -17,7 +17,7 @@
 @media (forced-colors: active) { :root .sw, :root[data-transparency="reduced"] .sw, :root[data-contrast="more"] .sw { background: Canvas; color: CanvasText; border: 1px solid CanvasText; } }
 .sw-add { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; padding: 0 var(--sp-2); border: 0; border-radius: 9px; background: transparent; color: var(--sb-label2, var(--muted)); font: inherit; font-size: calc(12.5px * var(--text-scale)); text-align: left; flex: none; }
 .sw-add:hover { background: var(--sb-fill2, var(--hover)); color: var(--sb-label, var(--ink)); }
-.sw-add:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sw-add:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .sw-add .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-widgets[data-drop] { border-radius: var(--r-2xl); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent); }
 .sb-widgets[data-drop="no"], .sb-widgets[data-drop="full"] { box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 55%, transparent); }
@@ -34,7 +34,7 @@
 .sw-more { width: 22px; height: 22px; border: 0; border-radius: 5px; background: transparent; color: var(--sb-label3); display: grid; place-items: center; padding: 0; opacity: 0; }
 .sw:hover .sw-more, .sw-more:focus-visible, .sw-more[aria-expanded="true"] { opacity: 1; }
 .sw-more:hover { background: var(--sb-fill2); color: var(--sb-label); }
-.sw-title:focus-visible, .sw-more:focus-visible, .sw-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sw-title:focus-visible, .sw-more:focus-visible, .sw-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .sw-body { min-width: 0; padding-top: var(--sp-15); }
 .sw-open { min-height: var(--hit-sm); border: 0; border-radius: 5px; background: var(--sb-fill2); color: var(--sb-label); font: inherit; font-size: var(--fs-meta); padding: 3px var(--sp-2); margin-top: var(--sp-2); }
 .sw-open:hover { background: var(--sb-fill3); }
@@ -59,9 +59,12 @@
 .wg-preview .none, .wg-stage .none { color: var(--muted); font-size: var(--fs-sm); }
 .wg-desc { font-size: calc(12.5px * var(--text-scale)); color: var(--muted); margin: 0; }
 .wg-sizes { display: inline-flex; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--c-seg-r, var(--r-pill)); background: var(--c-seg-c, var(--fill2)); align-self: flex-start; }
-.wg-sizes button { min-width: 34px; height: 24px; border: 0; border-radius: var(--c-thumb-r, var(--r-pill)); background: transparent; color: var(--muted); font: inherit; font-size: calc(11.5px * var(--text-scale)); font-weight: var(--fw-semibold); }
+.wg-sizes button { min-width: 34px; height: var(--seg-h); border: 0; border-radius: var(--c-thumb-r, var(--r-pill)); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.wg-sizes button:hover:not([aria-checked="true"]) { color: var(--ink); background: var(--hover); }
+.wg-sizes button:active:not([aria-checked="true"]) { background: var(--press); }
 .wg-sizes button[aria-checked="true"] { background: var(--c-thumb-c, var(--raised)); color: var(--ink); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); }
-.wg-sizes button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.wg-sizes button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+@media (forced-colors: active) { .wg-sizes button[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
 /* LIB-20: size and the preview's look side by side; Flat draws the preset opaque, as Reduce transparency does (ui/kit widgets.css) */
 .wg-pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .wg-pv[data-look="flat"] .wg { background-color: var(--ground-solid); background-image: linear-gradient(var(--wg-fill-solid), var(--wg-fill-solid)); -webkit-backdrop-filter: none; backdrop-filter: none; }

@@ -49,7 +49,12 @@ fn classify(code: isize, description: &str) -> Outcome {
         LA_PASSCODE_NOT_SET | LA_BIOMETRY_NOT_AVAILABLE | LA_BIOMETRY_NOT_ENROLLED | LA_NOT_INTERACTIVE => Outcome::Unavailable,
         LA_AUTH_FAILED => Outcome::Failed("not recognized".into()),
         LA_BIOMETRY_LOCKOUT => Outcome::Failed("too many tries; use your password".into()),
-        _ => Outcome::Failed(if description.is_empty() { format!("error {code}") } else { description.to_string() }),
+        _ if description.is_empty() => {
+            // The code means nothing to the person; keep it for the log and tell them in plain words.
+            tracing::warn!(code, "Touch ID failed without a reason");
+            Outcome::Failed("macOS gave no reason".into())
+        }
+        _ => Outcome::Failed(description.to_string()),
     }
 }
 
@@ -98,7 +103,7 @@ impl Gate for MacGate {
                 // SAFETY: `-invalidate` dismisses a pending sheet and is safe to send from any thread.
                 let _: () = unsafe { msg_send![&*ctx, invalidate] };
                 match e {
-                    RecvTimeoutError::Timeout => Outcome::Failed("timed out".into()),
+                    RecvTimeoutError::Timeout => Outcome::Failed("it took too long".into()),
                     RecvTimeoutError::Disconnected => Outcome::Failed("no answer".into()),
                 }
             }
@@ -129,7 +134,7 @@ mod tests {
         assert!(matches!(classify(LA_AUTH_FAILED, ""), Outcome::Failed(_)));
         assert!(matches!(classify(LA_BIOMETRY_LOCKOUT, ""), Outcome::Failed(m) if m.contains("password")));
         assert_eq!(classify(-999, "Something odd"), Outcome::Failed("Something odd".into()));
-        assert_eq!(classify(-999, ""), Outcome::Failed("error -999".into()));
+        assert_eq!(classify(-999, ""), Outcome::Failed("macOS gave no reason".into()));
     }
 
     #[test]

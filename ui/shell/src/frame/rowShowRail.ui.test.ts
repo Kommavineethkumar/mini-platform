@@ -12,8 +12,8 @@ vi.mock("./Panes", () => ({ Panes: () => null, isInteracting: () => false, ViewB
 vi.mock("./layer/FrameLayer", () => ({ FrameLayer: () => null }));
 
 let root: HTMLElement;
-const btn = () => { const b = root.querySelector<HTMLButtonElement>('.sidebar.rail [aria-label="Rail tab"]'); if (!b) throw new Error("no rail button"); return b; };
-const marks = () => ({ dot: !!btn().querySelector(".dot"), speaker: !!btn().querySelector('[aria-label="Playing audio"]'), agent: !!btn().querySelector(".sb-fb") });
+const btn = () => { const b = root.querySelector<HTMLButtonElement>('.sidebar.rail [aria-label^="Rail tab"]'); if (!b) throw new Error("no rail button"); return b; };
+const marks = () => ({ dot: !!btn().querySelector(".dot"), speaker: !!btn().querySelector(".sb-meta"), agent: !!btn().querySelector(".sb-fb") });
 const show = (next: Partial<typeof DEFAULT_ROW_SHOW>) => act(() => { rowShow.value = { ...DEFAULT_ROW_SHOW, ...next }; });
 
 beforeEach(() => {
@@ -41,7 +41,9 @@ it("each toggle removes its own mark from the open rail and nothing else", () =>
   expect(marks()).toEqual({ dot: true, speaker: true, agent: false });
 });
 
-it("the rail button's name is the title, whatever is shown", () => {
+it("the rail button's name says what its marks show, and only that", () => {
+  expect(btn().getAttribute("aria-label")).toBe("Rail tab, agent, playing audio, unread");
+  for (const sel of [".dot", ".sb-meta"]) expect(btn().querySelector(sel)!.getAttribute("aria-hidden")).toBe("true");
   show({ unread: false, audio: false, agent: false });
   expect(btn().getAttribute("aria-label")).toBe("Rail tab");
   expect(marks()).toEqual({ dot: false, speaker: false, agent: false });

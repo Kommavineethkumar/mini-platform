@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
+import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { focusSetting, Setting, SettingGroup, settingEl } from "./SettingsUi";
+import { Choice, ChoiceGroup, RowMenu, focusSetting, Setting, SettingGroup, settingEl } from "./SettingsUi";
 import { engineOptions, mergeVoiceSettings, readVoicePrefs } from "./voiceModel";
 
 let root: HTMLElement;
@@ -39,7 +40,7 @@ it("finds a row by its id, scrolls to it and flashes it once", () => {
     const scroll = vi.fn();
     settingEl("motion", root)!.scrollIntoView = scroll;
     expect(focusSetting("nothing", root)).toBe(false);
-    expect(focusSetting("motion", root, 500)).toBe(true);
+    expect(focusSetting("motion", root, { ms: 500 })).toBe(true);
     expect(scroll).toHaveBeenCalledOnce();
     expect(settingEl("motion", root)!.classList.contains("set-flash")).toBe(true);
     expect(settingEl("theme", root)!.classList.contains("set-flash")).toBe(false);
@@ -57,4 +58,116 @@ it("reads Voice's settings the way the app does, and merges without dropping wha
   expect(readVoicePrefs({ narration: "every", labsNarrateSteps: 1 })).toMatchObject({ narration: "line", labsNarrateSteps: false });
   expect(mergeVoiceSettings({ shortcut: "Mod+Shift+KeyM", language: "de-DE" }, { rate: 1.2 })).toEqual({ shortcut: "Mod+Shift+KeyM", language: "de-DE", rate: 1.2 });
   expect(engineOptions([{ id: "oa" }], "gone").map((o) => o.value)).toEqual(["", "browser", "oa", "gone"]);
+});
+
+it("makes a titled card a named group with a heading, and leaves an untitled card a plain box", () => {
+  mount(h("div", {}, h(SettingGroup, { title: "Look", sub: "How Mini looks." }, h(Setting, { id: "theme", title: "Theme" })), h(SettingGroup, {}, h(Setting, { id: "motion", title: "Motion" }))));
+  const [titled, plain] = [...root.querySelectorAll<HTMLElement>(".set-group")];
+  const head = titled!.querySelector(".set-group-head .t")!;
+  expect(head.tagName).toBe("H3");
+  expect(titled!.getAttribute("role")).toBe("group");
+  expect(titled!.getAttribute("aria-labelledby")).toBe(head.id);
+  expect(document.getElementById(titled!.getAttribute("aria-describedby")!)?.textContent).toBe("How Mini looks.");
+  expect(plain!.hasAttribute("role")).toBe(false);
+  expect(plain!.hasAttribute("aria-labelledby")).toBe(false);
+});
+
+it("scrolls smoothly only when motion is not reduced", () => {
+  mount(h(SettingGroup, {}, h(Setting, { id: "motion", title: "Motion" })));
+  const scroll = vi.fn();
+  settingEl("motion", root)!.scrollIntoView = scroll;
+  focusSetting("motion", root);
+  expect(scroll).toHaveBeenLastCalledWith({ block: "center", behavior: "smooth" });
+  document.documentElement.setAttribute("data-motion", "reduced");
+  try {
+    focusSetting("motion", root);
+    expect(scroll).toHaveBeenLastCalledWith({ block: "center", behavior: "auto" });
+  } finally { document.documentElement.removeAttribute("data-motion"); }
+});
+
+it("moves the keyboard to the row's control only when asked (a search pick), past the ? tip", () => {
+  mount(h(SettingGroup, {}, h(Setting, { id: "motion", title: "Motion", help: "Fades only.", control: h("button", { type: "button", class: "ctl" }, "Reduce") })));
+  settingEl("motion", root)!.scrollIntoView = vi.fn();
+  const before = document.activeElement;
+  focusSetting("motion", root);
+  expect(document.activeElement).toBe(before);
+  focusSetting("motion", root, { focus: true });
+  expect(document.activeElement).toBe(root.querySelector(".ctl"));
+});
+
+it("draws a choice card from classes, so forced colours can mark the chosen one", () => {
+  mount(h("div", {}, h(Choice, { selected: true, title: "On", onClick: () => {} }), h(Choice, { selected: false, title: "Off", onClick: () => {} })));
+  const [on, off] = [...root.querySelectorAll<HTMLElement>('[role="radio"]')];
+  expect(on!.classList.contains("set-choice")).toBe(true);
+  expect(on!.hasAttribute("data-selected")).toBe(true);
+  expect(off!.hasAttribute("data-selected")).toBe(false);
+  expect(on!.getAttribute("style")).toBeNull();
+  expect(on!.querySelector(".set-choice-dot")?.getAttribute("aria-hidden")).toBe("true");
+  // A lone card keeps a button's own Tab behaviour unless told otherwise.
+  expect(off!.hasAttribute("tabindex")).toBe(false);
+});
+
+describe("ChoiceGroup", () => {
+  const Cards = ({ start, selectOnMove, onPick }: { start?: string; selectOnMove?: boolean; onPick?: (v: string) => void }) => {
+    const [v, setV] = useState(start);
+    return h(ChoiceGroup, { label: "Speed", selectOnMove }, ["slow", "mid", "off", "fast"].map((n) => h(Choice, { name: n, title: n, selected: v === n, disabled: n === "off", onClick: () => { setV(n); onPick?.(n); } })));
+  };
+  const radios = () => [...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+  const stop = () => radios().filter((r) => r.tabIndex === 0).map((r) => r.dataset.name);
+  const chosen = () => radios().find((r) => r.getAttribute("aria-checked") === "true")?.dataset.name;
+  const press = (k: string, on: Element = document.activeElement ?? root) => act(() => { on.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+
+  it("is one Tab stop: the chosen card, else the first that can be pressed", () => {
+    mount(h(Cards, { start: "mid" }));
+    expect(root.querySelector('[role="radiogroup"]')?.getAttribute("aria-label")).toBe("Speed");
+    expect(stop()).toEqual(["mid"]);
+    mount(h(Cards, { key: "none" }));
+    expect(stop()).toEqual(["slow"]);
+  });
+
+  it("chooses and focuses the next card with the arrows, skips a disabled one, wraps, and goes to the ends with Home and End", () => {
+    const onPick = vi.fn();
+    mount(h(Cards, { start: "slow", onPick }));
+    act(() => radios()[0]!.focus());
+    press("ArrowDown");
+    expect(chosen()).toBe("mid");
+    expect((document.activeElement as HTMLElement).dataset.name).toBe("mid");
+    press("ArrowRight");
+    expect(chosen()).toBe("fast"); // "off" is disabled
+    expect(stop()).toEqual(["fast"]);
+    press("ArrowDown");
+    expect(chosen()).toBe("slow");
+    press("ArrowUp");
+    expect(chosen()).toBe("fast");
+    press("Home");
+    expect(chosen()).toBe("slow");
+    press("End");
+    expect(chosen()).toBe("fast");
+    expect(onPick.mock.calls.map((c) => c[0])).toEqual(["mid", "fast", "slow", "fast", "slow", "fast"]);
+  });
+
+  it("starts from the chosen card when the key lands on the group itself", () => {
+    mount(h(Cards, { start: "mid" }));
+    press("ArrowDown", root.querySelector('[role="radiogroup"]')!);
+    expect(chosen()).toBe("fast");
+  });
+
+  it("only moves focus when choosing has a cost (selectOnMove off)", () => {
+    const onPick = vi.fn();
+    mount(h(Cards, { start: "slow", selectOnMove: false, onPick }));
+    act(() => radios()[0]!.focus());
+    press("ArrowDown");
+    expect((document.activeElement as HTMLElement).dataset.name).toBe("mid");
+    expect(chosen()).toBe("slow");
+    expect(onPick).not.toHaveBeenCalled();
+  });
+});
+
+it("says the row menu button opens a menu, and whether it is open", () => {
+  mount(h(RowMenu, { label: "Workspace actions", items: [{ text: "Rename", run: () => {} }] }));
+  const btn = root.querySelector<HTMLButtonElement>('button[aria-label="Workspace actions"]')!;
+  expect(btn.getAttribute("aria-haspopup")).toBe("menu");
+  expect(btn.getAttribute("aria-expanded")).toBe("false");
+  act(() => btn.click());
+  expect(btn.getAttribute("aria-expanded")).toBe("true");
 });

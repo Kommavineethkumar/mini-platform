@@ -1,7 +1,7 @@
 // Native Menu Bar Extra popover UI (?menubar=1). It draws the glance model the main shell publishes (state/glanceModel.ts)
 // and falls back to the background snapshot's counts until one arrives. Strict lock redaction when locked (Item 11).
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, IconButton, Kbd, ListRow } from "@mini/kit";
+import { Button, Icon, IconButton, Kbd, ListRow, platformKind } from "@mini/kit";
 import {
   closeMenubarPopover,
   menubarSession,
@@ -9,8 +9,23 @@ import {
   sendMenubarAction,
 } from "../../state/desktopBridge";
 import { glance, sendGlanceAct } from "../../state/glancePresenter";
+import { formatChord, osOf } from "../../state/shortcutsModel";
 import { glanceIsQuiet, NeedsYou, NowList, QuickActions, StatusRow } from "./GlanceSections";
 import "./menubar.css";
+
+/** How long Pause pauses background work: crates/mini-desktop/src/background.rs `PAUSE_MINUTES`, which the op runs. */
+export const PAUSE_MINUTES = 60;
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const pauseSpan = (m: number) => (m % 60 === 0 ? plural(m / 60, "hour") : plural(m, "minute"));
+/** The same words as the tray menu's items (background.rs), so the two never disagree about what Pause does. */
+export const PAUSE_LABEL = `Pause background work for ${pauseSpan(PAUSE_MINUTES)}`;
+export const RESUME_LABEL = "Resume background work";
+/**
+ * The system-wide palette key the desktop app registers (crates/mini-desktop/src/app.rs: Super+Shift+K on a Mac,
+ * Control+Shift+K elsewhere). It is a fixed OS hotkey, not one of the person's shortcuts, so it is never rebound.
+ */
+export const GLOBAL_PALETTE_CHORD = "Mod+Shift+K";
+const os = osOf(platformKind());
 
 function pauseSummary(pausedUntil: number | null): string {
   if (!pausedUntil) return "Active";
@@ -72,7 +87,8 @@ export function MenuBarPopover() {
           <Button
             size="sm"
             icon={paused ? "play" : "pause"}
-            aria-label={paused ? "Resume background activity" : "Pause background activity for 15 minutes"}
+            label={paused ? RESUME_LABEL : PAUSE_LABEL}
+            title={paused ? RESUME_LABEL : PAUSE_LABEL}
             onClick={() => sendMenubarAction(paused ? "resume" : "pause")}
           >
             {paused ? "Resume" : "Pause"}
@@ -102,8 +118,8 @@ export function MenuBarPopover() {
             </>
           )}
           <div class="mb-shortcuts" role="group" aria-label="Shortcuts">
-            <ListRow icon="mic" title="Start Voice" onClick={() => sendMenubarAction("voice")} />
-            <ListRow icon="server" title="Running & Background…" onClick={() => sendMenubarAction("running")} />
+            <ListRow icon="mic" title="Start voice" onClick={() => sendMenubarAction("voice")} />
+            <ListRow icon="server" title="Background tasks" onClick={() => sendMenubarAction("running")} />
           </div>
         </div>
       ) : (
@@ -139,10 +155,11 @@ export function MenuBarPopover() {
           </div>
 
           <div class="mb-list" role="group" aria-label="Quick actions">
-            <ListRow icon="zap" title="Global Command Palette" meta={<Kbd>⇧⌘K</Kbd>} onClick={() => sendMenubarAction("palette")} />
-            <ListRow icon="mic" title="Start Voice" onClick={() => sendMenubarAction("voice")} />
-            <ListRow icon="server" title="Running & Background…" onClick={() => sendMenubarAction("running")} />
-            <ListRow icon="gear" title="Settings…" meta={<Kbd>⌘,</Kbd>} onClick={() => sendMenubarAction("settings")} />
+            <ListRow icon="zap" title="Command palette" meta={<Kbd>{formatChord(GLOBAL_PALETTE_CHORD, os)}</Kbd>} onClick={() => sendMenubarAction("palette")} />
+            <ListRow icon="mic" title="Start voice" onClick={() => sendMenubarAction("voice")} />
+            <ListRow icon="server" title="Background tasks" onClick={() => sendMenubarAction("running")} />
+            {/* No key hint: Settings' key is the person's own (Settings › Shortcuts), which this window cannot read. */}
+            <ListRow icon="gear" title="Settings…" onClick={() => sendMenubarAction("settings")} />
           </div>
         </>
       )}

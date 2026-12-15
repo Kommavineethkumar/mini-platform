@@ -171,6 +171,23 @@ describe("keyboard only", () => {
     expect(document.activeElement).toBe(opener());
   });
 
+  it("Arrow Down on an empty list keeps a valid selection, so the next Arrow Down moves off the first row that arrives", async () => {
+    apps.value = apps.value.filter((a) => (a as { id: string }).id !== "dev.mini.agent"); // else "Ask the agent" is a result
+    await cmdK();
+    await typeText("Qwxzvk");
+    await flush(240);
+    expect(options()).toHaveLength(0);
+    await press("ArrowDown");
+    await act(async () => { apps.value = [...apps.peek(), app("dev.mini.qwxzvk", "Qwxzvk"), app("dev.mini.qwxzvk2", "Qwxzvk Two")]; });
+    await flush(240);
+    let rows = options();
+    expect(rows.length).toBeGreaterThanOrEqual(2);
+    expect(rows[0].getAttribute("aria-selected")).toBe("true");
+    await press("ArrowDown");
+    rows = options();
+    expect(rows[1].getAttribute("aria-selected")).toBe("true");
+  });
+
   it("an empty result keeps the palette, the query and focus; Enter does nothing", async () => {
     apps.value = apps.value.filter((a) => (a as { id: string }).id !== "dev.mini.agent"); // else "Ask the agent" is a result
     await cmdK();

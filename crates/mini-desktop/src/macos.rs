@@ -650,8 +650,6 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
         item(mtm, "Check for Updates…", Some(sel!(miniCheckUpdates:)), "", none, Some(t)),
         sep(),
         item(mtm, "Settings…", Some(sel!(miniSettings:)), ",", cmd, Some(t)),
-        item(mtm, "Keyboard Shortcuts", Some(sel!(miniShortcuts:)), "/", cmd, Some(t)),
-        item(mtm, "Diagnostics", Some(sel!(miniDiagnostics:)), "", none, Some(t)),
         sep(),
         item(mtm, &format!("Lock {app_name}"), Some(sel!(miniLock:)), "l", cmd | ctrl, Some(t)),
         sep(),
@@ -668,7 +666,7 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
     // File
     let file_items = [
         item(mtm, "Command Palette…", Some(sel!(miniTogglePalette:)), "k", cmd, Some(t)),
-        item(mtm, "Global Command Palette", Some(sel!(miniPaletteGlobal:)), "", none, Some(t)),
+        item(mtm, "Global Command Palette…", Some(sel!(miniPaletteGlobal:)), "", none, Some(t)),
         item(mtm, "All Apps…", Some(sel!(miniAllApps:)), "a", cmd | shift, Some(t)),
         sep(),
         item(mtm, "Close View", Some(sel!(miniCloseView:)), "w", cmd, Some(t)),
@@ -715,26 +713,36 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
 
     // Window: `setWindowsMenu` below registers every titled window with AppKit; ⌘` and ⌘~ stay untouched so macOS's
     // native `_cycleWindows:` handles them once per press without racing a menu key equivalent.
+    // The seven tiling commands sit one level down, as on macOS, so the Window menu stays a short list.
+    let (move_resize_top, _) = submenu(
+        mtm,
+        "Move & Resize",
+        &[
+            item(mtm, "Tile Left Half", Some(sel!(miniTileLeft:)), "", none, Some(t)),
+            item(mtm, "Tile Right Half", Some(sel!(miniTileRight:)), "", none, Some(t)),
+            item(mtm, "Tile Top Half", Some(sel!(miniTileTop:)), "", none, Some(t)),
+            item(mtm, "Tile Bottom Half", Some(sel!(miniTileBottom:)), "", none, Some(t)),
+            sep(),
+            item(mtm, "Maximize Window", Some(sel!(miniTileMaximize:)), "", none, Some(t)),
+            item(mtm, "Center Window", Some(sel!(miniTileCenter:)), "", none, Some(t)),
+            sep(),
+            item(mtm, "Move to Next Display", Some(sel!(miniTileNextScreen:)), "", none, Some(t)),
+        ],
+    );
     let window_items = [
         item(mtm, "Minimize", Some(sel!(performMiniaturize:)), "m", cmd, None),
         item(mtm, "Zoom", Some(sel!(performZoom:)), "", none, None),
         item(mtm, "Bring All to Front", Some(sel!(arrangeInFront:)), "", none, None),
         item(mtm, "Show Main Window", Some(sel!(miniShowMain:)), "", none, Some(t)),
         sep(),
-        item(mtm, "Tile Left Half", Some(sel!(miniTileLeft:)), "", none, Some(t)),
-        item(mtm, "Tile Right Half", Some(sel!(miniTileRight:)), "", none, Some(t)),
-        item(mtm, "Tile Top Half", Some(sel!(miniTileTop:)), "", none, Some(t)),
-        item(mtm, "Tile Bottom Half", Some(sel!(miniTileBottom:)), "", none, Some(t)),
-        item(mtm, "Maximize Window", Some(sel!(miniTileMaximize:)), "", none, Some(t)),
-        item(mtm, "Center Window", Some(sel!(miniTileCenter:)), "", none, Some(t)),
-        item(mtm, "Move to Next Display", Some(sel!(miniTileNextScreen:)), "", none, Some(t)),
+        move_resize_top,
     ];
     let (window_top, window_menu) = submenu(mtm, "Window", &window_items);
 
-    // Help
+    // Help: the help-like commands live here once (not repeated in the Mini menu under other words).
     let help_items = [
-        item(mtm, "Mini Keyboard Shortcuts", Some(sel!(miniShortcuts:)), "", none, Some(t)),
-        item(mtm, "Open Diagnostics", Some(sel!(miniDiagnostics:)), "", none, Some(t)),
+        item(mtm, "Keyboard Shortcuts", Some(sel!(miniShortcuts:)), "/", cmd, Some(t)),
+        item(mtm, "Diagnostics", Some(sel!(miniDiagnostics:)), "", none, Some(t)),
     ];
     let (help_top, help_menu) = submenu(mtm, "Help", &help_items);
 
@@ -760,7 +768,7 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
 enum DockItem {
     /// Window ▸ Show Main Window: a Dock click does not bring back a hidden main window while a pop-out is showing.
     ShowMain,
-    /// File ▸ Global Command Palette.
+    /// File ▸ Global Command Palette….
     PaletteGlobal,
     /// Mini ▸ Settings…
     Settings,
@@ -772,7 +780,7 @@ impl DockItem {
     fn title(self) -> &'static str {
         match self {
             DockItem::ShowMain => "Show Main Window",
-            DockItem::PaletteGlobal => "Global Command Palette",
+            DockItem::PaletteGlobal => "Global Command Palette…",
             DockItem::Settings => "Settings…",
         }
     }
@@ -2037,7 +2045,7 @@ mod tests {
     #[test]
     fn dock_items_reuse_the_menu_bar_selectors() {
         let items: Vec<(&str, &std::ffi::CStr)> = DOCK_ITEMS.iter().map(|i| (i.title(), i.selector().name())).collect();
-        assert_eq!(items, [("Show Main Window", c"miniShowMain:"), ("Global Command Palette", c"miniPaletteGlobal:"), ("Settings…", c"miniSettings:")]);
+        assert_eq!(items, [("Show Main Window", c"miniShowMain:"), ("Global Command Palette…", c"miniPaletteGlobal:"), ("Settings…", c"miniSettings:")]);
         // Each selector is a real `MenuTarget` method, so a Dock item cannot point at nothing.
         let target = <MenuTarget as objc2::ClassType>::class();
         for dock_item in DOCK_ITEMS {

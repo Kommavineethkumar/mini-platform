@@ -52,6 +52,19 @@ describe("one piece whatever paints it", () => {
     expect(rule(".flk-btn")).toMatch(/background:\s*var\(--on-accent\);\s*color:\s*var\(--accent\)/);
   });
 
+  it("keeps the text at full strength on the accent, and the button a real target with hover and press", () => {
+    for (const sel of [".flk-app", ".flk-body", ".flk-count"]) expect(rule(sel), sel).not.toMatch(/opacity/);
+    expect(rule(".flk-btn")).toMatch(/min-height:\s*var\(--hit-sm\)/);
+    expect(CSS).toMatch(/\.flk-btn:hover\s*\{[^}]*filter/);
+    expect(CSS).toMatch(/\.flk-btn:active\s*\{[^}]*scale\(var\(--press-scale\)\)/);
+  });
+
+  it("turns Island's glass solid under its glass switch, Reduce transparency and Increase contrast, in Mini's and the system's form", () => {
+    expect(CSS).toContain(':root[data-frame="island"]:is([data-fo-glass="false"], [data-transparency="reduced"], [data-contrast="more"]) :where(.flk)');
+    expect(CSS).toMatch(/@media \(prefers-reduced-transparency: reduce\)\s*\{\s*:root\[data-frame="island"\] :where\(\.flk\):where\(:not\(:root\[data-transparency="full"\] \*\)\)\s*\{[^}]*backdrop-filter: none/);
+    expect(CSS).toMatch(/@media \(prefers-contrast: more\)\s*\{\s*:root\[data-frame="island"\] :where\(\.flk\)\s*\{[^}]*backdrop-filter: none/);
+  });
+
   it("keeps reduced motion and forced colours", () => {
     expect(CSS).toMatch(/@media \(prefers-reduced-motion: reduce\)[^}]*\.flk::before[^}]*animation: none/);
     expect(CSS).toMatch(/:root\[data-motion="reduced"\] \.flk, :root\[data-motion="reduced"\] \.flk::before \{ animation: none; \}/);

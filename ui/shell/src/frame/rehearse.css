@@ -28,7 +28,7 @@
 .rh-step { display: flex; align-items: center; gap: var(--sp-2); width: 100%; padding: var(--sp-15) var(--sp-15); border: 0; border-radius: var(--r-md);
   background: none; color: var(--ink); font: inherit; text-align: left; cursor: default; }
 .rh-step:hover, .rh-step[aria-current="step"] { background: var(--sel); }
-.rh-step:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rh-step:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .rh-check { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border-radius: var(--r-pill);
   box-shadow: inset 0 0 0 1.5px var(--faint); /* style-ok: the empty circle's ring, drawn inside so a tick does not move it */ color: var(--on-accent); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .rh-step[data-done] .rh-check { background: var(--ink); box-shadow: none; color: var(--pop); animation: rh-tick var(--dur-slow, 320ms) var(--ease); }
@@ -37,7 +37,7 @@
 .rh-foot { display: flex; justify-content: flex-end; padding: var(--sp-15) var(--sp-1) 0; }
 .rh-quiet { border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: default; padding: var(--sp-05) var(--sp-1); border-radius: var(--r-sm); }
 .rh-quiet:hover { color: var(--ink); background: var(--hover); }
-.rh-quiet:focus-visible, .rh-go:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rh-quiet:focus-visible, .rh-go:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 .rh-card { width: 280px; padding: var(--sp-25) var(--sp-3); font-size: var(--fs-body); line-height: 1.4; }
 .rh-card-t { display: flex; align-items: center; gap: var(--sp-2); font-weight: var(--fw-semibold); }

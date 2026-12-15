@@ -1,8 +1,9 @@
 // Widgets placed in the top bar (docs/design/app-kinds.md §§ 7.0, 7.4; AK8): compact chips next to the action strip, added from the Widget
 // Gallery ("Add to top bar"). A chip is an icon and at most 24 characters, drawn from the widget's `glance` after the shared redaction
 // function (`surface: "topbar"`, so never more than a glance, whoever is looking). No app frame opens for it. Nothing is drawn while
-// Mini is locked, like the action strip. One tab stop for the group; arrow keys, Home and End move inside; the context-menu key (or
-// Shift+F10, or a right click) opens "Open" and "Remove from top bar".
+// Mini is locked, like the action strip. One tab stop for the group; arrow keys, Home and End move inside; a press opens the app; the
+// context-menu key (or Shift+F10, or a right click) opens "Open" and "Remove from top bar". A chip that is not fresh says so in words
+// (its name and tooltip), and an error also trades its icon for the warning glyph, so dimming never carries the state alone.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, MenuItem, Popover } from "@mini/kit";
 import { openCore } from "../state/store";
@@ -13,8 +14,11 @@ import { instanceKey, topbarChip, type SidebarWidget } from "../state/widgetsMod
 import { takenChipNote, widgetTakenBy } from "../state/widgetsTaken";
 import "./intents.css";
 import "./topbarActions.css";
+import { BAND_ICON } from "./PaneCount";
 
 const HOLDER = "topbar";
+/** The words for a chip that is not fresh. "taken" carries its own note (takenChipNote), which says why. */
+const STATE_WORD: Partial<Record<string, string>> = { stale: "out of date", paused: "paused", error: "could not refresh" };
 
 export function TopbarWidgets({ visible }: { visible: boolean }) {
   useEffect(() => { wireWidgets(); }, []);
@@ -64,17 +68,20 @@ export function TopbarWidgets({ visible }: { visible: boolean }) {
 
   return (
     <div ref={bar} class="tb-wgs nodrag" role="toolbar" aria-label="Widgets" data-testid="topbar-widgets" onKeyDown={onKeyDown as never}>
-      {chips.map(({ w, def, chip, state, note }, i) => (
-        <button key={w.id} type="button" class="tb-st tb-wg tb-chip" data-tbwg={w.id} data-widget={`${w.app}/${w.widget}`} data-tint={chip.tint} data-state={state === "ok" ? undefined : state}
-          aria-label={`${chip.label}${note}`} title={`${chip.label}${note || (state === "stale" ? " (out of date)" : state === "paused" ? " (paused)" : state === "error" ? " (could not refresh)" : "")}`}
-          aria-haspopup="menu" tabIndex={i === at ? 0 : -1} onFocus={() => setCur(i)}
-          onClick={() => go(w, def.detail)}
-          onContextMenu={(e) => { e.preventDefault(); openMenu(e.currentTarget as HTMLElement, w, def.title); }}
-          onKeyDown={(e) => { if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); e.stopPropagation(); openMenu(e.currentTarget as HTMLElement, w, def.title); } }}>
-          {chip.icon && <Icon name={chip.icon} size={14} />}
-          {chip.text && <span class="tb-st-t">{chip.text}</span>}
-        </button>
-      ))}
+      {chips.map(({ w, def, chip, state, note }, i) => {
+        const word = STATE_WORD[state];
+        const name = `${chip.label}${note || (word ? ` (${word})` : "")}`;
+        return (
+          <button key={w.id} type="button" class="tb-st tb-wg tb-chip" data-tbwg={w.id} data-widget={`${w.app}/${w.widget}`} data-tint={chip.tint} data-state={state === "ok" ? undefined : state}
+            aria-label={name} title={name} aria-keyshortcuts="Shift+F10" tabIndex={i === at ? 0 : -1} onFocus={() => setCur(i)}
+            onClick={() => go(w, def.detail)}
+            onContextMenu={(e) => { e.preventDefault(); openMenu(e.currentTarget as HTMLElement, w, def.title); }}
+            onKeyDown={(e) => { if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); e.stopPropagation(); openMenu(e.currentTarget as HTMLElement, w, def.title); } }}>
+            {state === "error" ? <Icon name="warn" size={BAND_ICON} /> : chip.icon && <Icon name={chip.icon} size={BAND_ICON} />}
+            {chip.text && <span class="tb-st-t">{chip.text}</span>}
+          </button>
+        );
+      })}
       {menu && (
         <Popover x={menu.x} y={menu.y} width={220} label={`${menu.title} options`} onClose={() => setMenu(null)}>
           <MenuItem icon="link" onClick={() => { const m = menu; setMenu(null); go(m.w); }}>Open {appById.value.get(menu.w.app)?.manifest.name ?? "app"}</MenuItem>

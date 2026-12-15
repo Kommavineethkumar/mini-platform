@@ -6,7 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { createPortal } from "preact/compat";
 import type { RefObject } from "preact";
-import { Button, Checkbox, Chip, Dialog, Icon, IconButton, ListRow, MenuItem, MenuSep, Popover, formatShortcut, useTooltip } from "@mini/kit";
+import { Button, Checkbox, Chip, Dialog, Icon, IconButton, ListRow, MenuItem, MenuSep, Popover, Segmented, formatShortcut, listStep, useTooltip } from "@mini/kit";
 import { PILL_ICON_ONLY, TAB_SEARCH_PREFIX, fitBand, parseSuggestions, type Fit, type Placement, type ToolbarItem, type ToolbarMenuEntry, type ToolbarSuggestion } from "@mini/types/toolbar";
 import { addressPalette, setAddressPalette, addressRequest, horizontalTabApps, placedFor, hasToolbarItemChoices, moveToolbarItem, multipane, placeToolbarItem, resetToolbarItems, setMultipane, toolbarAppName, toolbarCall, type BandView } from "../state/toolbar";
 import { entries } from "../state/sidebar";
@@ -179,6 +179,9 @@ const press = (view: BandView, id: string, el?: Element | null) => void toolbarC
 
 // ---------------------------------------------------------------- the left: navigation and the address pill
 
+/** The not-secure warning's name, read aloud and shown on hover alike, so hovering never drops the warning. */
+const LOCK_NAME = "Connection is not secure. Site information";
+
 function secIcon(s: BandView["state"]): string {
   if (s.private) return "eyeoff";
   return s.security === "secure" ? "lock" : s.security === "insecure" ? "warn" : !s.url || s.url === "mini://newtab" ? "search" : "globe";
@@ -234,8 +237,10 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all", 
   const blank = !s.url || s.url === "mini://newtab";
   const label = blank ? "Search or type an address" : s.text || s.url;
   const lens = lensOf(s);
-  // The lock is a warning, not a badge: it appears only when the connection is not secure.
-  const showLock = !blank && s.security === "insecure" && !s.private;
+  // The lock is a warning, not a badge: it appears only when the connection is not secure, private tab or not. A private tab keeps its
+  // eye-off mark beside it; an icon-only pill has room for one glyph, and the warning wins (the pill still says "not secure" to a reader).
+  const showLock = !blank && s.security === "insecure";
+  const showIndicator = showLock ? s.private && !iconOnly : blank || s.private || iconOnly;
   const title = !iconOnly && !blank && pillW >= TITLE_MIN_W ? s.title : undefined;
   // The pill keeps one mark, the first that applies: not secure (the lock) or private, then an agent at the wheel, then an engine
   // other than the person's default (the app only names one then). The others are said in the pill's tooltip.
@@ -255,13 +260,13 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all", 
           </>
         )}
         {part !== "nav" && <div ref={pillRef} class={`bb-pill${s.private ? " private" : ""}${s.agent ? " agent" : ""}${open ? " open" : ""}${variant === "bare" ? " bare" : ""}${lens ? ` lens lens-${lens.kind}` : ""}${snug ? ` snug${blank && !iconOnly ? " blank" : ""}` : ""}`} style={pillStyle} data-testid="band-pill" aria-busy={s.loading}>
-          {showLock
-            ? <button type="button" class={`bb-lock sec-${s.security}`} aria-label={s.security === "secure" ? "Connection is secure. Site information" : s.security === "insecure" ? "Connection is not secure. Site information" : "Site information"} title="Site information" onClick={(e) => press(view, "site", e.currentTarget as Element)}>
-                {indicator}
-              </button>
-            : null}
-          <button type="button" class="bb-text" aria-label={`Address: ${label}${s.title && !blank ? `, ${s.title}` : ""}. Search or type an address`} aria-haspopup="dialog" aria-expanded={open} title={[s.url, ...unsaid].filter(Boolean).join(" · ") || undefined} onClick={() => setOpen(true)}>
-            {!showLock && (blank || s.private || iconOnly) && <span class="bb-ic" aria-hidden="true">{indicator}</span>}
+          {showLock && (
+            <button type="button" class="bb-lock sec-insecure" aria-label={LOCK_NAME} title={LOCK_NAME} onClick={(e) => press(view, "site", e.currentTarget as Element)}>
+              <Icon name="warn" size={14} />
+            </button>
+          )}
+          <button type="button" class="bb-text" aria-label={`Address: ${label}${showLock ? ", not secure" : ""}${s.title && !blank ? `, ${s.title}` : ""}. Search or type an address`} aria-expanded={open} title={[s.url, ...unsaid].filter(Boolean).join(" · ") || undefined} onClick={() => setOpen(true)}>
+            {showIndicator && <span class="bb-ic" aria-hidden="true">{indicator}</span>}
             {!iconOnly && <span class={`bb-t${blank ? " ph" : ""}`}>{label}</span>}
             {title && <><span class="bb-rule" aria-hidden="true" /><span class="bb-title">{title}</span></>}
             {mark === "private" && <Chip size="sm" tone="private" class="bb-tag">Private</Chip>}
@@ -562,7 +567,7 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
       onFocusOut={(e) => { if (!box.current?.contains(e.relatedTarget as Node | null)) close(false); }}>
       <div class={`bb-field${s.private ? " private" : ""}${s.agent ? " agent" : ""}`}>
         <span class="bb-ic" aria-hidden="true"><Icon name={s.private ? "eyeoff" : "search"} size={14} /></span>
-        <input ref={input} type="text" role="combobox" aria-label="Address and search" aria-expanded={rows.length > 0} aria-controls="bb-list" aria-autocomplete="list"
+        <input ref={input} type="text" role="combobox" aria-label="Address and search" aria-expanded={rows.length > 0} aria-controls={rows.length > 0 ? "bb-list" : undefined} aria-autocomplete="list"
           aria-activedescendant={rows.length && sel >= 0 ? `bb-sug-${sel}` : undefined} spellcheck={false} autocomplete="off" autocapitalize="off"
           placeholder={s.private ? "Private tab: search or type an address" : "Search or type an address"} value={text}
           onInput={(e) => change(e.currentTarget.value)} onKeyDown={onKey}
@@ -587,7 +592,10 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
             change(searchingTabs ? text.replace(TAB_SEARCH_PREFIX, "") : `@tabs ${edited ? text : ""}`);
           }}>Search tabs</button>}
       </div>
-      {noMatches && <div role="status" class="bb-sug muted">No matching tabs</div>}
+      {/* One live region, there from the moment the panel opens, so a screen reader hears each change in the results (a region
+          mounted already filled is often not announced). The visible no-match line below is just text. */}
+      <p class="sr-only" role="status" aria-live="polite">{noMatches ? "No matching tabs" : rows.length ? `${rows.length} ${rows.length === 1 ? "suggestion" : "suggestions"}` : ""}</p>
+      {noMatches && <div class="bb-sug muted">No matching tabs</div>}
       {rows.length > 0 && (
         <div class="bb-sug" id="bb-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}
           onKeyDown={(e) => { if (e.key === "Escape") onKey(e, true); }}>
@@ -740,6 +748,25 @@ export function tidyMenu(list: readonly ToolbarMenuEntry[]): ToolbarMenuEntry[] 
   return out;
 }
 
+/**
+ * Arrow keys inside the page items toolbar: Left and Right step between its enabled buttons (mirrored in a right-to-left layout), Home and
+ * End jump to the ends. Tab still stops on each button, so the band's Tab order is unchanged; this only adds the toolbar's arrow movement.
+ */
+function toolbarArrows(e: KeyboardEvent) {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const bar = e.currentTarget as HTMLElement;
+  const buttons = [...bar.querySelectorAll<HTMLButtonElement>("button")].filter((b) => !b.disabled && b.closest('[role="toolbar"]') === bar);
+  const at = buttons.indexOf(e.target as HTMLButtonElement);
+  if (at < 0) return;
+  const rtl = getComputedStyle(bar).direction === "rtl";
+  // listStep walks a vertical list, so the row's "next" and "previous" keys are handed to it as Down and Up.
+  const key = e.key === "ArrowRight" ? (rtl ? "ArrowUp" : "ArrowDown") : e.key === "ArrowLeft" ? (rtl ? "ArrowDown" : "ArrowUp") : e.key === "Home" || e.key === "End" ? e.key : null;
+  const next = key && listStep(key, at, buttons.length);
+  if (next === null) return;
+  e.preventDefault();
+  buttons[next]?.focus();
+}
+
 /** `pane`: the view when it is alone on the stage, so its pane has no header and its own controls (pop out, view options) live in More. */
 export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: BandFit | null; hidden: boolean; pane: ViewItem | null }) {
   const s = view.state;
@@ -789,7 +816,7 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
   if (!fits && !folded) menuNodes.splice(cut, 0, <span key="bb-more-mark" ref={mark} hidden />);
   return (
     <>
-      <div class="bb-right nodrag" role="toolbar" aria-label="Page" data-testid="band-items" data-rest-scope="" aria-hidden={hidden ? "true" : undefined} {...({ inert: hidden } as object)}>
+      <div class="bb-right nodrag" role="toolbar" aria-label="Page" data-testid="band-items" data-rest-scope="" aria-hidden={hidden ? "true" : undefined} {...({ inert: hidden } as object)} onKeyDown={toolbarArrows}>
         {shown.map((it) => <ItemButton key={it.id} view={view} it={it} />)}
         {view.tabChip && <TabChip view={view} />}
         <button {...anchor} ref={(el) => { more.current = el; anchor.ref(el); }} type="button" class="ib bb-btn" aria-label="More" aria-haspopup="menu" aria-expanded={!!at} data-testid="band-more"
@@ -832,7 +859,7 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
 
 // ---------------------------------------------------------------- customize
 
-const PLACES: { id: Placement; label: string }[] = [{ id: "band", label: "Top bar" }, { id: "menu", label: "Menu" }, { id: "hidden", label: "Hidden" }];
+const PLACE_ITEMS: { value: Placement; label: string }[] = [{ value: "band", label: "Top bar" }, { value: "menu", label: "Menu" }, { value: "hidden", label: "Hidden" }];
 
 function Customize({ view, fit, onClose }: { view: BandView; fit: Fit | null; onClose: () => void }) {
   const appId = view.appId, name = toolbarAppName(appId);
@@ -848,9 +875,7 @@ function Customize({ view, fit, onClose }: { view: BandView; fit: Fit | null; on
           <li key={it.id} class="bb-cust-row">
             <Icon name={it.icon} size={15} />
             <span class="t">{it.name ?? it.title}{it.live === false && <span class="sub"> · shows when it has something to say</span>}</span>
-            <span class="bb-seg" role="group" aria-label={`${it.name ?? it.title} placement`}>
-              {PLACES.map((p) => <button key={p.id} type="button" aria-pressed={it.placement === p.id} onClick={() => void placeToolbarItem(appId, it.id, p.id)}>{p.label}</button>)}
-            </span>
+            <Segmented label={`${it.name ?? it.title} placement`} items={PLACE_ITEMS} value={it.placement} onChange={(p) => void placeToolbarItem(appId, it.id, p)} />
             <IconButton icon="up" label={`Move ${it.name ?? it.title} up`} disabled={i === 0} onClick={() => void moveToolbarItem(appId, it.id, i - 1)} />
             <IconButton icon="down" label={`Move ${it.name ?? it.title} down`} disabled={i === all.length - 1} onClick={() => void moveToolbarItem(appId, it.id, i + 1)} />
           </li>

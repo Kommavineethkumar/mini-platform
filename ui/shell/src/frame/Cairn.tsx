@@ -3,7 +3,7 @@
 // edited, given a time, taken down ("Not what I was doing") or reopened, which dissolves it. With the lab off none of this draws.
 // The dialog wears the Share layout dialog's look (frame/shareLayout.css).
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Icon, useOverlayHold } from "@mini/kit";
+import { Icon, useFocusScope, useOverlayHold } from "@mini/kit";
 import "./shareLayout.css";
 import "./layoutPicker.css";
 import "./cairn.css";
@@ -70,10 +70,12 @@ function StonesPanel() {
   const close = () => { stonesOpen.value = false; };
   const backdrop = useBackdrop(close);
   useOverlayHold("cairn-stones");
+  // A modal dialog: focus comes in on the first stone's first action (else Done), Tab stays inside, Escape closes, and focus goes
+  // back to what had it before. Escape in a stone's edit field only ends the edit (StoneRow), so the list stays.
+  useFocusScope(box, { trap: true, onEscape: close, canEscape: () => !document.activeElement?.closest(".cn-edit"), first: ".cn-stone button, .sl-ft .primary" });
   useEffect(() => {
     cairnNow.value = Date.now();
     const t = setInterval(() => { cairnNow.value = Date.now(); }, 30_000);
-    box.current?.querySelector<HTMLElement>(".cn-stone button, .sl-ft .primary")?.focus();
     return () => clearInterval(t);
   }, []);
   const list = stones.value;
@@ -81,7 +83,7 @@ function StonesPanel() {
   const undo = undoStone.value;
   return (
     <div ref={backdrop} class="sl-modal" data-mle-ui="">
-      <div ref={box} class="sl-dialog cn-dialog" role="dialog" aria-modal="true" onKeyDown={(e) => { if (e.key === "Escape") close(); }} aria-labelledby="cn-t" aria-describedby="cn-sub">
+      <div ref={box} class="sl-dialog cn-dialog" role="dialog" aria-modal="true" aria-labelledby="cn-t" aria-describedby="cn-sub">
         <h2 id="cn-t">Stones</h2>
         <div id="cn-sub" class="sl-sub">When you leave a pane, Mini drafts a stone: where you were and what you were about to do. Private windows never draft a stone. {STAY_LINE}</div>
         {list.length ? (

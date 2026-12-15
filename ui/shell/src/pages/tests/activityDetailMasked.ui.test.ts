@@ -6,9 +6,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render, type ComponentChild } from "preact";
 import { act } from "preact/test-utils";
-import type { ActionInfo, ActivityEvent } from "@mini/types";
+import type { ActionInfo, ActivityEvent, Rule } from "@mini/types";
 import { api } from "../../api/client";
+import { confirmDlg } from "../../state/store";
 import { ActivityPage } from "../activity";
+import { AgentAccess } from "../settings/AgentAccess";
+import { McpServers } from "../settings/McpServers";
+import type { McpServer } from "../settings/mcpServersModel";
 import { applyFilter, callLineShown, eventDetailShown, exportPayload, whyShown } from "../activity/logic";
 import { whyFailed } from "../activity/whyFailed";
 import type { PageProps } from "../common/shell";
@@ -138,5 +142,50 @@ describe("Activity's event sheet", () => {
     act(() => { box?.querySelector<HTMLButtonElement>("button")?.click(); });
     await flush();
     expect(writeText).toHaveBeenCalledWith(`mini call pay.card.v1 '{"card":"<4242 4242 4242 4242|other>"}'`);
+  });
+});
+
+// "Make a rule…" leads to Agent and access. Its rule rows, like the MCP server rows beside it, delete only after a danger
+// confirmation that names the act; nothing reaches the host until the person confirms.
+describe("Settings row menus confirm before deleting", () => {
+  afterEach(() => { confirmDlg.value = null; });
+  const props = () => ({ navigate: vi.fn(), openApp: () => {}, toast: vi.fn() }) as unknown as PageProps;
+  const pick = async (menu: string, item: string) => {
+    act(() => { root.querySelector<HTMLButtonElement>(`button[aria-label="${menu}"]`)?.click(); });
+    await flush();
+    const el = [...document.querySelectorAll<HTMLElement>("[role=menuitem], button")].find((b) => b.textContent?.trim() === item);
+    expect(el, item).toBeTruthy();
+    act(() => { el?.click(); });
+    await flush();
+  };
+
+  it("Delete… on a rule asks first, and deletes only once confirmed", async () => {
+    const rule: Rule = { id: "r1", actorKind: "agent", actionPattern: "mail.send.v1", where: "*", decision: "allow", source: "local", createdAt: 1 };
+    vi.spyOn(api, "rules").mockResolvedValue([rule]);
+    vi.spyOn(api, "coreSettings").mockResolvedValue({} as never);
+    vi.spyOn(api, "trust").mockResolvedValue({ lines: [] } as never);
+    vi.spyOn(api, "trustLinesSupported").mockResolvedValue(true as never);
+    vi.spyOn(api, "settings").mockResolvedValue({} as never);
+    const del = vi.spyOn(api, "deleteRule").mockResolvedValue({} as never);
+    await mount(h(AgentAccess, props()));
+    await pick("Rule mail.send.v1", "Delete…");
+    expect(confirmDlg.value?.danger).toBe(true);
+    expect(confirmDlg.value?.confirm).toBe("Delete");
+    expect(del).not.toHaveBeenCalled();
+    await act(async () => { await confirmDlg.value?.run(); });
+    expect(del).toHaveBeenCalledWith("r1");
+  });
+
+  it("Remove… on an MCP server asks first, and removes only once confirmed", async () => {
+    const server = { name: "files", transport: "stdio", command: "files-mcp", env: {}, headers: {}, enabled: true, consented: true, status: "running", sideEffect: "none", tools: [] } as McpServer;
+    vi.spyOn(api, "mcpServers").mockResolvedValue({ path: "/tmp/mcp.json", servers: [server] });
+    const del = vi.spyOn(api, "mcpDelete").mockResolvedValue({} as never);
+    await mount(h(McpServers, props()));
+    await pick("Server files", "Remove…");
+    expect(confirmDlg.value?.danger).toBe(true);
+    expect(confirmDlg.value?.confirm).toBe("Remove");
+    expect(del).not.toHaveBeenCalled();
+    await act(async () => { await confirmDlg.value?.run(); });
+    expect(del).toHaveBeenCalledWith("files");
   });
 });

@@ -14,7 +14,7 @@ import { sayGlow } from "../state/saylandStore";
 import { signal } from "@preact/signals";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PlaneDragPhase, planeEligible, trackPlane } from "./agentPlane";
-import { AppIcon, Button, Icon, MenuItem, Popover, formatShortcut, longTip, textPx } from "@mini/kit";
+import { AppIcon, Button, Icon, MenuItem, Popover, formatShortcut, longTip } from "@mini/kit";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
 import { createArrangeOps, type ArrangeAction } from "../state/arrange";
@@ -193,7 +193,7 @@ export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewI
       {t.title && t.title !== t.app && <><span class="sep" aria-hidden="true">/</span><span class="ttl" title={longTip(t.title)}>{t.title}</span></>}
       {sub && <span class="sub" title={longTip(sub)}>{sub}</span>}
       <PaneEnvTag compact={compact} />
-      {word && <span style={{ fontSize: textPx(11.5), color: state?.kind === "needs" ? "var(--agent-ink)" : "var(--muted)", whiteSpace: "nowrap" }}>{word}</span>}
+      {word && <span class="ph-state" data-kind={state?.kind}>{word}</span>}
       {ask && <span class="ph-ask" role="img" aria-label={ask} title={ask}><span class="ph-ask-dot"><Icon name="shield" size={11} /></span>{!compact && <span class="ph-ask-t">{ask}</span>}</span>}
       {!band && <><PaneLeash item={item} /><ForkPaneNote item={item} /><span style={{ flex: 1 }} /><CablePorts app={item.appId} item={item.id} appName={t.app} /><ViewActions item={item} /></>}
     </div>
@@ -975,7 +975,7 @@ export function Panes() {
             const before = filled && insertOk(i), after = filled && insertOk(i + 1);
             const out = [];
             if (self !== i) out.push(
-              <div key={`z${i}`} class={`zone${hot(`swap:${i}`)}`} data-drop={`swap:${i}`} style={{ ...place(i), marginLeft: before ? "26%" : 0, marginRight: after ? "26%" : 0 }} aria-hidden="true">{names[i]}</div>,
+              <div key={`z${i}`} class={`zone${hot(`swap:${i}`)}`} data-drop={`swap:${i}`} data-pos={before || after ? undefined : colPos(i)} style={{ ...place(i), marginLeft: before ? "26%" : 0, marginRight: after ? "26%" : 0 }} aria-hidden="true">{names[i]}</div>,
             );
             if (before) out.push(
               <div key={`il${i}`} class="zone-hit" data-drop={`insert:${i}`} style={{ ...place(i), justifySelf: "start", width: "26%" }} aria-hidden="true">
@@ -1008,10 +1008,10 @@ export function Panes() {
         <>
           {cols.length === 0 && n === 1 && <div class={`zone xz${xh("stage")}`} data-drop="stage" style={{ gridColumn: "1 / -1", gridRow: "1 / -1" }} aria-hidden="true">Open in Stage</div>}
           {Array.from({ length: vis }, (_, i) => i).flatMap((i) => {
-            if (!slots[i]) return cols.length === 0 && n === 1 ? [] : [<div key={`xs${i}`} class={`zone xz${xh(`slot:${i}`)}`} data-drop={`slot:${i}`} style={place(i)} aria-hidden="true">Place in Slot {i + 1}</div>];
+            if (!slots[i]) return cols.length === 0 && n === 1 ? [] : [<div key={`xs${i}`} class={`zone xz${xh(`slot:${i}`)}`} data-drop={`slot:${i}`} data-pos={colPos(i)} style={place(i)} aria-hidden="true">Place in Slot {i + 1}</div>];
             const last = i === vis - 1;
             const out = [
-              <div key={`xw${i}`} class={`zone xz${xh(`swap:${i}`)}`} data-drop={`swap:${i}`} style={{ ...place(i), marginLeft: extInsert && i === 0 ? "26%" : 0, marginRight: extInsert ? "26%" : 0 }} aria-hidden="true">Replace {nameOf(i)}</div>,
+              <div key={`xw${i}`} class={`zone xz${xh(`swap:${i}`)}`} data-drop={`swap:${i}`} data-pos={extInsert ? undefined : colPos(i)} style={{ ...place(i), marginLeft: extInsert && i === 0 ? "26%" : 0, marginRight: extInsert ? "26%" : 0 }} aria-hidden="true">Replace {nameOf(i)}</div>,
             ];
             if (extInsert && i === 0) out.push(<div key="xi0" class={`zone xz ins-x${xh("insert:0")}`} data-drop="insert:0" style={{ ...place(i), justifySelf: "start", width: "24%" }} aria-hidden="true">Left</div>);
             if (extInsert) out.push(<div key={`xi${i + 1}`} class={`zone xz ins-x${xh(`insert:${i + 1}`)}`} data-drop={`insert:${i + 1}`} style={{ ...place(i), justifySelf: "end", width: "24%" }} aria-hidden="true">{last ? "Right" : "Between"}</div>);
@@ -1060,8 +1060,12 @@ function PaneSwitch({ items, shown }: { items: ViewItem[]; shown: string | null 
     <div class="pane-switch" role="tablist" aria-label="Views in this layout">
       {items.map((it) => {
         const on = it.id === shown;
+        // Two views of one app ("Mail", "Mail") read the same; name the view too when it differs from the app.
+        const t = itemTitle(it);
+        const label = t.title && t.title !== t.app ? `${t.app} · ${t.title}` : t.app;
         return (
           <button key={it.id} type="button" role="tab" aria-selected={on} aria-controls={on ? `pane-${it.id}` : undefined} tabIndex={on ? 0 : -1}
+            title={label}
             onClick={() => focusView(it.id)}
             onKeyDown={(e) => {
               const k = (e as KeyboardEvent).key;
@@ -1072,7 +1076,7 @@ function PaneSwitch({ items, shown }: { items: ViewItem[]; shown: string | null 
               focusView(next.id);
               requestAnimationFrame(() => document.querySelector<HTMLElement>('.pane-switch [aria-selected="true"]')?.focus());
             }}>
-            <span class="ps-title">{itemTitle(it).app}</span>
+            <span class="ps-title">{label}</span>
           </button>
         );
       })}

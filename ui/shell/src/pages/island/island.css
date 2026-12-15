@@ -33,7 +33,13 @@ html.isl-root, html.isl-root body, html.isl-root #root { background: transparent
 .isl-sub { color: rgba(255, 255, 255, 0.62); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .isl-bar { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.18); overflow: hidden; }
 .isl-bar > span { display: block; height: 100%; background: #fff; border-radius: 2px; }
-.isl-bar.busy > span { width: 35%; opacity: 0.7; }
+/* Amount unknown: a short fill sweeps across the track (the kit's indeterminate line), so it never reads as 35% done. */
+.isl-bar.busy > span { width: 40%; transform: translateX(-100%); animation: mini-indet var(--dur-loop-fast) var(--ease) infinite; }
+/* Reduce Motion: no sweep; the whole track holds a still half-tone fill, so it reads as busy, not as empty or done. */
+:root[data-motion="reduced"] .isl-bar.busy > span { animation: none; transform: none; width: 100%; opacity: var(--op-dim); }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .isl-bar.busy > span { animation: none; transform: none; width: 100%; opacity: var(--op-dim); }
+}
 .isl-acts { display: flex; gap: 6px; }
 .isl-btn {
   flex: 0 0 auto; padding: 4px 12px; border-radius: 999px; border: 0;

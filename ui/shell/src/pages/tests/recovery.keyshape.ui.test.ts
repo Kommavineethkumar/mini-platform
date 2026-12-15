@@ -66,6 +66,9 @@ describe("Locked panel, recovery key field", () => {
     expect(hint()?.textContent).toBe("14 groups of 4 letters and numbers, 56 in all. Capitals, dashes and spaces do not matter.");
     expect(hint()?.querySelector("svg")).toBeNull();
     expect(input().getAttribute("aria-invalid")).toBeNull();
+    // With the recovery key the only way in, there is no "Unlock with" choice to make.
+    expect(document.querySelector('[role="tablist"]')).toBeNull();
+    expect(document.querySelector('[role="tab"]')).toBeNull();
   });
 
   it("counts as the person types and marks the field once the shape is right", async () => {

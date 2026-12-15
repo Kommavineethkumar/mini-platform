@@ -6,7 +6,7 @@
 // Copy as call (labs.copycall): while the calls are shown (⌥ held on a Mac, or the show-calls chord's toggle anywhere), the
 // button the pointer or focus is on shows its `mini call` line in a chip with Copy (callView.tsx); the copy key copies the focused
 // button's line and a press copies instead of running. More shows nothing.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Icon, isApplePlatform } from "@mini/kit";
 import { type TopbarAction } from "@mini/types/topbar";
 import { lockedNow } from "../state/audience";
@@ -15,6 +15,7 @@ import { pressTopbarAction, running, strip, topbarShortcut, wireTopbarActions } 
 import { appById } from "../state/store";
 import { CallChip, copyCallLine, isControlCopyKey, pressCopies, topbarCallLine, useCallsShown } from "./callView";
 import { shortcutLabel, useMoreActions } from "./MoreActions";
+import { BAND_ICON } from "./PaneCount";
 import "./topbarActions.css";
 
 export { shortcutLabel };
@@ -35,6 +36,7 @@ export function TopbarActions() {
   const [hover, setHover] = useState<string | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const sticky = useRef<string | null>(null);
+  const moreNote = useId();
 
   // Shortcuts declared by the focused app work while the shell has the keyboard (keys pressed inside an app frame never reach it).
   useEffect(() => {
@@ -51,7 +53,13 @@ export function TopbarActions() {
   const { model, appId, appName, preview } = s;
   const buttons = model.visible.length + 1; // the strip's actions and "More"
   const at = Math.min(cur, buttons - 1);
-  const press = (a: TopbarAction) => { if (!preview) void pressTopbarAction(appId, a); };
+  // A running action stays focusable and in the strip's one tab stop (aria-disabled, not `disabled`, which would drop focus), so
+  // the press is refused here instead.
+  const busy = (a: TopbarAction) => running.value.has(`${appId}/${a.id}`);
+  const press = (a: TopbarAction) => { if (!preview && !busy(a)) void pressTopbarAction(appId, a); };
+  // The badge counts what waits in More for the eye; its words reach assistive tech as the button's description (the name stays
+  // "More actions", the same as every other More).
+  const overflow = model.more.length;
   // A Builder preview is not installed, so its buttons have no call to show.
   const callOf = (a: TopbarAction | undefined): string | null => (a && !preview ? topbarCallLine(appById.value.get(appId)?.manifest, a) : null);
   const live = hover ?? focusId;
@@ -87,20 +95,22 @@ export function TopbarActions() {
       {model.visible.map((a, i) => (
         <button key={a.id} type="button" class="ib tb-act" data-tbact={a.id} {...(preview || !/^[A-Za-z0-9_.:-]{1,60}$/.test(a.id) ? {} : { "data-mini-region": `shell.topbar-action.${a.id}`, "data-mini-region-label": a.title, "data-mini-topbar-app": appId, "data-mini-topbar-action": a.id })} aria-label={a.title} title={tip(a)} aria-keyshortcuts={a.shortcut} tabIndex={i === at ? 0 : -1}
           aria-describedby={target?.id === a.id && targetLine ? chipId : undefined}
-          disabled={running.value.has(`${appId}/${a.id}`)} onFocus={() => { setCur(i); if (trackCalls) setFocusId(a.id); }} onBlur={() => { if (focusId === a.id) setFocusId(null); }}
+          aria-disabled={busy(a) ? "true" : undefined} aria-busy={busy(a) ? "true" : undefined} onFocus={() => { setCur(i); if (trackCalls) setFocusId(a.id); }} onBlur={() => { if (focusId === a.id) setFocusId(null); }}
           onMouseEnter={() => { if (trackCalls) setHover(a.id); }} onMouseLeave={() => { if (hover === a.id) setHover(null); }}
           onClick={(e) => { const line = pressCopies(e) ? callOf(a) : null; if (line) copyCallLine(line); else press(a); }}>
-          <Icon name={a.icon} size={16} />
+          <Icon name={a.icon} size={BAND_ICON} />
         </button>
       ))}
-      <button type="button" class="ib tb-act tb-more" data-tbact="more" aria-label="More actions" title="More actions" aria-haspopup="menu" aria-expanded={more.expanded ? "true" : "false"}
+      <button type="button" class="ib tb-act tb-more" data-tbact="more" aria-label="More actions" title="More actions" aria-describedby={overflow > 0 ? moreNote : undefined} aria-haspopup="menu" aria-expanded={more.expanded ? "true" : "false"}
         tabIndex={model.visible.length === at ? 0 : -1} onFocus={() => { setCur(model.visible.length); if (trackCalls) setFocusId("more"); }} onBlur={() => { if (focusId === "more") setFocusId(null); }}
         onMouseEnter={() => { if (trackCalls) setHover("more"); }} onMouseLeave={() => { if (hover === "more") setHover(null); }}
         onClick={(e) => more.open(e.currentTarget as HTMLElement)}>
-        <Icon name="more" size={16} />
+        <Icon name="more" size={BAND_ICON} />
       </button>
-      {/* How many wait behind More actions: a quiet number beside it, not a badge on it. */}
-      {model.more.length > 0 && <span class="quiet-n" aria-hidden="true">{model.more.length}</span>}
+      {/* How many wait behind More actions: a quiet number beside it, not a badge on it. Drawn for the eye only; the same news
+          reaches assistive tech as the button's description. */}
+      {overflow > 0 && <span class="quiet-n" aria-hidden="true">{overflow}</span>}
+      {overflow > 0 && <span id={moreNote} hidden>{`${overflow} action${overflow === 1 ? "" : "s"} in this menu`}</span>}
       {more.element}
       {target && targetLine && targetEl && <CallChip line={targetLine} anchor={targetEl.getBoundingClientRect()} id={chipId} title={target.title} />}
     </div>

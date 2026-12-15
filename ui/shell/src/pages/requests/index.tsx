@@ -5,10 +5,10 @@
 // ledger does), with every row drawn at once first for the keyboard, the browser's find and printing.
 // Round two hundred and ninety-eight: each read is merged into the requests the page holds (`mergeRequests`), so a request it showed
 // stays when newer ones push it out of the host's newest 200, as Activity's events have since round two hundred and ninety-five.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { memo } from "preact/compat";
 import type { ApprovalRequest } from "@mini/types";
-import { Badge, Banner, BotAvatar, Button, Chip, ChipGroup, Empty, ErrorNote, Field, Icon, KV, Pill, Segmented, Select, Tile, textPx } from "@mini/kit";
+import { Badge, Banner, BotAvatar, Button, Chip, ChipGroup, Empty, ErrorNote, Field, Icon, KV, Pill, Segmented, Select, Tile } from "@mini/kit";
 import { api, decideShown } from "../../api/client";
 import { actorLabel } from "../common/actors";
 import { appNames, useApps, useContexts } from "../common/data";
@@ -18,6 +18,7 @@ import { useAction, useLoad } from "../common/hooks";
 import { pendingRequests, rulesTick } from "../../state";
 import { labLeash, labTouch } from "../../state/labs";
 import { decidedLedgerAction, madeLine, openLineMadeFrom } from "../../frame/decidedLedger";
+import { RadioChoices } from "../../frame/ApprovalCard";
 import { PANE_TRUST_BUTTON } from "../settings/trustForApp";
 import { LeashStrip } from "../settings/LeashStrip";
 import { hostLedgerLines } from "../settings/trustLogic";
@@ -212,9 +213,9 @@ const Row = memo(function Row({ id, w, selected, pick }: { id: string; w: RowWor
       <RowLead lead={w.lead} />
       <span style={{ flex: 1, minWidth: 0 }}>
         <span style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{w.title}</span>
-        <span style={{ display: "block", fontSize: textPx(12.5), whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{w.summary}</span>
+        <span style={{ display: "block", fontSize: "var(--fs-sm)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{w.summary}</span>
         {w.stain && <StainHint text={w.stain} class="req-row-stain" />}
-        <span class="muted" style={{ display: "block", fontSize: textPx(11.5), marginTop: "var(--sp-05)" }}>{w.when}</span>
+        <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)", marginTop: "var(--sp-05)" }}>{w.when}</span>
       </span>
       <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "var(--sp-05)", flex: "none" }}>
         <Pill kind={w.pill.kind} icon={w.pill.icon}>{w.pill.text}</Pill>
@@ -225,6 +226,13 @@ const Row = memo(function Row({ id, w, selected, pick }: { id: string; w: RowWor
 }, (a, b) => a.id === b.id && a.selected === b.selected && a.pick === b.pick && sameRowWords(a.w, b.w));
 
 type ToastAction = { label: string; run: () => void };
+
+/** A check's look: a glyph of its own and a word for each outcome, so a failure never differs from a caution by colour alone. */
+function checkLook(ok: boolean | "warn"): { icon: string; ink: string; word: string } {
+  if (ok === true) return { icon: "check", ink: "var(--ok-ink)", word: "Passed" };
+  if (ok === "warn") return { icon: "warn", ink: "var(--warn-ink)", word: "Caution" };
+  return { icon: "x", ink: "var(--danger-ink)", word: "Failed" };
+}
 
 function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names: Record<string, string>; now: number; orgOf: (id: string) => string | undefined; onDecided: (msg: string, action?: ToastAction) => void }) {
   const k = KIND_META[r.kind];
@@ -238,6 +246,15 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
   // Simple first: Don't allow and the main choice show; the longer-lasting ways to allow wait behind "More ways to allow".
   const [moreWays, setMoreWays] = useState(false);
   useEffect(() => setMoreWays(false), [r.id]);
+  // "More ways to allow" goes once pressed: the focus moves on to the first way it showed (they come first in the bar),
+  // instead of falling to the page with the button.
+  const decisionBar = useRef<HTMLDivElement>(null);
+  const moreWaysFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!moreWays || !moreWaysFocus.current) return;
+    moreWaysFocus.current = false;
+    decisionBar.current?.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
+  }, [moreWays]);
   const act = useAction();
   const canDecide = decidable(r, now);
   const routed = r.routedTo !== "user";
@@ -269,22 +286,22 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
         <div class="rq-head" style={{ display: "flex", alignItems: "flex-start", flexWrap: "wrap", gap: "var(--sp-3)" }}>
           <Tile icon={k.icon} size={40} radius={11} color="var(--agent-ink)" bg="var(--wash)" />
           <div class="rq-head-t" style={{ flex: "1 1 220px", minWidth: 0, overflowWrap: "break-word" }}>
-            <h2 style={{ margin: 0, fontSize: textPx(17), fontWeight: 650, letterSpacing: "-.005em" }}>{summaryShown(r)}</h2>
-            <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-05)" }}>{k.label} · {actorLabel(r.actor, names)} · asked {clock(r.createdAt)}</div>
+            <h2 class="t-title" style={{ margin: 0 }}>{summaryShown(r)}</h2>
+            <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{k.label} · {actorLabel(r.actor, names)} · asked {clock(r.createdAt)}</div>
           </div>
           <Pill kind={risk.pill}>{risk.label} risk</Pill>
           {r.status === "pending"
-            ? <Pill kind={r.expiresAt > now ? "warn" : "neutral"} icon="clock">{formatCountdown(r.expiresAt, now)}</Pill>
+            ? <Pill kind={r.expiresAt > now ? "warn" : "neutral"} icon="clock"><time class="num" dateTime={new Date(r.expiresAt).toISOString()}>{formatCountdown(r.expiresAt, now)}</time></Pill>
             : <Pill kind={st.kind}>{st.text}</Pill>}
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }} aria-label="Who is asking">
+        <div role="group" aria-label="Who is asking" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
           {nodes.map((n, i) => (
             <>
               {i > 0 && <span style={{ color: "var(--faint)", display: "flex" }}><Icon name="right" size={13} /></span>}
               <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)", padding: "5px var(--sp-25) 5px var(--sp-15)", borderRadius: "var(--r-lg)", background: "var(--fill)" }}>
                 <Tile icon={n.icon} size={24} radius={7} color="var(--muted)" />
-                <span style={{ lineHeight: 1.2, fontSize: textPx(12.5) }}>{n.label}{n.sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{n.sub}</span>}</span>
+                <span style={{ lineHeight: 1.2, fontSize: "var(--fs-sm)" }}>{n.label}{n.sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{n.sub}</span>}</span>
               </span>
             </>
           ))}
@@ -292,9 +309,9 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
 
         <div class="card" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           <div class="cap">{r.status === "pending" ? "What happens if you allow" : "What was asked"}</div>
-          {dv.text && <div style={{ fontSize: textPx(13.5) }}>{dv.text}</div>}
-          {dv.rows.length > 0 && <KV keyWidth={160} rows={dv.rows.map(([a, b]) => [a, <span class={/^(Input|Arguments)/.test(a) ? "mono" : ""} style={{ fontSize: textPx(12.5) }}>{b}</span>])} />}
-          {!dv.text && dv.rows.length === 0 && <div class="muted" style={{ fontSize: textPx(12.5) }}>No more detail was given. {r.action ? `It wants to run ${r.action}.` : r.capability ? `It wants to use ${r.capability}.` : ""}</div>}
+          {dv.text && <div style={{ fontSize: "var(--fs-body)" }}>{dv.text}</div>}
+          {dv.rows.length > 0 && <KV keyWidth={160} rows={dv.rows.map(([a, b]) => [a, <span class={/^(Input|Arguments)/.test(a) ? "mono" : ""} style={{ fontSize: "var(--fs-sm)" }}>{b}</span>])} />}
+          {!dv.text && dv.rows.length === 0 && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No more detail was given. {r.action ? `It wants to run ${r.action}.` : r.capability ? `It wants to use ${r.capability}.` : ""}</div>}
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Every decision is saved in Activity.</div>
         </div>
 
@@ -304,18 +321,22 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
         {dv.checks.length > 0 && (
           <div class="card" style={{ padding: "var(--sp-4)" }}>
             <div class="cap" style={{ marginBottom: "var(--sp-2)" }}>Checks</div>
-            {dv.checks.map((c) => (
-              <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: "var(--fs-body)", padding: "3px 0" }}>
-                <span style={{ color: c.ok === true ? "var(--ok)" : c.ok === "warn" ? "var(--warn-ink)" : "var(--danger)", display: "flex" }}><Icon name={c.ok === true ? "check" : "warn"} size={14} /></span>{c.text}
-              </div>
-            ))}
+            {dv.checks.map((c, i) => {
+              const look = checkLook(c.ok);
+              return (
+                <div key={i} class="req-check" style={{ display: "flex", gap: "var(--sp-2)", fontSize: "var(--fs-body)", padding: "var(--sp-05) 0" }}>
+                  <span style={{ color: look.ink, display: "flex" }}><Icon name={look.icon} size={14} /></span>
+                  <span><span class="sr-only">{look.word}: </span>{c.text}</span>
+                </div>
+              );
+            })}
           </div>
         )}
 
         {q && r.status === "pending" && canDecide && <QuestionForm q={q} busy={act.busy} error={act.error}
           onAnswer={(a) => void act.run(() => api.decide(r.id, "answer", undefined, undefined, a)).then((x) => { if (x) onDecided("Answered"); })}
           onCancel={() => void act.run(() => api.decide(r.id, "deny")).then((x) => { if (x) onDecided("Cancelled"); })} />}
-        {q && r.status !== "pending" && answerText(r) && <KV keyWidth={160} rows={[["Your answer", <span style={{ fontSize: textPx(12.5) }}>{answerText(r)}</span>]]} />}
+        {q && r.status !== "pending" && answerText(r) && <KV keyWidth={160} rows={[["Your answer", <span style={{ fontSize: "var(--fs-sm)" }}>{answerText(r)}</span>]]} />}
 
         {canDecide && (r.kind === "action" || r.kind === "capability" || r.kind === "credential") && (
           <details class="card req-limits" open={limits.for !== "default" || limits.where !== "default" || undefined} style={{ padding: "var(--sp-3) var(--sp-4)" }}>
@@ -354,17 +375,17 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
         <div style={{ position: "sticky", bottom: 0, background: "var(--cover)", borderTop: "1px solid var(--hair)", padding: "var(--sp-3) var(--sp-6)", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)" }}>
           <span class="muted" style={{ flex: "1 1 220px", fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><Icon name="shield" size={13} />Shown by Mini, not the page. Saved to Activity.</span>
           {canDecide && r.kind === "question" ? null : canDecide
-            ? <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", justifyContent: "flex-end", marginLeft: "auto" }}>{(() => {
+            ? <div ref={decisionBar} style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", justifyContent: "flex-end", marginLeft: "auto" }}>{(() => {
                 const all = narrowDecisions(decisionsFor(r.kind, r), refused);
                 const main = all.filter((d) => d.decision === "deny" || d.primary || all.length <= 2);
                 const extra = all.filter((d) => !main.includes(d));
                 const shown = moreWays ? [...extra, ...main] : main;
                 return <>
-                  {extra.length > 0 && !moreWays && <Button kind="ghost" expanded={false} disabled={act.busy} onClick={() => setMoreWays(true)}>More ways to allow</Button>}
-                  {shown.map((d) => <Button kind={d.primary ? "primary" : ""} disabled={act.busy} onClick={() => decide(d)}>{d.label}</Button>)}
+                  {extra.length > 0 && !moreWays && <Button kind="ghost" expanded={false} disabled={act.busy} onClick={() => { moreWaysFocus.current = true; setMoreWays(true); }}>More ways to allow</Button>}
+                  {shown.map((d) => <Button key={`${d.decision} ${d.label}`} kind={d.primary ? "primary" : ""} disabled={act.busy} onClick={() => decide(d)}>{d.label}</Button>)}
                 </>;
               })()}</div>
-            : <span class="muted" style={{ fontSize: textPx(12.5) }}>{routed ? "An admin decides this one." : "This request expired."}</span>}
+            : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{routed ? "An admin decides this one." : "This request expired."}</span>}
         </div>
       )}
     </div>
@@ -390,18 +411,12 @@ function QuestionForm({ q, busy, error, onAnswer, onCancel }: { q: NonNullable<R
         <Banner role="status" icon="globe">{q.waitFor.label} in the tab{q.waitFor.tabId ? "" : " the agent opened"}, then press Done. The agent waits until you do.</Banner>
       )}
       {q.choices.length > 0 && (
-        <div role="radiogroup" aria-label="Choices" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
-          {shown.choices.map((c) => (
-            <button type="button" role="radio" aria-checked={choice === c.id} onClick={() => { setChoice(c.id); setProblem(undefined); }}
-              style={{ textAlign: "left", padding: "9px var(--sp-3)", border: 0, borderRadius: "var(--r-lg)", background: "var(--raised)", fontSize: textPx(13.5), boxShadow: choice === c.id ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : "var(--card-shadow)" }}>
-              {c.label}
-            </button>
-          ))}
-        </div>
+        <RadioChoices label="Choices" class="ac-choices" itemClass="ac-choice" value={choice}
+          onChange={(id) => { setChoice(id); setProblem(undefined); }} items={shown.choices.map((c) => ({ value: c.id, face: c.label }))} />
       )}
       {q.allowText && <Field label={q.choices.length ? "Or write an answer" : "Your answer"} value={text} onInput={(v) => { setText(v.slice(0, QUESTION_TEXT_MAX)); setProblem(undefined); }} placeholder="Type here" onEnter={send}
-        hint={looksSecret(text) ? <span style={{ color: "var(--danger)" }}>This looks like a password or code. {PASSWORD_NOTE}</span> : PASSWORD_NOTE} />}
-      {problem && <div role="alert" style={{ color: "var(--danger)", fontSize: textPx(12.5) }}>{problem}</div>}
+        hint={looksSecret(text) ? <span style={{ color: "var(--danger-ink)" }}>This looks like a password or code. {PASSWORD_NOTE}</span> : PASSWORD_NOTE} />}
+      <ErrorNote error={problem} />
       <ErrorNote error={error as any} />
       <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end" }}>
         <Button disabled={busy} onClick={onCancel}>{handoff ? "Cancel" : "Cancel the question"}</Button>

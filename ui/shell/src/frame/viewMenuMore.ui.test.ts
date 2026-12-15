@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { TrustLine as HostTrustLine } from "@mini/types";
-import { PaneMenu, VIEW_MENU_BUDGET, VIEW_MENU_MORE, viewMenuFolds } from "./ViewActions";
+import { PaneMenu, VIEW_MENU_BUDGET, VIEW_MENU_MORE, ViewActions, viewMenuFolds } from "./ViewActions";
 import { paneTouchFor, paneTrustFor, paneTrustLines } from "./PaneTouch";
 import { apps, layout, peerWindows, winW } from "../state/store";
 import { labChromeOnDemand, labPaper, labTouch, resetLabsForTest } from "../state/labs";
@@ -149,4 +149,14 @@ describe("the View options menu keeps inside its budget", () => {
     expect(row(VIEW_MENU_MORE)).toBeUndefined();
     expect(rows()).toEqual(["Open as full page", "Open beside", "Dock at the bottom", "Show in sidebar panel", "Open in new window", "Move left", "Move right", "Move to workspace…", "Close view", "Close and stop the app"]);
   });
+});
+
+it("names View options a menu button that says whether its menu is open", () => {
+  act(() => render(h(ViewActions, { item: pane("v1") }), root));
+  const btn = must(root.querySelector<HTMLButtonElement>('button[aria-label="View options"]'));
+  expect(btn.getAttribute("aria-haspopup")).toBe("menu");
+  expect(btn.getAttribute("aria-expanded")).toBe("false");
+  act(() => btn.click());
+  expect(btn.getAttribute("aria-expanded")).toBe("true");
+  expect(menu()).toBeTruthy();
 });

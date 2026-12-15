@@ -4,6 +4,7 @@
 // a test that every id resolves both read the same table.
 import { ROW_IDS } from "../../pages/settings/search";
 import { TOPBAR_ACTION_PREFIX } from "../../state/layoutEdit";
+import { REMOTE_LABEL } from "../../pages";
 
 /** One Settings row that styles a part: where it lives, and the words the popover shows for it. */
 export interface PartSetting {
@@ -48,7 +49,7 @@ const S = {
   myLayout: { section: "general", row: "my-layout", title: "My layout", sub: "Your spacing, sizes, order and what shows." },
   // What shows in the top bar (the hub's "a band that is too busy"): each changes in place only with Change it in place (labs.pointlive).
   topbarSearch: { section: "appearance", row: "topbar-search", title: "Search entry", sub: "Shows Search in the top bar. It opens the same bar as the shortcut." },
-  topbarRelay: { section: "appearance", row: "topbar-relay", title: "Relay chip", sub: "Connected Mini Relay sessions at a glance. Hidden, Relay stays in Controls." },
+  topbarRelay: { section: "appearance", row: "topbar-relay", title: "Relay chip", sub: `Devices connected to this Mini at a glance. Hidden, ${REMOTE_LABEL} stays in Controls.` },
   topbarVoice: { section: "appearance", row: "topbar-voice", title: "Voice button", sub: "Starts Voice from the top bar. Hidden, the talk shortcut still works." },
   topbarAlerts: { section: "notifications", row: "topbar-alerts", title: "Alerts in the top bar", sub: "Short alerts from apps you allowed." },
 } satisfies Record<string, PartSetting>;

@@ -145,6 +145,32 @@ describe("the card", () => {
     expect(card()).toBeNull();
   });
 
+  it("says each new note in a status line, staying quiet on the first one the dialog already names", () => {
+    mount();
+    const status = () => card()!.querySelector('[role="status"]')!.textContent;
+    expect(status()).toBe("");
+    press();
+    expect(status()).toBe("Note 2 of 2. Share. Send a note to a teammate.");
+  });
+
+  it("has a close button for a series that puts every note of it away, and none on the last note", () => {
+    opener.focus();
+    mount();
+    const close = card()!.querySelector<HTMLButtonElement>('button[aria-label="Close notes"]');
+    expect(close).not.toBeNull();
+    act(() => { close!.click(); });
+    expect(card()).toBeNull();
+    expect(firstLookSeen.value[N]).toEqual({ version: "1.0.0", notes: [0, 2] });
+    expect(document.activeElement).toBe(opener);
+    // A fresh series: on its last note Got it is the only way out, so there is no second close.
+    act(() => render(null, root));
+    firstLookSeen.value = {};
+    mount();
+    press();
+    expect(button()!.textContent).toBe("Got it");
+    expect(card()!.querySelector('button[aria-label="Close notes"]')).toBeNull();
+  });
+
   it("goes on Escape, marks the notes seen, and gives focus back", () => {
     opener.focus();
     mount();

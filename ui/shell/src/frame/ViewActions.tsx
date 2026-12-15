@@ -100,7 +100,7 @@ export function ViewActions({ item, popOutButton = true, glyph = "more" }: { ite
   return (
     <>
       {popOutButton && <IconButton icon="popout" label="Pop out" onClick={() => popOut({ appId: item.appId, viewId: item.viewId, params: item.params })} />}
-      <IconButton icon={glyph} label="View options" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - MENU_W), y: r.bottom + 4 }); }} />
+      <IconButton icon={glyph} label="View options" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - MENU_W), y: r.bottom + 4 }); }} />
       {menu && <PaneMenu item={item} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
     </>
   );

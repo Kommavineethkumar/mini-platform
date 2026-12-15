@@ -135,6 +135,49 @@ describe("the approval card in the review dialog", () => {
     expect(decide).toHaveBeenCalledWith("req_a", "allow_always", { expiresInMs: 30 * 86_400_000, whereValue: "~/Projects" });
   });
 
+  it("gives Where and Until one Tab stop each, moved and chosen with the arrow keys", () => {
+    open(req({ action: "editor.write.v1", summary: "Edit budget.test.js", risk: "low", detail: { where: "~/Projects/mini-docs", whereKind: "path", input: { path: "~/Projects/mini-docs/budget.test.js" } } }));
+    wait(520);
+    act(() => { button("Always for this…")!.click(); });
+    const radiosOf = (label: string) => [...document.querySelectorAll<HTMLButtonElement>(`[role="radiogroup"][aria-label="${label}"] [role="radio"]`)];
+    const key = (k: string) => act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })); });
+    expect(radiosOf("Where").map((r) => r.tabIndex)).toEqual([0, -1]);
+    expect(document.activeElement).toBe(radiosOf("Where")[0]);
+    key("ArrowRight");
+    expect(document.activeElement).toBe(radiosOf("Where")[1]);
+    expect(radiosOf("Where").map((r) => r.getAttribute("aria-checked"))).toEqual(["false", "true"]);
+    expect(radiosOf("Where").map((r) => r.tabIndex)).toEqual([-1, 0]);
+    expect(document.querySelector(".ac-sentence")?.textContent).toContain("in ~/Projects, until");
+    const until = radiosOf("Until");
+    expect(until.filter((r) => r.tabIndex === 0)).toEqual([until.find((r) => r.getAttribute("aria-checked") === "true")]);
+    act(() => { until[0]!.focus(); });
+    key("End");
+    expect(document.activeElement).toBe(until.at(-1));
+    expect(until.at(-1)!.getAttribute("aria-checked")).toBe("true");
+    key("Home");
+    expect(document.activeElement).toBe(until[0]);
+    expect(until[0]!.classList.contains("on")).toBe(true);
+  });
+
+  it("Escape and Back on the scope sheet step back to the card, with the focus on Always for this…", () => {
+    open(req({ action: "browser.navigate.v1", summary: "Open northwind.example", risk: "low", detail: { where: "northwind.example", whereKind: "site" } }));
+    wait(520);
+    act(() => { button("Always for this…")!.click(); });
+    expect(document.querySelector(".ac-sheet")).toBeTruthy();
+    act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(document.querySelector(".ac-sheet")).toBeNull();
+    expect(reviewRequestId.value).toBe("req_a");
+    expect(document.activeElement).toBe(button("Always for this…"));
+    act(() => { button("Always for this…")!.click(); });
+    act(() => { button("Back")!.click(); });
+    expect(document.querySelector(".ac-sheet")).toBeNull();
+    expect(document.activeElement).toBe(button("Always for this…"));
+    // A second Escape, with no sheet, closes the review without deciding.
+    act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(reviewRequestId.value).toBeNull();
+    expect(decide).not.toHaveBeenCalled();
+  });
+
   it("names who a lasting yes covers: every external agent, not only the one asking", () => {
     open(req({ actor: { kind: "external", agentId: "cli", name: "qa-bot" } as never, task: undefined, action: "editor.write.v1", summary: "Edit budget.test.js", risk: "low", detail: { where: "~/Projects/mini-docs", whereKind: "path", input: { path: "~/Projects/mini-docs/budget.test.js" } } }));
     wait(520);
@@ -339,7 +382,8 @@ describe("a guest (TRUST-HOST.md Part 5, spec 5.6 External agent enters a pane)"
     const waiting = document.querySelector(".ac-waiting")!;
     expect(waiting.textContent).toContain("Claude Code is waiting");
     expect(waiting.textContent).toContain("5:00 left");
-    expect(waiting.textContent).toContain("MCP session · 12 min");
+    expect(waiting.textContent).toContain("Connected for 12 min");
+    expect(waiting.textContent).not.toContain("MCP");
     wait(61_000);
     expect(waiting.textContent).toContain("3:59 left");
   });

@@ -7,7 +7,8 @@ import { api, HostError } from "../../api/client";
 import { RelayIndicator } from "../../frame/RelayIndicator";
 import { TopBand } from "../../frame/TopBand";
 import { takeover } from "../../frame/voice/hostState";
-import { navigate, topbarRelayChip, winW } from "../../state/store";
+import { apps, navigate, topbarRelayChip, winW } from "../../state/store";
+import { statusItems, type ShownStatus } from "../../state/status";
 import { lockedNow } from "../../state/audience";
 import { attachStage, enterSkin, enterStrip } from "../../state/stageMode";
 import { useRelayStatus } from "./useRelayStatus";
@@ -55,7 +56,10 @@ it("tracks starting, running, session counts, errors and stop, and opens Relay",
   expect(root.textContent).toContain("Starting…");
   current.status.state = "running"; current.status.sessions = 2;
   await tick(2100);
-  expect(indicator()?.getAttribute("aria-label")).toContain("Running, 2 paired sessions");
+  expect(indicator()?.getAttribute("aria-label")).toContain("Use Mini remotely: Running, 2 paired sessions");
+  // The retired words (docs/dev/SIMPLE_FIRST.md) stay out of what the chip shows and says.
+  expect(indicator()?.querySelector(".tb-st-t")?.textContent).toBe("Remote · Running · 2");
+  expect(indicator()?.getAttribute("aria-label")).not.toMatch(/Relay/);
   vi.spyOn(api, "relaySessions").mockResolvedValue({ sessions: [
     { id: "mrs_1", label: "My iPhone", createdAt: 1, lastSeenAt: 2, expiresAt: 3, scope: "full" },
     { id: "mrs_2", label: "Studio iPad", createdAt: 1, lastSeenAt: 2, expiresAt: 3, scope: "read-only" },
@@ -64,12 +68,12 @@ it("tracks starting, running, session counts, errors and stop, and opens Relay",
   await act(() => indicator()?.click()); await tick(0);
   expect(navigate).not.toHaveBeenCalled();
   expect(indicator()?.getAttribute("aria-expanded")).toBe("true");
-  const menu = () => document.querySelector<HTMLElement>('[role="menu"][aria-label="Mini Relay"]');
-  expect(menu()?.textContent).toContain("Relay is running");
+  const menu = () => document.querySelector<HTMLElement>('[role="menu"][aria-label="Use Mini remotely"]');
+  expect(menu()?.textContent).toContain("Remote access is on");
   expect(menu()?.textContent).toContain("My iPhone");
   expect(menu()?.textContent).toContain("Studio iPad");
   expect(menu()?.textContent).toContain("Read-only");
-  const settings = [...(menu()?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])].find((b) => b.textContent?.includes("Relay settings…"));
+  const settings = [...(menu()?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])].find((b) => b.textContent?.includes("Remote access settings…"));
   await act(() => settings?.click()); await tick(0);
   expect(navigate).toHaveBeenCalledWith("settings/relay");
   expect(menu()).toBeNull();
@@ -128,7 +132,7 @@ it("shares one request per interval across idle controls and the active indicato
   expect(api.relay).toHaveBeenCalledTimes(3);
   expect(indicator()).toBeNull();
   await act(() => root.querySelector<HTMLButtonElement>('[data-testid="topbar-controls"]')!.click());
-  expect(document.body.textContent).toContain("Mini Relay");
+  expect(document.body.textContent).toContain("Use Mini remotely");
   current.status.sessions = 1;
   await tick(2100);
   expect(api.relay).toHaveBeenCalledTimes(4);
@@ -248,15 +252,38 @@ it("pauses the page poll while the window is hidden, keeps manual refresh, and c
   expect(api.relay).toHaveBeenCalledTimes(4);
 });
 
-it("with the Relay chip hidden in Settings, keeps Mini Relay in Controls while it runs (SET-09)", async () => {
+it("with the Relay chip hidden in Settings, keeps remote access in Controls while it runs (SET-09)", async () => {
   current.status.state = "running"; current.status.sessions = 2;
   await act(() => { topbarRelayChip.value = false; });
   try {
     await mount();
     expect(indicator()).toBeNull();
     await act(() => root.querySelector<HTMLButtonElement>('[data-testid="topbar-controls"]')?.click());
-    expect(document.body.textContent).toContain("Mini Relay");
+    expect(document.body.textContent).toContain("Use Mini remotely");
     await act(() => { topbarRelayChip.value = true; });
     expect(indicator()?.getAttribute("aria-label")).toContain("Running, 2 paired sessions");
   } finally { topbarRelayChip.value = true; }
+});
+
+it("says which status item's menu is open, and when the status More is open (band status beside the chip)", async () => {
+  const ids = ["a1", "a2", "a3", "a4", "a5"];
+  apps.value = ids.map((id) => ({ id, enabled: true, manifest: { id, name: id.toUpperCase(), views: [] } })) as never;
+  statusItems.value = Object.fromEntries(ids.map((id, n): [string, ShownStatus] => [id, {
+    appId: id, at: 100 - n, icon: "box", text: id, ...(id === "a1" ? { menu: [{ id: "m", label: "Pause" }] } : {}),
+  }]));
+  try {
+    await mount();
+    const group = () => root.querySelector<HTMLElement>('[role="group"][aria-label="Status"]')!;
+    const item = (name: string) => [...group().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label")?.startsWith(name))!;
+    const more = () => [...group().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.title === "More")!;
+    expect(item("A1").getAttribute("aria-expanded")).toBe("false");
+    expect(item("A2").hasAttribute("aria-expanded")).toBe(false); // no menu: a plain button
+    expect(more().getAttribute("aria-expanded")).toBe("false");
+    await act(() => item("A1").click());
+    expect(item("A1").getAttribute("aria-expanded")).toBe("true");
+    expect(more().getAttribute("aria-expanded")).toBe("false");
+    await act(() => more().click()); // the overflow menu takes the place of A1's
+    expect(more().getAttribute("aria-expanded")).toBe("true");
+    expect(item("A1").getAttribute("aria-expanded")).toBe("false");
+  } finally { statusItems.value = {}; apps.value = []; }
 });

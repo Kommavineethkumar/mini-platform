@@ -1,10 +1,12 @@
 // The post-update "What's new" note (flow UPD-06; the model is state/whatsNew.ts). After Mini comes back on a new version, the
 // restored-session strip carries a "What's new in 1.4.2" button; when the strip does not show (turned off, nothing restored),
 // a toast offers it instead. The note names the version, the one before and the apps that changed with it; "Got it" puts it
-// away for good. Mounted once per window; only the main window compares versions.
+// away for good. Mounted once per window; only the main window compares versions. It says the panes came back only when this
+// start did restore some (the same resume info the strip reads), since the note is also offered when nothing was restored.
 import { useEffect } from "preact/hooks";
 import { Button, Dialog } from "@mini/kit";
-import { apps, boot, isAuxiliaryWindow, isRuntimeWindow, status, toast } from "../state/store";
+import { apps, boot, isAuxiliaryWindow, isRuntimeWindow, resumeInfo, status, toast } from "../state/store";
+import { resumeSummary } from "../state/resumeModel";
 import { changeLine, dismissWhatsNew, openWhatsNew, whatsNew, whatsNewOpen, wireWhatsNew } from "../state/whatsNew";
 import { resumeShown } from "./ResumeStrip";
 
@@ -26,8 +28,9 @@ export function WhatsNewMount() {
     return () => clearTimeout(t);
   }, [note?.to]);
   if (!note || !whatsNewOpen.value) return null;
+  const restored = resumeSummary(resumeInfo.value) !== null;
   return (
-    <Dialog title={`What’s new in Mini ${note.to}`} sub={`Updated from ${note.from}. Your panes came back as you left them.`} width={420} onClose={dismissWhatsNew}
+    <Dialog title={`What’s new in Mini ${note.to}`} sub={`Updated from ${note.from}.${restored ? " Your panes came back as you left them." : ""}`} width={420} onClose={dismissWhatsNew}
       footer={<Button kind="primary" onClick={dismissWhatsNew}>Got it</Button>}>
       {note.apps.length > 0 ? (
         <div data-testid="whats-new">

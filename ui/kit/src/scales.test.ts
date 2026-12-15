@@ -132,7 +132,13 @@ describe("nothing declared before the scales has changed", () => {
       // The selected-row pill is a touch lighter in light and a touch stronger in dark (browser-chrome DESIGN.md D5: about 7% black, 12% white).
       "--sel-strong: rgba(0,0,0,.08)", "--sel-strong: rgba(255,255,255,.115)",
       // The system font is the default text face; Google Sans is an explicit choice (textFont.ts), so --sans no longer starts with it.
-      '--sans: "Google Sans", "Product Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif']);
+      '--sans: "Google Sans", "Product Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif',
+      // White on the dark badge red was 3.6:1; the dark badge now uses the light red so its count reads at 4.5:1
+      // (tokens.test.ts "badge" holds the floor).
+      "--badge-red: #ff453a",
+      // Increase Contrast no longer resets the focus ring to the raw accent, which undid its contrast clamp (C1;
+      // tokens.test.ts holds that no contrast rule declares --focus-ring).
+      "--focus-ring: var(--sys-accent)"]);
     const lost = [...old].filter(([k, c]) => !changed.has(k) && (now.get(k) ?? 0) < c).map(([k]) => k);
     expect(lost).toEqual([]);
   });
@@ -151,6 +157,10 @@ describe("nothing declared before the scales has changed", () => {
     // (html[data-transparency="full"]) can cancel, and once for Increase Contrast and forced colours, which it cannot.
     for (const k of ["--mat-thin", "--mat-regular", "--mat-chrome", "--mat-rim", "--mat-thin-filter", "--mat-regular-filter", "--mat-chrome-filter",
       "--blur", "--ns-glass", "--ns-glass-pill", "--ns-composer-bg", "--ns-glass-filter", "--ns-stage-glow"]) more[k] = (more[k] ?? 0) + 1;
+    // Increase Contrast strengthens the selected-row pill's edge (four contrast blocks: system and Mini's own choice,
+    // light and dark), and stops redeclaring the focus ring there so its contrast clamp holds (C1).
+    more["--sel-strong-line"] = (more["--sel-strong-line"] ?? 0) + 4;
+    more["--focus-ring"] = (more["--focus-ring"] ?? 0) - 4;
     const grown = [...old].filter(([k, c]) => (now.get(k) ?? 0) !== c + (more[k] ?? 0)).map(([k]) => k);
     expect(grown).toEqual([]);
   });

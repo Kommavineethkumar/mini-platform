@@ -23,6 +23,17 @@ describe("chip and switch states", () => {
   it("a switch has a hover and a press as eased background colours, and an on switch darkens instead of washing", () => {
     expect(tokens).toMatch(/\.mini-switch:not\(:disabled\):hover \{ background-color: color-mix\(in srgb, var\(--fill2\), var\(--ink\) 8%\); \}/);
     expect(tokens).toMatch(/\.mini-switch:not\(:disabled\):active \{ background-color: color-mix\(in srgb, var\(--fill2\), var\(--ink\) 14%\)/);
-    expect(tokens).toMatch(/\.mini-switch\[aria-checked="true"\]:not\(:disabled\):hover \{[^}]*color-mix\(in srgb, var\(--ok\), #000 10%\)/);
+    expect(tokens).toMatch(/\.mini-switch\[aria-checked="true"\]:not\(:disabled\):hover \{[^}]*color-mix\(in srgb, var\(--ok-fill\), #000 10%\)/);
+    expect(tokens).toMatch(/\.mini-switch\[aria-checked="true"\]:not\(:disabled\):active \{[^}]*color-mix\(in srgb, var\(--ok-fill\), #000 20%\)/);
+  });
+  it("a toggle button that is on looks selected (the strong selection fill and keyline), and Highlight under forced colours", () => {
+    const sel = String.raw`\.btn\[aria-pressed="true"\]:not\(\.mini-linkbtn, \.mini-tb-btn, \.live-hand, \.primary, \.danger\)`;
+    expect(tokens).toMatch(new RegExp(String.raw`^${sel} \{ background: var\(--sel-strong\); color: var\(--ink\); box-shadow: inset 0 0 0 1px var\(--sel-strong-line\); \}`, "m"));
+    expect(tokens).toMatch(new RegExp(String.raw`^  ${sel} \{ background: Highlight; color: HighlightText; forced-color-adjust: none; \}`, "m"));
+    // After the hover rules, so the on state holds under the pointer.
+    expect(tokens.search(new RegExp(`^${sel} \\{`, "m"))).toBeGreaterThan(tokens.indexOf(".btn.ghost:hover:not(:disabled)"));
+  });
+  it("keeps a selected row and an on custom radio visible under forced colours with a Highlight outline", () => {
+    expect(tokens).toMatch(/\.row\[aria-current\]:not\(\[aria-current="false"\]\), \[role="radio"\]\[aria-checked="true"\]:not\(\.mini-radio\):not\(\.mini-switch\) \{ outline: 2px solid Highlight; outline-offset: -2px; \}/);
   });
 });

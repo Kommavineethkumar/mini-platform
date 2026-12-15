@@ -21,7 +21,7 @@ import {
 import { toast } from "../state/store";
 import { labIntentTile } from "../state/labSignals";
 import { lazyComponent } from "./lazy";
-import { PaneCountButton } from "./PaneCount";
+import { BAND_ICON, PaneCountButton } from "./PaneCount";
 import { isEditing, toggleEditMode } from "../state/layoutEdit";
 import { MORE_LABEL, useMoreFold } from "./menuFold";
 
@@ -332,7 +332,7 @@ export function LayoutPickerButton() {
   return (
     <>
       <button type="button" class="ib lp-btn" aria-label="Arrange and saved layouts" aria-haspopup="menu" aria-expanded={!!at} title="Arrange and saved layouts" onClick={(e) => open(e as unknown as MouseEvent)}>
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <svg width={BAND_ICON} height={BAND_ICON} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect x="2" y="3" width="12" height="10" rx="1.6" /><path d="M7 3v6M2 9h12" />
         </svg>
       </button>

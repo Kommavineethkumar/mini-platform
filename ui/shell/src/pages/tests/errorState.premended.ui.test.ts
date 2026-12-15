@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
-// ErrorState and the Pre-mended lab (labs.premended): with the switch off, the markup is exactly the old X1 state (an icon
-// tile, the title, one sentence, Try again) and the new props draw nothing; with it on, the kit's three-part ErrorCard
+// ErrorState and the Pre-mended lab (labs.premended): with the switch off, the markup is exactly the plain X1 state (an icon
+// tile, the title, one sentence, Try again), with `safe` and `todo` as lines and `details` behind Technical details when the
+// caller gives them, and no card; with it on, the kit's three-part ErrorCard
 // (What happened, What is safe only when the caller gives it, One thing to do) whose Try again runs the caller's retry.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render, type ComponentChild } from "preact";
 import { act } from "preact/test-utils";
-import { Button, Tile, textPx } from "@mini/kit";
+import { Button, Tile } from "@mini/kit";
 import { ErrorState } from "../common/ui";
 import { labPremended, resetLabsForTest } from "../../state/labs";
 
@@ -19,12 +20,12 @@ const html = (vnode: ComponentChild) => { const el = document.createElement("div
 const one = <T extends Element = HTMLElement>(sel: string, from: ParentNode = root): T => { const el = from.querySelector<T>(sel); if (!el) throw new Error(`missing ${sel}`); return el; };
 const facts = () => [...root.querySelectorAll(".mini-fail-facts > .mini-fail-fact")];
 
-/** The ErrorState markup as it was before Pre-mended, kept here as the reference the switched-off state must match. */
+/** The plain ErrorState markup (spacing and text from the scales), kept here as the reference the switched-off state must match. */
 function Legacy({ error, onRetry, title = "Mini cannot load this" }: { error: string; onRetry?: () => void; title?: string }) {
-  return h("div", { role: "alert", style: { display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: "var(--sp-25)", padding: 36 } },
+  return h("div", { role: "alert", style: { display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: "var(--sp-25)", padding: "var(--sp-8) var(--sp-6)" } },
     h(Tile, { icon: "warn", size: 40, color: "var(--muted)", bg: "var(--wash)", radius: 12 }),
     h("div", { style: { fontSize: "var(--fs-title)", fontWeight: "var(--fw-semibold)" } }, title),
-    h("div", { class: "muted", style: { fontSize: textPx(12.5), maxWidth: 380 } }, error),
+    h("div", { class: "muted", style: { fontSize: "var(--fs-sm)", maxWidth: 380 } }, error),
     onRetry && h(Button, { icon: "refresh", onClick: onRetry }, "Try again"));
 }
 
@@ -33,20 +34,23 @@ describe("ErrorState with Pre-mended off (the default)", () => {
     expect(labPremended.value).toBe(false);
   });
 
-  it("draws exactly the old markup, with and without a retry and a title", () => {
+  it("draws exactly the plain markup, with and without a retry and a title", () => {
     const retry = () => {};
     expect(html(h(ErrorState, { error: "The host did not answer.", onRetry: retry, title: "Mini cannot load activity" })))
       .toBe(html(h(Legacy, { error: "The host did not answer.", onRetry: retry, title: "Mini cannot load activity" })));
     expect(html(h(ErrorState, { error: "Gone." }))).toBe(html(h(Legacy, { error: "Gone." })));
   });
 
-  it("ignores safe, todo and details", () => {
-    const retry = () => {};
-    expect(html(h(ErrorState, { error: "E", onRetry: retry, safe: "Nothing was changed.", todo: "Check the cable.", details: "HTTP 503" })))
-      .toBe(html(h(Legacy, { error: "E", onRetry: retry })));
-    mount(h(ErrorState, { error: "E", safe: "Nothing was changed." }));
-    expect(root.querySelector(".mini-fail-card")).toBeNull();
-    expect(root.textContent).not.toContain("Nothing was changed.");
+  it("draws safe and todo as plain lines and details behind Technical details, with no card", () => {
+    mount(h(ErrorState, { error: "E", onRetry: () => {}, safe: "Nothing was changed.", todo: "Check the cable.", details: "HTTP 503" }));
+    expect(root.querySelector(".mini-fail-card, .mini-error-card")).toBeNull();
+    const lines = [...root.querySelectorAll<HTMLElement>('[role="alert"] > div')].map((d) => d.textContent);
+    expect(lines).toEqual(["Mini cannot load this", "E", "Nothing was changed.", "Check the cable."]);
+    const more = one<HTMLDetailsElement>('[role="alert"] > details');
+    expect(more.open).toBe(false);
+    expect(one("summary", more).textContent).toBe("Technical details");
+    expect(more.textContent).toContain("HTTP 503");
+    expect(root.querySelectorAll('[role="alert"] button')).toHaveLength(1);
   });
 });
 

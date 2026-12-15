@@ -215,6 +215,47 @@ describe("Cairn", () => {
     expect(stones.value.map((s) => s.paneId)).toContain("b1");
   });
 
+  it("the stones list is modal: focus comes in, Tab stays inside, Escape closes it alone and focus goes back", () => {
+    act(() => { labCairn.value = true; });
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    opener.focus();
+    act(() => { stonesOpen.value = true; });
+    const dlg = $('[role="dialog"][aria-labelledby="cn-t"]')!;
+    const done = byText(".sl-ft button", "Done")!;
+    // No stones yet: the first thing to press is Done.
+    expect(document.activeElement).toBe(done);
+    const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    act(() => { done.dispatchEvent(tab); });
+    expect(tab.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(byText(".sl-ft button", "Hand-off settings"));
+    expect(dlg.contains(document.activeElement)).toBe(true);
+    const under = vi.fn();
+    document.addEventListener("keydown", under);
+    act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    document.removeEventListener("keydown", under);
+    expect(stonesOpen.value).toBe(false);
+    expect(under).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+
+  it("Escape in a stone's edit field ends the edit and keeps the list open", () => {
+    act(() => { labCairn.value = true; });
+    wireCairn();
+    advance(DWELL_MS + 1000);
+    focus("n1");
+    advance(LEAVE_MS + 10);
+    act(() => { stonesOpen.value = true; });
+    expect(document.activeElement).toBe(byText(".cn-stone button", "Keep"));
+    click(byText(".cn-stone button", "Edit"));
+    const input = $(".cn-edit") as HTMLInputElement;
+    expect(document.activeElement).toBe(input);
+    act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect($(".cn-edit")).toBeNull();
+    expect(stonesOpen.value).toBe(true);
+  });
+
   it("closes an open stones list when the lab goes off", () => {
     act(() => { labCairn.value = true; });
     wireCairn();

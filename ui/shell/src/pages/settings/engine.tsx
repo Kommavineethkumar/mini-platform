@@ -278,7 +278,7 @@ export function SwitchDialog({ from, to, busy, error, onClose, onConfirm }: { fr
   const stale = stalenessOf(to);
   return (
     <Dialog title={c.title} sub={c.lead} width={500} onClose={onClose} label={c.label}
-      footer={<><Button onClick={onClose} disabled={busy}>{c.keep}</Button><Button kind="primary" onClick={onConfirm} disabled={busy}>{busy ? "Switching..." : c.confirm}</Button></>}>
+      footer={<><Button onClick={onClose} disabled={busy}>{c.keep}</Button><Button kind="primary" onClick={onConfirm} disabled={busy}>{busy ? "Switching…" : c.confirm}</Button></>}>
       <div>
         <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Comes with you</div>
         <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-15) var(--sp-3)", fontSize: "var(--fs-body)" }}>

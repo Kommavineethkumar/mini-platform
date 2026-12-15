@@ -7,7 +7,8 @@
 // owner can keep the timed-out ones somewhere (the shell's tide line, start-command.md §7 item 10).
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon } from "./components";
+import { Icon } from "./components";
+import { BusyButton } from "./pending";
 
 export interface ToastAction {
   label: string; kind?: "" | "primary" | "danger" | "ghost"; run: () => void | Promise<unknown>;
@@ -275,7 +276,10 @@ function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss, ms, pause
       {t.detail != null && t.detail !== false && <span class="td">{t.detail}</span>}
       {t.actions && t.actions.length > 0 && (
         <span class="ta">
-          {t.actions.map((a, n) => <Button key={a.label} size="sm" kind={a.kind ?? ""} disabled={busy !== null || a.disabled === true} describedBy={described} onClick={() => void run(a, n)}>{busy === n ? "…" : a.label}</Button>)}
+          {/* The running action keeps its name and shows the kit's loading ladder; only the others wait, disabled. */}
+          {t.actions.map((a, n) => (
+            <BusyButton key={a.label} size="sm" kind={a.kind ?? ""} busy={busy === n} disabled={a.disabled === true || (busy !== null && busy !== n)} describedBy={described} onClick={() => void run(a, n)}>{a.label}</BusyButton>
+          ))}
         </span>
       )}
       {!fixed && <button type="button" class="ib tx" aria-label="Dismiss" title="Dismiss" aria-describedby={described} onClick={() => leave()}><Icon name="x" size={13} /></button>}

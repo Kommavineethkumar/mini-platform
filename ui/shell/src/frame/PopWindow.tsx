@@ -135,7 +135,7 @@ export function RuntimeWindow() {
         <span style={{ flex: 1 }} />
         <IconButton icon="plus" label="Add app to this window" onClick={() => openLauncher()} />
         <IconButton icon="columns" label="Windows" onClick={(e) => openRuntimeSwitcher(e.currentTarget as HTMLElement)} />
-        <IconButton icon="more" label="Window options" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 252, y: r.bottom + 4 }); }} />
+        <IconButton icon="more" label="Window options" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 252, y: r.bottom + 4 }); }} />
         {menu && (
           <Popover x={menu.x} y={menu.y} width={252} onClose={() => setMenu(null)} label="Window options">
             <MenuItem icon="window" onClick={pick(showMainWindow)}>Show main window</MenuItem>
@@ -211,7 +211,7 @@ export function PopWindow({ appId, viewId }: { appId: string; viewId: string }) 
         <span class="app">{name}</span>
         {live && live !== name && <><span class="sep" aria-hidden="true">/</span><span class="ttl">{live}</span></>}
         <span style={{ flex: 1 }} />
-        <IconButton icon="more" label="Window options" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 252, y: r.bottom + 4 }); }} />
+        <IconButton icon="more" label="Window options" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 252, y: r.bottom + 4 }); }} />
         {menu && (
           <Popover x={menu.x} y={menu.y} width={252} onClose={() => setMenu(null)} label="Window options">
             <MenuItem icon="window" onClick={back}>Move back to main window</MenuItem>

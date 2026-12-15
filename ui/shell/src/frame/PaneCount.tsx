@@ -4,6 +4,10 @@ import { useTooltip } from "@mini/kit";
 import { anchorOf, slowUse } from "../state/firstHints";
 import { layout, maxPanes, setMode } from "../state/store";
 
+/** The top band's one icon size: every band button (the strip, Controls, Edit layout, the sidebar and agent toggles, these, the
+ *  layout menu, the inbox, status items) draws its glyph at this optical size inside the 26 px `.ib`, so neighbours match. */
+export const BAND_ICON = 15;
+
 /** One pane-count button: the kit tooltip with the shortcut as keycaps (the OS `title` carries the same words in "native" mode).
  *  In the layout menu (`inMenu`) it is a menu radio item, so the menu's keyboard and screen-reader rules hold. */
 export function PaneCountButton({ m, on, inMenu = false }: { m: 1 | 2 | 3; on: boolean; inMenu?: boolean }) {
@@ -17,7 +21,7 @@ export function PaneCountButton({ m, on, inMenu = false }: { m: 1 | 2 | 3; on: b
     <>
       <button type="button" class="ib" aria-label={label} {...state} {...anchor}
         disabled={disabled} onClick={(e) => { const was = layout.value.mode; setMode(m); if (m > 1 && m !== was) slowUse("split", anchorOf(e.currentTarget)); }} data-on={on ? "1" : undefined}>
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <svg width={BAND_ICON} height={BAND_ICON} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect x="3" y="4" width="18" height="16" rx="2" />{m === 2 && <path d="M12 4v16" />}{m === 3 && <path d="M9 4v16M15 4v16" />}
         </svg>
       </button>

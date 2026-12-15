@@ -12,6 +12,7 @@ import { agentInbox, denyRequest, dismissFinished, openAgent, requestedInboxTab,
 import { connectToTeam, inboxError, inboxItems, inboxLoading, inboxOpen, inboxTeam, inboxUnread, markInboxRead, openInboxItem, refreshInbox, teammatesOnline, wireInbox } from "../state/inbox";
 import { contexts, reviewRequestId } from "../state/store";
 import { focusOrigin, returnFocus } from "./focusReturn";
+import { BAND_ICON } from "./PaneCount";
 import "./inbox.css";
 
 const STACK_MAX = 4;
@@ -32,7 +33,7 @@ export function PresenceStack() {
 /** How many inbox buttons are on screen; with none, FrameInbox shows the panel by itself. */
 const buttons = signal(0);
 
-export function InboxButton({ class: cls = "ib tb-inbox nodrag", size = 15, stroke, quiet, children }: { class?: string; size?: number; /** A frame whose own icons draw heavier passes its stroke so the bell matches them. */ stroke?: number;
+export function InboxButton({ class: cls = "ib tb-inbox nodrag", size = BAND_ICON, stroke, quiet, children }: { class?: string; size?: number; /** A frame whose own icons draw heavier passes its stroke so the bell matches them. */ stroke?: number;
   /** The top bar's calm form (SIMPLE_FIRST): with nothing unread the bell rests hidden until hover or focus, and the count is a
    *  quiet number beside it, or a red dot when an agent asks for the person. Frames keep their own badge. */
   quiet?: boolean; children?: ComponentChildren }) {

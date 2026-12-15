@@ -7,6 +7,7 @@ import { RelayPanel } from "./index";
 import { accountOptions, relayBody, tunnelGates, validateRelay, type RelaySession, type RelaySnapshot } from "./model";
 import { deriveRelayProgress } from "./progressModel";
 import { searchSettings } from "../settings/search";
+import { confirmDlg } from "../../state/store";
 
 const snapshot = (): RelaySnapshot => ({
   config: { mode: "quick", autoStart: false, preventSleep: false, publicHostname: "", dnsEnabled: true, dnsProtocol: "auto", tunnelProtocol: "auto", originPort: 17411 },
@@ -23,6 +24,8 @@ const button = (label: string) => [...root.querySelectorAll("button")].find((b) 
 const field = (label: string) => (root.querySelector(`[aria-label="${label}"]`) ?? document.getElementById([...root.querySelectorAll("label")].find((l) => l.textContent === label)!.htmlFor)) as HTMLInputElement;
 const input = async (label: string, value: string) => { await act(() => { const el = field(label); el.value = value; el.dispatchEvent(new Event(el.tagName === "SELECT" ? "change" : "input", { bubbles: true })); }); await settle(); };
 const click = async (label: string) => { await act(() => button(label).click()); await settle(); };
+/** Accepts the open confirmation, as its default button would. */
+const confirm = async () => { await act(async () => { await confirmDlg.value?.run(); confirmDlg.value = null; }); await settle(); };
 /** The connection cards (SYN-01): a radio group named "Tunnel mode". */
 const kinds = () => [...root.querySelectorAll<HTMLButtonElement>('[role="radiogroup"][aria-label="Tunnel mode"] [role="radio"]')];
 const pickKind = async (mode: RelaySnapshot["config"]["mode"]) => { await act(() => kinds().find((b) => b.dataset.name === mode)?.click()); await settle(); };
@@ -45,7 +48,7 @@ beforeEach(() => {
   vi.spyOn(api, "startRelay").mockImplementation(async () => { current.status.state = "starting"; return {}; });
   vi.spyOn(api, "stopRelay").mockImplementation(async () => { current.status.state = "stopped"; current.status.url = null; return {}; });
 });
-afterEach(() => { render(null, root); root.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { render(null, root); root.remove(); confirmDlg.value = null; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("Mini Relay controls", () => {
   it("shows a tunnel readout from the saved settings while the tunnel runs (SYN-05)", async () => {
@@ -261,15 +264,36 @@ describe("Mini Relay controls", () => {
     const times = { createdAt: Date.now() - 1000, lastSeenAt: Date.now(), expiresAt: Date.now() + 30_000 };
     sessions = [{ ...times, id: "phone", label: "Phone", scope: "read-only" }, { ...times, id: "tablet", label: "Tablet", scope: "full" }];
     await mount();
-    expect(root.textContent).toContain("Read-only"); expect(root.textContent).toContain("Last seen");
+    expect(root.textContent).toContain("Read-only"); expect(root.textContent).toContain("Last seen just now");
+    // Last seen is relative, in tabular figures, with the full time a hover away (F9).
+    const seen = root.querySelector<HTMLTimeElement>("time.num");
+    expect(seen?.dateTime).toBe(new Date(times.lastSeenAt).toISOString());
+    expect(seen?.title).not.toBe("");
+    // Revoke asks first, naming the device, as Forget does: nothing is signed out until it is confirmed.
     await click("Revoke Phone");
+    expect(api.revokeRelaySession).not.toHaveBeenCalled();
+    expect(confirmDlg.value?.title).toBe("Revoke Phone?");
+    expect(confirmDlg.value?.body).toContain("must pair again");
+    expect(confirmDlg.value?.confirm).toBe("Revoke");
+    expect(confirmDlg.value?.danger).toBe(true);
+    await confirm();
     expect(api.revokeRelaySession).toHaveBeenCalledWith("phone");
     expect(button("Revoke Phone")).toBeUndefined();
     expect(button("Revoke Tablet")).toBeDefined();
     expect(root.textContent).toContain("1 paired remote sessions");
     vi.mocked(api.revokeRelaySession).mockRejectedValue(new Error("Could not revoke session"));
-    await click("Revoke Tablet");
+    await click("Revoke Tablet"); await confirm();
     expect(root.textContent).toContain("Could not revoke session"); expect(button("Revoke Tablet")).toBeDefined();
+  });
+  it("keeps a session when its revoke is cancelled", async () => {
+    current.status = { ...current.status, state: "running", url: "https://mini.example.com", sessions: 1 };
+    sessions = [{ id: "phone", label: "Phone", scope: "full", createdAt: 1, lastSeenAt: 2, expiresAt: Date.now() + 30_000, remembered: true }];
+    await mount();
+    await click("Revoke Phone");
+    expect(confirmDlg.value?.body).toContain("forgotten");
+    await act(() => { confirmDlg.value = null; }); await settle();
+    expect(api.revokeRelaySession).not.toHaveBeenCalled();
+    expect(button("Revoke Phone")).toBeDefined();
   });
   it("does not poll or show management controls when a remote shell is refused", async () => {
     vi.mocked(api.relay).mockRejectedValue(new HostError(403, { code: "forbidden", message: "Local shell required" }));

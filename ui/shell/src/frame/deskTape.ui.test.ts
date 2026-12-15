@@ -156,6 +156,31 @@ describe("Rewind the desk", () => {
     expect(columns(layout.value).map((c) => c.appId)).toEqual(["term"]);
   });
 
+  it("is modal: focus comes in on the scrubber, Tab stays inside, Escape closes it alone and focus goes back", () => {
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    opener.focus();
+    act(() => { rewindOpen.value = true; });
+    drawOver();
+    const dlg = over.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(document.activeElement).toBe(dlg.querySelector('[role="slider"]'));
+    const done = [...dlg.querySelectorAll<HTMLButtonElement>(".sl-ft button")].find((b) => b.textContent === "Done")!;
+    done.focus();
+    const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    act(() => { done.dispatchEvent(tab); });
+    expect(tab.defaultPrevented).toBe(true);
+    expect(document.activeElement).not.toBe(done);
+    expect(dlg.contains(document.activeElement)).toBe(true);
+    const under = vi.fn();
+    document.addEventListener("keydown", under);
+    key(document.activeElement!, "Escape");
+    document.removeEventListener("keydown", under);
+    expect(rewindOpen.value).toBe(false);
+    expect(under).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+
   it("closes on Escape, and draws nothing with the lab off", () => {
     act(() => { rewindOpen.value = true; });
     drawOver();

@@ -565,6 +565,34 @@ describe("widget themes and the catalog visuals (docs/design/liquid-glass-and-wi
     expect(card(`${BOARD.id}/due`).getAttribute("draggable")).not.toBe("true"); // no sidebar placement: nothing to drag to
   });
 
+  it("makes the size picker one tab stop that arrow keys move", async () => {
+    await act(async () => { render(h(WidgetsPage, props()), root); });
+    await settle();
+    const c = card(`${NOTES.id}/recent`);
+    const radios = () => Array.from(c.querySelectorAll<HTMLButtonElement>('.wg-sizes [role="radio"]'));
+    expect(radios().map((r) => r.tabIndex)).toEqual([0, -1]);
+    const group = c.querySelector<HTMLElement>('.wg-sizes[role="radiogroup"]')!;
+    await act(async () => { group.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); });
+    expect(c.querySelector(".wg")!.getAttribute("data-wsize")).toBe("m");
+    expect(radios().map((r) => [r.getAttribute("aria-checked"), r.tabIndex])).toEqual([["false", -1], ["true", 0]]);
+    expect(document.activeElement).toBe(radios()[1]);
+    await act(async () => { group.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); });
+    expect(c.querySelector(".wg")!.getAttribute("data-wsize")).toBe("s");
+  });
+
+  it("says why a place is unavailable in a visible line the disabled button points at", async () => {
+    await act(async () => { render(h(WidgetsPage, props()), root); });
+    await settle();
+    const c = card(`${BOARD.id}/due`);
+    const side = button(c, "Add to sidebar")!;
+    expect(side.disabled).toBe(true);
+    expect(side.parentElement!.getAttribute("title")).toBeNull();
+    const note = document.getElementById(side.getAttribute("aria-describedby")!)!;
+    expect(note.classList.contains("wg-note")).toBe(true);
+    expect(note.textContent).toContain("cannot be placed in the sidebar");
+    expect(button(c, "Add to Dashboard")!.hasAttribute("aria-describedby")).toBe(false);
+  });
+
   it("lists the sidebar's widgets on the gallery page with a theme control and the six-widget count", async () => {
     sidebarWidgets.value = [{ id: "a", app: NOTES.id, widget: "recent" }] as never;
     await act(async () => { render(h(WidgetsPage, props()), root); });

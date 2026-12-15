@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Pre-mended, fourth step: more of the design's STA states through ErrorState. A portal that asks Mini to slow down (STA-18)
 // gets a warning card that counts its wait down and tries once it is over; pages whose failed read was drawn as "Off",
-// "Loading..." or a quiet note (STA-14) now show the three-part card with a true "What is safe".
+// "Loading…" or a quiet note (STA-14) now show the three-part card with a true "What is safe".
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render, type ComponentChild } from "preact";
 import { act } from "preact/test-utils";
@@ -106,16 +106,27 @@ describe("a portal that asks Mini to slow down (STA-18)", () => {
     expect(root.querySelector(".mini-error-card")).toBeNull();
     expect(root.textContent).toContain("Wait 12 seconds");
   });
+
+  it("with the lab off still says what is safe and what to do, with the raw words behind Technical details", () => {
+    labPremended.value = false;
+    mount(h(ErrorState, { error: "Mini cannot list your apps.", safe: "Nothing was changed.", todo: "Check the host, then try again.", details: "E_LIST 503", onRetry: () => {} }));
+    const box = root.querySelector('[role="alert"]');
+    expect(root.querySelector(".mini-error-card")).toBeNull();
+    expect(box?.textContent).toContain("Nothing was changed.");
+    expect(box?.textContent).toContain("Check the host, then try again.");
+    expect(box?.querySelector("details summary")?.textContent).toBe("Technical details");
+    expect(box?.querySelector("details")?.textContent).toContain("E_LIST 503");
+  });
 });
 
 describe("a failed read is never drawn as settings or an empty list (STA-14)", () => {
   const down = () => Promise.reject(new TypeError("Failed to fetch"));
 
-  it("Running shows the card, not Loading... for ever", async () => {
+  it("Running shows the card, not Loading… for ever", async () => {
     vi.spyOn(api, "running").mockImplementation(down);
     mount(h(Running, { toast: () => {} }));
     await flush();
-    expect(root.textContent).not.toContain("Loading...");
+    expect(root.textContent).not.toContain("Loading…");
     expect(one(".mini-error-card").textContent).toContain("Mini cannot list what is running");
     expect(facts()[1]).toEqual(["2What is safe", "Nothing was paused, stopped or started. Mini was only reading the list. Mini will try again when it reconnects."]);
   });

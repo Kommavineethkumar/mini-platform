@@ -219,6 +219,36 @@ describe("EnvironmentList", () => {
     expect(byText("Remove")?.disabled).toBe(true);
   });
 
+  test("the menu key and Shift+F10 on a remote row open its actions, so Remove is in reach from the keyboard", async () => {
+    const press = (el: Element, init: KeyboardEventInit) => {
+      const e = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+      act(() => { el.dispatchEvent(e); });
+      return e;
+    };
+    const item = (name: string) => [...root.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.startsWith(name));
+    const remove = () => buttons().find((b) => b.getAttribute("role") === "menuitem" && b.textContent === "Remove…");
+
+    mountList();
+    expect(press(must(item("Studio")), { key: "ContextMenu" }).defaultPrevented).toBe(true);
+    expect(remove()?.disabled).toBe(false);
+    await click(remove());
+    expect(state.askConfirm).toHaveBeenCalledTimes(1);
+
+    act(() => { render(null, root); });
+    document.getElementById("mini-overlay-root")?.remove();
+    mountList();
+    press(must(item("Studio")), { key: "F10", shiftKey: true });
+    expect(remove()).toBeTruthy();
+
+    // This Mac has no actions, and F10 without Shift is not the menu key.
+    act(() => { render(null, root); });
+    document.getElementById("mini-overlay-root")?.remove();
+    mountList();
+    expect(press(must(item("This Mac")), { key: "ContextMenu" }).defaultPrevented).toBe(false);
+    press(must(item("Studio")), { key: "F10" });
+    expect(remove()).toBeUndefined();
+  });
+
   test("an environment name with markup is rendered as text", async () => {
     const evil = '<img src=x onerror="alert(1)"><b>Mallory</b>';
     mock.environments.value = [LOCAL, remote("env_1", evil)];
@@ -323,6 +353,18 @@ describe("the add form inside the real menu Popover", () => {
     expect(byText("+ Add environment", document)).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(byText("+ Add environment", document));
+  });
+
+  test("Tab steps from Name to Pairing link and back without closing the menu", async () => {
+    const onClose = await openForm();
+    const name = field("Name", document), link = field("Pairing link", document);
+    name.focus();
+    act(() => { name.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(link);
+    act(() => { link.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(name);
+    expect(document.querySelector("form")).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   test("Escape that ends an IME composition keeps the form, its text and the menu", async () => {

@@ -242,12 +242,17 @@ describe("which control counts as the one on screen", () => {
     expect(ringed()).toEqual([both[0]]);
   });
 
-  it("passes over a button that is disabled, hidden, inert or not drawn", async () => {
+  it("passes over a button that is disabled, busy (aria-disabled), hidden, inert or not drawn", async () => {
     mount(); await flush();
     const red = tb("red");
     red.disabled = true;
     expect(findControl(run("notes.tag.v1", { tag: "red" }))).toBeNull();
     red.disabled = false;
+    red.setAttribute("aria-disabled", "true");
+    expect(findControl(run("notes.tag.v1", { tag: "red" }))).toBeNull();
+    red.setAttribute("aria-disabled", "false");
+    expect(findControl(run("notes.tag.v1", { tag: "red" }))).not.toBeNull();
+    red.removeAttribute("aria-disabled");
     for (const attr of ["hidden", "inert"]) {
       must(red.parentElement).setAttribute(attr, "");
       expect(findControl(run("notes.tag.v1", { tag: "red" }))).toBeNull();

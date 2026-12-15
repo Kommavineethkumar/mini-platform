@@ -73,7 +73,7 @@
 .onb-mode-hit { display: flex; gap: var(--sp-25); align-items: flex-start; width: 100%; min-height: 52px; padding: var(--sp-15); border: 0; border-radius: var(--onb-r-inner); background: transparent; color: inherit; text-align: left; font: inherit; cursor: default; }
 .onb-mode-hit:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .onb-mode-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
-.onb-mode-tx b { font-size: calc(13.5px * var(--text-scale)); font-weight: var(--fw-semibold); }
+.onb-mode-tx b { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .onb-mode-tx .muted { font-size: var(--fs-sm); line-height: 1.4; }
 .onb-mode-card.on .onb-tile { background: var(--sys-accent); color: var(--on-accent); box-shadow: none; }
 /* Welcome's paths (flow ONB-02): For me is the lead card, two rows tall beside the two team paths where the card has room,
@@ -90,8 +90,6 @@
 :root[data-motion="reduced"] .onb-path-more { animation-name: mini-fade; }
 @media (max-width: 640px) { .onb-bento { grid-template-columns: minmax(0, 1fr); } .onb-bento > .lead { grid-row: auto; } }
 
-/* Where a step shows up in the locked sidebar. */
-
 /* ---------------------------------------------------------------- starter apps */
 .onb-app.onb-press:active:not([aria-disabled="true"]) { transform: scale(var(--press-scale)); }
 .onb-app { min-height: var(--onb-hit); }
@@ -102,7 +100,7 @@
 .onb-detect { display: flex; align-items: center; gap: var(--sp-25); min-height: 48px; padding: var(--sp-15); border-radius: var(--onb-r-inner); background: var(--raised); box-shadow: var(--card-shadow); animation: mini-line-in var(--dur-base) var(--ease) both; }
 .onb-detect-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: var(--fs-body); }
 .onb-detect-tx .muted { font-size: var(--fs-sm); }
-.onb-ready { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: calc(12.5px * var(--text-scale)); color: var(--ok-ink, var(--ok)); padding-inline: var(--sp-2); min-height: 32px; }
+.onb-ready { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); color: var(--ok-ink, var(--ok)); padding-inline: var(--sp-2); min-height: 32px; }
 
 /* ---------------------------------------------------------------- team portal */
 .onb-portal { border-radius: var(--c-card-r, var(--onb-r-outer)); padding: calc(var(--onb-pad) + 4px); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); display: flex; flex-direction: column; gap: var(--sp-3); }
@@ -117,10 +115,10 @@
 .onb-check input:disabled ~ * { opacity: var(--op-disabled); }
 .onb-code { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border-radius: var(--onb-r-outer); background: var(--field); box-shadow: var(--pill-shadow); }
 .onb-code-v { flex: 1; min-width: 0; font-size: var(--fs-title); letter-spacing: .06em; font-variant-numeric: tabular-nums; user-select: all; overflow-wrap: anywhere; }
-.onb-chip { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: 32px; padding: 0 var(--sp-3); border: 0; border-radius: var(--onb-r-inner); background: var(--raised); color: inherit; font: inherit; font-size: calc(12.5px * var(--text-scale)); box-shadow: var(--pill-shadow); cursor: default; }
+.onb-chip { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: 32px; padding: 0 var(--sp-3); border: 0; border-radius: var(--onb-r-inner); background: var(--raised); color: inherit; font: inherit; font-size: var(--fs-sm); box-shadow: var(--pill-shadow); cursor: default; }
 .onb-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .onb-more { border-radius: var(--onb-r-outer); box-shadow: inset 0 0 0 1px var(--hair); }
-.onb-more > summary { min-height: var(--onb-hit); padding: 0 var(--sp-35); display: flex; align-items: center; gap: var(--sp-2); cursor: default; font-size: var(--fs-body); font-weight: 550; list-style: none; border-radius: var(--onb-r-outer); }
+.onb-more > summary { min-height: var(--onb-hit); padding: 0 var(--sp-35); display: flex; align-items: center; gap: var(--sp-2); cursor: default; font-size: var(--fs-body); font-weight: var(--fw-semibold); list-style: none; border-radius: var(--onb-r-outer); }
 .onb-more > summary::-webkit-details-marker { display: none; }
 .onb-more > summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform var(--dur-base) var(--onb-swap-ease); opacity: .6; }
 .onb-more[open] > summary::before { transform: rotate(45deg); }
@@ -132,22 +130,25 @@
 .onb-row { display: flex; align-items: center; gap: var(--sp-2); min-height: 40px; padding: var(--sp-15) var(--sp-25) var(--sp-15) var(--sp-15); border-radius: var(--onb-r-inner); background: var(--raised); box-shadow: var(--card-shadow); transition: background-color var(--dur-base) var(--ease), opacity var(--dur-base) var(--ease); }
 .onb-row[data-state="waiting"] { opacity: .62; }
 .onb-row[data-state="installed"] { background: color-mix(in srgb, var(--ok) 6%, var(--raised)); }
-.onb-row-nm { flex: 1; min-width: 0; font-size: calc(12.5px * var(--text-scale)); font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.onb-row .onb-st { font-size: calc(11.5px * var(--text-scale)); }
+.onb-row-nm { flex: 1; min-width: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.onb-row .onb-st { font-size: var(--fs-meta); }
 .onb-st-review { color: var(--agent-ink); }
 .onb-st-fail { color: var(--danger-ink); }
 .onb-pills { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .onb-pills:empty { display: none; }
-.onb-pill { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--onb-hit); padding: 0 var(--sp-35) 0 var(--sp-3); border: 0; border-radius: var(--r-pill); background: var(--raised); color: inherit; font: inherit; font-size: calc(12.5px * var(--text-scale)); font-weight: 550; box-shadow: var(--pill-shadow), 0 0 0 1px color-mix(in srgb, var(--warn, var(--agent)) 30%, transparent); cursor: default; }
+.onb-pill { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--onb-hit); padding: 0 var(--sp-35) 0 var(--sp-3); border: 0; border-radius: var(--r-pill); background: var(--raised); color: inherit; font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); box-shadow: var(--pill-shadow), 0 0 0 1px color-mix(in srgb, var(--warn, var(--agent)) 30%, transparent); cursor: default; }
 .onb-pill .muted { font-weight: var(--fw-regular); }
 .onb-pill.ok { box-shadow: var(--pill-shadow); color: var(--ok-ink, var(--ok)); cursor: default; }
 .onb-pill:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
+/* Reduce motion, in both forms (Mini's setting, or the system's unless the person chose Full): icon swaps and found rows appear
+   in place, and nothing eases. The press itself needs no rule here: --press-scale is 1 under either form. */
+:root[data-motion="reduced"] .onb-swap, :root[data-motion="reduced"] .onb-detect { animation: none; }
+:root[data-motion="reduced"] .onb-press, :root[data-motion="reduced"] .onb-more > summary::before, :root[data-motion="reduced"] .onb-row, :root[data-motion="reduced"] .onb-check .onb-check-box { transition: none; }
 @media (prefers-reduced-motion: reduce) {
-  .onb-swap, .onb-detect { animation: none; }
+  :root:not([data-motion="full"]) .onb-swap, :root:not([data-motion="full"]) .onb-detect { animation: none; }
   :root:not([data-motion="full"]) .onb-hello > * { animation-name: mini-fade; }
-  .onb-press, .onb-radio, .onb-more > summary::before, .onb-row, .onb-check-box { transition: none; }
-  .onb-press:active:not(:disabled):not([aria-disabled="true"]) { transform: none; }
+  :root:not([data-motion="full"]) .onb-press, :root:not([data-motion="full"]) .onb-more > summary::before, :root:not([data-motion="full"]) .onb-row, :root:not([data-motion="full"]) .onb-check .onb-check-box { transition: none; }
 }
 
 /* One detected tool with several accounts: the row, and (opened by the person) the accounts under it. */
@@ -177,7 +178,7 @@
 .fif h2 { margin: 0; }
 .fif-sentence { margin: 0; font-size: var(--fs-body); line-height: 2; text-wrap: pretty; }
 .fif-sentence select { font: inherit; font-weight: var(--fw-semibold); color: var(--sys-accent); background: color-mix(in srgb, var(--sys-accent) 8%, transparent); border: 0; border-bottom: 1.5px dashed var(--sys-accent); border-radius: var(--r-xs); padding: 0 var(--sp-1); margin: 0 var(--sp-05); cursor: default; }
-.fif-sentence select:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: 2px; }
+.fif-sentence select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .fif-foot { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; justify-content: space-between; }
 .fif-sketch { display: grid; gap: var(--sp-1); min-height: 56px; padding: var(--sp-1); border-radius: var(--onb-r-inner); background: var(--ground); animation: mini-fade var(--dur-enter) var(--ease) both; }
 .fif-pane { display: flex; align-items: flex-end; padding: var(--sp-1) var(--sp-15); border-radius: var(--r-xs); background: var(--raised); box-shadow: var(--pill-shadow); font-size: var(--fs-sm); color: var(--muted); }

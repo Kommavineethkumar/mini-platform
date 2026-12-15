@@ -14,7 +14,7 @@ export const SIDEBAR_STEP = 16;
 
 export interface Detent { id: "rail" | "compact" | "default" | "comfortable"; width: number; label: string }
 export const DETENTS: readonly Detent[] = [
-  { id: "rail", width: SIDEBAR_RAIL, label: "Rail" },
+  { id: "rail", width: SIDEBAR_RAIL, label: "Icons only" },
   { id: "compact", width: 212, label: "Compact" },
   { id: "default", width: 274, label: "Default" },
   { id: "comfortable", width: 300, label: "Comfortable" },

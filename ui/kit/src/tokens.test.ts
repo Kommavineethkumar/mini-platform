@@ -330,7 +330,7 @@ describe("collaboration indicators", () => {
     expect(body).toBeDefined();
     const bordered = selectorsDeclaring(present(body), /border: 1px solid CanvasText; background: Canvas; color: CanvasText/);
     for (const s of [".collab-pill", ".grip", ".snap-guide", ".peer-tag", ".peer-outline"]) expect(bordered, s).toContain(s);
-    expect(body).toMatch(/\.grip:focus-visible, \.pane:focus-within > \.pane-head \{ outline: 2px solid Highlight;/);
+    expect(body).toMatch(/\.grip:focus-visible, \.pane:focus-within > \.phead \{ outline: 2px solid Highlight;/);
     expect(body).toMatch(/\.snap-guide\.hot \{ border: 2px dashed Highlight; \}/);
     expect(body).toMatch(/\.peer-outline \{[^}]*outline: 2px dotted CanvasText; \}/);
     expect(body).toMatch(/\.collab-pill\[data-readonly\] \{ border-style: dashed; \}/);
@@ -411,8 +411,17 @@ describe("light surfaces and hairlines", () => {
     }
     for (const theme of ["light", "dark"] as const) {
       expect(contrastRatio(solid(theme, "--on-upd-tip"), solid(theme, "--upd-tip")), `${theme} update tip`).toBeGreaterThanOrEqual(7);
-      expect(contrastRatio(solid(theme, "--on-badge"), solid(theme, "--badge-red")), `${theme} badge`).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(solid(theme, "--on-badge"), solid(theme, "--badge-red")), `${theme} badge`).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  it("gives an on switch a track (--ok-fill) its white thumb holds 3:1 on, in both themes", () => {
+    const white = present(parseColor("#ffffff")).rgb;
+    for (const theme of ["light", "dark"] as const) {
+      expect(contrastRatio(white, solid(theme, "--ok-fill")), `${theme} thumb on track`).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(solid(theme, "--ok-fill"), solid(theme, "--raised")), `${theme} track on --raised`).toBeGreaterThanOrEqual(3);
+    }
+    expect(code).toMatch(/^\.mini-switch\[aria-checked="true"\] \{ background-color: var\(--ok-fill\); \}/m);
   });
 
   it("has a --hair-0 line half as strong as --hair, derived so a pack's own --hair carries it, used by list rows and the sidebar", () => {
@@ -464,13 +473,27 @@ describe("more contrast", () => {
     for (const theme of ["light", "dark"] as const) {
       expect(attr[theme].size, theme).toBeGreaterThanOrEqual(8);
       expect([...attr[theme]], theme).toEqual([...sys[theme]]);
-      expect(attr[theme].get("--focus-ring"), theme).toBe("var(--sys-accent)");
+      // The ring keeps the 3:1 lightness clamp from the accent block; Increase contrast only widens it (below).
+      expect(attr[theme].has("--focus-ring"), theme).toBe(false);
+      // The strong selection steps up with the hairlines through a --hair3 keyline (SB-05). Its fill is left alone: a
+      // heavier fill behind the row's text would take contrast from that text (liquidTokens.test.ts).
+      expect(attr[theme].get("--sel-strong-line"), theme).toBe("var(--hair3)");
+      expect(attr[theme].has("--sel-strong"), theme).toBe(false);
     }
     expect(code).toContain(':root[data-contrast="more"] .inp { box-shadow: 0 0 0 1px var(--hair3) !important; }');
     expect(code).toMatch(/:root\[data-contrast="more"\] :focus-visible \{ outline-width: (\d+)px; \}/);
     expect(Number(present(/:root\[data-contrast="more"\] :focus-visible \{ outline-width: (\d+)px; \}/.exec(code))[1])).toBeGreaterThanOrEqual(2);
     // After the themes, so it wins over them.
     expect(code.indexOf(':root[data-contrast="more"], :root[data-contrast="more"] .mini {')).toBeGreaterThan(code.indexOf(".dark, .mini.dark {"));
+  });
+
+  it("never redeclares --focus-ring in a prefers-contrast or data-contrast rule, so the clamped ring survives (C1)", () => {
+    const contrastRules = [
+      ...blocks("@media (prefers-contrast: more)"),
+      ...[...code.matchAll(/[^{}]*data-contrast="more"[^{}]*\{([^}]*)\}/g)].map((m) => m[1]),
+    ];
+    expect(contrastRules.length).toBeGreaterThanOrEqual(3);
+    for (const body of contrastRules) expect(body).not.toMatch(/--focus-ring\s*:/);
   });
 
   it("raises secondary text and hairlines over the themes, keeping text at 4.5:1 or more (7:1 for --muted) on the grounds", () => {

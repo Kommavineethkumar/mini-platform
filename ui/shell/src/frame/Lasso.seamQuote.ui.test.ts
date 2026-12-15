@@ -64,6 +64,13 @@ it("keeps browser text selected without a panel until an explicit action on the 
   } finally { vi.useRealTimers(); }
 });
 
+it("names the panel and its settings button in plain words, not the codename", () => {
+  open();
+  expect(document.querySelector('[role="dialog"][aria-label="Shortcuts for your selection"]')).not.toBeNull();
+  expect(document.querySelector('.ls [aria-label="Selection shortcuts settings"]')).not.toBeNull();
+  expect(document.querySelector('[aria-label*="Lasso"]')).toBeNull();
+});
+
 it("offers no quote with the lab off", () => {
   open();
   expect(document.querySelector(".ls")).not.toBeNull();

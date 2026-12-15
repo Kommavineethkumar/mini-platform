@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { Icon } from "@mini/kit";
 import type { ActivityEvent, ApprovalRequest } from "@mini/types";
 import { api } from "../../api/client";
 import { ActivityPage } from "../activity";
@@ -52,6 +53,40 @@ describe("the Requests page's chain", () => {
     const who = root.querySelector('[aria-label="Who is asking"]');
     expect(who?.textContent).toContain("Vault · Visa •••• 4242");
     noDigits(everything(root), "Requests");
+  });
+});
+
+describe("the Requests page's detail, read without colour", () => {
+  const glyph = (name: string) => { const el = document.createElement("div"); render(h(Icon, { name, size: 14 }), el); return el.innerHTML; };
+  const show = async (r: ApprovalRequest) => {
+    vi.spyOn(api, "requests").mockImplementation(async () => [r]);
+    act(() => { render(h(RequestsPage, { navigate() {}, openApp() {}, toast() {} }), root); });
+    await flush();
+  };
+
+  it("names the 'Who is asking' chain as a group", async () => {
+    await show(cred({ title: "Visa 4242 4242 4242 4242" }));
+    const who = root.querySelector('[aria-label="Who is asking"]');
+    expect(who?.getAttribute("role")).toBe("group");
+  });
+
+  it("gives a failed check its own glyph and a spoken word, apart from a caution and a pass", async () => {
+    const r = { ...cred({}), detail: { checks: [{ ok: true, text: "Site matches" }, { ok: "warn", text: "New payee" }, { ok: false, text: "Card expired" }] } } as ApprovalRequest;
+    await show(r);
+    const rows = [...root.querySelectorAll(".req-check")];
+    expect(rows.map((x) => x.querySelector(".sr-only")?.textContent)).toEqual(["Passed: ", "Caution: ", "Failed: "]);
+    expect(rows.map((x) => x.textContent)).toEqual(["Passed: Site matches", "Caution: New payee", "Failed: Card expired"]);
+    const icons = rows.map((x) => x.querySelector("svg")?.parentElement?.innerHTML);
+    expect(icons).toEqual([glyph("check"), glyph("warn"), glyph("x")]);
+    expect(icons[2]).not.toBe(icons[1]);
+  });
+
+  it("keeps a pending request's countdown in a tabular <time> that carries when it runs out", async () => {
+    const r = cred({});
+    await show(r);
+    const time = root.querySelector(".rq-head time.num[datetime]");
+    expect(time?.getAttribute("datetime")).toBe(new Date(r.expiresAt).toISOString());
+    expect(time?.textContent).not.toBe("");
   });
 });
 

@@ -171,6 +171,38 @@ describe("top-bar strip, lab on", () => {
   });
 });
 
+describe("top-bar strip while an action runs", () => {
+  it("keeps the running button focused and in the tab stop, says it is busy, and refuses a second press", async () => {
+    let finish!: () => void;
+    vi.mocked(api.invoke).mockImplementationOnce(() => new Promise((r) => { finish = () => r({ status: "ok" } as never); }));
+    act(() => render(h(TopbarActions, {}), root)); await flush();
+    btn("new").focus();
+    act(() => { btn("new").click(); }); await flush();
+    expect(btn("new").disabled).toBe(false);
+    expect(btn("new").getAttribute("aria-disabled")).toBe("true");
+    expect(btn("new").getAttribute("aria-busy")).toBe("true");
+    expect(btn("new").tabIndex).toBe(0);
+    expect(document.activeElement).toBe(btn("new"));
+    act(() => { btn("new").click(); }); await flush();
+    expect(api.invoke).toHaveBeenCalledTimes(1);
+    await act(async () => { finish(); });
+    await flush();
+    expect(btn("new").hasAttribute("aria-disabled")).toBe(false);
+    expect(btn("new").hasAttribute("aria-busy")).toBe(false);
+  });
+
+  it("names More plainly and describes its count badge in words", async () => {
+    winW.value = 700; // a narrow window keeps every action under More
+    act(() => render(h(TopbarActions, {}), root)); await flush();
+    const more = btn("more");
+    expect(more.getAttribute("aria-label")).toBe("More actions");
+    const badge = must(more.querySelector(".tb-act-n"), "the count badge");
+    expect(badge.getAttribute("aria-hidden")).toBe("true");
+    const note = must(document.getElementById(must(more.getAttribute("aria-describedby"), "aria-describedby")), "the description");
+    expect(note.textContent).toBe(`${badge.textContent} actions in this menu`);
+  });
+});
+
 describe("More actions menu, lab on", () => {
   beforeEach(() => { labCopyCall.value = true; winW.value = 700; }); // a narrow window keeps every action under More
 

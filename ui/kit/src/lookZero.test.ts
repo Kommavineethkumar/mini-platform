@@ -13,7 +13,7 @@ const GOLDEN = join(here, "lookGolden.json");
 
 /**
  * The exact normalised, reduced text of every UNGATED rule the look work is allowed to add after the golden: the inline-to-class
- * rules of K1, K1's group forced-colours block, the dark forced-colours thumb rule of K2. An entry is the rule as
+ * rules of K1, K1's group forced-colours block, the dark forced-colours thumb rule of K2, and the kit's own forced-colours selected and focus cues. An entry is the rule as
  * `reduce(normalise(css))` renders it (with its media wrapper, and with each hook already replaced by its fallback), so no entry
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
@@ -28,8 +28,12 @@ const ADDED_RULES: readonly string[] = [
   ".mini-seg [data-fallback]{background: var(--raised);box-shadow: var(--pill-shadow);}",
   ".mini-group{background: var(--fill);border-radius: var(--r-xl);box-shadow: none;}",
   "@media (forced-colors: active){.mini-group{border: 1px solid ButtonText;}}",
-  // K2: the dark segmented thumb under forced colours (no hook: it restores the literal the hooked rule above would let a look override).
-  "@media (forced-colors: active){.dark .mini-seg .thumb{background: #26262b;}}",
+  // K2: the dark segmented thumb under forced colours (no hook: it paints Highlight, so the hooked dark rule cannot override the system colour).
+  "@media (forced-colors: active){.dark .mini-seg .thumb{background: Highlight;}}",
+  // The kit's own forced-colours cues (no hook): a pressed button, a current row or checked custom radio, and a focused pane head.
+  '@media (forced-colors: active){.btn[aria-pressed="true"]:not(.mini-linkbtn, .mini-tb-btn, .live-hand, .primary, .danger){background: Highlight;color: HighlightText;forced-color-adjust: none;}}',
+  '@media (forced-colors: active){.row[aria-current]:not([aria-current="false"]), [role="radio"][aria-checked="true"]:not(.mini-radio):not(.mini-switch){outline: 2px solid Highlight;outline-offset: -2px;}}',
+  "@media (forced-colors: active){.grip:focus-visible, .pane:focus-within > .phead{outline: 2px solid Highlight;outline-offset: 1px;}}",
   // K5: under forced colours every non-radius look variable goes back to its initial value on :root, so a hook takes its kit fallback
   // (spec 9: colours are the system's; hooked radii still apply). It names no hook and no data-look. lookGated.test.ts checks its shape.
   `@media (forced-colors: active){:root{${LOOK_VARIABLES.filter((n) => !n.endsWith("-r")).map((n) => `--c-${n}: initial !important;`).join("")}}}`,
@@ -173,7 +177,16 @@ describe("the kit's CSS with every hook reduced to its fallback", () => {
 
   it("is the golden plus exactly the rules ADDED_RULES lists", () => {
     const now = reducedKit();
-    if (process.env.UPDATE_LOOK_GOLDEN) writeFileSync(GOLDEN, `${JSON.stringify(now, null, 1)}\n`);
+    if (process.env.UPDATE_LOOK_GOLDEN) {
+      // The golden holds the reduced CSS without the ADDED_RULES entries, so those stay listed (and reviewed) here.
+      let left: readonly string[] = ADDED_RULES;
+      const next: Record<string, string[]> = {};
+      for (const f of Object.keys(now)) {
+        next[f] = surplus(now[f] ?? [], left);
+        left = surplus(left, now[f] ?? []);
+      }
+      writeFileSync(GOLDEN, `${JSON.stringify(next, null, 1)}\n`);
+    }
     const golden = JSON.parse(readFileSync(GOLDEN, "utf8")) as Record<string, string[]>;
     expect(Object.keys(now)).toEqual(Object.keys(golden).sort());
     const extra: string[] = [];

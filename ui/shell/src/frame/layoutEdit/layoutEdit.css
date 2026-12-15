@@ -45,7 +45,7 @@ html[data-mle-mode] [data-mini-region][data-mle-part] { outline: 1px dashed colo
 .sc-c.tr { right: -3px; top: -3px; border-right-width: 3.5px; border-top-width: 3.5px; border-top-right-radius: var(--r-xs); }
 .sc-c.bl { left: -3px; bottom: -3px; border-left-width: 3.5px; border-bottom-width: 3.5px; border-bottom-left-radius: var(--r-xs); }
 .sc-c.br { right: -3px; bottom: -3px; border-right-width: 3.5px; border-bottom-width: 3.5px; border-bottom-right-radius: var(--r-xs); }
-.sc-chip { display: flex; align-items: center; gap: 5px; height: 22px; padding: 0 var(--sp-2) 0 var(--sp-15); border-radius: 7px; background: var(--ed-badge); color: var(--on-ed); font: 600 calc(11.5px * var(--text-scale, 1))/calc(22px * var(--text-scale, 1)) var(--sans, system-ui); white-space: nowrap; box-shadow: 0 2px 8px -2px rgba(0,0,0,.3); }
+.sc-chip { display: flex; align-items: center; gap: 5px; min-height: 22px; box-sizing: border-box; padding: var(--sp-05) var(--sp-2) var(--sp-05) var(--sp-15); border-radius: 7px; background: var(--ed-badge); color: var(--on-ed); font: 600 calc(11.5px * var(--text-scale, 1))/var(--lh-flat) var(--sans, system-ui); white-space: nowrap; box-shadow: 0 2px 8px -2px rgba(0,0,0,.3); }
 .sc-chip.c { transform: translateX(-50%); }
 .sc-h { width: 10px; height: 10px; margin: -5px 0 0 -5px; background: var(--raised); border: 1.5px solid var(--ed); border-radius: 3px; box-shadow: 0 1px 2px rgba(0,0,0,.2); pointer-events: auto; }
 .sc-h.n, .sc-h.s { cursor: ns-resize; } .sc-h.e, .sc-h.w { cursor: ew-resize; }
@@ -77,14 +77,16 @@ html[data-mle-mode] [data-mini-region][data-mle-part] { outline: 1px dashed colo
 .ed-gap::before { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(135deg, var(--ed-hatch) 0 1px, transparent 1px 4px), var(--ed-fill); opacity: .55; }
 .ed-gap.zero::before { opacity: 0; }
 .ed-gap:hover::before, .ed-gap.on::before { opacity: 1; background-color: color-mix(in srgb, var(--ed) 22%, transparent); }
-.ed-badge { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); min-width: 18px; height: 16px; padding: 0 5px; border-radius: 99px; box-sizing: border-box;
-  background: var(--ed-badge); color: var(--on-ed); font: 600 calc(10px * var(--text-scale, 1))/calc(16px * var(--text-scale, 1)) var(--mono, ui-monospace); text-align: center; white-space: nowrap; pointer-events: none;
+/* The editor's pills (.ed-badge, .ed-tag, .ed-part, .ed-restore, .sc-chip, .ed-insp .own) keep their size as a floor and
+   grow around their text at Large and Larger: min-height, line-height 1 and even padding above and below, never a fixed height. */
+.ed-badge { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; justify-content: center; min-width: 18px; min-height: 16px; padding: var(--sp-05) 5px; border-radius: 99px; box-sizing: border-box;
+  background: var(--ed-badge); color: var(--on-ed); font: 600 calc(10px * var(--text-scale, 1))/var(--lh-flat) var(--mono, ui-monospace); text-align: center; white-space: nowrap; pointer-events: none;
   box-shadow: 0 0 0 1.5px var(--ground), 0 1px 3px rgba(0,0,0,.18); font-variant-numeric: tabular-nums; z-index: 2; }
 .mle-layer > .ed-badge { transform: translate(-50%, -50%); }
-.ed-badge.lg { height: 18px; line-height: calc(18px * var(--text-scale, 1)); padding: 0 7px; font-size: calc(10.5px * var(--text-scale, 1)); }
-.ed-tag { height: 18px; padding: 0 var(--sp-15) 0 var(--sp-1); border-radius: 5px; background: var(--ed-badge); color: var(--on-ed); font: 600 calc(10.5px * var(--text-scale, 1))/calc(18px * var(--text-scale, 1)) var(--sans, system-ui); white-space: nowrap;
+.ed-badge.lg { min-height: 18px; padding: var(--sp-05) 7px; font-size: var(--fs-micro); }
+.ed-tag { min-height: 18px; box-sizing: border-box; padding: var(--sp-05) var(--sp-15) var(--sp-05) var(--sp-1); border-radius: 5px; background: var(--ed-badge); color: var(--on-ed); font: 600 var(--fs-micro)/var(--lh-flat) var(--sans, system-ui); white-space: nowrap;
   display: flex; align-items: center; gap: 3px; pointer-events: auto; box-shadow: 0 1px 3px rgba(0,0,0,.18); }
-.ed-tag.soft { background: var(--raised); color: var(--ed); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed) 45%, transparent); pointer-events: none; padding: 0 var(--sp-15); }
+.ed-tag.soft { background: var(--raised); color: var(--ed); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed) 45%, transparent); pointer-events: none; padding: var(--sp-05) var(--sp-15); }
 .ed-tag .grab { width: 14px; height: 14px; display: grid; place-items: center; cursor: grab; opacity: .85; border-radius: 3px; border: 0; padding: 0; background: transparent; color: inherit; }
 .ed-tag .grab:hover, .ed-tag .grab:focus-visible { background: rgba(255,255,255,.18); opacity: 1; }
 .ed-hnd { background: var(--ground); border: 1.5px solid var(--ed); border-radius: 99px; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
@@ -93,10 +95,10 @@ html[data-mle-mode] [data-mini-region][data-mle-part] { outline: 1px dashed colo
 .ed-hnd:hover, .ed-hnd.on { background: var(--ed); }
 .ed-ins { height: 2px; background: var(--ed); border-radius: var(--r-2xs); box-shadow: 0 0 0 1px var(--ground); }
 .ed-ghostrow { opacity: .9; outline: 1.5px solid var(--ed); background: color-mix(in srgb, var(--ed) 10%, var(--ground)); border-radius: 7px; box-shadow: 0 12px 30px -10px rgba(0,0,0,.35); }
-.ed-part { height: 16px; padding: 0 var(--sp-15); border-radius: 5px; font: 600 calc(10px * var(--text-scale, 1))/calc(16px * var(--text-scale, 1)) var(--sans, system-ui); color: var(--ed); background: var(--raised); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed) 40%, transparent); white-space: nowrap; transform: translateX(-100%); }
-.ed-restore { pointer-events: auto; display: flex; align-items: center; gap: var(--sp-15); height: 20px; padding: 0 var(--sp-1) 0 var(--sp-15); border-radius: var(--r-sm); font: 500 calc(11px * var(--text-scale, 1))/calc(20px * var(--text-scale, 1)) var(--sans, system-ui); color: var(--ed);
+.ed-part { display: flex; align-items: center; min-height: 16px; box-sizing: border-box; padding: var(--sp-05) var(--sp-15); border-radius: 5px; font: 600 calc(10px * var(--text-scale, 1))/var(--lh-flat) var(--sans, system-ui); color: var(--ed); background: var(--raised); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed) 40%, transparent); white-space: nowrap; transform: translateX(-100%); }
+.ed-restore { pointer-events: auto; display: flex; align-items: center; gap: var(--sp-15); min-height: 20px; box-sizing: border-box; padding: var(--sp-05) var(--sp-1) var(--sp-05) var(--sp-15); border-radius: var(--r-sm); font: 500 var(--fs-meta)/var(--lh-flat) var(--sans, system-ui); color: var(--ed);
   background: var(--raised); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed) 35%, transparent); transform: translateY(-50%); white-space: nowrap; }
-.ed-restore button { border: 0; height: 16px; padding: 0 var(--sp-15); border-radius: var(--r-xs); background: var(--ed-badge); color: var(--on-ed); font: 600 calc(10.5px * var(--text-scale, 1))/calc(16px * var(--text-scale, 1)) var(--sans, system-ui); }
+.ed-restore button { border: 0; min-height: 16px; box-sizing: border-box; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-xs); background: var(--ed-badge); color: var(--on-ed); font: 600 var(--fs-micro)/var(--lh-flat) var(--sans, system-ui); }
 
 /* ---------------------------------------------------------------- the editor's chrome (toolbar, inspector, dialogs) */
 .ed-ui { position: fixed; z-index: 56; font: calc(12px * var(--text-scale, 1))/1.4 var(--sans, system-ui); color: var(--ink); -webkit-app-region: no-drag; }
@@ -157,7 +159,7 @@ html[data-mle-mode] [data-mini-region][data-mle-part] { outline: 1px dashed colo
 .ed-insp .crumb button[aria-current="true"] { color: var(--ink); font-weight: var(--fw-semibold); }
 .ed-insp .crumb .s { color: var(--faint); }
 .ed-insp .scope { margin-top: 3px; font-size: calc(11px * var(--text-scale, 1)); color: var(--muted); display: flex; align-items: center; gap: 5px; }
-.ed-insp .own { font-size: calc(10px * var(--text-scale, 1)); font-weight: var(--fw-semibold); padding: 0 5px; border-radius: var(--r-xs); height: 16px; line-height: calc(16px * var(--text-scale, 1)); background: var(--ed-fill); color: var(--ed); flex: none; }
+.ed-insp .own { display: inline-flex; align-items: center; font-size: calc(10px * var(--text-scale, 1)); font-weight: var(--fw-semibold); padding: var(--sp-05) 5px; border-radius: var(--r-xs); min-height: 16px; box-sizing: border-box; line-height: var(--lh-flat); background: var(--ed-fill); color: var(--ed); flex: none; }
 .ed-insp .own.app { background: var(--fill2, var(--sel)); color: var(--ink2); }
 .ed-insp .sec { display: block; padding: var(--sp-2) var(--sp-3) var(--sp-05); border: 0; margin: 0; min-width: 0; font-size: inherit; font-weight: var(--fw-regular); color: inherit; letter-spacing: normal; }
 .ed-insp .sec > .t { font-size: calc(10.5px * var(--text-scale, 1)); font-weight: var(--fw-semibold); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin-bottom: var(--sp-15); padding: 0; }

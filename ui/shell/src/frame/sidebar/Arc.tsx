@@ -3,10 +3,10 @@
 import { useRef } from "preact/hooks";
 import { Icon, useBump } from "@mini/kit";
 import { buildArc, flatten, keyOf, type Folder, type Node, type SbEntry } from "../../state/sidebarModel";
-import { appName, closedRows, sidebarLayoutEntries as entries, folded, now, toggleFold } from "../../state/sidebar";
+import { appName, closedRows, sidebarLayoutEntries as entries, folded, now, rowShow, toggleFold } from "../../state/sidebar";
 import { closedToday } from "../../state/sidebarHistory";
 import { ClosedToday } from "./ClosedTabs";
-import { EntryIcon, EntryRow, SectionHead, useOpen, type MenuAt } from "./rows";
+import { EntryIcon, EntryRow, SectionHead, tileLabel, useOpen, type MenuAt } from "./rows";
 import { sidebarCommand } from "./commands";
 import { dropOnFolder, leave, overFolder, sbDrop } from "./dnd";
 import { PLACE_HOME_ACTION, placeAway } from "../../state/places";
@@ -119,7 +119,8 @@ export async function backToPlace(e: SbEntry): Promise<void> {
   await sidebarCommand(e, "action", { action: PLACE_HOME_ACTION });
 }
 
-export function PinButton({ e }: { e: ReturnType<typeof usePins>[number] }) {
+/** `tab`: the tile's tabIndex in a strip that is one Tab stop (frame/Sidebar.tsx `RovingStrip`); its corner buttons follow it. */
+export function PinButton({ e, tab }: { e: ReturnType<typeof usePins>[number]; tab?: 0 | -1 }) {
   // Labs, Ask from where it asked: a pinned tab whose permission card waits away from view shows the calm mark, not the word.
   const ask = askingOf(e);
   const badge = ask ? undefined : e.state?.badge;
@@ -130,31 +131,36 @@ export function PinButton({ e }: { e: ReturnType<typeof usePins>[number] }) {
   const away = labGravity.value ? placeAway(e) : null;
   // The kept spot drawn on the tile (PinSpot.tsx): only while Gravity is on and the Browser said where the spot is.
   const spot = labGravity.value ? tileSpotOf(e) : null;
-  const name = away ? `${e.title}, away from ${away.place}` : e.title;
+  // The name says what the tile draws: the waiting mark, its badge and the Agent mark whatever Row details say, and the rest
+  // of the row's state as the row would say it.
+  const meta = [away ? `away from ${away.place}` : "", spot ? spot.said : ""].filter(Boolean).join(", ");
+  const name = tileLabel(e, { ...rowShow.value, badge: true, agent: true }, { asking: ask, meta: meta || undefined });
   const tip = away ? `${e.title}\nAway from ${away.place}` : e.title;
+  const wrapped = !!(away || spot);
   const tile = (
-    <button type="button" class={`sb-pin${e.selected ? " sel" : ""}`} aria-label={`${name}${spot ? `, ${spot.said}` : ""}${waits ? `, ${waits}` : ""}`} title={spot ? `${tip}\n${spot.line}` : tip} aria-current={e.selected ? "true" : undefined} onClick={() => void sidebarCommand(e, "activate")}>
+    <button type="button" class={`sb-pin${e.selected ? " sel" : ""}`} aria-label={name} title={spot ? `${tip}\n${spot.line}` : tip} aria-current={e.selected ? "true" : undefined} onClick={() => void sidebarCommand(e, "activate")}
+      tabIndex={tab} data-grid-focus="" data-grid-cell={wrapped ? undefined : ""}>
       <EntryIcon e={e} size={22} />
-      {badge !== undefined && badge !== 0 && badge !== "" && <span ref={mark} class="sb-badge num">{badge}</span>}
+      {badge !== undefined && badge !== 0 && badge !== "" && <span ref={mark} class="sb-badge num" aria-hidden="true">{badge}</span>}
       {waits && <span class="sb-badge sb-ask-pin" aria-hidden="true" />}
     </button>
   );
-  if (!away && !spot) return tile;
+  if (!wrapped) return tile;
   // At the place, the small page goes back to the kept spot on a press; away, it only shows and the corner pin goes back.
   const page = spot && (spot.back
     ? (
-      <button type="button" class="sb-pin-spot" aria-label={spot.back} title={spot.back} onClick={() => void openPlace(spot.place)}>
+      <button type="button" class="sb-pin-spot" aria-label={spot.back} title={spot.back} tabIndex={tab} onClick={() => void openPlace(spot.place)}>
         <TilePage at={spot.at} others={spot.others} />
       </button>
     )
     : <span class="sb-pin-spot"><TilePage at={spot.at} others={spot.others} /></span>);
   // A pinned tab that followed a link elsewhere: the tile still opens it where it is now; the corner takes it back in one press.
   return (
-    <span class="sb-pinw" data-away={away ? "" : undefined} data-spot={spot ? "" : undefined}>
+    <span class="sb-pinw" data-away={away ? "" : undefined} data-spot={spot ? "" : undefined} data-grid-cell="">
       {tile}
       {page}
       {away && (
-        <button type="button" class="sb-place-back" aria-label={away.back} title={away.back} onClick={() => void backToPlace(e)}>
+        <button type="button" class="sb-place-back" aria-label={away.back} title={away.back} tabIndex={tab} onClick={() => void backToPlace(e)}>
           <Icon name="pin" size={9} stroke={2} />
         </button>
       )}

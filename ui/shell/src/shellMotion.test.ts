@@ -30,8 +30,6 @@ const KNOWN_GAPS: Record<"own" | "system", string[]> = {
     "frame/sidebar/thread.css: .th-ghead > svg", // no reduced form
     "frame/voice/voice.css: .vi-mic", // no reduced form
     "frame/zoomDesk.css: .zd-card", // no reduced form
-    "pages/onboarding/onboarding.css: .onb-more > summary::before", // no reduced form
-    "pages/onboarding/onboarding.css: .onb-press", // no reduced form
     "pages/settings/door.css: .door-leaf", // no reduced form
     "pages/settings/settingsUi.css: .set-disc > summary::before", // no reduced form
     "pages/settings/settingsUi.css: .set-layout details > summary::before", // no reduced form
@@ -61,8 +59,6 @@ const KNOWN_GAPS: Record<"own" | "system", string[]> = {
     "frame/sidebar/thread.css: .th-ghead > svg", // no reduced form
     "frame/voice/voice.css: .vi-mic", // scan cannot read: bare @media (prefers-reduced-motion: reduce) rule, no :not([data-motion="full"]) prefix
     "frame/zoomDesk.css: .zd-card", // scan cannot read: bare @media (prefers-reduced-motion: reduce) rule, no :not([data-motion="full"]) prefix
-    "pages/onboarding/onboarding.css: .onb-more > summary::before", // scan cannot read: bare @media (prefers-reduced-motion: reduce) rule, no :not([data-motion="full"]) prefix
-    "pages/onboarding/onboarding.css: .onb-press", // scan cannot read: bare @media (prefers-reduced-motion: reduce) rule, no :not([data-motion="full"]) prefix
     "pages/settings/door.css: .door-leaf", // scan cannot read: bare @media (prefers-reduced-motion: reduce) rule, no :not([data-motion="full"]) prefix
     "pages/settings/settingsUi.css: .set-disc > summary::before", // no reduced form
     "pages/settings/settingsUi.css: .set-layout details > summary::before", // no reduced form

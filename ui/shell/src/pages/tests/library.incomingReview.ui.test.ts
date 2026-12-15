@@ -58,3 +58,80 @@ describe("the dialog", () => {
     expect(document.body.textContent).not.toContain("from outside this window");
   });
 });
+
+describe("the permission rows", () => {
+  // The rows sit in the list inside the Permissions group (a <fieldset>, so its group role is implicit).
+  const row = (id: string) => [...document.body.querySelectorAll<HTMLElement>("fieldset[aria-labelledby] > div > div")].find((r) => r.textContent?.includes(id));
+
+  it("lead with the plain title and keep the exact id after it, small and muted", () => {
+    show(review(), false);
+    const pty = row("host.pty")!;
+    const [title, id] = [...pty.querySelectorAll<HTMLElement>("span")].filter((s) => s.textContent === "Terminal" || s.textContent === "host.pty");
+    expect(title?.textContent).toBe("Terminal");
+    expect(title?.classList.contains("mono")).toBe(false);
+    expect(id?.textContent).toBe("host.pty");
+    expect(id?.classList.contains("mono")).toBe(true);
+    expect(id?.classList.contains("muted")).toBe(true);
+  });
+
+  it("show an id this Mini does not know once, as the id", () => {
+    show(review({ capabilities: [{ id: "x.unknown", autoGranted: false }] }), false);
+    const shown = [...row("x.unknown")!.querySelectorAll<HTMLElement>("span:not(.sr-only)")].filter((s) => s.textContent === "x.unknown");
+    expect(shown).toHaveLength(1);
+    expect(shown[0]!.classList.contains("mono")).toBe(true);
+  });
+
+  it("name each checkbox for its permission, and the name stays put as it is switched off", () => {
+    let lines = reviewLines(review());
+    const draw = () => act(() => render(h(ReviewDialog, {
+      target: { source: {}, name: "Terminal Buddy", appId: "dev.test.term" }, review: review(), lines, tree: undefined, updating: false, busy: false,
+      onChange: (l) => { lines = l; draw(); }, onConfirm: () => {}, onClose: () => {},
+    }), root));
+    draw();
+    const box = () => document.body.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    const name = () => box().closest("label")?.textContent;
+    expect(name()).toBe("Terminal: Allow");
+    const on = box().checked;
+    act(() => { box().click(); });
+    expect(box().checked).toBe(!on);
+    expect(name()).toBe("Terminal: Allow");
+  });
+
+  it("sit in a group named by the Permissions heading", () => {
+    show(review(), false);
+    // A <fieldset>: a group by its own element, with no role attribute to keep in step either.
+    const group = document.body.querySelector<HTMLElement>("fieldset[aria-labelledby]")!;
+    const head = document.getElementById(group.getAttribute("aria-labelledby")!)!;
+    expect(head.textContent).toBe("Permissions");
+    // A real h3: a heading at level 3 for assistive tech, with no role attribute to keep in step.
+    expect(head.tagName).toBe("H3");
+  });
+});
+
+describe("the warnings", () => {
+  it("use the kit banner and keep their test hooks and words", () => {
+    show(review({ replaces: { name: "Terminal Buddy", publisher: "Other", source: "catalog", version: "0.8.0" }, warning: "This removes the other app." }), false);
+    const replace = document.body.querySelector<HTMLElement>('[data-testid="replace-warning"]')!;
+    expect(replace.classList.contains("mini-banner")).toBe(true);
+    expect(replace.querySelector(".mini-banner-text")?.getAttribute("aria-live")).toBe("assertive");
+    expect(replace.textContent).toContain("This removes the other app.");
+    expect(replace.textContent).toContain("You lose:");
+    show(review(), false);
+    const file = document.body.querySelector<HTMLElement>('[data-testid="file-warning"]')!;
+    expect(file.classList.contains("mini-banner")).toBe(true);
+    expect(file.textContent).toContain("Mini can't check who made this file");
+  });
+});
+
+describe("a stale offer", () => {
+  it("leaves one default button: Check for updates, with the accept button plain and disabled", () => {
+    act(() => render(h(ReviewDialog, {
+      target: { source: {}, name: "Terminal Buddy", appId: "dev.test.term" }, review: review(), lines: reviewLines(review()), tree: undefined, updating: false, busy: false,
+      onChange: () => {}, onConfirm: () => {}, onClose: () => {}, onCheckUpdates: () => {},
+    }), root));
+    const primaries = [...document.body.querySelectorAll<HTMLButtonElement>("button.primary, button.danger")].map((b) => b.textContent?.trim());
+    expect(primaries).toEqual(["Check for updates"]);
+    const accept = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Install anyway");
+    expect(accept?.disabled).toBe(true);
+  });
+});

@@ -178,10 +178,12 @@ export function Checkbox({ checked, onChange, label, sub, disabled, id, inputRef
   );
 }
 
-export function Radio({ checked, onChange, label, sub, name }: { checked: boolean; onChange?: () => void; label: ComponentChildren; sub?: ComponentChildren; name?: string }) {
+/** A native radio, so a group sharing `name` is one Tab stop and arrow keys move within it; a `disabled` radio is skipped by the
+ *  arrows, cannot be chosen and dims like a disabled checkbox. */
+export function Radio({ checked, onChange, label, sub, name, disabled }: { checked: boolean; onChange?: () => void; label: ComponentChildren; sub?: ComponentChildren; name?: string; disabled?: boolean }) {
   return (
-    <label class="mini-radio" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)", position: "relative" }}>
-      <input type="radio" name={name} checked={checked} onChange={() => onChange?.()} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
+    <label class={`mini-radio${disabled ? " disabled" : ""}`} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)", position: "relative" }}>
+      <input type="radio" name={name} checked={checked} disabled={disabled} onChange={() => onChange?.()} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
       <span class="box" aria-hidden="true" data-checked={checked ? "" : undefined} style={{ width: 16, height: 16, flex: "none", marginTop: 1 }} />
       <span>{label}{sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{sub}</span>}</span>
     </label>
@@ -584,20 +586,45 @@ export function PageHead({ title, sub, right, icon, count }: { title: ComponentC
   );
 }
 
-/** `tail` sits right after the last row (a "More settings" toggle), where `footer` sits at the bottom of the nav. */
-export function SubNav<T extends string>({ title, items, value, onChange, header, footer, tail, width = 224 }: { title?: string; items: ({ group: string } | { value: T; label: string; icon: IconName | string; right?: ComponentChildren })[]; value: T; onChange: (v: T) => void; header?: ComponentChildren; footer?: ComponentChildren; tail?: ComponentChildren; width?: number }) {
+type SubNavItem<T extends string> = { group: string } | { value: T; label: string; icon: IconName | string; right?: ComponentChildren };
+
+/**
+ * A side list of sections (a settings-style page). The selected row is `aria-current="page"`; its look is the
+ * `.mini-subnav-items > .row` rules in tokens.css (selection fill, inactive-window dimming, forced-colours outline).
+ * `tail` sits right after the last row (a "More settings" toggle), where `footer` sits at the bottom of the nav.
+ * `roving` makes the rows one Tab stop (the selected row, else the first) that ArrowUp / ArrowDown / Home / End move
+ * focus through; group headers are skipped. The arrows only move focus: Enter, Space or a click chooses the row, so an
+ * `onChange` that navigates (a drill-down on a narrow window) never runs mid-list. Off by default, so every row stays
+ * its own Tab stop for callers that have not opted in.
+ */
+export function SubNav<T extends string>({ title, items, value, onChange, header, footer, tail, width = 224, roving = false }: { title?: string; items: SubNavItem<T>[]; value: T; onChange: (v: T) => void; header?: ComponentChildren; footer?: ComponentChildren; tail?: ComponentChildren; width?: number; roving?: boolean }) {
+  const list = useRef<HTMLDivElement>(null);
+  const rows = items.filter((it): it is Exclude<SubNavItem<T>, { group: string }> => !("group" in it));
+  const stop = rows.some((r) => r.value === value) ? value : rows[0]?.value;
+  // On the nav (a landmark, not a bare div), and it only acts on a row of the list: keys from the header or footer pass.
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (!roving || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
+    const key = e.key === "ArrowDown" ? "ArrowRight" : e.key === "ArrowUp" ? "ArrowLeft" : e.key === "Home" || e.key === "End" ? e.key : "";
+    const from = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>(".mini-subnav-items > .row[data-value]") : null;
+    if (!key || !from) return;
+    const n = rovingNext(rows, from.dataset.value as T, key);
+    if (!n) return;
+    e.preventDefault();
+    [...(list.current?.querySelectorAll<HTMLElement>(":scope > .row[data-value]") ?? [])].find((b) => b.dataset.value === n.value)?.focus();
+  };
   return (
-    <nav aria-label={title ?? "Sections"} style={{ width, flex: "none", borderRight: "var(--bw) solid var(--hair)", background: "var(--wash)", display: "flex", flexDirection: "column", paddingBottom: "var(--sp-2)", overflow: "auto" }}>
+    <nav aria-label={title ?? "Sections"} style={{ width, flex: "none", borderRight: "var(--bw) solid var(--hair)", background: "var(--wash)", display: "flex", flexDirection: "column", paddingBottom: "var(--sp-2)", overflow: "auto" }}
+      onKeyDown={roving ? onKeyDown : undefined}>
       {header}
       {title && <div style={{ padding: "25px var(--sp-35) var(--sp-2)", fontWeight: 650, fontSize: "var(--fs-title)", letterSpacing: "var(--track-title)" }}>{title}</div>}
-      <div class="mini-subnav-items" style={{ flex: 1 }}>
+      <div ref={list} class="mini-subnav-items" style={{ flex: 1 }}>
         {items.map((it) =>
           "group" in it ? (
             <div class="sec" style={{ padding: "var(--sp-3) var(--sp-3) var(--sp-1)" }}>{it.group}</div>
           ) : (
-            <button type="button" class="row" onClick={() => onChange(it.value)} aria-current={it.value === value ? "page" : undefined}
-              style={{ margin: "0 var(--sp-15)", width: "calc(100% - 12px)", border: 0, textAlign: "left", fontSize: "var(--fs-sm)", background: it.value === value ? "var(--c-row-sel-c, var(--info-wash))" : "transparent", color: it.value === value ? "var(--c-row-sel-ink-c, var(--accent))" : undefined, fontWeight: it.value === value ? "var(--fw-semibold)" : "var(--fw-regular)" }}>
-              <span style={{ color: it.value === value ? "var(--c-row-sel-ink-c, var(--accent))" : "var(--muted)", display: "flex" }}><Icon name={it.icon} size={14} /></span>
+            <button type="button" class="row" data-value={it.value} onClick={() => onChange(it.value)} aria-current={it.value === value ? "page" : undefined}
+              tabIndex={roving ? (it.value === stop ? 0 : -1) : undefined}>
+              <span class="mini-subnav-ic"><Icon name={it.icon} size={14} /></span>
               <span class="t">{it.label}</span>
               {it.right !== undefined && <span class="num" style={{ fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", lineHeight: "var(--lh-flat)", padding: "0 var(--sp-15)", borderRadius: "var(--r-pill)", background: "var(--accent-fill)", color: "var(--on-accent)" }}>{it.right}</span>}
             </button>
@@ -1104,8 +1131,22 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
     const onTab = (e: KeyboardEvent) => {
       const el = ref.current;
       if (e.key !== "Tab" || !el || !el.contains(document.activeElement) || e.defaultPrevented) return;
-      e.preventDefault();
       const back = e.shiftKey;
+      // A form inside the menu (a field to name something new) is filled in with Tab: it steps between that form's own
+      // controls, and only Tab past its first or last control leaves the menu as above.
+      const at = document.activeElement as HTMLElement | null;
+      const form = at?.closest("form, fieldset");
+      const scope = form && el.contains(form) ? form : isEditable(at) ? el : null;
+      if (scope && at) {
+        const inside = [...scope.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.tabIndex >= 0 && !x.closest("[inert], [hidden]") && !(x instanceof HTMLInputElement && x.type === "hidden"));
+        const next = inside[inside.indexOf(at) + (back ? -1 : 1)];
+        if (inside.includes(at) && next) {
+          e.preventDefault();
+          next.focus();
+          return;
+        }
+      }
+      e.preventDefault();
       closeRef.current?.();
       // After the close has put focus back on the opener, step on from it.
       setTimeout(() => {

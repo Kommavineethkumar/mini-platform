@@ -6,7 +6,9 @@ import type { GlanceModel } from "../../state/glanceModel";
 import * as presenter from "../../state/glancePresenter";
 import * as bridge from "../../state/desktopBridge";
 import { CLICK_GUARD_MS } from "../../state/trustModel";
-import { MenuBarPopover } from "./MenuBarPopover";
+import { platformKind } from "@mini/kit";
+import { formatChord, osOf } from "../../state/shortcutsModel";
+import { GLOBAL_PALETTE_CHORD, MenuBarPopover, PAUSE_LABEL, PAUSE_MINUTES, RESUME_LABEL } from "./MenuBarPopover";
 
 const model = (over: Partial<GlanceModel> = {}): GlanceModel => ({
   v: 1, audience: "open", requests: [], requestsMore: 0, activities: [], status: [], widgets: [], actions: [],
@@ -48,9 +50,28 @@ describe("the menu bar popover", () => {
   it("draws today's rows when no model has arrived", () => {
     expect(text()).toContain("Approvals");
     expect(text()).toContain("Services");
-    expect(text()).toContain("Global Command Palette");
+    expect(text()).toContain("Command palette");
+    expect(text()).toContain("Background tasks");
     expect(text()).not.toContain("All quiet");
     expect(button("Customize…")).toBeUndefined();
+  });
+
+  it("names Pause by what it does, in the tray menu's words", async () => {
+    // crates/mini-desktop/src/background.rs: PAUSE_MINUTES = 60, tray item "Pause background work for 1 hour".
+    expect(PAUSE_MINUTES).toBe(60);
+    expect(PAUSE_LABEL).toBe("Pause background work for 1 hour");
+    expect(button("Pause")?.getAttribute("aria-label")).toBe(PAUSE_LABEL);
+    await show(null, snapshot({ pausedUntil: Date.now() + 30 * 60_000 }));
+    expect(button("Resume")?.getAttribute("aria-label")).toBe(RESUME_LABEL);
+    expect(RESUME_LABEL).toBe("Resume background work");
+  });
+
+  it("writes the global palette key for this computer, and no stale Settings key", () => {
+    // The desktop registers Super+Shift+K on a Mac and Control+Shift+K elsewhere (crates/mini-desktop/src/app.rs).
+    expect(formatChord(GLOBAL_PALETTE_CHORD, "mac")).toBe("⇧⌘K");
+    expect(formatChord(GLOBAL_PALETTE_CHORD, "windows")).toBe("Ctrl+Shift+K");
+    const keys = [...root.querySelectorAll(".mb-list .kbd")].map((k) => k.textContent);
+    expect(keys).toEqual([formatChord(GLOBAL_PALETTE_CHORD, osOf(platformKind()))]);
   });
 
   it("all quiet when the model is empty", async () => {
@@ -210,6 +231,7 @@ describe("the menu bar popover", () => {
       counts: { requests: 0, urgent: 0, activities: 1 },
     }));
     expect(root.querySelector("[role=progressbar]")?.getAttribute("aria-valuenow")).toBe("50");
+    expect(root.querySelector("[role=progressbar]")?.getAttribute("aria-label")).toBe("Progress: Exporting");
     expect(text()).toContain("Build #214");
     expect(text()).toContain("+2.1%");
     await press("Stop");

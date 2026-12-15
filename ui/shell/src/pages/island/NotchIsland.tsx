@@ -7,7 +7,7 @@ import { Icon, type IconName } from "@mini/kit";
 import { requestIslandReady, setIslandExpanded } from "../../state/desktopBridge";
 import { glance, islandShape, sendGlanceAct } from "../../state/glancePresenter";
 import type { GlanceAct, GlanceActivity, GlanceModel, GlanceRequest } from "../../state/glanceModel";
-import { LineText, requestKey, requestLabel, useGrantGuard } from "../menubar/GlanceSections";
+import { GlanceProgress, LineText, requestKey, requestLabel, useGrantGuard } from "../menubar/GlanceSections";
 import { StainHint } from "../common/StainHint";
 import "./island.css";
 
@@ -32,16 +32,6 @@ export function compactOf(m: GlanceModel): { icon: IconName; tint?: string; text
     return { icon: (a.icon as IconName) || "zap", tint: a.tint, text, label: `${a.appName}: ${a.title}` };
   }
   return waiting ? { icon: "bell", tint: m.counts.urgent ? "warn" : undefined, text: String(waiting), label: `${plural(waiting, "request")} waiting for you` } : null;
-}
-
-function Bar({ value }: { value: number | null | undefined }) {
-  if (value === undefined) return null;
-  const known = typeof value === "number";
-  return (
-    <div class={`isl-bar${known ? "" : " busy"}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={known ? Math.round(value * 100) : undefined}>
-      <span style={known ? { width: `${Math.round(Math.min(1, Math.max(0, value)) * 100)}%` } : undefined} />
-    </div>
-  );
 }
 
 /**
@@ -97,7 +87,7 @@ function Card({ model, run, busy, error }: { model: GlanceModel; run: (act: Glan
             <span class="isl-title">{a.title}</span>
             <span class="isl-sub">{a.subtitle ? `${a.appName} · ${a.subtitle}` : a.appName}</span>
           </button>
-          <Bar value={a.progress} />
+          <GlanceProgress value={a.progress} label={`Progress: ${a.title}`} cls="isl-bar" />
           {a.actions.length > 0 && (
             <div class="isl-acts">
               {a.actions.slice(0, ISLAND_ACTIONS_MAX).map((x) => (

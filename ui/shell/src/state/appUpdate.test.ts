@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AppUpdateStatus } from "../api/client";
 import { appUpdate, appUpdateLine, availableToastText, downloadAction, downloadAppUpdate, sinceText, wireAppUpdate } from "./appUpdate";
-import { eventTaps } from "./store";
+import { eventTaps, toasts } from "./store";
 
 const base: AppUpdateStatus = { current: "0.1.1-beta.2", configured: true, enabled: true, checkedAt: null, available: null, stage: null, canDownload: false, error: null };
 const NOW = 1_000_000_000;
@@ -39,7 +39,7 @@ describe("the download of a newer Mini", () => {
     expect(downloadAction(base)).toBeUndefined();
     expect(downloadAction(newer({ state: "available", error: null }, false))).toBeUndefined();
     expect(downloadAction(newer({ state: "available", error: null }))).toEqual({ label: "Download update", disabled: false });
-    expect(downloadAction(newer({ state: "downloading", error: null }))).toEqual({ label: "Downloading...", disabled: true });
+    expect(downloadAction(newer({ state: "downloading", error: null }))).toEqual({ label: "Downloading…", disabled: true });
     expect(downloadAction(newer({ state: "failed", error: "x" }))).toEqual({ label: "Try the download again", disabled: false });
     expect(downloadAction(newer({ state: "ready", error: null }))).toBeUndefined();
   });
@@ -72,6 +72,8 @@ describe("downloading and following the stage", () => {
     await downloadAppUpdate();
     expect(apiMock.appUpdate).toHaveBeenCalled();
     expect(appUpdate.value?.stage?.state).toBe("ready");
+    // A refusal is a failure: it wears the warning mark, never the kit's default check mark.
+    expect(toasts.value.at(-1)?.icon).toBe("warn");
   });
   it("the stage event re-reads the status and shows how it ended", async () => {
     apiMock.appUpdate.mockResolvedValue(newer({ state: "failed", error: "The download did not match its checksum." }));
@@ -82,6 +84,15 @@ describe("downloading and following the stage", () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(apiMock.appUpdate).toHaveBeenCalledTimes(1);
     expect(appUpdate.value?.stage?.error).toContain("checksum");
+    // The failure toast looks like a failure and offers the download again.
+    const failed = toasts.value.at(-1);
+    expect(failed).toMatchObject({ text: "The download did not match its checksum.", icon: "warn", action: "Try again" });
+    apiMock.appUpdateDownload.mockClear();
+    apiMock.appUpdateDownload.mockResolvedValue(newer({ state: "downloading", error: null }));
+    failed?.onAction?.();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(apiMock.appUpdateDownload).toHaveBeenCalledTimes(1);
+    expect(appUpdate.value?.stage?.state).toBe("downloading");
   });
 });
 

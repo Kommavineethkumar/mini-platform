@@ -174,7 +174,7 @@ export function Updates() {
           <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}>
             {s?.available && <a class="btn" href={s.available.url} target="_blank" rel="noopener noreferrer">See Mini {s.available.version}</a>}
             {dl && <Button kind="primary" disabled={dl.disabled} onClick={() => void downloadAppUpdate()}>{dl.label}</Button>}
-            {s?.configured !== false && <Button disabled={checking} onClick={() => void check()}>{checking ? "Checking..." : "Check now"}</Button>}
+            {s?.configured !== false && <Button disabled={checking} onClick={() => void check()}>{checking ? "Checking…" : "Check now"}</Button>}
           </span>} />
       {s?.configured !== false && (
         <Setting id="app-update-auto" title="Check automatically" sub="About once a day, and quietly when you are offline."

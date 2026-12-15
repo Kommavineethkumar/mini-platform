@@ -95,7 +95,9 @@ describe("Activity says why an action failed (Pre-mended)", () => {
       const note = document.querySelector<HTMLElement>("[data-stale]");
       expect(note?.textContent).toBe("Mini could not refresh the activity log, so the newest events may be missing. Nothing was changed, since Mini was only reading. It tries again by itself.");
     });
-    // The list it read before is still there.
+    // The list it read before is still there, and the note sits above it, where it is seen.
     expect(document.body.textContent).toContain("Agent: Read note failed");
+    const note = document.querySelector("[data-stale]")!;
+    expect(note.compareDocumentPosition(document.querySelector("table")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

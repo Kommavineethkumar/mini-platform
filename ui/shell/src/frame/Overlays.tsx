@@ -1,14 +1,14 @@
 // Smaller shell-level overlays: toasts, shortcuts sheet, request review, move-to-workspace, new workspace, confirm, app context menu.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren, ComponentType } from "preact";
-import { Banner, Button, Dialog, ErrorNote, Field, Kbd, MenuItem, MenuSep, Pill, Popover, ToastStack, UNDO_WINDOW_MS, formatShortcut, type StackToast, textPx } from "@mini/kit";
+import { Banner, Button, Dialog, ErrorNote, Field, Kbd, MenuItem, MenuSep, Pill, Popover, ToastStack, UNDO_WINDOW_MS, formatShortcut, type StackToast } from "@mini/kit";
 import type { ApprovalRequest, Actor, Decision, MiniEvent, QuestionAnswer } from "@mini/types";
 import { api, decideShown, explain } from "../api/client";
 import { PASSWORD_NOTE, QUESTION_TEXT_MAX, buildAnswer, looksSecret, questionOf, questionShown } from "../pages/requests/logic";
 import { appMenu, finishAppMenu } from "../state/appMenu";
 import { getPages } from "../state/pages";
 import {
-  appById, confirmDlg, contexts, eventTaps, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, phoneMode, refreshRequests, reviewRequestId, shortcutsOpen, toastTimedOut, toasts, failToast, toast,
+  appById, confirmDlg, holdToasts, contexts, eventTaps, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, phoneMode, refreshRequests, reviewRequestId, shortcutsOpen, toastTimedOut, toasts, failToast, toast,
 } from "../state/store";
 import { phoneFocusBack } from "../state/phoneShellStore";
 import { findItem } from "../state/layout";
@@ -44,7 +44,7 @@ import { ARRANGE_CHORDS, DEFAULT_KEYS, EXTRA_COMMANDS, formatChord } from "../st
 import { buildSheet, filterSheet, type Keys, type RegistryEntry, type SheetRow } from "../state/shortcutsSheetModel";
 import { loadCommands } from "./commandsLoader";
 import { lassoPrefs } from "../state/lasso";
-import { ApprovalCardBody, ApprovalCardButtons, ScopeSheet, useClickGuard, type StainKeptLink, type StainSwapControls } from "./ApprovalCard";
+import { ApprovalCardBody, ApprovalCardButtons, RadioChoices, ScopeSheet, useClickGuard, type StainKeptLink, type StainSwapControls } from "./ApprovalCard";
 import { useStainCopies } from "./useStainCopies";
 import { decidedLedgerAction } from "./decidedLedger";
 import { useStainPlaces } from "./useStainPlaces";
@@ -183,8 +183,16 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
 
 /** The kit's toast timer props under the Tide lab (BUILD.md row 18): the stack times plain toasts, waits while hovered
  *  or focused and while the window is hidden, shows the time left, and keeps a toast with an action (Undo) up for the
- *  undo window. A toast whose timer runs out while the person is elsewhere collects in the tide line (TideLine.tsx). */
+ *  undo window. A toast whose timer runs out while the person is elsewhere collects in the tide line (TideLine.tsx).
+ *  Without Tide no toast carries a duration, so the kit times none: the store's timer does, and waits the same way
+ *  (`toastsHeld` below, through state/store.ts `holdToasts`). */
 export const TIDE_TOAST_PROPS = { pauseOnHover: true, pauseWhenHidden: true, countdown: true, undoWindowMs: UNDO_WINDOW_MS } as const;
+
+/** Whether the person is reading the toasts: the pointer or the focus is in the stack, or the window is hidden. */
+export function toastsHeld(stack: Element | null | undefined): boolean {
+  if (typeof document !== "undefined" && document.visibilityState === "hidden") return true;
+  return !!stack && (stack.matches(":hover") || stack.contains(document.activeElement));
+}
 
 export function Toasts() {
   const ref = useRef<HTMLDivElement>(null);
@@ -261,6 +269,8 @@ export function Toasts() {
     return () => clearTimeout(h);
   }, [guardEnd, now]);
   const n = items.length;
+  // The store's timer (no Tide) asks the stack before it dismisses a toast.
+  useEffect(() => holdToasts(() => toastsHeld(ref.current?.querySelector(".mini-toasts"))), []);
   // Toasts occlude native pages only when they actually overlap one (pages sit over `iframe[data-native]`).
   useLayoutEffect(() => {
     const el = ref.current?.querySelector(".mini-toasts");
@@ -438,19 +448,13 @@ function QuestionReview({ r, close }: { r: ApprovalRequest; close: () => void })
         </Banner>
       )}
       {q.choices.length > 0 && (
-        <div role="radiogroup" aria-label="Choices" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
-          {shown.choices.map((c) => (
-            <button type="button" role="radio" aria-checked={choice === c.id} disabled={locked} onClick={() => { setChoice(c.id); setErr(""); }}
-              style={{ textAlign: "left", padding: "9px var(--sp-3)", border: 0, borderRadius: "var(--r-lg)", background: "var(--raised)", fontSize: textPx(13.5), boxShadow: choice === c.id ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : "var(--card-shadow)" }}>
-              {c.label}
-            </button>
-          ))}
-        </div>
+        <RadioChoices label="Choices" class="ac-choices" itemClass="ac-choice" value={choice} disabled={locked}
+          onChange={(id) => { setChoice(id); setErr(""); }} items={shown.choices.map((c) => ({ value: c.id, face: c.label }))} />
       )}
       {q.allowText && <Field label={q.choices.length ? "Or write an answer" : "Your answer"} value={text} onInput={(v) => { setText(v.slice(0, QUESTION_TEXT_MAX)); setErr(""); }} placeholder="Type here" onEnter={() => { if (canAnswer) send(); }} disabled={locked}
-        hint={looksSecret(text) ? <span style={{ color: "var(--danger)" }}>This looks like a password or code. {PASSWORD_NOTE}</span> : PASSWORD_NOTE} />}
-      {!q.allowText && <div class="muted" style={{ fontSize: textPx(12.5) }}>{PASSWORD_NOTE} Sign in on the page itself.</div>}
-      {!canAnswer && <div class="muted" role="status" style={{ fontSize: textPx(12.5) }}>Your organisation's rules send this question to its admins. You will see their answer in Requests.</div>}
+        hint={looksSecret(text) ? <span style={{ color: "var(--danger-ink)" }}>This looks like a password or code. {PASSWORD_NOTE}</span> : PASSWORD_NOTE} />}
+      {!q.allowText && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{PASSWORD_NOTE} Sign in on the page itself.</div>}
+      {!canAnswer && <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>Your organisation's rules send this question to its admins. You will see their answer in Requests.</div>}
       <ErrorNote error={err} />
     </Dialog>
   );
@@ -513,6 +517,15 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [sheet, setSheet] = useState<Offer | undefined>();
+  // Back or Escape on the scope sheet steps back to the card: the focus returns to "Always for this…", which comes back with
+  // the card's buttons, instead of falling to the page with the sheet. A focus is not a press, so the click guard is untouched.
+  const sheetBack = useRef(false);
+  const closeSheet = () => { sheetBack.current = true; setSheet(undefined); };
+  useLayoutEffect(() => {
+    if (sheet || !sheetBack.current) return;
+    sheetBack.current = false;
+    document.querySelector<HTMLElement>(".mini-dialog .trust-always")?.focus();
+  }, [sheet]);
   // Decisions the host refused (TRUST-HOST.md "Decide", Part 2): each narrows the card to what is left, the latest is said on it.
   const [refused, setRefused] = useState<DecideRefusal[]>([]);
   const base = useMemo(() => cardFor(r), [r]);
@@ -604,14 +617,14 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
       </>}>
       <ApprovalCardBody card={card} refusal={refused.at(-1)?.text} swap={swap} kept={kept} copies={copies} places={places}
         extra={sheet && place ? <ScopeSheet card={card} offer={sheet} action={r.action ?? r.capability ?? ""} place={place} isSite={placeIsSite(r)} busy={busy}
-          onCancel={() => setSheet(undefined)} onConfirm={(ms, parent) => void decide("allow_always", alwaysLimits(sheet, ms, !base.guest, parent))} /> : null} />
-      <div class="muted" style={{ fontSize: textPx(12.5), display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>
+          onCancel={closeSheet} onConfirm={(ms, parent) => void decide("allow_always", alwaysLimits(sheet, ms, !base.guest, parent))} /> : null} />
+      <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>
         {org && <Pill kind="private" icon="org">Routed to your organisation</Pill>}
         <span>Waits until <time dateTime={new Date(r.expiresAt).toISOString()}>{new Date(r.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>.</span>
         {r.action && <span class="mono">{r.action}</span>}
       </div>
-      {raw && <details class="ac-raw"><summary>Request details</summary><div class="mono-box" tabIndex={0} aria-label="Request details">{raw}</div></details>}
-      {org && <div class="muted" style={{ fontSize: textPx(12.5) }}>Your organisation's rules send this to its admins. You can still answer for your own device if your role allows it.</div>}
+      {raw && <details class="ac-raw"><summary>Request details</summary><div class="mono-box" role="region" tabIndex={0} aria-label="Request details">{raw}</div></details>}
+      {org && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Your organisation's rules send this to its admins. You can still answer for your own device if your role allows it.</div>}
       <ErrorNote error={err} />
     </Dialog>
   );
@@ -667,7 +680,7 @@ export function ConfirmDialog() {
   const close = () => { confirmDlg.value = null; };
   const cancel = () => { c.cancel?.(); close(); };
   return (
-    <Dialog title={c.title} width={420} onClose={cancel}
+    <Dialog title={c.title} width={420} onClose={cancel} alert={c.danger}
       footer={<><Button kind="ghost" onClick={cancel}>Cancel</Button><Button kind={c.danger ? "danger" : "primary"} disabled={busy} onClick={async () => { setBusy(true); try { await c.run(); } finally { close(); } }}>{c.confirm}</Button></>}>
       <div style={{ fontSize: "var(--fs-body)" }}>{c.body}</div>
       {c.list && c.list.length > 0 && <ul class="confirm-list" style={{ margin: "var(--sp-2) 0 0", paddingLeft: "var(--sp-5)", fontSize: "var(--fs-body)" }}>{c.list.map((l, i) => <li key={i}>{l}</li>)}</ul>}

@@ -43,13 +43,23 @@ import { IslandControls } from "./IslandControls";
 const legacyState = (a: PresentedActivity) => a.legacy?.state ?? "";
 const label = (a: PresentedActivity) => (a.legacy ? ISLAND_LABEL[(legacyState(a) as keyof typeof ISLAND_LABEL)] ?? "Working" : ({ progress: "Working", timer: "Timer", recording: "Recording", media: "Playing", agent: "Agent", download: "Downloading", call: "On a call", generic: "Activity" } as const)[a.kind]);
 const live = (a: PresentedActivity) => !a.endedAt && !a.stale;
+/** The activity's progress as a whole percent, or null when it has none. */
+const pctOf = (a: PresentedActivity): number | null => (a.progress === undefined ? null : Math.round(Math.min(1, Math.max(0, a.progress)) * 100));
+/**
+ * Progress said in words for a button's name: the bars below sit inside buttons, whose content assistive tech flattens,
+ * so they are drawn for the eye only and the button says the percent (unless what it already says holds it).
+ */
+const pctWords = (a: PresentedActivity, said: string): string => {
+  const pct = pctOf(a);
+  return pct === null || said.includes(`${pct}%`) ? "" : `, ${pct}% done`;
+};
 
 function Bar({ a }: { a: PresentedActivity }) {
   const total = 5;
   if (a.progress === undefined) return null;
   const done = Math.round(a.progress * total);
   return (
-    <span role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(a.progress * 100)} aria-label="Progress" style={{ display: "inline-flex", gap: "var(--sp-05)", flex: "none" }}>
+    <span aria-hidden="true" style={{ display: "inline-flex", gap: "var(--sp-05)", flex: "none" }}>
       {Array.from({ length: total }, (_, i) => <span style={{ width: 11, height: 3, borderRadius: "var(--r-2xs)", background: i < done ? "var(--ink)" : i === done ? "var(--agent)" : "var(--hair2)", transition: "background-color var(--dur-layout) var(--ease)" }} />)}
     </span>
   );
@@ -77,7 +87,7 @@ function Face({ a, now }: { a: PresentedActivity | null; now: number }) {
         ? <Shimmer style={{ fontWeight: "var(--fw-semibold)", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{a.title}</Shimmer>
         : <span class="tx" style={a.stale ? { opacity: 0.6 } : undefined}>{a.title}</span>}
       {text && <span class="num" style={{ color: tint(a.compact?.tint ?? a.tint), flex: "none" }}>{text}</span>}
-      {a.progress !== undefined && live(a) && <span class="isl-line"><ProgressLine value={a.progress} label="Progress" /></span>}
+      {a.progress !== undefined && live(a) && <span class="isl-line" aria-hidden="true"><ProgressLine value={a.progress} /></span>}
     </>
   );
 }
@@ -125,14 +135,16 @@ const act = (op: string, a: PresentedActivity, action?: string) => { islandOpen.
 function Row({ a, now }: { a: PresentedActivity; now: number }) {
   const t = compactText(a as never, now);
   const actions = a.endedAt ? [] : a.actions ?? [];
+  const status = a.stale ? "Out of date" : t || label(a);
+  const said = `${nameOf(a.appId)}: ${a.title}${a.subtitle ? ` · ${a.subtitle}` : ""}, ${status}`;
   return (
     <div class="isl-act" data-kind={a.kind} data-stale={a.stale || undefined}>
-      <button type="button" class="isl-run" onClick={() => { if (labIslandControls.peek()) openEntry(a.key, a.appId); else act("open", a); }} style={{ border: 0, background: "transparent", padding: 0, textAlign: "left", flex: 1, minWidth: 0 }}>
+      <button type="button" class="isl-run" aria-label={`${said}${pctWords(a, said)}`} onClick={() => { if (labIslandControls.peek()) openEntry(a.key, a.appId); else act("open", a); }} style={{ border: 0, background: "transparent", padding: 0, textAlign: "left", flex: 1, minWidth: 0 }}>
         <span style={{ color: "var(--agent)", display: "flex" }}><AppIcon src={api.iconUrl(a.appId)} size={14} fallback={a.icon ?? KIND_ICON[a.kind]} /></span>
         <span style={{ fontWeight: "var(--fw-semibold)" }}>{nameOf(a.appId)}</span>
         <Bar a={a} />
         <span class="muted" style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "right" }}>{a.title}{a.subtitle ? ` · ${a.subtitle}` : ""}</span>
-        <span style={{ fontSize: textPx(11.5), flex: "none", color: live(a) ? "var(--agent-ink)" : "var(--muted)" }}>{a.stale ? "Out of date" : t || label(a)}</span>
+        <span style={{ fontSize: textPx(11.5), flex: "none", color: live(a) ? "var(--agent-ink)" : "var(--muted)" }}>{status}</span>
       </button>
       {actions.map((x) => <Button key={x.id} size="sm" disabled={x.disabled} onClick={() => act("action", a, x.id)}>{x.label}</Button>)}
       {!a.legacy || !a.appId.startsWith("core") ? <IconButton icon="x" label={`Dismiss ${a.title}`} onClick={() => { routeAct(routeEnv, "dismiss", a.key, undefined, activityState.value, islandEntries.value); }} /> : null}
@@ -318,7 +330,7 @@ export function IslandView() {
           )
           : (
             <>
-              {!tail && <button type="button" class="island" data-idle={e ? undefined : ""} aria-haspopup="dialog" aria-expanded={open} aria-label={`${text}. ${open ? "Close" : "Open"} activity`} aria-describedby={cc ? "isl-cc-hint" : undefined}
+              {!tail && <button type="button" class="island" data-idle={e ? undefined : ""} aria-haspopup="dialog" aria-expanded={open} aria-label={`${text}${e && live(e) ? pctWords(e, text) : ""}. ${open ? "Close" : "Open"} activity`} aria-describedby={cc ? "isl-cc-hint" : undefined}
                 title={cc ? `Click for every entry. ${CC_HINT}.` : undefined} {...holdProps} onClick={onIsland}>
                 <Face a={e} now={now} />
                 {shown.length > 1 && (

@@ -9,7 +9,7 @@ import { startRealHost } from "./lib.mjs";
 const CHROME = chromePath();
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
-const PANEL = '[aria-label="Lasso: shortcuts for your selection"]';
+const PANEL = '[aria-label="Shortcuts for your selection"]';
 const PROBE = "Hello brave world from Lasso";
 
 const host = await startRealHost(arg("--binary", "target/release/mini"));

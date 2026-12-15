@@ -173,7 +173,7 @@ export async function applyFifteen(pending: PendingFifteen | null = readPending(
     toast(`Set up from your sentence in ${seconds}: ${applied.length} ${applied.length === 1 ? "choice" : "choices"} kept.${missed}`, { icon: "check", ttl: 15_000, action: "Put it back", onAction: () => { void putBackFifteen(io); } });
     announce(`Mini is set up from your sentence. ${lines.join(" ")}${missed} Put it back is in the toast.`);
   } else if (failed.length) {
-    toast(`Your sentence could not be applied.${missed}`, { ttl: 15_000 });
+    toast(`Your sentence could not be applied.${missed}`, { icon: "warn", ttl: 15_000 });
     announce(`Mini could not set up from your sentence.${missed}`);
   }
   return { applied, failed, entered, seconds, lines };

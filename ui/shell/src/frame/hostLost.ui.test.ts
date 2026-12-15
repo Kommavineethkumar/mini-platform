@@ -76,6 +76,22 @@ describe("HostLost", () => {
     expect(restart).not.toHaveBeenCalled();
   });
 
+  it("takes the keyboard focus on Try again, and gives it back there once an ask ends", async () => {
+    let fail: (e: unknown) => void = () => {};
+    const probe = vi.fn(() => new Promise((_, no) => { fail = no; }));
+    await act(async () => { render(h(HostLost, { error: "Failed to fetch", probe, restart: vi.fn() }), root); });
+    await flush();
+    expect(document.activeElement).toBe(button("Try again"));
+    act(() => { must(button("Try again"), "Try again").click(); });
+    await flush();
+    expect(button("Trying again…")?.disabled).toBe(true);
+    // A browser drops the focus of a button that turns disabled, to <body> (stood in for by a field that goes away).
+    act(() => { const gone = document.createElement("input"); document.body.append(gone); gone.focus(); gone.remove(); });
+    expect(document.activeElement).toBe(document.body);
+    await act(async () => { fail(new TypeError("Failed to fetch")); }); await flush();
+    expect(document.activeElement).toBe(button("Try again"));
+  });
+
   it("a refusal is the host answering, so the window starts again", async () => {
     const probe = vi.fn().mockRejectedValue(new HostError(401, { code: "unauthenticated", message: "" } as never));
     const restart = vi.fn();
@@ -165,6 +181,9 @@ describe("the start screen follows the switch this device last read", () => {
     expect(root.querySelector('[data-testid="host-lost"]')).toBeNull();
     expect(root.querySelector(".boot")?.textContent).toContain("Mini cannot reach its host");
     expect(root.querySelector(".mini-error-card")).toBeNull();
+    // The host's raw words sit behind Technical details, and the one button has the keyboard focus.
+    expect(root.querySelector(".boot details summary")?.textContent).toBe("Technical details");
+    expect(document.activeElement).toBe(root.querySelector(".boot button"));
   }, 30_000);
 
   it("never read: the old line", async () => {

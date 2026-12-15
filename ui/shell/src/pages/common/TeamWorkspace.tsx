@@ -93,7 +93,7 @@ export function TeamWorkspace({ gap, onDone }: { gap: TeamGap; onDone?: () => vo
       </div>
       {noOrg && <Field label="Team name" value={f.team} onInput={(v) => setF({ ...f, team: v })} error={errs.team} autoFocus onEnter={create} placeholder={TEAM_PLACEHOLDER} />}
       <Field label="First workspace" value={f.workspace} onInput={(v) => setF({ ...f, workspace: v })} error={errs.workspace} autoFocus={!noOrg} onEnter={create} placeholder={DEFAULT_TEAM_WORKSPACE} hint="You can add more later in Settings." />
-      <div><Button kind="primary" onClick={create} disabled={act.busy}>{act.busy ? "Creating..." : noOrg ? "Create team and workspace" : "Create workspace"}</Button></div>
+      <div><Button kind="primary" onClick={create} disabled={act.busy}>{act.busy ? "Creating…" : noOrg ? "Create team and workspace" : "Create workspace"}</Button></div>
       <ErrorNote error={problem?.key === key ? problem.message : undefined} />
     </div>
   );

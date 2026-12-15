@@ -493,9 +493,10 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
 }
 
 /** `ttl`: how long it stays up. With the Tide lab on, the kit's toast stack times it (pausing on hover and focus, and
- *  while the window is hidden). `actionFor`: how long the action stays good after the toast was raised, when it outlasts
- *  the toast (a delete that can be undone for 10 minutes); without it the action ends with the toast. `alsoOnPage`: the
- *  same news is already shown on a page (an error the page keeps), so the tide line does not keep a second copy. */
+ *  while the window is hidden); without it the store's timer waits the same way (`holdToasts`). `actionFor`: how long
+ *  the action stays good after the toast was raised, when it outlasts the toast (a delete that can be undone for 10
+ *  minutes); without it the action ends with the toast. `alsoOnPage`: the same news is already shown on a page (an
+ *  error the page keeps), so the tide line does not keep a second copy. */
 export interface ToastItem {
   id: number; text: string; action?: string; onAction?: () => void; icon?: string; ttl?: number;
   actionFor?: number; alsoOnPage?: boolean; at?: number;
@@ -516,6 +517,14 @@ export interface ToastItem {
 export interface NoticeSource { app: string; item?: string; workspace?: string }
 export const toasts = signal<ToastItem[]>([]);
 let toastSeq = 0;
+const noHold = (): boolean => false;
+let toastHold: () => boolean = noHold;
+/** The toast stack says whether the person is reading the toasts (hovered, focused, or the window hidden): while `held`
+ *  answers true the store's timer does not dismiss one. Returns the undo, which only clears its own `held`. */
+export function holdToasts(held: () => boolean): () => void {
+  toastHold = held;
+  return () => { if (toastHold === held) toastHold = noHold; };
+}
 /** Whether a notice's action is its own Undo, the only action of an app's notice the tide line may run. */
 export const isUndoAction = (t: Pick<ToastItem, "action" | "undo">): boolean => !!t.action && (!!t.undo || /^undo$/i.test(t.action.trim()));
 
@@ -561,10 +570,12 @@ export function toast(text: string, o: { action?: string; onAction?: () => void;
   for (const old of toasts.value.slice(0, -3)) { raisedAttention.delete(old.id); actionWindows.delete(old.id); }
   toasts.value = [...toasts.value.slice(-3), item];
   // Under Tide the toast stack dismisses it (frame/Overlays.tsx); this timer only checks again, so a toast that is
-  // still up when the lab is turned off goes within one more ttl.
+  // still up when the lab is turned off goes within one more ttl. Without Tide it dismisses the toast itself, unless the
+  // person is reading the toasts (`holdToasts`): then it checks again a ttl later, so a toast never goes from under them.
   const arm = () => setTimeout(() => {
-    if (!labTide.peek()) dismissToast(id);
-    else if (toasts.peek().some((t) => t.id === id)) arm();
+    if (!toasts.peek().some((t) => t.id === id)) return;
+    if (labTide.peek() || toastHold()) arm();
+    else dismissToast(id);
   }, ttl);
   arm();
   return id;

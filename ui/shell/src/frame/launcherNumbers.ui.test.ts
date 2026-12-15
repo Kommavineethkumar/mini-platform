@@ -65,3 +65,20 @@ it("a number with no app does nothing, and Shift or Alt with it is not the numbe
   key(input(), { ...mod(1), altKey: true });
   expect(launcher.open.value).toBe(true); expect(layout.value.items).toEqual([]);
 });
+
+it("while searching, the result Return opens is marked and said once, and no match is said once", () => {
+  const search = (q: string) => act(() => { input().value = q; input().dispatchEvent(new Event("input", { bubbles: true })); });
+  const said = () => [...root.querySelectorAll('[role="status"], [aria-live]')].map((el) => el.textContent);
+  expect(root.querySelector(".lc-row[data-default]")).toBeNull();
+  search("zzqx");
+  expect(root.querySelector(".lc-empty")?.textContent).toContain('Nothing matches "zzqx".');
+  expect(said()).toEqual(['Nothing matches "zzqx".']);
+  search("gam");
+  const marked = [...root.querySelectorAll<HTMLElement>(".lc-row[data-default]")];
+  expect(marked.map((r) => r.dataset.app)).toEqual(["c"]);
+  expect(marked[0]!.querySelector(".lc-ret")?.textContent).toBe(formatShortcut("Enter"));
+  expect(input().hasAttribute("aria-activedescendant")).toBe(false);
+  expect(said()).toEqual(["1 app matches. Return opens Gamma."]);
+  key(input(), { key: "Enter" });
+  expect(layout.value.items.map((i) => i.appId)).toEqual(["c"]);
+});

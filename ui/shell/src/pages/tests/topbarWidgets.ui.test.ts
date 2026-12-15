@@ -5,6 +5,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../frame/AppFrame";
 import { h, render } from "preact";
+import { Icon } from "@mini/kit";
 import { act } from "preact/test-utils";
 import type { InstalledApp, WidgetInfo, WidgetState } from "@mini/types";
 import { api, bootstrap } from "../../api/client";
@@ -67,6 +68,9 @@ const st = (o: Partial<WidgetState> = {}): WidgetState => ({ key: "k", appId: SY
 const mountBar = async (list = [{ id: "t1", app: SYS.id, widget: "summary" }], state: WidgetState = st()) => {
   topbarWidgets.value = list;
   widgetStates.value = { [instanceKey(SYS.id, "summary")]: state };
+  // Watching reads once: the host answers with the same state, so the chip shows the state the test asked for (the chip now
+  // says a state other than ok in its name, so a failed read would show as "could not refresh").
+  vi.mocked(api.widgetRead).mockImplementation((async () => state) as never);
   await act(async () => { render(h(TopbarWidgets, { visible: true }), root); });
   await settle();
 };
@@ -137,6 +141,26 @@ describe("the top bar widget chips", () => {
     expect(chips()[0]!.getAttribute("aria-label")).toBe("System use");
     await act(async () => { widgetStates.value = { [instanceKey(SYS.id, "summary")]: st({ status: "off", data: null }) }; });
     expect(chips()).toHaveLength(0);
+  });
+
+  it("says a chip that is not fresh in words, and trades an error's icon for the warning glyph, not dimming alone", async () => {
+    const glyph = (name: string) => { const d = document.createElement("div"); render(h(Icon, { name, size: 15 }), d); return d.innerHTML; };
+    await mountBar();
+    expect(chips()[0]!.title).toBe("System use: CPU 12%");
+    for (const [status, word] of [["stale", "out of date"], ["paused", "paused"], ["error", "could not refresh"]] as const) {
+      await act(async () => { widgetStates.value = { [instanceKey(SYS.id, "summary")]: st({ status }) }; });
+      const chip = chips()[0]!;
+      expect(chip.getAttribute("data-state")).toBe(status);
+      expect(chip.getAttribute("aria-label")).toBe(`System use: CPU 12% (${word})`);
+      expect(chip.title).toBe(chip.getAttribute("aria-label"));
+      expect(chip.querySelector("svg")!.outerHTML).toBe(glyph(status === "error" ? "warn" : "cpu"));
+    }
+  });
+
+  it("does not announce a menu its press does not open; the options menu is on Shift+F10", async () => {
+    await mountBar();
+    expect(chips()[0]!.hasAttribute("aria-haspopup")).toBe(false);
+    expect(chips()[0]!.getAttribute("aria-keyshortcuts")).toBe("Shift+F10");
   });
 
   it("is keyboard accessible: one tab stop, arrow keys move, the context-menu key offers Remove from top bar", async () => {

@@ -60,7 +60,7 @@
   --sel-strong:rgba(0,0,0,.07); --sel-strong-line:rgba(0,0,0,.11); --focus-line:rgba(0,0,0,.14); --upd-tip:#1d1e24; --on-upd-tip:#ffffff; --on-badge:#ffffff; --badge-red:#d92d20;
   --agent:#db660f; --agent-ink:#9a4508; --agent-wash:rgba(219,102,15,.10); --agent-line:rgba(219,102,15,.38);
   --progress:#2f6fe4; --progress-ink:#1d55c4; --progress-wash:rgba(47,111,228,.10);
-  --ok:#178542; --ok-ink:#126333; --ok-wash:rgba(23,133,66,.10);
+  --ok:#178542; --ok-ink:#126333; --ok-wash:rgba(23,133,66,.10); --ok-fill:var(--ok);
   --warn-ink:#7f5300; --warn-wash:rgba(196,140,0,.14); --danger:#cc292e; --danger-ink:#a62027; --danger-wash:rgba(204,41,46,.09);
   /* Added for the flow components (flow.css): a warn fill for glyphs and dots (text keeps --warn-ink), info as its own
      name over the progress blue, and the connection states as aliases so component CSS never names a hue. */
@@ -114,10 +114,10 @@
   --mat-rim:inset 0 1px 0 var(--highlight),inset 0 0 0 .5px rgba(255,255,255,.05);
   --float-bg:var(--mat-thin);
   --accent:var(--sys-accent); --on-accent:#ffffff; --link:#7aa7ff; --ink-fill:#f5f5f7; --on-ink:#111216;
-  --sel-strong:rgba(255,255,255,.12); --sel-strong-line:rgba(255,255,255,.135); --focus-line:rgba(255,255,255,.2); --upd-tip:#f5f5f7; --on-upd-tip:#111216; --on-badge:#ffffff; --badge-red:#ff453a;
+  --sel-strong:rgba(255,255,255,.12); --sel-strong-line:rgba(255,255,255,.135); --focus-line:rgba(255,255,255,.2); --upd-tip:#f5f5f7; --on-upd-tip:#111216; --on-badge:#ffffff; --badge-red:#d92d20;
   --agent:#ff7a45; --agent-ink:#ff9466; --agent-wash:rgba(255,122,69,.12); --agent-line:rgba(255,122,69,.40);
   --progress:#6c98f8; --progress-ink:#8fb0ff; --progress-wash:rgba(108,152,248,.13);
-  --ok:#4ade80; --ok-ink:#6ee79a; --ok-wash:rgba(74,222,128,.11);
+  --ok:#4ade80; --ok-ink:#6ee79a; --ok-wash:rgba(74,222,128,.11); --ok-fill:#309053;
   --warn-ink:#f2c14e; --warn-wash:rgba(242,193,78,.11); --danger:#ff706b; --danger-ink:#ff8a85; --danger-wash:rgba(255,112,107,.11);
   --warn:#f2c14e; --info:var(--progress); --info-ink:var(--progress-ink); --info-wash:var(--progress-wash);
   --conn-live:var(--ok); --conn-wait:var(--warn); --conn-down:var(--danger); --conn-idle:var(--faint);
@@ -561,6 +561,10 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
    ring does not jump. Not the link button (it has no fill), not a button that only looks disabled. */
 .btn.ghost:active:not(:disabled):where(:not([aria-disabled="true"])) { background-color: var(--press); }
 .btn:not(.primary, .danger, .ghost, .mini-linkbtn):active:not(:disabled):where(:not([aria-disabled="true"])) { background-color: color-mix(in srgb, var(--pill), var(--ink) 8%); }
+/* A toggle button that is on (Button `pressed`, aria-pressed="true") shows it: the strong selection fill and keyline, after the hover
+   rules so it holds under the pointer; the press above still answers. Not the toolbar, link or raise-hand buttons, which draw their
+   own on state, nor a primary or danger button, whose fill already stands out. */
+.btn[aria-pressed="true"]:not(.mini-linkbtn, .mini-tb-btn, .live-hand, .primary, .danger) { background: var(--sel-strong); color: var(--ink); box-shadow: inset 0 0 0 1px var(--sel-strong-line); }
 /* Press: a step past the hover fill. Not on a toolbar button that is only aria-disabled, which looks and acts disabled. */
 .ib:active:not(:disabled):where(:not([aria-disabled="true"])) { background-color: color-mix(in srgb, var(--fill2), var(--ink) 14%); }
 /* A raw .chip button takes the same hover and press as the kit Chip (parts/chip.css): the ink at 8% on hover and 14% on press. Apps give
@@ -573,12 +577,13 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):a
 /* The switch: a track and a thumb, every state a class rule whose colour eases. After the shared [role="switch"] transition above, so
    this one wins; the track moves nothing, the thumb moves by transform (reduced forms below). */
 .mini-switch { position: relative; box-sizing: content-box; flex: none; width: 30px; height: 18px; padding: 0; border: 0; border-radius: var(--r-pill); background-color: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); outline-offset: 2px; transition: background-color var(--dur-base) var(--ease); }
-.mini-switch[aria-checked="true"] { background-color: var(--ok); }
+/* The on track is --ok-fill: --ok in light; in dark a deeper green, so the white thumb keeps 3:1 on it (#4ade80 gave 1.7:1). */
+.mini-switch[aria-checked="true"] { background-color: var(--ok-fill); }
 .mini-switch:not(:disabled):hover { background-color: color-mix(in srgb, var(--fill2), var(--ink) 8%); }
 .mini-switch:not(:disabled):active { background-color: color-mix(in srgb, var(--fill2), var(--ink) 14%); }
 /* Order matters: on-press has the same specificity as on-hover, so it must stay after it. */
-.mini-switch[aria-checked="true"]:not(:disabled):hover { background-color: color-mix(in srgb, var(--ok), #000 10%); }
-.mini-switch[aria-checked="true"]:not(:disabled):active { background-color: color-mix(in srgb, var(--ok), #000 20%); }
+.mini-switch[aria-checked="true"]:not(:disabled):hover { background-color: color-mix(in srgb, var(--ok-fill), #000 10%); }
+.mini-switch[aria-checked="true"]:not(:disabled):active { background-color: color-mix(in srgb, var(--ok-fill), #000 20%); }
 .mini-switch:disabled { opacity: var(--op-disabled); }
 .mini-switch .thumb { position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: var(--r-round); background: #fff; box-shadow: 0 0 0 .5px rgba(0,0,0,.12), 0 1px 2px rgba(0,0,0,.25); transition: transform var(--dur-base) var(--ease); }
 .mini-switch[aria-checked="true"] .thumb { transform: translateX(12px); }
@@ -602,6 +607,15 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):a
   .mini-range:active:not(:disabled):not([aria-invalid="true"])::-moz-range-thumb { background-color: color-mix(in srgb, var(--accent), #000 16%); }
 }
 .row { transition: background-color var(--dur-fast) var(--ease); }
+/* SubNav (the side list of a settings-style page): rows are transparent buttons whose hover is .row's; the selected section
+   (aria-current) takes the row selection fill and accent ink, dims like a source list when the window is not key, and is
+   outlined in Highlight under forced colours (below). */
+:where(.mini-subnav-items) > .row { margin: 0 var(--sp-15); width: calc(100% - var(--sp-3)); border: 0; text-align: left; font-size: var(--fs-sm); font-weight: var(--fw-regular); background: transparent; }
+.mini-subnav-items > .row > .mini-subnav-ic { display: flex; color: var(--muted); }
+.mini-subnav-items > .row[aria-current] { background: var(--c-row-sel-c, var(--info-wash)); color: var(--c-row-sel-ink-c, var(--accent)); font-weight: var(--fw-semibold); }
+.mini-subnav-items > .row[aria-current] > .mini-subnav-ic { color: var(--c-row-sel-ink-c, var(--accent)); }
+html.mini-inactive .mini-subnav-items > .row[aria-current] { background: color-mix(in srgb, var(--c-row-sel-c, var(--info-wash)) var(--inactive-sel), transparent); }
+html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { color: var(--muted); }
 
 /* ---------------------------------------------------------------- floating layers: menus (NSMenu)
    24 px rows (22 pt on a Mac, but never under the 24 px hit target), 8 px corners, translucent material,
@@ -611,7 +625,7 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):a
    page's own: frames 1 to 7, sheet frames 46, lifted panes 51, dialogs 40/41, palette 60/61, toasts 80, lock screen 1000.
    A menu is above everything except toasts and the lock screen. */
 .mini-menu-backdrop { position: fixed; inset: 0; z-index: 69; -webkit-app-region: no-drag; }
-.mini-menu { position: fixed; z-index: 70; -webkit-app-region: no-drag; max-width: calc(100vw - 16px); max-height: calc(var(--vvh) - 16px); overflow: hidden; box-sizing: border-box; padding: 5px; border-radius: var(--c-pop-r, var(--r-md));
+.mini-menu { position: fixed; z-index: 70; -webkit-app-region: no-drag; max-width: calc(100vw - 16px); max-height: calc(var(--vvh) - 16px); overflow: hidden; box-sizing: border-box; padding: var(--sp-1); border-radius: var(--c-pop-r, var(--r-md));
   background: var(--c-pop-c, var(--menu-bg)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--c-pop-sh, var(--menu-shadow));
   display: flex; flex-direction: column; gap: 0; font-size: var(--fs-body); transform-origin: top left; animation: mini-menu-in var(--dur-fast) var(--ease); }
 .mini-menu.up { transform-origin: bottom left; }
@@ -629,10 +643,10 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):a
 @keyframes mini-menu-in { from { opacity: 0; transform: scale(.97) translateY(-2px) } to { opacity: 1; transform: none } }
 .mini-menu .sb-sec, .mini-menu .sec { padding: 4px 10px 2px; font-size: var(--fs-meta); }
 .mi { min-height: var(--menu-row); flex: none; width: 100%; box-sizing: border-box; border: 0; background: transparent; text-align: left; display: flex; align-items: center; gap: 7px; padding: 0 10px 0 8px;
-  border-radius: var(--r-xs); white-space: nowrap; font-size: var(--fs-body); color: var(--ink); }
+  border-radius: calc(var(--c-pop-r, var(--r-md)) - var(--sp-1)); white-space: nowrap; font-size: var(--fs-body); color: var(--ink); }
 .mi .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mi .mi-ic { display: flex; width: 14px; flex: none; color: var(--muted); justify-content: center; }
-.mi .mi-sub { color: var(--muted); font-size: calc(11.5px * var(--text-scale)); margin-left: 6px; }
+.mi .mi-sub { color: var(--muted); font-size: var(--fs-sm); margin-left: 6px; }
 .mi .mi-k { margin-left: 16px; color: var(--muted); font-size: var(--fs-sm); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
 .mi.sel { background: var(--sel); }
 /* One row is lit at a time. The pointer moving over a row gives it focus (components.tsx, PopoverBody), so the row the keys
@@ -694,7 +708,7 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):a
 .mini-seg .thumb { position: absolute; z-index: 0; top: 2px; bottom: 2px; left: 0; border-radius: var(--c-thumb-r, var(--r-sm)); background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow));
   transition: transform var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease); will-change: transform; pointer-events: none; }
 .dark .mini-seg .thumb { background: var(--c-thumb-c, #26262b); }
-@media (forced-colors: active) { .dark .mini-seg .thumb { background: #26262b; /* style-ok: restores the dark thumb under forced colours */ } }
+@media (forced-colors: active) { .dark .mini-seg .thumb { background: Highlight; } }
 .mini-seg:not(.ready) .thumb { transition: none; }
 /* The strip keeps one line however many tabs it holds: it scrolls sideways (no bar: the cut edge fades, see
    useScrollEdges) and a long label ends in an ellipsis. The hairline is an inset shadow with 1px of padding where the
@@ -715,7 +729,7 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):a
 /* ---------------------------------------------------------------- empty states and skeletons */
 .mini-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 32px 24px; box-sizing: border-box; max-width: 100%; min-width: 0; animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
 .mini-empty .et { font-size: var(--fs-title); font-weight: 600; letter-spacing: var(--track-title); margin-top: 4px; max-width: 100%; overflow-wrap: break-word; }
-.mini-empty .es { color: var(--muted); font-size: calc(12.5px * var(--text-scale)); max-width: min(340px, 100%); line-height: 1.5; overflow-wrap: break-word; }
+.mini-empty .es { color: var(--muted); font-size: var(--fs-body); max-width: min(340px, 100%); line-height: 1.5; overflow-wrap: break-word; }
 .mini-empty .ea { margin-top: 6px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 100%; }
 .mini-skel { display: block; position: relative; overflow: hidden; background: var(--fill2); }
 .mini-skel::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, var(--skel-hi), transparent);
@@ -774,7 +788,9 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):a
 .mini-toast .ti { display: flex; flex: none; color: var(--muted); }
 .mini-toast.agent .ti, .mini-toast.needs .ti { color: var(--agent); }
 .mini-toast.ok .ti { color: var(--ok); }
-.mini-toast.warn .ti, .mini-toast.danger .ti { color: var(--danger); }
+/* A warning is amber and only a destructive outcome is red, so the two never read alike (the icon differs too). */
+.mini-toast.warn .ti { color: var(--warn); }
+.mini-toast.danger .ti { color: var(--danger); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .mini-toast .tt { flex: 1; min-width: 0; line-height: 1.35; overflow: hidden; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .mini-toast .ts { display: block; color: var(--muted); font-size: var(--fs-sm); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -923,6 +939,9 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
   .mini-check > .box, .mini-radio > .box { border: 1px solid ButtonText; forced-color-adjust: none; }
   .mini-check .box[data-checked] { background: Highlight !important; color: HighlightText !important; }
   .mini-radio .box[data-checked] { box-shadow: inset 0 0 0 5px Highlight !important; }
+  .btn[aria-pressed="true"]:not(.mini-linkbtn, .mini-tb-btn, .live-hand, .primary, .danger) { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+  /* A selected row (aria-current) or a custom radio that is on keeps a visible cue once fills are gone: a Highlight outline. */
+  .row[aria-current]:not([aria-current="false"]), [role="radio"][aria-checked="true"]:not(.mini-radio):not(.mini-switch) { outline: 2px solid Highlight; outline-offset: -2px; }
   /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
   .mi:hover:not(:disabled):not([data-keys] *), .mi:focus-visible { background: Highlight; color: HighlightText !important; forced-color-adjust: none; }
   .mini-scrim { background: transparent; }
@@ -931,11 +950,13 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 }
 
 /* ---------------------------------------------------------------- more contrast (macOS Increase contrast, Windows contrast themes)
-   Hairlines and secondary text get darker (lighter in dark), the focus ring is the full accent. */
+   Hairlines, secondary text and the strong selection's keyline get darker (lighter in dark). The selection's fill stays as it
+   is: a heavier fill sits behind the row's text and takes contrast from it (liquidTokens.test.ts holds 4.5:1 on it). The
+   focus ring keeps its clamped accent (the 3:1 lightness clamp above) and grows to 3 px. */
 @media (prefers-contrast: more) {
-  :root, .mini { --hair: rgba(0,0,0,.22); --hair2: rgba(0,0,0,.32); --hair3: rgba(0,0,0,.48); --hair-0: var(--hair); --muted: #3d3f48; --faint: #5a5c67; --focus-ring: var(--sys-accent);
+  :root, .mini { --hair: rgba(0,0,0,.22); --hair2: rgba(0,0,0,.32); --hair3: rgba(0,0,0,.48); --hair-0: var(--hair); --muted: #3d3f48; --faint: #5a5c67; --sel-strong-line: var(--hair3);
     --pill-shadow: 0 0 0 1px rgba(0,0,0,.45), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(0,0,0,.3); --canvas-shadow: 0 0 0 1px rgba(0,0,0,.3); --card-lift: 0 0 0 1px rgba(0,0,0,.3); }
-  .dark, .mini.dark { --hair: rgba(255,255,255,.2); --hair2: rgba(255,255,255,.3); --hair3: rgba(255,255,255,.45); --hair-0: var(--hair); --muted: #c4c6ce; --faint: #a3a5ae; --focus-ring: var(--sys-accent);
+  .dark, .mini.dark { --hair: rgba(255,255,255,.2); --hair2: rgba(255,255,255,.3); --hair3: rgba(255,255,255,.45); --hair-0: var(--hair); --muted: #c4c6ce; --faint: #a3a5ae; --sel-strong-line: var(--hair3);
     --pill-shadow: 0 0 0 1px rgba(255,255,255,.4), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(255,255,255,.28); --canvas-shadow: 0 0 0 1px rgba(255,255,255,.28); --card-lift: 0 0 0 1px rgba(255,255,255,.28); }
   .inp { box-shadow: 0 0 0 1px var(--hair3) !important; }
   :focus-visible { outline-width: 3px; }
@@ -943,9 +964,9 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 /* The same, chosen in Mini (html[data-contrast="more"], the shell's appearance.contrast) whatever the system says. CSS cannot
    put a media query and a selector in one list, so these repeat the block above declaration for declaration (tokens.test.ts
    checks they stay equal). Materials turn opaque with the reduced-transparency rule above. */
-:root[data-contrast="more"], :root[data-contrast="more"] .mini { --hair: rgba(0,0,0,.22); --hair2: rgba(0,0,0,.32); --hair3: rgba(0,0,0,.48); --hair-0: var(--hair); --muted: #3d3f48; --faint: #5a5c67; --focus-ring: var(--sys-accent);
+:root[data-contrast="more"], :root[data-contrast="more"] .mini { --hair: rgba(0,0,0,.22); --hair2: rgba(0,0,0,.32); --hair3: rgba(0,0,0,.48); --hair-0: var(--hair); --muted: #3d3f48; --faint: #5a5c67; --sel-strong-line: var(--hair3);
   --pill-shadow: 0 0 0 1px rgba(0,0,0,.45), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(0,0,0,.3); --canvas-shadow: 0 0 0 1px rgba(0,0,0,.3); --card-lift: 0 0 0 1px rgba(0,0,0,.3); }
-:root[data-contrast="more"].dark, :root[data-contrast="more"] :is(.dark, .mini.dark) { --hair: rgba(255,255,255,.2); --hair2: rgba(255,255,255,.3); --hair3: rgba(255,255,255,.45); --hair-0: var(--hair); --muted: #c4c6ce; --faint: #a3a5ae; --focus-ring: var(--sys-accent);
+:root[data-contrast="more"].dark, :root[data-contrast="more"] :is(.dark, .mini.dark) { --hair: rgba(255,255,255,.2); --hair2: rgba(255,255,255,.3); --hair3: rgba(255,255,255,.45); --hair-0: var(--hair); --muted: #c4c6ce; --faint: #a3a5ae; --sel-strong-line: var(--hair3);
   --pill-shadow: 0 0 0 1px rgba(255,255,255,.4), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(255,255,255,.28); --canvas-shadow: 0 0 0 1px rgba(255,255,255,.28); --card-lift: 0 0 0 1px rgba(255,255,255,.28); }
 :root[data-contrast="more"] .inp { box-shadow: 0 0 0 1px var(--hair3) !important; }
 :root[data-contrast="more"] :focus-visible { outline-width: 3px; }
@@ -968,6 +989,8 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 :root[data-motion="reduced"] .mini-range::-webkit-slider-thumb { transition-property: box-shadow, background-color; }
 :root[data-motion="reduced"] .mk-rewind-tick { transition-property: background-color; }
 :root[data-motion="reduced"] :is(.mini-pline > i, .mk-metric-bar > span) { transition: none; }
+/* An indeterminate line stops sweeping and holds a still half-tone fill, so the track never reads as empty. */
+:root[data-motion="reduced"] .mini-pline.indet > i { animation: none; transform: none; width: 100%; opacity: var(--op-dim); }
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="full"]) :is(.btn, .ib, [role="tab"], [role="switch"], .card, .mk-swap-ib, .mk-effort-model, .mk-metric-pill) { transition-property: background-color, border-color, box-shadow, color, filter; transition-duration: var(--dur-fast); }
   :root:not([data-motion="full"]) :is(.mini-toasts > .mini-toast, .mini-bot-art) { transition-property: opacity; }
@@ -976,6 +999,7 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
   :root:not([data-motion="full"]) .mini-range::-webkit-slider-thumb { transition-property: box-shadow, background-color; }
   :root:not([data-motion="full"]) .mk-rewind-tick { transition-property: background-color; }
   :root:not([data-motion="full"]) :is(.mini-pline > i, .mk-metric-bar > span) { transition: none; }
+  :root:not([data-motion="full"]) .mini-pline.indet > i { animation: none; transform: none; width: 100%; opacity: var(--op-dim); }
 }
 /* A sheet's own scrim (Sheet `scrim`): under the sheet, over the page it belongs to. */
 .mini-sheet-scrim { position: absolute; inset: 0; z-index: 29; background: var(--scrim-dark); animation: mini-fade var(--dur-base) var(--ease); }
@@ -1063,7 +1087,7 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .snap-guide { background: var(--guide); }
 @media (forced-colors: active) {
   .collab-pill, .grip, .snap-guide, .peer-tag, .peer-outline, .peer-chip, .presence-more, .collab-pop { forced-color-adjust: auto; border: 1px solid CanvasText; background: Canvas; color: CanvasText; }
-  .grip:focus-visible, .pane:focus-within > .pane-head { outline: 2px solid Highlight; outline-offset: 1px; }
+  .grip:focus-visible, .pane:focus-within > .phead { outline: 2px solid Highlight; outline-offset: 1px; }
   .snap-guide.hot { border: 2px dashed Highlight; }
   .peer-outline { border: 0; background: none; outline: 2px dotted CanvasText; }
   .collab-pill[data-readonly] { border-style: dashed; }

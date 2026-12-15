@@ -92,13 +92,24 @@ function EnvRow({ env, error, busy, onChoose, onRemove }: {
   env: EnvironmentView; error?: string; busy: boolean; onChoose: () => void; onRemove: (x: number, y: number) => void;
 }) {
   const isCurrent = env.id === current.value.id;
+  const remote = env.kind === "remote";
+  const actionsAt = (el: Element) => { const r = el.getBoundingClientRect(); onRemove(r.left, r.bottom + 4); };
+  // The arrow keys move between the menu's items and leave the row's Actions button out, so the item itself answers the menu key
+  // and Shift+F10 with the same actions menu: Remove stays in reach from the keyboard.
+  // The row itself is layout only (role none), so the menu owns its items directly; it just hears the key from the focused item.
+  const onRowKey = (e: KeyboardEvent) => {
+    if (!remote || !(e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey))) return;
+    const row = e.currentTarget as HTMLElement;
+    e.preventDefault();
+    e.stopPropagation();
+    actionsAt(row.querySelector('[aria-haspopup="menu"]') ?? row);
+  };
   return (
     <div class="env-item">
-      <div class="env-row">
-        <MenuItem check={isCurrent} disabled={busy} sub={busy ? "switching…" : env.kind === "remote" ? linkLabel(env.link) : undefined} onClick={onChoose}>{env.name}</MenuItem>
-        {env.kind === "remote" && (
-          <IconButton icon="more" label={`Actions for ${env.name}`} haspopup="menu" size={14}
-            onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); onRemove(r.left, r.bottom + 4); }} />
+      <div class="env-row" role="none" onKeyDown={onRowKey}>
+        <MenuItem check={isCurrent} disabled={busy} sub={busy ? "switching…" : remote ? linkLabel(env.link) : undefined} onClick={onChoose}>{env.name}</MenuItem>
+        {remote && (
+          <IconButton icon="more" label={`Actions for ${env.name}`} haspopup="menu" size={14} onClick={(e) => actionsAt(e.currentTarget as HTMLElement)} />
         )}
       </div>
       {error && <div class="env-err" role="alert">{error}</div>}
@@ -191,7 +202,7 @@ export function EnvironmentList({ onClose, sep = true }: { onClose: () => void; 
       {sep && <MenuSep />}
       {menuEnv && rowMenu && (
         <Popover x={rowMenu.x} y={rowMenu.y} width={180} onClose={() => setRowMenu(null)} label="Environment actions">
-          <MenuItem danger disabled={menuEnv.id === current.value.id} onClick={() => askRemove(menuEnv)}>Remove</MenuItem>
+          <MenuItem danger disabled={menuEnv.id === current.value.id} onClick={() => askRemove(menuEnv)}>Remove…</MenuItem>
         </Popover>
       )}
     </>
