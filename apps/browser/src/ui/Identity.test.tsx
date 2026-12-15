@@ -560,3 +560,11 @@ describe("adding a project profile", () => {
     expect(ensureProfile).not.toHaveBeenCalled();
   });
 });
+
+it("puts a separator right before the destructive Clear row in the profile popover", async () => {
+  PS.newTabIdentity.value = { kind: "project", key: "prj-acme" };
+  await show(h(IdentityPanel, { tab: undefined, x: 0, y: 0, onClose: vi.fn(), onAdd: vi.fn(), onClear: vi.fn() }));
+  const clear = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => el.textContent?.includes("Clear this project profile"));
+  expect(clear).toBeTruthy();
+  expect(clear?.previousElementSibling?.getAttribute("role")).toBe("separator");
+});

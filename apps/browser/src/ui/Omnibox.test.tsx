@@ -199,6 +199,26 @@ describe("Omnibox typing", () => {
     }
   });
 
+  it("shows two hints in the footer at rest and keeps Tab and Alt+Enter working from the full list in its title", async () => {
+    const onBeside = vi.fn();
+    await act(async () => render(h(Omnibox, { tab: { id: "a", url: "https://example.com/", title: "A", lastActive: 1 } as unknown as Tab, onGo: noop, onBeside, onAsk: noop, onSwitch: noop, onSite: noop }), root));
+    await act(() => input().focus());
+    await type("github.com/org/repo");
+    await act(() => { vi.advanceTimersByTime(100); });
+    const foot = root.querySelector<HTMLElement>(".sug-foot");
+    expect(foot?.children.length).toBe(2);
+    expect(foot?.textContent).toContain("ask the agent");
+    expect(foot?.textContent).not.toContain("complete");
+    expect(foot?.textContent).not.toContain("open beside");
+    expect(foot?.title).toContain("complete");
+    expect(foot?.title).toContain("open beside");
+    const key = (init: KeyboardEventInit) => act(() => { input().dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })); });
+    await key({ key: "Tab" });
+    expect(input().value).not.toBe("github.com/org/repo");
+    await key({ key: "Enter", altKey: true });
+    expect(onBeside).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     { label: "Shift+Up", key: "ArrowUp", shiftKey: true },
     { label: "Option+Down", key: "ArrowDown", altKey: true },

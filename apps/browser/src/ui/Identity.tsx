@@ -91,6 +91,7 @@ export function IdentityPanel({ tab, x, y, onClose, onAdd, onClear }: { tab: Tab
       <MenuSep />
       {tab && id.kind !== "agent" && id.kind !== "private" && <MenuItem icon="plus" onClick={() => { if (close()) void openIn("mini://newtab", id, { after: tab.id }); }}>New tab in {l.label}</MenuItem>}
       {projectsSupported.value && <MenuItem icon="folder" onClick={() => { if (close()) onAdd(); }}>Add a profile for a project…</MenuItem>}
+      {id.kind === "project" && !l.missing && <MenuSep />}
       {id.kind === "project" && !l.missing && <MenuItem icon="trash" danger onClick={() => { if (close()) onClear(id.key); }}>Clear this project profile…</MenuItem>}
     </Popup>
   );
@@ -182,7 +183,7 @@ function AddProfileReview({ account, onClose, onMade }: { account?: string; onCl
   return (
     <Dialog title="Add a project profile" sub="A project profile keeps its own sign-ins, site data and history, apart from your personal profile." width={460} onClose={close}
       footer={<Button disabled={busy} onClick={close}>Close</Button>}>
-      {!account && <p class="muted">Sign in to a Portal to make profiles for its projects.</p>}
+      {!account && <p class="muted">Sign in to your organisation to make profiles for its projects.</p>}
       {account && choices === null && <p ref={loadingStatus} role="status" tabIndex={-1} class="muted" onBlur={e => {
         if (e.relatedTarget instanceof Element && e.relatedTarget !== document.body) retryFocus.current = undefined;
       }}>Loading your projects…</p>}
