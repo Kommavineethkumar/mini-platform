@@ -83,7 +83,7 @@ describe("what a press does", () => {
     receiveActivity(proactive(), 1000);
     const { env: e, calls } = env();
     expect(routeAct(e, "action", KEY, "talk", activityState.value, [], calm)).toBe("ok");
-    expect(calls.command).toEqual([["dev.mini.recipes", "activity.action", { id: "p.routine-failed.abcd1234", action: "talk" }, { open: false }]]);
+    expect(calls.command).toEqual([["dev.mini.recipes", "activity.action", { id: "p.routine-failed.abcd1234", action: "talk" }, { open: true, sayIfUnheard: true }]]);
   });
   it("does nothing while locked or Presenting: the buttons of a redacted card are inactive", () => {
     receiveActivity(proactive(), 1000);

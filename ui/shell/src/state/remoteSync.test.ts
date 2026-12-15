@@ -427,7 +427,7 @@ describe("reactive bridge", () => {
     send({ op: "activity_action", key: "editor/job", action: "invented" });
     expect(routeEnv.command).not.toHaveBeenCalled();
     send({ op: "activity_action", key: "editor/job", action: "stop" });
-    expect(routeEnv.command).toHaveBeenLastCalledWith("editor", "activity.action", { id: "job", action: "stop" }, { open: false });
+    expect(routeEnv.command).toHaveBeenLastCalledWith("editor", "activity.action", { id: "job", action: "stop" }, { open: true, sayIfUnheard: true });
     send({ op: "activity_open", key: "editor/job" });
     expect(routeEnv.command).toHaveBeenLastCalledWith("editor", "activity.open", { id: "job" }, { open: true });
     send({ op: "activity_dismiss", key: "editor/job" });
