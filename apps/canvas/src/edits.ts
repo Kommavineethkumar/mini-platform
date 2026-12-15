@@ -4,6 +4,8 @@ import { buildTree, emptyHistory, record, transact, type Doc, type DocOp, type S
 
 type Direction = "undo" | "redo";
 export type EditConfirmation = "not-started" | "confirmed" | "unconfirmed";
+/** An exact single-shape edit, not a merge against a newer revision. */
+export interface EditRevision { id: ShapeId; seq: number; current(): boolean }
 export interface IncompleteEdit { confirmed: number; missing: ShapeId[] }
 interface Board {
   doc(): Doc;
@@ -89,7 +91,7 @@ export function boardEdits(room: CanvasRoom, board: Board) {
     changed();
   }
 
-  function start(ops: DocOp[], extend: boolean, dir?: Direction): Promise<boolean> | undefined {
+  function start(ops: DocOp[], extend: boolean, dir?: Direction, revision?: EditRevision): Promise<boolean> | undefined {
     const before = board.doc(), t = transact(before, ops);
     if (!t.applied.length || !board.roomFor(before, t.doc)) return;
     let writes: CanvasWrite[];
@@ -100,6 +102,13 @@ export function boardEdits(room: CanvasRoom, board: Board) {
       return;
     }
     if (!writes.length) return;
+    if (revision) {
+      // A caller relying on one confirmed version must neither merge nor rebase. Check here and
+      // at the Portal: an intervening write, even to a different field, invalidates the edit.
+      const write = writes[0], seen = room.get(revision.id);
+      if (!room.writeNow || !revision.current() || writes.length !== 1 || write?.op !== "set" || write.id !== revision.id || !write.base ||
+        !seen || seen.pending || !seen.seq || seen.seq !== revision.seq || !matchesShape(seen.value, write.base)) return;
+    }
     // A lost reply can leave us with receipts for the children but none for their deleted frame.
     // The room treats missing parents as the root, which would shift every restored child.
     if (dir && writes.some((op) => op.op === "set" && op.ifSeq === 0 && op.value.parent.id !== "root" &&
@@ -128,14 +137,20 @@ export function boardEdits(room: CanvasRoom, board: Board) {
             const parent = room.get(op.value.parent.id);
             return !parent || parent.pending || parent.value.kind !== "frame";
           })) throw new Error("The original frame changed. Review it before bringing back its contents.");
-          await room.batch(part, { onApplied: (i, seq) => {
+          const onApplied = (i: number, seq: number) => {
             if (started !== generation) return;
             const op = part[i];
             if (!op) throw new Error("Unexpected Canvas edit acknowledgement.");
             confirmed.add(op.id);
             if (op.op === "del") acknowledged.delete(op.id);
             else acknowledged.set(op.id, seq);
-          } });
+          };
+          if (revision) {
+            const write = part[0];
+            if (!room.writeNow || write?.op !== "set") break;
+            const seq = await room.writeNow({ op: "set", id: write.id, value: write.value, ifSeq: revision.seq }, revision.current);
+            onApplied(0, seq);
+          } else await room.batch(part, { onApplied });
           if (part.some((op) => !confirmed.has(op.id))) break;
         }
       } catch (e) { error = e; }
@@ -184,11 +199,11 @@ export function boardEdits(room: CanvasRoom, board: Board) {
     if (!start(step, false, dir)) requested.length = 0;
   }
 
-  function begin(ops: DocOp[], extend: boolean) {
+  function begin(ops: DocOp[], extend: boolean, revision?: EditRevision) {
     if (!writable() || !ops.length) return;
     if (staged) { board.failed(new Error("The frame is still saving. Try again in a moment.")); return; }
     requested.length = 0;
-    return start(ops, extend);
+    return start(ops, extend, undefined, revision);
   }
   function commit(ops: DocOp[], extend = false) { return !!begin(ops, extend); }
   async function commitConfirmed(ops: DocOp[]): Promise<EditConfirmation> {
@@ -196,5 +211,10 @@ export function boardEdits(room: CanvasRoom, board: Board) {
     if (!saving) return "not-started";
     return await saving ? "confirmed" : "unconfirmed";
   }
-  return { commit, commitConfirmed, travel };
+  async function commitAtRevision(ops: DocOp[], revision: EditRevision): Promise<EditConfirmation> {
+    const saving = begin(ops, false, revision);
+    if (!saving) return "not-started";
+    return await saving ? "confirmed" : "unconfirmed";
+  }
+  return { commit, commitConfirmed, commitAtRevision, travel };
 }

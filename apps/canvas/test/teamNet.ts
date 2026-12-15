@@ -28,7 +28,7 @@ function merge(b: unknown, m: unknown, t: unknown): unknown | null {
 /** One portal for every team room: numbers ops with its ifSeq and merge rules, and passes ops and presence on. */
 type Stored = { value?: unknown; seq: number; by: string; tomb?: true };
 /** Another room in the same workspace (the canvas's comments): its own entries, log and seq. */
-export interface OtherRoom { log: WireOp[]; entries: Map<string, Stored>; driver: (ctx: CollabDriverContext) => CollabDriver; pause(): void; resume(): void; refuseAfter(n: number): void; hold(user: string): void; release(user: string): void; status(status: "live" | "offline" | "access-removed"): void; readonly waiting: number }
+export interface OtherRoom { replace(): void; log: WireOp[]; entries: Map<string, Stored>; driver: (ctx: CollabDriverContext) => CollabDriver; pause(): void; resume(): void; refuseAfter(n: number): void; hold(user: string): void; release(user: string): void; status(status: "live" | "offline" | "access-removed"): void; readonly waiting: number }
 export function relay(name = "canvas") {
   let generation = 0, head = 0, paused = false, allowed = Infinity;
   const rooms = new Map<string, OtherRoom>();
@@ -70,6 +70,10 @@ export function relay(name = "canvas") {
           const replaced = seen !== generation;
           seen = generation;
           return { ...(replaced ? { generationChanged: true as const } : {}), doc: { v: 1, room: ctx.room, head, entries: doc, arrangement: arr }, head };
+        },
+        async sendNow(op, current) {
+          if (!current()) throw new Error("no longer current");
+          return this.send([op]);
         },
         async send(ops) {
           if (paused) await new Promise<void>((go) => waiting.push(go));

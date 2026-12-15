@@ -3,7 +3,7 @@ import type { DocOp } from "./model";
 // Canvas: shapes, frames and text on one shared board. The document is the room's entries; the pointer is one state
 // machine (tools.ts); drawing happens at most once per animation frame, and only when something changed.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { CollabConflictError, mini, type Kv, type MiniCollab, type MiniMessages } from "@mini/sdk";
+import { CollabConflictError, mini, type Kv, type MiniCollab, type MiniMessages, type UiHandlerCtx } from "@mini/sdk";
 import { doorwayLab, useCollabRoom, useDoorway } from "@mini/kit";
 import { useCanvasChat, useFeedbackRoom, useWorkshopRoom } from "./panelHooks";
 import { wantsChat } from "./chat";
@@ -72,8 +72,8 @@ const sidebarApi = (): Sidebar | undefined => { try { return (mini as { sidebar?
 const workspaceNow = (): string => { try { return mini.context?.workspace ?? ""; } catch { return ""; } };
 const contextNow = (): unknown => { try { return mini.context; } catch { return null; /* not hosted yet */ } };
 /** `mini.handle`, for a hook that keeps its actions answering; a host without it answers nothing. */
-const handleAction = (action: string, fn: (input: never) => unknown): (() => void) => {
-  try { return mini.handle(action, (input: unknown) => fn(input as never)); } catch { return () => {}; /* not hosted */ }
+const handleAction = (action: string, fn: (input: never, ctx?: UiHandlerCtx) => unknown): (() => void) => {
+  try { return mini.handle(action, (input: unknown, ctx) => fn(input as never, ctx)); } catch { return () => {}; /* not hosted */ }
 };
 const tell = (text: string) => { try { mini.ui.toast(text); } catch { /* a host without toasts */ } };
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -288,9 +288,11 @@ export function App() {
   // Live board (liveboard.ts): the Agent's plan for a task, drawn as a frame on the team board, and people's edits to it sent back.
   const liveboard = useLiveboard(collab, team && !copyBoard && rs.status !== "loading" ? room : null, {
     board: () => store.current.doc,
-    commitConfirmed: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
+    commitConfirmed: (ops, revision) => (revision ? edits.current?.commitAtRevision(ops, revision) : edits.current?.commitConfirmed(ops))
+      ?? Promise.resolve("not-started"),
     nextId: () => `${client.current.id}:${++client.current.n}` as ShapeId,
     place: () => placeOf(contextNow()),
+    openingHidden: () => mini.visible === false && copyBoard === null && !error,
     link: (frame) => encodeLink([frame], null, placeOf(contextNow())),
     call: (action, input) => mini.call(action, input),
   }, handleAction, rs.entries);

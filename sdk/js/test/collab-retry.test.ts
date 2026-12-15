@@ -1,7 +1,7 @@
 // A portal that is there but cannot take ops now (429, a 5xx that is not "unreachable"): the team driver keeps the ops and
 // sends them again after the wait the answer asked for, instead of dropping them as refused.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createCollabRoom, mergeFields } from "../src/collab";
+import { createCollabRoom, mergeFields, teamDriver } from "../src/collab";
 import { CollabPermissionError, MiniApiError } from "../src/errors";
 import { errorFrom } from "../src/http";
 import { fakeCollabHost, fakePortal, teamScope } from "./harness";
@@ -145,5 +145,182 @@ describe("Retry-After", () => {
     expect(errorFrom(429, "", body({ retryAfterSec: 3 })).retryAfterMs).toBe(3000);
     expect(errorFrom(429, "", "slow", new Date(Date.now() + 10_000).toUTCString()).retryAfterMs).toBeGreaterThan(8_000);
     expect(errorFrom(429, "", body()).retryAfterMs).toBeUndefined();
+  });
+});
+
+describe("one online compare-and-set, never a draft or a replay", () => {
+  const change = { op: "set" as const, id: "frame", value: { title: "Complete" }, ifSeq: 1 };
+  const yes = () => true;
+  const setup = async (p: ReturnType<typeof refusingPortal>) => {
+    p.portal.set("frame", { title: "Original" });
+    const h = fakeCollabHost(teamScope("member"), { request: p.request });
+    const open = () => createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    const room = await open();
+    if (!room.writeNow) throw new Error("Missing online write");
+    return { h, room, write: room.writeNow, open };
+  };
+
+  it.each([rateLimited(), new MiniApiError("internal", "Transient", 500), new MiniApiError("network_error", "Lost connection")])("does not queue after %s", async (failure) => {
+    vi.useFakeTimers();
+    const p = refusingPortal();
+    const { room, write, open } = await setup(p);
+    p.refuse.push(failure);
+    await expect(write(change, yes)).rejects.toThrow();
+    expect(room.get("frame")?.pending).toBeFalsy();
+    expect(room.get("frame")?.value.title).toBe("Original");
+    expect(room.unsent()).toEqual([]);
+    room.close();
+    const next = await open();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(p.posts).toHaveLength(1);
+    expect(next.get("frame")?.value.title).toBe("Original");
+    next.close();
+  });
+
+  it("does not replay a POST whose response was lost after the portal stored the edit", async () => {
+    vi.useFakeTimers();
+    const p = refusingPortal();
+    const send = p.request;
+    p.request = async (method, path, body) => {
+      const reply = await send(method, path, body);
+      if (method === "POST" && path.includes("/ops")) throw new MiniApiError("network_error", "Lost response");
+      return reply;
+    };
+    const { room, write, open } = await setup(p);
+    await expect(write(change, yes)).rejects.toThrow();
+    expect(room.get("frame")?.pending).toBeFalsy();
+    expect(room.unsent()).toEqual([]);
+    room.close();
+    const next = await open();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(next.get("frame")?.value.title).toBe("Complete");
+    expect(next.unsent()).toEqual([]);
+    expect(p.posts).toHaveLength(1);
+    next.close();
+  });
+
+  it("treats a receipt for a different op as unconfirmed, not as a pending draft", async () => {
+    vi.useFakeTimers();
+    const p = refusingPortal();
+    const send = p.request;
+    p.request = async (method, path, body) => {
+      const reply = await send(method, path, body);
+      return method === "POST" && path.includes("/ops") ? { applied: [{ i: 7, seq: 2 }] } : reply;
+    };
+    const { room, write } = await setup(p);
+    await expect(write(change, yes)).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(room.get("frame")?.pending).toBeFalsy();
+    expect(room.unsent()).toEqual([]);
+    expect(p.posts).toHaveLength(1);
+    room.close();
+  });
+
+  it.each([undefined, "", "   "])("requires a server generation for immediate writes (%s), without blocking ordinary edits", async (generation) => {
+    const p = refusingPortal();
+    const send = p.request;
+    p.request = async (method, path, body) => {
+      const reply = await send(method, path, body);
+      return method === "GET" && reply && typeof reply === "object" ? { ...reply, roomGeneration: generation } : reply;
+    };
+    const { room, write } = await setup(p);
+    await expect(write(change, yes)).rejects.toThrow();
+    expect(p.posts).toHaveLength(0);
+    expect(room.get("frame")?.pending).toBeFalsy();
+    expect(room.unsent()).toEqual([]);
+    if (generation === undefined) {
+      // The normal send still works. Even a generation echoed on its POST is not a live room load.
+      await expect(room.update("other", { title: "Ordinary" })).resolves.toMatchObject({ seq: 2 });
+      await expect(write(change, yes)).rejects.toThrow();
+      expect(p.posts).toHaveLength(1);
+    }
+    room.close();
+  });
+
+  it("does not treat a cached generation as evidence from a live Portal load", async () => {
+    const p = refusingPortal(), scope = teamScope("member");
+    const request = async (method: string, path: string, body?: unknown) =>
+      method === "GET" ? { ops: [], head: 1 } : p.request(method, path, body);
+    const h = fakeCollabHost(scope, { request });
+    h.kv.store.set(`collab/v1/t/${scope.key}/board/meta`, { head: 1, roomGeneration: "initial" });
+    const driver = teamDriver(h.host, { room: "board", scope, session: "strict", workspace: scope.workspaceId });
+    try {
+      await driver.load(1);
+      expect(driver.roomGeneration).toBe("initial");
+      if (!driver.sendNow) throw new Error("Missing online write");
+      driver.pinGeneration?.([change]);
+      await expect(driver.sendNow(change, yes)).rejects.toThrow();
+      expect(p.posts).toHaveLength(0);
+    } finally { driver.close(); }
+  });
+
+  it("will not jump an outbox or append to it", async () => {
+    vi.useFakeTimers();
+    const p = refusingPortal();
+    const { room, write } = await setup(p);
+    p.refuse.push(rateLimited(1000));
+    await room.update("other", { title: "A normal draft" });
+    await expect(write(change, yes)).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(65_000);
+    expect(p.portal.opsPosted().map((o) => o.id)).toEqual(["other"]);
+    expect(room.get("frame")?.pending).toBeFalsy();
+    room.close();
+  });
+
+  it("rejects an expired queued operation before sending it", async () => {
+    const p = refusingPortal();
+    const { room, write } = await setup(p);
+    const release = p.holdNext();
+    const normal = room.update("other", { title: "First" });
+    let current = true;
+    const queued = write(change, () => current);
+    current = false;
+    release();
+    await normal;
+    await expect(queued).rejects.toThrow();
+    expect(p.portal.opsPosted().map((o) => o.id)).toEqual(["other"]);
+    expect(room.get("frame")?.pending).toBeFalsy();
+    room.close();
+  });
+
+  it("retains neither a set nor a cursor deletion as a restore receipt", async () => {
+    vi.useFakeTimers();
+    const p = refusingPortal();
+    const { room, write, open } = await setup(p);
+    const old = p.portal.backup();
+    const seq = await write(change, yes);
+    expect(seq).toBe(2);
+    await write({ op: "del", id: "frame", ifSeq: seq }, yes);
+    expect(p.portal.opsPosted().map((o) => [o.op, o.ifSeq, "base" in o])).toEqual([["set", 1, false], ["del", 2, false]]);
+    await vi.advanceTimersByTimeAsync(1000);
+    room.close();
+    p.portal.restore(old);
+    const next = await open();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(next.get("frame")?.value.title).toBe("Original");
+    expect(p.posts).toHaveLength(2);
+    next.close();
+  });
+
+  it("rejects stale revisions, even if the other writer only changed an unrelated field", async () => {
+    const p = refusingPortal();
+    const { room, write } = await setup(p);
+    p.portal.set("frame", { title: "Original", x: 77 });
+    await expect(write(change, yes)).rejects.toMatchObject({ code: "conflict" });
+    expect(room.get("frame")?.value).toEqual({ title: "Original", x: 77 });
+    expect(p.posts).toHaveLength(1);
+    room.close();
+  });
+
+  it("does not silently fall back to ordinary writes for an unavailable driver", async () => {
+    const p = refusingPortal();
+    const h = fakeCollabHost(teamScope("member"), { request: p.request });
+    const room = await createCollabRoom<Card>(h.host, "board", { scope: "personal", presenceMs: 0 });
+    const initial = await room.update("frame", { title: "Private" });
+    if (!room.writeNow) throw new Error("Missing online write");
+    await expect(room.writeNow({ ...change, ifSeq: initial.seq }, yes)).rejects.toThrow();
+    expect(room.get("frame")?.value.title).toBe("Private");
+    expect(p.posts).toHaveLength(0);
+    room.close();
   });
 });

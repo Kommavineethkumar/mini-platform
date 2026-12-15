@@ -107,6 +107,9 @@ export interface CollabRoom<T, A> {
   /** Several ops, applied in order, all-or-nothing on permission. Before settling, report each
    *  confirmed op by its original index, even if a later request failed. Offline drafts have no receipt. */
   batch(ops: CollabOp<T, A>[], options?: { onApplied?: (index: number, seq: number) => void }): Promise<void>;
+  /** One exact update or delete of an existing team entry. No merge, offline draft, retry or restore replay.
+   * Re-check eligibility immediately before dispatch. A lost reply does not prove the write was not applied. */
+  writeNow?(op: { op: "set"; id: string; value: T; ifSeq: number } | { op: "del"; id: string; ifSeq: number }, current: () => boolean): Promise<number>;
   /** Non-throwing variants for UI code. */
   tryUpdate(id: string, value: T): Promise<CollabResult<CollabEntry<T>>>;
   tryArrange(patch: Record<string, A | null>): Promise<CollabResult<void>>;
@@ -256,6 +259,8 @@ export interface CollabDriver {
   /** Capture the room generation before these changes join the asynchronous send chain. */
   pinGeneration?(ops: WireOp[]): void;
   send(ops: WireOp[]): Promise<CollabSendResult>;
+  /** Only drivers guaranteeing one online attempt, with no fallback queue or resend, may implement this. */
+  sendNow?(op: WireOp, current: () => boolean): Promise<CollabSendResult>;
   presence?(p: WirePresence): void;
   listen(cb: (m: CollabDriverEvent) => void): () => void;
   close(): void;
@@ -644,6 +649,9 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   // A first offline open and legacy queue rows can target only a room with no recorded deletion.
   const initialGeneration = "initial";
   let roomGeneration: string | undefined;
+  // Unlike roomGeneration, this never comes from KV, a POST receipt or the initial fallback.
+  // Only a live Portal load can establish support for the strict one-shot generation guard.
+  let loadedGeneration: string | undefined;
   // A replacement can already have the same head, or a higher one, than the deleted room.
   const differentGeneration = (r: unknown) =>
     isRecord(r) && typeof r.roomGeneration === "string" && r.roomGeneration !== (roomGeneration ?? initialGeneration);
@@ -794,6 +802,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   }
   const goOffline = () => {
     if (accessRemoved) return;
+    loadedGeneration = undefined;
     if (online) { online = false; emit({ k: "status", status: "offline" }); }
     schedule();
   };
@@ -847,7 +856,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       ...(typeof r?.roomGeneration === "string" ? { roomGeneration: r.roomGeneration } : {}) };
   }
   /** After the portal numbered our ops: cache them and echo to this app's other windows ahead of the feed. */
-  function accepted(ops: WireOp[], r: CollabSendResult) {
+  function accepted(ops: WireOp[], r: CollabSendResult, retain = true) {
     const done: WireOp[] = [], kept: SentWrite[] = [];
     for (const a of r.applied) {
       const op = ops[a.i];
@@ -862,7 +871,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     observe(done, r.head);
     void catchUp();
     if (!done.length) return;
-    remember(kept);
+    if (retain) remember(kept);
     if (accessRemoved) return;
     cache(done);
     host.post?.("collab.local", { room, scopeKey: scope.key, payload: { k: "ops", head: r.head, session, ops: done,
@@ -1148,7 +1157,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       saving = saving.then(() => host.kv.delete(`${prefix}/sent`, ctx.workspace)).catch(() => {});
       snapshotVersion++;
       resetPending = true;
-      roomGeneration = undefined;
+      roomGeneration = loadedGeneration = undefined;
       head = 0;
       covered = 0;
       cacheDoc(emptyDoc(room), true);
@@ -1231,6 +1240,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   return {
     get roomGeneration() { return roomGeneration; },
     load: async function load(since = 0): Promise<CollabLoadResult> {
+      loadedGeneration = undefined;
       await prepare();
       const denied = { head: 0, accessRemoved: true } as const;
       if (!scopeReadable) { removeAccess(); return denied; }
@@ -1273,6 +1283,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
           savingCache = savingCache.then(() => host.kv.delete(accessKey, ctx.workspace)).catch(() => {});
           accessRemoved = false;
         }
+        loadedGeneration = (doc || ops) && next?.trim() ? next : undefined;
         online = true; retries = 0;
         if (timer) { clearTimeout(timer); timer = null; }
         if (q.count || (recheckingAccess && restorePending)) setTimeout(() => void sync(), 0);
@@ -1300,6 +1311,19 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
         const prior = shownDrafts.get(opKey(op));
         pinned.set(op, (prior ? prior.stored.roomGeneration : roomGeneration) ?? initialGeneration);
       }
+    },
+    async sendNow(op, current) {
+      await prepare();
+      // Never step in front of drafts or enter the outbox/recovery path, even if a reply is lost.
+      const ready = () => online && !closed && scopeReadable && !accessRemoved && !resetPending && !syncing && !flushTimer &&
+        !recovering && !restorePending && !storageBlocked && !shownDrafts.size && !persisting.size &&
+        !!loadedGeneration && loadedGeneration === roomGeneration && pinned.get(op) === loadedGeneration;
+      if (!ready() || (await outbox.read()).length || !ready() || !current()) {
+        throw new CollabError("collab_offline", "The shared change could not be sent immediately.");
+      }
+      const result = await post([op]);
+      accepted([op], result, false);
+      return result;
     },
     async send(ops) {
       await prepare();
@@ -1908,7 +1932,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   }
 
   /** Show the ops at once, then send them in order behind any earlier write. */
-  function commit(wire: WireOp[]): Promise<(CollabError | null)[]> {
+  function commit(wire: WireOp[], immediate?: () => boolean): Promise<(CollabError | null)[]> {
     driver.pinGeneration?.(wire);
     const now = Date.now();
     // Bind the edit before it waits behind an earlier request.
@@ -1925,10 +1949,21 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
         let res: CollabSendResult;
         try {
           if (closed) throw new CollabClosedError(`The room "${name}" was closed before this change was sent.`);
-          res = await sendPart(part);
+          if (immediate) {
+            const op = part[0];
+            if (!driver.sendNow || !op || op.op === "arr") throw new CollabError("collab_invalid", "Immediate writes are unavailable.");
+            const current = () => !closed && status === "live" && caps.canWrite && canRead() && pending.get(opKey(op)) === op &&
+              liveSeq(doc.entries[op.id]) === op.ifSeq && immediate();
+            if (!current()) throw new CollabError("collab_invalid", "The shared entry is no longer current.");
+            res = await driver.sendNow(op, current);
+            const receipt = res.applied[0] ?? res.rejected[0];
+            if (res.queued || res.applied.length + res.rejected.length !== 1 || receipt?.i !== 0) {
+              throw new CollabError("collab_offline", "The shared change was not confirmed.");
+            }
+          } else res = await sendPart(part);
           const stale = res.rejected.filter((r) => (r.code === "room_changed" || r.code === "room_replaced"));
           if (stale.length) {
-            await keepUnsent(part, { ...res, rejected: stale });
+            if (!immediate) await keepUnsent(part, { ...res, rejected: stale });
             if (!closed && canRead()) void reload();
           }
         } catch (e) {
@@ -2106,6 +2141,18 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       await run(Object.entries(patch).map(([key, value]) => ({ op: "arr" as const, key, value: value as A | null })));
     },
     async batch(ops, options) { await run(ops, options?.onApplied); },
+    async writeNow(op, current) {
+      const wire = prepare([op]), change = wire[0];
+      if (scope.kind === "personal" || !driver.sendNow || !change || change.op === "arr" ||
+        (change.op === "set" && change.base !== undefined) || !change.ifSeq || !Number.isSafeInteger(change.ifSeq) ||
+        pending.has(opKey(change)) || status !== "live" || !current()) {
+        throw new CollabError("collab_invalid", "An immediate change needs an online team entry at its exact revision.");
+      }
+      const [error] = await commit(wire, current);
+      if (error) throw error;
+      if (!change.seq) throw new CollabError("collab_offline", "The shared change was not confirmed.");
+      return change.seq;
+    },
     tryUpdate: (id, value) => asResult(room.update(id, value)),
     tryArrange: (patch) => asResult(room.arrange(patch)),
 
