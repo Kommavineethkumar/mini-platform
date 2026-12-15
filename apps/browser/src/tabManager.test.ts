@@ -4,7 +4,7 @@ import type { Tab, TabsState } from "./core/types";
 import { sections, tabsReducer } from "./core/tabs";
 import {
   BUDGET_SETTLE_MS, FORM_CHECK_MS, FORM_DIRTY_SCRIPT, LIFECYCLE_CHECK_MS, createTabManager, discardable, forPressure, lifeOf, overBudget,
-  pressureLevelOf, type LifeView, type PressureLevel,
+  idleToDiscard, pressureLevelOf, type LifeView, type PressureLevel,
 } from "./tabManager";
 
 const MIN = 60_000;
@@ -402,4 +402,13 @@ it("protects changed form inputs inside nested open shadow roots after focus lea
     draft.value = "An unsent draft";
     expect(dirty()).toBe(true);
   } finally { outer.remove(); }
+});
+
+describe("idle time while the window is hidden", () => {
+  it("does not count: only the visible part of the wait ages a tab", () => {
+    const { view } = makeView([tab("a", 0), tab("b", 0)], "a");
+    expect(idleToDiscard(view(), 30 * MIN, 20)).toEqual(["b"]);
+    // 25 of the 30 minutes were spent hidden, so the tab has been idle for 5.
+    expect(idleToDiscard(view(), 30 * MIN, 20, (at) => 30 * MIN - at - 25 * MIN)).toEqual([]);
+  });
 });

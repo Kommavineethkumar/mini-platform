@@ -262,10 +262,11 @@ export function forPressure(v: LifeView, level: PressureLevel, now = Date.now())
 }
 
 /** Idle tabs that also pass the discard rules: O(live) when `v.openIds` is supplied, else single-pass O(N). */
-export function idleToDiscard(v: LifeView, now: number, minutes: number): string[] {
+export function idleToDiscard(v: LifeView, now: number, minutes: number, visibleIdle?: (lastActive: number) => number): string[] {
   const src = v.tabs.tabs;
   if (minutes <= 0 || src.length <= 1) return [];
   const limit = minutes * 60_000;
+  const idleFor = (at: number) => (visibleIdle ? visibleIdle(at) : now - at);
   const activeId = v.tabs.activeId;
   const out: string[] = [];
   if (v.openIds) {
@@ -273,7 +274,7 @@ export function idleToDiscard(v: LifeView, now: number, minutes: number): string
       if (id === activeId) continue;
       const t = findTab(src, id);
       if (!t || t.sleeping || t.snoozedUntil || t.agent) continue;
-      if (now - t.lastActive < limit || !v.hasPage(id)) continue;
+      if (idleFor(t.lastActive) < limit || !v.hasPage(id)) continue;
       if (!v.audible.has(id) && !v.protect(t)) out.push(id);
     }
     return out;
@@ -281,7 +282,7 @@ export function idleToDiscard(v: LifeView, now: number, minutes: number): string
   for (let i = 0; i < src.length; i++) {
     const t = src[i]!;
     if (t.id === activeId || t.sleeping || t.snoozedUntil || t.agent) continue;
-    if (now - t.lastActive < limit || !v.hasPage(t.id)) continue;
+    if (idleFor(t.lastActive) < limit || !v.hasPage(t.id)) continue;
     if (!v.audible.has(t.id) && !v.protect(t)) out.push(t.id);
   }
   return out;
@@ -322,6 +323,8 @@ export interface TabManagerDeps {
   formDirty?(id: string): Promise<boolean | undefined>;
   /** Refresh the audio state before a decision (engines without audio events are only polled while the view is shown). */
   refreshAudio?(): Promise<void>;
+  /** True while the window is not on screen for a reason the document cannot tell (a covered or off-stage pane). That time never counts as idle. */
+  hidden?(): boolean;
   /** Subscribe to the host's memory-pressure level; returns the unsubscribe. */
   onPressure?(cb: (level: PressureLevel) => void): () => void;
   now?(): number;
@@ -343,9 +346,29 @@ export function createTabManager(d: TabManagerDeps): TabManager {
   let chain: Promise<unknown> = Promise.resolve();
   let budgetTimer: ReturnType<typeof setTimeout> | undefined;
 
+  // Time the window was hidden (minimized, Stage Manager off-stage, another desktop) is not idle time: a tab only ages while
+  // the person could have used it. Sampled on every tick and visibility change; the host's own governor handles memory.
+  const hiddenNow = () => docHidden() || d.hidden?.() === true;
+  const gaps: [number, number][] = [];
+  let hiddenSince: number | undefined = hiddenNow() ? now() : undefined;
+  const sampleHidden = () => {
+    const h = hiddenNow(), t = now();
+    if (h && hiddenSince === undefined) hiddenSince = t;
+    else if (!h && hiddenSince !== undefined) { gaps.push([hiddenSince, t]); hiddenSince = undefined; if (gaps.length > 64) gaps.shift(); }
+  };
+  const idleSince = (at: number): number => {
+    const t = now();
+    let idle = t - at;
+    for (const [a, b] of hiddenSince === undefined ? gaps : [...gaps, [hiddenSince, t] as [number, number]]) {
+      const lo = Math.max(a, at), hi = Math.min(b, t);
+      if (hi > lo) idle -= hi - lo;
+    }
+    return idle;
+  };
+
   const pick = (reason: DiscardReason, max: number): string[] => {
     const v = d.view();
-    if (reason === "idle") return idleToDiscard(v, now(), d.settings().sleepAfterMinutes);
+    if (reason === "idle") return idleToDiscard(v, now(), d.settings().sleepAfterMinutes, idleSince);
     if (reason === "budget") return overBudget(v, max, true);
     return forPressure(v, reason, now());
   };
@@ -386,7 +409,7 @@ export function createTabManager(d: TabManagerDeps): TabManager {
         // An explicit idle-sleep preference change applies even while the form or scroll answer is pending.
         if (reason === "idle") {
           const minutes = d.settings().sleepAfterMinutes;
-          if (!(minutes > 0 && now() - t.lastActive >= minutes * 60_000)) return false;
+          if (!(minutes > 0 && idleSince(t.lastActive) >= minutes * 60_000)) return false;
         }
         return needed(v) && t.url === before.url && t.lastActive === before.lastActive &&
           v.hostVisit?.(id) === hostVisit && discardable(t, v, reason);
@@ -404,10 +427,10 @@ export function createTabManager(d: TabManagerDeps): TabManager {
     return p;
   };
 
-  const tick = () => { if (!docHidden()) void run("idle").then(() => run("budget")); };
+  const tick = () => { sampleHidden(); if (!hiddenNow()) void run("idle").then(() => run("budget")); };
   const interval = setInterval(tick, LIFECYCLE_CHECK_MS);
   // While the document is hidden the check sleeps; it runs once on return so nothing waits a full period.
-  const onVis = () => { if (!docHidden()) tick(); };
+  const onVis = () => { sampleHidden(); if (!hiddenNow()) tick(); };
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVis);
   const offPressure = d.onPressure?.((level) => { if (level !== "normal") void run(level); });
 

@@ -155,7 +155,8 @@ export const wv = {
     return call("setBounds", { id, bounds, ...(scale ? { scale } : {}), ...(radius !== undefined ? { radius } : {}) });
   },
   show: (id: string) => call("show", { id }),
-  hide: (id: string) => call("hide", { id }),
+  /** `reason: "occluded"`: the window is off screen or behind another; the host throttles the page and never hibernates it for that. */
+  hide: (id: string, opts?: { reason?: "occluded" }) => call("hide", opts?.reason ? { id, reason: opts.reason } : { id }),
   back: (id: string) => call<NavigationResult>("back", { id }),
   forward: (id: string) => call<NavigationResult>("forward", { id }),
   reload: (id: string) => call<NavigationResult>("reload", { id }),

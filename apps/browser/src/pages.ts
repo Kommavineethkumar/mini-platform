@@ -1054,6 +1054,42 @@ async function giveBack(tabId: string, prev: Owners[string] | undefined, epoch: 
   setPage(tabId, { elsewhere: true });
   await serial(() => restoreOwner(tabId, prev, epoch, { dropSelf: true }));
 }
+/** Bind a live engine page (already adopted by this view) to its tab: no load, no navigation, only state, surface and bounds. */
+async function bindLivePage(t: Tab, id: string, owner: Owners[string] | undefined, adopted: Awaited<ReturnType<typeof wv.adopt>> | undefined, adapter: "native" | "offscreen" | undefined) {
+  const tabId = t.id;
+  wvToTab.set(id, tabId);
+  setPage(tabId, { wvId: id, engine: adopted?.engine ?? owner?.engine, adapter, loading: adopted?.loading ?? owner?.loading ?? false, elsewhere: false, failed: undefined });
+  if (adapter === "offscreen") { openSurface(id, tabId); startFrames(); } else if (!externalBrowser() && mode.value !== "iframe") mode.value = "native";
+  const muted = t.muted ?? adopted?.muted ?? false;
+  await setTabMuted(tabId, muted);
+  for (const event of earlyEvents.get(id) ?? []) onEvent(event);
+  earlyEvents.delete(id);
+  await applyBounds(); scheduleSync(); await publishOwner(tabId);
+}
+
+/**
+ * After this view started again (the shell's webview reloaded, the window came back) the engine may still hold the page this
+ * tab had. The owners record names it: re-attach to that page, whatever instance wrote it, instead of making a second one
+ * and loading the address again. Answers false (nothing bound) when there is no such page, so the caller creates one.
+ */
+async function reattachOwnPage(tab: Tab): Promise<boolean> {
+  if (mode.value === "iframe") return false;
+  const owner = (await readOwners())[tab.id];
+  if (!owner?.wvId || owner.transferring || owner.instance !== viewInstance() && Date.now() - owner.at < OWNER_TTL) return false;
+  const wvId = owner.wvId;
+  if (wvToTab.has(wvId) && wvToTab.get(wvId) !== tab.id) return false;
+  const res = await Promise.resolve().then(() => wv.list()).catch(() => undefined);
+  if (!res?.webviews?.some((w) => w.id === wvId)) return false;
+  let adopted: Awaited<ReturnType<typeof wv.adopt>> | undefined;
+  wv.onEvent(onEvent);
+  try { adopted = await wv.adopt(wvId); afterAdopt(wvId, adopted); } catch { return false; }
+  if (adopted?.adopted !== true) return false;
+  if (held(tab.id) || !tabs.value.tabs.some((x) => x.id === tab.id)) return true;
+  const kind = adopted.kind === "offscreen" || adopted.kind === "native" ? adopted.kind : owner.adapter;
+  await bindLivePage(tab, wvId, owner, adopted, kind);
+  return true;
+}
+
 /**
  * The page step of a take: adopt the live page, or make a replacement. Under a transaction (`txn`) the adoption carries
  * its fencing token, so the host refuses it once a later take adopted the page (`FencedError`, nothing is bound here);
@@ -1106,16 +1142,8 @@ async function adoptPage(tabId: string, txn?: Transition) {
     // The entry just written stands for `txn?.fence`; keep `ownerSummary` (heartbeats, publishOwner) stamping the same.
     if (txn) recordGen.set(tabId, txn.fence); else recordGen.delete(tabId);
     if (samePage && owner?.wvId) {
-      const id = owner.wvId;
-      wvToTab.set(id, tabId);
-      const adapter = adoptedKind;
-      setPage(tabId, { wvId: id, engine: adopted?.engine ?? owner.engine, adapter, loading: adopted?.loading ?? owner.loading ?? false, elsewhere: false, failed: undefined });
-      if (adapter === "offscreen") { openSurface(id, tabId); startFrames(); } else if (!externalBrowser() && mode.value !== "iframe") mode.value = "native";
-      const muted = t.muted ?? adopted?.muted ?? false;
-      await setTabMuted(tabId, muted);
-      for (const event of earlyEvents.get(id) ?? []) onEvent(event);
-      earlyEvents.delete(id);
-      await applyBounds(); scheduleSync(); await publishOwner(tabId); return;
+      await bindLivePage(t, owner.wvId, owner, adopted, adoptedKind);
+      return;
     }
     pendingTransferOwners.set(tabId, owner);
     setPage(tabId, { elsewhere: false });
@@ -1171,6 +1199,7 @@ export function ensurePage(tab: Tab): Promise<void> {
       return;
     }
     if (pages.value[tab.id]?.askEngine) setPage(tab.id, { askEngine: undefined });
+    if (await reattachOwnPage(tab).catch(() => false)) return;
     noteWaking(tab.id);
     if (target.kind === "native" && mode.value === "iframe") {
       const failure = iframeIsolationError(tab) ?? (pendingTransferOwners.get(tab.id)?.wvId ? iframeReplacementError : undefined);
@@ -1477,6 +1506,19 @@ export async function sleepTab(tabId: string, stillAllowed?: () => boolean) {
   }
 }
 
+/**
+ * The host hibernated this tab's page. The tab shows as sleeping (title, address, favicon kept) but its page id stays: showing the
+ * tab again makes the host revive that same page, so nothing is closed, created or navigated here.
+ */
+export async function markHibernated(tabId: string) {
+  if (!pages.value[tabId]?.wvId) return;
+  // The shown tab is never put to sleep, and neither is the active one while the window is occluded.
+  if (activeTab.value?.id === tabId) return;
+  const t = tabs.value.tabs.find((x) => x.id === tabId);
+  if (!t || t.sleeping) return;
+  await dispatch({ type: "sleep", id: tabId });
+}
+
 /** BRW-29: the tab's page is being made again after it slept: queue its scroll position for the load and note that it is waking. */
 function noteWaking(tabId: string) {
   if (!sleptAt.has(tabId)) return;
@@ -1488,6 +1530,14 @@ function noteWaking(tabId: string) {
 
 // ---------------------------------------------------------------- visibility sync
 
+/**
+ * Why a hide is sent: the active tab hidden only because the Browser's view is not visible (window minimized, off stage,
+ * behind another) is occluded, not a plain hidden tab. A tab switch, a cover or an own pop-up stays a plain hide.
+ */
+function hideReason(tabId: string | undefined): "occluded" | undefined {
+  return tabId !== undefined && activeTab.value?.id === tabId && !visible.value && !cover.value && !ownHidden ? "occluded" : undefined;
+}
+
 function wantedPageId() {
   const act = activeTab.value;
   if (!visible.value || cover.value || ownHidden || !act || isInternal(act.url)) return;
@@ -1497,7 +1547,7 @@ function wantedPageId() {
 
 // A hide sent by a close or menu can still be in flight when the next tab requests a reveal.
 const pendingNativeHides = new Map<string, Promise<boolean>>();
-function hideView(id: string, info: PageInfo): Promise<boolean> {
+function hideView(id: string, info: PageInfo, reason?: "occluded"): Promise<boolean> {
   const pending = pendingNativeHides.get(id);
   if (pending) return pending;
   sentVis.set(id, false);
@@ -1510,7 +1560,7 @@ function hideView(id: string, info: PageInfo): Promise<boolean> {
     // Retry a native hide once. Leave any further recovery to a later visibility change.
     for (let attempt = 0; attempt < (native ? 2 : 1); attempt++) {
       try {
-        await wv.hide(id);
+        await (reason ? wv.hide(id, { reason }) : wv.hide(id));
         return true;
       } catch (error) {
         if (!wvToTab.has(id) || (error instanceof MiniApiError && error.code === "not_found")) return true;
@@ -1562,7 +1612,7 @@ async function sync() {
               } else want = false;
             }
             if (sentVis.get(id) === want) return;
-            if (!want) { await hideView(id, info); return; }
+            if (!want) { await hideView(id, info, hideReason(tabId)); return; }
             sentVis.set(id, true);
             await wv.show(id).catch(() => { sentVis.delete(id); });
             if (switching) perfSwitchShown(info.engine);
@@ -1570,7 +1620,7 @@ async function sync() {
           continue;
         }
         if (sentVis.get(id) === false) continue;
-        tasks.push(hideView(id, info));
+        tasks.push(hideView(id, info, hideReason(tabId)));
       }
       if (syncActive) tasks.push(syncActive().finally(perfSwitchClear));
       if (tasks.length) await Promise.all(tasks);
@@ -1670,15 +1720,21 @@ export const OWNERSHIP_BEAT_MS = 3500;
 /** Sound check for engines without `audible` events, while the indicator can be seen. */
 export const AUDIO_POLL_MS = 5000;
 
+/** Does the host's memory governor own this page's life (hibernate when hidden and short of RAM, revive when shown)? */
+export const hostGoverned = (p: PageInfo | undefined): boolean => p?.engine === "cef" && !!p.wvId;
+
 /** What the tab manager needs to know about this view's pages (tabManager.ts). */
 function lifeView(): LifeView {
   const p = pages.value, frames = iframeSrc.value;
+  // A page the host governs (Chromium) is the host's to hibernate and revive, by its own idle, count and memory rules: this
+  // view never closes it a second time, so it is left out of the open pages the tab manager counts and picks from.
+  const governed = (id: string) => hostGoverned(p[id]);
   const openIds = new Set<string>();
-  for (const id in p) if (p[id]?.wvId) openIds.add(id);
+  for (const id in p) if (p[id]?.wvId && !governed(id)) openIds.add(id);
   for (const id in frames) if (frames[id]) openIds.add(id);
   return {
     tabs: tabs.value,
-    hasPage: (id) => !!p[id]?.wvId || !!frames[id],
+    hasPage: (id) => (!!p[id]?.wvId && !governed(id)) || !!frames[id],
     openIds,
     hostVisit: (id) => {
       const wvId = p[id]?.wvId;
@@ -1810,6 +1866,7 @@ export function startPageEffects() {
       return paneBudget(max, viewInstance(), local, () => owners.value, wv.list);
     },
     discard: sleepTab,
+    hidden: () => !visible.value || ownHidden,
     formDirty: (id) => answersScripts(id) ? evalIn<unknown>(id, FORM_DIRTY_SCRIPT).then((v) => typeof v === "boolean" ? v : undefined) : Promise.resolve(undefined),
     refreshAudio: pollAudible,
     onPressure: (cb) => {
@@ -2726,8 +2783,8 @@ function onEvent(e: WebviewEvent) {
     case "hibernated": {
       // The host's memory governor closed this hidden page to free RAM. Show the tab as sleeping (discarded), like one the
       // tab manager put to sleep, so it reloads when shown instead of passing for live. The shown tab is never hibernated.
-      if (activeTab.value?.id === tabId && visible.value) break;
-      void sleepTab(tabId, () => !(activeTab.value?.id === tabId && visible.value)).catch(() => {});
+      if (activeTab.value?.id === tabId) break;
+      void markHibernated(tabId).catch(() => {});
       break;
     }
     case "closed": {

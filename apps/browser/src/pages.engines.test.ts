@@ -108,7 +108,7 @@ describe("adapter selection", () => {
     expect(created()[0]).not.toHaveProperty("visible");
     expect(wv.setBounds).toHaveBeenCalledWith("cef_a", { x: 320, y: 90, w: 800, h: 600 });
     P.visible.value = false;
-    await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith("cef_a"));
+    await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith("cef_a", { reason: "occluded" }));
     wv.setBounds.mockClear();
     wv.show.mockClear();
     P.visible.value = true;
