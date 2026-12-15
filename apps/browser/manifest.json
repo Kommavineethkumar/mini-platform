@@ -1699,7 +1699,7 @@
     {
       "id": "browser.tabs.list.v1",
       "title": "List tabs",
-      "description": "Lists open tabs. Private tabs are never included.",
+      "description": "Lists open tabs, each with the name of its tab group. Private tabs are never included.",
       "input": {
         "type": "object",
         "properties": {}
@@ -1710,7 +1710,39 @@
           "tabs": {
             "type": "array",
             "items": {
-              "type": "object"
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "pinned": {
+                  "type": "boolean"
+                },
+                "agent": {
+                  "type": "boolean"
+                },
+                "group": {
+                  "description": "The group's name, or null when the tab is in none"
+                },
+                "sleeping": {
+                  "type": "boolean"
+                },
+                "active": {
+                  "type": "boolean"
+                },
+                "lastActive": {
+                  "type": "number"
+                },
+                "snoozedUntil": {
+                  "description": "When a snoozed tab wakes, in epoch milliseconds; null when it is not snoozed"
+                }
+              }
             }
           }
         }

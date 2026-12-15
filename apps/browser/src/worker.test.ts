@@ -43,6 +43,24 @@ describe("browser.tabs.list.v1", () => {
   it("is empty with nothing stored", async () => {
     expect(await worker["browser.tabs.list.v1"]({}, ctx())).toEqual({ tabs: [] });
   });
+  it("gives every tab a group key: the name, or null when ungrouped or the group is gone", async () => {
+    const state: TabsState = {
+      ...tabsState,
+      tabs: [
+        ...tabsState.tabs,
+        { id: "lost", url: "https://c.example/", title: "C", group: "gone", pinned: false, private: false, agent: false, lastActive: 8 },
+        { id: "z", url: "https://d.example/", title: "D", group: "g1", pinned: false, private: false, agent: false, lastActive: 9, snoozedUntil: 10 },
+      ],
+    };
+    const out = await worker["browser.tabs.list.v1"]({}, ctx({ [KV.tabs]: state }));
+    expect(Object.fromEntries(out.tabs.map((t) => [t.id, t.group]))).toEqual({ a: "Research", ag: null, lost: null, z: "Research" });
+    expect(out.tabs.every((t) => "group" in t)).toBe(true);
+  });
+  it("documents the group key in the manifest's output schema", async () => {
+    const { default: manifest } = await import("../manifest.json");
+    const action = manifest.actions.find((a: { id: string }) => a.id === "browser.tabs.list.v1") as { output: { properties: { tabs: { items: { properties: Record<string, unknown> } } } } };
+    expect(Object.keys(action.output.properties.tabs.items.properties)).toEqual(expect.arrayContaining(["id", "title", "group"]));
+  });
 });
 
 describe("browser.tabs.export.v1", () => {
