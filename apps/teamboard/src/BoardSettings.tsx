@@ -147,7 +147,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
     finally { savingNow.current = false; }
   };
   const close = () => {
-    if (closed.current || savingNow.current || !layoutCurrent()) return;
+    if (closed.current || savingNow.current || columnComposition.current !== undefined || !layoutCurrent()) return;
     if (discardReview.current) setDiscard();
     else if (dirty) setDiscard(Symbol());
     else leave();
@@ -175,7 +175,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
           <>
             {can.levels?.org && <Button kind="ghost" icon="copy" onClick={() => setSaveTpl(true)} disabled={dirty}>Save as template</Button>}
             <span class="grow" />
-            <Button onClick={close} disabled={saving}>{dirty ? "Cancel" : "Close"}</Button>
+            <Button onClick={close} disabled={saving || composingColumn !== undefined}>{dirty ? "Cancel" : "Close"}</Button>
             <Button kind="primary" onClick={() => void save()} disabled={composingColumn !== undefined || !levelAllowed || !dirty || hiddenReviewDraft || problems.length > 0 || reviewInvalid || saving}>{saving ? "Saving…" : "Save"}</Button>
           </>
         )}>
@@ -273,7 +273,10 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
                     <input class="inp bs-in" value={c.name} aria-label={`Column ${i + 1} name`} maxLength={40} placeholder="Column name" ref={!c.name ? focusOnMount : undefined}
                       onInput={(e) => setColumn(c.id, e.currentTarget.value)}
                       onCompositionStart={() => {
-                        if (!closed.current && !savingNow.current) setColumnComposition(c.id);
+                        if (closed.current || savingNow.current) return;
+                        setColumnComposition(c.id);
+                        // A discard review made before this composition does not cover the new draft.
+                        if (discardReview.current) setDiscard();
                       }}
                       onCompositionEnd={(e) => {
                         if (columnComposition.current !== c.id) return;

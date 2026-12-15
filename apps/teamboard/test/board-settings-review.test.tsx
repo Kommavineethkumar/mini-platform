@@ -395,6 +395,90 @@ it.each(["before composition repaints", "while the provisional name is visible"]
   },
 );
 
+it.each(["footer", "header"] as const)(
+  "keeps a composing Board Settings column open when the clean %s Close is pressed", async where => {
+    const { put, close, saved } = mount(data(board));
+    const name = must(root.querySelector<HTMLInputElement>('[aria-label="Column 1 name"]'), "column name");
+    const closeButton = where === "footer" ? footerButton("Close")
+      : must(root.querySelector<HTMLButtonElement>('[aria-label="Board settings"] .dh button[aria-label="Close"]'), "header Close");
+    expect(name.value).toBe("Review");
+    expect(closeButton.disabled).toBe(false);
+    await act(() => {
+      name.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      closeButton.click(); // No provisional input has arrived, so this still looks clean.
+    });
+    expect.soft(close, "an active column composition must not close a clean-looking Sheet").not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+    if (close.mock.calls.length) return;
+    expect(root.querySelector('[aria-label="Column 1 name"]')).toBe(name);
+    expect(root.textContent).not.toContain("Discard your changes?");
+
+    const final = "共同レビュー";
+    await act(() => {
+      name.value = final;
+      name.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    });
+    expect(name.value).toBe(final);
+    expect(put).not.toHaveBeenCalled();
+    if (where === "footer") {
+      await submit();
+      expect(put).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ level: "project", projectId: "proj" }), {
+        onboarded: true, columns: [{ id: "review", name: final }, { id: "done", name: "Done" }],
+      });
+      expect(saved).toHaveBeenCalledOnce();
+    } else {
+      await act(() => footerButton("Cancel").click());
+      expect(root.textContent).toContain("Discard your changes?");
+      await act(() => footerButton("Discard").click());
+      expect(put).not.toHaveBeenCalled();
+    }
+    expect(close).toHaveBeenCalledOnce();
+  },
+);
+
+it("retires an already-reviewed Board Settings Discard control when a new column composition begins", async () => {
+  const { put, close } = mount(data(board));
+  const name = must(root.querySelector<HTMLInputElement>('[aria-label="Column 1 name"]'), "column name");
+  await act(() => {
+    name.value = "Earlier finished draft";
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() => footerButton("Cancel").click());
+  const discard = footerButton("Discard");
+  expect(root.textContent).toContain("Discard your changes?");
+  await act(() => {
+    name.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    discard.click(); // The earlier discard control has not repainted yet.
+  });
+  expect.soft(close, "an earlier Discard must not clear a newly composing column").not.toHaveBeenCalled();
+  expect.soft(root.textContent).not.toContain("Discard your changes?");
+  expect(put).not.toHaveBeenCalled();
+  if (close.mock.calls.length) return;
+
+  await act(() => {
+    name.value = "新しいレビュー";
+    name.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    discard.click();
+  });
+  expect(close).not.toHaveBeenCalled();
+  expect(name.value).toBe("新しいレビュー");
+  await act(() => footerButton("Cancel").click());
+  expect(root.textContent).toContain("Discard your changes?");
+  await act(() => footerButton("Keep editing").click());
+  expect(name.value).toBe("新しいレビュー");
+  await act(() => footerButton("Cancel").click());
+  await act(() => footerButton("Discard").click());
+  expect(close).toHaveBeenCalledOnce();
+  expect(put).not.toHaveBeenCalled();
+});
+
+it("closes clean Board Settings normally when no column composition is active", async () => {
+  const { put, close } = mount(data(board));
+  await act(() => footerButton("Close").click());
+  expect(close).toHaveBeenCalledOnce();
+  expect(put).not.toHaveBeenCalled();
+});
+
 it.each(["Save", "Close"] as const)(
   "keeps the latest Shown on cards draft when the previous %s is activated before repaint", async action => {
     const { put, close, saved } = mount(data({ ...board, fields: [
