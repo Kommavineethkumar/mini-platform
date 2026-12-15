@@ -99,6 +99,23 @@ function WorkshopPane(p: WorkshopProps) {
   const isOpen = () => !closed.current && visibleNow.current && (room?.status === "live" || room?.status === "offline") && room.capabilities.canRead;
   const unfinishedTitle = useRef<HTMLInputElement>(null);
   const unfinishedIdea = useRef<HTMLTextAreaElement>(null);
+  type IdeaSave = { room: WorkshopRoom; scope: string; session: string; author: string; kv: Kv | undefined; workspace: string | undefined };
+  const savingIdea = useRef<IdeaSave>();
+  const [closeWaitingForIdea, setCloseWaitingForIdea] = useState<IdeaSave>();
+  const currentIdeaSave = () => {
+    const pending = savingIdea.current;
+    return pending && room === pending.room && room.scope.key === pending.scope &&
+      room.scope.self?.id === pending.author && me.id === pending.author && session?.id === pending.session &&
+      p.kv === pending.kv && p.storageWorkspace === pending.workspace ? pending : undefined;
+  };
+  const beginIdeaSave = (room: WorkshopRoom, session: Session) => {
+    const ticket = { room, scope: room.scope.key, session: session.id, author: me.id, kv: p.kv, workspace: p.storageWorkspace };
+    savingIdea.current = ticket;
+    return () => {
+      if (savingIdea.current === ticket) savingIdea.current = undefined;
+      setCloseWaitingForIdea(waiting => waiting === ticket ? undefined : waiting);
+    };
+  };
   // This pane alone keeps the form after Decide unmounts, for the exact open workshop and author.
   const unfinishedDecision = useMemo<{ current?: DecisionCloseDraft }>(() => ({}), [room, session?.id, me.id]);
   const closeScope = useRef({ room, session: session?.id });
@@ -134,6 +151,8 @@ function WorkshopPane(p: WorkshopProps) {
   const closeWorkshop = (after = p.onClose) => {
     if (closed.current || closeIntent.current) return;
     if (!room || !isOpen()) { closeNow(after); return; }
+    const waiting = currentIdeaSave();
+    if (waiting) { setCloseWaitingForIdea(waiting); return; }
     const decision = currentDecisionDraft(), field = unfinishedIdea.current, title = titleForClose();
     const context = { room, session: session?.id, title, after };
     const review: CloseReview | undefined = session && decision ? { ...context, kind: "decision", draft: decision }
@@ -149,7 +168,7 @@ function WorkshopPane(p: WorkshopProps) {
     entry.current = closeWorkshop;
     return () => { if (entry.current === closeWorkshop) entry.current = undefined; };
   });
-  const reviewCurrent = (review: CloseReview) => isOpen() && closeIntent.current === review &&
+  const reviewCurrent = (review: CloseReview) => isOpen() && !currentIdeaSave() && closeIntent.current === review &&
     closeScope.current.room === review.room && closeScope.current.session === review.session &&
     readSession(review.room.entries())?.id === review.session && titleForClose() === review.title &&
     (review.kind === "decision" ? currentDecisionDraft() === review.draft
@@ -222,6 +241,8 @@ function WorkshopPane(p: WorkshopProps) {
         </Dialog>
       )}
       <ErrorNote error={p.error ?? (accessEnded ? "Workshop is no longer available here." : problem)} />
+      {isOpen() && closeWaitingForIdea && closeWaitingForIdea === currentIdeaSave() &&
+        <p class="chat-note" role="status">Wait for this idea to finish saving on this device before closing Workshop.</p>}
       {p.error && !accessEnded && p.onRetryOpen && <Button size="sm" kind="ghost" onClick={() => {
         if (!closed.current) p.onRetryOpen?.();
       }}>Retry opening workshop</Button>}
@@ -246,7 +267,8 @@ function WorkshopPane(p: WorkshopProps) {
               )}
               {localDraftKey && p.storageWorkspace &&
                 <Drafts key={JSON.stringify([p.storageWorkspace, localDraftKey])} storageKey={localDraftKey} workspace={p.storageWorkspace}
-                  room={room} state={state} session={session} me={me} kv={p.kv} readOnly={readOnly} isOpen={isOpen} unfinishedIdea={unfinishedIdea} />}
+                  room={room} state={state} session={session} me={me} kv={p.kv} readOnly={readOnly} isOpen={isOpen}
+                  unfinishedIdea={unfinishedIdea} beginIdeaSave={() => beginIdeaSave(room, session)} />}
               {localDraftKey && room.capabilities.canRead && p.kv && p.storageWorkspace &&
                 <EarlierDrafts key={JSON.stringify([p.storageWorkspace, localDraftKey])} kv={p.kv} workspace={p.storageWorkspace}
                   scope={room.scope.key} author={me.id} session={session.id} entries={state.entries} isOpen={isOpen} />}
@@ -398,7 +420,8 @@ function Facilitate(p: { session: Session; busy: boolean; entries: readonly Stor
 }
 
 /** My private drafts: written here while ideas are open, revealed into the room once the vote opens. */
-function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; room: WorkshopRoom; state: WorkshopState; session: Session; me: Person; kv: Kv | undefined; readOnly: boolean; unfinishedIdea: { current: HTMLTextAreaElement | null } }) {
+function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; room: WorkshopRoom; state: WorkshopState; session: Session; me: Person;
+  kv: Kv | undefined; readOnly: boolean; unfinishedIdea: { current: HTMLTextAreaElement | null }; beginIdeaSave(): () => void }) {
   const { session: s, kv, storageKey, workspace } = p;
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   const [readProblem, setReadProblem] = useState<string | null>(null);
@@ -505,13 +528,16 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
     return currentSession?.id === s.id && currentSession.stage === "collect";
   };
   const add = async (currentText: string) => {
-    if (ideaProblem(currentText) || !collectingNow()) return;
+    if (editing.current || ideaProblem(currentText) || !collectingNow()) return;
     const draft = { id: newId(), text: currentText.trim(), at: Date.now() };
     const revision = textRevision.current;
-    if (await save(store => changeDrafts(store, storageKey, workspace, current => {
-      if (current.length >= LIMITS.ideasEach) throw new Error(`You already have ${LIMITS.ideasEach} ideas.`);
-      return [...current, draft];
-    }), draft) && textRevision.current === revision) setText("");
+    const finish = p.beginIdeaSave();
+    try {
+      if (await save(store => changeDrafts(store, storageKey, workspace, current => {
+        if (current.length >= LIMITS.ideasEach) throw new Error(`You already have ${LIMITS.ideasEach} ideas.`);
+        return [...current, draft];
+      }), draft) && textRevision.current === revision) setText("");
+    } finally { finish(); }
   };
   const remove = (reviewed: Draft) => {
     if (!reviewed.waiting && collectingNow()) void save(store => discardCurrentDrafts(store, storageKey, workspace, [reviewed]));

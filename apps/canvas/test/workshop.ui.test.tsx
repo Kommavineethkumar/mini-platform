@@ -2023,6 +2023,58 @@ describe("a facilitated workshop", () => {
     expect(ideasIn(net)).toEqual([finished]);
   });
 
+  it.each(["saved", "refused"] as const)("waits for the local Workshop idea save before offering Close (%s)", async outcome => {
+    const net = relay();
+    const { a, b } = await startWorkshop(net);
+    const field = 'textarea[name="idea"]';
+    const draft = "  An idea still saving locally\nwith exact spacing  ";
+    const round = must(sessionIn(net), "active workshop");
+    const key = draftKey(round.id, b.room.scope.key, ben.id);
+    const writes = net.room(WORKSHOP_ROOM).log.length;
+    const original = b.kv.compareExchange.bind(b.kv);
+    let release!: () => void, entered!: () => void;
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const save = vi.spyOn(b.kv, "compareExchange").mockImplementationOnce(async (...args) => {
+      entered();
+      await hold;
+      if (outcome === "refused") throw new Error("Fixture local save refused");
+      return original(...args);
+    });
+    await b.type(field, draft);
+    await b.click("Add idea");
+    await started;
+    try {
+      await b.click("Close workshop");
+      expect(b.text(), "must not offer to discard while the exact local save is held")
+        .toContain("Wait for this idea to finish saving on this device before closing Workshop.");
+      expect(b.button("Discard idea and close")).toBeNull();
+      expect(b.onClose).not.toHaveBeenCalled();
+      expect(await b.kv.get(key)).toBeUndefined();
+      expect(net.room(WORKSHOP_ROOM).log).toHaveLength(writes);
+    } finally { await act(async () => { release(); await hold; }); }
+
+    await vi.waitFor(() => expect(b.text()).not.toContain("Wait for this idea to finish saving"));
+    expect(save).toHaveBeenCalledTimes(1);
+    if (outcome === "saved") {
+      await vi.waitFor(() => expect(b.host.querySelector<HTMLTextAreaElement>(field)?.value).toBe(""));
+      expect(await b.kv.get(key)).toMatchObject([{ text: draft.trim() }]);
+      await b.click("Close workshop");
+      expect(b.onClose).toHaveBeenCalledOnce();
+    } else {
+      expect(b.host.querySelector<HTMLTextAreaElement>(field)?.value).toBe(draft);
+      expect(await b.kv.get(key)).toBeUndefined();
+      await b.click("Close workshop");
+      expect(b.button("Discard idea and close")).not.toBeNull();
+      expect(b.onClose).not.toHaveBeenCalled();
+      await b.click("Discard idea and close");
+      expect(b.onClose).toHaveBeenCalledOnce();
+    }
+    expect(net.room(WORKSHOP_ROOM).log).toHaveLength(writes);
+    expect(ideasIn(net)).toEqual([]);
+    expect(a.text()).not.toContain("An idea still saving locally");
+  });
+
   it.each(["open", "closed"])("keeps both ballots consistent when a held draft save finishes with voting %s", async (voting) => {
     const net = relay();
     const { a, b, board } = await startWorkshop(net);
