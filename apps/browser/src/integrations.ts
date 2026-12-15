@@ -26,6 +26,10 @@ export function isCurrentPageActionSource(source: PageActionSource) {
 }
 export const pageActionChanged = "The page or workspace changed. Select the content again.";
 
+type NotesPageRead = { key: string };
+const notesPageReads = new Map<string, NotesPageRead>();
+let reviewedNotesPage: NotesPageRead | undefined;
+
 export async function sharePageAction(tabId: string, action: PageAction, selected?: string, captured?: PageActionSource) {
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   if (!tab) return;
@@ -34,6 +38,7 @@ export async function sharePageAction(tabId: string, action: PageAction, selecte
   if (tab.private) { quietToast("Private pages are not shared with other apps."); return; }
   const source = captured ?? capturePageActionSource(tabId);
   if (!source || source.tabId !== tabId || !isCurrentPageActionSource(source)) { quietToast(pageActionChanged); return; }
+  let notesRead: NotesPageRead | undefined;
   try {
     if (action === "recipe") { mini.ui.openView({ app: "dev.mini.recipes", view: "main", slot: "pane", params: { recipeId: "summarise-page", inputs: { url: tab.url } } }); return; }
     if (source.loading) { quietToast("Wait for this page to finish loading before sharing."); return; }
@@ -49,7 +54,15 @@ export async function sharePageAction(tabId: string, action: PageAction, selecte
       }
       text = read;
     } else if (action === "notePage") {
+      const key = JSON.stringify(source);
+      const waiting = notesPageReads.get(key);
+      // Notes reuses one capture sheet. A late read from an older choice must not replace it.
+      if (waiting) { reviewedNotesPage = waiting; return; }
+      notesRead = { key };
+      notesPageReads.set(key, notesRead);
+      reviewedNotesPage = notesRead;
       const read = await evalIn<unknown>(tabId, `String(document.body?.innerText ?? "").slice(0, ${NOTE_PAGE_TEXT})`).catch(() => undefined);
+      if (reviewedNotesPage !== notesRead) return;
       if (typeof read !== "string") {
         quietToast(isCurrentPageActionSource(source)
           ? "Browser couldn’t read this page for Notes. Try again after it loads, or save a selection."
@@ -98,5 +111,12 @@ export async function sharePageAction(tabId: string, action: PageAction, selecte
       else if (result.status === "denied") quietToast(result.error?.message ?? "Browser wasn’t allowed to hand this to Agent.");
       else if (result.status === "error") quietToast(result.error?.message ?? "No app is available for this action.");
     } catch (e) { if (isCurrentPageActionSource(source)) quietToast((e as Error).message); }
-  } catch (e) { quietToast((e as Error).message); }
+  } catch (e) {
+    if (!notesRead || reviewedNotesPage === notesRead) quietToast((e as Error).message);
+  } finally {
+    if (notesRead) {
+      notesPageReads.delete(notesRead.key);
+      if (reviewedNotesPage === notesRead) reviewedNotesPage = undefined;
+    }
+  }
 }

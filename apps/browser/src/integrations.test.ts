@@ -109,6 +109,71 @@ it("opens the sheet with the page's text for Save page to Notes, and says when o
   await sharePageAction("a", "notePage");
   expect(sheet().capture.textCut).toBe(true);
 });
+function capturePageB() {
+  tabs.value = { tabs: [...tabs.value.tabs, { id: "b", url: "https://new-capture.fixture.invalid/", title: "Newer source" }] };
+  pages.value = { ...pages.value, b: { wvId: "view-b", loading: false, loadStart: 2, loadCompletion: 2 } };
+}
+
+it.each(["text", "failure"] as const)("does not let a retired whole-page Notes read replace or interrupt the newer capture (%s)", async outcome => {
+  capturePageB();
+  let finish!: (text: string) => void, fail!: (error: Error) => void;
+  evalIn.mockReturnValueOnce(new Promise<string>((resolve, reject) => { finish = resolve; fail = reject; }));
+  const old = sharePageAction("a", "notePage");
+  try {
+    evalIn.mockResolvedValueOnce("New reviewed page text");
+    await sharePageAction("b", "notePage");
+    expect(sheet().capture).toMatchObject({ url: "https://new-capture.fixture.invalid/", text: "New reviewed page text" });
+    if (outcome === "failure") fail(new Error("Synthetic old read refused"));
+    else finish("Old page text that must not replace the newer form");
+    await old;
+    expect(openView).toHaveBeenCalledTimes(1);
+    expect(quietToast).not.toHaveBeenCalled();
+    expect(evalIn.mock.calls.map(([tabId]) => tabId)).toEqual(["a", "b"]);
+    expect(send).not.toHaveBeenCalled();
+    expect(call).not.toHaveBeenCalled();
+  } finally { finish("Fixture finished"); await old; }
+});
+
+it("coalesces the identical in-flight whole-page Notes read and permits a deliberate retry after refusal", async () => {
+  let fail!: (error: Error) => void;
+  evalIn.mockReturnValueOnce(new Promise<string>((_resolve, reject) => { fail = reject; }));
+  const old = sharePageAction("a", "notePage");
+  try {
+    await sharePageAction("a", "notePage");
+    expect(evalIn).toHaveBeenCalledTimes(1);
+    expect(openView).not.toHaveBeenCalled();
+    fail(new Error("Synthetic current read refused"));
+    await old;
+    expect(quietToast).toHaveBeenCalledExactlyOnceWith("Browser couldn’t read this page for Notes. Try again after it loads, or save a selection.");
+    expect(openView).not.toHaveBeenCalled();
+
+    evalIn.mockResolvedValueOnce("Fresh deliberate retry");
+    await sharePageAction("a", "notePage");
+    expect(evalIn).toHaveBeenCalledTimes(2);
+    expect(openView).toHaveBeenCalledTimes(1);
+    expect(sheet().capture).toMatchObject({ text: "Fresh deliberate retry" });
+  } finally { fail(new Error("Fixture finished")); await old; }
+});
+
+it("a fresh A → B → A choice reuses the exact pending read rather than duplicating it", async () => {
+  capturePageB();
+  let finishA!: (text: string) => void, finishB!: (text: string) => void;
+  evalIn.mockReturnValueOnce(new Promise<string>(resolve => { finishA = resolve; }));
+  evalIn.mockReturnValueOnce(new Promise<string>(resolve => { finishB = resolve; }));
+  const a = sharePageAction("a", "notePage"), b = sharePageAction("b", "notePage");
+  try {
+    await sharePageAction("a", "notePage");
+    finishB("Superseded B draft");
+    await b;
+    expect(openView).not.toHaveBeenCalled();
+    finishA("Current A capture");
+    await a;
+    expect(evalIn.mock.calls.map(([tabId]) => tabId)).toEqual(["a", "b"]);
+    expect(openView).toHaveBeenCalledTimes(1);
+    expect(sheet().capture).toMatchObject({ url: "https://source.example/", text: "Current A capture" });
+  } finally { finishA("Fixture finished"); finishB("Fixture finished"); await Promise.all([a, b]); }
+});
+
 it.each(["rejected", "malformed"] as const)("does not open Notes when the whole-page read is %s", async (mode) => {
   if (mode === "rejected") evalIn.mockRejectedValueOnce(new Error("Fixture page read unavailable"));
   else evalIn.mockResolvedValueOnce({ text: "not a page-read result" });
