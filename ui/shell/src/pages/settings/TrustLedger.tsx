@@ -930,13 +930,14 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   };
   const menuFor = (l: TrustLine) => {
     const items: { text: string; icon?: string; danger?: boolean; run: () => void }[] = [];
+    // Renew is offered once: on a line the leash shortened it goes to the proposal card, else it starts a renewal.
     if (wasShortened(l, now) && proposalFor(l, now)) items.push({ text: "Renew", icon: "refresh", run: () => focusCard(l.id) });
     // A line that ended, or ended while struck, shows Renew as its button, so the menu doesn't offer it twice.
-    if (renewable(l) && l.status === "expiring") items.push({ text: "Renew", icon: "refresh", run: () => void startRenew(l) });
-    const target = disconnectTarget(l);
-    // A guest's connection line has Disconnect as its own button, so the menu doesn't offer it twice.
-    if (target && !isConnectionLine(l)) items.push({ text: `Disconnect ${target.name}`, icon: "logout", danger: true, run: () => openDisconnect({ ...target, from: l.id }) });
+    else if (renewable(l) && l.status === "expiring") items.push({ text: "Renew", icon: "refresh", run: () => void startRenew(l) });
     items.push({ text: detailsOpen(l.id) ? "Hide details" : "Details", icon: "info", run: () => toggleDetails(l.id, l) });
+    const target = disconnectTarget(l);
+    // A guest's connection line has Disconnect as its own button, so the menu doesn't offer it twice. Destructive, so last.
+    if (target && !isConnectionLine(l)) items.push({ text: `Disconnect ${target.name}`, icon: "logout", danger: true, run: () => openDisconnect({ ...target, from: l.id }) });
     return items;
   };
 

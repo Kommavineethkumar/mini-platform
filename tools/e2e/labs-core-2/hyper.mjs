@@ -12,7 +12,10 @@ const release = async () => { for (const m of MODS.slice().reverse()) await page
 const gotoShortcuts = async () => {
   await page.getByRole("button", { name: "Settings", exact: true }).first().click();
   await page.waitForTimeout(500);
-  await page.getByText("Shortcuts", { exact: true }).first().click();
+  // Shortcuts is a tab of General in the Settings side list (round 2 kept the list within ten items).
+  await page.getByText("General", { exact: true }).first().click();
+  await page.waitForTimeout(300);
+  await page.getByRole("tab", { name: "Shortcuts", exact: true }).first().click();
   await page.waitForTimeout(700);
 };
 let fails = 0;
