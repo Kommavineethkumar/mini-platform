@@ -204,6 +204,12 @@ body { overflow: hidden; background: var(--ground); }
 .notes .brief-editor label { display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); color: var(--muted); }
 .notes .brief-editor input, .notes .brief-editor textarea { font: inherit; color: var(--ink); background: var(--wash); border: 1px solid var(--hair); border-radius: min(var(--c-field-r, var(--r-xs)), 16px); padding: var(--sp-1) var(--sp-15); }
 .notes .brief-actions { display: flex; gap: var(--sp-15); flex-wrap: wrap; }
+/* A section's Delete waits until the section is pointed at, focused or selected; it stays in the Tab order, and shows
+   at all times where there is no hover, with more contrast, and in forced colours. */
+.notes .brief-read .brief-del { opacity: 0; }
+.notes .brief-section:is(:hover, :focus-within, .sel) .brief-del, .notes .brief-read .brief-del:focus-visible { opacity: 1; }
+:root[data-contrast="more"] .notes .brief-read .brief-del { opacity: 1; }
+@media (hover: none), (prefers-contrast: more), (forced-colors: active) { .notes .brief-read .brief-del { opacity: 1; } }
 .notes .brief-drafts ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .notes .brief-drafts li { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
 .notes .brief-drafts h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-body); }

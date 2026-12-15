@@ -455,7 +455,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
                   {!readOnly ? (
                     <div class="brief-actions">
                       <Button size="sm" disabled={!!edit || busy} onClick={() => startEdit(s)} label={`Edit ${s.heading || "section"}`}>Edit</Button>
-                      <Button size="sm" kind="ghost" disabled={!canDelete || !!edit || busy || !!room?.get(s.id)?.pending} onClick={() => reviewDelete(s)} label={`Delete ${s.heading || "section"}`}>Delete</Button>
+                      <Button size="sm" kind="ghost" class="brief-del" disabled={!canDelete || !!edit || busy || !!room?.get(s.id)?.pending} onClick={() => reviewDelete(s)} label={`Delete ${s.heading || "section"}`}>Delete</Button>
                     </div>
                   ) : null}
                 </div>
