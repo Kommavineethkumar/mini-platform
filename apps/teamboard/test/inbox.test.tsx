@@ -1690,6 +1690,64 @@ it.each(["finished edits before repaint", "subject composition", "message compos
   },
 );
 
+it.each([
+  { state:"lagging cursor", cursor:1, unread:1 },
+  { state:"newer cursor", cursor:4, unread:0 },
+  { state:"membership restored", cursor:1, unread:3 },
+  { state:"different scope", cursor:1, unread:3 },
+] as const)("keeps confirmed Inbox read progress as the list discovers a new head: $state", async ({ state, cursor, unread }) => {
+  seedTeam();
+  const channel = need(fake.convs[0]);
+  const sibling = { ...need(fake.convs[1]), mine:[{ address:ME, readSeq:0, unread:1 }] };
+  const newest = msg("c1", 4, PRIYA, "Latest teammate review arrived during refresh", 8_000);
+  const next = { ...channel, title:"Latest design review", head:4, lastAt:newest.at,
+    ...(state === "different scope" ? { scope:{ kind:"workspace", id:"ws1" } } : {}),
+    mine:[{ address:ME, readSeq:cursor, unread:4 - cursor }] };
+  const resulting = [next, sibling, need(fake.convs[2])];
+  const revoked = [{ ...channel, title:"Membership paused", members:[PRIYA], mine:[] }, ...resulting.slice(1)];
+  fake.convs[1] = sibling;
+  let finish!: (value: typeof fake.convs) => void;
+  const held = new Promise<typeof fake.convs>(resolve => { finish = resolve; });
+  const list = vi.spyOn(sdk.mini.messages, "conversations");
+  const hidden = vi.spyOn(document, "visibilityState", "get");
+  const row = (id: string) => need(rows().find(button => button.dataset.conversation === id));
+  try {
+    await mount(TEAM);
+    expect(row("c1").getAttribute("aria-label")).toContain("2 unread");
+    list.mockReturnValueOnce(held);
+    await emitHost("visibility", true);
+    expect(list).toHaveBeenCalledTimes(2);
+
+    await click(row("c1"));
+    expect(fake.read).toEqual([{ conversation:"c1", seq:3 }]);
+    expect(row("c1").getAttribute("data-unread")).toBeNull();
+    hidden.mockReturnValue("hidden");
+    fake.hist.c1 = [...need(fake.hist.c1), newest];
+    await act(async () => { finish(state === "membership restored" ? revoked : resulting); await held; });
+    if (state === "membership restored") {
+      await vi.waitFor(() => expect(row("c1").textContent).toContain("Membership paused"));
+      expect(row("c1").getAttribute("data-unread")).toBeNull();
+      list.mockResolvedValueOnce(resulting);
+      await emitHost("visibility", true);
+    }
+    await vi.waitFor(() => expect(row("c1").textContent).toContain(newest.body));
+    expect(row("c1").textContent).toContain("Latest design review");
+    if (unread) {
+      expect(row("c1").getAttribute("aria-label"), "only genuinely unread messages count for the confirmed membership").toContain(`, ${unread} unread`);
+    } else {
+      expect(row("c1").getAttribute("data-unread")).toBeNull();
+    }
+    expect(row("c2").getAttribute("aria-label")).toContain(", 1 unread");
+    expect(list).toHaveBeenCalledTimes(state === "membership restored" ? 3 : 2);
+    expect(fake.read).toEqual([{ conversation:"c1", seq:3 }]);
+    expect(fake.sent).toEqual([]);
+  } finally {
+    finish(resulting);
+    list.mockRestore();
+    hidden.mockRestore();
+  }
+});
+
 it("does not make an acknowledged Team Board message unread again when an older same-head list settles", async () => {
   seedTeam();
   const channel = need(fake.convs[0]);

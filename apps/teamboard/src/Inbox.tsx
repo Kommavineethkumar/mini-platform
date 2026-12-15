@@ -216,8 +216,8 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
             const newest = [held.last, preview].find(item => item?.seq === held.head);
             return { ...c, acknowledgedRead, head: held.head, lastAt: held.lastAt, mine, unread: Math.max(0, ...mine.map(row => row.unread)), last: newest };
           }
-          // A delayed list can report an older cursor without an older message head.
-          const through = acknowledgedRead !== undefined && held?.head === c.head ? Math.min(acknowledgedRead, c.head) : undefined;
+          // An advancing message head can arrive with an older cursor for the same reader.
+          const through = acknowledgedRead === undefined ? undefined : Math.min(acknowledgedRead, c.head);
           const mine = through !== undefined && through > readSeqOf(c, me)
             ? c.mine.map(reader => reader.address === me ? { ...reader, readSeq: through, unread: c.head - through } : reader)
             : c.mine;
