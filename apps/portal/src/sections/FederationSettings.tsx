@@ -83,7 +83,7 @@ function PolicyForm({ v, onSaved }: { v: OrgFederation; onSaved: (v: OrgFederati
   };
   return (
     <Section title="Mail outside the organisation" sub={v.portal.host ? `this portal is ${v.portal.host}` : "only this portal's own organisations"}
-      right={<Button kind="primary" disabled={busy || !dirty || !!errors.allow || !!errors.deny} onClick={save}>Save federation settings</Button>}>
+      right={<Button disabled={busy || !dirty || !!errors.allow || !!errors.deny} onClick={save}>Save federation settings</Button>}>
       <Toggle label="Exchange mail and direct messages with the portals and organisations below" on={d.enabled} disabled={busy} onChange={(x) => set("enabled", x)} />
       <div style={{ maxWidth: 560, display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
         <div>

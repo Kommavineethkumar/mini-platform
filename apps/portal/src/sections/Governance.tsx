@@ -5,6 +5,7 @@ import { Button, Dialog, Field, IconButton, KV, Pill, Section, Select, SettingRo
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, LoadingRows, Note, confirmDialog, run, toast, useBusy, useResource, ErrorState } from "../kitx";
 import { useSession } from "../session";
+import { Fold } from "../fold";
 import { SSO_ROLES, deliveryEvent, deliveryResult, ssoBody, ssoDirty, ssoDraft, ssoErrors, testWebhookWords, webhookUrlError, type SsoDraft } from "../governance";
 import { ROLE_LABEL, type OrgRole } from "../perms";
 import { bare, fmtTime } from "../util";
@@ -35,18 +36,18 @@ export function SsoSection({ editable, onInUse }: { editable: boolean; onInUse?:
     await run({ done: d.enabled ? "Single sign-on is on" : "Single sign-on saved" }, async () => res.set(await api.putSso(org, ssoBody(d))));
   });
 
-  if (res.data === undefined && !res.error) return <Section title="Sign in with your company account" sub="Single sign-on (OIDC)"><LoadingRows rows={2} /></Section>;
+  if (res.data === undefined && !res.error) return <Section title="Sign in with your company account" sub="Single sign-on"><LoadingRows rows={2} /></Section>;
   if (res.data === null) {
     return (
-      <Section title="Sign in with your company account" sub="Single sign-on (OIDC)" right={<Pill>Not available</Pill>}>
+      <Section title="Sign in with your company account" sub="Single sign-on" right={<Pill>Not available</Pill>}>
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>This portal signs people in with an email address and password. Single sign-on arrives with a newer portal version; ask your operator to update it.</div>
       </Section>
     );
   }
-  if (res.error) return <Section title="Sign in with your company account" sub="Single sign-on (OIDC)"><ErrorState error={res.error} onRetry={res.reload} /></Section>;
+  if (res.error) return <Section title="Sign in with your company account" sub="Single sign-on"><ErrorState error={res.error} onRetry={res.reload} /></Section>;
 
   return (
-    <Section title="Sign in with your company account" sub="Single sign-on (OIDC)" right={status}>
+    <Section title="Sign in with your company account" sub="Single sign-on" right={status}>
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>People sign in with your identity provider, such as Okta, Entra ID or Google Workspace.</div>
       {!editable && <Note icon="lock">Only owners and admins can change single sign-on.</Note>}
       {cfg?.redirectUri && (
@@ -55,20 +56,25 @@ export function SsoSection({ editable, onInUse }: { editable: boolean; onInUse?:
       <div class="portal-formgrid">
         <Field label="Issuer URL" value={d.issuer} disabled={!editable} onInput={(v) => set("issuer", v)} placeholder="https://login.example.com" error={show ? errors.issuer : undefined} />
         <Field label="Client ID" mono value={d.clientId} disabled={!editable} onInput={(v) => set("clientId", v)} error={show ? errors.clientId : undefined} />
-        <Field label="Authorization endpoint" value={d.authorizationEndpoint} disabled={!editable} onInput={(v) => set("authorizationEndpoint", v)} placeholder="Read from the issuer" error={show ? errors.authorizationEndpoint : undefined} />
-        <Field label="Token endpoint" value={d.tokenEndpoint} disabled={!editable} onInput={(v) => set("tokenEndpoint", v)} placeholder="Read from the issuer" error={show ? errors.tokenEndpoint : undefined} />
         <Field label="Client secret" type="password" value={d.clientSecret} disabled={!editable} onInput={(v) => set("clientSecret", v)}
           placeholder={cfg?.clientSecretSet ? "Saved. Type to replace it." : ""} hint={cfg?.clientSecretSet ? "Stored encrypted on the portal and never shown again." : undefined} error={show ? errors.clientSecret : undefined} />
         <Select label="Role for new people" value={d.defaultRole} disabled={!editable} onChange={(v) => set("defaultRole", v)}
           options={SSO_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r as OrgRole] }))} hint="Used when someone signs in for the first time." />
       </div>
+      <Fold id="org-sso-endpoints" title="More sign-in options" sub="Only if your provider does not publish its endpoints"
+        autoOpen={!!d.authorizationEndpoint || !!d.tokenEndpoint || (show && !!(errors.authorizationEndpoint || errors.tokenEndpoint))}>
+        <div class="portal-formgrid">
+          <Field label="Authorization endpoint" value={d.authorizationEndpoint} disabled={!editable} onInput={(v) => set("authorizationEndpoint", v)} placeholder="Read from the issuer" error={show ? errors.authorizationEndpoint : undefined} />
+          <Field label="Token endpoint" value={d.tokenEndpoint} disabled={!editable} onInput={(v) => set("tokenEndpoint", v)} placeholder="Read from the issuer" error={show ? errors.tokenEndpoint : undefined} />
+        </div>
+      </Fold>
       <div>
         <SettingRow first title="Add people on first sign-in" sub="Anyone your identity provider lets in joins with the role above. Off: only people with an invitation." control={<Toggle on={d.jitProvisioning} disabled={!editable} onChange={(v) => set("jitProvisioning", v)} label="Add people on first sign-in" />} />
         <SettingRow title="Use single sign-on" sub="Members see Sign in with your organisation on the portal." control={<Toggle on={d.enabled} disabled={!editable} onChange={(v) => set("enabled", v)} label="Use single sign-on" />} />
       </div>
       {editable && (
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
-          <Button kind="primary" disabled={busy || !dirty} onClick={save}>Save single sign-on</Button>
+          <Button disabled={busy || !dirty} onClick={save}>Save single sign-on</Button>
           {dirty && <Button kind="ghost" onClick={() => { setD(ssoDraft(cfg)); setShow(false); }}>Discard changes</Button>}
           {cfg?.updatedAt ? <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>Changed {ago(cfg.updatedAt)}</span> : null}
         </div>
@@ -120,13 +126,13 @@ export function WebhooksSection({ editable, onInUse }: { editable: boolean; onIn
 
   if (res.data === null) {
     return (
-      <Section title="Send activity to a security tool" sub="SIEM audit webhooks" right={<Pill>Not available</Pill>}>
+      <Section title="Send activity to a security tool" sub="Sends the activity log to your security tool" right={<Pill>Not available</Pill>}>
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>This portal version cannot send activity as it happens. Download it from Activity instead, or ask the person who runs the server to update the portal.</div>
       </Section>
     );
   }
   return (
-    <Section title="Send activity to a security tool" sub="SIEM audit webhooks" right={editable && res.data ? <Button size="sm" icon="plus" onClick={() => setAdding(true)}>Add webhook</Button> : undefined}>
+    <Section title="Send activity to a security tool" sub="Sends the activity log to your security tool" right={editable && res.data ? <Button size="sm" icon="plus" onClick={() => setAdding(true)}>Add webhook</Button> : undefined}>
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Every entry in Activity is sent to your security tool as it happens, signed (JSON with HMAC-SHA256) and retried if it fails. Secret values are never included.</div>
       <Async res={res} rows={2} isEmpty={(d) => !d || d.length === 0}
         empty={<EmptyState icon="send" title="No webhooks" sub="Add your security tool's address to send it the activity log." action={editable ? <Button kind="primary" onClick={() => setAdding(true)}>Add webhook</Button> : undefined} />}>
@@ -156,7 +162,7 @@ export function WebhooksSection({ editable, onInUse }: { editable: boolean; onIn
       </Async>
       {adding && <AddWebhook org={org} onClose={() => setAdding(false)} onAdded={async (url, sec) => { setAdding(false); if (sec) setSecret({ url, secret: sec }); await res.reload(); }} />}
       {secret && (
-        <Dialog title="Save the signing secret" sub="It is shown once. Your SIEM uses it to check each event came from this portal." width={480} onClose={() => setSecret(null)}
+        <Dialog title="Save the signing secret" sub="It is shown once. Your security tool uses it to check each event came from this portal." width={480} onClose={() => setSecret(null)}
           footer={<><CopyButton text={secret.secret} label="Copy secret" /><Button kind="primary" onClick={() => setSecret(null)}>Done</Button></>}>
           <KV keyWidth={80} rows={[["Webhook", <span class="mono ell">{secret.url}</span>], ["Secret", <span class="mono" style={{ overflowWrap: "anywhere" }}>{secret.secret}</span>]]} />
         </Dialog>

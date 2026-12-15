@@ -105,7 +105,7 @@ function ScopedOrganisation({ s }: { s: ReturnType<typeof useSession> }) {
 
         <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
           <Section title="About">
-            <KV keyWidth={100} rows={[["Name in links", <span class="mono" title="Short name (slug)">{info?.slug ?? "—"}</span>], ["Created", info?.createdAt ? fmtDate(info.createdAt) : "—"], ["Portal", s.portalHost || "—"], ["Your role", s.role]]} />
+            <KV keyWidth={100} rows={[["Name in links", <span class="mono" title="Short name used in links">{info?.slug ?? "—"}</span>], ["Created", info?.createdAt ? fmtDate(info.createdAt) : "—"], ["Portal", s.portalHost || "—"], ["Your role", s.role]]} />
           </Section>
         </div>
       </div>
