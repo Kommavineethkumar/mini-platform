@@ -22,7 +22,6 @@ const article = {
 let root: HTMLElement;
 let tabId: string;
 let sequence = 0;
-const button = (label: string) => root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
 // Reader mode waits under More… at rest; the bar only shows "Leave reader mode" while Reader is on.
 const moreRow = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('[aria-label="More"] [role="menuitem"]')].find((el) => el.textContent?.includes(text));
 const startReader = async () => {
