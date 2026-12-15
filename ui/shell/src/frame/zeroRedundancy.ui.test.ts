@@ -89,14 +89,16 @@ it("names a lone view once, in the band, and gives the band its controls", () =>
   expect(pane("t1").querySelector(".phead")).toBeNull();
   expect(pane("t1").getAttribute("aria-label")).toBe("Terminal · Session");
 
-  // The view's controls moved to the band with its name: the breadcrumb on the left is the name alone, the controls
-  // sit on the right, after the band's drag space.
+  // The view's controls moved to the band with its name: the breadcrumb is the name alone, and its menu (the title ▾) sits
+  // right after it on the left, before the band's drag space, so the right side keeps one ⋯.
   expect(crumb.querySelector("button")).toBeNull();
   const actions = root.querySelector<HTMLElement>(".topband .tb-view")!;
   // Simple first: the band shows View options alone; Pop out lives in that menu as Open in new window.
   expect(root.querySelectorAll('.topband [aria-label="Pop out"]')).toHaveLength(0);
   expect(root.querySelectorAll('.topband [aria-label="View options"]')).toHaveLength(1);
-  expect(root.querySelector(".topband .window-drag-space")!.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(crumb.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(actions.compareDocumentPosition(root.querySelector(".topband .window-drag-space")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(root.querySelector(".topband .tb-right .tb-view")).toBeNull();
   act(() => actions.querySelector<HTMLButtonElement>('[aria-label="View options"]')!.click());
   const menu = document.querySelector('[role="menu"][aria-label="View options"]')!;
   expect(menu.textContent).toContain("Open beside");

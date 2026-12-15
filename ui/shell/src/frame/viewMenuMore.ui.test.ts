@@ -3,6 +3,7 @@
 // pane open and the labs' rows added it ran to 12 or 13 rows; now the rows that place the view and Close stay, and the
 // less-used rows wait behind one More… row, which shows them in place and puts the keyboard on the first of them. Every row
 // stays reachable; a short menu is as before. Pressing More… opens, strikes, restores or grants nothing.
+// The declutter pass (frame/menuFold.ts) keeps at most 9 rows before More…: a split's Move left and Move right wait behind it too.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -39,7 +40,7 @@ const row = (text: string) => [...menu().querySelectorAll<HTMLElement>('[role="m
 const open = (item: ViewItem) => act(() => render(h(PaneMenu, { item, x: 0, y: 0, onClose }), root));
 
 /** The rows that wait behind More… with every lab on, in the order they show. */
-const REST = ["Move to Studio", "Pass this pane…", "What crossed", "Band steps aside…", "What Notes can touch", "Trust ledger for Notes", "Move to workspace…"];
+const REST = ["Move left", "Move right", "Move to Studio", "Pass this pane…", "What crossed", "Band steps aside…", "What Notes can touch", "Trust ledger for Notes", "Move to workspace…"];
 
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
@@ -72,7 +73,7 @@ describe("the View options menu keeps inside its budget", () => {
     labTouch.value = true; labPaper.value = true; labChromeOnDemand.value = true;
     open(pane("v1"));
     expect(rows()).toEqual([
-      "Open as full page", "Open beside", "Move left", "Move right", "Dock at the bottom", "Show in sidebar panel", "Open in new window",
+      "Open as full page", "Open beside", "Dock at the bottom", "Show in sidebar panel", "Open in new window",
       VIEW_MENU_MORE, "Close view", "Close and stop the app",
     ]);
     expect(rows().length).toBeLessThanOrEqual(VIEW_MENU_BUDGET);
@@ -86,9 +87,9 @@ describe("the View options menu keeps inside its budget", () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(row(VIEW_MENU_MORE)).toBeUndefined();
     const all = rows();
-    expect(all.slice(7, 7 + REST.length)).toEqual(REST);
+    expect(all.slice(5, 5 + REST.length)).toEqual(REST);
     expect(all.slice(-2)).toEqual(["Close view", "Close and stop the app"]);
-    expect(document.activeElement).toBe(row("Move to Studio"));
+    expect(document.activeElement).toBe(row("Move left"));
   });
 
   it("every moved row still works behind More…: Trust ledger for Notes opens the ledger's sheet over the pane", () => {
@@ -101,9 +102,10 @@ describe("the View options menu keeps inside its budget", () => {
     expect(paneTouchFor.value).toBeNull();
   });
 
-  it("lands on the first row that shows when no other window is open", () => {
+  it("lands on the first row that shows when no other window is open and the view is not split", () => {
     labTouch.value = true; labPaper.value = true; labChromeOnDemand.value = true;
     peerWindows.value = [];
+    layout.value = { mode: 1, items: [pane("v1")] } as never;
     open(pane("v1"));
     act(() => must(row(VIEW_MENU_MORE)).click());
     expect(document.activeElement).toBe(row("Pass this pane…"));
@@ -114,14 +116,14 @@ describe("the View options menu keeps inside its budget", () => {
     peerWindows.value = [];
     paneTrustLines.value = null;
     open(pane("v1"));
-    // 9 rows that place or close the view + What Notes can touch + Move to workspace… = 11: past the budget.
+    // 7 rows that place or close the view + Move left, Move right, What Notes can touch and Move to workspace… = 11: past the budget.
     expect(rows()).toEqual([
-      "Open as full page", "Open beside", "Move left", "Move right", "Dock at the bottom", "Show in sidebar panel", "Open in new window",
+      "Open as full page", "Open beside", "Dock at the bottom", "Show in sidebar panel", "Open in new window",
       VIEW_MENU_MORE, "Close view", "Close and stop the app",
     ]);
     act(() => must(row(VIEW_MENU_MORE)).click());
-    expect(rows().slice(7, 9)).toEqual(["What Notes can touch", "Move to workspace…"]);
-    expect(document.activeElement).toBe(row("What Notes can touch"));
+    expect(rows().slice(5, 9)).toEqual(["Move left", "Move right", "What Notes can touch", "Move to workspace…"]);
+    expect(document.activeElement).toBe(row("Move left"));
   });
 
   it("is as before when it fits: a split pane with fewer places to go, or a view alone on the stage", () => {
@@ -131,7 +133,7 @@ describe("the View options menu keeps inside its budget", () => {
     apps.value = [{ id: APP, manifest: { id: APP, name: "Notes", actions: ACTIONS, views: [{ id: "main", title: "Notes", slots: ["pane", "dock"] }] } } as never];
     open(pane("v1"));
     expect(row(VIEW_MENU_MORE)).toBeUndefined();
-    expect(rows()).toEqual(["Open beside", "Move left", "Move right", "Dock at the bottom", "Open in new window", "What Notes can touch", "Move to workspace…", "Close view", "Close and stop the app"]);
+    expect(rows()).toEqual(["Open beside", "Dock at the bottom", "Open in new window", "Move left", "Move right", "What Notes can touch", "Move to workspace…", "Close view", "Close and stop the app"]);
     act(() => render(null, root));
     labPaper.value = true; labChromeOnDemand.value = true;
     layout.value = { mode: 1, items: [pane("v1")] } as never;
@@ -145,6 +147,6 @@ describe("the View options menu keeps inside its budget", () => {
     peerWindows.value = [];
     open(pane("v1"));
     expect(row(VIEW_MENU_MORE)).toBeUndefined();
-    expect(rows()).toEqual(["Open as full page", "Open beside", "Move left", "Move right", "Dock at the bottom", "Show in sidebar panel", "Open in new window", "Move to workspace…", "Close view", "Close and stop the app"]);
+    expect(rows()).toEqual(["Open as full page", "Open beside", "Dock at the bottom", "Show in sidebar panel", "Open in new window", "Move left", "Move right", "Move to workspace…", "Close view", "Close and stop the app"]);
   });
 });

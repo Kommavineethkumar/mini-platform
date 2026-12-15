@@ -8,11 +8,16 @@ const act = (over: Partial<TopbarAction> = {}): TopbarAction => ({ id: "t", titl
 const def = (over: Record<string, unknown> = {}): ActionDef => ({ id: "notes.new.v1", title: "New note", sideEffect: "write", ...over } as unknown as ActionDef);
 
 describe("strip capacity", () => {
-  it("shows five wide, three medium, none (menu only) when narrow", () => {
-    expect(stripCapacity(1400)).toBe(5);
-    expect(stripCapacity(900)).toBe(3);
+  it("shows two wide, one medium, none (menu only) when narrow", () => {
+    expect(stripCapacity(1400)).toBe(2);
+    expect(stripCapacity(1100)).toBe(2);
+    expect(stripCapacity(1099)).toBe(1);
+    expect(stripCapacity(900)).toBe(1);
+    expect(stripCapacity(800)).toBe(1);
+    expect(stripCapacity(799)).toBe(0);
     expect(stripCapacity(600)).toBe(0);
-    expect(stripCapacity(1400, 2)).toBe(2);
+    expect(stripCapacity(1400, 5)).toBe(5);
+    expect(stripCapacity(900, 0)).toBe(0);
   });
 });
 
