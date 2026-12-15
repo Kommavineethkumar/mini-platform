@@ -2608,6 +2608,85 @@ describe("sends are reserved in storage before they go out, and kept unsent mess
     },
   );
 
+  const seededExplicitRestore = () => seededAdoption({ convId: undefined, fromConv: "chat-draft-reopen" });
+
+  it("P3843 a deliberate Restore does not mistake an unreadable draft for empty", async () => {
+    const { c, id, saved, exactHeld, requests } = await seededExplicitRestore();
+    await c.store.setDraft(id, "Newer saved wording");
+    const failure = new Error("Fixture saved draft read unavailable");
+    const read = vi.spyOn(c.store, "getDraft").mockRejectedValueOnce(failure).mockRejectedValueOnce(failure);
+    try {
+      await c.restoreRecovered(saved.id);
+      read.mockRestore();
+      await c.flushDrafts();
+      expect(c.state.conv?.id).toBe(id);
+      expect(await c.store.getDraft(id), "an unreadable draft must not be overwritten by Restore").toBe("Newer saved wording");
+      expect(exactHeld()).toMatchObject({ text: saved.text, attachments: saved.attachments, fromConv: id });
+      expect(exactHeld()?.owner).toBeUndefined();
+      expect(c.state.prefill).toBeUndefined();
+      expect(c.state.error).toContain("Could not check this chat’s draft");
+      expect(c.state.attachments).toEqual([]);
+      expect(requests).toEqual([]);
+    } finally { read.mockRestore(); await c.dispose(); }
+  });
+
+  it("P3843 a second pane saving during the last explicit Restore read keeps its newer words", async () => {
+    const { c, mini, id, saved, exactHeld, requests } = await seededExplicitRestore();
+    const other = new Controller(mini as never, c.init);
+    const get = c.store.getDraft.bind(c.store);
+    let entered!: () => void, release!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const paused = new Promise<void>(resolve => { release = resolve; });
+    const read = vi.spyOn(c.store, "getDraft").mockImplementationOnce(get).mockImplementationOnce(async key => {
+      const older = await get(key);
+      expect(older).toBe("");
+      entered();
+      await paused;
+      return older;
+    });
+    const restoring = c.restoreRecovered(saved.id);
+    try {
+      await started;
+      await other.store.setDraft(id, "A second pane's words");
+      release();
+      await restoring;
+      await c.flushDrafts();
+      expect(c.state.conv?.id).toBe(id);
+      expect(await c.store.getDraft(id), "the final empty read cannot authorize overwriting a concurrent draft").toBe("A second pane's words");
+      expect(exactHeld()).toMatchObject({ text: saved.text, attachments: saved.attachments, fromConv: id });
+      expect(exactHeld()?.owner).toBeUndefined();
+      expect(c.state.attachments).toEqual([]);
+      expect(c.state.prefill).toBeUndefined();
+      expect(requests).toEqual([]);
+    } finally { release(); await restoring; read.mockRestore(); await other.dispose(); await c.dispose(); }
+  });
+
+  it("P3843 an unsupported named-chat Restore refuses without a fallback write and can be retried", async () => {
+    const { c, mini, id, saved, exactHeld, requests } = await seededExplicitRestore();
+    const cap = mini.cap.bind(mini);
+    const exchange = vi.spyOn(mini, "cap").mockImplementation((kind, op, arg) =>
+      kind === "storage.kv" && op === "compareExchange" && arg.key === K.draft(id) ? Promise.resolve({}) : cap(kind, op, arg));
+    const set = vi.spyOn(mini.kv, "set");
+    try {
+      await c.restoreRecovered(saved.id);
+      await c.flushDrafts();
+      expect(await c.store.getDraft(id), "no unconditional Restore fallback on an unsupported CAS").toBe("");
+      expect(exactHeld()).toMatchObject({ text: saved.text, attachments: saved.attachments, fromConv: id });
+      expect(exactHeld()?.owner).toBeUndefined();
+      expect(c.state.attachments).toEqual([]);
+      expect(c.state.prefill).toBeUndefined();
+      exchange.mockRestore();
+      await c.restoreRecovered(saved.id);
+      await c.flushDrafts();
+      expect(await c.store.getDraft(id)).toBe(saved.text);
+      expect(exactHeld()).toMatchObject({ convId: id, text: "", attachments: saved.attachments, owner: me(c) });
+      expect(c.state.attachments).toEqual(saved.attachments);
+      expect(c.state.prefill).toMatchObject({ text: saved.text, readSaved: true });
+      expect(set.mock.calls.some(([key]) => key === K.draft(id))).toBe(false);
+      expect(requests).toEqual([]);
+    } finally { exchange.mockRestore(); set.mockRestore(); await c.dispose(); }
+  });
+
   it("words kept for a chat that has a different draft of its own are kept as a message of their own for that chat", async () => {
     const m = await make();
     expect(await m.c.send("hello")).toBe(true);

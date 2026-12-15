@@ -100,6 +100,23 @@ it.each(["stay on review", "move to Cancel"] as const)("keeps project Retry keyb
 });
 
 describe("composer drafts", () => {
+  it.each(["Restored words", "Another pane's newer words"] as const)(
+    "P3843 displays the last saved draft on explicit restore without writing: %s", async saved => {
+      const read = vi.fn().mockResolvedValueOnce("").mockResolvedValue(saved);
+      const c = {
+        followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
+        loadSkills: async () => {}, draftOf: read, saveDraft: vi.fn(), consumePrefill: vi.fn(),
+      };
+      const state = { conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off" };
+      await act(async () => render(<Composer c={c as never} s={state as never} />, root));
+      await act(async () => render(<Composer c={c as never}
+        s={{ ...state, prefill: { text: "Restored words", n: 1, readSaved: true } } as never} />, root));
+      await vi.waitFor(() => expect(c.consumePrefill).toHaveBeenCalledWith(1));
+      expect(textarea().value, "the renderer must display only the separately saved draft").toBe(saved);
+      expect(c.saveDraft, "the renderer must not write a restored prefill again").not.toHaveBeenCalled();
+    },
+  );
+
   it("appends a hand-off to the current draft and saves both", async () => {
     let draft = "";
     const consumed: number[] = [];

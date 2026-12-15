@@ -3238,18 +3238,21 @@ export class Controller {
    * Otherwise it stays whole under Unsent messages for that chat.
    */
   private async fillFromKept(id: string, convId: string, opts: Resolve = {}) {
-    // The chat's stored draft is read first and what is on screen checked after it, with nothing awaited between that
-    // check and what follows it: a switch to another chat made while the draft was read is seen, so the message is never
-    // put into the composer of a chat it was not kept for.
-    const busy = async () => {
-      const draft = await this.draftOf(convId).catch(() => "x");
-      return this.openId() !== convId || this.state.attachments.length > 0 || draft.trim() !== "";
+    const nav = this.navSeq, scope = this.graphContextKey();
+    const here = this.stillIn(this.mini.context?.workspace);
+    const current = () => here() && nav === this.navSeq && scope === this.graphContextKey() && this.openId() === convId;
+    const check = async () => {
+      const draft = await this.draftOf(convId, { requireReadable: true }).catch(() => undefined);
+      return !current() ? "moved" : draft === undefined ? "unavailable" : this.state.attachments.length || draft.trim() ? "busy" : "empty";
     };
-    const refuse = () => this.set({ error: this.openId() !== convId
+    const refuse = (reason: "moved" | "unavailable" | "busy" | "unconfirmed") => this.set({ error: !current() || reason === "moved"
       ? "Another chat was opened before the kept message could be restored, so it stays under Unsent messages for its own chat."
+      : reason === "unavailable" ? "Could not check this chat’s draft. The message stays under Unsent messages."
+      : reason === "unconfirmed" ? "Could not confirm that this chat’s draft was still empty. The message stays under Unsent messages."
       : "Empty this chat's composer and remove its attachments before restoring the message kept for it." });
-    if (await busy()) {
-      refuse();
+    const first = await check();
+    if (first !== "empty") {
+      refuse(first);
       return;
     }
     let got: Awaited<ReturnType<UnsentStore["claim"]>>;
@@ -3264,13 +3267,28 @@ export class Controller {
       return;
     }
     const rec = got.rec;
-    // Something typed, attached or opened while storage answered wins: the message is let go again, whole, for this chat.
+    const keepWhole = () => this.unsent.release(rec.id, { kind: rec.kind, text: rec.text, attachments: rec.attachments,
+      fromConv: convId, reviewedModelRoute: rec.reviewedModelRoute, lostImages: rec.lostImages });
     const rev = this.draftRevs.get(convId);
-    if (await busy() || this.draftRevs.get(convId) !== rev) {
-      this.unsent.release(rec.id, { kind: rec.kind, text: rec.text, attachments: rec.attachments, fromConv: convId,
-        reviewedModelRoute: rec.reviewedModelRoute, ...(rec.lostImages ? { lostImages: rec.lostImages } : {}) });
-      refuse();
+    const sameComposer = () => current() && this.draftRevs.get(convId) === rev && this.state.attachments.length === 0;
+    const second = await check();
+    if (second !== "empty" || !sameComposer()) {
+      keepWhole();
+      refuse(second === "empty" ? "busy" : second);
       return;
+    }
+    const words = !!rec.text.trim();
+    const writeDraft = words && !rec.reviewedModelRoute;
+    if (writeDraft) {
+      const saved = await this.chainDraftWrite(convId, async () => {
+        if (!sameComposer() || this.pendingDrafts.has(convId)) return false;
+        return this.store.setDraftIfAbsent(convId, rec.text);
+      }).catch(() => false);
+      if (!saved || !sameComposer()) {
+        keepWhole();
+        refuse("unconfirmed");
+        return;
+      }
     }
     // Its record becomes the chat's (an empty composer's old record, if any, has nothing worth keeping).
     const old = this.chatRecs.get(convId);
@@ -3279,8 +3297,8 @@ export class Controller {
     this.rememberRecoveredModel(rec);
     const { attachments, lostImages } = usable(rec);
     if (lostImages) this.imageLoss.set(rec.id, lostImages);
-    if (rec.text.trim() && !rec.reviewedModelRoute) this.storeBoundText(convId, rec.text);
-    this.set({ attachments, ...(rec.text.trim() ? { prefill: { text: rec.text, n: (this.state.prefill?.n ?? 0) + 1 } } : {}) });
+    this.set({ attachments, ...(words ? { prefill: { text: rec.text, n: (this.state.prefill?.n ?? 0) + 1,
+      ...(writeDraft ? { readSaved: true } : {}) } } : {}) });
     if (rec.kind === "sending") this.note("This message may already have been sent: check the chat before sending it again.");
     void this.unsent.schedule(0);
   }
