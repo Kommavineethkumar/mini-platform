@@ -347,6 +347,47 @@ describe("sending the queue from the Changes pane", () => {
     expect(p.pinContext).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["refresh", "all comments"], ["refresh", "this file"],
+    ["scope switch", "all comments"], ["scope switch", "this file"],
+  ] as const)("does not send review notes from old paint after a %s: %s", async (change, target) => {
+    const byFile = target === "this file";
+    reviewNoteQueues.update(key, () => queue({ text: "Confirm the reviewed fixture" }, ...(byFile ? [{ path: "b.ts", text: "Leave the second file pending" }] : [])));
+    const p = pane();
+    await open(p);
+    const read = p.c.gitPatch.bind(p.c);
+    const updated: Awaited<ReturnType<Controller["gitPatch"]>> = {
+      patchHash: "h2", files: [], patch: null, truncated: false, additions: 0, deletions: 0, staged: false, base: null,
+    };
+    let finish!: (patch: typeof updated) => void;
+    const pending = new Promise<typeof updated>((resolve) => { finish = resolve; });
+    const check = vi.spyOn(p.c, "gitPatch").mockImplementation((scope, path, dest) =>
+      path === "src/a.ts" ? pending : read(scope, path, dest));
+    const trigger = must(change === "refresh" ? byLabel("Refresh changes") : byText("Staged"));
+    const send = () => byFile ? byLabel("Send 1 comments on src/a.ts to agent") : byText("Send 1 comments to agent");
+    try {
+      const old = must(send()) as HTMLButtonElement;
+      expect(old.disabled).toBe(false);
+      await act(() => { trigger.click(); old.click(); });
+      expect(p.pinContext, "old Send must not pin while the new diff is unchecked").not.toHaveBeenCalled();
+      expect(reviewNoteQueues.get(key)[0]?.sentAt).toBeUndefined();
+      await vi.waitFor(() => expect(check.mock.calls.some(([, path]) => path === "src/a.ts")).toBe(true));
+      expect((send() as HTMLButtonElement | undefined)?.disabled).toBe(true);
+
+      await act(async () => { finish(updated); await pending; });
+      await vi.waitFor(() => expect((send() as HTMLButtonElement | undefined)?.disabled).toBe(false));
+      expect(status()).toContain("1 stale");
+      expect(p.pinContext).not.toHaveBeenCalled();
+      await click(send());
+      await settled();
+      expect(p.pinContext).toHaveBeenCalledTimes(1);
+      expect(p.pinContext.mock.calls[0]?.[0].content).toContain('"stale": true');
+      expect(p.pinContext.mock.calls[0]?.[0].content).toContain("Confirm the reviewed fixture");
+      expect(p.pinContext.mock.calls[0]?.[0].content).not.toContain("Leave the second file pending");
+      expect(reviewNoteQueues.get(key).map(n => n.sentAt !== undefined)).toEqual(byFile ? [true, false] : [true]);
+    } finally { finish(updated); check.mockRestore(); }
+  });
+
   it("reads each noted file's patch once, however many notes it has", async () => {
     reviewNoteQueues.update(key, () => queue({}, { line: 5 }, { line: 8 }, { path: "b.ts" }));
     const p = pane();
