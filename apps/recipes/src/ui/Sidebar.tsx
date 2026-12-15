@@ -8,6 +8,8 @@ import { useData } from "./parts";
 import { useSidebarRows } from "./sidebarRows";
 
 const openMain = (params: Record<string, unknown>) => mini.ui.openView({ view: "main", params });
+/** The panel shows at most this many rows at rest; the rest are one "N more" press away, in place. */
+const LIMIT = 10;
 
 export function Sidebar() {
   const d = useData();
@@ -38,29 +40,42 @@ export function Sidebar() {
     finally { running.current.delete(r.id); if (active.current) setBusy(new Set(running.current)); }
   };
 
+  // Routines take up to 5 rows and recipes fill the rest (at least 3); a running recipe always shows. Data order is kept.
+  const [showAllRoutines, setShowAllRoutines] = useState(false);
+  const [showAllRecipes, setShowAllRecipes] = useState(false);
+  const routineCount = d.routines?.length ?? 0;
+  const cut = routineCount + (d.recipes?.length ?? 0) > LIMIT;
+  const routineCap = Math.min(routineCount, 5);
+  const routineRows = d.routines && cut && !showAllRoutines ? d.routines.slice(0, routineCap) : d.routines;
+  const recipeCap = Math.max(3, LIMIT - routineCap);
+  const recipeRows = d.recipes && cut && !showAllRecipes ? d.recipes.filter((r, i) => i < recipeCap || busy.has(r.id)) : d.recipes;
+  const more = (hidden: number, show: () => void) => hidden > 0 && (
+    <div class="item"><button type="button" class="t rc-sub" onClick={show}>{hidden} more</button></div>
+  );
+
   return (
     <div class="rc-side mini-root">
       <div class="scroll" data-mini-region="sidebar" data-mini-region-label="Routines and recipes">
-        <div class="sec">Routines</div>
+        {(routineRows === null || routineRows.length > 0 || d.routineError) && <div class="sec">Routines</div>}
         {d.routineError && <div class="rc-err" role="alert">{d.routineError}</div>}
-        {d.routines === null ? <div style={{ padding: "var(--sp-2)" }}><Skeleton height={10} /></div> : d.routines.length === 0 ? (
-          !d.routineError && <div class="rc-sub" style={{ padding: "var(--sp-05) var(--sp-2) var(--sp-15)" }}>None yet. Make one from a recipe.</div>
-        ) : d.routines.map((r) => (
+        {routineRows === null ? <div style={{ padding: "var(--sp-2)" }}><Skeleton height={10} /></div> : routineRows.map((r) => (
           <div class="item" key={r.id}>
             <Icon name="clock" size={12} color="var(--muted)" />
             <button type="button" class="t" onClick={() => openMain({ tab: "routines", routineId: r.id })}>{r.label}</button>
             <span class="w" title={r.history[0] ? `Last run: ${r.history[0].note ?? r.history[0].summary}` : undefined}>{r.enabled ? (r.host?.nextAt ? formatWhen(r.host.nextAt, tz, Date.now(), r.schedule.timeZone).replace(/^Today /, "") : "") : "Paused"}</span>
           </div>
         ))}
+        {routineRows && more(routineCount - routineRows.length, () => setShowAllRoutines(true))}
         <div class="sec">Recipes</div>
         {d.error && <div class="rc-err" role="alert">{d.error}</div>}
-        {d.recipes === null ? <div style={{ padding: "var(--sp-2)" }}><Skeleton height={10} /></div> : d.recipes.length === 0 ? !d.error && <Empty icon="wand" title="No recipes" /> : d.recipes.map((r) => (
+        {recipeRows === null ? <div style={{ padding: "var(--sp-2)" }}><Skeleton height={10} /></div> : recipeRows.length === 0 ? !d.error && <Empty icon="wand" title="No recipes" /> : recipeRows.map((r) => (
           <div class="item" key={r.id}>
             <Icon name={r.icon || appInfo(r.apps[0] ?? "").icon} size={12} color="var(--muted)" />
             <button type="button" class="t" onClick={() => openMain({ recipeId: r.id })} title={r.description}>{r.title}</button>
             <IconButton icon="play" label={`Run ${r.title}`} onClick={() => void run(r)} disabled={busy.has(r.id)} size={13} />
           </div>
         ))}
+        {recipeRows && more((d.recipes?.length ?? 0) - recipeRows.length, () => setShowAllRecipes(true))}
       </div>
     </div>
   );
