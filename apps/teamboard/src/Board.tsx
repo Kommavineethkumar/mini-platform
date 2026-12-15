@@ -1476,7 +1476,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       </Dialog>}
       {data && settingsOpen && <BoardSettings api={api} data={data} today={today} onClose={() => setSettingsOpen(false)} onSaved={() => void load()} />}
       {msManager && data && (
-        <MilestoneManager milestones={milestones} readError={milestoneError} retrying={retryingMilestones} onRetry={() => void retryMilestones()} tasks={tasks} doneColumn={doneColumn} api={api} canWrite={can.write} focus={msManager.focus}
+        <MilestoneManager milestones={milestones} shared={!personal} readError={milestoneError} retrying={retryingMilestones} onRetry={() => void retryMilestones()} tasks={tasks} doneColumn={doneColumn} api={api} canWrite={can.write} focus={msManager.focus}
           onClose={() => setMsManager(null)} onChanged={() => void load(true)} onOpenTask={(t) => { setMsManager(null); setOpenId(t.id); }} />
       )}
       {completion && completion.request.api === api && (

@@ -12,8 +12,9 @@ export { ProgressMark };
  * Milestones of the board, in one sheet: the list, and a form to add or change one. `focus` opens a milestone (or "new")
  * straight away, for a click on the timeline.
  */
-export function MilestoneManager({ milestones, readError, retrying, onRetry, tasks, doneColumn, api, canWrite, focus, onClose, onChanged, onOpenTask }: {
-  milestones: Milestone[]; readError?: string | null; retrying?: boolean; onRetry?: () => void; tasks: Task[]; doneColumn: string | undefined; api: BoardApi; canWrite: boolean; focus?: string | "new" | null;
+export function MilestoneManager({ milestones, readError, retrying, onRetry, shared, tasks, doneColumn, api, canWrite, focus, onClose, onChanged, onOpenTask }: {
+  milestones: Milestone[]; readError?: string | null; retrying?: boolean; onRetry?: () => void; shared?: boolean;
+  tasks: Task[]; doneColumn: string | undefined; api: BoardApi; canWrite: boolean; focus?: string | "new" | null;
   onClose: () => void; onChanged: () => void; onOpenTask: (t: Task) => void;
 }) {
   const [editing, setEditing] = useState<string | "new" | null>(focus ?? null);
@@ -27,6 +28,7 @@ export function MilestoneManager({ milestones, readError, retrying, onRetry, tas
   if (editing && (editing === "new" || current || missing)) {
     return (
       <MilestoneForm key={editing} milestone={current} missing={missing} tasks={tasks} doneColumn={doneColumn} api={api} canWrite={canWrite}
+        readError={shared ? readError : undefined} retrying={shared ? retrying : undefined} onRetry={shared ? onRetry : undefined}
         onBack={() => setEditing(null)} onClose={onClose} onChanged={onChanged} onOpenTask={onOpenTask} />
     );
   }
@@ -63,8 +65,9 @@ export function MilestoneManager({ milestones, readError, retrying, onRetry, tas
   );
 }
 
-function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, onBack, onClose, onChanged, onOpenTask }: {
+function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, readError, retrying, onRetry, onBack, onClose, onChanged, onOpenTask }: {
   milestone: Milestone | null; missing: boolean; tasks: Task[]; doneColumn: string | undefined; api: BoardApi; canWrite: boolean;
+  readError?: string | null; retrying?: boolean; onRetry?: () => void;
   onBack: () => void; onClose: () => void; onChanged: () => void; onOpenTask: (t: Task) => void;
 }) {
   const [draft, setDraft] = useState(() => ({
@@ -73,6 +76,9 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
   }));
   const targetMissing = useRef(missing);
   targetMissing.current = missing;
+  const unconfirmed = !!milestone && (!!readError || !!retrying);
+  const readUnconfirmed = useRef(unconfirmed);
+  readUnconfirmed.current = unconfirmed;
   const initialDraft = useRef(draft);
   const currentDraft = useRef(draft);
   const edit = (patch: Partial<typeof draft>) => {
@@ -216,11 +222,11 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
   const fieldValue = (value: string | null, field: string) => value || (field === "target date" ? "No target date" : "Empty");
   const canSave = (value: typeof draft) => !!value.title.trim() && (!milestone || Object.keys(changes(value)).length > 0);
   const fieldsLocked = missing || !canWrite || saving || !!confirmDelete || !!discard;
-  const ready = !missing && canSave(draft) && !saving && !composingField;
+  const ready = !missing && !unconfirmed && canSave(draft) && !saving && !composingField;
 
   const save = async () => {
     const submitted = currentDraft.current;
-    if (!active.current || !canWrite || targetMissing.current || composing.current || !canSave(submitted) || operation.current) return;
+    if (!active.current || !canWrite || targetMissing.current || readUnconfirmed.current || composing.current || !canSave(submitted) || operation.current) return;
     const patch = changes(submitted);
     if (conflicts(patch).length) {
       setError(null);
@@ -287,6 +293,13 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
         }>
         <div class="sheet-body">
           {missing && <p role="status">This milestone is no longer on the board. You can copy your draft before leaving.</p>}
+          {unconfirmed && <div>
+            {readError && <ErrorNote error={`Could not confirm the current milestone. ${readError}`} />}
+            {canWrite && <p role="status">You can keep editing. Check the milestone before saving.</p>}
+            {onRetry && <Button size="sm" disabled={retrying || saving} onClick={() => {
+              if (active.current && !operation.current && readUnconfirmed.current && !retrying) onRetry();
+            }}>{retrying ? "Checking milestones…" : "Retry milestones"}</Button>}
+          </div>}
           <div class="kv">
             <label for="ms-title">Title</label>
             <input id="ms-title" class="inp" value={title} maxLength={120} readOnly={fieldsLocked} placeholder="Release 1.4" ref={milestone || missing ? undefined : focusOnMount}

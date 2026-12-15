@@ -80,6 +80,79 @@ it.each(["missing", "different", "exact"] as const)("checks the milestone edit r
   }
 });
 
+it.each(["shared different field", "shared same field", "personal"] as const)(
+  "preserves milestone edits and requires a current shared read after a failed refresh: %s", async scenario => {
+    const root = document.body.appendChild(document.createElement("div"));
+    const initial: Milestone = { id: "one", title: "Milestone title", status: "open", dueDate: null };
+    const draft = "My planned title";
+    const conflict = scenario === "shared same field";
+    const current: Milestone = { ...initial, ...(conflict ? { title: "Team's renamed milestone" } : { dueDate: "2040-04-05" }) };
+    const save = vi.fn<BoardApi["updateMilestone"]>(async () => ({ ...current, title: draft }));
+    const create = vi.fn<BoardApi["createMilestone"]>(), remove = vi.fn<BoardApi["deleteMilestone"]>();
+    const api = { ...boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" }),
+      updateMilestone: save, createMilestone: create, deleteMilestone: remove };
+    const changed = vi.fn(), retry = vi.fn();
+    const shared = scenario !== "personal";
+    const failed = "Could not load the current milestone list";
+    const show = (milestone: Milestone, readError?: string, retrying?: boolean) => act(() => render(
+      <MilestoneManager milestones={[milestone]} tasks={[]} doneColumn={undefined} api={api} canWrite focus="one"
+        onClose={() => {}} onChanged={changed} onOpenTask={() => {}} onRetry={retry} readError={readError} retrying={retrying}
+        {...{ shared }} />, root));
+    const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+
+    try {
+      await show(initial);
+      const input = must(root.querySelector<HTMLInputElement>("#ms-title"));
+      await act(() => { input.value = draft; input.dispatchEvent(new Event("input", { bubbles: true })); });
+      const oldSave = must(button("Save"));
+      await show(initial, failed);
+      expect(input.value).toBe(draft);
+      expect(input.readOnly).toBe(false);
+      if (!shared) {
+        expect(button("Retry milestones")).toBeUndefined();
+        expect(oldSave.disabled).toBe(false);
+        await act(() => oldSave.click());
+        expect(save).toHaveBeenCalledExactlyOnceWith(initial.id, { title: draft });
+        expect(changed).toHaveBeenCalledTimes(1);
+        expect(retry).not.toHaveBeenCalled();
+        return;
+      }
+
+      expect(root.textContent).toContain(failed);
+      expect(oldSave.disabled).toBe(true);
+      await act(() => { oldSave.click(); must(button("Retry milestones")).click(); });
+      expect(retry).toHaveBeenCalledTimes(1);
+      await show(initial, failed, true);
+      const pending = must(button("Checking milestones…"));
+      expect(pending.disabled).toBe(true);
+      await act(() => { pending.click(); pending.click(); oldSave.click(); });
+      expect(retry).toHaveBeenCalledTimes(1);
+      expect(save).not.toHaveBeenCalled();
+      expect(input.value).toBe(draft);
+
+      await show(current);
+      expect(root.textContent).not.toContain(failed);
+      expect(input.value).toBe(draft);
+      expect(save).not.toHaveBeenCalled();
+      await act(() => must(button("Save")).click());
+      if (conflict) {
+        expect(root.textContent).toContain(current.title);
+        expect(input.value).toBe(draft);
+        expect(save).not.toHaveBeenCalled();
+        expect(changed).not.toHaveBeenCalled();
+      } else {
+        expect(save).toHaveBeenCalledExactlyOnceWith(initial.id, { title: draft });
+        expect(changed).toHaveBeenCalledTimes(1);
+      }
+      expect(create).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
+    } finally {
+      await act(() => render(null, root));
+      root.remove();
+    }
+  },
+);
+
 it("saves the current milestone fields together even before repaint", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const milestone: Milestone = { id: "one", title: "Early title", description: "Early notes", dueDate: "2040-04-05", status: "open" };
