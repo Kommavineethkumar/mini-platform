@@ -155,7 +155,7 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, r
   }, [api, milestone, missing, saving, confirmDelete, discard, composingField]);
   const deleteReview = (m: Milestone) => JSON.stringify([m.id, m.title, m.description ?? "", m.dueDate ?? null, m.status]);
   const openDelete = () => {
-    if (!active.current || !milestone || targetMissing.current || operation.current) return;
+    if (!active.current || !milestone || targetMissing.current || readUnconfirmed.current || operation.current) return;
     operation.current = Symbol();
     setConfirmDelete({ token: operation.current, review: deleteReview(milestone), title: milestone.title });
   };
@@ -164,7 +164,7 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, r
     operation.current = undefined;
     setConfirmDelete(undefined);
   };
-  useLayoutEffect(() => { if (missing && confirmDelete) cancelDelete(); }, [missing, confirmDelete]);
+  useLayoutEffect(() => { if ((missing || unconfirmed) && confirmDelete) cancelDelete(); }, [missing, unconfirmed, confirmDelete]);
   const begin = () => {
     writeActive.current = true; operation.current = "write"; setSaving(true); setError(null); setComparing(false);
   };
@@ -262,7 +262,7 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, r
     } catch (e) { if (active.current) setError(explain(e)); } finally { end(); }
   };
   const remove = async () => {
-    if (!active.current || !canWrite || !milestone || targetMissing.current || !confirmDelete || operation.current !== confirmDelete.token) return;
+    if (!active.current || !canWrite || !milestone || targetMissing.current || readUnconfirmed.current || !confirmDelete || operation.current !== confirmDelete.token) return;
     if (deleteReview(milestone) !== confirmDelete.review) {
       cancelDelete();
       setError("Milestone changed. Review it again before deleting.");
@@ -285,7 +285,7 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, r
         sub={p ? <ProgressMark done={p.done} total={p.total} /> : undefined}
         footer={
           <>
-            {milestone && canWrite && <Button kind="danger" icon="trash" onClick={openDelete} disabled={saving || !!discard}>Delete</Button>}
+            {milestone && canWrite && <Button kind="danger" icon="trash" onClick={openDelete} disabled={unconfirmed || saving || !!discard}>Delete</Button>}
             <span class="grow" />
             <Button onClick={() => leave(() => onBack)} disabled={(saving && !missing) || !!discard}>Back</Button>
             {canWrite && <Button kind="primary" onClick={() => void save()} disabled={!ready || !!confirmDelete || !!discard}>{saving ? "Saving…" : milestone || missing ? "Save" : "Add milestone"}</Button>}
@@ -295,7 +295,7 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, r
           {missing && <p role="status">This milestone is no longer on the board. You can copy your draft before leaving.</p>}
           {unconfirmed && <div>
             {readError && <ErrorNote error={`Could not confirm the current milestone. ${readError}`} />}
-            {canWrite && <p role="status">You can keep editing. Check the milestone before saving.</p>}
+            {canWrite && <p role="status">You can keep editing. Check the milestone before saving or deleting.</p>}
             {onRetry && <Button size="sm" disabled={retrying || saving} onClick={() => {
               if (active.current && !operation.current && readUnconfirmed.current && !retrying) onRetry();
             }}>{retrying ? "Checking milestones…" : "Retry milestones"}</Button>}

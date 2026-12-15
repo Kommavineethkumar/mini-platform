@@ -479,6 +479,89 @@ it.each([
   } finally { await act(() => render(null, root)); root.remove(); }
 });
 
+it.each(["failed before review", "failed after review", "retrying after review", "personal"] as const)(
+  "requires a current milestone before deleting from the reviewed editor: %s", async phase => {
+    const root = document.body.appendChild(document.createElement("div"));
+    const original: Milestone = { id: "one", title: "Design review", description: "Original notes", dueDate: null, status: "open" };
+    const neighbor: Milestone = { ...original, id: "another" };
+    const teammate: Milestone = { ...original, title: "Teammate’s updated review", dueDate: "2040-04-05" };
+    const privateDraft = "A private milestone draft";
+    const failed = "Fixture: milestone read failed";
+    const deleteMilestone = vi.fn<BoardApi["deleteMilestone"]>(async () => ({ ok: true }));
+    const request = vi.fn();
+    const api = { ...boardApi({ request }, { account: "acct", workspace: "work", project: "proj" }), deleteMilestone };
+    const retry = vi.fn(), changed = vi.fn();
+    const show = (visible: Milestone, readError?: string, retrying?: boolean) => act(() => render(
+      <MilestoneManager milestones={[visible, neighbor]} tasks={[]} doneColumn={undefined} api={api} canWrite focus="one"
+        shared={phase !== "personal"} {...{ readError, retrying }} onRetry={retry} onChanged={changed}
+        onClose={() => {}} onOpenTask={() => {}} />, root));
+    const dialog = () => root.querySelector('[role="dialog"][aria-label="Delete this milestone?"]');
+    const button = (where: ParentNode, label: string) => must([...where.querySelectorAll("button")].find(b => b.textContent?.trim() === label), label);
+    const openDelete = () => button(must(root.querySelector(".mini-sheet")), "Delete");
+    const click = (element: HTMLElement) => { element.dispatchEvent(new MouseEvent("click", { bubbles: true })); };
+
+    try {
+      await show(original);
+      const title = must(root.querySelector<HTMLInputElement>("#ms-title"));
+      await act(() => { title.value = privateDraft; title.dispatchEvent(new Event("input", { bubbles: true })); });
+      const oldOpener = openDelete();
+      let oldConfirm: HTMLButtonElement | undefined;
+      if (phase !== "failed before review") {
+        await act(() => oldOpener.click());
+        expect(dialog()?.textContent).toContain(original.title);
+        oldConfirm = button(must(dialog()), "Delete");
+      }
+      if (phase === "retrying after review") await show(original, undefined, true);
+      else await show(original, failed);
+
+      if (phase === "personal") {
+        expect(dialog()?.textContent).toContain(original.title);
+        await act(() => click(must(oldConfirm)));
+        expect(deleteMilestone).toHaveBeenCalledExactlyOnceWith(original.id);
+        expect(changed).toHaveBeenCalledTimes(1);
+        expect(retry).not.toHaveBeenCalled();
+        expect(request).not.toHaveBeenCalled();
+        return;
+      }
+
+      // A real teammate may already have changed this exact milestone while this view still has
+      // the old row. Retry is the only ordinary read that will confirm the new row in this fixture.
+      if (oldConfirm) await act(() => click(must(oldConfirm)));
+      else {
+        await act(() => click(oldOpener));
+        const staleDialog = dialog();
+        if (staleDialog) await act(() => click(button(staleDialog, "Delete")));
+      }
+      expect(deleteMilestone, "a known unconfirmed milestone must not be deleted").not.toHaveBeenCalled();
+      expect(openDelete().disabled).toBe(true);
+      expect(dialog()).toBeNull();
+      expect(title.value).toBe(privateDraft);
+      expect(title.readOnly).toBe(false);
+      if (phase === "retrying after review") {
+        expect(button(root, "Checking milestones…").disabled).toBe(true);
+        expect(retry).not.toHaveBeenCalled();
+      } else {
+        await act(() => button(root, "Retry milestones").click());
+        expect(retry).toHaveBeenCalledTimes(1);
+        await show(original, failed, true);
+        expect(deleteMilestone).not.toHaveBeenCalled();
+      }
+
+      await show(teammate);
+      if (oldConfirm) await act(() => click(must(oldConfirm)));
+      expect(dialog()).toBeNull();
+      expect(title.value).toBe(privateDraft);
+      expect(deleteMilestone).not.toHaveBeenCalled();
+      await act(() => openDelete().click());
+      expect(dialog()?.textContent).toContain(teammate.title);
+      await act(() => button(must(dialog()), "Delete").click());
+      expect(deleteMilestone).toHaveBeenCalledExactlyOnceWith(original.id);
+      expect(changed).toHaveBeenCalledTimes(1);
+      expect(request).not.toHaveBeenCalled();
+    } finally { await act(() => render(null, root)); root.remove(); }
+  },
+);
+
 it("requires a fresh delete review after a teammate changes the milestone", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   let latest: Milestone = { id: "one", title: "Original milestone", description: "Original notes", dueDate: null, status: "open" };
