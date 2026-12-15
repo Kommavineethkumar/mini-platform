@@ -312,6 +312,17 @@ pub struct DynamicPolicy {
     pub ram_critical: bool,
 }
 
+/// How far [`CefRuntime::enforce_live_budget`] may reach for room among hidden, uninspected tabs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EvictReach {
+    /// Spares agent tabs, keep-alive (audible, form-dirty) tabs and tabs waiting on a script dialog.
+    Normal,
+    /// The governor saw critical RAM: agent and keep-alive tabs may sleep, a tab waiting on a dialog still stays.
+    RamCritical,
+    /// The system's critical memory signal: every hidden, uninspected tab may sleep.
+    SystemCritical,
+}
+
 /// Compute the live-tab cap, memory trim level, and adaptive FPS directly from live free RAM and CPU load.
 /// - Expands live tabs when RAM and CPU have plenty of headroom (even on 1 GB machines viewing light pages).
 /// - Clamps down to 1 (active visible tab only) immediately when RAM > 88% (or < 160 MB free).
@@ -1578,7 +1589,8 @@ impl CefRuntime {
         let prev_pressure = self.last_pressure.swap(desired.trim_level, Ordering::Relaxed);
 
         let evicted = if self.live_count.load(Ordering::Relaxed) > next_cap {
-            self.enforce_live_budget(next_cap, None, desired.ram_critical)
+            let reach = if desired.ram_critical { EvictReach::RamCritical } else { EvictReach::Normal };
+            self.enforce_live_budget(next_cap, None, reach)
         } else {
             0
         };
@@ -2106,7 +2118,12 @@ impl CefRuntime {
                     }
                     "loading" => t.loading = true,
                     "loaded" | "loadError" => t.loading = false,
-                    // The browser ended on its own, and the helper let go of its dialogs with it.
+                    // The browser ended on its own, and the helper let go of its dialogs with it. A late `closed` from
+                    // an old browser could in theory land after the tab was revived under the same id (the helper only
+                    // sends it for a browser that ended by itself, and events come in socket order, so the window is
+                    // tiny). That is accepted: the helper's `ls_on_before_close` cancels held dialogs by page id too, so
+                    // the revived page's script is released with "no" on that side and dropping its requests here keeps
+                    // both sides agreeing. Nothing is left waiting with no card, and a late answer gets "not found".
                     "closed" => t.forget_prompts(),
                     _ => {}
                 }
@@ -2141,9 +2158,16 @@ impl CefRuntime {
 
     /// Evict the least-recently-used hidden `Live` CEF tabs until live count is <= `target_live`.
     /// Strictly O(live_tabs) (2–16 items) regardless of whether 500 or 5,000+ tabs are open!
-    /// Never evicts visible tabs or inspected tabs, and spares agent and keep-alive (audible, form-dirty) tabs unless
-    /// `ram_critical`. Tells each owning app with a `hibernated` webview event. Returns how many tabs were hibernated.
-    fn enforce_live_budget(&self, target_live: usize, exclude_id: Option<&str>, ram_critical: bool) -> usize {
+    /// Never evicts visible tabs or inspected tabs. Agent and keep-alive (audible, form-dirty) tabs are spared unless
+    /// RAM is critical. Tells each owning app with a `hibernated` webview event. Returns how many tabs were hibernated.
+    ///
+    /// A tab with a script dialog open is waiting on a person, not idle: putting it to sleep would close the browser,
+    /// which cancels the held dialog (the page's `alert`/`confirm`/`prompt` silently gets "no") and drops the card the
+    /// person has not seen yet. So it is skipped unless `reach` is [`EvictReach::SystemCritical`], which only the
+    /// system's critical memory signal uses ([`Self::on_memory_pressure`]): there the whole machine is short of memory,
+    /// and the page's state is lost with its renderer either way. The resource governor never goes that far, because a
+    /// page blocked on a dialog uses no CPU and does not grow.
+    fn enforce_live_budget(&self, target_live: usize, exclude_id: Option<&str>, reach: EvictReach) -> usize {
         if self.live_count.load(Ordering::Relaxed) <= target_live {
             return 0;
         }
@@ -2160,8 +2184,9 @@ impl CefRuntime {
                     continue;
                 }
                 if let Some(t) = pool.tabs.get(id) {
-                    let spared = !ram_critical && (t.agent || t.keep_alive);
-                    if t.lifecycle == TabLifecycle::Live && !t.visible && !t.inspected && !spared {
+                    let spared = reach == EvictReach::Normal && (t.agent || t.keep_alive);
+                    let waiting = reach != EvictReach::SystemCritical && t.auto.as_ref().is_some_and(|a| a.dialog_open());
+                    if t.lifecycle == TabLifecycle::Live && !t.visible && !t.inspected && !spared && !waiting {
                         candidates.push((t.last_active_seq, id.clone(), t.page_key));
                     }
                 }
@@ -2216,7 +2241,8 @@ impl CefRuntime {
 
     /// On warning, trim rendering resources and let the Browser choose idle pages
     /// with access to activity, audio and form state. Critical pressure still
-    /// evicts every hidden, uninspected browser, even if the app is unresponsive.
+    /// evicts every hidden, uninspected browser, even if the app is unresponsive,
+    /// and even one with a script dialog open (see [`Self::enforce_live_budget`]).
     pub fn on_memory_pressure(&self, level: &str) -> usize {
         let trim_code = match level {
             "critical" => 2,
@@ -2226,7 +2252,7 @@ impl CefRuntime {
         if let Some(h) = self.helper.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             h.send_bin(encode_bin_cmd(CEF_BIN_MEM_TRIM, trim_code, 0, 0, 0, 0, 0, 0, 0));
         }
-        if trim_code == 2 { self.enforce_live_budget(0, None, true) } else { 0 }
+        if trim_code == 2 { self.enforce_live_budget(0, None, EvictReach::SystemCritical) } else { 0 }
     }
 
     /// Spawn the underlying CEF browser & surface for a newly live or revived tab.
@@ -2281,7 +2307,7 @@ impl CefRuntime {
             return Ok(None);
         }
         // Make room inside the dynamic RAM+CPU live pool before materializing this tab.
-        self.enforce_live_budget(max_live.saturating_sub(1), Some(id), false);
+        self.enforce_live_budget(max_live.saturating_sub(1), Some(id), EvictReach::Normal);
         let presenter = self.presenter();
         self.materialize_tab(id, &snap, &window, &helper, presenter.as_ref())?;
         {
@@ -2328,7 +2354,7 @@ impl CefRuntime {
             TabLifecycle::Hibernated
         } else {
             if live_now >= max_live {
-                self.enforce_live_budget(max_live.saturating_sub(1), None, false);
+                self.enforce_live_budget(max_live.saturating_sub(1), None, EvictReach::Normal);
             }
             TabLifecycle::Live
         };
@@ -4292,7 +4318,24 @@ mod tests {
             let auto = auto_of_tab(&rig.rt, "cef_1");
             rig.rt.pool.lock().unwrap().tabs.get_mut("cef_1").unwrap().visible = false;
             rig.rt.live_count.store(1, Ordering::Relaxed);
-            assert_eq!(rig.rt.enforce_live_budget(0, None), 1);
+            assert_eq!(rig.rt.enforce_live_budget(0, None, EvictReach::SystemCritical), 1);
+            assert_eq!(auto.pending_of(PromptKind::Dialog), 0);
+        }
+
+        #[tokio::test]
+        async fn a_hidden_page_waiting_on_a_dialog_is_kept_awake_until_critical_memory_pressure() {
+            let mut rig = rig();
+            raise(&mut rig, 1, "alert");
+            let auto = auto_of_tab(&rig.rt, "cef_1");
+            rig.rt.pool.lock().unwrap().tabs.get_mut("cef_1").unwrap().visible = false;
+            rig.rt.live_count.store(1, Ordering::Relaxed);
+            // The memory budget and the resource governor leave it alone: a person still has to answer it.
+            assert_eq!(rig.rt.enforce_live_budget(0, None, EvictReach::Normal), 0);
+            assert_eq!(rig.rt.pool.lock().unwrap().tabs["cef_1"].lifecycle, TabLifecycle::Live);
+            assert_eq!(auto.pending_of(PromptKind::Dialog), 1, "the dialog is still waiting");
+            // The system's critical memory signal still puts it to sleep, and its request goes with it.
+            assert_eq!(rig.rt.on_memory_pressure("critical"), 1);
+            assert_eq!(rig.rt.pool.lock().unwrap().tabs["cef_1"].lifecycle, TabLifecycle::Hibernated);
             assert_eq!(auto.pending_of(PromptKind::Dialog), 0);
         }
 
@@ -4303,7 +4346,7 @@ mod tests {
             let auto = auto_of_tab(&rig.rt, "cef_1");
             rig.rt.pool.lock().unwrap().tabs.get_mut("cef_1").unwrap().visible = false;
             rig.rt.live_count.store(1, Ordering::Relaxed);
-            assert_eq!(rig.rt.enforce_live_budget(0, None), 1);
+            assert_eq!(rig.rt.enforce_live_budget(0, None, EvictReach::SystemCritical), 1);
             assert_eq!(auto.pending_of(PromptKind::Dialog), 0, "the sleeping page holds nothing");
             // The late answer finds nothing and is refused, and nothing reaches the helper.
             let late = answer(&rig, &request, true, None).await.unwrap().unwrap_err();
@@ -4320,8 +4363,33 @@ mod tests {
             let mut rig = rig();
             raise(&mut rig, 1, "alert");
             let auto = auto_of_tab(&rig.rt, "cef_1");
-            rig.rt.close_owner("app");
+            // A second page of the same app that is asleep but still has a request in its store (hibernating normally
+            // empties it; closing the app must not rely on that).
+            put_tab(&rig.rt, "cef_2", TabLifecycle::Live);
+            rig.rt.on_helper_event(json!({ "event": "dialog", "id": "cef_2", "cbId": 2, "kind": "confirm", "message": "Sure?" }));
+            let asleep = auto_of_tab(&rig.rt, "cef_2");
+            {
+                let mut pool = rig.rt.pool.lock().unwrap();
+                pool.live_ids.remove("cef_2");
+                let t = pool.tabs.get_mut("cef_2").unwrap();
+                t.lifecycle = TabLifecycle::Hibernated;
+                t.page_key = 2;
+            }
+            rig.rt.live_count.store(1, Ordering::Relaxed);
+            assert_eq!(asleep.pending_of(PromptKind::Dialog), 1);
+            while rig.rx.try_recv().is_ok() {}
+
+            assert_eq!(rig.rt.close_owner("app"), 2);
             assert_eq!(auto.pending_of(PromptKind::Dialog), 0);
+            assert_eq!(asleep.pending_of(PromptKind::Dialog), 0);
+            // Only the live page had a browser to close.
+            let closes: Vec<u64> = std::iter::from_fn(|| rig.rx.try_recv().ok())
+                .filter_map(|m| match m {
+                    CefTxMsg::Bin(b) if b[1] == CEF_BIN_CLOSE => Some(u64::from_le_bytes(b[4..12].try_into().unwrap())),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(closes, vec![1]);
         }
 
         #[tokio::test]

@@ -15,6 +15,7 @@
 #import <IOSurface/IOSurface.h>
 #import <dlfcn.h>
 #import <limits.h>
+#import <errno.h>
 #import <mach/mach.h>
 #import <math.h>
 #import <os/signpost.h>
@@ -227,6 +228,8 @@ static BOOL write_ctl_bytes(const uint8_t *p, size_t left) {
   pthread_mutex_lock(&g_ctl_write_mu);
   while (left > 0) {
     ssize_t n = write(g_ctl_fd, p, left);
+    // A signal that lands mid-write is not a failure; give up only on a real error (the host is gone).
+    if (n < 0 && errno == EINTR) continue;
     if (n <= 0) break;
     p += n;
     left -= (size_t)n;

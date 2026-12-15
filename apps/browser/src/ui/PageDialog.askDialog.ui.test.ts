@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
+import { MiniApiError } from "@mini/sdk";
 import { DEFAULT_SETTINGS, type Settings } from "../core/types";
 import type { DialogPrompt } from "../core/prompts";
 import { PAGE_LOOP_BUTTON, PAGE_LOOP_LINE, PAGE_STOPPED_TOAST } from "../core/askDialog";
@@ -392,18 +393,21 @@ describe("an answer the page no longer waits for", () => {
 
   it("is not reported when the request had already ended by itself (a timeout, a close or a reload)", async () => {
     // The engine answers "not found" when it no longer holds the request. The person did nothing wrong and the card is already gone.
-    wv.answerDialog.mockRejectedValue(Object.assign(new Error("That request is no longer waiting."), { code: "not_found" }));
+    wv.answerDialog.mockRejectedValue(new MiniApiError("not_found", "That request is no longer waiting.", 404));
+    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
     const p = dialog({ dialog: "confirm", agent: false });
     Live.queuePrompt(p);
     await show(p);
     await clickContinue();
     expect(wv.answerDialog).toHaveBeenCalledExactlyOnceWith("w1", p.requestId, true, undefined);
     expect(toastError).not.toHaveBeenCalled();
+    expect(debug).toHaveBeenCalledOnce();
+    debug.mockRestore();
     expect(Live.prompts.value).toEqual([]);
   });
 
   it("is still reported when the answer failed for any other reason", async () => {
-    wv.answerDialog.mockRejectedValue(Object.assign(new Error("The engine stopped."), { code: "unavailable" }));
+    wv.answerDialog.mockRejectedValue(new MiniApiError("worker_error", "The engine stopped.", 500));
     const p = dialog({ dialog: "confirm", agent: false });
     Live.queuePrompt(p);
     await show(p);

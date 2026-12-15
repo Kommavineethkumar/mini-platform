@@ -3,6 +3,7 @@
 // CONTRACT § 3.1.1. Nothing typed here is kept: the sign-in password lives in this component until it is sent.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, Icon, MenuItem, Pill } from "@mini/kit";
+import { MiniApiError } from "@mini/sdk";
 import { ASK_GUARD_MS, embeddedAsker, originLabel, originParts, permissionKey, permissionPhrase, permissionsPhrase, siteOfAddress, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt, type TaskTab } from "../core/prompts";
 import { agentNoesOf, askWhereOn, downloadFroms, dropAgentNoes, dropOnceAnswer, forgetTaskAnswer, noteOnceAnswer, noteTaskAnswer, onceAnswersOf, popupFromOf, popupFroms, taskAnswersOf } from "../askWhere";
 import { agentNoNote } from "../core/agentNo";
@@ -32,10 +33,14 @@ const failed = (what: string) => (e: unknown) => mini.ui.toastError(`${what} ${(
 /**
  * What to do when the engine refuses a dialog answer. "Not found" means the dialog was already finished: the page moved
  * on, the engine let go of it, or its own timer answered first. The person has nothing to fix, so nothing is shown (the
- * card is already gone). Any other failure still says the page did not get the answer.
+ * card is already gone) and the drop is only logged. This holds for every engine, Chromium included. Any other failure
+ * still says the page did not get the answer.
  */
 const dialogAnswerFailed = (e: unknown) => {
-  if ((e as { code?: string } | null)?.code === "not_found") return;
+  if (e instanceof MiniApiError && e.code === "not_found") {
+    console.debug("[browser] a dialog answer arrived after the page stopped waiting; dropped", e.message);
+    return;
+  }
   failed("The page didn't get your answer.")(e);
 };
 
