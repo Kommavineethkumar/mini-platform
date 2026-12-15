@@ -91,8 +91,12 @@ export async function requestWorkspaceAccess(account: string, workspace: string)
   return { approvers: Array.isArray(r?.approvers) ? r.approvers.map(str).filter(Boolean) : [], ...(id ? { requestId: id } : {}) };
 }
 
-export async function decideWorkspaceAccess(account: string, workspace: string, request: string, decision: "approve" | "deny"): Promise<void> {
-  await req(account, "POST", `/workspaces/${enc(workspace)}/access-requests/${enc(request)}/decision`, { decision });
+export async function decideWorkspaceAccess(account: string, workspace: string, request: string, createdAt: number, decision: "approve" | "deny"): Promise<boolean> {
+  const reply = await req(account, "POST", `/workspaces/${enc(workspace)}/access-requests/${enc(request)}/decision`, { decision });
+  const row = reply?.request;
+  return row?.id === request && row.workspaceId === workspace && row.createdAt === createdAt &&
+    row.status === (decision === "approve" ? "approved" : "denied") &&
+    Number.isSafeInteger(row.decidedAt) && row.decidedAt > 0;
 }
 
 /** "Request goes to Priya Nair", "… Priya Nair and Marcus Lee", "… Priya Nair, Marcus Lee and Aiko Tanaka". */

@@ -9,7 +9,7 @@ import { ConfirmHost, ToastHost } from "./kitx";
 import { SessionProvider, useBoot } from "./session";
 import { approverWords, normWorkspaceAccess, pendingWords, sentWords } from "./workspaceAccess";
 
-const state = vi.hoisted(() => ({ waiting: [] as unknown[], posts: [] as { path: string; body: unknown }[], fail: false, listStatus: 200, reads: 0, holdList: undefined as Promise<void> | undefined, holdRetry: undefined as Promise<void> | undefined, holdDecision: undefined as Promise<void> | undefined, attempts: 0, decisionUnavailable: false, queueReply: undefined as object | undefined }));
+const state = vi.hoisted(() => ({ waiting: [] as unknown[], posts: [] as { path: string; body: unknown }[], fail: false, listStatus: 200, reads: 0, holdList: undefined as Promise<void> | undefined, holdRetry: undefined as Promise<void> | undefined, holdDecision: undefined as Promise<void> | undefined, attempts: 0, decisionUnavailable: false, queueReply: undefined as object | undefined, decisionReply: undefined as object | undefined }));
 
 vi.mock("./host", async (orig) => {
   const real = await orig<typeof import("./host")>();
@@ -33,13 +33,19 @@ vi.mock("./host", async (orig) => {
             return state.queueReply ?? { available: [], toDecide: state.waiting };
           }
           if (method === "POST") {
+            const pending = (state.waiting as { id: string; workspaceId: string; createdAt: number }[]).find(r =>
+              path === `/workspaces/${r.workspaceId}/access-requests/${r.id}/decision`);
             state.attempts++;
             if (state.holdDecision) await state.holdDecision;
             if (state.decisionUnavailable) throw { status: 503, message: "Decision connection failed" };
             if (state.fail) throw { status: 409, message: "This request was already approved." };
+            if (!pending) throw new Error("Fixture expected a decision on an existing exact request.");
             state.posts.push({ path, body });
-            state.waiting = state.waiting.filter((r: any) => !path.includes(`/${r.id}/`));
-            return { request: {} };
+            if (state.decisionReply !== undefined) return state.decisionReply;
+            state.waiting = state.waiting.filter(r => r !== pending);
+            const { id, workspaceId, createdAt } = pending;
+            const status = (body as { decision: string }).decision === "approve" ? "approved" : "denied";
+            return { request: { id, workspaceId, createdAt, status, decidedAt: Date.now() } };
           }
           return {};
         },
@@ -58,7 +64,7 @@ function Harness({ open = true }: { open?: boolean }) {
 }
 const waiting = () => [{ id: "war_1", workspaceId: "ws_platform", workspaceName: "Platform", status: "pending", createdAt: Date.now() - 60_000,
   requester: { userId: "u_ines", name: "Ines Ferreira", email: "ines@acme.test" } }];
-beforeEach(() => { state.waiting = waiting(); state.posts.length = 0; state.fail = false; state.listStatus = 200; state.reads = 0; state.holdList = undefined; state.holdRetry = undefined; state.holdDecision = undefined; state.attempts = 0; state.decisionUnavailable = false; state.queueReply = undefined; document.body.append(root); });
+beforeEach(() => { state.waiting = waiting(); state.posts.length = 0; state.fail = false; state.listStatus = 200; state.reads = 0; state.holdList = undefined; state.holdRetry = undefined; state.holdDecision = undefined; state.attempts = 0; state.decisionUnavailable = false; state.queueReply = undefined; state.decisionReply = undefined; document.body.append(root); });
 afterEach(() => { press("Cancel"); act(() => render(null, root)); root.remove(); });
 const mount = () => act(() => render(h(Harness, { open: true }), root));
 
@@ -281,6 +287,55 @@ it.each(["in flight", "unconfirmed"] as const)("keeps the same workspace decisio
     expect(state.attempts).toBe(1);
     expect(state.posts).toEqual([]);
   } finally { release(); }
+});
+
+type DecisionReply = { id: string; workspaceId: string; createdAt: number; status: string; decidedAt: number };
+const unconfirmedReplies: [string, (r: DecisionReply) => object][] = [
+  ["missing decision receipt", () => ({})],
+  ["empty request receipt", () => ({ request: {} })],
+  ["different request", r => ({ request: { ...r, id: "war_2" } })],
+  ["different same-named workspace", r => ({ request: { ...r, workspaceId: "ws_other_platform" } })],
+  ["different creation time", r => ({ request: { ...r, createdAt: r.createdAt - 1 } })],
+  ["opposite decision", r => ({ request: { ...r, status: "denied" } })],
+  ["still pending", r => ({ request: { ...r, status: "pending" } })],
+  ["invalid decision time", r => ({ request: { ...r, decidedAt: 0 } })],
+];
+
+it.each(unconfirmedReplies)("keeps this approved workspace request ready to check after a %s", async (kind, reply) => {
+  const { id, workspaceId, createdAt } = state.waiting[0] as DecisionReply;
+  state.waiting.push({ ...(state.waiting[0] as object), id: "war_2", workspaceId: "ws_other_platform",
+    requester: { userId: "u_dana", name: "Dana" } });
+  state.decisionReply = reply({ id, workspaceId, createdAt, status: "approved", decidedAt: Date.now() });
+  mount();
+  await findText("Ines Ferreira wants to join Platform");
+  await act(async () => {
+    for (const button of root.querySelectorAll("button")) if (button.textContent === "Dismiss") button.click();
+  });
+  const button = (name: string, label: string) => {
+    const row = [...root.querySelectorAll(".decide-row")].find(candidate => candidate.textContent?.includes(name));
+    return [...row?.querySelectorAll<HTMLButtonElement>("button") ?? []].find(b => b.textContent === label);
+  };
+  act(() => button("Ines Ferreira", "Approve")?.click());
+  await findText("Add Ines Ferreira to Platform?");
+  press("Approve");
+  const success = "Ines Ferreira added to Platform";
+  const uncertain = "Portal did not confirm this decision";
+  await vi.waitFor(() => expect(root.textContent?.includes(success) || root.textContent?.includes(uncertain)).toBe(true));
+  expect(root.textContent).not.toContain(success);
+  expect(root.textContent).toContain(uncertain);
+  expect(root.textContent).toContain("Ines Ferreira wants to join Platform");
+  expect(button("Ines Ferreira", "Approve")?.disabled).toBe(true);
+  expect(button("Ines Ferreira", "Deny")?.disabled).toBe(true);
+  expect(button("Dana", "Approve")?.disabled).toBe(false);
+  expect(state.reads).toBe(1);
+  expect(state.posts).toEqual([{ path: "/workspaces/ws_platform/access-requests/war_1/decision", body: { decision: "approve" } }]);
+  if (kind === "missing decision receipt") {
+    press("Check pending request");
+    await findText("This exact request is still pending.");
+    expect(button("Ines Ferreira", "Approve")?.disabled).toBe(false);
+    expect(state.reads).toBe(2);
+    expect(state.attempts).toBe(1);
+  }
 });
 
 it("words who the request goes to, and copes with a portal that does not know the endpoint", () => {
