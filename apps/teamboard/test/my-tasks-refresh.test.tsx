@@ -41,6 +41,63 @@ const must = <T,>(value: T | null | undefined, what = "value"): T => {
 };
 const refresh = () => act(() => must(root.querySelector<HTMLButtonElement>('[aria-label="Refresh my tasks"]'), "refresh button").click());
 
+it.each(["same assignment reparented", "newer focus", "assignment removed", "different project", "same section"] as const)(
+  "preserves focus only for the same assigned task after a teammate reorders My Tasks: %s", async scenario => {
+    const exact = { ...must(tasks("Release checklist")[0]), id:"focused-task", due:null, projectId:"project-1",
+      scope:{ workspace:{ id:"fixture-workspace", name:"Fixture workspace" }, project:{ id:"project-1", name:"Focused project" } } };
+    const decoy = { ...exact, id:"same-title-decoy",
+      scope:{ ...exact.scope, project:{ id:"project-1", name:"Same-title decoy" } } };
+    const newerProject = { id:"project-2", name:"Other project" };
+    const fresh = { ...exact, due:scenario === "same section" ? null : "2099-12-31", columnName:"In review", updatedAt:2,
+      ...(scenario === "different project" ? { projectId:newerProject.id, scope:{ ...exact.scope, project:newerProject } } : {}) };
+    const before = [decoy, exact];
+    const after = scenario === "assignment removed" ? [decoy] : [decoy, fresh];
+    let finish!: (rows: MyTask[]) => void;
+    const held = new Promise<MyTask[]>(resolve => { finish = resolve; });
+    fixture.read.mockResolvedValueOnce(before).mockReturnValueOnce(held);
+    const row = (marker: string) => [...root.querySelectorAll<HTMLButtonElement>("button.mine")].find(button => button.textContent?.includes(marker));
+    const heading = (focus: HTMLButtonElement) => focus.parentElement?.parentElement?.querySelector(".sec")?.textContent;
+    try {
+      await renderPanel("a");
+      const old = await vi.waitFor(() => must(row("Focused project")));
+      const other = must(row("Same-title decoy"));
+      expect(heading(old)).toContain("No date");
+      await act(() => old.focus());
+      expect(document.activeElement).toBe(old);
+      await act(() => { window.dispatchEvent(new Event("focus")); });
+      expect(fixture.read).toHaveBeenCalledTimes(2);
+      expect(document.activeElement).toBe(old);
+      const refresh = must(root.querySelector<HTMLButtonElement>('[aria-label="Refresh my tasks"]'));
+      if (scenario === "newer focus") await act(() => refresh.focus());
+      await act(async () => { finish(after); await held; });
+      await vi.waitFor(() => expect(fixture.sidebar).toHaveBeenLastCalledWith(after, expect.anything()));
+
+      const updated = row(scenario === "different project" ? "Other project" : "Focused project");
+      expect(row("Same-title decoy")).toBe(other);
+      if (scenario === "same section") {
+        expect(updated).toBe(old);
+        expect(document.activeElement).toBe(old);
+      } else {
+        expect(old.isConnected).toBe(false);
+        if (scenario === "assignment removed") expect(updated).toBeUndefined();
+        else expect(heading(must(updated))).toContain("Upcoming");
+        if (scenario === "same assignment reparented") {
+          expect(document.activeElement, "the exact replacement assignment must receive keyboard focus").toBe(updated);
+        } else if (scenario === "newer focus") {
+          expect(document.activeElement).toBe(refresh);
+        } else {
+          expect(document.activeElement).not.toBe(other);
+          if (updated) expect(document.activeElement).not.toBe(updated);
+        }
+      }
+      expect(fixture.openView).not.toHaveBeenCalled();
+      expect(fixture.toastError).not.toHaveBeenCalled();
+    } finally {
+      finish(after);
+    }
+  },
+);
+
 it("keeps the newest assigned-task refresh on screen and in the sidebar", async () => {
   let release!: (rows: MyTask[]) => void;
   fixture.read.mockImplementationOnce(() => new Promise(resolve => { release = resolve; })).mockResolvedValueOnce(tasks("New task list"));

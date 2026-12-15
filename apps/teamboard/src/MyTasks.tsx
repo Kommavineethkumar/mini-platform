@@ -12,6 +12,12 @@ import { useLiveSync } from "./live";
 const POLL_PLAIN_MS = 15_000;
 const POLL_LIVE_MS = 30_000;
 
+function assignmentFocusKey(task: MyTask): string | undefined {
+  const workspace = bare(task.scope.workspace.id), project = bare(task.scope.project?.id);
+  if (!task.id || !workspace || workspace !== bare(task.workspaceId) || project !== bare(task.projectId)) return;
+  return JSON.stringify([task.id, workspace, project]);
+}
+
 /** The sidebar panel: what is assigned to me, across every board in the organisation that I can read. */
 export function MyTasks({ ctx }: { ctx: Ctx }) {
   const api = useMemo(() => apiFor(ctx), [ctx.account, ctx.org, ctx.workspace, ctx.project]);
@@ -45,6 +51,20 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
 
   const scope = useMemo(() => ({ active: false, ticket: 0, accessTicket: 0, confirmed: undefined as MyTask[] | undefined }), [api]);
   const [checkingScope, setCheckingScope] = useState<typeof scope>();
+  const panel = useRef<HTMLDivElement>(null);
+  const assignmentFocus = useRef<{ scope: typeof scope; list: MyTask[]; from: HTMLButtonElement; key: string }>();
+  useLayoutEffect(() => {
+    const pending = assignmentFocus.current;
+    if (!pending || pending.scope !== scope || pending.list !== tasks) return;
+    assignmentFocus.current = undefined;
+    const root = panel.current;
+    if (!root || pending.from.isConnected) return;
+    const active = root.ownerDocument.activeElement;
+    if (active?.isConnected && active !== root.ownerDocument.body) return;
+    const matches = [...root.querySelectorAll<HTMLButtonElement>("button[data-assignment-focus]")]
+      .filter(button => button.dataset.assignmentFocus === pending.key);
+    if (matches.length === 1) matches[0]?.focus({ preventScroll: true });
+  }, [scope, tasks]);
   useLayoutEffect(() => {
     scope.active = true;
     return () => { scope.active = false; scope.ticket++; scope.accessTicket++; };
@@ -60,6 +80,10 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
       if (!current()) return;
       if (!Array.isArray(list)) throw new Error("Team Board received an incomplete assigned-task list.");
       scope.confirmed = list;
+      // A teammate's changed due date can reparent the focused button into a different section.
+      const root = panel.current, active = root?.ownerDocument.activeElement;
+      const key = active instanceof HTMLButtonElement && root?.contains(active) ? active.dataset.assignmentFocus : undefined;
+      assignmentFocus.current = key && active instanceof HTMLButtonElement ? { scope, list, from: active, key } : undefined;
       setTasks(list);
       setError(null);
       void publishSidebar(list, ctx);
@@ -193,7 +217,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
   }), [scope, ctx.workspace, openTask]);
 
   return (
-    <div class="tb mini-root panel">
+    <div ref={panel} class="tb mini-root panel">
       <div class="panel-head">
         {inShell() ? <h1 class="sr-only">My tasks</h1> : <span class="panel-title">My tasks</span>}
         {tasks && !checkingEmpty && <Badge>{open.length}</Badge>}
@@ -238,7 +262,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
             {g.items.map((t) => {
               const d = dueInfo(t.due, today);
               return (
-                <div key={t.id}><button type="button" class="mine" onClick={() => openShownTask(t)}>
+                <div key={t.id}><button type="button" class="mine" data-assignment-focus={assignmentFocusKey(t)} onClick={() => openShownTask(t)}>
                   <AssigneeMark task={t} size={18} />
                   <span class="mine-main">
                     <span class="mine-title">{t.title}</span>
