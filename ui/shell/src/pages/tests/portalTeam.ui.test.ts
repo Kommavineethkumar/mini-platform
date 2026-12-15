@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { HostError, api } from "../../api/client";
-import { refreshContexts } from "../../state";
+import { contexts, refreshContexts } from "../../state";
 import { Workspaces } from "../settings/Workspaces";
 import { OnboardingPage } from "../onboarding";
 import { clearTeamDrafts } from "../common/TeamWorkspace";
@@ -137,6 +137,71 @@ describe("onboarding, managed step", () => {
     expect(srv.orgs[0]).toMatchObject({ name: "Acme", workspaces: [{ name: "General" }] });
     expect(srv.active).toMatchObject({ account: "acc1", org: "org1", workspace: "acc1/ws1" });
     expect(text()).toContain("Acme manages a few things");
+  });
+
+  it("keeps the first team confirmed on Continue through finish and a reload", async () => {
+    await openManaged();
+    await click(button("Create team and workspace"));
+    await settle();
+    const line = "Workspace in use: Acme · General";
+    expect(text()).toContain(line);
+    await click(button("Continue"));
+    await settle();
+    expect(JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? "{}")).toMatchObject({
+      connectedAccount: "acc1", joinedDestination: { org: "org1", workspace: "acc1/ws1" },
+    });
+    await click(button("Skip"));
+    await click(button("Continue without apps"));
+    await click(button("Skip for now"));
+    await settle();
+    expect(root.querySelector(".onb-sum")?.textContent).toContain(line);
+    await act(() => render(null, root));
+    await act(() => render(h(OnboardingPage, { toast: vi.fn(), navigate: noop, openApp: noop }), root));
+    await settle();
+    expect(root.querySelector(".onb-sum")?.textContent).toContain(line);
+    expect(api.setActive).toHaveBeenCalledTimes(1);
+    expect(srv.calls).toEqual(["POST orgs", "POST orgs/org1/workspaces"]);
+  });
+
+  it("does not carry a first team without a workspace receipt", async () => {
+    srv.taken = "workspace";
+    await openManaged();
+    await click(button("Create team and workspace"));
+    await settle();
+    expect(text()).toContain("That name is already taken");
+    await click(button("Continue"));
+    await settle();
+    expect(JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? "{}").joinedDestination).toBeUndefined();
+    expect(api.setActive).not.toHaveBeenCalled();
+  });
+
+  it("does not accept the old summary after the signed-in person changes before repaint", async () => {
+    srv.orgs = [{ id: "org1", name: "Acme", role: "owner", workspaces: [{ id: "ws1", name: "General" }] }];
+    srv.active = { account: "acc1", org: "org1", workspace: "acc1/ws1" };
+    await openManaged();
+    expect(text()).toContain("Workspace in use: Acme · General");
+    const next = button("Continue");
+    const tree = contexts.peek();
+    if (!tree || !next) throw new Error("Missing team summary");
+    await act(() => {
+      contexts.value = { ...tree, accounts: tree.accounts.map(a => ({ ...a, user: { ...a.user, id: "new" } })) };
+      next.click();
+    });
+    await settle();
+    expect(JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? "{}").joinedDestination).toBeUndefined();
+    expect(api.setActive).not.toHaveBeenCalled();
+  });
+
+  it("never assumes a sole active workspace was chosen when resuming at finish without a destination", async () => {
+    srv.orgs = [{ id: "org1", name: "Acme", role: "owner", workspaces: [{ id: "ws1", name: "General" }] }];
+    srv.active = { account: "acc1", org: "org1", workspace: "acc1/ws1" };
+    localStorage.setItem(PROGRESS_KEY, JSON.stringify({ v: 1, start: "portal", step: "done", apps: [], connectedAccount: "acc1" }));
+    await refreshContexts();
+    await act(() => render(h(OnboardingPage, { toast: vi.fn(), navigate: noop, openApp: noop }), root));
+    await settle();
+    expect(text()).toContain("You are set");
+    expect(text()).not.toMatch(/Workspace in use|Connected to|Acme/);
+    expect(api.setActive).not.toHaveBeenCalled();
   });
 
   it("refuses an empty name in words and creates nothing", async () => {

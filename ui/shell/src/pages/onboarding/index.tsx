@@ -223,7 +223,8 @@ export function OnboardingPage(props: PageProps) {
             {step === "managed" && <Managed {...ctx} accountId={connectedAccount} joinedDestination={joinedDestination}
               onChoose={(id, dest) => { setConnectedAccount(id); setJoinedDestination(dest); }} />}
             {step === "portal" && <PortalHelp {...ctx} initialLocation={portal?.initialPortal === "" ? "server" : "local"} onConnect={(initialPortal, setupCode, login) => { setPortal((prev) => ({ initialPortal, setupCode, ...(login ?? (prev && prev.initialPortal === initialPortal ? { email: prev.email, password: prev.password } : undefined)) })); next(); }} />}
-            {step === "done" && <Done {...ctx} picked={picked} express={express} onRows={setRows} />}
+            {step === "done" && <Done {...ctx} picked={picked} express={express} onRows={setRows}
+              workspaceLabel={start === "me" ? undefined : activeJoinedLabel(connectedAccount, joinedDestination)} />}
           </fieldset>
           <div class="sr-only" role="status" data-onb-announce>{announce}</div>
         </div>
@@ -978,10 +979,17 @@ function ManagedConnection({ c, account, status }: { c: Ctx; account: AccountNod
   </Frame>;
 }
 
-function Managed(c: Ctx & {
-  accountId?: string; joinedDestination?: JoinedDestination;
-  onChoose(account: string, dest: JoinedDestination): void;
-}) {
+function activeJoinedLabel(accountId?: string, destination?: JoinedDestination, memberId?: string) {
+  if (!accountId || !destination || !inDestination(accountId, destination)) return;
+  const account = contextsSignal.value?.accounts.find((a) => a.id === accountId);
+  if (account?.status !== "online" && account?.status !== "connected") return;
+  if (memberId !== undefined && account.user.id !== memberId) return;
+  return teamDestinations(account).find((d) => destinationKey(d) === destinationKey(destination))?.label;
+}
+
+interface TeamCtx extends Ctx { onChoose(account: string, dest: JoinedDestination): void }
+
+function Managed(c: TeamCtx & { accountId?: string; joinedDestination?: JoinedDestination }) {
   const tree = contextsSignal.value;
   // Older progress did not save an account. Only resume it when there is exactly one possible account.
   const eligible = tree?.accounts.filter((a) => a.status !== "signed_out") ?? [];
@@ -998,10 +1006,7 @@ function Managed(c: Ctx & {
   return <ManagedSummary {...c} acct={acct} key={JSON.stringify([acct?.id, acct?.user.id, tree?.active.account, tree?.active.org, tree?.active.workspace, tree?.active.project])} />;
 }
 
-function WorkspaceDestination(c: Ctx & {
-  account: AccountNode; destinations: ReturnType<typeof teamDestinations>;
-  onChoose(account: string, dest: JoinedDestination): void;
-}) {
+function WorkspaceDestination(c: TeamCtx & { account: AccountNode; destinations: ReturnType<typeof teamDestinations> }) {
   const [picked, setPicked] = useState("");
   const pickedNow = useRef("");
   const act = useAction();
@@ -1062,7 +1067,7 @@ function WorkspaceDestination(c: Ctx & {
   </Frame>;
 }
 
-function ManagedSummary(c: Ctx & { acct?: AccountNode }) {
+function ManagedSummary(c: TeamCtx & { acct?: AccountNode }) {
   const tree = contextsSignal.value;
   const acct = c.acct;
   const active = tree?.active;
@@ -1084,10 +1089,17 @@ function ManagedSummary(c: Ctx & { acct?: AccountNode }) {
   // Signed in with nowhere to work: a new portal's operator has no team yet, and an invite may have named no workspace.
   const gap = teamGaps(tree).find((g) => g.account.id === acct?.id && (g.kind === "no-org" || g.org.id === org?.id));
   const noTeam = gap?.kind === "no-org";
+  const proceed = () => {
+    // Creating a first workspace skips the picker. Continue confirms only the exact destination shown here.
+    if (acct && openedDestination && activeJoinedLabel(acct.id, openedDestination, acct.user.id) === openedDestination.label) {
+      c.onChoose(acct.id, { org: openedDestination.org, workspace: openedDestination.workspace });
+    }
+    c.next();
+  };
   return (
     <Frame title={noTeam ? "Set up your team" : org ? activeWorkspace ? `${org.name} manages a few things` : `Connected to ${org.name}` : "Your organisation"}
       sub={noTeam ? "Your portal is ready. Create the team and its first workspace so there is somewhere to work together." : activeWorkspace ? "These are set by your organisation and show a lock wherever they appear." : "Your personal workspace and any other connected team stay as they are."} left={stepText(c)}
-      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" disabled={!acct} onClick={c.next}>Continue</Button></>}>
+      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" disabled={!acct} onClick={proceed}>Continue</Button></>}>
       {!acct ? <Empty icon="org" title="No organisation connected" sub="Go back and connect a portal first." />
         : (
           <>
@@ -1235,7 +1247,7 @@ function RecoveryPill({ toast }: { toast: Ctx["toast"] }) {
   );
 }
 
-export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (rows: Record<string, RowState>) => void }) {
+export function Done(c: Ctx & { picked?: string[]; express?: boolean; workspaceLabel?: string; onRows?: (rows: Record<string, RowState>) => void }) {
   const cat = useLoad(() => api.catalog(), []);
   const prov = useLoad(() => api.providers(), []);
   const det = useLoad(() => api.detected(), []);
@@ -1305,7 +1317,6 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
 
   const apps = appsSignal.value;
   const dash = dashboardId(apps.filter((a) => a.enabled).map((a) => a.id));
-  const tree = contextsSignal.value;
   const total = Object.keys(rows).length;
   const settled = settledCount(rows);
   const ready = Object.values(rows).filter((v) => v === "installed").length;
@@ -1366,7 +1377,7 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
           {[
             { icon: "grid", text: inventory !== "ready" ? (inventory === "checking" ? "Refreshing the app list…" : "App list not current.") : apps.length ? `${apps.length} ${apps.length === 1 ? "app" : "apps"} ready: ${apps.slice(0, 5).map((a) => a.manifest.name).join(", ")}${apps.length > 5 ? "…" : ""}` : "No apps yet. Add some from the Library." },
             { icon: "cpu", text: hasModel(prov.data ?? [], det.data) ? `Models: ${[...usableAgents(det.data).map((a) => a.name), ...usableEnvKeys(det.data).map((k) => k.name), ...(prov.data ?? []).map((p) => kindLabel(p.kind))].join(", ")}` : `No model connected yet. ${NO_MODEL_APPS.slice(0, 3).join(", ")} and more work without one; add a model in Settings, Models.` },
-            ...(tree?.accounts.length ? [{ icon: "org", text: `Connected to ${tree.accounts[0]!.portalUrl.replace(/^https?:\/\//, "")}` }] : []),
+            ...(c.workspaceLabel ? [{ icon: "org", text: `Workspace in use: ${c.workspaceLabel}` }] : []),
             ...(fifteenPlan.data ?? []).map((x) => ({ icon: x.id === "room" ? "columns" : x.id === "quiet" ? "bell" : x.id === "leash" ? "shield" : "window", text: `From your sentence: ${x.sentence}` })),
           ].map((r) => <div><span class="muted" style={{ display: "flex", paddingTop: "var(--sp-05)" }}><Icon name={r.icon} size={14} /></span><span class="onb-desc">{r.text}</span></div>)}
         </div>

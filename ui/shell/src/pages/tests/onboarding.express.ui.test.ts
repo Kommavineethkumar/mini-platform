@@ -9,7 +9,7 @@ import { HostError, api, normalizeDiscovery, type DataProtectionStatus, type Det
 import { applyWorkspaceName, Done, ModelStep, OnboardingPage, PortalHelp } from "../onboarding";
 import { DEFAULT_APPS, PROGRESS_KEY } from "../onboarding/logic";
 import { setupDraft } from "../../state/setupDraft";
-import { apps as appsSignal } from "../../state";
+import { apps as appsSignal, contexts } from "../../state";
 
 const entry = (id: string, o: Partial<CatalogEntry> = {}): CatalogEntry => ({ packageId: `dev.mini.${id}`, version: "1.0.0", name: id[0]!.toUpperCase() + id.slice(1), publisher: "Mini", description: `${id} app`, category: "other", scopeKind: "public", availability: "available", installed: false, updateAvailable: false, source: "local", ...o });
 const catalog = () => [...DEFAULT_APPS.map((id) => entry(id)), entry("engine.chromium")];
@@ -26,7 +26,7 @@ beforeEach(() => {
   try { localStorage.removeItem(PROGRESS_KEY); } catch { /* none */ }
   vi.stubGlobal("WebSocket", class { onmessage?: any; onopen?: any; onclose?: any; onerror?: any; close() {} });
 });
-afterEach(() => { render(null, root); root.remove(); document.body.innerHTML = ""; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { render(null, root); root.remove(); document.body.innerHTML = ""; contexts.value = null; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const text = () => document.body.textContent ?? "";
 const button = (label: string | RegExp) => [...document.querySelectorAll("button")].find((b) => (typeof label === "string" ? b.textContent?.trim() === label : label.test(b.textContent ?? "")));
@@ -296,6 +296,39 @@ describe("Welcome and the opening steps", () => {
 });
 
 describe("Done: install progress and review fallback", () => {
+  it.each(["org", "portal"])("resumes %s setup with only the chosen workspace while it is still active and available", async (start) => {
+    mockHost();
+    const active = { account: "joined", org: "south", workspace: "joined/design" };
+    const joined = { id: "joined", portalUrl: "https://team.example.test", status: "online",
+      user: { id: "u", email: "sam@example.test", name: "Sam" },
+      orgs: [{ id: "south", name: "South Team", role: "member", workspaces: [
+        { id: "design", name: "Design", role: "member", projects: [] },
+        { id: "general", name: "General", role: "member", projects: [] },
+      ] }] };
+    const old = { ...joined, id: "old", portalUrl: "https://old.example.test", status: "signed_out", orgs: [] };
+    const tree = { local: [], accounts: [old, joined], active };
+    contexts.value = tree;
+    localStorage.setItem(PROGRESS_KEY, JSON.stringify({ v: 1, start, step: "done", apps: [], connectedAccount: joined.id,
+      joinedDestination: { org: active.org, workspace: active.workspace } }));
+    await act(() => render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn() }), root));
+    await settle();
+    const summary = () => need(".onb-sum").textContent;
+    expect(summary()).toContain("Workspace in use: South Team · Design");
+    expect(summary()).not.toContain("old.example.test");
+    for (const changed of [
+      { ...tree, active: { ...active, account: "another" } },
+      { ...tree, active: { ...active, org: "another" } },
+      { ...tree, active: { ...active, workspace: "joined/general" } },
+      { ...tree, accounts: [old, { ...joined, orgs: [] }] },
+      ...["offline", "pending_approval", "signed_out"].map(status => ({ ...tree, accounts: [old, { ...joined, status }] })),
+    ]) {
+      await act(() => { contexts.value = changed; });
+      expect(summary()).not.toMatch(/Workspace in use|Connected to/);
+    }
+    await act(() => { contexts.value = tree; });
+    expect(summary()).toContain("Workspace in use: South Team · Design");
+  });
+
   it("falls back to the combined review when the host still asks for one", async () => {
     mockHost({ review: true });
     await act(() => { render(h(Done, { ...ctx({ info: { index: 5, total: 5 } }), picked: ["dev.mini.notes", "dev.mini.terminal"] }), root); });
