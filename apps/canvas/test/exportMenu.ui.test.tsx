@@ -105,22 +105,35 @@ afterEach(() => {
 describe("the Export button and its menu", () => {
   it("is closed until asked for, then offers the three scopes, the background and the three things to do", async () => {
     world();
-    mount(board(), []);
+    mount(board(), [id(3)]);
     expect(button().getAttribute("aria-haspopup")).toBe("menu");
     expect(button().getAttribute("aria-expanded")).toBe("false");
     expect(items()).toHaveLength(0);
     await click(button());
     expect(button().getAttribute("aria-expanded")).toBe("true");
-    expect(items().map((b) => (b.textContent ?? "").replace(/, (Nothing selected|Select a frame.*)/, ""))).toEqual(["Selection", "Frame", "Whole board", "Transparent background", "Download PNG", "Download SVG", "Copy as PNG"]);
+    expect(items().map((b) => (b.textContent ?? "").replace(/, .*/, ""))).toEqual(["Selection", "Frame", "Whole board", "Transparent background", "Download PNG", "Download SVG", "Copy as PNG"]);
   });
 
-  it("with nothing selected exports the whole board, and the selection and the frame cannot be picked", async () => {
+  it("with nothing selected exports the whole board and offers no scope to pick", async () => {
     world();
     mount(board(), []);
     await click(button());
+    expect(items().map((b) => b.textContent)).toEqual(["Transparent background", "Download PNG", "Download SVG", "Copy as PNG"]);
+    expect(document.querySelectorAll('[role="separator"]')).toHaveLength(1);
+    expect(item("Download PNG").disabled).toBe(false);
+  });
+
+  it("keeps a lapsed selection listed so the whole board can still be picked instead", async () => {
+    world();
+    const doc = board(), say = vi.fn();
+    mount(doc, [id(3)]);
+    await click(button());
+    const into = found(host, "host");
+    act(() => { render(<ExportMenu doc={() => doc} selection={[]} palette={() => palette} say={say} />, into); });
     expect(item("Selection").disabled).toBe(true);
-    expect(item("Frame").disabled).toBe(true);
-    expect(item("Whole board").getAttribute("aria-current")).toBe("true");
+    expect(item("Download PNG").disabled).toBe(true);
+    await click(item("Whole board"));
+    expect(items().map((b) => b.textContent)).toEqual(["Transparent background", "Download PNG", "Download SVG", "Copy as PNG"]);   // the whole board is implied again
     expect(item("Download PNG").disabled).toBe(false);
   });
 
