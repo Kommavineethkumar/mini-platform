@@ -418,6 +418,34 @@ describe("opening a version (AGT-43)", () => {
     } finally { release(); spy.mockRestore(); }
   });
 
+  it.each(["close", "replace", "close and reopen"] as const)("retires the expanded Restore when the user chooses to %s", async transition => {
+    const { c, data, scout } = await h.setup();
+    await act(async () => { await c.configureBot(scout, "Editor", "Be brief"); });
+    await h.open(c, scout);
+    const version = kept(data, scout)[1]!;
+    const restore = vi.spyOn(c, "restoreBotVersion").mockResolvedValue(undefined);
+    try {
+      const row = rows()[1];
+      const toggle = openIn(row)!;
+      const other = openIn(rows()[0])!;
+      await h.click(toggle);
+      const oldRestore = h.button("Restore this version", region() ?? undefined)!;
+      const close = h.button("Close", region() ?? undefined)!;
+      await act(() => {
+        if (transition === "replace") other.click();
+        else close.click();
+        if (transition === "close and reopen") toggle.click();
+        oldRestore.click();
+      });
+      expect(restore).not.toHaveBeenCalled();
+      if (!region()?.querySelector(".bs-version-acts") || !h.button("Restore this version", region() ?? undefined)) {
+        await h.click(openIn(row));
+      }
+      await h.click(h.button("Restore this version", region() ?? undefined));
+      expect(restore).toHaveBeenCalledExactlyOnceWith(scout, version.at);
+    } finally { restore.mockRestore(); }
+  });
+
   it("restores the opened version from inside it", async () => {
     const { c, data, scout } = await h.setup();
     await act(async () => { await c.configureBot(scout, "Editor", "Be brief"); });
