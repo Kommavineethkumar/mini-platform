@@ -53,9 +53,9 @@ export async function keepPeek(tab: Tab, split: boolean) {
   const kept = latest.tabs.find(t => t.id === tab.id);
   if (!kept) return;
   if (!kept.peek && sameVisit && sameScope()) noteVisit(kept, kept.url, kept.title);
-  if (!landing) return;
-  // The preview is kept, but saving it may have waited while the person moved elsewhere.
-  if (latest.activeId !== landing.id || kept.url !== tab.url ||
+  if (!landing || kept.peek || !sameScope()) return;
+  // Keeping the tab succeeded, but a changed visit (even at the same address) must not move panes.
+  if (!sameVisit || latest.activeId !== landing.id || kept.url !== tab.url ||
       !canSplitFrom(latest.tabs.find(t => t.id === landing.id), owners.peek())) {
     quietToast("Preview kept as a tab. It wasn’t opened in a split pane.");
     return;

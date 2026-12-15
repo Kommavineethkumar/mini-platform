@@ -172,6 +172,39 @@ it.each(["unchanged", "navigated", "round trip", "new document"] as const)(
   },
 );
 
+it.each(["same visit", "same-address reload", "address round trip"] as const)(
+  "splits only the exact reviewed visit after the optimistic peek promotion (%s)", async change => {
+    const split = vi.spyOn(actions, "splitTab").mockResolvedValue();
+    const visits = vi.spyOn(browserState, "noteVisit").mockImplementation(() => {});
+    await peekLink(source, url);
+    const preview = current();
+    pages.value = { ...pages.value, [preview.id]: { wvId: "fixture-peek", loading: false, loadStart: 1, loadCompletion: 1 } };
+    const promotion = keepPeek(preview, true);
+    expect(current().id).toBe(source);
+    expect(split).not.toHaveBeenCalled();
+    const updates = [];
+    if (change === "same-address reload") {
+      pages.value = { ...pages.value, [preview.id]: { ...pages.peek()[preview.id]!, loadStart: 2, loadCompletion: 2 } };
+    } else if (change === "address round trip") {
+      updates.push(dispatch({ type: "update", id: preview.id, patch: { url: "https://fixture.example/elsewhere" } }));
+      updates.push(dispatch({ type: "update", id: preview.id, patch: { url } }));
+    }
+    await flushTabs();
+    await Promise.all([promotion, ...updates]);
+    const kept = tabs.peek().tabs.find(t => t.id === preview.id);
+    expect(kept).toMatchObject({ id: preview.id, url, parentId: source, profile: preview.profile });
+    expect(kept?.peek).toBeUndefined();
+    expect(current().id).toBe(source);
+    if (change === "same visit") {
+      expect(split).toHaveBeenCalledExactlyOnceWith(preview.id);
+      expect(visits).toHaveBeenCalledExactlyOnceWith(kept, url, kept?.title);
+    } else {
+      expect(split).not.toHaveBeenCalled();
+      expect(visits).not.toHaveBeenCalled();
+    }
+  },
+);
+
 it("keeps the preview when its source closes before a stale split click", async () => {
   const split = vi.spyOn(actions, "splitTab").mockResolvedValue();
   await peekLink(source, url);
