@@ -46,6 +46,36 @@ describe("Reopen a closed relative", () => {
     expect(s.scroll).toEqual([["t_ring", { x: 0, y: 300 }]]);
   });
 
+  it("restores the saved tab preference (custom name) without replacing its page title", async () => {
+    kv.set(KV.closed, [rec({ name: "  Work \n shortlist  " })]);
+    expect(await reopenKinTab("t_ring")).toMatchObject({ ids: ["t_ring"] });
+    expect(s.dispatch).toEqual([expect.objectContaining({ type: "open", title: "Ring buffers", name: "Work shortlist" })]);
+    expect(s.dispatch[0]).not.toHaveProperty("engine");
+  });
+
+  it("restores the saved tab preference (explicit engine) only on the deliberate background reopen", async () => {
+    const front = s.tabs[0];
+    const other = { url: "https://other.example/", title: "Other", closedAt: 2, engine: "system" };
+    kv.set(KV.closed, [other, rec({ engine: "cef" })]);
+    expect(await reopenKinTab("t_ring")).toMatchObject({ ids: ["t_ring"], undo: expect.stringMatching(/^kin:reclose:\d+$/) });
+    expect(s.dispatch).toEqual([expect.objectContaining({ type: "open", id: "t_ring", engine: "cef", activate: false, profile: "project-birch" })]);
+    expect(s.dispatch[0]).not.toHaveProperty("name");
+    expect(kv.get(KV.closed)).toEqual([other]);
+    expect(s.activeId).toBe("t_front");
+    expect(s.tabs[0]).toBe(front);
+  });
+
+  it.each([
+    ["legacy", {}],
+    ["malformed", { name: 42, engine: "not an engine!" }],
+  ] as const)("opens %s records without inventing a name or an engine", async (_kind, fields) => {
+    kv.set(KV.closed, [rec(fields)]);
+    expect(await reopenKinTab("t_ring")).toMatchObject({ ids: ["t_ring"] });
+    expect(s.dispatch[0]).toMatchObject({ type: "open", id: "t_ring", title: "Ring buffers", activate: false });
+    expect(s.dispatch[0]).not.toHaveProperty("name");
+    expect(s.dispatch[0]).not.toHaveProperty("engine");
+  });
+
   it("leaves a group that is gone alone, and refuses an unknown id, an open id or an odd id", async () => {
     s.groups = [];
     kv.set(KV.closed, [rec()]);
@@ -73,10 +103,22 @@ describe("which closed tabs Reopen could still bring back (kin:kept)", () => {
     expect(s.tabs.map((t) => t.id)).toEqual(["t_front"]);
   });
 
-  it("never names a private or agent tab that closed, and not a tab once Reopen brought it back", async () => {
-    s.tabs.push({ id: "t_priv", url: "https://p.example/", title: "P", private: true, agent: false }, { id: "t_bot", url: "https://g.example/", title: "G", private: false, agent: true }, { id: "t_pub", url: "https://a.example/", title: "A", private: false, agent: false });
-    for (const id of ["t_priv", "t_bot", "t_pub"]) await closeTab(id);
-    expect(await keptKinTabs(["t_priv", "t_bot", "t_pub"])).toEqual(["t_pub"]);
+  it("never names or reopens an excluded close, and never names an already reopened tab", async () => {
+    const preference = { name: "Local label", engine: "cef" };
+    s.tabs.push(
+      { id: "t_priv", url: "https://p.example/", title: "P", private: true, agent: false, ...preference },
+      { id: "t_bot", url: "https://g.example/", title: "G", private: false, agent: true, ...preference },
+      { id: "t_peek", url: "https://peek.example/", title: "P", peek: true, ...preference },
+      { id: "t_blank", url: "mini://newtab", title: "Blank", ...preference },
+      { id: "t_pub", url: "https://a.example/", title: "A", private: false, agent: false },
+    );
+    const excluded = ["t_priv", "t_bot", "t_peek", "t_blank"];
+    for (const id of excluded) expect(await closeTab(id)).toBe(false);
+    expect(await closeTab("t_pub")).toBe(true);
+    expect(await keptKinTabs([...excluded, "t_pub"])).toEqual(["t_pub"]);
+    s.dispatch = [];
+    for (const id of excluded) expect(await reopenKinTab(id)).toBeNull();
+    expect(s.dispatch).toEqual([]);
     expect(await reopenKinTab("t_pub")).toMatchObject({ ids: ["t_pub"] });
     expect(await keptKinTabs(["t_pub"])).toEqual([]);
   });

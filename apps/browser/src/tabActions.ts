@@ -487,8 +487,8 @@ export async function reopenClosedTab(): Promise<ClosedTab | null> {
 
 /**
  * Kin (labs.kin): "Reopen" on a closed relative in a pulled thread, on the person's press. Brings back that one closed tab,
- * with its own id, address, title, scroll, profile and where it was opened from, in the background (the tab in front stays in
- * front), in its group when that group still exists. Answers the tab's id and the Undo action (`kin:reclose:<openedAt>`), or
+ * with its own id, address, title, optional custom name and explicit engine choice, scroll, profile and where it was opened
+ * from, in the background (the tab in front stays in front), in its group when that group still exists. Answers the tab's id and the Undo action (`kin:reclose:<openedAt>`), or
  * null when the tab is no longer kept with its id, or a tab with that id is open.
  */
 export async function reopenKinTab(tabId: string): Promise<{ ids: string[]; undo: string } | null> {
@@ -511,6 +511,8 @@ export async function reopenKinTab(tabId: string): Promise<{ ids: string[]; undo
   const now = Date.now();
   await dispatch({
     type: "open", id: tabId, url: entry.url, title: entry.title, group, pinned: !!entry.pinned, home: entry.home, activate: false, now,
+    ...(entry.name ? { name: entry.name } : {}),
+    ...(entry.engine ? { engine: entry.engine } : {}),
     ...(entry.muted ? { muted: true } : {}),
     ...(entry.parentId ? { parentId: entry.parentId } : {}), ...(entry.openedBy ? { openedBy: entry.openedBy } : {}),
     ...(entry.profile ? { profile: entry.profile } : {}),
