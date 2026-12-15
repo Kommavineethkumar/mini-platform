@@ -874,8 +874,9 @@ describe("App keys act on the state the previous key left", () => {
   it("uses arrows, Home and End to move between sidebar tabs without moving the PDF", async () => {
     await pressAll("s");
     const tabs = [...host.querySelectorAll<HTMLButtonElement>('.side [role="tab"]')];
+    // With no query the Results tab is not offered, so the arrows run through Contents and Pages.
     const [contents, pages, results] = tabs;
-    if (!contents || !pages || !results) throw new Error("Expected the Reader sidebar tabs");
+    if (!contents || !pages || results) throw new Error(`Expected the tabs Contents and Pages only, got ${tabs.map((t) => t.textContent).join(", ")}`);
     contents.focus();
     const initialPage = session().state.page;
     const press = (k: string) => {
@@ -889,12 +890,14 @@ describe("App keys act on the state the previous key left", () => {
       expect(tabs.filter((tab) => tab.tabIndex === 0)).toEqual([selected]);
     };
     isOnlyStop(pages);
+    await act(() => { press("Home"); });
+    isOnlyStop(contents);
     await act(() => { press("End"); });
-    isOnlyStop(results);
+    isOnlyStop(pages);
     await act(() => { press("ArrowRight"); });
     isOnlyStop(contents);
     await act(() => { press("ArrowLeft"); });
-    isOnlyStop(results);
+    isOnlyStop(pages);
     await act(() => { press("Home"); });
     isOnlyStop(contents);
     expect(session().state.page).toBe(initialPage);
@@ -918,6 +921,28 @@ describe("App keys act on the state the previous key left", () => {
     await act(() => { dispatchEscape(); });
     expect(host.querySelector(".side")).toBeNull();
     expect(host.querySelector('input[aria-label="Find in PDF"]')).toBe(field);
+  });
+
+  it("opens Find with the field and Close alone; the steps and options come with text", async () => {
+    await act(() => { key("f", { ctrlKey: true }); });
+    const field = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]');
+    if (!field) throw new Error("Find did not open");
+    const shown = () => [...host.querySelectorAll<HTMLElement>(".findbar button, .findbar [role=switch]")].map((b) => b.getAttribute("aria-label"));
+    expect(shown()).toEqual(["Close find"]);
+    await act(() => { field.value = "x"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(shown()).toEqual(["Previous match", "Next match", "Close find", "Match case", "Whole words"]);
+    // An option left on keeps the options in view with the field empty; turning it off hands focus back to the field.
+    const matchCase = host.querySelector<HTMLButtonElement>('.findbar [role=switch][aria-label="Match case"]');
+    if (!matchCase) throw new Error("Expected the Match case switch");
+    await act(() => { matchCase.click(); });
+    await act(() => { field.value = ""; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(shown()).toEqual(["Close find", "Match case", "Whole words"]);
+    const again = host.querySelector<HTMLButtonElement>('.findbar [role=switch][aria-label="Match case"]');
+    if (!again) throw new Error("Expected the Match case switch");
+    again.focus();
+    await act(() => { again.click(); });
+    expect(shown()).toEqual(["Close find"]);
+    expect(document.activeElement).toBe(field);
   });
 
   it("does not cascade through panels when Escape is held", async () => {
@@ -1667,7 +1692,7 @@ it.each([
   { label: "no pages searched", searched: 0, hits: false, status: "No pages could be searched", panel: "No pages could be searched", tab: "Results" },
   { label: "some pages searched with no matches", searched: 2, hits: false, status: "No matches in the 2 of 5 pages searched", panel: "No matches in the 2 of 5 pages searched", tab: "Results" },
   { label: "some pages searched with matches", searched: 2, hits: true, status: "1 of 1 · 2 of 5 pages searched", panel: "2 of 5 pages searched", tab: "Results" },
-  { label: "a complete search with no matches", searched: 5, hits: false, status: "No matches", panel: "No matches for “fixture”.", tab: "Results (0)" },
+  { label: "a complete search with no matches", searched: 5, hits: false, status: "No matches", panel: "No matches for “fixture”.", tab: "Results" },
 ] as const)("shows truthful PDF search coverage in the Results sidebar: $label", async ({ searched, hits, status, panel, tab }) => {
   const reader = session(), previous = reader.state;
   const search = vi.spyOn(reader, "findInPages").mockReturnValue({
@@ -1681,13 +1706,18 @@ it.each([
       key("f", { ctrlKey: true });
     });
     if (!host.querySelector(".side")) await pressAll("s");
-    const resultsTab = [...host.querySelectorAll<HTMLButtonElement>('.side [role="tab"]')].find(button => button.textContent === "Results");
     const input = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]');
-    if (!resultsTab || !input) throw new Error("Expected both the Results tab and the Find field");
-    await act(() => { resultsTab.click(); });
+    if (!input) throw new Error("Expected the Find field");
     const results = () => host.querySelector('.side [role="tabpanel"]');
     const type = (value: string) => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); };
     await act(() => { type("fixture"); });
+    // The Results tab is offered once there is a query.
+    const resultsTab = await vi.waitFor(() => {
+      const tab = [...host.querySelectorAll<HTMLButtonElement>('.side [role="tab"]')].find(button => button.textContent?.startsWith("Results"));
+      if (!tab) throw new Error("Expected the Results tab once there is a query");
+      return tab;
+    });
+    await act(() => { resultsTab.click(); });
     if (hits) {
       await vi.waitFor(() => expect(results()?.textContent).toContain("Searching 2 of 5 pages"));
       expect(results()?.querySelector("button")?.textContent).toContain("fixture match");
@@ -1731,15 +1761,19 @@ it.each(["page", "reflow"] as const)("does not activate a Reader result from an 
     expect(view()).toBe(mode);
     await act(() => { key("f", { ctrlKey:true }); });
     if (!sidebar()) await pressAll("s");
-    const results = [...(sidebar()?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])].find(button => button.textContent === "Results");
-    if (!results) throw new Error("Missing Reader Results tab");
-    await act(() => results.click());
     const field = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]')!;
     const type = (value: string) => {
       field.value = value;
       field.dispatchEvent(new Event("input", { bubbles:true }));
     };
     await act(() => type("oldmatch"));
+    // The Results tab is offered once there is a query.
+    const results = await vi.waitFor(() => {
+      const tab = [...(sidebar()?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])].find(button => button.textContent?.startsWith("Results"));
+      if (!tab) throw new Error("Missing Reader Results tab once there is a query");
+      return tab;
+    });
+    await act(() => results.click());
     await vi.waitFor(() => expect(hit(2)?.textContent).toContain("oldmatch"));
     await act(() => { reader.goto(4); });
     const retired = hit(2)!;
@@ -1905,15 +1939,19 @@ it("continues Reader Reading view Find from the chosen sidebar result", async ()
     expect(view()).toBe("reflow");
     await act(() => { key("f", { ctrlKey: true }); });
     if (!sidebar()) await pressAll("s");
-    const results = [...(sidebar()?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])].find(button => button.textContent === "Results");
-    if (!results) throw new Error("Missing Reader Results tab");
-    await act(() => results.click());
     const field = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]');
     if (!field) throw new Error("Missing Find field");
     await act(() => {
       field.value = "fixture";
       field.dispatchEvent(new Event("input", { bubbles: true }));
     });
+    // The Results tab is offered once there is a query.
+    const results = await vi.waitFor(() => {
+      const tab = [...(sidebar()?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])].find(button => button.textContent?.startsWith("Results"));
+      if (!tab) throw new Error("Missing Reader Results tab once there is a query");
+      return tab;
+    });
+    await act(() => results.click());
     await vi.waitFor(() => expect(hit(4)).toBeDefined());
     const fourth = hit(4)!;
     await act(() => fourth.click());

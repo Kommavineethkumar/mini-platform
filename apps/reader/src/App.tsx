@@ -2,7 +2,7 @@ import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
-import { Button, Dialog, Icon, inShell, Kbd, Sheet, Spinner, Toggle } from "@mini/kit";
+import { Button, Dialog, Icon, inShell, Kbd, LinkButton, Sheet, Spinner, Toggle } from "@mini/kit";
 import { activeContext, api, explain, sameWorkspace } from "./api";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
@@ -28,6 +28,7 @@ import type { LinkTarget } from "./view/links";
 import { PageScroller, type PageScrollerHandle, type ScrollerFind } from "./view/PageScroller";
 import { usePageFind } from "./view/usePageFind";
 import { useSaveCopy } from "./view/useSaveCopy";
+import { orderNotices } from "./notices";
 import { usePrint } from "./view/usePrint";
 import type { DocProperties } from "./view/docinfo";
 import { stepPage } from "./view/layout";
@@ -964,6 +965,12 @@ export function App() {
   // Page view finds in the pages' own text as they are read, and marks the hits on the pages. Its options are not saved.
   const [matchCase, setMatchCase] = useState(false);
   const [wholeWord, setWholeWord] = useState(false);
+  // The options show while the field has text or one of them is on. Turning the last one off with the field empty hides
+  // them, so focus goes back to the field instead of falling to the page.
+  const setFindOption = (set: (v: boolean) => void, other: boolean) => (v: boolean) => {
+    set(v);
+    if (!v && !other && !findText) findRef.current?.focus();
+  };
   const pageFindOn = ready && view === "page" && findOpen;
   const searchPages = useCallback((q: string, o: { matchCase: boolean; wholeWord: boolean }) => session.findInPages(q, o), []);
   const pf = usePageFind({ search: searchPages, on: pageFindOn, query, matchCase, wholeWord, extracted: s.extracted, pages: s.pages, generation: s.generation, page: s.page });
@@ -1275,10 +1282,31 @@ export function App() {
   const pagesPanel = session.doc
     ? <Thumbnails doc={session.doc} pages={s.pages} current={s.page} labels={pageLabels} rotation={s.rotation} queue={queue} gen={s.generation} onPick={onSidePage} />
     : undefined;
+  // One notice at a time, the most important first; "N more" shows the rest until the waiting list changes.
+  const waiting = orderNotices({
+    alert: !!notice && s.status !== "idle",
+    taken: !!session.folder.taken,
+    copy: ready && copy.preparing !== null,
+    partial: reflowOn && !!s.textFailed,
+  });
+  const waitingKey = waiting.join(" ");
+  const [allNoticesFor, setAllNoticesFor] = useState<string | null>(null);
+  useEffect(() => { setAllNoticesFor((k) => (k === waitingKey ? k : null)); }, [waitingKey]);
+  const shownNotices = allNoticesFor === waitingKey ? waiting : waiting.slice(0, 1);
+  // The "N more" link goes away once pressed, so focus moves on to the first notice it brought back.
+  const noticesRef = useRef<HTMLDivElement>(null);
+  const focusMoreNotices = useRef(false);
+  const showAllNotices = () => { focusMoreNotices.current = true; setAllNoticesFor(waitingKey); };
+  useEffect(() => {
+    if (!focusMoreNotices.current || allNoticesFor !== waitingKey) return;
+    focusMoreNotices.current = false;
+    const next = noticesRef.current?.children[1] ?? rootRef.current?.querySelector(".notice.partial");
+    (next?.querySelector("button") ?? (next instanceof HTMLElement ? next : null))?.focus();
+  }, [allNoticesFor, waitingKey]);
   const side = {
     tab, onTab: setTab, outline: s.outline, outlineRead: s.outlineRead, textFailed: s.textFailed,
     chapter, query, textReady: !!model || s.textless, progress: progress || "Reading the text…",
-    onPage: onSidePage, onClose: () => setSidebar(false), pagesPanel,
+    onPage: onSidePage, onClose: () => setSidebar(false), onFind: () => ui.current.focusFind(), pagesPanel,
   };
   const barHidden = !chrome && ready && !popover && !sidebar && !findOpen;
 
@@ -1304,7 +1332,7 @@ export function App() {
     }
     if (view === "reflow") {
       if (reflowModel) return <>
-        {s.textFailed && <div class="notice"><span role="status">Reader could prepare only part of the text.</span><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>}
+        {s.textFailed && shownNotices.includes("partial") && <div class="notice partial"><span role="status">Reader could prepare only part of the text.</span><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>}
         <Reflow model={reflowModel} title={s.title} query={query} fontPx={prefs.fontPx} lineHeight={prefs.lineHeight} incomplete={s.textFailed} />
       </>;
       if (s.textFailed) return <div class="center"><Icon name="doc" size={22} /><p role="status">Reader couldn't prepare the text for this PDF.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
@@ -1366,13 +1394,17 @@ export function App() {
             {view === "page"
               ? <span class="count" aria-live="polite" aria-busy={findPending || pf.searching ? "true" : undefined}>{pf.count}</span>
               : <span class="count" aria-live="polite">{query && model ? (found.total ? `${cursor + 1} of ${reflowMatchCount}` : "No matches") : ""}</span>}
-            <button type="button" class="tool plain" aria-label="Previous match" onClick={() => stepFind(-1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="up" size={14} /></button>
-            <button type="button" class="tool plain" aria-label="Next match" onClick={() => stepFind(1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="down" size={14} /></button>
+            {/* At rest the bar is the field and Close. The steps arrive with a query; the count above stays mounted (and
+                empty) so its live region is in place before the first result is announced. */}
+            {findText && <>
+              <button type="button" class="tool plain" aria-label="Previous match" onClick={() => stepFind(-1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="up" size={14} /></button>
+              <button type="button" class="tool plain" aria-label="Next match" onClick={() => stepFind(1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="down" size={14} /></button>
+            </>}
             <button type="button" class="tool plain" aria-label="Close find" onClick={closeFind}><Icon name="x" size={14} /></button>
             {findPending && <span class="searching">Searching…</span>}
-            {view === "page" && <div class="opts">
-              <label class="opt"><Toggle on={matchCase} onChange={setMatchCase} label="Match case" /><span aria-hidden="true">Match case</span></label>
-              <label class="opt"><Toggle on={wholeWord} onChange={setWholeWord} label="Whole words" /><span aria-hidden="true">Whole words</span></label>
+            {view === "page" && (findText || matchCase || wholeWord) && <div class="opts">
+              <label class="opt"><Toggle on={matchCase} onChange={setFindOption(setMatchCase, wholeWord)} label="Match case" /><span aria-hidden="true">Match case</span></label>
+              <label class="opt"><Toggle on={wholeWord} onChange={setFindOption(setWholeWord, matchCase)} label="Whole words" /><span aria-hidden="true">Whole words</span></label>
               {/* Outside the count's live region: progress is not announced as it goes. */}
               {pf.searching && <span class="searching">{pf.searching}</span>}
             </div>}
@@ -1513,18 +1545,21 @@ export function App() {
         {ready && view === "page" && !s.textless && <button type="button" class="sr skip" onClick={() => change({ view: "reflow" })}>Switch to the reading view, which works with screen readers</button>}
         {stageBody()}
       </main>
-      {ready && progress && view === "page" && <div class="extract" role="status" data-mini-region="progress-note" data-mini-region-label="Progress note"><Spinner size={10} />{progress}</div>}
-      {/* The copy strip and an alert stack, the strip above, so Cancel stays reachable while an alert shows. */}
-      {((ready && copy.preparing !== null) || (notice && s.status !== "idle") || session.folder.taken) && (
-        <div class="notices">
-          <TakenNote taken={session.folder.taken} heldName={session.heldOpen?.name}
+      {ready && progress && view === "page" && (findOpen || (sidebar && tab === "results")) && <div class="extract" role="status" data-mini-region="progress-note" data-mini-region-label="Progress note"><Spinner size={10} />{progress}</div>}
+      {/* The first waiting notice; the partial-text one draws over the reading view itself (stageBody). */}
+      {waiting.some((k) => k !== "partial") && (
+        <div class="notices" ref={noticesRef}>
+          {shownNotices.includes("alert") && <div class="notice" role="alert">{notice}{retryReview && <Button size="sm" onClick={retryReview}>Retry opening review</Button>}<button type="button" class="tool plain" aria-label="Dismiss" onClick={() => setNotice("")}><Icon name="x" size={12} /></button></div>}
+          {shownNotices.includes("taken") && <TakenNote taken={session.folder.taken} heldName={session.heldOpen?.name}
             shown={s.status === "ready" && s.path ? (s.transfer === "ranged" ? "slices" : "whole") : "none"}
-            openLibrary={() => { try { mini.ui.openView(libraryTarget()); } catch { /* not hosted */ } }} />
-          {ready && copy.preparing !== null && (
+            openLibrary={() => { try { mini.ui.openView(libraryTarget()); } catch { /* not hosted */ } }} />}
+          {shownNotices.includes("copy") && (
             <div class="notice copying" role="status">Preparing copy…<span class="pct" aria-hidden="true">{copy.preparing}%</span>
               <Button kind="ghost" size="sm" onClick={copy.cancel}>Cancel</Button></div>
           )}
-          {notice && s.status !== "idle" && <div class="notice" role="alert">{notice}{retryReview && <Button size="sm" onClick={retryReview}>Retry opening review</Button>}<button type="button" class="tool plain" aria-label="Dismiss" onClick={() => setNotice("")}><Icon name="x" size={12} /></button></div>}
+          {waiting.length > 1 && allNoticesFor !== waitingKey && (
+            <LinkButton class="notices-more" expanded={false} onClick={showAllNotices}>{waiting.length - 1} more</LinkButton>
+          )}
         </div>
       )}
       {dryRun && !presenting && <BarDryRunView run={dryRun} />}

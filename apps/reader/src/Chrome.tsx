@@ -303,6 +303,8 @@ export interface SidebarProps<H extends ResultHit> {
   onPage: (n: number) => void;
   onHit: (h: H) => void;
   onClose: () => void;
+  /** Opens the find bar: the Results tab's empty line offers it as a button. */
+  onFind?: () => void;
   /** The Pages tab's panel. The tab is offered only when this is given; without it "pages" shows Contents. */
   pagesPanel?: ComponentChildren;
 }
@@ -340,7 +342,8 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
         <div role="tablist" aria-label="Sidebar" onKeyDown={onTabKey}>
           <button type="button" role="tab" aria-selected={tab === "outline"} tabIndex={tab === "outline" ? 0 : -1} class={tab === "outline" ? "on" : ""} onClick={() => p.onTab("outline")}>Contents</button>
           {hasPages && <button type="button" role="tab" aria-selected={tab === "pages"} tabIndex={tab === "pages" ? 0 : -1} class={tab === "pages" ? "on" : ""} onClick={() => p.onTab("pages")}>Pages</button>}
-          <button type="button" role="tab" aria-selected={tab === "results"} tabIndex={tab === "results" ? 0 : -1} class={tab === "results" ? "on" : ""} onClick={() => p.onTab("results")}>Results{p.query && p.textReady && !p.incompleteSearch ? ` (${p.totalHits}${p.atLeast ? "+" : ""})` : ""}</button>
+          {/* Results is offered once there is a query, or while it is the open tab; its count only above nothing. */}
+          {(p.query || tab === "results") && <button type="button" role="tab" aria-selected={tab === "results"} tabIndex={tab === "results" ? 0 : -1} class={tab === "results" ? "on" : ""} onClick={() => p.onTab("results")}>Results{p.query && p.textReady && !p.incompleteSearch && p.totalHits > 0 ? ` (${p.totalHits}${p.atLeast ? "+" : ""})` : ""}</button>}
         </div>
         <button type="button" class="tool plain" aria-label="Close sidebar" onClick={p.onClose}><Icon name="x" size={14} /></button>
       </div>
@@ -355,7 +358,7 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
               ))}
             </ul>
           ) : <EmptyPanel size="compact" icon={null} title={contentsMessage} />
-        ) : !p.query ? <EmptyPanel size="compact" icon={null} title="Search the PDF with Find (Ctrl+F)." />
+        ) : !p.query ? <EmptyPanel size="compact" icon={null} title={`Search the PDF with Find in PDF (${shownKeys("find")[0]}).`} action={p.onFind && { label: "Find in PDF", onClick: p.onFind }} />
           : !p.textReady ? <EmptyPanel size="compact" icon={null} title={p.progress} />
           : p.hits.length ? (
             <ul class="results">

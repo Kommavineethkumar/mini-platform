@@ -156,6 +156,17 @@ describe("chrome", () => {
     expect(onHit).toHaveBeenCalledWith(hit);
   });
 
+  it("the empty Results tab names the find key and offers a Find in PDF button", async () => {
+    const onFind = vi.fn();
+    await act(async () => { render(<Sidebar tab="results" onTab={noop} outline={[]} chapter={null} hits={[]} totalHits={0} query="" textReady progress="" onPage={noop} onHit={noop} onClose={noop} onFind={onFind} />, host); });
+    const body = host.querySelector(".side-body");
+    expect(body?.textContent).toMatch(/^Search the PDF with Find in PDF \((Ctrl\+F|⌘F)\)\./);
+    const button = [...(body?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Find in PDF");
+    if (!button) throw new Error("Expected a Find in PDF button");
+    await act(async () => { button.click(); });
+    expect(onFind).toHaveBeenCalledTimes(1);
+  });
+
   it("the results list takes page hits, rows by position, with a lower-bound count", async () => {
     const onHit = vi.fn();
     // Two hits alike in every field still make two rows.
@@ -186,11 +197,17 @@ describe("chrome", () => {
   it("the Pages tab appears only with its panel, between Contents and Results, and shows that panel", async () => {
     const onTab = vi.fn();
     const outline = [{ title: "One", page: 1, level: 1, source: "pdf" as const }];
-    const at = (tab: "outline" | "pages" | "results", panel?: ComponentChildren) => act(async () => {
-      render(<Sidebar tab={tab} onTab={onTab} outline={outline} chapter={null} hits={[]} totalHits={0} query="" textReady progress="" onPage={noop} onHit={noop} onClose={noop} pagesPanel={panel} />, host);
+    const at = (tab: "outline" | "pages" | "results", panel?: ComponentChildren, query = "q") => act(async () => {
+      render(<Sidebar tab={tab} onTab={onTab} outline={outline} chapter={null} hits={[]} totalHits={0} query={query} textReady progress="" onPage={noop} onHit={noop} onClose={noop} pagesPanel={panel} />, host);
     });
     const tabs = () => [...host.querySelectorAll("[role=tab]")].map((t) => t.textContent);
     await at("outline");
+    // A query with no hits gives no count: "Results", never "Results (0)".
+    expect(tabs()).toEqual(["Contents", "Results"]);
+    // With no query Results is offered only while it is the open tab.
+    await at("outline", undefined, "");
+    expect(tabs()).toEqual(["Contents"]);
+    await at("results", undefined, "");
     expect(tabs()).toEqual(["Contents", "Results"]);
     // Without its panel the tab cannot show, so "pages" shows Contents.
     await at("pages");
