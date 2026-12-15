@@ -73,6 +73,8 @@ export interface BoardHistoryHost {
 export interface BoardHistory {
   /** The history view is up: the host keeps the board's own editing out of the way. */
   open: boolean;
+  /** True for the exact current board as soon as its History opens, before the render. */
+  isOpenNow: () => boolean;
   show: () => void;
   /** Leave the history view (nothing in it is unsaved: it only looks). */
   close: () => void;
@@ -402,5 +404,6 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
       paused={full} viewport={host.viewport()} zoom={host.zoom} {...(host.playMs !== undefined ? { playMs: host.playMs } : {})}
       restoreBlocked={!connectionAllowsRestore()} restoreStatus={restoreForBoard()} restoreEpoch={restoreEpoch} onRestore={restore} onCopy={copy} copyEpoch={copyEpoch} copyStatus={copyStatus ? copyStatus.pending ? "pending" : "unconfirmed" : null} onExit={close} />
   );
-  return { open, show, close, toolbar, overlay };
+  return { open, isOpenNow: () => activeView.current !== null && activeView.current.board === live.current.room,
+    show, close, toolbar, overlay };
 }

@@ -147,6 +147,86 @@ describe("following a presenter", () => {
     expect(mine(asha)).toBeNull();
   });
 
+  it.each(["menu", "queued Present", "queued Follow"] as const)("keeps new presentations out of Board History (%s)", async action => {
+    await mount("viewer");
+    await shows(asha, { slide: F2, index: 1 });
+    const openHistory = button("Board history"), present = button("Present frames as slides"), follow = button("Follow");
+    if (!openHistory || !present || !follow) throw new Error("Missing History or presentation controls");
+    const history = () => el.querySelector(".canvas-history");
+    const options = () => [...el.querySelectorAll<HTMLElement>('[role="option"]')];
+    const findPresent = async () => {
+      await key("/");
+      const search = el.querySelector<HTMLInputElement>('input[role="combobox"]');
+      if (!search) throw new Error("Missing command menu");
+      await act(() => { search.value = "present"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+      return options().find(row => row.textContent?.startsWith("Present frames as slides"));
+    };
+    const before = [board(), net.log.length];
+    if (action === "menu") {
+      await click("Board history");
+      expect(history()).toBeTruthy();
+      const offered = await findPresent();
+      if (offered) await act(() => offered.click());
+      await cross();
+      expect(mine(asha), "the command menu must not announce a live show covered by Board History").toBeNull();
+      expect(offered).toBeUndefined();
+      const search = el.querySelector<HTMLInputElement>('input[role="combobox"]');
+      if (search) await act(() => {
+        search.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      });
+    } else {
+      const stale = action === "queued Present" ? present : follow;
+      await act(() => {
+        openHistory.click();
+        expect(stale.isConnected).toBe(true);
+        stale.click(); // The old control is painted, but the exact History opening already owns the board.
+      });
+      await cross();
+      expect(view() === null, "a queued presentation activation must not start a covered show").toBe(true);
+    }
+    expect(history()).toBeTruthy();
+    expect(view()).toBeNull();
+    expect(notices()).toEqual([]);
+    expect(button("Present frames as slides")).toBeUndefined();
+    expect(mine(asha)).toBeNull();
+    expect([board(), net.log.length]).toEqual(before);
+
+    await click("Close history");
+    expect(history()).toBeNull();
+    expect(notices()).toEqual(["Asha is presenting"]);
+    if (action === "queued Follow") {
+      await click("Follow");
+      expect(following()).toBe(true);
+      expect(title()).toBe("Following Asha | Plan");
+      expect(mine(asha)).toBeNull();
+    } else {
+      if (action === "menu") {
+        const fresh = await findPresent();
+        if (!fresh) throw new Error("A viewer should be able to present after closing History");
+        await act(() => fresh.click());
+      } else await click("Present frames as slides");
+      await cross();
+      expect(following()).toBe(false);
+      expect(mine(asha)).toEqual({ slide: F1, index: 0 });
+    }
+    expect([board(), net.log.length]).toEqual(before);
+  });
+
+  it("keeps an already-running Canvas presentation if an old History control activates", async () => {
+    await mount("viewer");
+    const history = button("Board history");
+    if (!history) throw new Error("Missing Board History");
+    await click("Present frames as slides");
+    await cross();
+    const original = view(), before = [board(), net.log.length];
+    expect(mine(asha)).toEqual({ slide: F1, index: 0 });
+    await act(() => history.click());
+    await cross();
+    expect(view()).toBe(original);
+    expect(mine(asha)).toEqual({ slide: F1, index: 0 });
+    expect([board(), net.log.length]).toEqual(before);
+  });
+
   it("does not let an already-queued Follow activation replace the user's own show", async () => {
     await mount("member");
     await shows(asha, { slide: F2, index: 1 });

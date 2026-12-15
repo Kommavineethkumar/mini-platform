@@ -35,6 +35,8 @@ export interface NavigationHost {
   ready: boolean;
   /** Local layout and teammate presence may be stale until the shared Canvas reconnects. */
   boardOffline?: boolean;
+  /** Whether Board History covers the exact current board, even before it paints. */
+  historyOpen?: () => boolean;
   readOnly: boolean;
   selection: readonly ShapeId[];
   /** The layout as it is drawn now: read on every use, never kept. */
@@ -151,6 +153,7 @@ export function useNavigation(host: NavigationHost): Navigation {
   const [dialogs, setDialogs] = useState(0);
   const live = useRef(host);
   live.current = host;
+  const historyOpen = host.historyOpen?.() === true;
   const currentLink = (target: LinkTarget) => latestLink.current === target && linkIsHere(target, live.current.place());
   // Following a presenter: whose show (their session), and the name to say when it ends. Local, like `show`.
   const [followed, setFollowed] = useState<{ session: string; name: string } | null>(null);
@@ -222,13 +225,15 @@ export function useNavigation(host: NavigationHost): Navigation {
     setMenuOpen(false);
   };
   const present = (from: ShapeId | null) => {
+    if (live.current.historyOpen?.()) return;
     enter();
     setFollowed(null);
     setShow({ from });
   };
   const follow = (who: { session: string; name: string }) => {
     // A notice can still receive an activation in the turn that entered another presentation.
-    if (before.current || live.current.boardOffline || !live.current.peers?.some(peer => peer.session === who.session && livePresent(peer))) return;
+    const h = live.current;
+    if (before.current || h.historyOpen?.() || h.boardOffline || !h.peers?.some(peer => peer.session === who.session && livePresent(peer))) return;
     enter();
     setShow(null);
     slide.current = { slide: null, index: 0 };
@@ -289,7 +294,7 @@ export function useNavigation(host: NavigationHost): Navigation {
       removeSelection: h.removeSelection, duplicateSelection: h.duplicateSelection, reorderSelection: h.reorderSelection,
       selectAll: () => { const l = h.layout(); h.setSelection(drawnOrder(l.doc, l.tree)); },
       zoomBy: h.zoomBy, fit: h.fit, panels: h.panels,
-      present, hasSlides: slideOrder(h.layout().doc, h.layout().tree).length > 0, copyLink, goTo,
+      present, hasSlides: !h.historyOpen?.() && slideOrder(h.layout().doc, h.layout().tree).length > 0, copyLink, goTo,
       clipFrames: (ids, on) => { const ops = clipOps(h.layout().doc, ids, on); if (ops.length) h.commit(ops); },
     };
   };
@@ -319,7 +324,7 @@ export function useNavigation(host: NavigationHost): Navigation {
   const ctxRef = useRef(ctx);
   ctxRef.current = ctx;
   // `registered` and the context's parts are what change which commands apply.
-  const available = useMemo(() => (menuOpen ? commands.available(ctx) : []), [menuOpen, registered, host.selection, host.readOnly, doc, presenting, host.canUndo, host.canRedo, host.panels]);
+  const available = useMemo(() => (menuOpen ? commands.available(ctx) : []), [menuOpen, registered, host.selection, host.readOnly, doc, presenting, historyOpen, host.canUndo, host.canRedo, host.panels]);
 
   const run = (command: Command) => {
     if (!menu || activeMenu.current !== menu) return;
@@ -451,7 +456,7 @@ export function useNavigation(host: NavigationHost): Navigation {
   useEffect(() => {
     setDismissed((was) => { const still = was.filter((s) => presentingNow.split("\u0001").includes(s)); return still.length === was.length ? was : still; });
   }, [presentingNow]);
-  const offered = presenting || host.boardOffline ? [] : presenters.filter((p) => !dismissed.includes(p.session));
+  const offered = presenting || historyOpen || host.boardOffline ? [] : presenters.filter((p) => !dismissed.includes(p.session));
 
   // A teammate can withdraw the offer currently under the keyboard. Recover focus, not the old action.
   const offers = useRef<HTMLUListElement>(null);
@@ -460,7 +465,7 @@ export function useNavigation(host: NavigationHost): Navigation {
   const activeRow = active && previousOffers?.contains(active) ? active.closest("li") : null;
   const offerIndex = activeRow && previousOffers ? [...previousOffers.children].indexOf(activeRow) : -1;
   useLayoutEffect(() => {
-    if (presenting || menuOpen || !active || active.isConnected || offerIndex < 0) return;
+    if (presenting || historyOpen || menuOpen || !active || active.isConnected || offerIndex < 0) return;
     const doc = active.ownerDocument;
     if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement !== active) return;
     const rows = offers.current?.querySelectorAll<HTMLLIElement>("li");
@@ -473,7 +478,7 @@ export function useNavigation(host: NavigationHost): Navigation {
   const toolbar = (
     <span class="group">
       <IconButton icon="search" label="Command menu" title={`Command menu (${formatShortcut(MENU_SHORTCUT)})`} haspopup="dialog" expanded={menuOpen} onClick={() => setMenuOpen(true)} />
-      <IconButton icon="play" label="Present frames as slides" disabled={!hasSlides} onClick={() => { const [one] = host.selection; present(one && host.selection.length === 1 && order.includes(one) ? one : null); }} />
+      {!historyOpen && <IconButton icon="play" label="Present frames as slides" disabled={!hasSlides} onClick={() => { const [one] = host.selection; present(one && host.selection.length === 1 && order.includes(one) ? one : null); }} />}
     </span>
   );
   const presenterSkipped = slidesSkipped(doc, order);
