@@ -20,7 +20,7 @@ import { askingOf } from "../../state/askPulse";
 import { liveLineOf, liveRunOf } from "../../state/agentRow";
 import { askFor, canStack, clearPicked, makeStackAsk, pickedRows, stackMenuLabel, togglePicked } from "../../state/makeStack";
 import { copyLinksLabel, copyPickedLinks } from "./copyRowLinks";
-import { TAB_RENAME_ACTION, TAB_RENAME_RESET_ACTION, askToRename, canRenameTab } from "../../state/renameTab";
+import { GROUP_RENAME_ACTION, TAB_RENAME_ACTION, TAB_RENAME_RESET_ACTION, askToRename, askToRenameGroup, canRenameGroup, canRenameTab } from "../../state/renameTab";
 import { checkFoundFiles, foundFileGone, foundFileMenu, KIN_OPEN_FILE } from "./kinFoundFile";
 import { foundNoteMenu, KIN_OPEN_NOTE } from "./kinFoundNote";
 import { foundChatOf, openFoundChat } from "./kinFoundChat";
@@ -279,9 +279,16 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
   // Round two hundred and fifty-two: a tab, note, file or shell an Agent run found, made or started opens the chat it came from
   // (kinFoundChat.ts), named for the person right after Open, with the chat's name beside it.
   const fromChat = labKin.value ? foundChatOf(e) : null;
-  // Rename (state/renameTab.ts): a Browser tab's reset is only in the dialog, and its rename shows only when the tab may be renamed.
+  // Rename (state/renameTab.ts): a Browser tab's reset is only in the dialog, and its rename and its group's rename show only when
+  // they may be done, since both open the dialog rather than run.
+  const browserTab = e.kind === "tab" && e.appId === BROWSER_APP;
+  const renameAsk = (id: string): (() => void) | null => !browserTab ? null
+    : id === TAB_RENAME_ACTION && canRenameTab(e) ? () => askToRename(e)
+    : id === GROUP_RENAME_ACTION && canRenameGroup(e) ? () => askToRenameGroup(e)
+    : null;
+  const dialogOnly = (id: string) => browserTab && (id === TAB_RENAME_ACTION || id === TAB_RENAME_RESET_ACTION || id === GROUP_RENAME_ACTION);
   const shownActs = acts.filter((a) => !(offered && a.id === KIN_OPEN_FILE) && !(madeNote && a.id === KIN_OPEN_NOTE)
-    && !((a.id === TAB_RENAME_ACTION || a.id === TAB_RENAME_RESET_ACTION) && e.kind === "tab" && e.appId === BROWSER_APP && !(a.id === TAB_RENAME_ACTION && canRenameTab(e))));
+    && !(dialogOnly(a.id) && !renameAsk(a.id)));
   return (
     <Popover x={m.x} y={m.y} width={220} onClose={onClose} label={e.title}>
       <MenuItem icon="popout" onClick={() => { onClose(); void sidebarCommand(e, "activate"); }}>Open</MenuItem>
@@ -295,7 +302,7 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
       {stackLabel && <MenuItem icon="layers" onClick={() => { onClose(); makeStackAsk.value = askFor(e, sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{stackLabel}</MenuItem>}
       {linksLabel && <MenuItem icon="copy" onClick={() => { onClose(); void copyPickedLinks(sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{linksLabel}</MenuItem>}
       {shownActs.length > 0 && <MenuSep />}
-      {shownActs.map((a) => <MenuItem key={a.id} danger={a.destructive} onClick={() => { onClose(); if (a.id === TAB_RENAME_ACTION && canRenameTab(e)) askToRename(e); else void runRowAction(e, a.id); }}>{a.label}</MenuItem>)}
+      {shownActs.map((a) => <MenuItem key={a.id} danger={a.destructive} onClick={() => { onClose(); const ask = renameAsk(a.id); if (ask) ask(); else void runRowAction(e, a.id); }}>{a.label}</MenuItem>)}
       {runActs.length > 0 && <MenuSep />}
       {run && runActs.map((a) => <MenuItem key={`run:${a.id}`} danger={a.destructive} onClick={() => { onClose(); void runRowAction(run, a.id); }}>{a.label}</MenuItem>)}
       {(snooze || e.kind === "tab") && <><MenuSep /><MenuItem icon="clock" onClick={() => { onClose(); onSnooze({ ...m, snooze: true }); }}>Snooze…</MenuItem></>}

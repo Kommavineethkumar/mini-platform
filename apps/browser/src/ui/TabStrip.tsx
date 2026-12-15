@@ -6,7 +6,7 @@ import { useComputed } from "@preact/signals";
 import { Icon, IconButton, MenuItem, MenuSep } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
 import { canPlace, type Owners } from "../core/ownership";
-import { RENAME_ACTION, RENAME_RESET_ACTION, tabActions } from "../core/sidebar";
+import { RENAME_ACTION, RENAME_GROUP_ACTION, RENAME_RESET_ACTION, tabActions } from "../core/sidebar";
 import { findTab, findTabIndex, tabSummary } from "../core/tabs";
 import { handleSidebarCommand } from "../sidebar";
 import { quietToast } from "../live";
@@ -262,8 +262,8 @@ export const TabStrip = memo(function TabStrip() {
       <IconButton icon="plus" label="New tab" onClick={() => newTab()} />
       {menu && mt && (
         <Popup label="Tab options" x={menu.x} y={menu.y} width={TAB_MENU_WIDTH} onClose={() => closeMenu(menu)}>
-          {/* "Reset name" is left out of the menu, as in the sidebar's: the rename prompt offers it for a tab that has a name. */}
-          {tabActions(mt, tabs.value, engines.value.length > 1 ? menuCtx(engineOfTab) : undefined, false, undefined, 0, undefined, false, true).filter((a) => a.id !== RENAME_RESET_ACTION).map((a, i, all) => (
+          {/* "Reset name" is left out of the menu, as in the sidebar's: the rename prompt offers it for a tab that has a name. "Rename group…" is the sidebar's alone for now: it needs a name. */}
+          {tabActions(mt, tabs.value, engines.value.length > 1 ? menuCtx(engineOfTab) : undefined, false, undefined, 0, undefined, false, true).filter((a) => a.id !== RENAME_RESET_ACTION && a.id !== RENAME_GROUP_ACTION).map((a, i, all) => (
             <div key={a.id}>
               {(a.id === "close" || (i > 0 && all[i - 1]!.id.startsWith("snooze:") && !a.id.startsWith("snooze:")) || (a.id.startsWith("snooze:") && !all[i - 1]!.id.startsWith("snooze:") && i > 0)) && <MenuSep />}
               <MenuItem danger={a.destructive} onClick={() => runMenuAction(menu, a.id)}>{a.label}</MenuItem>

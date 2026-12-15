@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // "Rename tab…": the Browser tab menu opens a dialog (prefilled with the title), Save sends the cleaned name, Reset name sends the
 // reset action, and a tab that is private, redacted, agent-owned or gone never gets a command.
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Fragment, h, render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
@@ -10,7 +10,7 @@ import { RenameTabMount } from "./RenameTab";
 import { apps, toasts } from "../../state/store";
 import { politeText } from "../../state/announce";
 import { entries, sidebarEntries } from "../../state/sidebar";
-import { TAB_NAME_MAX, canRenameTab, cleanTabName, hasCustomName, renameTabAsk } from "../../state/renameTab";
+import { GROUP_NAME_MAX, TAB_NAME_MAX, canRenameGroup, canRenameTab, cleanTabName, hasCustomName, renameTabAsk } from "../../state/renameTab";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
 import { sidebarCommand } from "./commands";
 import { runRowAction } from "./placeUndo";
@@ -299,3 +299,68 @@ it("a title that looks like markup is only the input's value", () => {
   expect(dialog()?.querySelector("img")).toBeNull();
   expect(input().value).toBe("<img src=x onerror=alert(1)>");
 });
+
+describe("Rename group…", () => {
+  const RENAME_GROUP = { id: "renameGroup", label: "Rename group…" };
+  const inGroup = (id: string, extra: Partial<SbEntry> = {}) =>
+    tab(id, { group: { id: "g1", title: "Trip" }, actions: [RENAME, RENAME_GROUP], ...extra });
+  const openGroupFor = (title: string) => { rightClick(title); act(() => { must(menuItem("Rename group"), "Rename group item").click(); }); };
+
+  it("canRenameGroup holds for a grouped Browser tab that offers it, and for nothing else", () => {
+    expect(canRenameGroup(inGroup("a"))).toBe(true);
+    expect(canRenameGroup(inGroup("a", { group: undefined }))).toBe(false);
+    expect(canRenameGroup(inGroup("a", { private: true }))).toBe(false);
+    expect(canRenameGroup(inGroup("a", { state: { agent: true } }))).toBe(false);
+    expect(canRenameGroup(inGroup("a", { actions: [RENAME] }))).toBe(false);
+    expect(canRenameGroup(inGroup("a", { appId: "dev.mini.files" }))).toBe(false);
+    expect(canRenameGroup(null)).toBe(false);
+  });
+
+  it("opens the dialog prefilled with the group's name, with no Reset, and saves the cleaned name for that tab", async () => {
+    mountRows([inGroup("a")]);
+    openGroupFor("Tab a");
+    expect(dialog()?.textContent).toContain("Rename group");
+    expect(input().value).toBe("Trip");
+    expect(button("Reset name")).toBeUndefined();
+    cmd.mockResolvedValueOnce({} as never);
+    type("  Summer \n trip ");
+    await press("Save");
+    expect(cmd).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }), "action", { action: "renameGroup", name: "Summer trip" });
+    expect(runAct).not.toHaveBeenCalled();
+    expect(dialog()).toBeNull();
+    expect(politeText.value).toContain("Group renamed to");
+  });
+
+  it("refuses an empty name in plain words and sends nothing; an untouched Save sends nothing", async () => {
+    mountRows([inGroup("a")]);
+    openGroupFor("Tab a");
+    type("   ");
+    await press("Save");
+    expect(dialog()?.textContent).toContain("Give the group a name.");
+    type("Trip");
+    await press("Save");
+    expect(cmd).not.toHaveBeenCalled();
+    expect(dialog()).toBeNull();
+  });
+
+  it("cuts the name at the group limit", async () => {
+    mountRows([inGroup("a")]);
+    openGroupFor("Tab a");
+    cmd.mockResolvedValueOnce({} as never);
+    type("y".repeat(GROUP_NAME_MAX + 10));
+    await press("Save");
+    expect(cmd).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }), "action", { action: "renameGroup", name: "y".repeat(GROUP_NAME_MAX) });
+  });
+
+  it("closes when the tab leaves its group, and the row is hidden when the group may not be renamed", () => {
+    mountRows([inGroup("a")]);
+    openGroupFor("Tab a");
+    mountRows([inGroup("a", { group: undefined })]);
+    expect(dialog()).toBeNull();
+    expect(renameTabAsk.value).toBeNull();
+    mountRows([inGroup("b", { private: true })]);
+    rightClick("Tab b");
+    expect(menuItem("Rename group")).toBeUndefined();
+  });
+});
+

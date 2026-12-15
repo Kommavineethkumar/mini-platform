@@ -1,7 +1,8 @@
 // Rename a tab: the person's own name for a tab is kept on it (Tab.name), shown wherever the tab is listed instead of the page
 // title, kept across navigation and restart, and cleared by an empty name (Reset name). Private and agent tabs are never named.
 import { describe, expect, it } from "vitest";
-import { MAX_ACTIONS, RENAME_ACTION, RENAME_RESET_ACTION, buildEntries, planAction, planCommand, tabActions } from "./sidebar";
+import { MAX_ACTIONS, RENAME_ACTION, RENAME_GROUP_ACTION, RENAME_RESET_ACTION, buildEntries, planAction, planCommand, tabActions } from "./sidebar";
+import { MAX_GROUP_NAME } from "./groupName";
 import { MAX_TAB_NAME, emptyTabs, restoreTabs, tabName, tabsReducer as r } from "./tabs";
 import type { TabAction } from "./tabs";
 import { closedEntry } from "./closed";
@@ -289,3 +290,46 @@ describe("Undo close and Reopen recently closed", () => {
     expect(entry).toMatchObject({ title: "Title a", name: "Docs" });
   });
 });
+
+describe("Rename group…", () => {
+  const grouped = () => apply(base(), { type: "createGroup", id: "g1", name: "Trip", tabId: "a" });
+  const planGroup = (s: TabsState, id: string, name: unknown) =>
+    planCommand(s, "sidebar.action", { id, action: RENAME_GROUP_ACTION, name }, env);
+  const groupName = (s: TabsState) => s.groups.find((g) => g.id === "g1")?.name;
+
+  it("is offered on a grouped tab, and not on an ungrouped one or without the rename rows", () => {
+    const s = grouped();
+    expect(tabActions(tab(s), s, undefined, false, undefined, 0, undefined, false, true)).toContainEqual({ id: "renameGroup", label: "Rename group…" });
+    expect(ids(tab(s, "b"), s, true)).not.toContain("renameGroup");
+    expect(ids(tab(s), s, false)).not.toContain("renameGroup");
+  });
+
+  it("renames the tab's group in one action and leaves the tab's own name alone", () => {
+    const s = grouped();
+    const p = planGroup(s, "a", "  Summer\n trip ");
+    expect(p).toEqual({ actions: [{ type: "renameGroup", id: "g1", name: "Summer trip" }], effects: [] });
+    const after = apply(s, ...p.actions);
+    expect(groupName(after)).toBe("Summer trip");
+    expect(tab(after).name).toBeUndefined();
+  });
+
+  it("cuts a long name at the group limit by whole characters", () => {
+    const p = planGroup(grouped(), "a", "\u{1F600}".repeat(MAX_GROUP_NAME + 5));
+    expect(p.actions).toEqual([{ type: "renameGroup", id: "g1", name: "\u{1F600}".repeat(MAX_GROUP_NAME) }]);
+  });
+
+  it("plans nothing for the same name", () => {
+    expect(planGroup(grouped(), "a", " Trip ")).toEqual({ actions: [], effects: [] });
+  });
+
+  it("refuses an empty, invisible, missing or oversized name in plain words, and keeps the group's name", () => {
+    for (const bad of ["", "   ", "\u200b", undefined, 7, "x".repeat(201)]) {
+      expect(() => planGroup(grouped(), "a", bad)).toThrowError(expect.objectContaining({ code: "invalid_input" }));
+    }
+  });
+
+  it("refuses a tab that is not in a group", () => {
+    expect(() => planGroup(grouped(), "b", "New")).toThrowError(expect.objectContaining({ code: "not_found" }));
+  });
+});
+

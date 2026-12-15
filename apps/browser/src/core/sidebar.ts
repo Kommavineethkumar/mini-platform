@@ -7,7 +7,7 @@ import { getSingleReplace, MAX_TAB_NAME, tabName, tabSummary, type TabAction } f
 import type { Group, Tab, TabsState } from "./types";
 import { engineActions, shortName, type EngineMenuCtx } from "../engines/model";
 import { hostOf, isWebUrl, pageTitle } from "./url";
-import { suggestGroupName } from "./groupName";
+import { MAX_GROUP_NAME, suggestGroupName } from "./groupName";
 import { canMarkdownLink } from "./tabsMarkdown";
 import { COPY_LINKS_GROUP, COPY_LINKS_WINDOW, copyLinkFlags, copyRowsOf, linksOf, linksText, type CopyLinkFlags, type CopyLinkRows } from "./tabLinks";
 import { UNDO_PLACE, atPlace, canAddPlace, canRestorePlace, canTakeBackPlace, hasSpot, isAway, isMoved, morePlaceNames, morePlaces, placeName, type Spot } from "./place";
@@ -157,9 +157,14 @@ export function reopenGroupRow(offer: ReopenGroupOffer | null | undefined): Side
 
 /**
  * The tab-menu row "Rename tab…": `sidebar.action {id, action: "rename", name}` gives the tab the person's own name (an empty
- * name takes it away again, so the page title shows). Offered in the sidebar's menu, not in the Browser strip's own.
+ * name takes it away again, so the page title shows). Offered in the sidebar's menu and the Browser strip's own.
  */
 export const RENAME_ACTION = "rename";
+/**
+ * The tab-menu row "Rename group…" on a tab in a group: `sidebar.action {id, action: "renameGroup", name}` renames the tab's
+ * group (cut at `MAX_GROUP_NAME`). Not "group:…", which moves the tab into a group.
+ */
+export const RENAME_GROUP_ACTION = "renameGroup";
 /**
  * Offered beside it only on a tab the person has already named: `sidebar.action {id, action: "renameReset"}` takes the name
  * away. The shell keeps it out of the menu and shows it as "Reset name" in the rename dialog; that it is offered at all is how
@@ -190,6 +195,7 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
   if (withRename && !t.private && !t.agent) {
     out.push({ id: RENAME_ACTION, label: "Rename tab…" });
     if (t.name) out.push({ id: RENAME_RESET_ACTION, label: "Reset name" });
+    if (t.group && s.groups.some((g) => g.id === t.group)) out.push({ id: RENAME_GROUP_ACTION, label: "Rename group…" });
   }
   if (away) out.push({ id: "rehome", label: "Pin this page instead" });
   if (atPlace(t)) out.push({ id: "spot", label: "Remember this spot" });
@@ -1212,12 +1218,28 @@ function renamePlan(t: Tab, raw: unknown): Plan {
   return { actions: [{ type: "rename", id: t.id, name }], effects: [] };
 }
 
+/**
+ * A new name for the tab's group (`sidebar.action renameGroup`): cleaned as `tabName` does, then cut at `MAX_GROUP_NAME`. A group
+ * always has a name, so an empty one is refused; an unchanged one plans nothing.
+ */
+function renameGroupPlan(s: TabsState, t: Tab, raw: unknown): Plan {
+  if (t.private) throw new CommandError("conflict", "Private tabs stay out of groups.");
+  const g = t.group ? s.groups.find((x) => x.id === t.group) : undefined;
+  if (!g) throw new CommandError("not_found", "That tab is no longer in a group.");
+  if (typeof raw !== "string" || raw.length > 200) throw new CommandError("invalid_input", `Give the group a name of up to ${MAX_GROUP_NAME} characters.`);
+  const name = Array.from(tabName(raw)).slice(0, MAX_GROUP_NAME).join("").trim();
+  if (!name) throw new CommandError("invalid_input", "Give the group a name.");
+  if (name === g.name) return { actions: [], effects: [] };
+  return { actions: [{ type: "renameGroup", id: g.id, name }], effects: [] };
+}
+
 export const PIN_GROUP_NOTICE = "Take it out of its group first.";
 
 export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, args: Record<string, unknown> = {}): Plan {
   const one = (x: TabAction): Plan => ({ actions: [x], effects: [] });
   if (action === RENAME_ACTION) return renamePlan(t, args.name);
   if (action === RENAME_RESET_ACTION) return renamePlan(t, "");
+  if (action === RENAME_GROUP_ACTION) return renameGroupPlan(s, t, args.name);
   if (action === KIN_STACK_ACTION) return kinStackPlan(s, t, args.with, env);
   if (action === MAKE_STACK_ACTION) return makeStackPlan(s, t, args.with, args.name, env);
   if (action.startsWith(KIN_UNSTACK_ACTION)) return kinUnstackPlan(s, action.slice(KIN_UNSTACK_ACTION.length), args.expect);
