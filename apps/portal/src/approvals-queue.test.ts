@@ -418,6 +418,23 @@ describe("Approvals queue", () => {
     expect(state.posts).toEqual([]);
   });
 
+  it("folds the filters when one kind waits, keeping the chips and Waiting/Decided in the page, and opens them when several do", async () => {
+    const filters = () => [...root.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].find((b) => b.textContent?.trim() === "Filters");
+    state.listings = []; state.devices = [];
+    mount();
+    await findText("Send email");
+    expect(filters()?.getAttribute("aria-expanded")).toBe("false");
+    expect(root.querySelector('[aria-label="Kind of request"]')?.closest("[hidden]")).not.toBeNull();
+    expect(buttons("Decided")).toHaveLength(1);
+    act(() => render(null, root));
+    clearPortalGetCache();
+    state.listings = [listing("l1", "Focus timer")];
+    mount();
+    await findText("Focus timer 0.1.0");
+    await vi.waitFor(() => expect(filters()?.getAttribute("aria-expanded")).toBe("true"));
+    expect(root.querySelector('[aria-label="Kind of request"]')?.closest("[hidden]")).toBeNull();
+  });
+
   it("still counts the other kinds when the listings source fails", async () => {
     state.failListings = true;
     mount();

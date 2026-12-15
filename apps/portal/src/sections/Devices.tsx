@@ -4,7 +4,7 @@ import * as api from "../portal";
 import { Async, EmptyState, Note, Page, StatusPill, confirmDialog, run, toast, useResource, PageHead } from "../kitx";
 import { can, canOpenSection } from "../perms";
 import { useSession } from "../session";
-import { bare, plural } from "../util";
+import { bare } from "../util";
 import type { Device } from "../types";
 
 export function Devices() {
@@ -28,6 +28,8 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
   latest.current = all;
   const waiting = all.filter((d) => d.status === "pending");
   const rows = f === "all" ? all : all.filter((d) => d.status === f);
+  // The filter only shows when there is something to tell apart (or one is already set).
+  const statuses = new Set(all.map((d) => d.status)).size;
   const refresh = async () => { await res.reload(); if (!scope.signal.aborted) await s.refreshBadges(); };
   const owner = (d: Device) => d.ownerName || s.nameOf(d.userId);
   // PTL-38: a decided device links to its audit entries (device.approve / device.revoke name the device as their target).
@@ -68,11 +70,12 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
 
   return (
     <Page>
-      <PageHead title="Devices" sub={visible.data ? `${plural(all.length, "device")} · ${waiting.length} waiting` : s.org.name} />
+      <PageHead title="Devices" count={visible.data ? all.length : undefined} sub={visible.data ? `${waiting.length} waiting` : s.org.name}
+        more={[{ label: "Open device policy", icon: "shield", onClick: () => s.go("policies", { area: "devices" }) }]} />
       {!manage && <Note icon="lock">Only owners and admins can approve or revoke devices.</Note>}
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 300px", gap: 26, alignItems: "start" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", minWidth: 0 }}>
-          <Segmented label="Filter" value={f} onChange={setF} items={[{ value: "all", label: "All" }, { value: "pending", label: visible.data ? `Waiting · ${waiting.length}` : "Waiting" }, { value: "revoked", label: "Revoked" }]} />
+          {(statuses > 1 || f !== "all") && <Segmented label="Filter" value={f} onChange={setF} items={[{ value: "all", label: "All" }, { value: "pending", label: visible.data ? `Waiting · ${waiting.length}` : "Waiting" }, { value: "revoked", label: "Revoked" }]} />}
           <Async res={visible} isEmpty={() => rows.length === 0} empty={<EmptyState icon="laptop" title={f === "all" ? "No devices yet" : "No devices here"} sub="A device appears when someone signs in to this organisation from Mini." />}>
             {() => (
               <Table rows={rows} columns={[
@@ -106,11 +109,6 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
                 ))}
               </div>
             )}
-          </div>
-          <div>
-            <div style={{ fontWeight: 650, fontSize: 13.5, marginBottom: "var(--sp-2)" }}>Device rules</div>
-            <div class="muted" style={{ fontSize: 12.5, marginBottom: "var(--sp-2)" }}>Minimum Mini version, disk encryption and how new devices are approved are set in the Devices policy.</div>
-            <Button onClick={() => s.go("policies", { area: "devices" })}>Open device policy</Button>
           </div>
         </div>
       </div>

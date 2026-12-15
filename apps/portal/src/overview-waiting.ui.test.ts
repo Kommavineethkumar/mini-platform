@@ -55,3 +55,40 @@ it("keeps known catalog reviews reachable when Agent approvals cannot be read", 
     catalog.mockReset();
   }
 });
+
+it("shows only counts with something in them, one waiting list of five with Show all, and keeps activity in a fold", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const now = Date.now();
+  agent.mockResolvedValueOnce(Array.from({ length: 7 }, (_, i) => ({
+    id: `ar${i}`, userId: "u_p", user: { id: "u_p", name: "Ada" }, summary: `Request ${i}`, risk: "low", status: "pending", createdAt: now, expiresAt: now + 3_600_000,
+  })));
+  catalog.mockResolvedValueOnce([{ id: "fixture-listing" }]);
+  try {
+    await act(() => render(h(Overview, {}), root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Request 6"));
+    // Zero counts are left out; counts with something in them stay.
+    expect(root.querySelector('[aria-label="Members"]')).not.toBeNull();
+    expect(root.querySelector('[aria-label="Devices"]')).toBeNull();
+    expect(root.querySelector('[aria-label="Catalog"]')).toBeNull();
+    // One list: seven agent requests and the catalog row, five in view and the rest one click away.
+    const list = root.querySelector('[data-testid="overview-waiting"]')!;
+    const rows = [...list.querySelectorAll<HTMLButtonElement>("button.mini-lr")];
+    expect(rows).toHaveLength(8);
+    expect(rows.filter(b => !b.closest("[hidden]"))).toHaveLength(5);
+    expect(rows.some(b => b.textContent?.includes("1 catalog request"))).toBe(true);
+    const all = [...list.querySelectorAll("button")].find(b => b.textContent?.trim() === "Show all (8)");
+    if (!all) throw new Error("Missing Show all (8)");
+    await act(() => all.click());
+    expect(rows.filter(b => !b.closest("[hidden]"))).toHaveLength(8);
+    // Activity is folded under "Recent activity" but stays in the page.
+    const fold = [...root.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].find(b => b.textContent?.includes("Recent activity"));
+    expect(fold?.getAttribute("aria-expanded")).toBe("false");
+    expect(root.textContent).toContain("Events per day");
+    expect(root.textContent).toContain("Activity across Fixture");
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    agent.mockReset().mockResolvedValue([]);
+    catalog.mockReset();
+  }
+});

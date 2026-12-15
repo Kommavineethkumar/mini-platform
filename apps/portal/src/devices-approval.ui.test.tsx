@@ -309,3 +309,30 @@ it("guides reconnecting a revoked device and only approves the new same-name pen
     request.mockReset();
   }
 });
+
+it("keeps the device policy in More actions and shows the filter only when statuses differ", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  let devices = [{ id: "a", name: "Alpha", ownerName: "Teammate", userId: "a", os: "macOS", miniVersion: "1", status: "approved" }];
+  request.mockImplementation(async () => ({ devices }));
+  setAccount("fixture");
+  try {
+    await act(() => render(<Devices />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Alpha"));
+    expect(root.querySelector('[aria-label="Filter"]')).toBeNull();
+    expect(root.textContent).not.toContain("Device rules");
+    const more = root.querySelector<HTMLButtonElement>('button[aria-label="More actions"]');
+    if (!more) throw new Error("Missing More actions");
+    await act(() => more.click());
+    expect([...document.body.querySelectorAll('[role="menuitem"]')].some(m => m.textContent?.includes("Open device policy"))).toBe(true);
+    await act(() => render(null, root));
+    clearPortalGetCache();
+    devices = [...devices, { id: "b", name: "Beta", ownerName: "Teammate", userId: "b", os: "Linux", miniVersion: "1", status: "pending" }];
+    await act(() => render(<Devices />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Beta"));
+    expect(root.querySelector('[aria-label="Filter"]')).not.toBeNull();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    request.mockReset();
+  }
+});
