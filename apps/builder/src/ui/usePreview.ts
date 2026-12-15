@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { MAX_REPORT_CHARS, readSmokePass, runSmoke, SMOKE_SANDBOX, type SmokePass, type SmokeResult, smokeDoc } from "../core/app/smoke";
 import { buildAppDoc, buildFixtureDoc, buildPreviewDoc } from "../core/preview";
 import type { PreviewConfig } from "../core/previewRuntime";
 import type { Draft } from "../core/types";
@@ -116,6 +117,57 @@ export async function runFixtureInFrame(config: PreviewConfig, fixture: Fixture,
   } finally {
     close();
   }
+}
+
+/**
+ * The smoke run of an html app (§1.10): an Empty run and a With sample data run, each in its own hidden frame under the 15 s
+ * deadline. Not `runFixtureInFrame`: that drives worker actions through the pretend SDK, which an html app does not use. For the
+ * engine's `smoke` callback: `(html, signal) => runSmokeInFrame(html, signal).then((r) => r.problems)`.
+ */
+export function runSmokeInFrame(html: string, signal: AbortSignal): Promise<SmokeResult> {
+  return runSmoke((seed, passSignal) => smokePassInFrame(html, seed, passSignal), { signal });
+}
+
+function smokePassInFrame(html: string, seed: Record<string, string>, signal: AbortSignal): Promise<SmokePass> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const channel = previewChannel();
+    const frame = document.createElement("iframe");
+    frame.title = "Smoke run";
+    frame.tabIndex = -1;
+    frame.setAttribute("aria-hidden", "true");
+    frame.setAttribute("sandbox", SMOKE_SANDBOX);
+    // Laid out but off screen: a display:none frame has no layout, so every size would read 0.
+    frame.style.cssText = "position:fixed;left:-10000px;top:0;width:480px;height:720px;border:0;visibility:hidden;pointer-events:none";
+    const onMessage = (event: MessageEvent<unknown>) => {
+      if (!event.source || event.source !== frame.contentWindow || event.origin !== "null") return;
+      const envelope = event.data;
+      if (!isRecord(envelope) || envelope.miniPreview !== 1 || envelope.channel !== channel) return;
+      if (typeof envelope.payload !== "string" || envelope.payload.length > MAX_REPORT_CHARS) return;
+      let data: unknown;
+      try { data = JSON.parse(envelope.payload); } catch { return; }
+      const pass = readSmokePass(data);
+      if (!pass) return;
+      close();
+      resolve(pass);
+    };
+    const onAbort = () => {
+      close();
+      reject(signal.reason);
+    };
+    const close = () => {
+      window.removeEventListener("message", onMessage);
+      signal.removeEventListener("abort", onAbort);
+      frame.remove();
+    };
+    window.addEventListener("message", onMessage);
+    signal.addEventListener("abort", onAbort, { once: true });
+    frame.srcdoc = smokeDoc(html, seed, channel);
+    document.body.append(frame);
+  });
 }
 
 /** Owns the preview iframe's document and talks to it: rebuilds after a short pause in typing, runs actions, keeps the call log. */

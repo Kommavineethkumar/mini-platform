@@ -113,6 +113,11 @@ export interface AppPreviewOptions {
   theme: "light" | "dark";
   /** What localStorage holds at start, keyed as the app names it (the "With sample data" fixture). Absent: empty. */
   kv?: Record<string, unknown>;
+  /**
+   * Source of a function `(window, store)` run right after the runtime boots, with the in-frame store the app saves into
+   * (`__mb.memory(kv)`, which has `dump()`). The smoke run (§1.10) uses it; the preview leaves it out.
+   */
+  smoke?: string;
 }
 
 /** What the preview reports (as an `app-error`) when it stops showing an app's dialogs. */
@@ -128,7 +133,8 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const page = sanitize(html).html;
   const notify = deriveCaps(page, [], []).caps.includes("notify");
   const config = { theme: o.theme === "dark" ? "dark" : "light", channel, kv: o.kv ?? {}, notify, loop: DIALOG_LOOP_MESSAGE };
-  const boot = `${inScript(appBootSource())}\n(${inScript(bootAppPreview.toString())})(window, ${asJson(config)});`;
+  const preview = `(${inScript(bootAppPreview.toString())})(window, ${asJson(config)})`;
+  const boot = `${inScript(appBootSource())}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}`;
   const head = `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n<script>${boot}</script>\n`;
   // sanitize() always leaves a <head>, so the CSP and tokens land before the app's own styles and scripts. A script written
   // before <head> is put in the head by the parser, so the additions go just before it instead.
@@ -147,10 +153,14 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
 const lineAt = (text: string, i: number) => lines(text.slice(0, i)) + 1;
 const lines = (text: string) => text.split("\n").length - 1;
 
-/** Serialised into an html app's preview after the runtime: storage, theme, and a guard against dialogs in a loop. */
+/**
+ * Serialised into an html app's preview after the runtime: storage, theme, and a guard against dialogs in a loop. Returns the
+ * in-frame store, for `AppPreviewOptions.smoke`.
+ */
 function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" | "dark"; channel: string; kv: Record<string, unknown>; notify: boolean; loop: string }) {
   const mb = win.__mb as { kv(host: unknown, opts: { notify: boolean }): unknown; memory(seed: Record<string, unknown>): unknown };
-  mb.kv(mb.memory(cfg.kv), { notify: cfg.notify });
+  const store = mb.memory(cfg.kv);
+  mb.kv(store, { notify: cfg.notify });
   const root = win.document.documentElement;
   const setTheme = (theme: "light" | "dark") => {
     root.classList.toggle("dark", theme === "dark");
@@ -183,6 +193,7 @@ function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" 
   win.alert = guard(win.alert, undefined);
   win.confirm = guard(win.confirm, false);
   win.prompt = guard(win.prompt, null);
+  return store;
 }
 
 /** What the preview tabs offer for this draft, in order. */
