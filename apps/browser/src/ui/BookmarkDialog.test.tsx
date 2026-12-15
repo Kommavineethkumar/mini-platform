@@ -89,6 +89,77 @@ it("keeps the reviewed name and folder if a bookmark save cannot be confirmed", 
   }
 });
 
+it.each(["bookmark-changed", "context-changed"] as const)("requires a fresh dialog after a confirmed %s save refusal", async (reason) => {
+  const onSave = vi.fn(async () => reason), freshSave = vi.fn(), onClose = vi.fn();
+  const dialog = (key: string, save: typeof onSave | typeof freshSave) => h(BookmarkDialog, {
+    key, title: "Ferry timetable", folders, onSave: save, onClose,
+  });
+  await act(() => render(dialog("old", onSave), root));
+  const input = must(root.querySelector("input"));
+  const select = must(root.querySelector("select"));
+  const button = (label: string) => must([...root.querySelectorAll("button")].find(b => b.textContent === label), label);
+  await act(() => {
+    input.value = "Keep this draft";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    select.value = "f1";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    button("Save").click();
+  });
+  expect(onSave).toHaveBeenCalledExactlyOnceWith({ title: "Keep this draft", folder: "f1" });
+  await act(async () => { await onSave.mock.results[0].value; });
+  const guidance = root.querySelector('[role="alert"]')?.textContent;
+  expect(guidance).toContain("Reopen the bookmark dialog");
+  expect(input.value).toBe("Keep this draft");
+  expect(select.value).toBe("f1");
+
+  await act(() => {
+    select.value = "";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const stillVisible = root.querySelector('[role="alert"]')?.textContent;
+  await act(async () => {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await onSave.mock.results.at(-1)?.value;
+  });
+  await act(async () => {
+    button("Save").click();
+    await onSave.mock.results.at(-1)?.value;
+  });
+  expect(onSave).toHaveBeenCalledTimes(1);
+  expect(stillVisible).toBe(guidance);
+  expect(button("Save").getAttribute("aria-disabled")).toBe("true");
+  expect(input.value).toBe("Keep this draft");
+  expect(onClose).not.toHaveBeenCalled();
+
+  await act(() => render(dialog("fresh", freshSave), root));
+  expect(button("Save").getAttribute("aria-disabled")).toBeNull();
+  await act(() => button("Save").click());
+  expect(freshSave).toHaveBeenCalledExactlyOnceWith({ title: "Ferry timetable", folder: null });
+});
+
+it("lets a missing folder be corrected without reopening the bookmark dialog", async () => {
+  const onSave = vi.fn<(choice: { title: string; folder: string | null }) => Promise<void | "folder-missing">>()
+    .mockResolvedValueOnce("folder-missing").mockResolvedValueOnce(undefined);
+  await act(() => render(h(BookmarkDialog, { title: "Ferry timetable", folders, onSave, onClose: vi.fn() }), root));
+  const select = must(root.querySelector("select"));
+  const save = () => must([...root.querySelectorAll("button")].find(b => b.textContent === "Save"));
+  await act(() => {
+    select.value = "f1";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    save().click();
+  });
+  await act(async () => { await onSave.mock.results[0].value; });
+  expect(root.querySelector('[role="alert"]')?.textContent).toContain("Choose a current folder");
+  await act(() => {
+    select.value = "";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    save().click();
+  });
+  await act(async () => { await onSave.mock.results[1]?.value; });
+  expect(onSave.mock.calls).toEqual([[{ title: "Ferry timetable", folder: "f1" }], [{ title: "Ferry timetable", folder: null }]]);
+  expect(root.querySelector('[role="alert"]')).toBeNull();
+});
+
 it("saves the live name and exact folder when input and Save happen before repaint", async () => {
   const onSave = vi.fn();
   await act(() => { render(h(BookmarkDialog, { title: "Docs", folders, onSave, onClose: vi.fn() }), root); });
