@@ -1,12 +1,12 @@
 // Downloads that belong to a page that went away must not stay "started" for the rest of the session.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const context = vi.hoisted(() => ({ workspace: undefined as string | undefined }));
+const context = vi.hoisted(() => ({ workspace: undefined as string | undefined, project: undefined as string | undefined }));
 vi.mock("./mini", () => ({ mini: { context, kv: { get: vi.fn(async () => null), set: vi.fn(async () => undefined) } } }));
 vi.mock("./webview", () => ({ wv: { cancelDownload: vi.fn(async () => ({})) } }));
 
 import { mini } from "./mini";
-import { downloads, downloadsUnseen, failDownloadsFor, noteDownload, removeDownload, toasts } from "./live";
+import { downloads, downloadsUnseen, failDownloadsFor, loadDownloads, noteDownload, removeDownload, toasts } from "./live";
 import type { Download } from "./core/downloads";
 
 const row = (id: string, wvId: string, state: Download["state"]): Download => ({ id, wvId, state, name: `${id}.bin`, url: `https://a.example/${id}`, startedAt: 1 });
@@ -142,3 +142,77 @@ it.each(["confirmed", "rejected", "partial", "workspace changed"] as const)(
     }
   },
 );
+
+it.each(["workspace", "project"] as const)("ignores a saved Downloads read after the %s changes", async key => {
+  const original = { ...context };
+  context.workspace = "fixture-original";
+  context.project = "original-project";
+  const live = row("active", "current-pane", "started");
+  const old = { ...row("old", "original-pane", "completed"), path: "/fixture/old.bin" };
+  const fresh = { ...row("current", "current-pane", "completed"), path: "/fixture/current.bin" };
+  downloads.value = [live];
+  let finish!: (value: Download[]) => void;
+  const held = new Promise<Download[]>(resolve => { finish = resolve; });
+  const get = vi.spyOn(mini.kv, "get").mockReset().mockImplementationOnce(async () => held).mockResolvedValueOnce([fresh]);
+  const write = vi.spyOn(mini.kv, "set").mockClear();
+  try {
+    const first = loadDownloads();
+    context[key] = "different-context";
+    finish([old]);
+    const ok = await first;
+    expect(downloads.peek()).toEqual([live]);
+    expect(ok).toBe(false);
+    expect(get).toHaveBeenCalledExactlyOnceWith("browser.downloads", "fixture-original");
+    expect(await loadDownloads()).toBe(true);
+    expect(get).toHaveBeenNthCalledWith(2, "browser.downloads", context.workspace);
+    expect(downloads.peek()).toEqual([live, fresh]);
+    expect(write).not.toHaveBeenCalled();
+  } finally {
+    finish([]);
+    Object.assign(context, original);
+    get.mockReset().mockResolvedValue(null);
+  }
+});
+
+it("does not start a saved Downloads read if scope changes while a dismissal settles", async () => {
+  const original = { ...context };
+  context.workspace = "fixture-original";
+  const old = row("visible", "old-pane", "completed");
+  const live = row("working", "current-pane", "started");
+  downloads.value = [old, live];
+  let finish!: (value: Download[]) => void;
+  const held = new Promise<Download[]>(resolve => { finish = resolve; });
+  const get = vi.spyOn(mini.kv, "get").mockReset().mockImplementationOnce(async () => held).mockResolvedValue(null);
+  const write = vi.spyOn(mini.kv, "set").mockClear();
+  try {
+    removeDownload(old.id);
+    expect(get).toHaveBeenCalledExactlyOnceWith("browser.downloads", "fixture-original");
+    const read = loadDownloads();
+    context.workspace = "replacement-workspace";
+    finish([old]);
+    expect(await read).toBe(false);
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(write).not.toHaveBeenCalled();
+    expect(downloads.peek()).toEqual([live]);
+  } finally {
+    finish([]);
+    Object.assign(context, original);
+    get.mockReset().mockResolvedValue(null);
+  }
+});
+
+it("keeps the ordinary saved Downloads read when workspace is unspecified", async () => {
+  const original = { ...context };
+  context.workspace = undefined;
+  downloads.value = [];
+  const saved = row("saved", "same-pane", "completed");
+  const get = vi.spyOn(mini.kv, "get").mockReset().mockResolvedValueOnce([saved]);
+  try {
+    expect(await loadDownloads()).toBe(true);
+    expect(get).toHaveBeenCalledExactlyOnceWith("browser.downloads");
+    expect(downloads.peek()).toEqual([saved]);
+  } finally {
+    Object.assign(context, original);
+    get.mockReset().mockResolvedValue(null);
+  }
+});

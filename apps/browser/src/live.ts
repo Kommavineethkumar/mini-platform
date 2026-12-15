@@ -282,12 +282,15 @@ function missingSavedDownloads(saved: readonly SavedDownload[], live: readonly D
 
 export async function loadDownloads(): Promise<boolean> {
   const revision = historyRevision;
+  const scope = downloadHistoryScope();
+  const current = () => revision === historyRevision && currentDownloadHistoryScope(scope);
   try {
-    // Reopening while a dismissal is saving must not read the old on-disk list.
+    // Reopening while a dismissal is saving must not read the old on-disk list or switch to a different workspace's list.
     if (dismissalWrite) await dismissalWrite;
-    if (revision !== historyRevision) return false;
-    const saved = readSavedDownloadRows(await mini.kv.get<unknown>(KV.downloads));
-    if (revision !== historyRevision) return false;
+    if (!current()) return false;
+    const saved = readSavedDownloadRows(await (scope.workspace === undefined
+      ? mini.kv.get<unknown>(KV.downloads) : mini.kv.get<unknown>(KV.downloads, scope.workspace)));
+    if (!current()) return false;
     // An incomplete snapshot is not an empty history. Keep live rows intact and let the UI offer a read-only retry.
     if (!saved) return false;
     if (!saved.length) return true;
