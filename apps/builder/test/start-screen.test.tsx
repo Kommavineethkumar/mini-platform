@@ -178,11 +178,12 @@ describe("App with Start", () => {
     expect(openView).toHaveBeenCalledWith(expect.objectContaining({ app: "core", view: "library", params: expect.objectContaining({ appId: "dev.mini.builder" }) }));
   });
 
-  it("a sent ask waits in the studio's describe box until the engine is wired (U3)", async () => {
+  it("a sent ask opens the working screen with the ask in the chat (the engine run is in working.test.tsx)", async () => {
     await act(async () => { render(h(App, { initial: draftOf("focus"), host: host({ model: model({ access: "ready" }) }) }), root); });
     await type("A habit tracker");
     await key({ key: "Enter" });
     expect(root.querySelector(".bd-start")).toBeNull();
-    expect(root.querySelector<HTMLInputElement>("#db-in")?.value).toBe("A habit tracker");
+    expect(root.querySelector(".bd-working")).toBeTruthy();
+    expect(root.querySelector('[role="log"]')?.textContent).toContain("A habit tracker");
   });
 });

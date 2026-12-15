@@ -172,8 +172,11 @@ function smokePassInFrame(html: string, seed: Record<string, string>, signal: Ab
   });
 }
 
-/** Owns the preview iframe's document and talks to it: rebuilds after a short pause in typing, runs actions, keeps the call log. */
-export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: boolean, active = true, saves = 0) {
+/**
+ * Owns the preview iframe's document and talks to it: rebuilds after a short pause in typing, runs actions, keeps the call log.
+ * `kv` is what an html app's storage holds at start (the "With sample data" stage); a change to it rebuilds at once.
+ */
+export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: boolean, active = true, saves = 0, kv?: Record<string, string>) {
   const frame = useRef<HTMLIFrameElement>(null);
   const connection = useRef<ReturnType<typeof connectPreview> | null>(null);
   const [calls, setCalls] = useState<Call[]>([]);
@@ -198,9 +201,11 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
   }, []);
   const swap = (bySave: number | null = null) => { swappedAt.current = performance.now(); swapSaves.current = bySave; setDoc(buildDoc()); };
   const lastSaves = useRef(saves);
+  const kvKey = kv ? JSON.stringify(kv) : "";
+  const lastKv = useRef(kvKey);
   const buildDoc = () => {
     const channel = previewChannel();
-    const html = draft.app ? buildAppDoc(draft.app.html, { theme }, channel) : buildPreviewDoc(draft, { theme, endpointUp }, channel);
+    const html = draft.app ? buildAppDoc(draft.app.html, { theme, ...(kv ? { kv } : {}) }, channel) : buildPreviewDoc(draft, { theme, endpointUp }, channel);
     return { channel, html };
   };
   const [doc, setDoc] = useState(() => (active ? buildDoc() : { channel: "", html: "" }));
@@ -223,7 +228,10 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
     // Save (⌘S) does not wait for the pause in typing.
     const saved = saves !== lastSaves.current;
     lastSaves.current = saves;
-    if (dirty.current || saved) {
+    // Switching the sample data is a click, not typing: show it now.
+    const reseeded = kvKey !== lastKv.current;
+    lastKv.current = kvKey;
+    if (dirty.current || saved || reseeded) {
       dirty.current = false;
       liveHot.current = { theme, endpointUp, styles: draft.files.styles };
       setCalls([]); setErrors([]); setTitle(""); setToast("");
@@ -236,7 +244,7 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
       swap();
     }, 180);
     return () => clearTimeout(t);
-  }, [draft.id, draft.version, draft.surfaces, draft.capabilities, draft.blueprint, draft.tailor, draft.visual, draft.files.view, draft.files.worker, draft.app?.html, nonce, active, saves]);
+  }, [draft.id, draft.version, draft.surfaces, draft.capabilities, draft.blueprint, draft.tailor, draft.visual, draft.files.view, draft.files.worker, draft.app?.html, nonce, active, saves, kvKey]);
 
   // Instant <1ms postMessage hot-updates for theme, CSS styles, and endpoint toggle on the already-warm preview iframe.
   useEffect(() => {

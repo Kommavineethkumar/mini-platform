@@ -25,6 +25,10 @@ import { sentenceAppOn } from "../core/sentenceApp";
 import type { FsApi, FsState } from "./Ship";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { StartScreen, hasRecentWork } from "./StartScreen";
+import { Thread, type ThreadRun } from "./Thread";
+import { undo, withApp } from "../core/app/history";
+import type { SmokeResult } from "../core/app/smoke";
+import type { StageData, StageWidth } from "./PreviewPane";
 import { FOLDER_CAP, cameBack, libraryTarget, nextTaken, type AccessWord } from "../core/accessTaken";
 
 /** The Builder's tools, in the order of the side nav. */
@@ -45,6 +49,9 @@ const loadShip = () => import("./Ship");
 const loadSetupTalk = () => import("./SetupTalk");
 const loadSentenceApp = () => import("./SentenceApp");
 const loadRapid = () => import("./Rapid");
+// The html app engine and the smoke run load on the first ask, not with Builder's first frame.
+const loadEngine = () => import("../core/app/engine");
+const loadSmoke = () => import("./usePreview");
 const moduleCache = new WeakMap<() => Promise<unknown>, unknown>();
 const inflightCache = new WeakMap<() => Promise<unknown>, Promise<unknown>>();
 
@@ -65,6 +72,23 @@ function useLazy<T>(load: () => Promise<T>, active: boolean): T | null {
     return () => { cancelled = true; };
   }, [active, load, mod]);
   return cached ?? mod;
+}
+
+/** Below this width the working screen is one column: the app on top, the chat under it (plan §2 Working screen). */
+const NARROW_PX = 720;
+/** The chat column's width on the working screen: where it starts, its limits and one arrow-key step. */
+export const THREAD_WIDTH = { start: 360, min: 300, max: 480, step: 20 } as const;
+
+/** Whether the window is narrower than NARROW_PX, kept up to date as it is resized. */
+function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(() => window.innerWidth < NARROW_PX);
+  useEffect(() => {
+    const measure = () => setNarrow(window.innerWidth < NARROW_PX);
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, []);
+  return narrow;
 }
 
 /**
@@ -121,6 +145,8 @@ export interface Host {
   openView?: (target: { app: string; view: string; params?: Record<string, unknown> }) => void;
   /** The person's model (`mini.model`), for the html app engine. Absent outside Mini. */
   model?: HostModel | null;
+  /** The smoke run of an html app (§1.10). Absent: `runSmokeInFrame`, in hidden frames. Tests pass a fake. */
+  smoke?: (html: string, signal: AbortSignal) => Promise<SmokeResult>;
 }
 
 /** The studio. It is alive from the first frame: a blueprint is already open, the preview is running, and nothing waits on a permission. */
@@ -132,8 +158,19 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // not an app or a visual project yet. A deep link skips it. Outside Mini the studio opens as before.
   const [atStart, setAtStart] = useState(() => Boolean(host.model) && !forceOpen && !initial.app && !initial.visual);
   const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null);
-  // What was asked on Start. Until the engine is wired into the working screen (plan U3), it waits in the describe box.
-  const [startAsk, setStartAsk] = useState<string | undefined>(undefined);
+  // The working screen (plan §2): the chat beside the live app, for an html app inside Mini. A deep link opens the studio instead.
+  const [working, setWorking] = useState(() => Boolean(host.model) && !forceOpen && Boolean(initial.app));
+  // The turn in flight, the first thing still wrong after the last one, and an ask that came to nothing (with why).
+  const [running, setRunning] = useState<ThreadRun | undefined>(undefined);
+  const [problem, setProblem] = useState<string | undefined>(undefined);
+  const [unsent, setUnsent] = useState<{ ask: string; message: string } | null>(null);
+  const runCtl = useRef<AbortController | null>(null);
+  const answer = useRef<((ok: boolean) => void) | null>(null);
+  const [stageData, setStageData] = useState<StageData>("empty");
+  const [stageWidth, setStageWidth] = useState<StageWidth>("wide");
+  const [sample, setSample] = useState<Record<string, string> | undefined>(undefined);
+  const [threadWidth, setThreadWidth] = useState<number>(THREAD_WIDTH.start);
+  const narrow = useNarrow();
   const [lens, setLens] = useState<Lens>("build");
   const [file, setFile] = useState<FileKey>("view");
   const [theme, setTheme] = useState<"light" | "dark">(host.theme());
@@ -287,7 +324,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const workshopMod = useLazy(loadWorkshopUI, pane === "workshop");
   const composeMod = useLazy(loadCompose, showCompose);
   const codeMod = useLazy(loadCodeEditor, showCode && lens === "build");
-  const previewMod = useLazy(loadPreviewPane, showPreview || (talkLab && talking) || (sentenceLab && sentencing) || (rapidLab && rapiding));
+  const previewMod = useLazy(loadPreviewPane, (working && Boolean(draft.app)) || showPreview || (talkLab && talking) || (sentenceLab && sentencing) || (rapidLab && rapiding));
   const shipMod = useLazy(loadShip, showShip);
   const talkMod = useLazy(loadSetupTalk, talkLab && talking);
   const sentenceMod = useLazy(loadSentenceApp, sentenceLab && sentencing);
@@ -358,7 +395,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const embedded = host.embedded === true;
   const hasWorkshop = Boolean(host.loadWorkshop);
   // The live title is the app being built (or its blueprint); the shell pairs it with Builder's own name.
-  const activeTitle = draft.name.trim() || b.title;
+  const activeTitle = draft.name.trim() || draft.app?.header.name || (working ? "New app" : b.title);
   // Typing the name posts the title to the shell twice a burst (its first key and after it), not per key.
   const shownTitle = useSettled(activeTitle, 300, () => false);
   useEffect(() => { host.setTitle(shownTitle, "Builder"); }, [shownTitle]);
@@ -370,21 +407,197 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   useEdgeCue(sideRef, pane);
 
   useEffect(() => {
-    if (!atStart || !host.model) return;
+    if (!(atStart || working) || !host.model) return;
     let live = true;
     host.model.catalog().then((st) => { if (live) setModelStatus(st); }, () => { if (live) setModelStatus({ access: "none" }); });
     return () => { live = false; };
-  }, [atStart, host.model]);
+  }, [atStart, working, host.model]);
+
+  const smokeRun = useCallback(async (html: string, signal: AbortSignal): Promise<SmokeResult> =>
+    host.smoke ? host.smoke(html, signal) : (await loadSmoke()).runSmokeInFrame(html, signal), [host]);
+
+  // One turn of the html app engine (plan §1.12): send → runTurn → the smoke run → commit. Its result is dropped when the turn
+  // was stopped or another one started meanwhile.
+  const runAsk = async (ask: string, base: Draft, ctl = new AbortController()) => {
+    const model = host.model;
+    if (!model) return;
+    if (runCtl.current !== ctl) runCtl.current?.abort();
+    runCtl.current = ctl;
+    const live = () => runCtl.current === ctl;
+    setRunning({ ask });
+    setUnsent(null);
+    const engine = await loadEngine();
+    try {
+      if (!live()) return;
+      const result = await engine.runTurn({
+        draft: base,
+        ask,
+        model: model.complete,
+        signal: ctl.signal,
+        emit: (line) => { if (live()) setRunning((r) => r && { ...r, progress: line }); },
+        smoke: async (html, signal) => {
+          const r = await smokeRun(html, signal);
+          if (live()) setSample(r.sample);
+          return r.problems;
+        },
+        // Allow / Not now in the thread answer; a Stop counts as Not now, so the engine never waits on an answer that cannot come.
+        approve: (added) => new Promise<boolean>((resolve) => {
+          const settle = (ok: boolean) => {
+            answer.current = null;
+            ctl.signal.removeEventListener("abort", refuse);
+            if (live()) setRunning((r) => r && { ask: r.ask, ...(r.progress ? { progress: r.progress } : {}) });
+            resolve(ok);
+          };
+          const refuse = () => settle(false);
+          ctl.signal.addEventListener("abort", refuse, { once: true });
+          answer.current = settle;
+          setRunning((r) => r && { ...r, approval: added });
+        }),
+        ...(modelStatus?.contextWindow ? { contextWindow: modelStatus.contextWindow } : {}),
+      });
+      if (!live()) return;
+      if (result.committed) {
+        const next = result.draft;
+        const named = next.app?.header.name;
+        update(!next.name.trim() && named ? { ...next, name: named } : next);
+        setProblem(result.status === "failed" ? result.problems[0]?.message : undefined);
+      } else if (result.status === "failed") {
+        setUnsent({ ask, message: result.problems[0]?.message ?? "Nothing came back that could be used." });
+      }
+    } catch (e) {
+      if (!live()) return;
+      if (e instanceof engine.ModelAccessError) setModelStatus({ access: "denied", message: e.message });
+      else setUnsent({ ask, message: e instanceof Error ? e.message : String(e) });
+    } finally {
+      if (live()) {
+        runCtl.current = null;
+        setRunning(undefined);
+      }
+    }
+  };
+  // An ask from Start makes a new project, so whatever was open stays as it was, saved first.
+  const startApp = async (ask: string) => {
+    const ctl = new AbortController();
+    runCtl.current?.abort();
+    runCtl.current = ctl;
+    setAtStart(false);
+    setWorking(true);
+    setRunning({ ask });
+    setProblem(undefined);
+    setSample(undefined);
+    try {
+      const base = currentDraft.current ?? draft;
+      cancelPendingSave();
+      await host.store.save(base);
+      const fresh = await host.store.create("");
+      if (runCtl.current !== ctl) return;
+      update(fresh);
+      await runAsk(ask, fresh, ctl);
+    } catch (e) {
+      if (runCtl.current !== ctl) return;
+      runCtl.current = null;
+      setRunning(undefined);
+      setUnsent({ ask, message: e instanceof Error ? e.message : String(e) });
+    }
+  };
+  const send = (ask: string) => { void runAsk(ask, currentDraft.current ?? draft); };
+  const stop = () => {
+    const ctl = runCtl.current;
+    runCtl.current = null;
+    ctl?.abort();
+    setRunning(undefined);
+  };
+  const undoTurn = () => {
+    const d = currentDraft.current;
+    if (!d?.app) return;
+    update(withApp(d, undo(d.app)));
+    setProblem(undefined);
+  };
+  const fixAsk = problem ? `Fix this: ${problem}` : "Fix what is still wrong with the app.";
+  useEffect(() => () => runCtl.current?.abort(), []);
+  // "With sample data" before any smoke run this session (a draft opened from storage): run one to get the records.
+  const appHtml = draft.app?.html;
+  useEffect(() => {
+    if (!working || stageData !== "sample" || sample || appHtml === undefined) return;
+    const ctl = new AbortController();
+    smokeRun(appHtml, ctl.signal).then((r) => { if (!ctl.signal.aborted) setSample(r.sample); }, () => {});
+    return () => ctl.abort();
+  }, [working, stageData, sample, appHtml, smokeRun]);
+  const resizeThread = (to: number) => setThreadWidth(Math.min(THREAD_WIDTH.max, Math.max(THREAD_WIDTH.min, Math.round(to))));
+  const onSplitKey = (e: KeyboardEvent) => {
+    const by = e.key === "ArrowLeft" ? -THREAD_WIDTH.step : e.key === "ArrowRight" ? THREAD_WIDTH.step : 0;
+    if (!by) return;
+    e.preventDefault();
+    resizeThread(threadWidth + by);
+  };
+  const onSplitDown = (e: PointerEvent) => {
+    const handle = e.currentTarget as HTMLElement;
+    const from = e.clientX;
+    const width = threadWidth;
+    handle.setPointerCapture?.(e.pointerId);
+    const move = (m: PointerEvent) => resizeThread(width + m.clientX - from);
+    const up = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  };
 
   if (atStart) {
     const view = host.openView;
     return (
       <div class={`bd bd-at-start${embedded ? " embedded" : ""}`}>
         <StartScreen initial={host.prefill} recent={hasRecentWork(draft) ? activeTitle : undefined} model={modelStatus}
-          onSend={(ask) => { setStartAsk(ask); setPane("compose"); setAtStart(false); }}
-          onContinue={() => setAtStart(false)}
+          onSend={(ask) => { void startApp(ask); }}
+          onContinue={() => { setAtStart(false); setWorking(Boolean(draft.app)); }}
           onChooseModel={view && (() => view({ app: "core", view: "settings", params: { section: "models" } }))}
           onOpenPermissions={openLibrary} />
+      </div>
+    );
+  }
+
+  if (working) {
+    const view = host.openView;
+    const access = modelStatus?.access;
+    const style = { "--bd-thread-w": `${threadWidth}px` };
+    return (
+      <div class={`bd bd-working${embedded ? " embedded" : ""}${narrow ? " bd-narrow" : ""}`} style={style}>
+        <header class="bd-work-head"><h1 class="bd-work-name ell">{activeTitle}</h1></header>
+        {/* One banner at a time: model access first, then an ask that came to nothing. */}
+        {access === "none" ? (
+          <Banner tone="info" role="status" title="Builder needs a model to write apps."
+            action={view && <Button size="sm" onClick={() => view({ app: "core", view: "settings", params: { section: "models" } })}>Choose a model</Button>} />
+        ) : access === "denied" ? (
+          <Banner tone="warn" role="status" title="Builder isn't allowed to use a model yet."
+            action={openLibrary && <Button size="sm" onClick={openLibrary}>Open permissions</Button>}>
+            {modelStatus?.message}
+          </Banner>
+        ) : unsent && !running ? (
+          <Banner tone="warn" role="status" title="That change didn't go through."
+            action={<Button size="sm" onClick={() => send(unsent.ask)}>Try again</Button>}>
+            {unsent.message}
+          </Banner>
+        ) : null}
+        <div class="bd-work">
+          <Thread turns={draft.app?.turns ?? []} head={draft.app?.head ?? -1} running={running} problem={problem}
+            onSend={send} onStop={stop} onUndo={undoTurn} onFix={() => send(fixAsk)}
+            onAllow={() => answer.current?.(true)} onNotNow={() => answer.current?.(false)} />
+          {!narrow && (
+            // biome-ignore lint/a11y/useSemanticElements: a focusable, valued separator is the ARIA window-splitter pattern; <hr> cannot be one
+            <div class="bd-work-split" role="separator" aria-orientation="vertical" aria-label="Chat width" tabIndex={0}
+              aria-valuemin={THREAD_WIDTH.min} aria-valuemax={THREAD_WIDTH.max} aria-valuenow={threadWidth}
+              onKeyDown={onSplitKey} onPointerDown={onSplitDown} />
+          )}
+          <div class="bd-work-stage">
+            {draft.app && previewMod
+              ? <previewMod.AppStage draft={draft} theme={theme} data={stageData} onData={setStageData} width={stageWidth}
+                  onWidth={setStageWidth} sample={sample} />
+              : <p class="muted pad" role="status">{draft.app ? "Loading…" : "Your app will show here."}</p>}
+          </div>
+        </div>
       </div>
     );
   }
@@ -443,7 +656,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               ? <talkMod.SetupTalk draft={draft} ask={host.ask ?? null} onCreate={createTalked} onClose={() => setTalking(false)}
                   preview={previewMod ? (d) => <previewMod.PreviewPane draft={d} theme={theme} onTheme={setTheme} active /> : undefined} />
               : <p class="muted pad" role="status">Loading…</p>)
-            : <DraftBar draft={draft} ask={host.ask ?? null} initial={startAsk ?? host.prefill} onApply={applyDrafted}
+            : <DraftBar draft={draft} ask={host.ask ?? null} initial={host.prefill} onApply={applyDrafted}
                 extra={talkLab || sentenceLab || rapidLab ? (
                   <>
                     {rapidLab && <button type="button" class="btn" onClick={() => { setPicked(""); setTalking(false); setSentencing(false); setRapiding(true); }}>Rapid</button>}

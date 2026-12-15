@@ -81,6 +81,51 @@ export function PreviewPane({ draft, theme, onTheme, active = true, only, saves 
   );
 }
 
+/** What the app's storage holds at start: nothing, or a few records from the last smoke run (§1.10). */
+export type StageData = "empty" | "sample";
+export type StageWidth = "phone" | "wide";
+
+export interface AppStageProps {
+  /** A draft with an html app (`draft.app`). */
+  draft: Draft;
+  theme: "light" | "dark";
+  data: StageData;
+  onData: (d: StageData) => void;
+  width: StageWidth;
+  onWidth: (w: StageWidth) => void;
+  /** The "With sample data" records, keyed as the app names them. Undefined until a smoke run has seen the app save. */
+  sample?: Record<string, string>;
+}
+
+/**
+ * The working screen's stage (build plan §2): the html app, live, under a toolbar of two controls. It has no theme switch (the app
+ * follows Mini's), no tabs and no call log: an html app talks to no pretend SDK.
+ */
+export function AppStage({ draft, theme, data, onData, width, onWidth, sample }: AppStageProps) {
+  const p = usePreview(draft, theme, true, true, 0, data === "sample" ? sample : undefined);
+  return (
+    <section class="bd-stage" aria-label="Your app">
+      <div class="bd-stage-bar">
+        <Segmented label="Data" value={data} onChange={onData}
+          items={[{ value: "empty", label: "Empty" }, { value: "sample", label: "With sample data" }]} />
+        <Segmented label="Width" value={width} onChange={onWidth}
+          items={[{ value: "phone", label: "Phone" }, { value: "wide", label: "Wide" }]} />
+      </div>
+      <div class={`bd-stage-view${width === "phone" ? " phone" : ""}`}>
+        {/* Opaque origin, scripts and the app's dialogs only: the app cannot reach Builder or the real Mini. */}
+        <iframe ref={p.frame} title="Your app" sandbox={previewSandbox(draft)} srcDoc={p.doc} class="bd-stage-frame" onLoad={p.loaded} />
+      </div>
+      {data === "sample" && sample && Object.keys(sample).length === 0 && (
+        <p class="muted small" role="status">The app saved nothing in its test run, so there is no sample data yet.</p>
+      )}
+      {p.errors.length > 0 && (
+        <div class="pv-err" role="alert"><Icon name="warn" size={13} /><div>{p.errors.map((e, i) => <p key={i}>{e}</p>)}</div></div>
+      )}
+      {p.toast && <div class="pv-toast" role="status"><Icon name="info" size={13} />{p.toast}<IconButton icon="x" label="Dismiss message" size={12} onClick={p.clearToast} /></div>}
+    </section>
+  );
+}
+
 interface Manifest {
   widgets?: WidgetDef[];
   actions?: { id: string; handler: string; title: string }[];
