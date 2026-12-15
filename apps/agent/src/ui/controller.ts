@@ -95,6 +95,7 @@ import type { BotActions, RecoverBotOptions } from "./controllerBots";
 import { scheduleSuggestion } from "./bot";
 import type { PlaybookActions, SharedPlaybookSelection } from "./controllerPlaybooks";
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
+import { OFFICE_ATTACH, officeLabel, officeReadError, readOfficeFile } from "./officeText";
 import { botOwned, settledToast } from "./attention";
 import { sendReviewToEditor, toastOpenRun } from "./common";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, foreignRunProgressed, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
@@ -1553,11 +1554,15 @@ export class Controller {
     }
   }
 
-  private attachmentRead?: object;
+  /** Reads in flight. One drop can start two (pictures and Office files), so each one keeps its own say. */
+  private readonly attachmentReads = new Set<object>();
+  /** What the reads that ran together have said so far; the composer shows all of it, not just the last. */
+  private attachmentErrors: string[] = [];
 
   private retireAttachmentRead() {
-    if (!this.attachmentRead) return;
-    this.attachmentRead = undefined;
+    if (!this.attachmentReads.size) return;
+    this.attachmentReads.clear();
+    this.attachmentErrors = [];
     this.set({ attaching: undefined });
   }
 
@@ -1568,14 +1573,19 @@ export class Controller {
     const read = {};
     const current = () => !this.disposed && this.navSeq === nav && this.openId() === id &&
       this.state.newChatKey === slot && this.goalWorkspaceScope() === scope;
-    this.attachmentRead = read;
-    this.set({ attaching: kind, error: undefined });
+    const alone = !this.attachmentReads.size;
+    if (alone) this.attachmentErrors = [];
+    this.attachmentReads.add(read);
+    this.set({ attaching: kind, ...(alone ? { error: undefined } : {}) });
     return {
       current,
       finish: (error?: string) => {
-        if (this.disposed || this.attachmentRead !== read) return;
-        this.attachmentRead = undefined;
-        this.set({ attaching: undefined, ...(error && current() ? { error } : {}) });
+        if (this.disposed || !this.attachmentReads.delete(read)) return;
+        if (error && current() && !this.attachmentErrors.includes(error)) this.attachmentErrors.push(error);
+        const said = this.attachmentErrors.length ? { error: this.attachmentErrors.join(" ") } : {};
+        // The spinner stays until the last read of the drop is done.
+        this.set(this.attachmentReads.size ? said : { attaching: undefined, ...said });
+        if (!this.attachmentReads.size) this.attachmentErrors = [];
       },
     };
   }
@@ -1682,6 +1692,48 @@ export class Controller {
           added++;
         } catch (e) {
           errors.push(`${imageLabel(f, label)}: ${errMessage(e)}`);
+        }
+      }
+    } finally {
+      read.finish(errors.length ? [...new Set(errors)].join(" ") : undefined);
+    }
+    return added;
+  }
+
+  /**
+   * Word, Excel and PowerPoint files the person dropped or picked: the words are read here, in the window, and each file
+   * is added as a chip of untrusted text. What cannot be read (empty, too big, protected, damaged, too many) is said in
+   * the composer by file name; the rest are still attached.
+   */
+  async attachDocumentFiles(files: readonly File[]): Promise<number> {
+    const errors: string[] = [];
+    let added = 0;
+    const read = this.startAttachmentRead("file");
+    try {
+      for (const f of files) {
+        if (!read.current()) break;
+        // Another drop or pick may be reading at the same time, so the cap is checked before the read and again before the chip is added.
+        const full = (label: string) => {
+          const held = this.state.attachments.filter((a) => a.kind === "file");
+          return held.length >= MAX_ATTACHMENTS && !held.some((a) => a.label === label);
+        };
+        if (full(officeLabel(f.name))) {
+          errors.push(OFFICE_ATTACH.tooMany);
+          break;
+        }
+        try {
+          const doc = await readOfficeFile(f, ATTACH_MAX_CHARS);
+          if (!read.current()) break;
+          if (full(doc.label)) {
+            errors.push(OFFICE_ATTACH.tooMany);
+            break;
+          }
+          const a: ContextAttachment = { kind: "file", label: doc.label, text: doc.text, untrusted: true };
+          if (doc.cutFrom) this.cutAttachments.set(a, doc.cutFrom);
+          this.set({ attachments: [...this.state.attachments.filter((x) => !(x.kind === "file" && x.label === doc.label)), a] });
+          added++;
+        } catch (e) {
+          errors.push(`${officeLabel(f.name)}: ${officeReadError(e)}`);
         }
       }
     } finally {

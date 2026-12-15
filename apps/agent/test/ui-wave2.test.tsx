@@ -22,6 +22,7 @@ import { recipeIdFor } from "../src/ui/controllerBots";
 import { DitherBackdrop, HeroOrb, ORB_SIZE } from "../src/ui/DitherBackdrop";
 import { THREAD_ALPHA_LANE, THREAD_ALPHA_OPEN, paintDither, paintOrb, threadAlpha } from "../src/ui/ditherArt";
 import { COMPACT_IMAGE_BYTES, IMAGE_ERRORS, MAX_IMAGES, base64Bytes, imageFromOutput, parseDataUrl, readImage, toBase64 } from "../src/ui/images";
+import { OFFICE_ATTACH, OFFICE_ERRORS } from "../src/ui/officeText";
 import { Panel } from "../src/ui/Panel";
 import { RunBody } from "../src/ui/parts";
 import { contextsOf, rewindTo } from "../src/ui/rewind";
@@ -774,7 +775,91 @@ describe("4 · Images in the composer and in the thread", () => {
     expect(box.classList.contains("drag")).toBe(false);
     expect(c.state.attachments.map((x) => x.label)).toEqual(["shot.png"]);
     await act(async () => { drag(box, "drop", [new File(["hello"], "notes.txt", { type: "text/plain" })]); });
-    expect(root.querySelector(".composer-inner")!.textContent).toContain(IMAGE_ERRORS.type);
+    expect(root.querySelector(".composer-inner")?.textContent).toContain(OFFICE_ATTACH.refused);
+  });
+
+  /** A real .docx with one paragraph: a zip with nothing packed (the reader checks no checksums). */
+  const docxFile = (name: string, words: string) => {
+    const te = new TextEncoder();
+    const path = te.encode("word/document.xml");
+    const data = te.encode(`<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${words}</w:t></w:r></w:p></w:body></w:document>`);
+    const l = new DataView(new ArrayBuffer(30 + path.length));
+    l.setUint32(0, 0x04034b50, true); l.setUint16(4, 20, true); l.setUint32(18, data.length, true); l.setUint32(22, data.length, true); l.setUint16(26, path.length, true);
+    new Uint8Array(l.buffer).set(path, 30);
+    const k = new DataView(new ArrayBuffer(46 + path.length));
+    k.setUint32(0, 0x02014b50, true); k.setUint16(4, 20, true); k.setUint16(6, 20, true); k.setUint32(20, data.length, true); k.setUint32(24, data.length, true); k.setUint16(28, path.length, true);
+    new Uint8Array(k.buffer).set(path, 46);
+    const end = new DataView(new ArrayBuffer(22));
+    const at = 30 + path.length + data.length;
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, 1, true); end.setUint16(10, 1, true); end.setUint32(12, k.byteLength, true); end.setUint32(16, at, true);
+    const out = new Uint8Array(at + k.byteLength + 22);
+    out.set(new Uint8Array(l.buffer), 0); out.set(data, 30 + path.length); out.set(new Uint8Array(k.buffer), at); out.set(new Uint8Array(end.buffer), at + k.byteLength);
+    return new File([out], name);
+  };
+  /** Drop files, then wait for the picture and document reads they started. */
+  const dropping = async (c: Controller, box: Element, files: File[]) => {
+    const started = [vi.spyOn(c, "attachImageFiles"), vi.spyOn(c, "attachDocumentFiles")];
+    await act(async () => {
+      drag(box, "drop", files);
+      await Promise.all(started.flatMap((s) => s.mock.results.map((r) => r.value)));
+    });
+    for (const s of started) s.mockRestore();
+  };
+
+  it("dropping a .docx attaches it as a file chip, and the drop hint names Word, Excel and PowerPoint", async () => {
+    const { c } = await setup();
+    await show(c);
+    const box = need(root.querySelector<HTMLElement>(".composer"), ".composer");
+    await act(() => { drag(box, "dragenter", [docxFile("plan.docx", "Ship it")]); });
+    expect(root.querySelector(".drop-hint")?.textContent).toContain("Word, Excel or PowerPoint");
+    await dropping(c, box, [docxFile("plan.docx", "Ship it")]);
+    expect(c.state.attachments).toMatchObject([{ kind: "file", label: "plan.docx", untrusted: true }]);
+    expect(c.state.attachments[0]?.text).toContain("Ship it");
+    expect(c.state.error).toBeUndefined();
+  });
+
+  it("dropping a picture and a .docx together attaches both", async () => {
+    const { c } = await setup();
+    await show(c);
+    const box = need(root.querySelector<HTMLElement>(".composer"), ".composer");
+    await dropping(c, box, [png(16, "shot.png"), docxFile("plan.docx", "Ship it")]);
+    // The two reads run side by side, so which chip lands first is not fixed.
+    expect(c.state.attachments.map((x) => `${x.kind}:${x.label}`).sort()).toEqual(["file:plan.docx", "image:shot.png"]);
+  });
+
+  it("dropping a picture that cannot be read with a good .docx attaches the .docx and still says why the picture failed", async () => {
+    const { c } = await setup();
+    await show(c);
+    const box = need(root.querySelector<HTMLElement>(".composer"), ".composer");
+    await dropping(c, box, [new File([new Uint8Array(5 * 1024 * 1024)], "big.gif", { type: "image/gif" }), docxFile("plan.docx", "Ship it")]);
+    expect(c.state.attachments.map((x) => `${x.kind}:${x.label}`)).toEqual(["file:plan.docx"]);
+    expect(c.state.error).toContain("big.gif:");
+    expect(root.querySelector(".composer-inner")?.textContent).toContain("big.gif:");
+    expect(c.state.attaching).toBeUndefined();
+  });
+
+  it("dropping a good picture with a .docx that cannot be read attaches the picture and says why the .docx failed", async () => {
+    const { c } = await setup();
+    await show(c);
+    const box = need(root.querySelector<HTMLElement>(".composer"), ".composer");
+    await dropping(c, box, [png(16, "shot.png"), new File(["not a zip"], "broken.docx")]);
+    expect(c.state.attachments.map((x) => `${x.kind}:${x.label}`)).toEqual(["image:shot.png"]);
+    expect(c.state.error).toContain(`broken.docx: ${OFFICE_ERRORS.type}`);
+    expect(root.querySelector(".composer-inner")?.textContent).toContain("broken.docx:");
+    expect(c.state.attaching).toBeUndefined();
+  });
+
+  it("dropping a .pdf or .txt shows the refusal, starts no read and attaches nothing", async () => {
+    const { c } = await setup();
+    await show(c);
+    const box = need(root.querySelector<HTMLElement>(".composer"), ".composer");
+    const started = [vi.spyOn(c, "attachImageFiles"), vi.spyOn(c, "attachDocumentFiles")];
+    await act(async () => { drag(box, "drop", [new File(["%PDF-1.4"], "report.pdf", { type: "application/pdf" }), new File(["hi"], "notes.txt", { type: "text/plain" })]); });
+    expect(root.querySelector(".composer-inner")?.textContent).toContain(OFFICE_ATTACH.refused);
+    expect(started[0]).not.toHaveBeenCalled();
+    expect(started[1]).not.toHaveBeenCalled();
+    expect(c.state.attaching).toBeUndefined();
+    expect(c.state.attachments).toEqual([]);
   });
 
   it("dropping a HEIC photo attaches it as a JPEG chip; one the system cannot open is refused in words", async () => {

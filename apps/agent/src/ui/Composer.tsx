@@ -25,7 +25,8 @@ import { ProjectDraftChoice } from "./ProjectDraftChoice";
 import { HeroOrb } from "./DitherBackdrop";
 import { chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
 import { EFFORT_INFO, effortFor } from "./effort";
-import { IMAGE_ERRORS, PICKER_ACCEPT, dragHasFiles, imageFiles, imageSrc } from "./images";
+import { PICKER_ACCEPT, dragHasFiles, imageFiles, imageSrc } from "./images";
+import { OFFICE_ACCEPT, OFFICE_ATTACH, officeFiles } from "./officeText";
 import { lazyModule } from "./lazy";
 import { RunSummaryCard } from "./RunSummaryCard";
 import { ContextStrip, DictateButton, Listening, NowStrip, ToolChips, useDictation, useShades } from "./Shades";
@@ -509,7 +510,7 @@ type AddView = "main" | "files" | "context" | "image";
  * - Add context: what the installed apps can read now (this page, the terminal), and a mention or a "/" command.
  * - Add an image: from disk (or paste or drop one), or a Browser screenshot when Browser can take one.
  */
-function AttachPicker({ c, s, sources, onPickImages, onInsert, hero }: { c: Controller; s: UiState; sources: AttachSource[]; onPickImages: () => void; onInsert?: (text: string) => void; hero?: boolean }) {
+function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, hero }: { c: Controller; s: UiState; sources: AttachSource[]; onPickImages: () => void; onPickDocuments: () => void; onInsert?: (text: string) => void; hero?: boolean }) {
   const [open, setOpen] = useState(false);
   const [path, setPath] = useState("");
   const [view, setView] = useState<AddView>("main");
@@ -565,7 +566,7 @@ function AttachPicker({ c, s, sources, onPickImages, onInsert, hero }: { c: Cont
           <div ref={body} style={{ display: "contents" }}>
             {view === "main" && (
               <>
-                {fileSrc && row("file", "Attach files…", "A file by its name or path, PDFs too", () => setView("files"))}
+                {fileSrc && row("file", "Attach files…", "A file by name or path, or a Word, Excel or PowerPoint file", () => setView("files"))}
                 {(context.length > 0 || onInsert) && row("doc", "Add context", contextSub.charAt(0).toUpperCase() + contextSub.slice(1), () => setView("context"))}
                 {row("upload", "Add an image", shots.length ? "From disk or a Browser screenshot; or paste or drop one" : "PNG, JPEG, HEIC, WebP or GIF; or paste or drop one", () => {
                   if (shots.length) setView("image");
@@ -582,6 +583,7 @@ function AttachPicker({ c, s, sources, onPickImages, onInsert, hero }: { c: Cont
                 </form>
                 {matches.map((m) => <div key={m.path} style={{ display: "contents" }}>{row("file", m.name, m.folder || "Top of the workspace", () => { void c.attach(fileSrc, m.path); close(); })}</div>)}
                 {looked && !matches.length && <p class="muted" role="status" style={{ margin: "var(--sp-05) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>{NO_FILE_FOUND}</p>}
+                {row("file", "From this computer…", "Word, Excel or PowerPoint", () => { close(); onPickDocuments(); })}
               </>
             )}
             {view === "context" && (
@@ -880,6 +882,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
    *  came after it, so the same words typed again while it was going are a new draft, not the message that left. */
   const edits = useRef(0);
   const picker = useRef<HTMLInputElement>(null);
+  const docPicker = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const running = s.session.running;
   // The open chat's run belongs to another view (started in the side panel, then opened here): shown as running, with a
@@ -1354,9 +1357,11 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const imode: InteractionMode = s.interactionMode ?? "act";
   // Images: pasted, dropped on the composer, or picked from disk. Other files are refused in words.
   const takeImages = (files: File[], label?: string) => { if (files.length) void c.attachImageFiles?.(files, label); };
+  // Word, Excel and PowerPoint files: dropped or picked from disk, read in the window.
+  const takeDocuments = (files: File[]) => { if (files.length) void c.attachDocumentFiles?.(files); };
   const box = useRef<HTMLDivElement>(null);
-  const live = useRef({ c, noModels, takeImages });
-  live.current = { c, noModels, takeImages };
+  const live = useRef({ c, noModels, takeImages, takeDocuments });
+  live.current = { c, noModels, takeImages, takeDocuments };
   useEffect(() => {
     // Plain listeners (not props): every engine that drags files fires these, whatever it exposes as `on…` properties.
     const el = box.current;
@@ -1385,9 +1390,10 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       if (words) live.current.c.noteHandedIn?.(words);
       if (!takes(e)) return;
       e.preventDefault();
-      const files = imageFiles(e.dataTransfer);
-      if (files.length) live.current.takeImages(files, "Dropped image");
-      else live.current.c.set?.({ error: IMAGE_ERRORS.type });
+      const pics = imageFiles(e.dataTransfer), docs = officeFiles(e.dataTransfer);
+      if (pics.length) live.current.takeImages(pics, "Dropped image");
+      if (docs.length) live.current.takeDocuments(docs);
+      if (!pics.length && !docs.length) live.current.c.set?.({ error: OFFICE_ATTACH.refused });
     };
     const on: [string, (e: DragEvent) => void][] = [["dragenter", enter], ["dragover", over], ["dragleave", leave], ["drop", drop]];
     for (const [name, fn] of on) el.addEventListener(name, fn as EventListener);
@@ -1464,6 +1470,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     </>
   );
   const pickImages = () => picker.current?.click();
+  const pickDocuments = () => docPicker.current?.click();
   // "Review context" is there only while a draft is typed and nothing runs. In the compact composer it sits at the right
   // end of the row of chips above the box (always drawn there), so a first keystroke adds no line; in the full composer it
   // keeps its place in the tool row before Send, and gives up its words for its icon where the row is narrow.
@@ -1498,7 +1505,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         {hero ? <div class="hero-notes">{notes}</div> : notes}
         {hero && (
           <div class="hero-tools">
-            <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onInsert={insert} hero />
+            <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onPickDocuments={pickDocuments} onInsert={insert} hero />
             <button type="button" class="pick hero-ib" aria-pressed={s.research} onClick={() => c.setResearch(!s.research)} title="Research: read more sources, cite them, allow more steps">
               <Icon name="book" size={19} stroke={1.3} /><span class="visually-hidden">Research</span>
             </button>
@@ -1507,7 +1514,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         )}
         {/* Preserve the focused input as the welcome screen inserts sibling divs during startup. */}
         <div key="composer" ref={box} class={`composer${hero ? " hero" : ""}${drag ? " drag" : ""}`}>
-          {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images to attach them</div>}
+          {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images or Word, Excel or PowerPoint files to attach them</div>}
           {shades && <NowStrip c={c} s={s} quiet={porthole} />}
           {hero && <div class="composer-id"><HeroOrb />
             {/* One line at every width: beside "Review context" the line is cut with an ellipsis, so the row keeps its height. */}
@@ -1519,7 +1526,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             <div class="chips">
               <AttachmentChips c={c} s={s} />
               {shades && <ToolChips c={c} s={s} />}
-              {compact && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onInsert={insert} />}
+              {compact && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onPickDocuments={pickDocuments} onInsert={insert} />}
               {compact && !hero && canReview && (
                 <Button size="sm" kind="ghost" class="composer-review chips-end" title={REVIEW_TITLE} disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}>Review context</Button>
               )}
@@ -1632,8 +1639,15 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
           />
           <input ref={picker} type="file" accept={PICKER_ACCEPT} multiple hidden aria-hidden="true" tabIndex={-1} class="visually-hidden" data-image-picker
             onChange={(e) => { const el = e.currentTarget; takeImages(imageFiles({ files: el.files }), "Image"); el.value = ""; }} />
+          <input ref={docPicker} type="file" accept={OFFICE_ACCEPT} multiple hidden aria-hidden="true" tabIndex={-1} class="visually-hidden" data-office-picker
+            onChange={(e) => {
+              // Every chosen file goes to the reader, so a PDF or an older .doc is refused in words, not silently skipped.
+              const el = e.currentTarget; const chosen = Array.from(el.files ?? []); el.value = "";
+              const pics = imageFiles({ files: chosen }); takeImages(pics, "Image");
+              takeDocuments(chosen.filter((f) => !pics.includes(f)));
+            }} />
           <div class="bar" style={{ rowGap: "var(--sp-1)" }} data-mini-region="composer/toolbar" data-mini-region-label="Message box toolbar">
-            {!compact && !hero && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onInsert={insert} />}
+            {!compact && !hero && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onPickDocuments={pickDocuments} onInsert={insert} />}
             {mic && dict.listening ? <Listening d={dict} /> : <>
             {!compact && <InteractionModeSeg c={c} s={s} />}
             <ModePicker c={c} s={s} hero={!!hero} />
