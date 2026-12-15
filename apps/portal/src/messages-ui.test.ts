@@ -999,6 +999,51 @@ describe("members and links", () => {
     expect(hit.textContent).toContain("message 3");
   });
 
+  it.each(["unchanged", "reply focus", "newer scroll", "newer link"] as const)(
+    "P3739 guards the deferred linked-message focus when %s", async action => {
+      const sameThread = { conversation: "c1" };
+      await mount(session(sameThread));
+      const frames: FrameRequestCallback[] = [];
+      const raf = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation(callback => frames.push(callback));
+      let scroll: ReturnType<typeof vi.spyOn> | undefined;
+      try {
+        const before = world.calls.length;
+        await mount(session({ ...sameThread, message: "c1-m59" }));
+        const first = root.querySelector<HTMLElement>('[data-id="c1-m59"][data-highlight]');
+        const reply = root.querySelector<HTMLTextAreaElement>('.msg-compose textarea');
+        const log = root.querySelector<HTMLElement>('[role="log"]');
+        if (!first || !reply || !log || frames.length !== 1) throw new Error("Missing linked-focus fixture");
+        scroll = vi.spyOn(first, "scrollIntoView").mockImplementation(() => {});
+        if (action === "reply focus") reply.focus();
+        if (action === "newer scroll") {
+          log.scrollTop = 80;
+          await act(() => { log.dispatchEvent(new Event("scroll")); });
+        }
+        if (action === "newer link") await mount(session({ ...sameThread, message: "c1-m60" }));
+        const currentFocus = document.activeElement;
+        await act(() => { frames[0]!(0); });
+        if (action === "unchanged") {
+          expect(scroll).toHaveBeenCalledOnce();
+          expect(document.activeElement).toBe(first);
+        } else {
+          expect(scroll, "Do not reveal the superseded linked-message target").not.toHaveBeenCalled();
+          expect(document.activeElement).toBe(currentFocus);
+          if (action === "reply focus") expect(document.activeElement).toBe(reply);
+          if (action === "newer scroll") expect(log.scrollTop).toBe(80);
+        }
+        if (action === "newer link") {
+          expect(frames).toHaveLength(2);
+          await act(() => { frames[1]!(0); });
+          expect(document.activeElement?.getAttribute("data-id")).toBe("c1-m60");
+        }
+        expect(world.calls.slice(before)).toEqual([]);
+      } finally {
+        scroll?.mockRestore();
+        raf.mockRestore();
+      }
+    },
+  );
+
   it("keeps a linked message retriable when an earlier history page cannot be read", async () => {
     world.linkHistoryFailure = true;
     await mount(session({ conversation: "c1", message: "c1-m3" }));

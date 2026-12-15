@@ -460,6 +460,12 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
     setLinkAttempt(n => n + 1);
   };
 
+  const linkFocusGeneration = useRef(0);
+  useLayoutEffect(() => {
+    // Clearing a fulfilled link does not cancel its focus; a new link does.
+    if (focus) linkFocusGeneration.current++;
+  }, [focus]);
+
   // A link to one message: page back until it is there (or the thread starts), then show it.
   useEffect(() => {
     const h = handle.current;
@@ -485,9 +491,15 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
       if (list.some((m) => !m.pending && m.id === focus)) {
         setHighlight(focus);
         stick.current = false;
+        const targetLog = log.current;
+        const generation = linkFocusGeneration.current;
+        const scroll = scrollVersion.current;
+        const focused = document.activeElement;
         requestAnimationFrame(() => {
-          if (handle.current !== h) return;
-          const el = log.current?.querySelector<HTMLElement>(`[data-id="${typeof CSS !== "undefined" && CSS.escape ? CSS.escape(focus) : focus}"]`);
+          if (!targetLog || log.current !== targetLog || handle.current !== h ||
+              linkFocusGeneration.current !== generation || scrollVersion.current !== scroll ||
+              document.activeElement !== focused) return;
+          const el = targetLog.querySelector<HTMLElement>(`[data-id="${typeof CSS !== "undefined" && CSS.escape ? CSS.escape(focus) : focus}"]`);
           el?.scrollIntoView({ block: "center" });
           el?.focus({ preventScroll: true });
         });
