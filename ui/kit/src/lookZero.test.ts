@@ -33,6 +33,8 @@ const ADDED_RULES: readonly string[] = [
   // K5: under forced colours every non-radius look variable goes back to its initial value on :root, so a hook takes its kit fallback
   // (spec 9: colours are the system's; hooked radii still apply). It names no hook and no data-look. lookGated.test.ts checks its shape.
   `@media (forced-colors: active){:root{${LOOK_VARIABLES.filter((n) => !n.endsWith("-r")).map((n) => `--c-${n}: initial !important;`).join("")}}}`,
+  // The selected table row under forced colours: the --sel background is dropped, so a system-colour outline marks it (no hook).
+  "@media (forced-colors:active){.tbl tr.sel td{outline:2px solid Highlight;outline-offset:-2px}}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */
