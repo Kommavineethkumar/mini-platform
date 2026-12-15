@@ -225,7 +225,9 @@ export function buildItems(actions: ActionInfo[]): PaletteItem[] {
     const source = actionSource(a.appId, apps.value);
     const named = commandFor(a.appId, a.id);
     const unread = addOnReadFailed.peek().has(a.appId);
-    out.push({ id: `action:${a.id}`, kind: "action", title: named?.title ?? a.title, sub: [source ? `${source} · ${a.id}` : a.id, unread ? "its commands could not be read" : ""].filter(Boolean).join(" · "), keywords: [named?.description ?? a.description ?? "", a.appName ?? "", source ?? "", ...(named ? [a.title] : [])].filter(Boolean), icon: "zap", data: a });
+    // The row names the app, never the action's id (SIMPLE_FIRST); the id stays searchable for people who know it.
+    const owner = a.appName || a.appId;
+    out.push({ id: `action:${a.id}`, kind: "action", title: named?.title ?? a.title, sub: [source ? `${source} · ${owner}` : owner, unread ? "its commands could not be read" : ""].filter(Boolean).join(" · "), keywords: [named?.description ?? a.description ?? "", a.appName ?? "", source ?? "", ...(named ? [a.title] : []), a.id].filter(Boolean), icon: "zap", data: a });
   }
   for (const a of offeredHere(launcherApps.value, (x) => x.id, needs, phone)) {
     out.push({ id: `app:${a.id}`, kind: "app", title: a.manifest.name, sub: a.manifest.description ?? a.id, keywords: [a.id, a.manifest.category ?? ""], data: { appId: a.id } });
