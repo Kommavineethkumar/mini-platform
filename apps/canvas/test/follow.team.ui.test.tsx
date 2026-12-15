@@ -213,16 +213,19 @@ describe("following a presenter", () => {
     await mount("member");
     await shows(asha, { slide: F1, index: 0 });
     const sent = net.log.length;
+    expect(el.querySelector<HTMLCanvasElement>(".stage canvas")?.tabIndex).toBe(0);
     await click("Follow");
     const stop = button("Stop following");
     const stage = el.querySelector<HTMLCanvasElement>(".stage canvas");
     if (!stop || !stage) throw new Error("Missing follower controls or board");
+    expect(stage.tabIndex).toBe(-1);
     stop.focus();
     expect(document.activeElement).toBe(stop);
     if (who === "presenter") await shows(asha, null); else await click("Stop following");
     expect(view()).toBeNull();
     expect(document.activeElement?.tagName, "focus must return to Canvas from the closed follower view").toBe("CANVAS");
     expect(document.activeElement).toBe(stage);
+    expect(stage.tabIndex).toBe(0);
     expect(net.log.length).toBe(sent);
   });
 

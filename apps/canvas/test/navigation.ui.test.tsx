@@ -265,6 +265,7 @@ describe("presenting", () => {
     await act(async () => { need(button("Present frames as slides"), "present button").click(); });
     await tick();
     expect(root().hasAttribute("data-presenting")).toBe(true);
+    expect(el.querySelector<HTMLCanvasElement>(".stage canvas")?.tabIndex).toBe(-1);
     expect(slideSaid()).toBe("Slide 1 of 2: Frame 1");
     const fitted = zoom();
     expect(fitted).not.toBe("100%");
@@ -289,6 +290,7 @@ describe("presenting", () => {
     await key("Escape");
     expect(el.querySelector(".canvas-present")).toBeNull();
     expect(root().hasAttribute("data-presenting")).toBe(false);
+    expect(el.querySelector<HTMLCanvasElement>(".stage canvas")?.tabIndex).toBe(0);
     expect(zoom()).toBe("100%");
     expect(await ids()).toEqual([F1, F2, R]);
   });
