@@ -39,9 +39,6 @@ const loadShip = () => import("./Ship");
 const loadSetupTalk = () => import("./SetupTalk");
 const loadSentenceApp = () => import("./SentenceApp");
 const loadRapid = () => import("./Rapid");
-/** Builder has no installed state to read; a project in the Builder is always a draft. */
-const DRAFT_STATUS = "Draft";
-
 const moduleCache = new WeakMap<() => Promise<unknown>, unknown>();
 const inflightCache = new WeakMap<() => Promise<unknown>, Promise<unknown>>();
 
@@ -100,8 +97,6 @@ export interface Host {
   actions?: InstalledAction[];
   /** Non-blocking loader for installed actions (only needed in Visual studio) so Builder's first frame never waits on GET /actions. */
   actionsPromise?: Promise<InstalledAction[]>;
-  /** The team's private workshop: this project's Portal listing, or a local catalog kept in this profile. */
-  workshop?: WorkshopStore;
   /** Lazy loader for the workshop store so initial boot doesn't block on or bundle Workshop. */
   loadWorkshop?: () => Promise<WorkshopStore>;
   /** Builder's own settings (its Labs switches), as they are now. Absent outside Mini, where every lab is off. */
@@ -141,7 +136,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
     durable: host.store.durable,
     error: host.store.persistenceError,
   }));
-  const [workshopStore, setWorkshopStore] = useState<WorkshopStore | null>(() => host.workshop ?? null);
+  const [workshopStore, setWorkshopStore] = useState<WorkshopStore | null>(null);
   const history = useRef(new History(initial));
   const edited = useRef(false);
   const currentDraft = useRef<Draft | null>(initial);
@@ -260,12 +255,11 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
     setDraft(d);
   }, []);
   useEffect(() => {
-    if (host.workshop) { setWorkshopStore(host.workshop); return; }
     if (pane !== "workshop" || workshopStore || !host.loadWorkshop) return;
     let cancelled = false;
     void host.loadWorkshop().then((ws) => { if (!cancelled) setWorkshopStore(ws); });
     return () => { cancelled = true; };
-  }, [pane, host.workshop, host.loadWorkshop, workshopStore]);
+  }, [pane, host.loadWorkshop, workshopStore]);
 
   const showCompose = pane === "compose";
   const showCode = pane === "code";
@@ -346,9 +340,8 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
     setFile("view");
   };
   const b = blueprint(draft.blueprint);
-  const errors = useMemo(() => issues.filter((i) => i.severity === "error").length, [issues]);
   const embedded = host.embedded === true;
-  const hasWorkshop = Boolean(host.workshop || host.loadWorkshop);
+  const hasWorkshop = Boolean(host.loadWorkshop);
   // The live title is the app being built (or its blueprint); the shell pairs it with Builder's own name.
   const activeTitle = draft.name.trim() || b.title;
   // Typing the name posts the title to the shell twice a burst (its first key and after it), not per key.
@@ -356,8 +349,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   useEffect(() => { host.setTitle(shownTitle, "Builder"); }, [shownTitle]);
 
   const problems = useMemo(() => issues.filter((i) => i.severity !== "hint").length, [issues]);
-  const undo = () => { switchSeq.current += 1; const d = history.current.undo(); currentDraft.current = d; edited.current = true; setDraft(d); };
-  const redo = () => { switchSeq.current += 1; const d = history.current.redo(); currentDraft.current = d; edited.current = true; setDraft(d); };
+  const step = (dir: "undo" | "redo") => { switchSeq.current += 1; const d = history.current[dir](); currentDraft.current = d; edited.current = true; setDraft(d); };
   const tools = PANES.filter((p) => p !== "workshop" || hasWorkshop);
   const sideRef = useRef<HTMLElement>(null);
   useEdgeCue(sideRef, pane);
@@ -379,7 +371,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
             aria-label={p === "problems" && problems > 0 ? `Problems, ${problems} open` : undefined}
           />
         ))}
-        <div class="bd-me"><span>{DRAFT_STATUS}<small class="num ell">{draft.id} {draft.version}</small></span></div>
+        <div class="bd-me"><span>Draft<small class="num ell">{draft.id} {draft.version}</small></span></div>
       </nav>
       <div class="bd-main">
         <header class="bd-head">
@@ -394,8 +386,8 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
                 <button type="button" class="btn" onClick={save}>Save</button>
               </>
             )}
-            <button type="button" class="btn" disabled={!history.current.canUndo} onClick={undo}>Undo</button>
-            <button type="button" class="btn" disabled={!history.current.canRedo} onClick={redo}>Redo</button>
+            <button type="button" class="btn" disabled={!history.current.canUndo} onClick={() => step("undo")}>Undo</button>
+            <button type="button" class="btn" disabled={!history.current.canRedo} onClick={() => step("redo")}>Redo</button>
           </div>
         </header>
         <div class="bd-body">
