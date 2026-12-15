@@ -42,7 +42,6 @@ const STILL_FIXED: Record<string, number> = {
   "island/src/styles.css": 24,
   "moldable/src/styles.css": 5,
   "notes/src/shelf/shelf.css": 1,
-  "portal/src/portal.css": 3,
   "reader/src/styles.css": 21,
   "recipes/src/ui/styles.css": 12,
   "remote/src/styles.css": 4,
