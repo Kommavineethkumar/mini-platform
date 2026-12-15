@@ -14,7 +14,7 @@ const owners = signal<Record<string, { instance: string; at: number }>>({});
 const handleSidebarCommand = vi.fn(async (_name: string, _args: unknown) => {});
 const quietToast = vi.fn();
 const context = { account: "fixture-account", workspace: "fixture-workspace", project: "fixture-project" };
-vi.mock("../mini", () => ({ standalone: true, mini: { context } }));
+vi.mock("../mini", () => ({ standalone: true, mini: { context, on: () => () => {} } }));
 vi.mock("../live", () => ({ quietToast }));
 vi.mock("../state", () => ({ tabs, activeTab, instanceId: () => "pane-1" }));
 vi.mock("../pages", () => ({ audible: signal<ReadonlySet<string>>(new Set()), tabMuteStatus: signal({}), owners, setTabMuted: vi.fn(async () => {}), retryTabMute: vi.fn(async () => {}), engineOfTab: () => undefined }));
@@ -86,6 +86,26 @@ it("opens the prompt with the tab's title filled in, and sends nothing until Sav
   expect(dialog()).not.toBeNull();
   expect(field().value).toBe("B");
   expect(handleSidebarCommand).not.toHaveBeenCalled();
+});
+
+it("does not open Rename from options reviewed in the previous project", async () => {
+  const previous = context.project;
+  try {
+    await show();
+    await openOptions("b");
+    const oldRename = option("Rename tab…");
+    await act(() => { context.project = "new-fixture-project"; oldRename.click(); });
+    expect(dialog()).toBeNull();
+    expect(handleSidebarCommand).not.toHaveBeenCalled();
+
+    await askToRename("b");
+    expect(field().value).toBe("B");
+    expect(handleSidebarCommand).not.toHaveBeenCalled();
+    await type("Fresh name");
+    await act(() => { button("Save").click(); }); await settle();
+    expect(handleSidebarCommand).toHaveBeenCalledExactlyOnceWith("sidebar.action", { id: "b", action: "rename", name: "Fresh name" });
+    expect(dialog()).toBeNull();
+  } finally { context.project = previous; }
 });
 
 it("opens with the custom name when the tab has one", async () => {

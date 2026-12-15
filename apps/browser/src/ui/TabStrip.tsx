@@ -26,7 +26,16 @@ import { RenameTabDialog } from "./RenameTabDialog";
 import { SLEEP_MARK, SLEEP_TITLE } from "../core/sleepWake";
 
 type StripFocusKey = "ArrowLeft" | "ArrowRight" | "Home" | "End";
-type StripMenu = { id: string; x: number; y: number };
+type StripMenuAnchor = { id: string; x: number; y: number };
+const tabMenuScope = () => {
+  const { account, workspace, project } = mini.context ?? {};
+  return { account, workspace, project };
+};
+type StripMenu = StripMenuAnchor & { scope: ReturnType<typeof tabMenuScope> };
+const sameTabMenuScope = (scope: StripMenu["scope"]) => {
+  const current = tabMenuScope();
+  return current.account === scope.account && current.workspace === scope.workspace && current.project === scope.project;
+};
 const TAB_MENU_WIDTH = 220;
 /** Engage horizontal window virtualization above this count so 500–5,000+ tabs keep DOM nodes tiny (~25–40). */
 export const VIRTUAL_TAB_THRESHOLD = 60;
@@ -74,7 +83,8 @@ export const TabStrip = memo(function TabStrip() {
   const cur = active?.peek ? active.parentId : active?.id;
   const [menu, paintMenu] = useState<StripMenu | null>(null);
   const activeMenu = useRef<StripMenu | null>(null);
-  const openMenu = useCallback((next: StripMenu) => {
+  const openMenu = useCallback((anchor: StripMenuAnchor) => {
+    const next = { ...anchor, scope: tabMenuScope() };
     activeMenu.current = next;
     paintMenu(next);
   }, []);
@@ -84,7 +94,13 @@ export const TabStrip = memo(function TabStrip() {
     paintMenu(null);
     return true;
   }, []);
-  useLayoutEffect(() => () => { activeMenu.current = null; }, []);
+  useLayoutEffect(() => {
+    const off = mini.on("context", () => {
+      const open = activeMenu.current;
+      if (open && !sameTabMenuScope(open.scope)) closeMenu(open);
+    });
+    return () => { off(); activeMenu.current = null; };
+  }, [closeMenu]);
   // "Rename tab…" asks for the name here, then sends it as one sidebar action; the title is only the field's starting text.
   const [renameAsk, setRenameAsk] = useState<{ id: string; current: string; hasName: boolean } | null>(null);
   const rawGroups = tabs.value.groups;
@@ -165,7 +181,8 @@ export const TabStrip = memo(function TabStrip() {
     setScrollWindow((prev) => (prev.left === nextLeft && prev.width === nextWidth ? prev : { left: nextLeft, width: nextWidth }));
   }, [virtualized]);
   const runMenuAction = (menu: StripMenu, action: string) => {
-    if (!closeMenu(menu) || !currentStripTab(menu.id)) return;
+    // The old row can still be clicked before the context event or repaint reaches this view.
+    if (!closeMenu(menu) || !sameTabMenuScope(menu.scope) || !currentStripTab(menu.id)) return;
     if (action === RENAME_ACTION) {
       // The name is asked for first; nothing is sent until Save.
       const t = currentStripTab(menu.id);
@@ -173,10 +190,8 @@ export const TabStrip = memo(function TabStrip() {
       return;
     }
     const from = stripRef.current;
-    const { account, workspace, project } = mini.context ?? {};
     void handleSidebarCommand("sidebar.action", { id: menu.id, action }).catch(() => {
-      const current = mini.context;
-      if (from?.isConnected && current?.account === account && current?.workspace === workspace && current?.project === project) {
+      if (from?.isConnected && sameTabMenuScope(menu.scope)) {
         quietToast("Browser couldn’t confirm that tab action. Check the tab before trying again.");
       }
     });
@@ -279,7 +294,7 @@ export const TabStrip = memo(function TabStrip() {
   );
 });
 
-const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, asking, onMenu, onMoveFocus }: { tab: Tab; selected: boolean; inTabOrder: boolean; group?: Group; asking?: string | null; onMenu(m: StripMenu): void; onMoveFocus(from: HTMLElement, key: StripFocusKey): boolean }) {
+const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, asking, onMenu, onMoveFocus }: { tab: Tab; selected: boolean; inTabOrder: boolean; group?: Group; asking?: string | null; onMenu(m: StripMenuAnchor): void; onMoveFocus(from: HTMLElement, key: StripFocusKey): boolean }) {
   const tabIndex = inTabOrder ? 0 : -1;
   return (
     <div role="tab" data-tab-id={t.id} aria-selected={selected} aria-haspopup="menu" class={`br-chip ${t.private ? "private" : ""}`} title={t.private ? "Private tab" : t.sleeping ? `${t.url} · ${SLEEP_MARK.toLowerCase()}` : t.url} onClick={() => activateStripTab(t.id)} onMouseEnter={t.sleeping && !t.private ? () => preconnectUrl(t.url) : undefined} tabIndex={tabIndex} draggable={true}

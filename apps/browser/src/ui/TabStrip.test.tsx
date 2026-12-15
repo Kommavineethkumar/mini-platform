@@ -14,7 +14,11 @@ const owners = signal<Record<string, { instance: string; at: number }>>({});
 const handleSidebarCommand = vi.fn(async () => {});
 const quietToast = vi.fn();
 const context = { account: "fixture-account", workspace: "fixture-workspace", project: "fixture-project" };
-vi.mock("../mini", () => ({ standalone: true, mini: { context } }));
+const contextListeners = new Set<() => void>();
+vi.mock("../mini", () => ({ standalone: true, mini: { context, on: (event: string, fn: () => void) => {
+  if (event === "context") contextListeners.add(fn);
+  return () => contextListeners.delete(fn);
+} } }));
 vi.mock("../live", () => ({ quietToast }));
 const setTabMuted = vi.fn(async () => {});
 const retryTabMute = vi.fn(async () => {});
@@ -313,6 +317,10 @@ describe("TabStrip options", () => {
     expect(opened?.textContent).toContain("Close tab");
     expect((await send(target, { repeat: true })).defaultPrevented).toBe(true);
     expect(menu()).toBe(opened);
+    const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    await act(() => { option("Pin tab").dispatchEvent(escape); });
+    expect(escape.defaultPrevented).toBe(true);
+    expect(menu()).toBeNull();
     expect(activate).not.toHaveBeenCalled();
     expect(handleSidebarCommand).not.toHaveBeenCalled();
   });
@@ -370,6 +378,53 @@ describe("TabStrip options", () => {
     } else expect(quietToast).not.toHaveBeenCalled();
     expect(handleSidebarCommand).toHaveBeenCalledTimes(1);
     expect(activate).not.toHaveBeenCalled();
+  });
+
+  it.each(["project", "workspace"] as const)("retire an old options action if the %s changes before context repaint", async field => {
+    const original = context[field];
+    tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
+    activeTab.value = tabs.value.tabs[0];
+    try {
+      await show();
+      await act(() => { openOptions("b"); });
+      const oldPin = option("Pin tab");
+      await act(() => { context[field] = "next-fixture"; oldPin.click(); });
+      expect(handleSidebarCommand).not.toHaveBeenCalled();
+      expect(document.querySelector('[aria-label="Tab options"]')).toBeNull();
+      expect(activate).not.toHaveBeenCalled();
+
+      await act(() => { openOptions("b"); });
+      await act(() => { option("Pin tab").click(); });
+      expect(handleSidebarCommand).toHaveBeenCalledExactlyOnceWith("sidebar.action", { id: "b", action: "pin" });
+    } finally { context[field] = original; }
+  });
+
+  it("keeps same-project context updates usable, but retires open options if a different project is visited and back", async () => {
+    const original = context.project;
+    tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
+    activeTab.value = tabs.value.tabs[0];
+    try {
+      await show();
+      const target = chip("b");
+      await act(() => {
+        target.focus();
+        target.dispatchEvent(new KeyboardEvent("keydown", { key: "ContextMenu", bubbles: true, cancelable: true }));
+      });
+      const oldPin = option("Pin tab");
+      const emit = () => { for (const fn of contextListeners) fn(); };
+      await act(emit);
+      expect(option("Pin tab")).toBe(oldPin);
+      await act(() => {
+        context.project = "another-fixture-project";
+        emit();
+        context.project = original;
+        emit();
+        oldPin.click();
+      });
+      expect(handleSidebarCommand).not.toHaveBeenCalled();
+      expect(document.querySelector('[aria-label="Tab options"]')).toBeNull();
+      expect(activate).not.toHaveBeenCalled();
+    } finally { context.project = original; }
   });
 
   it.each(["Duplicate", "Close tab"])("accepts only the first action when %s follows Duplicate before redraw", async (second) => {
