@@ -56,7 +56,6 @@
 .bd-title { font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 .bd-act { display: flex; gap: var(--sp-2); }
 .bd-body { display: flex; flex-direction: column; gap: var(--gap); flex: 1; min-width: 0; }
-.bd-grid { display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); align-items: start; }
 .bd-cols { display: grid; gap: var(--gap); grid-template-columns: minmax(var(--cols-left-min), var(--cols-left-max)) minmax(0, 1fr) minmax(var(--cols-right-min), var(--cols-right-max)); align-items: start; flex: 1; }
 .bd-col { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
 .bd-ver { padding: var(--sp-1) var(--sp-25) 0; }
@@ -102,7 +101,6 @@
 /* ---- fields and notes */
 .panel .stack > div > .lbl, .panel .stack .lbl, .panel .lbl { padding: 0 var(--sp-05); }
 .note { margin-top: var(--sp-15); }
-.seg-l { display: block; }
 select.inp { padding-right: var(--sp-2); }
 
 /* ---- surfaces and permissions */
