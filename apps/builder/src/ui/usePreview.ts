@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { MAX_REPORT_CHARS, readSmokePass, runSmoke, SMOKE_SANDBOX, type SmokePass, type SmokeResult, smokeDoc } from "../core/app/smoke";
+import { MAX_REPORT_CHARS, readSmokePass, runSmoke, SMOKE_FRAME_STYLE, SMOKE_SANDBOX, type SmokePass, type SmokeResult, smokeDoc } from "../core/app/smoke";
 import { buildAppDoc, buildFixtureDoc, buildPreviewDoc } from "../core/preview";
 import type { PreviewConfig } from "../core/previewRuntime";
 import type { Draft } from "../core/types";
@@ -142,8 +142,8 @@ function smokePassInFrame(html: string, seed: Record<string, string>, signal: Ab
     frame.tabIndex = -1;
     frame.setAttribute("aria-hidden", "true");
     frame.setAttribute("sandbox", SMOKE_SANDBOX);
-    // Laid out but off screen: a display:none frame has no layout, so every size would read 0.
-    frame.style.cssText = "position:fixed;left:-10000px;top:0;width:480px;height:720px;border:0;visibility:hidden;pointer-events:none";
+    // On screen but unseen, so the browser does not throttle its timers (see SMOKE_FRAME_STYLE).
+    frame.style.cssText = SMOKE_FRAME_STYLE;
     const onMessage = (event: MessageEvent<unknown>) => {
       if (!event.source || event.source !== frame.contentWindow || event.origin !== "null") return;
       const envelope = event.data;

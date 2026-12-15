@@ -16,6 +16,15 @@ import type { SmokeProblem } from "./engine";
 export const SMOKE_FIXTURE = "Smoke run";
 /** No `allow-modals`: the frame stubs the dialogs itself, and a hidden frame must never block Builder (plan-review item 9). */
 export const SMOKE_SANDBOX = "allow-scripts";
+/**
+ * How the smoke frame sits in Builder's page. It is laid out (a display:none frame has no layout, so every size would read 0) and
+ * inside the viewport with `visibility` left alone, because Chromium throttles the timers of a cross-origin frame (an
+ * `allow-scripts` srcdoc frame is one) that is hidden or off screen to about one tick a second: each 40 ms step then takes 1 s, and
+ * an app with a few dozen buttons misses the deadline. `opacity:0`, `pointer-events:none` and a negative z-index keep it unseen and
+ * out of the way without counting as hidden.
+ */
+export const SMOKE_FRAME_STYLE =
+  "position:fixed;left:0;top:0;width:480px;height:720px;border:0;opacity:0;pointer-events:none;z-index:-1";
 export const SMOKE_DEADLINE_MS = 15_000;
 export const TIMEOUT_MESSAGE = "The app took too long to start.";
 export const MAX_PRESSES = 40;

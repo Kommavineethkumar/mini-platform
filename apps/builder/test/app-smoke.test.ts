@@ -10,6 +10,7 @@ import {
   runSmoke,
   SMOKE_DEADLINE_MS,
   SMOKE_FIXTURE,
+  SMOKE_FRAME_STYLE,
   SMOKE_SANDBOX,
   type SmokePass,
   smokeDoc,
@@ -88,6 +89,19 @@ describe("the frame", () => {
     expect(report.errors).toEqual([]);
     expect(SMOKE_SANDBOX).toBe("allow-scripts");
     expect(smokeDoc(html, {}, "c")).not.toContain("allow-modals");
+  });
+
+  it("sits in the viewport unseen, never hidden or off screen, so Chromium does not throttle its timers", () => {
+    // Live test 2026-12-15: with visibility:hidden at left:-10000px, ten 40 ms timeouts took ~9.9 s and a 146-line app timed out.
+    const el = win.document.createElement("iframe");
+    el.style.cssText = SMOKE_FRAME_STYLE;
+    expect(el.style.visibility).not.toBe("hidden");
+    expect(el.style.display).not.toBe("none");
+    expect(Number.parseFloat(el.style.left)).toBeGreaterThanOrEqual(0);
+    expect(Number.parseFloat(el.style.top)).toBeGreaterThanOrEqual(0);
+    expect(el.style.opacity).toBe("0");
+    expect(el.style.pointerEvents).toBe("none");
+    expect(Number.parseFloat(el.style.width)).toBeGreaterThan(0);
   });
 
   it("skips delete-like buttons, fills text fields with Test and presses Enter", async () => {
