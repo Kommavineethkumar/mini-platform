@@ -8,14 +8,14 @@ import { memo } from "preact/compat";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { liveSession, mini, type LiveSession } from "@mini/sdk";
 import {
-  AutoChunkSentinel, Banner, Button, Chip, CollabStatusPill, DoorwayPresence, doorwayLab, EmptyPanel, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, Pill, PresenceStack, Segmented, Select, Spinner,
-  useAutoChunk, useCollabRoom, useLiveSession,
+  AutoChunkSentinel, Banner, Button, Chip, CollabStatusPill, DoorwayStack, doorwayLab, EmptyPanel, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, Pill, PresenceStack, Segmented, Select, Spinner,
+  useAutoChunk, useCollabRoom, useDoorway, useLiveSession, type CollabPeerLike,
 } from "@mini/kit";
 import {
   boardOf, isKind, KIND_ICON, KIND_LABEL, laneOf, LANES, LIMITS, oneLine, removalOf, roomOf, summaryOf, validItem, voteId,
   type Card, type CardView, type Item, type Kind, type Lane, type LaneView, type Opening,
 } from "./model";
-import { copyText, explain, ME, sessionPeople, useRoom } from "./rooms";
+import { copyText, explain, ME, sessionPeople, useRoom, type Room } from "./rooms";
 
 type Order = "written" | "votes";
 const ORDERS: { value: Order; label: string }[] = [{ value: "written", label: "In order" }, { value: "votes", label: "Most votes" }];
@@ -177,6 +177,15 @@ function LiveHeader({ live, onPeople, onStart }: { live: LiveSession; onPeople: 
   );
 }
 
+/** For the away summary, read what is still fresh on return and apply the same person-level projection as the visible stack. */
+function SessionDoorway({ room, peers }: { room: Room<Item>; peers: CollabPeerLike[] }) {
+  const returnSource = useMemo(() => ({
+    freshPresence: () => sessionPeople(room.freshPresence?.() ?? room.presence()),
+  }), [room]);
+  const door = useDoorway(peers, { returnSource });
+  return <DoorwayStack door={door} />;
+}
+
 export function Session({ opening, onBack }: { opening: Opening; onBack: () => void }) {
   const { room, error } = useRoom<Item>(roomOf(opening.session), validItem);
   const rs = useCollabRoom<Item, unknown>(room);
@@ -276,7 +285,7 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
           <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span> · {board.cards === 1 ? "1 card" : `${board.cards} cards`}</p>
         </div>
         <span class="grow" />
-        {room && (doorway ? <DoorwayPresence peers={peers} /> : <PresenceStack peers={peers} />)}
+        {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} /> : <PresenceStack peers={peers} />)}
         {room && <CollabStatusPill scope={room.scope} peers={peers} status={rs.status} compact />}
         <Segmented label="Order of cards" items={ORDERS} value={order} onChange={setOrder} />
         <Button size="sm" icon="copy" onClick={() => void copy()} disabled={!room || board.cards === 0}>Copy summary</Button>
