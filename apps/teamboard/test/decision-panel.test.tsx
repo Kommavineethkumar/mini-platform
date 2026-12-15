@@ -599,6 +599,63 @@ describe("decisions on ordinary work", () => {
     expect(text()).toContain("Use SQLite with WAL");
   });
 
+  it.each(["updated", "temporarily unavailable", "left and returned"] as const)(
+    "checks linked task review history without recording: %s", async scenario => {
+      const applying: WorkDecision = { decision: record().decision, reviewedUnder: v2, current: v2, stillApplies: true, reviewedAt: 1 };
+      const newer = { ...applying, stillApplies: false, current: ver(3, { current: true, outcome: "Teammate approved this update" }) };
+      const initial = vi.fn(async () => [applying]);
+      const a = api({ taskDecisions: initial });
+      const ctx = { account: "acct", org: "acct/org1", workspace: "acct/ws1", project: "acct/p1" };
+      impactHost.context = ctx;
+      const get = ["GET", "/api/v1/portal/acct/tasks/wa/decisions", undefined, { cache: "no-store" }];
+      let finish!: (reply: object) => void, refuse!: (error: Error) => void;
+      const held = new Promise((resolve, reject) => { finish = resolve; refuse = reject; });
+      impactHost.request.mockReturnValueOnce(held).mockResolvedValue({ decisions: [newer] });
+      try {
+        await showWork(a, false);
+        expect(text()).toContain("Still applies (version 2)");
+        const check = must(btn("Check review history"), "read-only review history check on the open task");
+        await act(() => { check.click(); check.click(); });
+        expect(impactHost.request.mock.calls).toEqual([get]);
+        expect(text()).toContain("Last confirmed");
+        expect(text()).not.toContain("Still applies (version 2)");
+        expect(btn("Record review")).toBeUndefined();
+
+        if (scenario === "temporarily unavailable") {
+          await act(() => { refuse(new Error("Synthetic review history unavailable")); });
+          await vi.waitFor(() => expect(text()).toContain("Synthetic review history unavailable"));
+        } else if (scenario === "left and returned") {
+          await act(() => {
+            impactHost.context = { ...ctx, project: "acct/other" };
+            for (const listener of impactHost.contextListeners) listener();
+            impactHost.context = ctx;
+            for (const listener of impactHost.contextListeners) listener();
+            finish({ decisions: [{ ...newer, current: ver(99, { current: true, outcome: "Obsolete result from prior visit" }) }] });
+          });
+          await vi.waitFor(() => expect(btn("Retry review history")).toBeDefined());
+          expect(text()).not.toContain("Obsolete result from prior visit");
+        } else {
+          await act(() => finish({ decisions: [newer] }));
+        }
+        if (scenario !== "updated") {
+          expect(text()).toContain("Last confirmed");
+          expect(text()).not.toContain("Still applies (version 2)");
+          const retry = must(btn("Retry review history"), "existing review history Retry");
+          await act(() => { retry.click(); retry.click(); });
+        }
+        await vi.waitFor(() => expect(text()).toContain("Reviewed under version 2; superseded by version 3"));
+        expect(text()).toContain("Teammate approved this update");
+        expect(text()).not.toContain("Last confirmed");
+        expect(impactHost.request.mock.calls).toEqual(scenario === "updated" ? [get] : [get, get]);
+        expect(initial.mock.calls).toEqual([[workA.id]]);
+        expect(a.recordDecisionReview).not.toHaveBeenCalled();
+        expect(a.decideDecision).not.toHaveBeenCalled();
+      } finally {
+        finish({ decisions: [newer] });
+      }
+    },
+  );
+
   it("shows work decision history without claiming it is current during a held or failed refresh", async () => {
     const applying: WorkDecision = { decision: record().decision, reviewedUnder: v2, current: v2, stillApplies: true, reviewedAt: 1 };
     const changed: WorkDecision = {

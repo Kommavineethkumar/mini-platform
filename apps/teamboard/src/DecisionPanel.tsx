@@ -401,18 +401,60 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
   const readFlight = useRef(false);
   const verifiedRead = useRef(false);
   const [reading, setReading] = useState(true);
-  useLayoutEffect(() => () => { live.current = false; }, []);
+  const retryFresh = useRef(false);
+  const viewKey = () => {
+    const c = mini.context;
+    return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project]);
+  };
+  const openedView = useRef(viewKey()).current;
+  const visit = useRef(0);
+  const currentApi = useRef(api);
+  currentApi.current = api;
+  useLayoutEffect(() => {
+    let key = viewKey();
+    const off = mini.on("context", () => {
+      const next = viewKey();
+      if (next !== key) { key = next; visit.current++; }
+    });
+    return () => { live.current = false; off(); };
+  }, []);
+  const historyAccount = () => {
+    const c = mini.context;
+    const orgId = (task as Task & { orgId?: string }).orgId;
+    if (!c?.account || !c.org || !task.id || !task.workspaceId || typeof mini.request !== "function" || viewKey() !== openedView ||
+        (c.workspace !== task.workspaceId && c.workspace !== `${c.account}/${task.workspaceId}`) ||
+        (orgId && c.org !== orgId && c.org !== `${c.account}/${orgId}`) ||
+        (task.projectId ? c.project !== task.projectId && c.project !== `${c.account}/${task.projectId}` : !!c.project)) return;
+    return c.account;
+  };
 
-  const load = async () => {
+  const load = async (fresh = false) => {
     if (!live.current || readFlight.current) return;
+    const account = fresh ? historyAccount() : undefined;
+    if (fresh && (!account || currentApi.current !== api)) return;
+    const fromVisit = visit.current;
+    const current = () => live.current && (!fresh ||
+      (fromVisit === visit.current && currentApi.current === api && historyAccount() === account));
     readFlight.current = true;
+    retryFresh.current = fresh;
     verifiedRead.current = false;
     setReading(true);
     try {
-      const d = await api.taskDecisions(task.id);
-      if (live.current) { verifiedRead.current = true; setItems(d); setLoadError(null); }
-    } catch (e) { if (live.current) setLoadError(explain(e)); }
-    finally { readFlight.current = false; if (live.current) setReading(false); }
+      // An explicit check must not borrow an already in-flight Relay read from another view.
+      const d = account
+        ? (await mini.request<{ decisions: WorkDecision[] }>("GET", `/api/v1/portal/${encodeURIComponent(account)}/tasks/${encodeURIComponent(task.id)}/decisions`,
+          undefined, { cache: "no-store" }))?.decisions
+        : await api.taskDecisions(task.id);
+      if (fresh && !Array.isArray(d)) throw new Error("Portal did not return the task’s review history.");
+      if (current()) { verifiedRead.current = true; setItems(d); setLoadError(null); }
+    } catch (e) { if (current()) setLoadError(explain(e)); }
+    finally {
+      readFlight.current = false;
+      if (live.current) {
+        if (!current()) setLoadError("The task view changed while checking review history.");
+        setReading(false);
+      }
+    }
   };
   useEffect(() => { void load(); }, []);
 
@@ -461,6 +503,8 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
   return (
     <section class="dr" aria-label="Decisions this work follows">
       <div class="cap">Decisions</div>
+      {!!items?.length && !loadError && historyAccount() && <Button size="sm" disabled={busy || reading}
+        onClick={() => { if (!active.current && verifiedRead.current) void load(true); }}>Check review history</Button>}
       {recordedReview && <div class="muted" role="status">Review {recordedReview.added ? "recorded" : "already recorded"} under decision “{recordedReview.title}”, version {recordedReview.version}.</div>}
       {reading && !loadError && !!items?.length && (
         <div class="muted" role="status">Checking review history. Showing the last confirmed reviews.</div>
@@ -494,7 +538,7 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
       )}
       {loadError && <>
         <div class="muted" role="status">Decisions could not be loaded: {loadError}{items?.length ? " Showing the last confirmed reviews." : ""}</div>
-        <Button size="sm" disabled={busy || reading} onClick={() => { if (!active.current && !verifiedRead.current) void load(); }}>Retry review history</Button>
+        <Button size="sm" disabled={busy || reading} onClick={() => { if (!active.current && !verifiedRead.current) void load(retryFresh.current); }}>Retry review history</Button>
       </>}
       <ErrorNote error={error} />
     </section>
