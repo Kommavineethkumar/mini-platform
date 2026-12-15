@@ -9,9 +9,9 @@ import { postShell } from "./shell";
 export interface SelectionShortcut { action: LassoRunAction; label: string; icon: string }
 /** In the card's order (ui/shell/src/state/lassoActions.ts BUILTIN_ACTIONS). */
 export const SELECTION_SHORTCUTS: readonly SelectionShortcut[] = [
-  { action: "summarize", label: "Summarize Selection", icon: "list" },
-  { action: "translate", label: "Translate Selection", icon: "globe" },
-  { action: "explain", label: "Explain Selection", icon: "wand" },
+  { action: "summarize", label: "Summarize selection", icon: "list" },
+  { action: "translate", label: "Translate selection", icon: "globe" },
+  { action: "explain", label: "Explain selection", icon: "wand" },
 ];
 
 /** The Lasso's own cap on selected text (apps/browser/src/lasso.ts LASSO_MAX). */

@@ -24,16 +24,18 @@ export function PageLayoutItems({ tabId, onDone }: { tabId: string; onDone(): bo
       // The shell edits the active page, not the tab that supplied this menu.
       if (tabs.peek().activeId !== tabId) { quietToast(pageActionChanged); return; }
       editSite();
-    }}>{n ? `Change This Site's Layout… (${n} ${n === 1 ? "edit" : "edits"})` : "Change This Site's Layout…"}</MenuItem>
-    {!!n && <MenuItem onClick={() => { if (onDone() !== false) revertSite(site); }}>Revert This Site's Layout</MenuItem>}
+    }}>{n ? `Change this site's layout… (${n} ${n === 1 ? "edit" : "edits"})` : "Change this site's layout…"}</MenuItem>
+    {!!n && <MenuItem onClick={() => { if (onDone() !== false) revertSite(site); }}>Undo this site's layout changes</MenuItem>}
   </>;
 }
 
 /**
  * `at`: where a right-click menu opened (frame pixels), so the Lasso card's answer to Summarize / Translate / Explain sits beside it.
  * Those three show only on a right-click with selected text (flow BRW-21).
+ * `part`: the right-click menu shows the daily rows at rest (asking the agent) and the rest behind its "More…"; "all" (the
+ * default) is every row at once, as the Browser's own menu shows them.
  */
-export function PageActions({ tabId, selection, source, at, onDone }: { tabId: string; selection?: string; source?: PageActionSource; at?: { x: number; y: number }; onDone(): boolean | void }) {
+export function PageActions({ tabId, selection, source, at, part = "all", onDone }: { tabId: string; selection?: string; source?: PageActionSource; at?: { x: number; y: number }; part?: "daily" | "rest" | "all"; onDone(): boolean | void }) {
   const used = useRef(false);
   const toolbarSource = useRef(source ? undefined : capturePageActionSource(tabId));
   const reviewed = source ?? toolbarSource.current;
@@ -51,19 +53,24 @@ export function PageActions({ tabId, selection, source, at, onDone }: { tabId: s
     return true;
   };
   const run = (action: PageAction) => { if (claim()) void sharePageAction(tabId, action, selection, reviewed); };
+  const askPage = <MenuItem icon="agent" onClick={() => run("askPage")}>Ask the agent about this page</MenuItem>;
+  const askSelection = <MenuItem icon="agent" onClick={() => run("askSelection")}>Ask the agent about the selection</MenuItem>;
+  if (part === "daily") return <>{askPage}{!!selection && askSelection}</>;
+  // The right-click menu offers selection rows only with a selection; the Browser's own menu (no selection known) keeps them.
+  const selectionRows = part === "rest" ? !!selection : selection === undefined || !!selection;
   return <>
-    <MenuItem icon="agent" onClick={() => run("askPage")}>Ask Agent about Page</MenuItem>
-    <MenuItem icon="file" onClick={() => run("notePage")}>Save Page to Notes</MenuItem>
-    <MenuItem icon="play" onClick={() => run("recipe")}>Run Recipe on Page…</MenuItem>
+    {part === "all" && askPage}
+    <MenuItem icon="file" onClick={() => run("notePage")}>Save page to Notes</MenuItem>
+    <MenuItem icon="play" onClick={() => run("recipe")}>Run a recipe on this page…</MenuItem>
     <MenuItem icon="note" onClick={() => { if (claim()) openKeptAbout(tabId); }}>{KEPT_ABOUT_LABEL}</MenuItem>
-    {(selection === undefined || !!selection) && <>
-      <MenuItem icon="agent" onClick={() => run("askSelection")}>Ask Agent about Selection</MenuItem>
+    {selectionRows && <>
+      {part === "all" && askSelection}
       {!!selection && offersShortcuts(tabs.value.tabs.find((t) => t.id === tabId)) && SELECTION_SHORTCUTS.map((sc) => (
         <MenuItem key={sc.action} icon={sc.icon} onClick={() => { if (claim()) runSelectionShortcut(sc.action, selection, tabs.value.tabs.find((t) => t.id === tabId), at); }}>{sc.label}</MenuItem>
       ))}
-      <MenuItem icon="file" onClick={() => run("noteSelection")}>Save Selection to Notes</MenuItem>
-      <MenuItem icon="code" onClick={() => run("editor")}>Open Selection in Editor</MenuItem>
-      {(!selection || selection.length <= 2000) && <MenuItem icon="play" onClick={() => run("speak")}>Read Selection Aloud</MenuItem>}
+      <MenuItem icon="file" onClick={() => run("noteSelection")}>Save selection to Notes</MenuItem>
+      <MenuItem icon="code" onClick={() => run("editor")}>Open selection in Editor</MenuItem>
+      {(!selection || selection.length <= 2000) && <MenuItem icon="play" onClick={() => run("speak")}>Read selection aloud</MenuItem>}
     </>}
     <PageLayoutItems tabId={tabId} onDone={claim} />
   </>;
