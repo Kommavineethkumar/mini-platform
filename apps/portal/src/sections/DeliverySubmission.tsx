@@ -13,6 +13,8 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
   account:string; person?:string; workspace:string; order:string; onClose:()=>void;
 }) {
   const [context,setContext] = useState<DeliverySubmissionContext>();
+  const [localTextAvailable, setLocalTextAvailable] = useState(false);
+  const previouslyConfirmed = useRef(false);
   const [draft,setDraft] = useState<DeliveryDraft>(blank);
   const [choices,setChoices] = useState<DeliveryEvidenceChoices>();
   const [referenceNote,setReferenceNote] = useState("");
@@ -31,6 +33,8 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
   const [cleanup,setCleanup] = useState<PendingDelivery>();
   const [error,setError] = useState("");
   const hostWorkspace = useRef(mini.context?.workspace).current;
+  const authorScope = JSON.stringify([account, person, workspace, order]);
+  const openingAuthorScope = useRef(authorScope).current;
   const receipt = deliveryReceiptStore(account,person ?? "",workspace,order,hostWorkspace);
   const live = useRef(false);
   const lock = useRef(false);
@@ -39,6 +43,7 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
   const composing = () => compositionTarget.current instanceof Node && compositionTarget.current.isConnected;
   const renderedGeneration = generation.current;
   const current = () => live.current && getAccount() === account && mini.context?.workspace === hostWorkspace;
+  const localTextScope = () => !!person && !!hostWorkspace && authorScope === openingAuthorScope && current();
   const close = () => {
     if (!live.current || lock.current) return;
     live.current = false;
@@ -61,10 +66,15 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
   };
   const contextRead = async () => {
     setContext(undefined); setChoices(undefined); setPreview(undefined); setConfirm(); generation.current++;
+    setLocalTextAvailable(false);
     let info:DeliverySubmissionContext;
     try { info = await deliverySubmission.context(account,order); }
     catch (e) {
       const failure=toPortalError(e);
+      const temporary = (failure.status === 503 && ["unavailable", "network_error", "upstream_error", "timeout"].includes(failure.code)) ||
+        (failure.status === 0 && ["network_error", "timeout"].includes(failure.code));
+      if (temporary && previouslyConfirmed.current && localTextScope()) setLocalTextAvailable(true);
+      else previouslyConfirmed.current = false;
       if (failure.code==="not_found" && failure.status===404 && failure.message==="No such endpoint.") {
         throw new Error("This Portal version does not support reviewed delivery submissions.");
       }
@@ -75,10 +85,12 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
         info.contractVersion < 1 || !Array.isArray(info.checks) ||
         (info.latestRevision !== null && (!Number.isSafeInteger(info.latestRevision) || info.latestRevision < 1)) ||
         (info.availableFixtureEvidence !== undefined && !validDeliveryFixtureEvidence(info.availableFixtureEvidence))) {
+      previouslyConfirmed.current = false;
       throw new Error("Portal did not return the contract for the selected work order.");
     }
     setDraft(old => old.fixturePublicationId && old.fixturePublicationId !== info.availableFixtureEvidence?.publicationId
       ? { ...old, fixturePublicationId: undefined } : old);
+    previouslyConfirmed.current = localTextScope();
     setContext(info);
   };
   const readInitial = () => run(async () => {
@@ -91,7 +103,10 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
   useEffect(() => {
     live.current=true;
     void readInitial();
-    return () => { live.current=false; };
+    const off = mini.on?.("context", () => {
+      if (!localTextScope()) { previouslyConfirmed.current = false; setLocalTextAvailable(false); }
+    });
+    return () => { live.current=false; off?.(); };
   }, []);
   const normalized = ():DeliveryDraft => ({
     title:draft.title.trim(),
@@ -264,6 +279,13 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
       <Button onClick={readInitial}>Retry delivery check</Button>}
     {!pending && !saved && ready && !context &&
       <Button disabled={busy} onClick={()=>run(contextRead)}>Reload submission context</Button>}
+    {localTextAvailable && localTextScope() && !context && !pending && !saved &&
+      (draft.title.trim() || draft.sections.some(section => section.heading.trim() || section.body.trim())) &&
+      <section aria-label="Unsent report text">
+        <p>Your report title and section text are still here. They were not submitted.</p>
+        {[draft.title, ...draft.sections.flatMap(section => [section.heading, section.body])].filter(text => text.trim()).map((text, index) =>
+          <pre key={index} style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{text}</pre>)}
+      </section>}
     {context && !pending && !saved && <>
       <p>Agreed contract revision {context.contractVersion}. Preview checks the draft without delivering it.</p>
       <ul aria-label="Delivery contract checks">{context.checks.map((check,i)=><li key={i}>{check.name}</li>)}</ul>

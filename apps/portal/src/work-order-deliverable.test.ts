@@ -698,3 +698,76 @@ it("keeps active report composition mounted until a deliberate context refresh",
   expect(fx.request.mock.calls.map(([, method]) => method)).toEqual(["GET","GET"]);
   expect(fx.receipts.size).toBe(0);
 });
+
+it.each(["unavailable", "forbidden-503", "network-403", "mismatch", "initial", "left"] as const)(
+  "shows only the current authored report text after a temporary submission context failure (%s)", async kind => {
+    let reads = 0;
+    let release!: (value: unknown) => void;
+    const held = new Promise(resolve => { release = resolve; });
+    const context = { workOrderId: "order", deliverableId: "dlv_fixture", contractVersion: 1,
+      latestRevision: null, checks: [{ name: "Server contract text" }] };
+    const fail = { status: 503, code: "unavailable", message: "Fixture submission context unavailable" };
+    const writes = fx.kv.compareExchange.mock.calls.length;
+    fx.request.mockImplementation(async (_account, method, path) => {
+      if (method !== "GET" || !path.endsWith("/submission-context")) throw new Error("Unexpected fixture route");
+      if (++reads === 1) {
+        if (kind === "initial") throw fail;
+        return context;
+      }
+      if (reads > 2) return context;
+      if (kind === "mismatch") return { ...context, workOrderId: "different-order" };
+      if (kind === "left") return held;
+      if (kind === "forbidden-503") throw { ...fail, code: "forbidden" };
+      if (kind === "network-403") throw { ...fail, status: 403, code: "network_error" };
+      throw fail;
+    });
+    const fallback = () => root.querySelector('[aria-label="Unsent report text"]');
+    const field = (label: string) => need([...root.querySelectorAll("label")].find(node => node.textContent?.startsWith(label))
+      ?.querySelector("input,textarea") as HTMLInputElement | HTMLTextAreaElement | undefined, label);
+    const type = async (label: string, value: string) => {
+      const input = field(label);
+      await act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    };
+    setAccount("provider");
+    await act(() => render(h(DeliverySubmission, { account: "provider", person: "fixture", workspace: "support", order: "order", onClose: vi.fn() }), root));
+    if (kind === "initial") {
+      await vi.waitFor(() => expect(root.textContent).toContain("Fixture submission context unavailable"));
+      expect(fallback()).toBeNull();
+      expect(fx.request.mock.calls).toHaveLength(1);
+      return;
+    }
+    await vi.waitFor(() => expect(root.textContent).toContain("Server contract text"));
+    await type("Report title", "Authored only");
+    await type("Section 1 heading", "Restore notes");
+    await type("Section 1 text", "  Keep this text.  ");
+    await click("Add citation");
+    await type("Citation 1 source", "Excluded citation");
+    await type("Reported Agent run", "EXCLUDED-RUN");
+    clearPortalGetCache();
+    await click("Refresh submission context");
+    if (kind === "left") {
+      await act(async () => { setAccount("other-provider"); release(context); });
+      expect(fallback()).toBeNull();
+      expect(root.textContent).not.toContain("Authored only");
+    } else {
+      await vi.waitFor(() => expect(root.querySelector('[role="alert"]')).not.toBeNull());
+      if (kind === "unavailable") {
+        expect(fallback(), "Temporary context failure must leave authored report text readable").not.toBeNull();
+        expect([...fallback()!.querySelectorAll("pre")].map(e => e.textContent)).toEqual(["Authored only", "Restore notes", "  Keep this text.  "]);
+        expect(fallback()?.textContent).not.toMatch(/Excluded citation|EXCLUDED-RUN|Server contract text/);
+        expect(root.textContent).not.toContain("Preview delivery report");
+        await click("Reload submission context");
+        await vi.waitFor(() => expect(field("Report title").value).toBe("Authored only"));
+        expect(field("Section 1 text").value).toBe("  Keep this text.  ");
+        expect(fallback()).toBeNull();
+        expect(fx.request.mock.calls).toHaveLength(3);
+      } else {
+        expect(fallback()).toBeNull();
+        expect(root.textContent).not.toContain("Authored only");
+        expect(root.textContent).not.toContain("Preview delivery report");
+        expect(fx.request.mock.calls).toHaveLength(2);
+      }
+    }
+    expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+    expect(fx.kv.compareExchange.mock.calls).toHaveLength(writes);
+  });
