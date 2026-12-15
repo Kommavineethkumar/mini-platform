@@ -445,7 +445,7 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
         ? (await mini.request<{ decisions: WorkDecision[] }>("GET", `/api/v1/portal/${encodeURIComponent(account)}/tasks/${encodeURIComponent(task.id)}/decisions`,
           undefined, { cache: "no-store" }))?.decisions
         : await api.taskDecisions(task.id);
-      if (fresh && !Array.isArray(d)) throw new Error("Portal did not return the task’s review history.");
+      if (!Array.isArray(d)) throw new Error("Portal did not return the task’s review history.");
       if (current()) { verifiedRead.current = true; setItems(d); setLoadError(null); }
     } catch (e) { if (current()) setLoadError(explain(e)); }
     finally {

@@ -8,6 +8,7 @@ import { act } from "preact/test-utils";
 
 import { DecisionRecordPanel, WorkDecisionsPanel } from "../src/DecisionPanel";
 import type { Task } from "../src/core";
+import { boardApi, type PortalClient } from "../src/portal";
 import type { DecisionRecord, DecisionVersion, DecisionVersionIn, WorkDecision } from "../src/decisions";
 const must = <T,>(value: T | null | undefined, what = "value"): T => {
   if (value == null) throw new Error(`missing ${what}`);
@@ -820,6 +821,68 @@ describe("decisions on ordinary work", () => {
     expect(a.recordDecisionReview).toHaveBeenCalledExactlyOnceWith(decoy.id, "task", workA.id);
     expect(a.taskDecisions).toHaveBeenCalledTimes(2);
   });
+
+  it.each(["missing initial list", "null list after recording"] as const)(
+    "requires a confirmed decision-history list from the ordinary task read: %s", async scenario => {
+      const afterRecording = scenario === "null list after recording";
+      const decoy = mkTask("other-decision", decision.title, ["Decision"]);
+      const firstHistory: WorkDecision = { decision: record().decision, reviewedUnder: v2, current: v2, stillApplies: true, reviewedAt: 1 };
+      const changed = { ...firstHistory, current: ver(3, { current: true, outcome: "Teammate’s approved update" }), stillApplies: false };
+      const path = "/tasks/wa/decisions";
+      let reads = 0;
+      const request = vi.fn(async (method: string, dest: string, body?: unknown): Promise<unknown> => {
+        if (method === "GET" && dest === path) {
+          reads++;
+          if (!afterRecording) return reads === 1 ? {} : { decisions: [] };
+          if (reads === 1) return { decisions: [firstHistory] };
+          if (reads === 2) return { decisions: null };
+          return { decisions: [changed] };
+        }
+        if (method === "POST" && (dest === "/tasks/dec/decision/reviews" || dest === "/tasks/other-decision/decision/reviews")) {
+          expect(body).toEqual({ kind: "task", id: "wa" });
+          return { review: { kind: "task", id: "wa", version: 2, added: true } };
+        }
+        throw new Error(`Unexpected fixture request ${method} ${dest}`);
+      });
+      const a = boardApi({ request: request as PortalClient["request"] }, { account: "acct", org: "org1", workspace: "ws1", project: "p1" });
+      await act(() => render(h(WorkDecisionsPanel, { task: workA, api: a, tasks: [decision, decoy, workA], canEdit: true }), host));
+      await flush();
+      const selector = must(host.querySelector<HTMLSelectElement>('select[aria-label="Decision this work was reviewed under"]'));
+      const choose = (id: string) => act(() => { selector.value = id; selector.dispatchEvent(new Event("change", { bubbles: true })); });
+      const recorded = () => request.mock.calls.filter(([method]) => method === "POST").map(([, dest]) => dest);
+      if (afterRecording) {
+        expect(text()).toContain("Still applies (version 2)");
+        await choose(decision.id);
+        await click(btn("Record review"));
+      }
+
+      const wanted = afterRecording ? decoy : decision;
+      await choose(wanted.id);
+      const earlier = afterRecording ? ["/tasks/dec/decision/reviews"] : [];
+      const recordButton = must(btn("Record review"));
+      await act(() => { recordButton.click(); recordButton.click(); });
+      expect(recorded(), "an incomplete GET must not permit recording a review").toEqual(earlier);
+      expect(recordButton.disabled).toBe(true);
+      expect(text()).toContain("Portal did not return the task’s review history.");
+      expect(selector.value).toBe(wanted.id);
+      if (afterRecording) {
+        expect(text()).toContain("Last confirmed");
+        expect(text()).toContain("Review recorded under decision “Storage engine”, version 2.");
+        expect(text()).not.toContain("Still applies (version 2)");
+      }
+
+      const retry = must(btn("Retry review history"));
+      await act(() => { retry.click(); retry.click(); });
+      await vi.waitFor(() => expect(recordButton.disabled).toBe(false));
+      expect(request.mock.calls.filter(([method]) => method === "GET")).toEqual(Array.from({ length: afterRecording ? 3 : 2 }, () => ["GET", path]));
+      expect(recorded()).toEqual(earlier);
+      expect(selector.value).toBe(wanted.id);
+      expect(text()).not.toContain("Last confirmed");
+      if (afterRecording) expect(text()).toContain("Teammate’s approved update");
+      await click(recordButton);
+      expect(recorded()).toEqual([...earlier, `/tasks/${wanted.id}/decision/reviews`]);
+    },
+  );
 
   it("records a review under a decision on the board", async () => {
     const a = api();
