@@ -28718,3 +28718,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** The ordinary Composer Clear saved copy control applies only to the exact displayed failed message in the still-current chat and visit. Ignore older cells and other chats even when content or IDs look the same. Preserve the fresh deliberate clear, resend, restore, and storage behavior.
 
 **Verification:** Two old-source stale controls called the wrong fake action. All 55 offline tests and Agent TypeScript passed; no actual message sent or deleted.
+
+## Prompt 3392: Mark only the reviewed Look Again changes as seen
+
+**Status:** Verified on main (4e44c605ba339ebd5d346a5b0f367968b61c9339). Not deployed.
+
+**Prompt:** Mark all as seen must acknowledge only the exact displayed change set on the active ordinary tab and current panel, not a replacement even with the same recorded time. Preserve legitimate partial-seen updates and do not move newer focus or add persistence.
+
+**Verification:** Five old-source stale changes reproduced. Candidate passed 217 offline focused tests and Browser TypeScript; no real pages or native test.
+
+## Prompt 3393: Keep Canvas comments composing when a teammate fills the last slot
+
+**Status:** Verified on main (cbb6238bbe5a9fa0e9cf17c81eb0265d2681ee51). Not deployed.
+
+**Prompt:** Let active composition finish on the same currently authorized frame if a teammate fills its last comment slot. Keep Send disabled; keep the final text privately copyable or nothing when canceled. Do not extend to lost access, change persistence or send automatically.
+
+**Verification:** Two old-source composer unmounts reproduced; 120 offline focused tests and Canvas TypeScript passed. No actual data, native test or automatic send.
+
+## Prompt 3394: Distinguish an unavailable linked milestone in Team Board Table
+
+**Status:** Verified on main (f70199160d8468ff6d5dbcc454d62c983541cbeb). Not deployed.
+
+**Prompt:** When a task still links a milestone but the current list has no title for that exact milestone, say its linked name is unavailable. A truly unlinked task keeps its dash. Never show raw IDs or stale names, and keep existing reads, writes and Refresh behavior unchanged.
+
+**Verification:** Old UI used a dash for both cases. Candidate passed 112 offline checks and Team Board TypeScript, two opt-ins skipped. No real workspace access.
