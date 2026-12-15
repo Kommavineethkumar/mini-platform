@@ -92,7 +92,7 @@ export function App() {
   return <main class={`capital${shell ? " in-shell" : ""}${dryRun ? " dry" : ""}`}>
     {shell
       ? <h1 class="sr-only">{tab}</h1>
-      : <header class="masthead"><p class="eyebrow">Your time, intentionally</p><h1>{APP_NAME}</h1><p>Make the next hour count.</p></header>}
+      : <header class="masthead"><h1>{APP_NAME}</h1><p>Make the next hour count.</p></header>}
     <nav class="sections" aria-label="Capital sections">{TABS.map(t => <button key={t} type="button" aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}>{t}</button>)}</nav>
     {error && <p role="alert" class="error">{error}</p>}
     {tab === "Today" && <TodayView dryMark={dryMark} closeHourId={closeHourId} hours={hours} act={act} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}

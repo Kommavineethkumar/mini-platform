@@ -53,16 +53,20 @@ export function PatternsView({weekly, sentences}: {weekly: Weekly; sentences?: S
   }, [lit, unfolded]);
   const on = (r: string) => lit.includes(r);
   const ref = (r: string) => ({ "data-ref": r, class: on(r) ? "cw-lit" : undefined });
-  const split = (label: string, value: number, r: string) => <li {...ref(r)}>{label} <b>{value}</b></li>;
+  // A zero chip repeats nothing worth reading; no sentence rests on one (sentences.ts adds a mode or band only above 0).
+  const split = (label: string, value: number, r: string) => value === 0 ? null : <li {...ref(r)}>{label} <b>{value}</b></li>;
+  const { human, agent, oversight } = weekly.modes;
+  const { morning, afternoon, evening } = weekly.timeBands;
   const kpi = (r: string) => `kpi${on(r) ? " cw-lit" : ""}`;
   const numbers = <>
     <p>{weekly.recommendation}</p>
     <dl class="kpis" aria-label="This week">
       <div class={kpi("closed")} data-ref="closed"><dt class="kpi-l">Closed hours</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.count}</dd></div>
       <div class="kpi"><dt class="kpi-l">Average value</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.averageValue?.toFixed(1) ?? "—"}</dd></div>
-      <div class={kpi("outputs")} data-ref="outputs"><dt class="kpi-l">Outputs</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.outputCount}</dd>{weekly.outputCount > 0 && <span class="delta up">Shipped</span>}</div>
-      <div class={kpi("interruptions")} data-ref="interruptions"><dt class="kpi-l">Interruptions</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.interruptions}</dd>{weekly.interruptions > 0 && <span class="delta down">Focus lost</span>}</div>
+      <div class={kpi("outputs")} data-ref="outputs"><dt class="kpi-l">Outputs</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.outputCount}</dd></div>
+      <div class={kpi("interruptions")} data-ref="interruptions"><dt class="kpi-l">Interruptions</dt><dd class="kpi-v" style={{ margin: 0 }}>{weekly.interruptions}</dd></div>
     </dl>
+    {weekly.days.some((d) => d.hours > 0) && <>
     <h3>Weekly leverage</h3>
     <ul class="leverage" aria-label="Closed hours per day, and how many compound">
       {weekly.days.map((d) => {
@@ -70,12 +74,17 @@ export function PatternsView({weekly, sentences}: {weekly: Weekly; sentences?: S
         return <li key={d.date} {...ref(`day:${d.date}`)}><span>{name}</span><progress max={dayMax} value={d.leverage} aria-label={`${name}: ${d.leverage} of ${d.hours} closed ${d.hours === 1 ? "hour" : "hours"} compound`} /><span class="cat-n">{d.hours} h</span></li>;
       })}
     </ul>
-    <h3>Categories</h3>
+    </>}
+    {Object.keys(weekly.categoryCounts).length > 0 && <h3>Categories</h3>}
     {Object.entries(weekly.categoryCounts).map(([k, v]) => <p key={k} data-ref={`cat:${k}`} class={`cat${on(`cat:${k}`) ? " cw-lit" : ""}`}><span>{k}</span><span class="cat-n">{v}</span><progress max={max} value={v} aria-label={`${k}: ${v} of ${weekly.count} closed hours`} /></p>)}
+    {human + agent + oversight > 0 && <>
     <h3>Work modes</h3>
-    <ul class="splits">{split("Human", weekly.modes.human, "mode:human")}{split("Agent", weekly.modes.agent, "mode:agent")}{split("Oversight", weekly.modes.oversight, "mode:oversight")}</ul>
+    <ul class="splits">{split("Human", human, "mode:human")}{split("Agent", agent, "mode:agent")}{split("Oversight", oversight, "mode:oversight")}</ul>
+    </>}
+    {morning + afternoon + evening > 0 && <>
     <h3>Time of day</h3>
-    <ul class="splits">{split("Morning", weekly.timeBands.morning, "band:morning")}{split("Afternoon", weekly.timeBands.afternoon, "band:afternoon")}{split("Evening", weekly.timeBands.evening, "band:evening")}</ul>
+    <ul class="splits">{split("Morning", morning, "band:morning")}{split("Afternoon", afternoon, "band:afternoon")}{split("Evening", evening, "band:evening")}</ul>
+    </>}
   </>;
   return <section class={`patterns${words && narrow ? " cw-narrow" : ""}`} ref={root}>
     {words
