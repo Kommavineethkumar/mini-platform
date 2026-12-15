@@ -31,7 +31,9 @@ export function PacketSendChecks({ onClose, expectedAddress }: { onClose?: () =>
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const retry = useRef<(trigger?: EventTarget | null) => void>();
-  const [busy, setBusy] = useState(false);
+  const [operation, setOperation] = useState<"check" | "close" | "preparation">();
+  const busy = operation !== undefined;
+  const checkingSend = operation === "check";
   const [status, setStatus] = useState("");
   const [revision, setRevision] = useState<number>();
   const [closed, setClosed] = useState(false);
@@ -84,7 +86,7 @@ export function PacketSendChecks({ onClose, expectedAddress }: { onClose?: () =>
     const off = mini.on("context", () => {
       if (current()) return;
       live.current = false;
-      setPending(undefined); setPreparation(undefined); setPrepared(false); setRevision(undefined); setClosed(false); setReviewClosure(false); setLoading(false); setLoadFailed(false); setBusy(false);
+      setPending(undefined); setPreparation(undefined); setPrepared(false); setRevision(undefined); setClosed(false); setReviewClosure(false); setLoading(false); setLoadFailed(false); setOperation(undefined);
       setStatus("The Browser workspace or project changed. Reopen packet send checks.");
     });
     const { account, workspace, org } = context;
@@ -120,7 +122,7 @@ export function PacketSendChecks({ onClose, expectedAddress }: { onClose?: () =>
       || (action === "close" && (!reviewed || reviewed !== activeClosure.current || !pending.canClose || mustCheck))) return;
     const focused = trigger !== null && document.activeElement === trigger;
     checking.current = true;
-    setBusy(true); setStatus(""); setReviewClosure(false);
+    setOperation(action); setStatus(""); setReviewClosure(false);
     try {
       const proof = await settleOwnedPacketCheck(mini, { account, workspace, project }, pending, current, action);
       if (current()) {
@@ -142,20 +144,20 @@ export function PacketSendChecks({ onClose, expectedAddress }: { onClose?: () =>
             : "Mini couldn’t check this packet. Nothing was sent again.");
         }
       }
-    } finally { checking.current = false; if (current()) setBusy(false); }
+    } finally { checking.current = false; if (current()) setOperation(undefined); }
   }
 
   async function checkPreparation() {
     const { account, workspace, org } = context;
     if (!account || !workspace || !preparation || !current() || checking.current) return;
     checking.current = true;
-    setBusy(true); setStatus("Checking preparation…"); setPrepared(false);
+    setOperation("preparation"); setStatus("Checking preparation…"); setPrepared(false);
     try {
       await checkOwnedPreparation(mini, { account, workspace, project, org }, preparation, current);
       if (current()) { setStatus(""); setPrepared(true); }
     } catch {
       if (current()) setStatus("Portal couldn’t confirm this preparation. Nothing was sent.");
-    } finally { checking.current = false; if (current()) setBusy(false); }
+    } finally { checking.current = false; if (current()) setOperation(undefined); }
   }
 
   const dismiss = () => {
@@ -166,7 +168,8 @@ export function PacketSendChecks({ onClose, expectedAddress }: { onClose?: () =>
     onClose?.();
   };
   const actions = preparation ? <button ref={preparationCheck} type="button" class="btn primary" disabled={busy} onClick={() => void checkPreparation()}>Check preparation</button> : pending && <>
-    <button ref={retryCheck} type="button" class="btn primary" disabled={busy} onClick={e => void check(e.currentTarget, "check")}>Check packet send</button>
+    <button ref={retryCheck} type="button" class="btn primary" disabled={busy && !checkingSend}
+      aria-disabled={checkingSend || undefined} onClick={e => void check(e.currentTarget, "check")}>Check packet send</button>
     {pending.canClose && !mustCheck && (reviewClosure ? <>
       <button ref={keepButton} type="button" class="btn" disabled={busy} onClick={e => setReviewClosure(false, e.currentTarget)}>Keep send check</button>
       <Button disabled={busy} onClick={e => void check(e.currentTarget, "close", reviewClosure)}>Confirm closing send</Button>
@@ -181,7 +184,7 @@ export function PacketSendChecks({ onClose, expectedAddress }: { onClose?: () =>
     {revision !== undefined && <p ref={confirmed} tabIndex={-1} role="status">Portal confirmed packet revision {revision}. Nothing was sent again.</p>}
     {closed && <p ref={confirmed} tabIndex={-1} role="status">Portal closed this send without publishing it. Your saved draft was kept.</p>}
     {reviewClosure && <p role="status">Portal can close only this send, and only after its confirmation window ends. An already published packet stays shared. Your private draft stays on this device.</p>}
-    <div role="status">{status && <p>{status}</p>}</div>
+    <div role="status">{checkingSend ? <p>Checking packet send…</p> : status && <p>{status}</p>}</div>
     {loadFailed && <button ref={retryDiscovery} type="button" class="btn sm" onClick={e => retry.current?.(e.currentTarget)}>Retry packet send checks</button>}
   </>;
   if (!onClose) return <section aria-label="Browser packet send checks" style={{ padding: "var(--sp-4)", overflow: "auto" }}>

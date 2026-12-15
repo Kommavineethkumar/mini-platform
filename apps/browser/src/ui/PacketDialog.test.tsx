@@ -1137,6 +1137,56 @@ it.each([false, true])("hands keyboard focus to the recovered packet check unles
   } finally { finish(); request.mockImplementation(currentRequest); other.remove(); }
 });
 
+it.each(["dialog", "pane"] as const)("keeps Check packet send focus and reports its pending exact read (%s)", async surface => {
+  versioned = true;
+  client.context = { ...initialContext, project: "p-1" };
+  const scope = { ...initialContext, author: "me", projectId: "p-1", base: null };
+  const address = { projectId: scope.projectId, packetId: "reserved-browser-packet", submissionId: "r1.portal-issued-identifier", baseRevision: 0 };
+  const draft = await makePacketDraft(scope, "Private fixture title", [{ url: "https://fixture.invalid/a", note: "Private fixture note" }]);
+  expect(await replacePacketDraft(client.kv, scope, undefined, draft)).toBe(true);
+  expect(await reservePacketDraftSend(client as unknown as Parameters<typeof reservePacketDraftSend>[0], scope, draft, address)).toBe(true);
+  await act(() => render(h(PacketSendChecks, { onClose: surface === "dialog" ? () => {} : undefined }), root));
+  const action = () => need([...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "Check packet send"), "Check packet send");
+  const check = await vi.waitFor(action);
+  const readPath = '/projects/p-1/research-packets/' + address.packetId + '/submissions/' + address.submissionId;
+  const reads = () => request.mock.calls.filter(([, method, path]) => method === "GET" && path === readPath);
+  const status = () => [...root.querySelectorAll('[role="status"]')].map(node => node.textContent);
+  let refuse!: (reason: Error) => void;
+  const outcome = new Promise<unknown>((_resolve, reject) => { refuse = reject; });
+  void outcome.catch(() => {});
+  nextAction = () => outcome;
+  try {
+    await act(() => { check.focus(); check.click(); check.click(); });
+    await vi.waitFor(() => expect(reads()).toHaveLength(1));
+    expect(status()).toContain("Checking packet send…");
+    expect(check.disabled).toBe(false);
+    expect(check.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(check);
+    await act(() => check.click());
+    expect(reads()).toHaveLength(1);
+    expect(posts()).toEqual([]);
+
+    await act(async () => { refuse(Object.assign(new Error("Receipt absent in fixture"), { status: 404 })); await outcome.catch(() => {}); });
+    await vi.waitFor(() => expect(root.textContent).toContain("The saved check is still here."));
+    expect(status()).not.toContain("Checking packet send…");
+    expect(check.hasAttribute("aria-disabled")).toBe(false);
+    expect(check.disabled).toBe(false);
+    expect(action()).toBe(check);
+    expect(document.activeElement).toBe(check);
+    expect(await readPacketDraft(client.kv, scope)).toEqual(draft);
+    expect(reads()).toHaveLength(1);
+    expect(posts()).toEqual([]);
+
+    nextAction = () => ({ ...address, state: "published", receipt: { snapshotId: "confirmed-fixture", revision: 1, publishedAt: 2, readable: true } });
+    await act(() => check.click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Portal confirmed packet revision 1."));
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toContain(surface === "dialog" ? "Close" : "Portal confirmed packet revision 1."));
+    expect(root.textContent).not.toContain("Checking packet send…");
+    expect(reads()).toHaveLength(2);
+    expect(posts()).toEqual([]);
+  } finally { refuse(new Error("Fixture ended")); }
+});
+
 it("P114 finds only the author's held packet without the composer and preserves newer private notes", async () => {
   versioned = true;
   await openDialog();
