@@ -57,7 +57,8 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
     row !== null && row.taskId === taskId && row.workflowRevision === workflow;
   const addressed = (row: CoverageOffer | null): row is CoverageOffer => matches(row) && row.offeredTo === meId;
   const invalidatedSentOffer = matches(offer) && offer.offeredBy === meId && offer.status === "invalidated";
-  const canOffer = enabled && !invalidatedSentOffer && (meId === defaultReviewer || manage);
+  const completedSentOffer = matches(offer) && offer.offeredBy === meId && offer.status === "completed";
+  const canOffer = enabled && !invalidatedSentOffer && !completedSentOffer && (meId === defaultReviewer || manage);
   const canSend = writable && receiptReady && !receiptError && receiptStore !== null;
   const candidates = people.filter(p => p.id !== meId && p.id !== defaultReviewer && p.role !== "guest");
   const recipient = candidates.find(p => p.id === recipientId);
@@ -346,6 +347,7 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
       {receiptProblem}
       {receiptStore === null && canOffer && <p>Mini cannot save review offer checks for this task here.</p>}
       {declined && <p role="status">{declined} declined this review offer.</p>}
+      {completedSentOffer && <p role="status">This review has been completed.</p>}
       {offer?.status === "expired" && offer.offeredBy === meId && <p role="status">This review offer expired.</p>}
       {offer?.status === "withdrawn" && (offer.offeredBy === meId || (canOffer && candidates.length > 0)) &&
         <p role="status">The review offer was withdrawn.</p>}

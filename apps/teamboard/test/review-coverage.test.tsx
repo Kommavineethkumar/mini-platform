@@ -54,6 +54,56 @@ it("lets the sender check whether a teammate accepted an outstanding offer", asy
   ]);
 });
 
+it("shows the exact completed coverage to the offer author without re-offering", async () => {
+  const route = "/tasks/task/review-coverage";
+  const accepted = "Backup teammate accepted coverage for this review.";
+  const completed = "This review has been completed.";
+  const lead = { reviewer: "lead", people: [{ id: "backup", name: "Backup teammate", email: "backup@fixture.test", role: "member" }] };
+  let stored: CoverageOffer = { ...offer, status: "accepted" };
+  let firstCheck = true, freshReview = false;
+  let answer!: (reply: { offer: CoverageOffer }) => void;
+  const held = new Promise<{ offer: CoverageOffer }>(resolve => { answer = resolve; });
+  const request = vi.fn(async (method: string, path: string) => {
+    if (method === "GET" && path === route) return { reviewCoverage: 2, offer: freshReview ? null : stored };
+    if (method !== "GET" || path !== `${route}/offer`) throw new Error("Unexpected request; status checks and fixture mounts are read-only");
+    if (firstCheck) { firstCheck = false; return held; }
+    return { offer: stored };
+  });
+  const storage: CoverageReceiptStore = { read: vi.fn().mockResolvedValue(undefined), save: vi.fn(), clear: vi.fn() };
+  const client = { request: request as PortalClient["request"] };
+  try {
+    await mount(client, "lead", task, "rule", lead, storage);
+    await vi.waitFor(() => expect(root.textContent).toContain(accepted));
+    stored = { ...stored, status: "completed" }; // The backup closes the exact held coverage on Portal; the lead's task still paints Review.
+    const check = find("Check review offer");
+    await act(() => { check?.click(); check?.click(); });
+    expect(request.mock.calls).toEqual([["GET", route], ["GET", `${route}/offer`]]);
+    expect(root.textContent).toContain(accepted);
+    await act(async () => { answer({ offer: { ...stored, id: "neighbor-offer" } }); await held; });
+    await vi.waitFor(() => expect(root.textContent).toContain("Could not check this offer."));
+    expect(root.textContent).toContain(accepted);
+    expect(root.textContent).not.toContain(completed);
+
+    await click("Check review offer");
+    await vi.waitFor(() => expect(find("Check review offer")).toBeUndefined());
+    expect.soft(root.textContent?.includes(completed), "the sender must see the exact completion instead of a fresh offer picker").toBe(true);
+    expect.soft(root.querySelector("select") === null, "a completed review must not show a replacement offer picker in the stale visit").toBe(true);
+    expect(root.textContent).not.toContain(accepted);
+    expect(find("Withdraw offer")).toBeUndefined();
+    expect(find("Preview review offer")).toBeUndefined();
+    expect(find("Send review offer")).toBeUndefined();
+
+    await act(() => render(null, root));
+    freshReview = true;
+    await mount(client, "lead", task, "rule", lead, storage);
+    await vi.waitFor(() => expect(root.querySelector("select")?.disabled).toBe(false));
+    expect(root.textContent).not.toContain(completed);
+    expect(request.mock.calls).toEqual([["GET", route], ["GET", `${route}/offer`], ["GET", `${route}/offer`], ["GET", route]]);
+    expect(storage.save).not.toHaveBeenCalled();
+    expect(storage.clear).not.toHaveBeenCalled();
+  } finally { answer({ offer: stored }); }
+});
+
 it.each([
   ["withdrawn", "The review offer was withdrawn."],
   ["expired", "This review offer expired."],
