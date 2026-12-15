@@ -1556,8 +1556,10 @@ export const policyImpactFor = (targetAccount: string) => impactApi((method, pat
 
 // ---------------------------------------------------------------- agent requests, audit, devices
 
-export async function agentRequests(o: string, status?: string): Promise<AgentRequest[]> {
-  return asList<AgentRequest>(await req("GET", `/orgs/${enc(o)}/agent-requests${qs({ status })}`), "requests");
+export async function agentRequests(o: string, status?: string, freshForAccount?: string): Promise<(AgentRequest & { orgId?: string })[]> {
+  const path = `/orgs/${enc(o)}/agent-requests${qs({ status })}`;
+  const result = freshForAccount === undefined ? await req("GET", path) : await readForExplicitCheck(freshForAccount, path);
+  return asList<AgentRequest & { orgId?: string }>(result, "requests");
 }
 export async function readAgentRequest(targetAccount: string, id: string): Promise<(AgentRequest & { orgId?: string }) | undefined> {
   const result = await req<{ request?: AgentRequest & { orgId?: string } }>("GET", `/agent-requests/${enc(id)}`, undefined, targetAccount);

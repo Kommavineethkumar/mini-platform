@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Chip, ChipGroup, KV, ListRow, Pill, Section, Segmented, Table, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Page, RiskPill, StatusPill, confirmDialog, toast, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, Page, RiskPill, StatusPill, confirmDialog, toast, useNow, useResource, PageHead } from "../kitx";
 import { useSession } from "../session";
 import { toPortalError } from "../host";
 import { bare, fmtDate } from "../util";
@@ -12,6 +12,8 @@ import { checkWorkspaceRequest, workspaceAccess } from "../workspaceAccess";
 import { scopeLabel, usePackageNames } from "./common";
 import { RunHandoffs } from "./RunHandoffs";
 import { MyAiSpend } from "./MyAiSpend";
+import { storedApprovalDestination } from "../approvalCard";
+import type { AgentRequest } from "../types";
 import { SUBMISSION_FILTERS, filterSubmissions, submissionCounts, type SubmissionFilter } from "../submissionfilter";
 
 export function MyRequests() {
@@ -27,7 +29,12 @@ function ScopedMyRequests() {
   const [withdrawalChecks, setWithdrawalChecks] = useState<Record<string, string>>({});
   const rememberWithdrawal = (key: string, notice: string) => setWithdrawalChecks(current => ({ ...current, [key]: notice }));
   const subs = useResource(async () => (await api.orgListings(org)).filter((l) => l.requestedBy === s.me.user.id).sort((a, b) => b.requestedAt - a.requestedAt), [org]);
-  const agent = useResource(async () => (await api.agentRequests(org)).filter((r) => r.userId === s.me.user.id).sort((a, b) => b.createdAt - a.createdAt), [org]);
+  const agentScope = JSON.stringify([s.account, s.portalOrigin ?? s.portalHost, s.me.user.id, org, s.role]);
+  const agent = useResource(async () => ({
+    scope: agentScope,
+    rows: (await api.agentRequests(org, undefined, s.account))
+      .filter(r => r?.userId === s.me.user.id).sort((a, b) => b.createdAt - a.createdAt),
+  }), [agentScope]);
   // Each source may fail on its own (an older portal, a signed-out device list) without blanking the rest.
   const asked = useResource(async () => {
     const [access, devices] = await Promise.all([workspaceAccess(s.account, org).catch(() => undefined), myDevices(s.account).catch(() => undefined)]);
@@ -36,7 +43,8 @@ function ScopedMyRequests() {
   const nameOf = usePackageNames((subs.data ?? []).filter((l) => !l.name).map((l) => l.packageId));
   const accessFresh = !asked.loading && !asked.error && asked.data?.access;
   const submitted = !subs.loading && !subs.error ? subs.data : undefined;
-  const agentRequests = !agent.loading && !agent.error ? agent.data : undefined;
+  const agentData = agent.data?.scope === agentScope ? agent.data : undefined;
+  const agentRequests = !agent.loading && !agent.error ? agentData?.rows : undefined;
   const accessWaiting = (accessFresh ? accessFresh.mine : []).filter(r =>
     r.status === "pending" && !requestReceiptState(withdrawalChecks[workspaceCheckKey(r.workspaceId, r.id)])).length;
   const waiting = (submitted ?? []).filter(l => l.status === "pending").length
@@ -97,20 +105,28 @@ function ScopedMyRequests() {
       ) : tab === "handoffs" ? (
         <RunHandoffs key={JSON.stringify([s.account, org])} account={s.account} org={org} />
       ) : (
-        <Async res={agent} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="agent" title="No agent requests" sub="When your agent needs an admin's approval, the request is routed there and shows up here." />}>
-          {(rows) => (
-            <Table rows={rows} columns={[
-              { key: "what", title: "Request", render: (r) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{r.summary}</b> },
-              { key: "risk", title: "Risk", width: 90, render: (r) => <RiskPill risk={r.risk} /> },
-              { key: "status", title: "Status", width: 120, render: (r) => r.status === "pending" ? <Pill kind="warn" dot>Waiting</Pill> : <StatusPill status={r.status} /> },
-              { key: "note", title: "Note from admin", render: (r) => <span class="muted">{r.note ?? ""}</span> },
-              { key: "at", title: "Sent", width: 100, render: (r) => <span class="muted">{ago(r.createdAt)}</span> },
-            ]} />
-          )}
+        <Async res={{ ...agent, data: agentData }} isEmpty={(d) => d.rows.length === 0} empty={<EmptyState icon="agent" title="No agent requests" sub="When your agent needs an admin's approval, the request is routed there and shows up here." />}>
+          {({ rows }) => <AgentRequestRows rows={rows} org={org} user={s.me.user.id} confirmed={!!agentRequests} />}
         </Async>
       )}
     </Page>
   );
+}
+
+function AgentRequestRows({ rows, org, user, confirmed }: { rows: (AgentRequest & { orgId?: string })[]; org: string; user: string; confirmed: boolean }) {
+  const now = useNow();
+  return <Table rows={rows} columns={[
+    { key: "what", title: "Request", render: (r) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{r.summary}</b> },
+    { key: "risk", title: "Risk", width: 90, render: (r) => <RiskPill risk={r.risk} /> },
+    { key: "status", title: "Status", width: 120, render: (r) => r.status === "pending" ? <Pill kind="warn" dot>Waiting</Pill> : <StatusPill status={r.status} /> },
+    { key: "destination", title: "Destination shown on this request", render: (r) => {
+      const destination = confirmed && org && user && typeof r.id === "string" && r.id && r.orgId === org && r.userId === user &&
+        r.status === "pending" && Number.isFinite(r.expiresAt) && r.expiresAt > now ? storedApprovalDestination(r.detail) : undefined;
+      return destination ? <span>{destination.text}{destination.fromAgent && <span class="muted"> (from the agent)</span>}</span> : null;
+    } },
+    { key: "note", title: "Note from admin", render: (r) => <span class="muted">{r.note ?? ""}</span> },
+    { key: "at", title: "Sent", width: 100, render: (r) => <span class="muted">{ago(r.createdAt)}</span> },
+  ]} />;
 }
 
 async function finishListingWithdrawal(account: string, id: string, signal: AbortSignal, done: string, onChanged: () => Promise<void>) {

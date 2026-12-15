@@ -11,6 +11,8 @@ import type { Listing } from "./types";
 import { setAccount } from "./portal";
 
 const DAY = 86_400_000;
+const agentReads: string[] = [];
+let agentReply = async (_account: string): Promise<{ requests: unknown[] }> => ({ requests: [] });
 const state = vi.hoisted(() => ({ mine: [] as any[], recentWithdrawals: [] as any[], devices: [] as any[], listings: [] as any[], posts: [] as string[], postedAccounts: [] as string[], reads: 0, failAccess: false, exactReads: [] as string[], exactReply: "legacy" as "legacy" | "approved" | "denied" | "withdrawn" | "absent" | "mismatch", loseWithdrawal: false, holdWithdrawal: null as Promise<void> | null }));
 vi.mock("./host", async (orig) => ({
   ...(await orig<typeof import("./host")>()),
@@ -20,6 +22,10 @@ vi.mock("./host", async (orig) => ({
     onActive: (cb: (a: boolean) => void) => { cb(true); return () => {}; }, activeInterval: () => () => {},
     portal: {
       async request(account: string, method: string, path: string) {
+        if (method === "GET" && path === "/orgs/acme/agent-requests") {
+          agentReads.push(account);
+          return agentReply(account);
+        }
         if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "member", workspaces: [] }] };
         if (path === "/orgs/acme/workspace-access") { state.reads++; if (state.failAccess) throw { status: 503, message: "Fixture access unavailable" }; return { available: [{ workspaceId: "ws_p", name: "Platform", approvers: ["Priya Nair"] }], mine: state.mine, toDecide: [], recentWithdrawals: state.recentWithdrawals }; }
         if (method === "GET" && path === "/workspaces/ws_p/access-requests/war_1") {
@@ -35,7 +41,7 @@ vi.mock("./host", async (orig) => ({
     },
   },
 }));
-vi.mock("./portal", async (orig) => ({ ...(await orig<typeof import("./portal")>()), orgListings: async () => state.listings, agentRequests: async () => [] }));
+vi.mock("./portal", async (orig) => ({ ...(await orig<typeof import("./portal")>()), orgListings: async () => state.listings }));
 
 const listing = (o: Partial<Listing>): Listing => ({ id: "l1", packageId: "p1", name: "Ledger", version: "1.0.0", scopeKind: "org", scopeId: "acme", status: "pending", requestedBy: "me", requestedAt: Date.now() - DAY, ...o } as Listing);
 
@@ -84,6 +90,8 @@ function Harness() {
   return h(SessionProvider, { session: boot.session }, h(MyRequests, {}), h(ConfirmHost, {}), h(ToastHost, {}));
 }
 beforeEach(() => {
+  agentReads.length = 0;
+  agentReply = async () => ({ requests: [] });
   state.mine = [{ id: "war_1", workspaceId: "ws_p", workspaceName: "Platform", status: "pending", createdAt: Date.now() - 2 * DAY }];
   state.recentWithdrawals = [];
   state.devices = [{ id: "d1", name: "New laptop", status: "approved", createdAt: Date.now() - 3 * DAY }];
@@ -125,6 +133,64 @@ it("dismisses a listing withdrawal review when My submissions is left", async ()
   await vi.waitFor(() => expect(root.textContent).not.toContain("Withdraw Ledger?"));
   await act(async () => { old?.click(); });
   expect(state.posts).toEqual([]);
+});
+
+const approvalRow = (id: string, destination: unknown, over: Record<string, unknown> = {}) => ({
+  id, orgId: "acme", userId: "me", summary: "Same approval title", createdAt: Date.now() - 1000, expiresAt: Date.now() + DAY,
+  status: "pending", risk: "medium", detail: { card: { v: 1, where: destination }, input: { raw: "Raw payload never shown" } }, ...over,
+});
+
+it("#3421 shows the exact pending destinations in their own member's requests", async () => {
+  agentReply = async () => ({ requests: [
+    approvalRow("one", { text: "Original operations team", source: "mini", sub: "Additional private detail" }),
+    approvalRow("two", { text: "Other support team", source: "agent" }),
+    approvalRow("unknown", { text: "Unspecified destination", source: "mini", unknown: true }),
+    approvalRow("older", null, { detail: { where: "Legacy fallback text" } }),
+    approvalRow("secret", { text: "token=fixture-private-string", source: "mini" }),
+    approvalRow("outsider", { text: "Someone else's destination", source: "mini" }, { userId: "other-user" }),
+    approvalRow("sibling", { text: "Other organisation's destination", source: "mini" }, { orgId: "sibling" }),
+    approvalRow("past", { text: "Expired request destination", source: "mini" }, { expiresAt: Date.now() - 1 }),
+    approvalRow("terminal", { text: "Decided request destination", source: "mini" }, { status: "allowed" }),
+  ] });
+  await act(() => render(h(Harness, {}), root));
+  await findText("Access to Platform");
+  await press("Agent requests");
+  await findText("Same approval title");
+  const rows = [...root.querySelectorAll("tbody tr")];
+  expect(rows[0]?.textContent, "Ordinary requester cannot see either stored destination").toContain("Original operations team");
+  expect(rows[0]?.textContent).not.toContain("Other support team");
+  expect(rows[1]?.textContent).toContain("Other support team (from the agent)");
+  expect(root.textContent).toContain("Destination shown on this request");
+  for (const hidden of ["Additional private detail", "Unspecified destination", "Legacy fallback text", "fixture-private-string",
+    "Someone else's destination", "Other organisation's destination", "Expired request destination", "Decided request destination", "Raw payload never shown"]) {
+    expect(root.textContent).not.toContain(hidden);
+  }
+  expect(agentReads).toEqual(["acct"]);
+  expect(state.posts).toEqual([]);
+});
+
+it("#3421 drops the earlier destination while the existing list rechecks access", async () => {
+  agentReply = async () => ({ requests: [approvalRow("one", { text: "Private original destination", source: "mini" })] });
+  await act(() => render(h(Harness, {}), root));
+  await findText("Access to Platform");
+  await press("Agent requests");
+  await findText("Private original destination");
+
+  let reject!: (e: unknown) => void;
+  const pending = new Promise<never>((_, fail) => { reject = fail; });
+  agentReply = () => pending;
+  try {
+    setAccount("another-account");
+    await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["members"] } })); });
+    expect(agentReads.at(-1)).toBe("acct");
+    expect(root.textContent).not.toContain("Private original destination");
+    reject({ status: 403, code: "forbidden", message: "Fixture access was removed" });
+    await findText("Try again");
+    expect(root.textContent).not.toContain("Private original destination");
+    expect(state.posts).toEqual([]);
+  } finally {
+    reject({ status: 403, code: "forbidden", message: "Fixture access was removed" });
+  }
 });
 
 describe("All requests", () => {

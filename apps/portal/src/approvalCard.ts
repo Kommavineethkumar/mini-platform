@@ -110,6 +110,16 @@ export function agentIdOf(v: unknown): PortalAgentId | undefined {
   return { text: t, agent, ...(v.outside === true ? { outside: true as const } : {}) };
 }
 
+/** For the requester, show only the original card's known Where text; never the legacy/raw payload. */
+export function storedApprovalDestination(detail: unknown): { text: string; fromAgent: boolean } | undefined {
+  if (!isRecord(detail) || !isRecord(detail.card) || detail.card.v !== 1 || !isRecord(detail.card.where)) return undefined;
+  const where = detail.card.where;
+  if ((where.unknown !== undefined && where.unknown !== false) || (where.source !== "mini" && where.source !== "agent")) return undefined;
+  const shown = text(where.text);
+  if (!shown || shown.length > 240 || looksLikeSecret(shown)) return undefined;
+  return { text: shown, fromAgent: where.source === "agent" };
+}
+
 function cell(label: PortalCell["label"], c: unknown, fallback: string): PortalCell {
   const t = isRecord(c) ? text(c.text) : "";
   const unknown = !t || (isRecord(c) && c.unknown === true);
