@@ -6,6 +6,7 @@
 // Every press goes through the bar's own launcher, so inputs and confirmations work exactly as on the bar. After the pins,
 // the fan's stops go by what this person pressed most for that app on this device (src/ui/pocketUse.ts), and while a run
 // is live for the followed app its Pause and Stop lead the fan, as the strip's own controls.
+import type { Ref } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import { liveStatus } from "../model";
@@ -65,6 +66,7 @@ export function Pocket({ ctl, prefs, setPrefs }: PocketProps) {
   const [said, setSaid] = useState("");
   const kk = useRef<HTMLButtonElement>(null);
   const arc = useRef<HTMLFieldSetElement>(null);
+  const sheet = useRef<HTMLDivElement>(null);
   // What this person pressed, on this device. Read again each time the fan or the sheet opens, so presses on the bar count.
   const [use, setUse] = useState<PocketUse>(readPocketUse);
   const counts = app ? use[app.id] : undefined;
@@ -91,7 +93,12 @@ export function Pocket({ ctl, prefs, setPrefs }: PocketProps) {
   useEffect(() => {
     if (lastApp.current === appId) return;
     lastApp.current = appId;
-    if (layer) close(app ? `Now on ${app.name}. The fan closed; open it again for ${app.name}'s commands.` : "The fan closed.");
+    if (!layer) return;
+    // Return the keyboard only if this close removes the focused control.
+    const search = sheet.current;
+    const opener = kk.current;
+    if (layer === "sheet" && opener?.isConnected && search?.contains(search.ownerDocument.activeElement)) opener.focus();
+    close(app ? `Now on ${app.name}. The fan closed; open it again for ${app.name}'s commands.` : "The fan closed.");
   }, [appId]);
 
   // Opening puts the keyboard on the first stop, so arrow keys work at once.
@@ -191,7 +198,7 @@ export function Pocket({ ctl, prefs, setPrefs }: PocketProps) {
         </fieldset>
       )}
       {layer === "sheet" && (
-        <PocketSheet appName={name} commands={commands} feedback={ctl.feedback} onRun={runCommand} ranked={!!counts && Object.keys(counts).length > 0} onForget={forget}
+        <PocketSheet dialogRef={sheet} appName={name} commands={commands} feedback={ctl.feedback} onRun={runCommand} ranked={!!counts && Object.keys(counts).length > 0} onForget={forget}
           onClose={() => { close("Closed the search."); kk.current?.focus(); }} />
       )}
       <p class="sr-only" aria-live="polite">{said}</p>
@@ -200,7 +207,8 @@ export function Pocket({ ctl, prefs, setPrefs }: PocketProps) {
 }
 
 /** The last stop: every command the bar offers for this app, with a search field that has the keyboard. */
-export function PocketSheet({ appName, commands, feedback, onRun, onClose, ranked = false, onForget }: {
+export function PocketSheet({ dialogRef, appName, commands, feedback, onRun, onClose, ranked = false, onForget }: {
+  dialogRef?: Ref<HTMLDivElement>;
   appName: string; commands: readonly PocketCommand[]; feedback: RemoteCtl["feedback"]; onRun: (c: PocketCommand) => void; onClose: () => void;
   /** Some presses are counted on this device, so the order follows them. */
   ranked?: boolean;
@@ -214,7 +222,7 @@ export function PocketSheet({ appName, commands, feedback, onRun, onClose, ranke
   return (
     <div class="modal-wrap bottom pocket-sheet-wrap">
       <div class="scrim" aria-hidden="true" onClick={onClose} />
-      <div class="modal pocket-sheet" role="dialog" aria-modal="true" aria-label={`Search ${appName}`}
+      <div ref={dialogRef} class="modal pocket-sheet" role="dialog" aria-modal="true" aria-label={`Search ${appName}`}
         onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
         <div class="pocket-sheet-head">
           <Icon name="search" size={14} />
