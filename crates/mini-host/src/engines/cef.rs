@@ -737,15 +737,18 @@ pub fn installed_cef(profile: &Path) -> Option<InstalledCef> {
 /// Bump whenever `cef_helper_mac.m` or the `.app` bundle layout changes so cached CEF installs rebuild in-place (~0.4s)
 /// without re-downloading the 135 MB CEF distribution.
 #[cfg(target_os = "macos")]
-const HELPER_BUILD_REV: &str = "18";
+const HELPER_BUILD_REV: &str = "20";
 
+/// Streams the archive to `output` and returns the lowercase hex SHA-1 of the bytes written.
 #[cfg(any(test, target_os = "macos"))]
 fn copy_archive(
     mut input: impl std::io::Read,
     mut output: impl std::io::Write,
     total: Option<u64>,
     mut report: impl FnMut(u64, u64),
-) -> std::io::Result<()> {
+) -> std::io::Result<String> {
+    use sha1::Digest;
+    let mut hasher = sha1::Sha1::new();
     let mut buffer = [0; 64 * 1024];
     let mut received = 0;
     let mut last = None;
@@ -756,6 +759,7 @@ fn copy_archive(
         };
         if n == 0 { break; }
         output.write_all(&buffer[..n])?;
+        hasher.update(&buffer[..n]);
         received += n as u64;
         if last.is_none_or(|t: std::time::Instant| t.elapsed().as_millis() >= 100) {
             report(received, total.unwrap_or_default());
@@ -766,7 +770,23 @@ fn copy_archive(
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, format!("unexpected CEF archive length: {received} bytes")));
     }
     report(received, received);
-    Ok(())
+    Ok(hex::encode(hasher.finalize()))
+}
+
+/// Integrity check only, not authenticity: the expected SHA-1 comes from the same CDN index as the archive, so it
+/// catches a corrupted download but not a compromised CDN. Authenticity would need a hash pinned in source per CEF
+/// version.
+#[cfg(any(test, target_os = "macos"))]
+fn verify_sha1(actual_hex: &str, expected_hex: &str) -> bool {
+    actual_hex.trim().eq_ignore_ascii_case(expected_hex.trim())
+}
+
+/// Drop a downloaded archive that failed to unpack, and its partial extraction, so the next attempt downloads afresh
+/// instead of reusing the same bad file forever.
+#[cfg(any(test, target_os = "macos"))]
+fn discard_failed_archive(archive: &Path, extract_dir: &Path) {
+    let _ = std::fs::remove_file(archive);
+    let _ = std::fs::remove_dir_all(extract_dir);
 }
 
 pub fn ensure_installed_blocking(profile: &Path) -> MiniResult<InstalledCef> {
@@ -812,9 +832,19 @@ pub(super) fn install_with_progress(profile: &Path, mut report: impl FnMut(&'sta
         let part = staging.join(format!("{}.part", art.filename));
         let mut out = std::fs::File::create(&part).map_err(|e| MiniError::internal(format!("cef create: {e}")))?;
         let total = art.size.or_else(|| resp.headers().get("content-length")?.to_str().ok()?.parse().ok());
-        copy_archive(resp.body_mut().as_reader(), &mut out, total, |n, size| report("downloading", n, size))
+        let digest = copy_archive(resp.body_mut().as_reader(), &mut out, total, |n, size| report("downloading", n, size))
             .map_err(|e| MiniError::internal(format!("cef write: {e}")))?;
         out.sync_all().map_err(|e| MiniError::internal(format!("cef sync: {e}")))?;
+        drop(out);
+        match art.sha1.as_deref() {
+            Some(expected) if !verify_sha1(&digest, expected) => {
+                tracing::warn!(expected, actual = %digest, "CEF archive SHA-1 mismatch; discarding download");
+                let _ = std::fs::remove_file(&part);
+                return Err(MiniError::internal("The browser engine download did not match its checksum. Try again."));
+            }
+            Some(_) => {}
+            None => tracing::warn!(file = %art.filename, "CEF index has no sha1 for this archive; skipping integrity check"),
+        }
         std::fs::rename(&part, &archive).map_err(|e| MiniError::internal(format!("cef rename: {e}")))?;
     }
 
@@ -828,6 +858,7 @@ pub(super) fn install_with_progress(profile: &Path, mut report: impl FnMut(&'sta
         .status()
         .map_err(|e| MiniError::internal(format!("tar failed: {e}")))?;
     if !status.success() {
+        discard_failed_archive(&archive, &extract_dir);
         return Err(MiniError::internal("Failed to extract CEF minimal archive."));
     }
 
@@ -1377,7 +1408,15 @@ pub struct CefRuntime {
     evictions: AtomicU64,
     revivals: AtomicU64,
     crash_recoveries: AtomicU64,
+    /// Mini's theme for pages (`setAppearance`): `Some("light" | "dark")`, or `None` to follow the system appearance.
+    /// Sent to every helper when it starts, and used for the colour a new tab shows before its first paint.
+    color_scheme: Mutex<Option<&'static str>>,
 }
+
+/// What a new tab shows before its page paints, as RGB. Dark is the macOS dark window colour, so a dark Mini does not
+/// flash white while a page loads. Pages with their own background paint over it.
+const CEF_GROUND_LIGHT: u32 = 0xFF_FF_FF;
+const CEF_GROUND_DARK: u32 = 0x1E_1E_1E;
 
 impl CefRuntime {
     pub fn new(profile: PathBuf) -> Arc<Self> {
@@ -1404,7 +1443,32 @@ impl CefRuntime {
             evictions: AtomicU64::new(0),
             revivals: AtomicU64::new(0),
             crash_recoveries: AtomicU64::new(0),
+            color_scheme: Mutex::new(None),
         })
+    }
+
+    /// The `appearance` command for the helper: `"light"`, `"dark"`, or `"system"` to follow the OS appearance.
+    fn appearance_cmd(&self) -> Value {
+        let scheme = self.color_scheme.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or("system");
+        json!({ "op": "appearance", "scheme": scheme })
+    }
+
+    /// The colour a new tab shows before its first paint (RGB; the helper makes it opaque).
+    fn ground_rgb(&self) -> u32 {
+        match *self.color_scheme.lock().unwrap_or_else(|e| e.into_inner()) {
+            Some("dark") => CEF_GROUND_DARK,
+            _ => CEF_GROUND_LIGHT,
+        }
+    }
+
+    /// Mini's theme changed (`setAppearance`): open pages switch `prefers-color-scheme` now, new ones start with it.
+    /// With no helper running yet the scheme is only stored; the helper learns it when it starts.
+    pub fn set_color_scheme(&self, scheme: Option<&'static str>) {
+        *self.color_scheme.lock().unwrap_or_else(|e| e.into_inner()) = scheme;
+        let helper = self.helper.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(helper) = helper.filter(|h| h.alive.load(Ordering::Relaxed)) {
+            helper.send_json(&self.appearance_cmd());
+        }
     }
 
     pub fn memory_budget(&self) -> MemoryBudget {
@@ -1928,6 +1992,10 @@ impl CefRuntime {
             .ok();
 
         *self.helper.lock().unwrap_or_else(|e| e.into_inner()) = Some(proc.clone());
+        // Before any `create` on this helper, so its first page already reports Mini's theme.
+        if self.color_scheme.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+            proc.send_json(&self.appearance_cmd());
+        }
         if std::env::var("MINI_CEF_STATS").ok().as_deref() == Some("1") {
             Self::log_helper_stats_while_alive(Arc::downgrade(self), Arc::downgrade(&proc));
         }
@@ -2105,6 +2173,7 @@ impl CefRuntime {
             "scale": tab.scale,
             "visible": tab.visible,
             "fps": fps,
+            "bg": self.ground_rgb(),
         }));
         if (tab.zoom - 1.0).abs() > 0.001 {
             helper.send_bin(encode_bin_cmd(CEF_BIN_ZOOM, 0, 0, tab.page_key, 0, 0, (tab.zoom * 10000.0).round() as i32, 0, 0));
@@ -2669,6 +2738,20 @@ impl CefRuntime {
             .collect()
     }
 
+    /// Every page a shell view owns, whichever app opened it: the pages that must close when that view closes. Exact,
+    /// because a CEF page never moves to another view (`adopt` is refused, so the Browser makes a new page instead).
+    /// A page opened without a view belongs to none, so the empty instance matches nothing.
+    pub fn ids_for_instance(&self, view_instance: &str) -> Vec<String> {
+        if view_instance.is_empty() {
+            return Vec::new();
+        }
+        let pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(vi_sym) = pool.lookup_sym(view_instance) else {
+            return Vec::new();
+        };
+        pool.tabs.iter().filter(|(_, t)| t.view_instance == vi_sym).map(|(id, _)| id.clone()).collect()
+    }
+
     /// Tells the helper to quit and waits for it to close its browsers and flush cookies. A helper that has not exited
     /// after [`HELPER_SHUTDOWN_GRACE`] is killed with its whole process group (in `HelperProc::drop`), so no renderer or
     /// GPU process outlives the host. Blocking: the wait is bounded.
@@ -2723,6 +2806,18 @@ mod tests {
     ) -> tokio::task::JoinHandle<MiniResult<Value>> {
         let rt = rt.clone();
         tokio::spawn(async move { rt.request(op, cmd, timeout).await })
+    }
+
+    #[tokio::test]
+    async fn a_theme_change_reaches_the_helper_and_sets_the_new_tab_ground() {
+        let (rt, _helper, rx) = runtime_with_fake_helper();
+        assert_eq!(rt.ground_rgb(), CEF_GROUND_LIGHT);
+        rt.set_color_scheme(Some("dark"));
+        assert_eq!(next_cmd(&rx).await, json!({ "op": "appearance", "scheme": "dark" }));
+        assert_eq!(rt.ground_rgb(), CEF_GROUND_DARK, "a new tab starts on the dark ground, not white");
+        rt.set_color_scheme(None);
+        assert_eq!(next_cmd(&rx).await, json!({ "op": "appearance", "scheme": "system" }));
+        assert_eq!(rt.ground_rgb(), CEF_GROUND_LIGHT);
     }
 
     #[tokio::test]
@@ -3054,6 +3149,32 @@ mod tests {
     }
 
     #[test]
+    fn archive_digest_is_checked_against_the_index_sha1() {
+        let digest = copy_archive(&b"abc"[..], std::io::sink(), Some(3), |_, _| {}).unwrap();
+        assert_eq!(digest, "a9993e364706816aba3e25717850c26c9cd0d89d");
+        assert!(verify_sha1(&digest, "A9993E364706816ABA3E25717850C26C9CD0D89D"));
+        // Same length, one byte different: the length check passes but the hash does not.
+        let corrupt = copy_archive(&b"abd"[..], std::io::sink(), Some(3), |_, _| {}).unwrap();
+        assert!(!verify_sha1(&corrupt, "a9993e364706816aba3e25717850c26c9cd0d89d"));
+        assert!(!verify_sha1(&digest, ""));
+    }
+
+    #[test]
+    fn failed_unpack_discards_archive_and_partial_extract() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("cef_binary_minimal.tar.bz2");
+        let extract = dir.path().join("extract-1.0");
+        std::fs::write(&archive, b"not bzip2").unwrap();
+        std::fs::create_dir_all(extract.join("Release")).unwrap();
+        std::fs::write(extract.join("Release/half"), b"x").unwrap();
+        discard_failed_archive(&archive, &extract);
+        assert!(!archive.exists());
+        assert!(!extract.exists());
+        // Idempotent when nothing is there.
+        discard_failed_archive(&archive, &extract);
+    }
+
+    #[test]
     fn selects_latest_stable_minimal_cef_artifact_from_index() {
         let index = json!({
             "macosarm64": {
@@ -3131,6 +3252,27 @@ mod tests {
         let inset = (310.0, 48.0, 1454.0, 1040.0);
         rt.set_bounds(&ids[0], inset, None, 0.0).unwrap();
         assert_eq!(rt.pool.lock().unwrap().tabs[&ids[0]].bounds_f64(), inset);
+    }
+
+    #[test]
+    fn ids_for_instance_lists_every_app_page_of_that_view_and_nothing_else() {
+        let rt = CefRuntime::new(PathBuf::from("/tmp/mini-cef-view-instance-test"));
+        let open = |app: &str, vi: &str| {
+            rt.register_tab_in_pool("cef", app, vi, "main", "https://example.com/", (0.0, 0.0, 800.0, 600.0), 1.0, true).0
+        };
+        let a = open("dev.mini.browser", "vi-1");
+        let b = open("dev.mini.reader", "vi-1");
+        let other_view = open("dev.mini.browser", "vi-2");
+        let no_view = open("dev.mini.browser", "");
+
+        let mut listed = rt.ids_for_instance("vi-1");
+        listed.sort();
+        let mut want = vec![a, b];
+        want.sort();
+        assert_eq!(listed, want, "both apps' pages in the closed view are listed");
+        assert_eq!(rt.ids_for_instance("vi-2"), vec![other_view]);
+        assert!(rt.ids_for_instance("").is_empty(), "a page opened without a view belongs to none: {no_view}");
+        assert!(rt.ids_for_instance("vi-unknown").is_empty());
     }
 
     #[test]

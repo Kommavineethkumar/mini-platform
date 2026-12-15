@@ -37,6 +37,7 @@
 #include "include/capi/cef_command_line_capi.h"
 #include "include/capi/cef_cookie_capi.h"
 #include "include/capi/cef_display_handler_capi.h"
+#include "include/capi/cef_keyboard_handler_capi.h"
 #include "include/capi/cef_life_span_handler_capi.h"
 #include "include/capi/cef_load_handler_capi.h"
 #include "include/capi/cef_render_handler_capi.h"
@@ -1010,6 +1011,24 @@ static int CEF_CALLBACK dto_on_message(cef_dev_tools_message_observer_t *self, c
   return 0;
 }
 
+// Mini's theme for pages: 0 follows the system appearance, 1 is light, 2 is dark. Set by the "appearance" op.
+static int g_color_scheme = 0;
+
+// Tells one tab which `prefers-color-scheme` to report. Fire and forget: the answer has no g_pending entry, so
+// dto_on_method_result drops it. An empty feature list clears the override (back to the system appearance).
+// UI thread only (run_op and on_after_created).
+static void apply_color_scheme(cef_browser_host_t *host) {
+  if (!host) return;
+  NSArray *features = g_color_scheme == 0
+                          ? @[]
+                          : @[ @{@"name": @"prefers-color-scheme", @"value": g_color_scheme == 2 ? @"dark" : @"light"} ];
+  if (g_dt_next_id >= INT_MAX) g_dt_next_id = 0;
+  NSDictionary *message =
+      @{@"id": @(++g_dt_next_id), @"method": @"Emulation.setEmulatedMedia", @"params": @{@"features": features}};
+  NSData *data = [NSJSONSerialization dataWithJSONObject:message options:0 error:nil];
+  if (data) host->send_dev_tools_message(host, data.bytes, data.length);
+}
+
 static void CEF_CALLBACK dto_on_method_result(cef_dev_tools_message_observer_t *self, cef_browser_t *browser, int message_id,
                                               int success, const void *result, size_t result_size) {
   (void)self; (void)browser;
@@ -1144,6 +1163,8 @@ static void CEF_CALLBACK ls_on_after_created(cef_life_span_handler_t *self_base,
       // Before anything can ask this tab to run a script (a request finds `devtools_reg` NULL until here: not_ready).
       self->devtools_reg = dto_register(host);
       if (!self->devtools_reg) fprintf(stderr, "mini-cef-helper: no DevTools observer for id=%s\n", self->page_id);
+      // Mini's theme, not only the system's, before the first page asks for prefers-color-scheme.
+      if (g_color_scheme != 0) apply_color_scheme(host);
       if (cl->pending_hidden == 1) {
         __c11_atomic_store(&cl->render->hidden, 1, __ATOMIC_RELAXED);
         host->set_windowless_frame_rate(host, 1);
@@ -1237,6 +1258,64 @@ static cef_life_span_handler_t *CEF_CALLBACK cl_get_life_span_handler(cef_client
   return &self->life->handler;
 }
 
+// ---- Keyboard: Command edit chords go to the page first ----
+// The host sends Cmd+C/V/X/A/Z/Shift+Z as a raw keydown (CEF_BIN_KEY), so a web editor's own keydown listener can take
+// it and call preventDefault. CEF calls on_key_event only for a keydown the page did not handle; this runs the native
+// edit then, so a plain textarea still copies, selects all and undoes. The handler has no per-page state: one static
+// instance serves every client, and its refcount is a no-op because it is never freed.
+static void CEF_CALLBACK kb_add_ref(cef_base_ref_counted_t *base) { (void)base; }
+static int CEF_CALLBACK kb_release(cef_base_ref_counted_t *base) { (void)base; return 0; }
+static int CEF_CALLBACK kb_has_one_ref(cef_base_ref_counted_t *base) { (void)base; return 0; }
+static int CEF_CALLBACK kb_has_at_least_one_ref(cef_base_ref_counted_t *base) { (void)base; return 1; }
+
+static int CEF_CALLBACK kb_on_key_event(cef_keyboard_handler_t *self, cef_browser_t *browser,
+                                        const cef_key_event_t *event, cef_event_handle_t os_event) {
+  (void)self; (void)os_event;
+  if (!browser || !event || event->type != KEYEVENT_RAWKEYDOWN) return 0;
+  uint32_t m = event->modifiers;
+  if (!(m & EVENTFLAG_COMMAND_DOWN) || (m & (EVENTFLAG_ALT_DOWN | EVENTFLAG_CONTROL_DOWN))) return 0;
+  int shift = (m & EVENTFLAG_SHIFT_DOWN) != 0;
+  int op = 0; // 1 copy, 2 paste, 3 cut, 4 select all, 5 undo, 6 redo (same subs as the EDIT bin op)
+  switch (event->windows_key_code) {
+    case 'C': op = shift ? 0 : 1; break;
+    case 'V': op = shift ? 0 : 2; break;
+    case 'X': op = shift ? 0 : 3; break;
+    case 'A': op = shift ? 0 : 4; break;
+    case 'Z': op = shift ? 6 : 5; break;
+    default: return 0;
+  }
+  if (!op) return 0;
+  cef_frame_t *frame = browser->get_focused_frame(browser);
+  if (!frame) frame = browser->get_main_frame(browser);
+  if (!frame) return 0;
+  switch (op) {
+    case 1: frame->copy(frame); break;
+    case 2: frame->paste(frame); break;
+    case 3: frame->cut(frame); break;
+    case 4: frame->select_all(frame); break;
+    case 5: frame->undo(frame); break;
+    case 6: frame->redo(frame); break;
+  }
+  frame->base.release(&frame->base);
+  return 1;
+}
+
+static cef_keyboard_handler_t g_keyboard_handler;
+static dispatch_once_t g_keyboard_handler_once;
+
+static cef_keyboard_handler_t *CEF_CALLBACK cl_get_keyboard_handler(cef_client_t *base) {
+  (void)base;
+  dispatch_once(&g_keyboard_handler_once, ^{
+    g_keyboard_handler.base.size = sizeof(cef_keyboard_handler_t);
+    g_keyboard_handler.base.add_ref = kb_add_ref;
+    g_keyboard_handler.base.release = kb_release;
+    g_keyboard_handler.base.has_one_ref = kb_has_one_ref;
+    g_keyboard_handler.base.has_at_least_one_ref = kb_has_at_least_one_ref;
+    g_keyboard_handler.on_key_event = kb_on_key_event;
+  });
+  return &g_keyboard_handler;
+}
+
 static MiniClient *mini_client_create(const char *page_id, uint64_t page_key, int w, int h, float scale, int visible, int target_fps) {
   MiniRenderHandler *rh = calloc(1, sizeof(MiniRenderHandler));
   rh->handler.base.size = sizeof(cef_render_handler_t);
@@ -1313,6 +1392,7 @@ static MiniClient *mini_client_create(const char *page_id, uint64_t page_key, in
   cl->client.get_load_handler = cl_get_load_handler;
   cl->client.get_request_handler = cl_get_request_handler;
   cl->client.get_life_span_handler = cl_get_life_span_handler;
+  cl->client.get_keyboard_handler = cl_get_keyboard_handler;
   cl->ref_count = 1;
   cl->render = rh;
   cl->display = dh;
@@ -1632,7 +1712,10 @@ static OpStatus run_op(NSDictionary *cmd) {
       bs.size = sizeof(bs);
       // Hidden tabs start at 1 FPS immediately to keep CPU/GPU near 0% on 1GB devices.
       bs.windowless_frame_rate = visible ? fps : 1;
-      bs.background_color = 0xFFFFFFFF;
+      // What shows before the page paints: the host sends Mini's theme colour (RGB, made opaque here) so a dark Mini does not
+      // flash white. Pages with their own background still paint over it.
+      NSNumber *bg = [cmd[@"bg"] isKindOfClass:[NSNumber class]] ? cmd[@"bg"] : nil;
+      bs.background_color = bg ? (cef_color_t)(0xFF000000u | ([bg unsignedIntValue] & 0x00FFFFFFu)) : 0xFFFFFFFF;
 
       cef_string_t url_cef;
       cef_str_set_ns(&url_cef, urlStr);
@@ -1649,6 +1732,26 @@ static OpStatus run_op(NSDictionary *cmd) {
     }
 
     if ([op isEqualToString:@"stats"]) return OP_OK;  // answered by tk_execute, which adds the numbers to the ack
+
+    // Mini's theme for every page, open and future: "light", "dark" or "system" (follow the OS appearance).
+    if ([op isEqualToString:@"appearance"]) {
+      NSString *scheme = [cmd[@"scheme"] isKindOfClass:[NSString class]] ? cmd[@"scheme"] : nil;
+      int next;
+      if ([scheme isEqualToString:@"light"]) next = 1;
+      else if ([scheme isEqualToString:@"dark"]) next = 2;
+      else if ([scheme isEqualToString:@"system"]) next = 0;
+      else return OP_BAD_ARGS;
+      g_color_scheme = next;
+      for (NSString *key in [g_tabs allKeys]) {
+        MiniClient *c = (MiniClient *)[g_tabs[key] pointerValue];
+        cef_browser_t *b = (c && c->life) ? c->life->browser : NULL;
+        if (!b) continue;  // not created yet: on_after_created applies the stored scheme
+        cef_browser_host_t *host = b->get_host(b);
+        apply_color_scheme(host);
+        if (host) host->base.release(&host->base);
+      }
+      return OP_OK;
+    }
 
     if ([op isEqualToString:@"quit"]) {
       if (!g_quitting) {

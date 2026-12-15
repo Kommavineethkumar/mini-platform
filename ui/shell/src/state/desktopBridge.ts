@@ -292,3 +292,24 @@ export const sendMenubarAction = (op: string, params?: Record<string, unknown>) 
   postDesktop({ type: "menubar.action", op, ...(params ? { params } : {}) });
 export const syncNativeAppMenu = (title: string, items: NativeAppMenuItem[]) =>
   postDesktop({ type: "menu.app", title, items });
+
+// ---------------------------------------------------------------- quit
+
+/**
+ * Mini is quitting (mini-desktop evaluates `window.__MINI_SHELL__.quitPrep()` before it hides and closes the windows):
+ * every running frame is told it is being discarded so it saves. The frame lifecycle is already loaded in a window that
+ * has frames, so the import resolves at once; a window without frames has nothing to tell.
+ */
+export function receiveQuitPrep(): boolean {
+  void import("./frames").then((m) => m.quitPrep(), () => {});
+  return true;
+}
+
+if (typeof window !== "undefined") {
+  const w = window as Window & { __MINI_SHELL__?: Record<string, unknown> };
+  const hook = () => { w.__MINI_SHELL__ = Object.assign(w.__MINI_SHELL__ ?? {}, { quitPrep: receiveQuitPrep }); };
+  hook();
+  // main.tsx replaces `__MINI_SHELL__` after the imports ran (as environments.ts notes): add ours again once it did.
+  queueMicrotask(hook);
+  setTimeout(hook, 0);
+}

@@ -45,6 +45,7 @@ rusqlite = { version = "0.41", features = ["bundled"] }
 uuid = { version = "1", features = ["v4", "v7"] }
 rand = "0.9"
 sha2 = "0.10"
+sha1 = "0.10"
 hex = "0.4"
 base64 = "0.22"
 zip = { version = "9", default-features = false, features = ["deflate"] }

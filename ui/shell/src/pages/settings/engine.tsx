@@ -36,7 +36,11 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
     if (ev.type === "engine.progress") {
       setProgress((p) => applyProgress(p, ev));
       if (ev.phase === "ready" || ev.phase === "error" || ev.phase === "cancelled") void list.reload();
-    } else { void list.reload(); void cs.reload(); }
+      return;
+    }
+    // A removed download stops any download of it still running here, so its progress row goes too.
+    if (ev.type === "engines.changed" && ev.id) { const id = ev.id; setProgress((p) => applyProgress(p, { id, phase: "cancelled" })); }
+    void list.reload(); void cs.reload();
   }), []);
   useEffect(() => { void switchWatcher.resume(); }, []);
 

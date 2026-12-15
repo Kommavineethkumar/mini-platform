@@ -32,6 +32,24 @@ impl Native {
         }
     }
 
+    /// The shell painted a new ground (theme or pack change). The main window's is kept so a shell built later (a pop-out,
+    /// or one rebuilt for another environment) starts from it. Without a backdrop the live web view takes the colour now,
+    /// so a resize on Windows or Linux shows the theme, not the colour it was built with. A transparent (vibrant) window
+    /// keeps showing the backdrop; macOS has no web view background colour, so there it does nothing.
+    pub fn set_ground(&mut self, id: &str, ground: crate::window_state::Ground) {
+        if id == MAIN_WINDOW {
+            self.ground = Some(ground);
+        }
+        if self.vibrant {
+            return;
+        }
+        let Some(w) = self.win(id) else { return };
+        let [r, g, b] = ground.rgb;
+        if let Err(error) = w.main.set_background_color((r, g, b, 255)) {
+            tracing::debug!("the shell web view kept its ground: {error}");
+        }
+    }
+
     /// Settings › Appearance › Window backdrop: save a new choice (it takes effect at the next start, since the main
     /// window cannot become transparent once created), then tell the asking shell what is saved, what this start asked
     /// for, what the window really shows, and whether `MINI_WINDOWS_BACKDROP` overrides the choice.

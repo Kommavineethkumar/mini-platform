@@ -845,6 +845,9 @@ pub struct Native {
     // What every new window's shell needs.
     dev_tools: bool,
     vibrant: bool,
+    /// The ground the main window's shell painted last (at the last start, then each theme or pack change): a shell
+    /// built later (a pop-out, or one rebuilt for another environment) starts from it, not the engine's default.
+    ground: Option<crate::window_state::Ground>,
     make_ipc: MakeIpc,
     /// The page each window shows now: every shell message is judged by the page that sent it (see [`crate::ipc::admit`]).
     bridges: crate::ipc::Bridges,
@@ -874,7 +877,7 @@ pub struct MainView<'a> {
 
 /// What building one shell webview needs besides the window.
 struct ShellSpec {
-    /// The shell's ground at the last start: the web view and the window's appearance start from it (main window only).
+    /// The main shell's latest ground ([`Native`]'s `ground`): the web view and the window's appearance start from it.
     ground: Option<crate::window_state::Ground>,
     window_id: String,
     /// The environment the shell shows: `None` for the running host. A remote one gets its own data store.
@@ -1101,6 +1104,7 @@ impl Native {
             pop_workspace: POP_WORKSPACE.to_string(),
             dev_tools,
             vibrant,
+            ground,
             make_ipc,
             bridges,
             environments,
@@ -1471,7 +1475,7 @@ impl Native {
         let runtime_id = crate::ipc::new_runtime_id();
         let sender = self.bridges.issue(&id, binding.env);
         let spec = ShellSpec {
-            ground: None,
+            ground: self.ground,
             window_id: id.clone(),
             env: binding.env,
             url: crate::ipc::pop_url(&binding.url, req),
@@ -2021,7 +2025,7 @@ impl Native {
         // The new page speaks for the window only once installed: until then the old one keeps its own bridge.
         let sender = self.bridges.issue(win, binding.env);
         let spec = ShellSpec {
-            ground: None,
+            ground: self.ground,
             window_id: win.to_owned(),
             env: binding.env,
             url,
@@ -2189,6 +2193,23 @@ impl Native {
     /// The saver that writes this app's window-state files (the event loop saves the main window's through it too).
     pub fn saver(&self) -> &crate::window_state::Saver {
         &self.saver
+    }
+
+    /// The app is quitting: ask the shell in every window to tell its running views they are being discarded, so they
+    /// save (`window.__MINI_SHELL__.quitPrep`, ui/shell/src/state/frames.ts `quitPrep`). Fire and forget: the answer
+    /// would come back on this (main) thread, which the quit keeps busy, so the caller waits a bounded time instead.
+    /// The script is handed to each web view at once, and the views save over HTTP to the host, which runs off this
+    /// thread. Returns how many windows were asked.
+    pub fn quit_prep(&self) -> usize {
+        const SCRIPT: &str = "window.__MINI_SHELL__&&typeof window.__MINI_SHELL__.quitPrep==='function'&&window.__MINI_SHELL__.quitPrep()";
+        let mut asked = 0;
+        for w in self.windows.values() {
+            match w.main.evaluate_script(SCRIPT) {
+                Ok(()) => asked += 1,
+                Err(e) => tracing::debug!("quit: shell quit-prep script failed: {e}"),
+            }
+        }
+        asked
     }
 
     /// The app is quitting: take every window off screen at once (main, pop-outs, inspectors, palette, menu bar,
@@ -2648,6 +2669,20 @@ mod tests {
         let builds = include_str!("native/shell.rs").matches(".with_on_web_content_process_terminate_handler(move || gone_note(NativeNote::ShellGone").count();
         assert_eq!(builds, 1, "the shell builder");
         assert!(include_str!("native/overlays.rs").contains("if let Err(error) = w.main.reload() {"), "ShellGone must load the shell again");
+    }
+
+    #[test]
+    fn every_shell_web_view_follows_the_theme_ground() {
+        // A pop-out or a shell rebuilt for another environment starts from the latest ground, not the engine's default.
+        let native = include_str!("native.rs");
+        assert_eq!(native.matches(concat!("ground: ", "None")).count(), 0, "a shell built from native.rs without a ground");
+        assert_eq!(native.matches(concat!("ground: ", "self.ground,")).count(), 2, "the pop-out and the environment rebuild");
+        // The shell's Ground message reaches the live web view and is kept for those later shells.
+        let app = include_str!("app.rs");
+        let arm = &app[app.find("ShellIpc::Window(WindowOp::Ground { rgb, dark }) => {").expect("the Ground arm")..];
+        assert!(arm[..arm.find("ShellIpc::Window(WindowOp::Backdrop").expect("the next arm")].contains("native.set_ground(&win, ground)"));
+        let appearance = include_str!("native/appearance.rs");
+        assert!(appearance.contains("self.ground = Some(ground);") && appearance.contains(".set_background_color((r, g, b, 255))"));
     }
 
     #[test]

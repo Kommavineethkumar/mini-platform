@@ -413,6 +413,9 @@ pub struct Chromium {
     /// Fast-path mirror of `!blocked.is_empty()` shared with each `Cdp` reader task so `Fetch.requestPaused`
     /// is continued in sub-microsecond time without JSON parsing or locking when nothing is blocked.
     has_blocked: Arc<AtomicBool>,
+    /// `setAppearance`: Mini's theme ("light" or "dark"), reported to every page as `prefers-color-scheme`. A headless
+    /// browser has no window appearance to follow, so without it every site renders light. `None` until Mini says.
+    color_scheme: Mutex<Option<&'static str>>,
 }
 
 /// Whether `Page.navigate` answered that the page stayed where it was on purpose. The engine aborts a navigation
@@ -914,6 +917,29 @@ impl Chromium {
         }
     }
 
+    /// Mini's theme changed (`setAppearance`): keep it for pages opened later and tell every open page now.
+    pub fn set_color_scheme(&self, scheme: Option<&'static str>) {
+        *self.color_scheme.lock().unwrap() = scheme;
+        let params = self.color_scheme_media();
+        let pages: Vec<_> = self.tabs.lock().unwrap().values().map(|t| ((t.pack.clone(), t.store), t.session.clone())).collect();
+        let browsers = self.browsers.lock().unwrap();
+        for (key, session) in pages {
+            if let Some(b) = browsers.get(&key) {
+                b.cdp.post("Emulation.setEmulatedMedia", params.clone(), Some(&session));
+            }
+        }
+    }
+
+    /// The `Emulation.setEmulatedMedia` parameters for the stored theme. With no theme the list is empty, which clears
+    /// the override so the page follows the engine again.
+    fn color_scheme_media(&self) -> Value {
+        let features = match *self.color_scheme.lock().unwrap() {
+            Some(scheme) => json!([{ "name": "prefers-color-scheme", "value": scheme }]),
+            None => json!([]),
+        };
+        json!({ "features": features })
+    }
+
     /// Stop browsers that have had no pages for the idle time (personal ones only while the app is in the background).
     pub async fn reap_idle(&self) -> usize {
         let idle = self.idle();
@@ -1087,6 +1113,25 @@ impl Chromium {
             .iter()
             .filter(|(_, t)| t.app_id == app && view_instance.is_none_or(|vi| t.view_instance == vi))
             .map(|(k, _)| k.clone())
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// Every page a shell view owns, whichever app opened it, as `(id, app)`: the pages that must close when that view
+    /// closes. A page another view adopted is bound to that view now, so it is not listed; and the caller closes through
+    /// [`Chromium::close`] with this instance, so an adoption that lands after this listing still keeps its page.
+    pub fn ids_for_instance(&self, view_instance: &str) -> Vec<(String, String)> {
+        if view_instance.is_empty() {
+            return Vec::new();
+        }
+        let mut v: Vec<(String, String)> = self
+            .tabs
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, t)| t.view_instance == view_instance)
+            .map(|(k, t)| (k.clone(), t.app_id.clone()))
             .collect();
         v.sort();
         v
@@ -1271,9 +1316,12 @@ impl Chromium {
         }
         let setup = async {
             let s = Some(session.as_str());
-            let (page_en, _, dev_metrics, tree_res, _) = tokio::join!(
+            // The theme goes in the same batch as the first paint's metrics, so a dark site never shows its light
+            // version first. A refusal only costs the theme, so it does not fail the page.
+            let (page_en, _, _, dev_metrics, tree_res, _) = tokio::join!(
                 b.cdp.send("Page.enable", json!({}), s),
                 b.cdp.send("Emulation.setFocusEmulationEnabled", json!({ "enabled": true }), s),
+                b.cdp.send("Emulation.setEmulatedMedia", self.color_scheme_media(), s),
                 b.cdp.send("Emulation.setDeviceMetricsOverride", metrics(size, scale), s),
                 b.cdp.send("Page.getFrameTree", json!({}), s),
                 self.auto_setup(b, &id, &session),
@@ -3054,5 +3102,15 @@ mod tests {
         let s = fill_script("a\"b", "</script>");
         assert!(s.contains(r#""a\"b""#));
         assert!(s.ends_with(r#"})("a\"b","</script>")"#));
+    }
+
+    #[test]
+    fn page_setup_reports_the_stored_theme() {
+        let c = Chromium::default();
+        assert_eq!(c.color_scheme_media(), json!({ "features": [] }));
+        c.set_color_scheme(Some("dark"));
+        assert_eq!(c.color_scheme_media(), json!({ "features": [{ "name": "prefers-color-scheme", "value": "dark" }] }));
+        c.set_color_scheme(None);
+        assert_eq!(c.color_scheme_media(), json!({ "features": [] }));
     }
 }

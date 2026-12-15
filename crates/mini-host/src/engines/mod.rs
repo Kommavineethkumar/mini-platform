@@ -74,9 +74,20 @@ const ENGINE_OPS: &[&str] = &[
     "frameAck", "input", "cookies.export", "cookies.import", "cookies.sync",
     // § 3.1.1
     "snapshot", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay", "watch", "origins", "anchor", "marks", "stored", "docCache",
-    "setStorePolicy", "clearStore", "clearStore.check", "preconnect",
+    "setStorePolicy", "setAppearance", "clearStore", "clearStore.check", "preconnect",
     "setKeepAlive",
 ];
+
+/// `setAppearance {scheme}`: the `prefers-color-scheme` pages in the downloadable engines report. `"system"` (None)
+/// follows the OS appearance, which is what they do with no override.
+fn parse_color_scheme(scheme: &str) -> MiniResult<Option<&'static str>> {
+    match scheme {
+        "light" => Ok(Some("light")),
+        "dark" => Ok(Some("dark")),
+        "system" => Ok(None),
+        _ => Err(MiniError::invalid("scheme must be \"light\", \"dark\" or \"system\".")),
+    }
+}
 /// Host-internal op of a desktop provider: show the operating system's open dialog over a Mini window and return the
 /// chosen paths (`{paths}` or `{cancelled: true}`). `Actor::System` only; apps and agents never reach it.
 pub const PICK_FILES_OP: &str = "files.pick";
@@ -990,14 +1001,17 @@ impl Engines {
                     Err(e) => Some(e.to_string()),
                 };
                 let ready = error.is_none();
-                {
+                let removed = {
                     let mut downloads = me.downloads.lock().unwrap();
                     if let Some((cur, _)) = downloads.get_mut(CEF_ENGINE_ID).filter(|(_, flag)| Arc::ptr_eq(flag, &cancel) && !cancel.load(Ordering::Relaxed)) {
                         let p = Progress { phase: if ready { "ready" } else { "error" }, error, ..cur.clone() };
                         me.record_progress(CEF_ENGINE_ID, cur, p);
                     }
-                }
-                if ready {
+                    !downloads.contains_key(CEF_ENGINE_ID)
+                };
+                // The installer cannot be stopped, so one whose download was removed meanwhile still installs the pack and
+                // sends no `ready` progress: tell Settings so it does not keep showing the pack as missing.
+                if ready && removed {
                     if let Ok(s) = me.state() {
                         s.emit(Event::new("engines.changed", json!({ "id": CEF_ENGINE_ID })));
                     }
@@ -1155,6 +1169,8 @@ impl Engines {
             if current(state) == CEF_ENGINE_ID {
                 set_engine(state, SYSTEM, CEF_ENGINE_ID);
             }
+            // Settings reloads on this, so a window that did not delete it stops showing the pack as installed even when
+            // it was not the active engine (no `engine.changed` then).
             state.emit(Event::new("engines.changed", json!({ "id": CEF_ENGINE_ID })));
             return Ok(json!({ "id": CEF_ENGINE_ID, "freedBytes": freed, "stopped": true }));
         }
@@ -1383,6 +1399,25 @@ impl Engines {
         if !self.system_has("devtools.mode") { *applied = Some(want); }
     }
 
+    /// A shell view closed: close every CEF and Chromium page it owned, whichever app opened them, so a hidden page does
+    /// not keep running (audio, a renderer, memory) after the person closed its window or tab. WebKit pages close with
+    /// their view already. A Chromium page another view adopted in the meantime is kept: the close carries this
+    /// instance and is refused for a page that is no longer its own. Returns how many pages closed.
+    pub(crate) async fn close_view_pages(&self, view_instance: &str) -> usize {
+        let mut closed = 0;
+        for id in self.cef.ids_for_instance(view_instance) {
+            if self.cef.close(&id).is_ok() {
+                closed += 1;
+            }
+        }
+        for (id, app) in self.chromium.ids_for_instance(view_instance) {
+            if self.chromium.close(&id, &app, Some(view_instance)).await.is_ok() {
+                closed += 1;
+            }
+        }
+        closed
+    }
+
     async fn on_event(self: &Arc<Self>, state: &S, ev: &Event) {
         match ev.kind.as_str() {
             "memoryPressure" => {
@@ -1406,6 +1441,13 @@ impl Engines {
                 if let (Some(system),Some(id),Ok(context)) = (self.system.clone(),ev.payload.get("id").and_then(Value::as_str),state.current_context()) {
                     let op = if self.system_has("devtools.close") { "devtools.close" } else { "devtools.window" };
                     let _ = system.call(CapCall {actor:Actor::System,app_id:ev.app_id.clone(),context,op:op.into(),args:json!({"pageId":id,"closePageId":id}),constraints:json!({}),env:crate::env::host_env(state)}).await;
+                }
+            }
+            // Only the desktop emits this, untagged: an app-tagged copy is not the shell speaking, so it closes nothing.
+            "view.closed" if ev.app_id.is_none() => {
+                if let Some(instance) = ev.payload.get("viewInstance").and_then(Value::as_str).filter(|v| !v.is_empty()) {
+                    let (m, instance) = (self.clone(), instance.to_owned());
+                    tokio::spawn(async move { m.close_view_pages(&instance).await });
                 }
             }
             "settings.changed" => {
@@ -2258,6 +2300,21 @@ impl WebviewRouter {
                 }
                 Ok(CapOutput::Json(json!({})))
             }
+            "setAppearance" => {
+                // Mini's theme for every page in the downloadable engines, open now and opened later. The built-in
+                // engine follows the window appearance by itself, so it hears this only if it asks for it.
+                // The setting reaches every app's pages, so only Browser (which mirrors Mini's theme) may change it.
+                if !is_browser(&app) || call.actor.is_agentic() {
+                    return Err(MiniError::forbidden("Only Browser sets the page theme; it follows Mini's theme."));
+                }
+                let scheme = parse_color_scheme(arg_str(&args, "scheme")?)?;
+                cr.set_color_scheme(scheme);
+                eng.cef.set_color_scheme(scheme);
+                if eng.system_has("setAppearance") {
+                    self.forward(call).await?;
+                }
+                Ok(CapOutput::Json(json!({})))
+            }
             _ => {
                 let id = arg_str(&args, "id")?.to_string();
                 if eng.cef.has_page(&id) {
@@ -2421,7 +2478,7 @@ impl Capability for WebviewRouter {
             "navigate" | "eval" | "fillCredentials" => SideEffect::External,
             // Acting on a page, and answering what a page asks for, is acting on the outside world.
             "edit" | "input" | "answerDialog" | "answerPermission" | "answerAuth" | "answerFileChooser" => SideEffect::External,
-            "syncCookies" | "adopt" | "setMuted" | "setBlocked" | "cancelDownload" | "cookies.import" | "cookies.sync" | "setStorePolicy" | "clearStore" => SideEffect::Local,
+            "syncCookies" | "adopt" | "setMuted" | "setBlocked" | "cancelDownload" | "cookies.import" | "cookies.sync" | "setStorePolicy" | "setAppearance" | "clearStore" => SideEffect::Local,
             _ => SideEffect::None,
         }
     }
@@ -3012,6 +3069,15 @@ mod tests {
     }
 
     #[test]
+    fn set_appearance_is_a_local_engine_op_with_three_schemes() {
+        assert!(ENGINE_OPS.contains(&"setAppearance"), "Browser can only call ops the engines advertise");
+        assert_eq!(parse_color_scheme("light").unwrap(), Some("light"));
+        assert_eq!(parse_color_scheme("dark").unwrap(), Some("dark"));
+        assert_eq!(parse_color_scheme("system").unwrap(), None);
+        assert!(parse_color_scheme("Dark").is_err() && parse_color_scheme("").is_err());
+    }
+
+    #[test]
     fn a_file_without_a_mode_is_a_program_only_when_its_first_bytes_say_so() {
         assert!(is_program(MACHO) && is_program(&[0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 2]) && is_program(b"\x7fELF") && is_program(b"#!/bin/sh"));
         assert!(!is_program(b"<plist/>") && !is_program(b"") && !is_program(b"icu"));
@@ -3062,6 +3128,34 @@ mod tests {
         assert_eq!(engines.downloads.lock().unwrap()["pack"].0.phase,"downloading");
         engines.set_progress("pack",&fresh,Progress{phase:"verifying",received:10,..progress});
         assert_eq!(engines.downloads.lock().unwrap()["pack"].0.phase,"verifying");
+    }
+
+    #[tokio::test]
+    async fn a_closed_shell_view_closes_its_cef_pages_and_an_app_tagged_copy_closes_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path()).memory_keystore().ui_dir(None).build().unwrap();
+        let eng = host.engines.clone();
+        let open = |app: &str, vi: &str| {
+            eng.cef.register_tab_in_pool("cef", app, vi, "main", "https://example.com/", (0.0, 0.0, 800.0, 600.0), 1.0, true).0
+        };
+        open("dev.mini.browser", "vi-1");
+        open("dev.mini.reader", "vi-1");
+        let kept = open("dev.mini.browser", "vi-2");
+
+        // An app cannot speak for the shell: a copy tagged with an app closes nothing.
+        let forged = Event::new("view.closed", json!({ "viewInstance": "vi-1" })).for_app("dev.mini.browser");
+        eng.on_event(&host.state, &forged).await;
+        tokio::task::yield_now().await;
+        assert_eq!(eng.cef.ids_for_instance("vi-1").len(), 2);
+
+        eng.on_event(&host.state, &Event::new("view.closed", json!({ "viewInstance": "vi-1" }))).await;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !eng.cef.ids_for_instance("vi-1").is_empty() {
+            assert!(Instant::now() < deadline, "the closed view's pages were not closed");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(eng.cef.ids_for_instance("vi-2"), vec![kept], "another view's page stays open");
+        assert_eq!(eng.close_view_pages("").await, 0, "an empty instance closes nothing");
     }
 
 }
