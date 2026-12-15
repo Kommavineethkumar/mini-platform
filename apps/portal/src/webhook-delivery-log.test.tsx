@@ -8,6 +8,8 @@ import { deliveryEvent, deliveryResult, normDelivery, testWebhookWords } from ".
 import { DeliveryLog, WebhooksSection } from "./sections/Governance";
 import type { Webhook } from "./types";
 
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
+
 const state = vi.hoisted(() => ({ rows: [] as unknown[] | null, calls: [] as string[], req: [] as string[] }));
 const request = vi.hoisted(() => vi.fn());
 const testEvent = vi.hoisted(() => vi.fn());
@@ -142,7 +144,7 @@ it("does not replace the log the operator opened while another test event was pe
   await act(() => render(h(WebhooksSection, { editable: true }), root));
   await flush();
   const rows = root.querySelectorAll("li.portal-row");
-  const button = (n: number, label: string) => Array.from(rows[n].querySelectorAll("button")).find(b => b.textContent === label)!;
+  const button = (n: number, label: string) => must(Array.from(rows[n].querySelectorAll("button")).find(b => b.textContent === label), label);
   await act(() => button(0, "Send test event").click());
   await act(() => button(1, "Delivery log").click());
   await flush();

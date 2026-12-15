@@ -6,6 +6,11 @@ import { expect, it, vi } from "vitest";
 import { normSearch } from "./projectsearch";
 import { ProjectSearch } from "./sections/ProjectSearch";
 
+const must = <T,>(value: T | null | undefined, what: string): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 const { search, request } = vi.hoisted(() => ({ search: vi.fn(), request: vi.fn() }));
 vi.mock("./host", async original => ({
   ...(await original<typeof import("./host")>()), mini: { portal: { request },
@@ -14,7 +19,7 @@ vi.mock("./host", async original => ({
       if (!route || method !== "GET" || body !== undefined || init.cache !== "no-store" || !init.signal) {
         throw new Error("Unexpected scoped search request");
       }
-      return request(decodeURIComponent(route[1]!), method, route[2]!, body);
+      return request(decodeURIComponent(must(route[1], "workspace")), method, must(route[2], "search path"), body);
     },
   },
 }));
@@ -62,7 +67,7 @@ it.each(["response", "error"])("lets an explicit replacement query supersede a p
   search.mockReset().mockReturnValueOnce(held).mockResolvedValueOnce(latest);
   try {
     await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
-    const input = root.querySelector<HTMLInputElement>('input[aria-label="Search Pilot"]')!;
+    const input = must(root.querySelector<HTMLInputElement>('input[aria-label="Search Pilot"]'), "input");
     const type = (value: string) => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); };
     const enter = () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     await act(() => { type("old"); enter(); });
@@ -240,13 +245,13 @@ it.each(["network_error", "not_found", "query_changed"])("retains only verified 
     .mockImplementation(async (_: string, query: string) => normSearch({ project, query, results: [kept] }, projectId));
   try {
     await act(() => render(<ProjectSearch projectId={projectId} projectName="Pilot" />, root));
-    const input = root.querySelector<HTMLInputElement>('input[aria-label="Search Pilot"]')!;
-    const button = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Search")!;
+    const input = must(root.querySelector<HTMLInputElement>('input[aria-label="Search Pilot"]'), "input");
+    const button = must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Search"), "button");
     const pick = (title: string) => root.querySelector<HTMLInputElement>(`input[aria-label='Send "${title}" to the Agent']`);
     const type = (text: string) => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); };
     await act(() => { type("brief"); button.click(); });
     await vi.waitFor(() => expect(pick(kept.title)).not.toBeNull());
-    await act(() => { pick(kept.title)!.click(); pick(retired.title)!.click(); });
+    await act(() => { must(pick(kept.title), "kept pick").click(); must(pick(retired.title), "retired pick").click(); });
     expect(root.textContent).toContain("Ask the Agent with 2");
     await act(() => button.click());
     await vi.waitFor(() => expect(root.textContent).toContain("Search not available"));

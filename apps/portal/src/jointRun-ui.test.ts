@@ -648,7 +648,7 @@ it("keeps the exact selected Joint Run when following its Approvals row", async 
   const options = root.querySelectorAll("li");
   await act(() => need(options[1]?.firstElementChild as HTMLElement | null, "selected approval row").click());
   expect(fx.go, "Approvals must hand off the exact joint run ID").toHaveBeenCalledExactlyOnceWith("jointruns", { jointRun:"selected-run" });
-  fx.reviewId = fx.go.mock.calls[0]![1].jointRun;
+  fx.reviewId = need(fx.go.mock.calls[0], "go call")[1].jointRun;
   fx.request.mockImplementation(async (_account, method, path) => {
     expect(method).toBe("GET");
     return path.endsWith("/workspaces") ? { workspaces:[] } : { jointRuns:[other,target] };
@@ -658,7 +658,7 @@ it("keeps the exact selected Joint Run when following its Approvals row", async 
   await vi.waitFor(() => expect(selected()?.textContent).toContain("Reviewed sponsor pays"));
   expect(selected()?.textContent).not.toContain("Original sponsor");
   expect(root.textContent).toContain("Original sponsor pays");
-  expect(root.textContent!.indexOf("Reviewed sponsor pays")).toBeLessThan(root.textContent!.indexOf("Original sponsor pays"));
+  expect(need(root.textContent, "page text").indexOf("Reviewed sponsor pays")).toBeLessThan(need(root.textContent, "page text").indexOf("Original sponsor pays"));
   expect(fx.request.mock.calls.filter(([, , path]) => path.endsWith("/joint-runs"))).toHaveLength(1);
   expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
 });

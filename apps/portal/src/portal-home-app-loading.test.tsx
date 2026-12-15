@@ -113,7 +113,8 @@ it.each([{ apps: null }, { items: [{}] }])("offers existing Retry for an unconfi
     const retry = await vi.waitFor(() => {
       const button = [...(section()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Try again");
       expect(button).toBeDefined();
-      return button!;
+      if (!button) throw new Error("Missing Try again button");
+      return button;
     });
     expect(section()?.textContent).toContain("Portal did not confirm the workspace app list.");
     expect(section()?.textContent).not.toContain("No apps are set");
@@ -162,7 +163,8 @@ it.each([false, true])("keeps the member catalog visible while a deliberate retr
     const retry = await vi.waitFor(() => {
       const button = [...(catalog()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Try again");
       expect(button).toBeDefined();
-      return button!;
+      if (!button) throw new Error("Missing Try again button");
+      return button;
     });
     expect(catalog()?.textContent).toContain("Fixture catalog unavailable");
     await act(() => { retry.click(); retry.click(); });

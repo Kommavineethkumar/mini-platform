@@ -26,7 +26,7 @@ vi.mock("./host", async (original) => ({
     world.fresh(method, path, body, init);
     const route = /^\/api\/v1\/portal\/([^/]+)(\/orgs\/[^/]+\/notifications\/[^/]+\/assigned-plan-[^/]+)$/.exec(path);
     if (!route || method !== "GET" || body !== undefined || init.cache !== "no-store") throw new Error("Unexpected exact notice request");
-    return world.request(decodeURIComponent(route[1]!), method, route[2]!, body);
+    return world.request(decodeURIComponent(need(route[1], "account")), method, need(route[2], "route"), body);
   } },
 }));
 vi.mock("@mini/sdk", async (original) => ({ ...await original<typeof import("@mini/sdk")>(), mini: {

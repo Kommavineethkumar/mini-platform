@@ -33,7 +33,7 @@ beforeEach(() => {
   fx.fresh.mockReset().mockImplementation(async (method: string, path: string, body?: unknown) => {
     if (!path.startsWith("/api/v1/portal/")) throw new Error("Unexpected Host request");
     const [, , , , account, ...route] = path.split("/");
-    const portalPath = "/" + route.join("/");
+    const portalPath = `/${route.join("/")}`;
     if (portalPath === "/orgs/org/handoffs/handoff") return { handoff: offer };
     if (portalPath === "/snapshots/evidence-1") return { snapshot: { id: "evidence-1", title: "Shared test log" }, content: "Exact shared test log", readOnly: true };
     if (portalPath === "/snapshots/evidence-2") return { snapshot: { id: "evidence-2", title: "Shared test log" }, content: "Second same-title log", readOnly: true };

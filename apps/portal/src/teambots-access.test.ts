@@ -333,7 +333,7 @@ it("adds a team bot once per deliberate action even before the button repaints",
   }
 });
 
-it.each([true, false])("keeps unsaved bot instructions on incidental close (Escape: %s)", async escape => {
+it.each([true, false])("keeps unsaved bot instructions on incidental close (Escape: %s)", async viaEscape => {
   const root = document.body.appendChild(document.createElement("div"));
   const close = vi.fn();
   const onSaved = vi.fn(async () => {});
@@ -351,7 +351,7 @@ it.each([true, false])("keeps unsaved bot instructions on incidental close (Esca
     await act(() => {
       field.value = text;
       field.dispatchEvent(new Event("input", { bubbles: true }));
-      if (escape) field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      if (viaEscape) field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       else x.click();
     });
     expect(close).not.toHaveBeenCalled();

@@ -3,6 +3,8 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { AssignmentNomineeReview } from "./sections/AssignmentNomineeReview";
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
+
 
 const search = vi.hoisted(() => vi.fn(async (_account: string, _order: string, _query: string) => ({
   people: [{ id: "teammate", name: "設計" }], hasMore: false,
@@ -89,7 +91,7 @@ it("keeps the first assignment check when the control is activated twice before 
   const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
   try {
     await act(() => render(<AssignmentNomineeReview account="fixture" order="fixture-order" />, root));
-    const input = root.querySelector("input")!;
+    const input = must(root.querySelector("input"), "input");
     await act(() => {
       input.value = "teammate";
       input.dispatchEvent(new Event("input", { bubbles: true }));

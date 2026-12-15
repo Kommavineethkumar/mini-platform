@@ -74,7 +74,7 @@ vi.mock("./host", async (orig) => {
   };
   return { ...host, mini: { ...host.mini, request: async (method: string, path: string, body?: unknown) => {
     const [, , , , account, ...route] = path.split("/");
-    return host.mini.portal.request(decodeURIComponent(account), method, "/" + route.join("/"), body);
+    return host.mini.portal.request(decodeURIComponent(account), method, `/${route.join("/")}`, body);
   } } };
 });
 
@@ -392,7 +392,7 @@ it.skipIf(process.env.MINI_MEMBERS_REAL_PORTAL !== "1")("joins accessible same-n
   const closed = new Promise<void>(done => { child.once("close", () => done()); });
   function api<T>(method: string, path: string, body?: unknown, token?: string): Promise<T> {
     return new Promise((done, fail) => {
-      const req = request({ host: "127.0.0.1", port, path: "/portal/v1" + path, method, headers: {
+      const req = request({ host: "127.0.0.1", port, path: `/portal/v1${path}`, method, headers: {
         "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}),
       } }, res => {
         let bytes = "";

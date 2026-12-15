@@ -7,6 +7,8 @@ import { act } from "preact/test-utils";
 import { AppSettings } from "./sections/AppSettings";
 import { ConfirmHost } from "./kitx";
 import { PortalError } from "./host";
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
+
 
 const ui = vi.hoisted(() => ({ apps:vi.fn(), config:vi.fn(), put:vi.fn(), org:"org_fixture", account:"fixture", workspaces:[] as {id:string; name:string; projects:{id:string; name:string}[]}[] }));
 vi.mock("./portal", async original => ({ ...await original<typeof import("./portal")>(), orgApps:ui.apps, appConfig:ui.config, putAppConfig:ui.put }));
@@ -271,7 +273,7 @@ describe("Portal app settings form", () => {
   });
 
   it.skipIf(!process.env.MINI_P193_URL)("keeps same-named projects on a disposable Portal separate", async () => {
-    const base = new URL(process.env.MINI_P193_URL!);
+    const base = new URL(must(process.env.MINI_P193_URL, "MINI_P193_URL"));
     expect(base.origin).toBe(`http://127.0.0.1:${base.port}`);
     expect(base.pathname).toBe("/portal/v1");
     const { MINI_P193_ADMIN:admin, MINI_P193_VIEWER:viewer, MINI_P193_ORG:org, MINI_P193_ENG:eng,

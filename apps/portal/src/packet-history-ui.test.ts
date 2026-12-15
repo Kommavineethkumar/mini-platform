@@ -52,7 +52,7 @@ beforeEach(() => {
   setAccount("reader-account"); fx.store.clear();
   fx.fresh.mockReset().mockImplementation(async (method: string, path: string, body?: unknown) => {
     const [, , , , account, ...route] = path.split("/");
-    return fx.request(decodeURIComponent(account), method, "/" + route.join("/"), body);
+    return fx.request(decodeURIComponent(account), method, `/${route.join("/")}`, body);
   });
   fx.request.mockReset().mockImplementation(async (_account: string, method: string, path: string) => {
     if (method !== "GET") throw new Error("History must never write.");
@@ -981,7 +981,7 @@ it("keeps older snapshots and pending pages out of a different filter", async ()
   });
   await act(async () => { render(h(Shared, {}), root); });
   await waitText("Alpha snapshot 0");
-  const more = button("Show older snapshots")!;
+  const more = need(button("Show older snapshots"), "older snapshots button");
   await act(async () => { more.click(); more.click(); });
   const select = whereSelect()!;
   await act(async () => {

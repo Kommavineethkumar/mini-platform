@@ -10,6 +10,8 @@ import { SessionProvider, useBoot } from "./session";
 import { defaultKind, jointToDecide, listingSub, listingTitle, pendingDevices, reasonError, totalWaiting, waitingLine } from "./approvalsQueue";
 import type { Device } from "./types";
 import type { JointRun } from "./jointRun";
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
+
 
 const state = vi.hoisted(() => ({
   listings: [] as unknown[], devices: [] as unknown[], agent: [] as unknown[], project: [] as unknown[],
@@ -59,7 +61,7 @@ vi.mock("./host", async (orig) => {
   };
   return { ...host, mini: { ...host.mini, request: async (method: string, path: string, body?: unknown) => {
     const [, , , , account, ...route] = path.split("/");
-    return host.mini.portal.request(decodeURIComponent(account), method, "/" + route.join("/"), body);
+    return host.mini.portal.request(decodeURIComponent(account), method, `/${route.join("/")}`, body);
   } } };
 });
 
@@ -140,7 +142,7 @@ describe("Approvals queue", () => {
     press("Send back");
     await findText("Say why, so they know what to change.");
     expect(state.posts).toHaveLength(0);
-    const input = root.querySelector<HTMLInputElement>('input[placeholder="Required when sending back"]')!;
+    const input = must(root.querySelector<HTMLInputElement>('input[placeholder="Required when sending back"]'), "send back reason input");
     act(() => { input.value = "Needs a privacy note"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     press("Send back");
     await vi.waitFor(() => expect(state.posts).toHaveLength(1));

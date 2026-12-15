@@ -5,6 +5,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { clearPortalGetCache, setAccount } from "./portal";
 import { WorkOrderHistory } from "./sections/WorkOrderHistory";
 
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
+
 const fx = vi.hoisted(() => ({ request: vi.fn(), read: vi.fn(), exchange: vi.fn() }));
 vi.mock("@mini/sdk", async orig => ({
   ...(await orig<object>()),
@@ -58,7 +60,7 @@ it("keeps the in-memory report draft when listing Refresh is attempted until int
   await vi.waitFor(() => expect(reportTitle()).not.toBeNull());
   const title = "Private draft still being written";
   await act(async () => {
-    const field = reportTitle()!;
+    const field = must(reportTitle(), "report title");
     field.value = title;
     field.dispatchEvent(new Event("input", { bubbles: true }));
     find("Refresh listing status")?.click();

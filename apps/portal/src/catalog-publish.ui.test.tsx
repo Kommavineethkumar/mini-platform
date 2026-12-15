@@ -4,6 +4,8 @@ import { act } from "preact/test-utils";
 import { beforeEach, expect, it, vi } from "vitest";
 import { Catalog } from "./sections/Catalog";
 import { setAccount } from "./portal";
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
+
 
 const fixture = vi.hoisted(() => ({ publish: vi.fn(), upload: vi.fn(), refreshBadges: vi.fn(), isAdmin: false, listings: vi.fn(), actor: "user-a", publishedSettings: vi.fn(), saveTemplate: vi.fn(), go: vi.fn() }));
 vi.mock("./session", () => ({ useSession: () => ({
@@ -203,14 +205,14 @@ it.each(["missing status", "lost reply"])("does not claim a Catalog publish succ
     await act(() => render(<Catalog />, root));
     await act(() => button("Publish…")?.click());
     await act(() => button("Use a file path")?.click());
-    const path = root.querySelector<HTMLInputElement>("input[placeholder='/path/to/app.minipkg']")!;
+    const path = must(root.querySelector<HTMLInputElement>("input[placeholder='/path/to/app.minipkg']"), "package path input");
     await act(() => { path.value = "/fixture/reviewed.minipkg"; path.dispatchEvent(new Event("input", { bubbles: true })); });
     if (outcome === "lost reply") {
       const id = [...root.querySelectorAll("label")].find(label => label.textContent === "Who gets it")?.htmlFor;
-      const audience = root.querySelector<HTMLSelectElement>(`select[id="${id}"]`)!;
+      const audience = must(root.querySelector<HTMLSelectElement>(`select[id="${id}"]`), "audience select");
       await act(() => { audience.value = "org"; audience.dispatchEvent(new Event("change", { bubbles: true })); });
     }
-    const publish = button("Publish")!;
+    const publish = must(button("Publish"), "Publish button");
     await act(async () => publish.click());
     await vi.waitFor(() => expect(root.textContent).toContain("Portal did not confirm this publication"));
     expect(root.querySelector('[role="dialog"]')).not.toBeNull();
