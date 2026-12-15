@@ -4,7 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { ConfirmHost, ToastHost } from "./kitx";
-import { setAccount } from "./portal";
+import { clearPortalGetCache, setAccount } from "./portal";
 import { Offboarding } from "./sections/Offboarding";
 
 const world = vi.hoisted(() => ({ calls: [] as string[], offboardWrites: [] as unknown[], peopleFails: false }));
@@ -36,6 +36,7 @@ const button = (label: string) => [...document.body.querySelectorAll("button")].
 const preview = () => document.body.querySelector('section[aria-label="What moves"]')?.textContent ?? "";
 
 async function openSheet() {
+  clearPortalGetCache();
   setAccount("acct");
   await act(async () => { render(<><ConfirmHost /><ToastHost /><Offboarding /></>, root); });
   await vi.waitFor(() => expect(button("Offboard…")).toBeTruthy());
@@ -122,6 +123,75 @@ it("reviews and submits the latest recipient and deadline changed before repaint
     confirm.click();
   });
   await vi.waitFor(() => expect(world.offboardWrites).toEqual([{ transferTo: "priya", at: undefined }]));
+});
+
+const offboardReview = () => [...document.body.querySelectorAll('[role="dialog"]')].find(d => d.textContent?.startsWith("Offboard Ines Ferreira?"));
+const finalOffboard = (label: string) => [...(offboardReview()?.querySelectorAll("button") ?? [])].find(b => b.textContent === label);
+const setOption = (select: HTMLSelectElement, value: string) => {
+  select.value = value;
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+};
+
+it("P3789 does not execute an elapsed time from a scheduled offboarding confirmation", async () => {
+  const start = new Date(2030, 10, 13, 12).getTime();
+  const initialDeadline = start + 3_600_000;
+  const tomorrow = new Date(start);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  tomorrow.setHours(18, 0, 0, 0);
+  let now = start;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+  try {
+    await openSheet();
+    await vi.waitFor(() => expect(preview()).toContain("1 device"));
+    const [when, recipient] = document.body.querySelectorAll<HTMLSelectElement>("select");
+    if (!when || !recipient) throw new Error("Missing offboarding choices");
+    await act(() => { setOption(when, "1h"); setOption(recipient, "priya"); });
+    await act(async () => { button("Schedule offboarding").click(); });
+    await vi.waitFor(() => expect(offboardReview()?.textContent).toContain("keeps access until"));
+    const oldSchedule = finalOffboard("Schedule offboarding");
+    if (!oldSchedule) throw new Error("Missing scheduled confirmation");
+    now = initialDeadline;
+    await act(async () => { oldSchedule.click(); });
+    expect(world.offboardWrites, "A reviewed future offboarding must not run at its expired deadline").toEqual([]);
+    const warning = [...document.body.querySelectorAll('[role="alert"]')].find(e => e.textContent?.includes("scheduled time has passed"));
+    expect(warning?.textContent).toContain("Choose a new time or select Now.");
+    expect(button("Schedule offboarding")?.disabled).toBe(true);
+    expect(button("Offboard now")).toBeUndefined();
+    expect(recipient.value).toBe("priya");
+    expect(when.value).toBe("1h");
+
+    await act(() => { setOption(when, "tomorrow"); oldSchedule.click(); });
+    expect(world.offboardWrites).toEqual([]);
+    await act(async () => { button("Schedule offboarding").click(); });
+    await vi.waitFor(() => expect(offboardReview()?.textContent).toContain("work moves to Priya Nair"));
+    const confirm = finalOffboard("Schedule offboarding");
+    if (!confirm) throw new Error("Missing fresh confirmation");
+    await act(async () => { confirm.click(); });
+    expect(world.offboardWrites).toEqual([{ transferTo: "priya", at: tomorrow.getTime() }]);
+  } finally { clock.mockRestore(); }
+});
+
+it("keeps the existing explicit immediate review for a still-future time within 90 seconds", async () => {
+  const start = new Date(2030, 10, 13, 12).getTime();
+  let now = start;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+  try {
+    await openSheet();
+    await vi.waitFor(() => expect(preview()).toContain("1 device"));
+    const [when, recipient] = document.body.querySelectorAll<HTMLSelectElement>("select");
+    if (!when || !recipient) throw new Error("Missing offboarding choices");
+    await act(() => { setOption(when, "1h"); });
+    now = start + 3_600_000 - 60_000;
+    await act(() => { setOption(recipient, "priya"); });
+    expect(button("Offboard now")).toBeTruthy();
+    await act(async () => { button("Offboard now").click(); });
+    await vi.waitFor(() => expect(offboardReview()?.textContent).toContain("loses access now"));
+    expect(world.offboardWrites).toEqual([]);
+    const confirm = finalOffboard("Offboard now");
+    if (!confirm) throw new Error("Missing immediate confirmation");
+    await act(async () => { confirm.click(); });
+    expect(world.offboardWrites).toEqual([{ transferTo: "priya", at: undefined }]);
+  } finally { clock.mockRestore(); }
 });
 
 it("rechecks an incomplete offboarding preview without losing the choices or sending changes", async () => {

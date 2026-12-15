@@ -68,6 +68,8 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
   const [busy, wrap] = useBusy();
   const review = useMemo(() => new AbortController(), [s.account, s.me.user.id, s.role, org, member.userId]);
   const confirming = useRef(false);
+  const retiredSchedule = useRef<number>();
+  const [, showRetiredSchedule] = useState<number>();
   useLayoutEffect(() => () => review.abort(), [review]);
   const close = () => { review.abort(); onClose(); };
   const current = () => !review.signal.aborted && api.getAccount() === s.account && can(s.role, "members.manage");
@@ -91,11 +93,13 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
     const person = chosen === undefined ? defaultRecipient : candidates.find(p => p.userId === chosen);
     const now = Date.now();
     const at = when === "custom" ? (custom ? new Date(custom).getTime() : NaN) : options.find(o => o.value === when)?.at ?? now;
-    return { to: person?.userId ?? "", toName: person?.name || person?.email || "", at,
-      bad: !person || Number.isNaN(at) || (when === "custom" && at < now - 60_000), sooner: at - now < 90_000 };
+    const scheduleExpired = when !== "now" && retiredSchedule.current === at;
+    return { to: person?.userId ?? "", toName: person?.name || person?.email || "", at, scheduleExpired,
+      bad: !person || scheduleExpired || Number.isNaN(at) || (when === "custom" && at < now - 60_000),
+      sooner: !scheduleExpired && at - now < 90_000 };
   };
   const { when, custom } = draft;
-  const { to, toName, at, bad, sooner } = selection(draft);
+  const { to, toName, at, bad, sooner, scheduleExpired } = selection(draft);
 
   const previewIncomplete = sources.data && [sources.data.people, sources.data.devices, sources.data.listings].includes(undefined);
   const checkingPreview = useRef(false);
@@ -105,7 +109,7 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
     try { await sources.reload(); } finally { checkingPreview.current = false; }
   };
 
-  const cards = sources.data ? offboardPreview(member, sources.data, { toName, when: sooner ? "as soon as you confirm" : `at ${fmtTime(at)}`, nameOf: s.nameOf }) : [];
+  const cards = sources.data ? offboardPreview(member, sources.data, { toName, when: scheduleExpired ? "after a new time is chosen" : sooner ? "as soon as you confirm" : `at ${fmtTime(at)}`, nameOf: s.nameOf }) : [];
 
   const submit = async () => {
     if (!current() || confirming.current) return;
@@ -114,6 +118,11 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
     confirming.current = true;
     try {
       if (!(await confirmDialog({ signal: review.signal, title: `Offboard ${member.name}?`, body: sooner ? `${member.name} loses access now, and their work moves to ${toName}.` : `${member.name} keeps access until ${fmtTime(at)}. Then their access ends and their work moves to ${toName}.`, confirmLabel: sooner ? "Offboard now" : "Schedule offboarding" })) || !current()) return;
+      if (!sooner && at <= Date.now()) {
+        retiredSchedule.current = at;
+        showRetiredSchedule(at);
+        return;
+      }
       const note = offboardDoneNote(member.name || member.email, sooner, fmtTime(at));
       const ok = await wrap(() => run({ signal: review.signal, done: sooner ? `${member.name} offboarded` : `Offboarding scheduled for ${fmtTime(at)}` }, () => api.offboardMember(org, member.userId, { transferTo: to, at: sooner ? undefined : at }), () => onDone(note)));
       if (ok && current()) close();
@@ -155,9 +164,10 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
       {when === "custom" && (
         <div>
           <DateTimeField label="Date and time" value={custom} onInput={custom => edit({ custom })} />
-          {custom && at < Date.now() - 60_000 && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>Pick a time in the future.</div>}
+          {custom && !scheduleExpired && at < Date.now() - 60_000 && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>Pick a time in the future.</div>}
         </div>
       )}
+      {scheduleExpired && <p role="alert">That scheduled time has passed. Choose a new time or select Now.</p>}
       {!bad && <Note icon="warn">{sooner ? `${member.name} loses access as soon as you confirm.` : `${member.name} keeps access until ${fmtTime(at)}.`}</Note>}
     </Sheet>
   );
