@@ -5,9 +5,9 @@ import { deriveCaps } from "./app/permissions";
 import { appBootSource } from "./app/runtime";
 import { runnableScript, sanitize } from "./app/sanitize";
 import { blueprint, partsOf } from "./blueprints";
-import { draftToManifest } from "./generate";
+import { appCapabilities, draftToManifest } from "./generate";
 import { createPreviewRuntime, type PreviewConfig, type PreviewEnv } from "./previewRuntime";
-import type { Draft } from "./types";
+import type { AppDraft, Draft } from "./types";
 import preactSrc from "../../node_modules/preact/dist/preact.min.umd.js?raw";
 import hooksSrc from "../../node_modules/preact/hooks/dist/hooks.umd.js?raw";
 import tokensCss from "../../node_modules/@mini/kit/src/tokens.css?raw";
@@ -23,6 +23,7 @@ export interface PreviewOptions {
 
 /** Everything the iframe needs to behave like the installed app, taken from the draft. */
 export function previewConfig(d: Draft, o: PreviewOptions): PreviewConfig {
+  if (d.app) return appPreviewConfig(d, d.app, o);
   const m = draftToManifest(d) as { actions?: { id: string; handler: "worker" | "ui" }[] };
   const fs = d.capabilities.find((c) => c.id === "host.fs");
   const net = d.capabilities.find((c) => c.id === "net.fetch");
@@ -39,6 +40,29 @@ export function previewConfig(d: Draft, o: PreviewOptions): PreviewConfig {
     handlers: Object.fromEntries((m.actions ?? []).map((a) => [a.id, a.handler])),
     viewCode: d.surfaces.includes("main") ? d.files.view : "",
     workerCode: d.files.worker,
+  };
+}
+
+/**
+ * An html app has no worker, view or blueprint actions: the config carries its page (`appHtml`) and the capabilities derived
+ * from it, the same ones its manifest asks for (generate.ts `appCapabilities`). The blueprint's files and `d.visual` are not read.
+ */
+function appPreviewConfig(d: Draft, app: AppDraft, o: PreviewOptions): PreviewConfig {
+  const caps = appCapabilities(app);
+  return {
+    app: { id: d.id, version: d.version },
+    theme: o.theme,
+    context: { workspace: o.workspace || "local:preview" },
+    caps: caps.map((c) => c.id),
+    hosts: caps.find((c) => c.id === "net.fetch")?.hosts ?? [],
+    fsMode: "r",
+    kv: o.kv ?? {},
+    endpointUp: o.endpointUp,
+    externalActions: [],
+    handlers: {},
+    viewCode: "",
+    workerCode: "",
+    appHtml: app.html,
   };
 }
 

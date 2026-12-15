@@ -17,7 +17,7 @@
 
 import { draftOf } from "./blueprints";
 import { review, type Review } from "./capabilities";
-import { draftToManifest } from "./generate";
+import { appCapabilities, draftToManifest } from "./generate";
 import { base64, installPackage } from "./package";
 import { previewConfig } from "./preview";
 import { previewRuntime, type PreviewApi, type PreviewConfig, type PreviewEnv } from "./previewRuntime";
@@ -233,6 +233,8 @@ function bootFixture(d: Draft, fixture: Pick<Fixture, "kv">, env: Partial<Previe
 }
 
 export function bootFixtureConfig(config: PreviewConfig, env: Partial<PreviewEnv> = {}): PreviewApi {
+  // An html app runs only as a page: replaying its blueprint's worker here would test code it does not ship.
+  if (config.appHtml !== undefined) fail("app.replay_in_frame", "An html app replays as its own page in a frame (its smoke run), not through the pretend SDK.");
   return previewRuntime(config, { post: () => {}, globals: {}, onMessage: () => {}, ...env });
 }
 
@@ -262,7 +264,7 @@ export async function freezeDraft(draft: Draft, author: string, fixtureRun: Fixt
   const errors = validateDraft(draft).filter((i) => i.severity === "error");
   if (errors.length) fail("draft.invalid", `Fix these first: ${errors.map((e) => e.message).join(" ")}`);
   if (!fixtureRun.passed) fail("fixture.failed", "Run the app on fixture data until every step passes, then submit.");
-  if (!draft.visual) fail("draft.not_installable", "Prepare the app in the visual studio so Builder can package it.");
+  if (!draft.visual && !draft.app) fail("draft.not_installable", "Prepare the app in the visual studio, or describe it, so Builder can package it.");
   const d = clone(draft);
   const bytes = installPackage(d);
   const r = readiness(d);
@@ -275,7 +277,8 @@ export async function freezeDraft(draft: Draft, author: string, fixtureRun: Fixt
     sha256: await sha256Hex(bytes),
     bytes,
     manifest: draftToManifest(d),
-    capabilities: clone(d.capabilities),
+    // What the package's manifest asks for: an html app's come from its page (deriveCaps), not the blueprint it started from.
+    capabilities: d.app ? appCapabilities(d.app) : clone(d.capabilities),
     fixtureRun: clone(fixtureRun),
     readiness: { score: r.score, label: r.label },
     draft: d,

@@ -76,6 +76,8 @@ export function connectPreview(frame: HTMLIFrameElement, channel: string, onEven
 /** Workshop runs worker steps in one temporary document so simulated storage survives between steps. */
 export async function runFixtureInFrame(config: PreviewConfig, fixture: Fixture, signal: AbortSignal) {
   signal.throwIfAborted();
+  // An html app has no worker steps to drive: its replay is the same smoke run its freeze was checked with.
+  if (config.appHtml !== undefined) return (await runSmokeInFrame(config.appHtml, signal)).run;
   if (!fixture.steps.length) return { fixture: fixture.name, passed: false, steps: [] };
 
   const channel = previewChannel();
