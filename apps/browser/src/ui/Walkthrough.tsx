@@ -273,6 +273,8 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
   const retrySavedRead = useRef<() => void>();
   const presenterBinding = useRef(currentWalkthroughBinding(true)).current;
   const [presentation, setPresentation] = useState<SavedWalkthrough | undefined>();
+  const [presentationRead, setPresentationRead] = useState<"failed" | "retrying">();
+  const retryPresentationRead = useRef<() => void>();
   const [presentationNote, setPresentationNote] = useState("");
   const [presentationFence, setPresentationFence] = useState<SavedPresentationFence>();
   const [presentationCanShowPresence, setPresentationCanShowPresence] = useState(false);
@@ -355,6 +357,25 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
     if (!presenterBinding) return;
     const binding = presenterBinding;
     let reading = false, failed = false;
+    let presentationReading = false, presentationFailed = false;
+    const loadPresentation = async () => {
+      if (!presentationCurrent(binding) || presentationReading) return;
+      presentationReading = true;
+      if (presentationFailed) setPresentationRead("retrying");
+      presentationFailed = false;
+      try {
+        const entry = await walkthroughResumeStore(mini.kv, binding, "presenter").read();
+        if (presentationCurrent(binding)) {
+          setPresentation(entry);
+          setPresentationRead(undefined);
+        }
+      } catch {
+        if (presentationCurrent(binding)) {
+          presentationFailed = true;
+          setPresentationRead("failed");
+        }
+      } finally { presentationReading = false; }
+    };
     const loadPendingShare = async () => {
       if (!presentationCurrent(binding) || reading) return;
       reading = true;
@@ -375,6 +396,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
       if (!sameWalkthroughBinding(binding, true)) {
         presentationScopeActive.current = false;
         setPresentation(undefined);
+        setPresentationRead(undefined);
         clearPresence();
         setPresentationCanShowPresence(false);
         setPresentationFence(undefined);
@@ -395,13 +417,17 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
         setPresentationNote("");
       }
     });
-    void walkthroughResumeStore(mini.kv, binding, "presenter").read().then(
-      (entry) => { if (presentationCurrent(binding)) setPresentation(entry); },
-      () => { /* The saved reference could not be checked locally. */ },
-    );
+    retryPresentationRead.current = () => { if (presentationFailed && !savedAction.current) void loadPresentation(); };
     retryPendingShareRead.current = () => { if (failed && !savedAction.current) void loadPendingShare(); };
+    void loadPresentation();
     void loadPendingShare();
-    return () => { presentationScopeActive.current = false; presence.current = undefined; retryPendingShareRead.current = undefined; off(); };
+    return () => {
+      presentationScopeActive.current = false;
+      presence.current = undefined;
+      retryPresentationRead.current = undefined;
+      retryPendingShareRead.current = undefined;
+      off();
+    };
   }, [presenterBinding]);
   async function changeSavedPresence(action: "join" | "beat" | "leave") {
     if (savedAction.current || busy) return;
@@ -920,6 +946,11 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
         </section> : <section aria-label="Unconfirmed walkthrough share">
           <Button disabled={savedBusy || busy} onClick={() => void checkPendingShare()}>Check recorded share</Button>
         </section>)}
+        {presentationRead === "retrying" && canConnect() && <p role="status">Reading the saved presentation…</p>}
+        {presentationRead === "failed" && canConnect() && <div>
+          <p role="alert">Couldn’t load your saved presentation from this device.</p>
+          <Button disabled={savedBusy || busy} onClick={() => retryPresentationRead.current?.()}>Retry saved presentation</Button>
+        </div>}
         {presentation && <section aria-label="Saved presentation" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)" }}>
           <span>Saved presentation from this project</span>
           <Button disabled={savedBusy || busy} onClick={() => void doPresentation("check")}>Check saved presentation</Button>

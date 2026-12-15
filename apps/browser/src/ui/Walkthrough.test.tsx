@@ -486,6 +486,55 @@ describe("presenter", () => {
     expect(savedWalkthroughs.size).toBe(1);
   });
 
+  it.each(["saved", "absent", "switched project", "dismissed"] as const)(
+    "recovers only the exact saved presenter marker after a failed local read (%s)", async outcome => {
+      const owner = JSON.stringify(["acct-a", "org-a", "ws-a", "project-a", "u-me"]);
+      const key = "browser.walkthrough.presenter.v1." + createHash("sha256").update(owner).digest("hex");
+      const saved = { v: 1, owner, room: "walkthrough-abc", presenter: "u-me", started: 12, savedAt: Date.now() };
+      if (outcome !== "absent") savedWalkthroughs.set(key, saved);
+      const get = need(localWalkthrough.get.getMockImplementation(), "local storage fixture");
+      let accesses = 0;
+      let release!: () => void;
+      const pending = new Promise<void>(resolve => { release = resolve; });
+      localWalkthrough.get.mockImplementation(async name => {
+        if (name === key) {
+          if (++accesses === 1) throw new Error("Fixture temporarily unreadable");
+          await pending;
+        }
+        return get(name);
+      });
+      try {
+        await open(); await flush();
+        expect(accesses).toBe(1);
+        const retry = button("Retry saved presentation");
+        expect(retry).toBeDefined();
+        expect(root.textContent).toContain("Couldn’t load your saved presentation from this device.");
+        expect(button("Check saved presentation")).toBeUndefined();
+        expect(button("Retry saved walkthrough")).toBeUndefined();
+        expect(button("Retry saved share check")).toBeUndefined();
+
+        await act(() => { retry?.click(); retry?.click(); });
+        await vi.waitFor(() => expect(accesses).toBe(2));
+        expect(root.textContent).toContain("Reading the saved presentation…");
+        if (outcome === "switched project") await changeContext({ ...originalContext, project: "another-fixture" });
+        if (outcome === "dismissed") await act(() => { press("Cancel"); render(null, root); });
+        await act(async () => { release(); await pending; });
+        await flush();
+
+        expect(button("Check saved presentation") !== undefined).toBe(outcome === "saved");
+        expect(button("Retry saved presentation")).toBeUndefined();
+        expect(root.textContent).not.toContain("Couldn’t load your saved presentation");
+        if (outcome === "saved" || outcome === "absent") expect(root.textContent).not.toContain("Reading the saved presentation…");
+        expect(localWalkthrough.get.mock.calls.filter(([name]) => name === key)).toEqual([[key, "ws-a"], [key, "ws-a"]]);
+        expect(checkWalkthrough).not.toHaveBeenCalled();
+        expect(readExactWalkthrough).not.toHaveBeenCalled();
+        expect(openRoom).not.toHaveBeenCalled();
+        expect(openTab).not.toHaveBeenCalled();
+        expect(localWalkthrough.compareExchange).not.toHaveBeenCalled();
+      } finally { release(); localWalkthrough.get.mockImplementation(get); }
+    },
+  );
+
   it.each(["same project", "switched project"] as const)("retries only the saved presenter share read (%s)", async (scope) => {
     const owner = JSON.stringify(["acct-a", "org-a", "ws-a", "project-a", "u-me"]);
     const key = `browser.walkthrough.share.v1.${createHash("sha256").update(owner).digest("hex")}`;
