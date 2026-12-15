@@ -177,6 +177,22 @@ export function receiveSystemApps(raw: unknown): boolean {
   return true;
 }
 
+/** Longest app name the failure line shows, so an odd name cannot fill the toast. */
+const FAILED_NAME_MAX = 60;
+
+/**
+ * The desktop could not open an OS application picked in the palette: `{name}`. Says so in plain words through `say`
+ * (the shell's toast; passed in so this bridge does not depend on the store). Never shows a path.
+ */
+export function receiveSystemAppFailed(raw: unknown, say: (text: string) => void): boolean {
+  if (!isObj(raw)) return false;
+  // Count characters, not UTF-16 units, so the cut never splits an emoji in an app's name.
+  const given = Array.from(typeof raw.name === "string" ? raw.name.trim() : "");
+  const name = given.length > FAILED_NAME_MAX ? `${given.slice(0, FAILED_NAME_MAX - 1).join("")}…` : given.join("");
+  say(name ? `Mini could not open ${name}.` : "Mini could not open that app.");
+  return true;
+}
+
 export function receiveMenubarShown(raw: unknown): boolean {
   if (!isObj(raw)) return false;
   const shown = raw.shown !== false;

@@ -393,6 +393,12 @@ pub fn system_apps_script(apps: &Value) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.systemApps && window.__MINI_SHELL__.systemApps({})", js_json(apps))
 }
 
+/// Tell the shell an OS application picked in the palette did not open: `window.__MINI_SHELL__.systemAppFailed({name})`.
+pub fn system_app_failed_script(name: &str) -> String {
+    let msg = json!({ "name": name });
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.systemAppFailed && window.__MINI_SHELL__.systemAppFailed({})", js_json(&msg))
+}
+
 /// Hand the glance model to a presenter (menu bar popover, notch island): `window.__MINI_SHELL__.glance(model)`.
 pub fn glance_script(model: &Value) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.glance && window.__MINI_SHELL__.glance({})", js_json(model))
@@ -1142,5 +1148,15 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
         assert!(mb.contains("menubarShown({") && mb.contains("\"shown\":true"));
         let cmd = app_menu_command_script("newTab");
         assert_eq!(cmd, "window.__MINI_SHELL__ && window.__MINI_SHELL__.appMenuCommand && window.__MINI_SHELL__.appMenuCommand(\"newTab\")");
+    }
+
+    #[test]
+    fn system_app_failed_script_passes_only_the_name_as_safe_json() {
+        assert_eq!(
+            system_app_failed_script("Calculator"),
+            "window.__MINI_SHELL__ && window.__MINI_SHELL__.systemAppFailed && window.__MINI_SHELL__.systemAppFailed({\"name\":\"Calculator\"})"
+        );
+        let odd = system_app_failed_script("a\"b</script>\u{2028}");
+        assert!(odd.contains("systemAppFailed({\"name\":\"a\\\"b") && !odd.contains('\u{2028}'), "{odd}");
     }
 }

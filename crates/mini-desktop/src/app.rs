@@ -283,6 +283,9 @@ pub(crate) enum UserEvent {
     DisplayOptions,
     /// A validated `mini://` link, to act on now (one that arrived during startup is held back until the shell can hear it).
     DeepLink(crate::deeplink::DeepLink),
+    /// An OS application picked in the palette started its launcher, but the launcher exited with an error. Holds the
+    /// app's name, for the shell to tell the person.
+    SystemAppFailed(String),
     /// Native 120Hz CEF surface lifecycle/bounds command.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     CefCmd(crate::cef_surface::CefUiCmd),
@@ -1161,8 +1164,17 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         }
                         ShellIpc::LaunchSystemApp { path } => {
                             native.hide_palette();
-                            if let Err(e) = crate::sysapps::launch_app(&path) {
+                            // The person picked this app by its name, so the failure names it the same way; with
+                            // no name the shell says "that app" in its own words.
+                            let name = crate::sysapps::app_name(std::path::Path::new(&path)).unwrap_or_default().to_string();
+                            let tx = proxy.clone();
+                            let failed_name = name.clone();
+                            let on_failed = move || {
+                                let _ = tx.send_event(UserEvent::SystemAppFailed(failed_name));
+                            };
+                            if let Err(e) = crate::sysapps::launch_app(&path, on_failed) {
                                 tracing::warn!("could not launch application: {}", e.message);
+                                native.run_in_shell(&scripts::system_app_failed_script(&name));
                             }
                         }
                         ShellIpc::ClipboardClear => native.clear_clipboard(),
@@ -1431,6 +1443,10 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 if let Some(open) = link.view_open() {
                     sink.emit(HostEvent::new("view.open", open));
                 }
+            }
+            Event::UserEvent(UserEvent::SystemAppFailed(name)) => {
+                tracing::warn!("application launcher exited with an error: {name}");
+                native.run_in_shell(&scripts::system_app_failed_script(&name));
             }
             Event::UserEvent(UserEvent::Screen { activated }) => {
                 if activated {

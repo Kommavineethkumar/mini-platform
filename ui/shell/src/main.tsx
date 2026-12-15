@@ -22,7 +22,7 @@ import "./frame/frames/tint/tint.css";
 import "./motion.css";
 import { App, preloadWindow } from "./App";
 import { previewPackId } from "./state/packPreview";
-import { focusView, init, isAuxiliaryWindow, isRuntimeWindow, openView, receivePopParams, viewsCameBack } from "./state/store";
+import { focusView, init, isAuxiliaryWindow, isRuntimeWindow, openView, receivePopParams, toast, viewsCameBack } from "./state/store";
 import { receiveScreenShared } from "./state/glanceSafeStore";
 import { isDesktop, parsePopBack, receiveWindowResult, receiveWindows } from "./state/popWindows";
 import { receiveMagnet } from "./state/magnet";
@@ -36,7 +36,7 @@ import { whenIdle } from "./state/idle";
 import { loadCommands, runCommandSoon, withCommands } from "./frame/commandsLoader";
 import {
   receiveAppMenuCommand, receiveClipboardHistory, receiveGlanceDispatch, receiveGlanceWatch, receiveMenubarShown,
-  receivePaletteDispatch, receivePaletteShown, receiveSystemApps, setPaletteDispatchHandler,
+  receivePaletteDispatch, receivePaletteShown, receiveSystemAppFailed, receiveSystemApps, setPaletteDispatchHandler,
 } from "./state/desktopBridge";
 
 // `?preview=<packId>`: the page a Themes gallery iframe loads. It draws that pack's chrome over fixture data and boots nothing else:
@@ -69,6 +69,7 @@ function bootShell() {
       paletteDispatch(m: unknown): boolean;
       clipboardHistory(m: unknown): boolean;
       systemApps(m: unknown): boolean;
+      systemAppFailed(m: unknown): boolean;
       menubarShown(m: unknown): boolean;
       appMenuCommand(id: unknown): boolean;
       glanceDispatch(m: unknown): boolean;
@@ -104,6 +105,7 @@ function bootShell() {
     paletteDispatch: receivePaletteDispatch,
     clipboardHistory: receiveClipboardHistory,
     systemApps: receiveSystemApps,
+    systemAppFailed: (m) => receiveSystemAppFailed(m, (text) => toast(text)),
     menubarShown: receiveMenubarShown,
     appMenuCommand: receiveAppMenuCommand,
     // The glance relay (state/glanceBoot.ts): a press in the menu bar popover or the notch island, and whether one is open.

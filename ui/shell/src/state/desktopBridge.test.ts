@@ -5,7 +5,7 @@ import { act } from "preact/test-utils";
 import {
   applyClipboardKeep, clearClipboardHistory, clipboardHeld, clipboardHistory, clipboardKeep, menubarSession, parseClipboard, shownClipboard, paletteSession, parseMenubarSnapshot,
   receiveAppMenuCommand, receiveClipboardHistory, receiveMenubarShown,
-  receivePaletteDispatch, receivePaletteShown, receiveSystemApps,
+  receivePaletteDispatch, receivePaletteShown, receiveSystemAppFailed, receiveSystemApps,
   setAppMenuHandler, setPaletteDispatchHandler, systemApps,
 } from "./desktopBridge";
 import { buildNativeAppMenu } from "./nativeAppMenu";
@@ -122,6 +122,28 @@ describe("desktopBridge lock redaction & receivers", () => {
       routines: 4,
       pendingApprovals: 1,
     });
+  });
+
+  it("tells the person in plain words when an OS app did not open, and ignores bad input", () => {
+    const say = vi.fn();
+    expect(receiveSystemAppFailed(null, say)).toBe(false);
+    expect(receiveSystemAppFailed("Calculator", say)).toBe(false);
+    expect(receiveSystemAppFailed(["Calculator"], say)).toBe(false);
+    expect(say).not.toHaveBeenCalled();
+
+    expect(receiveSystemAppFailed({ name: "Calculator" }, say)).toBe(true);
+    expect(say).toHaveBeenLastCalledWith("Mini could not open Calculator.");
+
+    expect(receiveSystemAppFailed({ name: 7 }, say)).toBe(true);
+    expect(say).toHaveBeenLastCalledWith("Mini could not open that app.");
+
+    expect(receiveSystemAppFailed({ name: "x".repeat(200) }, say)).toBe(true);
+    const long = say.mock.lastCall?.[0] as string;
+    expect(long.length).toBeLessThanOrEqual("Mini could not open .".length + 60);
+    expect(long.endsWith("….")).toBe(true);
+
+    receiveSystemAppFailed({ name: "😀".repeat(80) }, say);
+    expect(say).toHaveBeenLastCalledWith(`Mini could not open ${"😀".repeat(59)}….`);
   });
 
   it("receives system apps, palette dispatch, and app menu commands", () => {

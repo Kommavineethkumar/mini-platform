@@ -82,7 +82,7 @@ pub fn scan_dirs(dirs: &[(PathBuf, &str)]) -> Vec<SystemApp> {
             if !matched {
                 continue;
             }
-            let Some(stem) = path.file_stem().and_then(|s| s.to_str()).map(str::trim).filter(|s| !s.is_empty()) else {
+            let Some(stem) = app_name(&path) else {
                 continue;
             };
             let key = stem.to_ascii_lowercase();
@@ -94,6 +94,11 @@ pub fn scan_dirs(dirs: &[(PathBuf, &str)]) -> Vec<SystemApp> {
         }
     }
     by_name.into_values().collect()
+}
+
+/// The name a person knows an app by: its file name without the extension (`Calculator` for `Calculator.app`).
+pub fn app_name(path: &Path) -> Option<&str> {
+    path.file_stem().and_then(|s| s.to_str()).map(str::trim).filter(|s| !s.is_empty())
 }
 
 /// Validate a system app path before launching: must be an existing absolute `.app` (macOS), `.desktop` (Linux)
@@ -129,54 +134,75 @@ pub fn validate_app_path_in(raw: &str, roots: &[PathBuf]) -> MiniResult<PathBuf>
     Ok(canon)
 }
 
-/// Launch a validated OS application without invoking a shell.
-pub fn launch_app(raw: &str) -> MiniResult<()> {
+/// Launch a validated OS application without invoking a shell. An error means nothing was started. The launcher
+/// (`open -a`, `gtk-launch`) can still fail after it starts, so `on_failed` is called, from another thread, when it
+/// exits with an error and no other launcher manages either.
+pub fn launch_app(raw: &str, on_failed: impl FnOnce() + Send + 'static) -> MiniResult<()> {
     let path = validate_app_path(raw)?;
     #[cfg(target_os = "macos")]
     {
-        let mut child = std::process::Command::new("open")
-            .arg("-a")
-            .arg(&path)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .map_err(|e| MiniError::internal(format!("Could not launch app: {e}")))?;
-        std::thread::spawn(move || { let _ = child.wait(); });
-        Ok(())
+        run_launchers(vec![("open", vec!["-a".to_string(), path.to_string_lossy().to_string()])], on_failed)
     }
     #[cfg(target_os = "linux")]
     {
-        let mut last_error = None;
-        for (program, args) in linux_launchers(&path) {
-            match std::process::Command::new(program)
-                .args(args)
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn()
-            {
-                Ok(mut child) => {
-                    std::thread::spawn(move || { let _ = child.wait(); });
-                    return Ok(());
-                }
-                Err(e) => last_error = Some(e),
-            }
-        }
-        Err(MiniError::internal(format!(
-            "Could not launch app: {}",
-            last_error.map_or_else(|| "no launcher found".to_string(), |e| e.to_string())
-        )))
+        run_launchers(linux_launchers(&path), on_failed)
     }
     #[cfg(windows)]
     {
+        // `open_path` answers once Windows has taken the shortcut, so there is no later exit to watch.
+        drop(on_failed);
         crate::win::open_path(&path).map_err(|e| MiniError::internal(format!("Could not launch app: {e}")))
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     {
-        let _ = path;
+        let _ = (path, on_failed);
         Err(MiniError::internal("OS app launching is not implemented on this platform."))
     }
+}
+
+/// Start the first launcher that spawns, then wait for it off the main thread. One that exits with an error hands over
+/// to the next (a Linux desktop id that `gtk-launch` does not know may still open with `gio`); `on_failed` runs once
+/// none is left.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn run_launchers(launchers: Vec<(&'static str, Vec<String>)>, on_failed: impl FnOnce() + Send + 'static) -> MiniResult<()> {
+    let mut rest = launchers.into_iter();
+    let mut child = spawn_next(&mut rest).map_err(|e| {
+        MiniError::internal(format!(
+            "Could not launch app: {}",
+            e.map_or_else(|| "no launcher found".to_string(), |e| e.to_string())
+        ))
+    })?;
+    std::thread::spawn(move || loop {
+        if child.wait().is_ok_and(|status| status.success()) {
+            return;
+        }
+        match spawn_next(&mut rest) {
+            Ok(next) => child = next,
+            Err(_) => return on_failed(),
+        }
+    });
+    Ok(())
+}
+
+/// Spawn the next launcher that exists, quietly; `Err` holds the last spawn error, if any launcher was tried.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn spawn_next(
+    launchers: &mut impl Iterator<Item = (&'static str, Vec<String>)>,
+) -> Result<std::process::Child, Option<std::io::Error>> {
+    let mut last_error = None;
+    for (program, args) in launchers {
+        match std::process::Command::new(program)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+        {
+            Ok(child) => return Ok(child),
+            Err(e) => last_error = Some(e),
+        }
+    }
+    Err(last_error)
 }
 
 /// Launchers to try in order on Linux, each with its arguments: `gtk-launch` wants the desktop id, the others want
@@ -256,5 +282,48 @@ mod tests {
         assert_eq!(order, ["gtk-launch", "gio", "xdg-open"]);
         assert_eq!(launchers[0].1, ["calc"]);
         assert_eq!(launchers[1].1, ["launch", "/usr/share/applications/calc.desktop"]);
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+    #[test]
+    fn launching_outside_the_app_folders_fails_at_once_and_starts_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        #[cfg(target_os = "macos")]
+        let stray = dir.path().join("Stray.app");
+        #[cfg(target_os = "linux")]
+        let stray = dir.path().join("Stray.desktop");
+        #[cfg(windows)]
+        let stray = dir.path().join("Stray.lnk");
+        #[cfg(target_os = "macos")]
+        std::fs::create_dir_all(&stray).unwrap();
+        #[cfg(not(target_os = "macos"))]
+        std::fs::write(&stray, b"").unwrap();
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        assert!(launch_app(&stray.to_string_lossy(), move || tx.send(()).unwrap()).is_err());
+        assert!(rx.try_recv().is_err());
+        assert_eq!(app_name(&stray), Some("Stray"));
+    }
+
+    /// The callback sends when the launch failed; a launch that succeeds drops it unsent, which hangs up the channel.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    fn launch_outcome(launchers: Vec<(&'static str, Vec<String>)>) -> Result<(), std::sync::mpsc::RecvTimeoutError> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        run_launchers(launchers, move || tx.send(()).unwrap()).unwrap();
+        rx.recv_timeout(std::time::Duration::from_secs(10))
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_launcher_that_exits_with_an_error_is_reported_after_the_last_one() {
+        assert_eq!(launch_outcome(vec![("false", vec![])]), Ok(()));
+        assert_eq!(
+            launch_outcome(vec![("false", vec![]), ("true", vec![])]),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+        );
+        assert_eq!(
+            launch_outcome(vec![("true", vec![])]),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+        );
     }
 }
