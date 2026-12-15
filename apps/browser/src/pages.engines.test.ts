@@ -51,6 +51,7 @@ const P = await import("./pages");
 const S = await import("./state");
 const R = await import("./engines/registry");
 const O = await import("./engines/offscreen");
+const L = await import("./live");
 import type { EngineInfo } from "./engines/model";
 
 const sys: EngineInfo = { id: "system", family: "webkit", label: "System", builtIn: true, installed: true, downloaded: true, available: true };
@@ -312,6 +313,17 @@ describe("adapter selection", () => {
     await P.closePage("a");
     expect(O.surfaceOf("wv1")).toBeUndefined();
     expect(wv.close).toHaveBeenCalledWith("wv1");
+  });
+
+  it("drops a page's waiting dialog when the engine went away, so no card is left that nobody can answer", async () => {
+    useEngines(chr.id);
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(O.surfaceOf("wv1")).toBeDefined());
+    evHandler!({ type: "webview.event", id: "wv1", event: "dialog", requestId: "rq_1", kind: "beforeunload", message: "" });
+    await vi.waitFor(() => expect(L.promptsOf("a")).toHaveLength(1));
+    evHandler!({ type: "webview.event", id: "wv1", event: "loadError", crashed: true, reason: "helper_restarted", promptsDropped: 1, error: "The browser engine restarted to recover. Reloading restores this page." });
+    expect(L.promptsOf("a")).toHaveLength(0);
+    expect(P.pages.value.a?.failed).toContain("restarted");
   });
 });
 

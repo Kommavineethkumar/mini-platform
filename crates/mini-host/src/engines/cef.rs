@@ -1229,11 +1229,9 @@ impl CefTab {
     /// Drops every request a person could still answer for this page. Called whenever the engine's side of the dialogs
     /// is gone (the page was closed, put to sleep, or its helper died). Dropping them ends their backstop timers and makes
     /// a late answer from the app come back as "not found". The helper cancels the held callbacks itself when it closes
-    /// the browser, so the page's script is released too.
-    fn forget_prompts(&self) {
-        if let Some(auto) = &self.auto {
-            auto.take_all();
-        }
+    /// the browser, so the page's script is released too. Returns how many were dropped.
+    fn forget_prompts(&self) -> usize {
+        self.auto.as_ref().map_or(0, |auto| auto.take_all().len())
     }
 }
 
@@ -1807,16 +1805,20 @@ impl CefRuntime {
         let _ = tx.send(outcome);
     }
 
-    /// Fails every request that is waiting on the helper that just went away.
-    fn fail_pending_requests(&self) {
+    /// Fails every request that is waiting on the helper that just went away. Returns how many there were.
+    fn fail_pending_requests(&self) -> usize {
         let waiting: Vec<_> = self.pending.lock().unwrap_or_else(|e| e.into_inner()).drain().collect();
+        let n = waiting.len();
         for (_, tx) in waiting {
             let _ = tx.send(Err(helper_gone_error()));
         }
+        n
     }
 
     /// Called when `MiniCefHelper` disconnects unexpectedly: clears dead handle and marks live tabs hibernated so
-    /// subsequent user interactions transparently respawn the helper instead of hanging forever.
+    /// subsequent user interactions transparently respawn the helper instead of hanging forever. It is logged as a
+    /// warning, and every tab that was on screen or had a dialog or request waiting is told, so no card is left that
+    /// nobody can answer.
     fn on_helper_disconnected(&self, dead: &Arc<HelperProc>) {
         dead.alive.store(false, Ordering::Relaxed);
         let cleared = {
@@ -1831,10 +1833,11 @@ impl CefRuntime {
         if !cleared {
             return;
         }
-        self.fail_pending_requests();
+        let failed_requests = self.fail_pending_requests();
         self.crash_recoveries.fetch_add(1, Ordering::Relaxed);
         let presenter = self.presenter();
-        let affected: Vec<(String, String, bool)> = {
+        // (tab id, app id, was on screen, how many of its dialogs and requests were dropped)
+        let affected: Vec<(String, String, bool, usize)> = {
             let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
             let live_ids: Vec<String> = pool.live_ids.drain().collect();
             pool.inspected_ids.clear();
@@ -1843,29 +1846,39 @@ impl CefRuntime {
                 let app_sym = if let Some(t) = pool.tabs.get_mut(&id) {
                     // The helper held the engine's side of every open dialog, so none can be answered any more. A late
                     // answer from the app then gets "not found", which is the truth.
-                    t.forget_prompts();
+                    let dropped = t.forget_prompts();
                     t.lifecycle = TabLifecycle::Hibernated;
                     t.loading = false;
                     t.inspected = false;
-                    Some((t.app_id, t.visible))
+                    Some((t.app_id, t.visible, dropped))
                 } else {
                     None
                 };
-                if let Some((sym, vis)) = app_sym {
-                    out.push((id, pool.resolve(sym).to_owned(), vis));
+                if let Some((sym, vis, dropped)) = app_sym {
+                    out.push((id, pool.resolve(sym).to_owned(), vis, dropped));
                 }
             }
             self.live_count.store(0, Ordering::Relaxed);
             out
         };
+        let exit = dead.child.lock().unwrap_or_else(|e| e.into_inner()).as_mut().and_then(|c| c.try_wait().ok().flatten());
+        let dropped_prompts: usize = affected.iter().map(|a| a.3).sum();
+        tracing::warn!(
+            exit = %exit.map_or_else(|| "still running or unknown".to_owned(), |s| s.to_string()),
+            pages = affected.len(),
+            dropped_prompts,
+            failed_requests,
+            "the CEF helper went away; its pages were put to sleep and will start again when used"
+        );
         if let Some(p) = presenter {
-            for (id, _, _) in &affected {
+            for (id, ..) in &affected {
                 p.close_surface(id);
             }
         }
         if let Some(state) = self.state.get().and_then(Weak::upgrade) {
-            for (id, app_id, was_visible) in affected {
-                if was_visible {
+            for (id, app_id, was_visible, dropped) in affected {
+                // A hidden page with nothing waiting comes back quietly when it is next shown, so it is not told.
+                if was_visible || dropped > 0 {
                     state.emit(
                         Event::new(
                             "webview.event",
@@ -1874,6 +1887,7 @@ impl CefRuntime {
                                 "event": "loadError",
                                 "crashed": true,
                                 "reason": "helper_restarted",
+                                "promptsDropped": dropped,
                                 "error": "The browser engine restarted to recover. Reloading restores this page."
                             }),
                         )
@@ -2133,7 +2147,9 @@ impl CefRuntime {
                     // tiny). That is accepted: the helper's `ls_on_before_close` cancels held dialogs by page id too, so
                     // the revived page's script is released with "no" on that side and dropping its requests here keeps
                     // both sides agreeing. Nothing is left waiting with no card, and a late answer gets "not found".
-                    "closed" => t.forget_prompts(),
+                    "closed" => {
+                        t.forget_prompts();
+                    }
                     _ => {}
                 }
                 t.app_id
@@ -4321,6 +4337,25 @@ mod tests {
             let helper = rig.helper.clone();
             rig.rt.on_helper_disconnected(&helper);
             assert_eq!(auto.pending_of(PromptKind::Dialog), 0, "a dead helper holds nothing");
+        }
+
+        #[tokio::test]
+        async fn a_dead_helper_tells_every_page_that_lost_a_waiting_dialog_even_a_hidden_one() {
+            let mut rig = rig();
+            let request = raise(&mut rig, 1, "confirm");
+            rig.rt.pool.lock().unwrap().tabs.get_mut("cef_1").unwrap().visible = false;
+            // A hidden page with nothing waiting is not told: it comes back quietly when shown.
+            put_tab(&rig.rt, "cef_2", TabLifecycle::Live);
+            rig.rt.pool.lock().unwrap().tabs.get_mut("cef_2").unwrap().visible = false;
+            let helper = rig.helper.clone();
+            rig.rt.on_helper_disconnected(&helper);
+            let ev = app_event(&mut rig).expect("the page that lost its dialog is told");
+            assert_eq!((ev.payload["id"].as_str(), ev.payload["event"].as_str()), (Some("cef_1"), Some("loadError")));
+            assert_eq!((ev.payload["reason"].as_str(), ev.payload["promptsDropped"].as_u64()), (Some("helper_restarted"), Some(1)));
+            assert!(app_event(&mut rig).is_none(), "the quiet hidden page is not told");
+            let late = answer(&rig, &request, true, None).await.unwrap().unwrap_err();
+            assert_eq!(late.code, ErrorCode::NotFound);
+            assert_eq!(rig.rt.pool.lock().unwrap().tabs["cef_2"].lifecycle, TabLifecycle::Hibernated);
         }
 
         #[tokio::test]

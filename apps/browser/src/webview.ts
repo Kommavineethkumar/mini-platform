@@ -36,6 +36,8 @@ export interface WebviewEvent {
   multiple?: boolean; accept?: string[];
   /** `console` (errors only, at most one a second). */
   seq?: number; level?: string;
+  /** `loadError` when the engine went away (reason `helper_restarted`): `crashed`, and how many of the page's dialogs and requests it dropped. */
+  crashed?: boolean; promptsDropped?: number;
 }
 
 /**

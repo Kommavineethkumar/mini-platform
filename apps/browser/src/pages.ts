@@ -2717,7 +2717,11 @@ function onEvent(e: WebviewEvent) {
       queuePrompt(p);
       break;
     }
-    case "loadError": setPage(tabId, { loading: false, failed: e.error || e.message || "The page could not load." }); break;
+    case "loadError":
+      // The engine went away: whatever the page was asking can no longer be answered, so its cards go too.
+      if (e.crashed) dropTabPrompts(tabId);
+      setPage(tabId, { loading: false, failed: e.error || e.message || "The page could not load." });
+      break;
     case "hibernated": {
       // The host's memory governor closed this hidden page to free RAM. Show the tab as sleeping (discarded), like one the
       // tab manager put to sleep, so it reloads when shown instead of passing for live. The shown tab is never hibernated.
