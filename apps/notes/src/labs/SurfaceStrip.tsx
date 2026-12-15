@@ -4,7 +4,7 @@
 import { Button, Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { alsoOnLine, surfaceTargets } from "@mini/types/oneSurface";
 import type { NoteView } from "../core";
-import { BOARD_APP, CANVAS_APP, NOTES_APP, TOO_LONG, tooLongForSticky } from "../surface";
+import { BOARD_APP, type CANVAS_APP, NOTES_APP, TOO_LONG, tooLongForSticky } from "../surface";
 import type { Sel } from "../ui/types";
 import type { Surface } from "./useSurface";
 

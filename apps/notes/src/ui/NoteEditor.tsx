@@ -1,7 +1,7 @@
 // The editor pane: a note in Trash (read only), the empty state with its starters, or the open note with its toolbar, the
 // labs' strips, History, the text (write / split / preview), backlinks and the status bar. It holds no state of its own:
 // App.tsx owns the note, the save queue and the refs, and hands them down as `NoteEditorProps`.
-import { mini } from "@mini/sdk";
+import type { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { api } from "../api";
 import { RewindLookPanel } from "../RewindLookPanel";

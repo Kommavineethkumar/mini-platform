@@ -66,10 +66,10 @@ describe("Examples", () => {
   it("Failed only appears only when something failed", async () => {
     const t = await open();
     expect(t.ui.q('button[role="switch"]')).toBeNull();
-    await click(t.ui.q('button[aria-label="Run one"]')!);
+    await click(t.ui.q('button[aria-label="Run one"]'));
     await settle();
     expect(t.ui.q('button[role="switch"]')).toBeNull();
-    await click(t.ui.q('button[aria-label="Run boom"]')!);
+    await click(t.ui.q('button[aria-label="Run boom"]'));
     await settle();
     expect(t.ui.q('button[role="switch"]')).not.toBeNull();
   });
@@ -79,7 +79,7 @@ describe("Examples", () => {
     expect(t.ui.q('button[aria-label="Inspect result of one"]')).toBeNull();
     expect(t.ui.q('button[aria-label="Run one"]')).not.toBeNull();
     expect(t.ui.qa("tbody button:disabled")).toHaveLength(0);
-    await click(t.ui.q('button[aria-label="Run one"]')!);
+    await click(t.ui.q('button[aria-label="Run one"]'));
     await settle();
     expect(t.ui.q('button[aria-label="Inspect result of one"]')).not.toBeNull();
   });

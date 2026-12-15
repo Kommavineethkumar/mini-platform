@@ -4,7 +4,7 @@ import { Session } from "../src/core/session";
 import { RAW_ID } from "../src/core/views";
 import { defaultView, Pane } from "../src/ui/Pane";
 import { MAX_PANES, pushPane, type PaneState } from "../src/ui/panes";
-import { click, fakeServices, menuItem, mount, settle } from "./ui-helpers";
+import { click, fakeServices, menuItem, mount, must, settle } from "./ui-helpers";
 
 const noop = () => {};
 let current: ReturnType<typeof mount> | undefined;
@@ -86,12 +86,12 @@ describe("pane head and tabs", () => {
     expect(all.length).toBeGreaterThanOrEqual(8);
     showPane(services, [{ a: 1 }]);
     await settle();
-    const tabs = () => current!.qa('[role="tab"]').map((t) => t.textContent);
+    const tabs = () => must(current).qa('[role="tab"]').map((t) => t.textContent);
     expect(tabs().length).toBeLessThanOrEqual(5);
     const hidden = all.filter((t) => !tabs().includes(t));
     expect(hidden.length).toBeGreaterThan(0);
-    const pick = hidden[hidden.length - 1]!;
-    click(current!.q('button[aria-label="More views"]')!);
+    const pick = must(hidden[hidden.length - 1], "a folded view");
+    click(must(current).q('button[aria-label="More views"]'));
     click(menuItem(pick));
     await settle();
     expect(selectedTab()).toBe(pick);
@@ -108,16 +108,16 @@ describe("pane head and tabs", () => {
     };
     show(1);
     await settle();
-    click(current!.q('.mo-pane-head button[aria-label="More"]')!);
+    click(must(current).q('.mo-pane-head button[aria-label="More"]'));
     expect(menuItem("Keep this pane open")).not.toBeUndefined();
     expect(menuItem("Close other panes")).toBeUndefined();
-    current!.unmount();
+    must(current).unmount();
     show(2);
     await settle();
-    click(current!.q('.mo-pane-head button[aria-label="More"]')!);
+    click(must(current).q('.mo-pane-head button[aria-label="More"]'));
     click(menuItem("Close other panes"));
     expect(closedOthers).toBe(1);
-    expect(current!.q('.mo-pane-head button[aria-label="Close pane"]')).not.toBeNull();
+    expect(must(current).q('.mo-pane-head button[aria-label="Close pane"]')).not.toBeNull();
   });
 });
 

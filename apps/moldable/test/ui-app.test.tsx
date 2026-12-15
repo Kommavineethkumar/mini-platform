@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act } from "preact/test-utils";
 import { FIRST_SCRIPT } from "../src/core/samples";
 import { App } from "../src/ui/App";
-import { click, fakeServices, key, menuItem, mount, settle } from "./ui-helpers";
+import { click, fakeServices, key, menuItem, mount, must, settle } from "./ui-helpers";
 
 let current: ReturnType<typeof mount> | undefined;
 afterEach(() => current?.unmount());
@@ -91,12 +91,12 @@ describe("errors", () => {
     const { services } = await open("null.x");
     runKey();
     await settle();
-    click(current!.q('.mo-debugger button[aria-label="More"]')!);
+    click(must(current).q('.mo-debugger button[aria-label="More"]'));
     click(menuItem("Copy error"));
     await settle();
     expect(services.copy).toHaveBeenCalledWith(expect.stringContaining("Cannot read properties of null"));
     expect(current!.q('.mo-sr[role="status"]')!.textContent).toBe("Copied.");
-    expect(current!.byText(".mo-debugger button", "Run again")).toBeUndefined();
+    expect(must(current).byText(".mo-debugger button", "Run again")).toBeUndefined();
     runKey();
     await settle();
     expect(current!.q('[role="alert"]')).not.toBeNull();
@@ -104,28 +104,28 @@ describe("errors", () => {
 
   it("Print and Clear live in the toolbar's More", async () => {
     await open('print("hello"); 1 + 1');
-    const toolbar = () => current!.q(".mo-toolbar")!;
+    const toolbar = () => must(must(current).q(".mo-toolbar"));
     const buttons = () => [...toolbar().querySelectorAll<HTMLElement>("button")];
     expect(buttons().map((b) => b.textContent)).not.toContain("Print");
     expect(buttons().map((b) => b.textContent)).not.toContain("Clear");
     expect(buttons().filter((b) => (b as HTMLButtonElement).disabled)).toHaveLength(0);
-    click(toolbar().querySelector<HTMLElement>('button[aria-label="More"]')!);
+    click(toolbar().querySelector<HTMLElement>('button[aria-label="More"]'));
     expect(menuItem("Clear result")).toBeUndefined();
     click(menuItem("Run and print"));
     await settle();
-    expect(current!.q(".mo-printed")!.textContent).toBe("hello");
-    click(toolbar().querySelector<HTMLElement>('button[aria-label="More"]')!);
+    expect(must(must(current).q(".mo-printed")).textContent).toBe("hello");
+    click(toolbar().querySelector<HTMLElement>('button[aria-label="More"]'));
     click(menuItem("Clear result"));
     await settle();
-    expect(current!.q(".mo-result")).toBeNull();
+    expect(must(current).q(".mo-result")).toBeNull();
     key(editor(), "p", { ctrlKey: true });
     await settle();
-    expect(current!.q(".mo-printed")!.textContent).toBe("hello");
+    expect(must(must(current).q(".mo-printed")).textContent).toBe("hello");
   });
 
   it("Variables shows a count only above 0", async () => {
     await open("const a = 1; a");
-    const summary = () => current!.q(".mo-vars summary")!.textContent;
+    const summary = () => must(must(current).q(".mo-vars summary")).textContent;
     expect(summary()).toBe("Variables");
     runKey();
     await settle();
@@ -159,7 +159,7 @@ describe("inspector dock", () => {
     expect(panes()).toHaveLength(2);
     expect(panes()[1]!.getAttribute("aria-label")).toContain("1: { a }");
 
-    click(panes()[1]!.querySelector<HTMLElement>('button[aria-label="More"]')!);
+    click(must(panes()[1]).querySelector<HTMLElement>('button[aria-label="More"]'));
     click(menuItem("Keep this pane open"));
     key(rows(0)[0]!, "Enter");
     await settle();
@@ -180,13 +180,13 @@ describe("inspector dock", () => {
 
   it("the dock head has no second Hide inspector", async () => {
     await openRaw();
-    expect(current!.q(".mo")!.getAttribute("data-layout")).toBe("right");
-    expect(current!.qa('button[aria-label="Hide inspector"]')).toHaveLength(1);
-    expect(current!.q('.mo-dock-head button[aria-label="Hide inspector"]')).toBeNull();
-    click(current!.q('button[aria-label="Hide inspector"]')!);
+    expect(must(must(current).q(".mo")).getAttribute("data-layout")).toBe("right");
+    expect(must(current).qa('button[aria-label="Hide inspector"]')).toHaveLength(1);
+    expect(must(current).q('.mo-dock-head button[aria-label="Hide inspector"]')).toBeNull();
+    click(must(current).q('button[aria-label="Hide inspector"]'));
     await settle();
-    expect(current!.q(".mo-dock")).toBeNull();
-    expect(current!.q('button[aria-label="Show inspector"]')).not.toBeNull();
+    expect(must(current).q(".mo-dock")).toBeNull();
+    expect(must(current).q('button[aria-label="Show inspector"]')).not.toBeNull();
   });
 
   it("is a full layer with Back on narrow containers, and the surface is hidden behind it", async () => {

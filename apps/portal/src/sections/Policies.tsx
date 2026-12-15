@@ -152,7 +152,7 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <span class="muted" role="status" style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-15)", fontSize: "var(--fs-sm)" }}>
-          <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: "50%", flex: "none", background: pending ? "var(--warn)" : published ? "var(--ok)" : "var(--faint)" }} />
+          <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: "var(--r-round)", flex: "none", background: pending ? "var(--warn)" : published ? "var(--ok)" : "var(--faint)" }} />
           {published ? `Published v${published.version}${published.publishedAt ? ` · ${fmtTime(published.publishedAt)}` : ""}` : "Not published · defaults apply"}
           {pending ? ` · Draft: ${plural(changes.length, "change")}` : ""}
           {dirty ? " · Unsaved edits" : ""}

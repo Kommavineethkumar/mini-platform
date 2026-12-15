@@ -148,11 +148,11 @@ describe("Notebook", () => {
     expect(count()).toBe(4);
     const second = () => t.ui.qa("section.sf-snip")[1];
     const before = second().getAttribute("aria-label");
-    await click(second().querySelector<HTMLElement>('button[aria-label="More"]')!);
+    await click(second().querySelector<HTMLElement>('button[aria-label="More"]'));
     await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Move up")!);
     expect(t.ui.qa("section.sf-snip")[0].querySelector("pre, .mo-editor, textarea")).not.toBeNull();
     expect(before).toContain("snippet 2");
-    await click(t.ui.qa("section.sf-snip")[0].querySelector<HTMLElement>('button[aria-label="More"]')!);
+    await click(t.ui.qa("section.sf-snip")[0].querySelector<HTMLElement>('button[aria-label="More"]'));
     await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Delete snippet")!);
     expect(count()).toBe(3);
   });
@@ -161,7 +161,7 @@ describe("Notebook", () => {
     const t = await open();
     await click(t.ui.byText('[role="option"]', "Welcome"));
     const snips = () => t.ui.qa("section.sf-snip");
-    const openMenu = (i: number) => click(snips()[i]!.querySelector<HTMLElement>('button[aria-label="More"]')!);
+    const openMenu = (i: number) => click(snips()[i]!.querySelector<HTMLElement>('button[aria-label="More"]'));
     await openMenu(0);
     expect(menuItem("Move up")).toBeUndefined();
     expect(menuItem("Move down")).not.toBeUndefined();
@@ -188,13 +188,13 @@ describe("Notebook", () => {
   it("exports markdown through copy and imports it as a new page", async () => {
     const t = await open();
     await click(t.ui.byText('[role="option"]', "Orders"));
-    await click(t.ui.q('article .sf-toolbar button[aria-label="More"]')!);
-    await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Copy as markdown")!);
+    await click(t.ui.q('article .sf-toolbar button[aria-label="More"]'));
+    await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Copy as markdown"));
     await settle();
     expect(t.services.copy).toHaveBeenCalledWith(expect.stringContaining("# Orders"));
     expect(t.ui.host.textContent).toContain("Copied the page as markdown.");
-    await click(t.ui.q('article .sf-toolbar button[aria-label="More"]')!);
-    await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Import markdown…")!);
+    await click(t.ui.q('article .sf-toolbar button[aria-label="More"]'));
+    await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Import markdown…"));
     typeInto(document.querySelector('[role="dialog"] textarea')!, "# Imported\n\nHello");
     await click([...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].find((b) => b.textContent === "Import as new page")!);
     await settle();
@@ -205,7 +205,7 @@ describe("Notebook", () => {
   it("asks before deleting a page, then selects a neighbour", async () => {
     const t = await open();
     await click(t.ui.byText('[role="option"]', "Orders"));
-    await click(t.ui.q('article .sf-toolbar button[aria-label="More"]')!);
+    await click(t.ui.q('article .sf-toolbar button[aria-label="More"]'));
     await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Delete page")!);
     expect(document.querySelector('[role="dialog"]')!.textContent).toContain("Delete this page?");
     await click([...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].find((b) => b.textContent === "Delete page")!);

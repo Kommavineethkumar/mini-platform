@@ -179,7 +179,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .appearance .pop-two { display: flex; flex-direction: column; }
 /* A group whose choices are all off (side by side in a narrow window): dimmed and inert, the saved choice still marked. */
 .segs.off { opacity: .45; pointer-events: none; }
-.more-opts > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); min-height: 24px; color: var(--muted); font-size: 12.5px; cursor: default; border-radius: var(--r-sm); }
+.more-opts > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); min-height: 24px; color: var(--muted); font-size: var(--fs-sm); cursor: default; border-radius: var(--r-sm); }
 .more-opts > summary::-webkit-details-marker { display: none; }
 .more-opts > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
 .more-opts[open] > summary::before { transform: rotate(45deg); }
@@ -428,7 +428,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 }
 .rbody { flex: 1; min-width: 0; display: grid; gap: var(--sp-05); }
 .recent .rt { font-size: var(--fs-body); font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.recent .rm { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent .rm { font-size: var(--fs-meta); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recent .bar { height: 2.5px; border-radius: var(--r-2xs); background: var(--fill2); overflow: hidden; margin-top: var(--sp-1); }
 .recent .bar i { display: block; height: 100%; border-radius: inherit; background: var(--ink2); }
 /* The start screen's More options: the path field and the shortcuts, folded under the one primary. */

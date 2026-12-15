@@ -5,7 +5,7 @@ import { TOOL_TEMPLATES } from "../src/core/samples";
 import { requestNav } from "../src/ui/nav";
 import { Tools } from "../src/ui/Tools";
 import { makeProps } from "./surface-fixtures";
-import { click, menuItem, mount, settle } from "./ui-helpers";
+import { click, menuItem, mount, must, settle } from "./ui-helpers";
 
 let current: ReturnType<typeof mount> | undefined;
 afterEach(() => current?.unmount());
@@ -29,14 +29,14 @@ describe("Tools", () => {
     await click(t.ui.byText("button", "New view"));
     const rows = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
     expect(rows).toHaveLength(TOOL_TEMPLATES.length);
-    for (const [i, row] of rows.entries()) expect(row.textContent!.startsWith(TOOL_TEMPLATES[i]!.title)).toBe(true);
+    for (const [i, row] of rows.entries()) expect(row.textContent?.startsWith(must(TOOL_TEMPLATES[i]).title)).toBe(true);
   });
 
   it("creates a view from the chosen template with a unique id, and a second one does not collide", async () => {
     const t = await open();
     const fromFirstTemplate = async () => {
       await click(t.ui.byText("button", "New view"));
-      await click(document.querySelector<HTMLElement>('[role="menuitem"]')!);
+      await click(document.querySelector<HTMLElement>('[role="menuitem"]'));
       await settle();
     };
     await fromFirstTemplate();
@@ -69,7 +69,7 @@ describe("Tools", () => {
       await services.session.saveTool({ id: "l", title: "L", source: VIEW("L"), enabled: true });
     });
     expect(t.ui.q('section[aria-label="Preview"] select')).toBeNull();
-    expect(t.ui.q('section[aria-label="Preview"]')!.textContent).toContain("Shows letters from Play.");
+    expect(must(t.ui.q('section[aria-label="Preview"]')).textContent).toContain("Shows letters from Play.");
     expect(t.ui.q('section[aria-label="Preview"] [role="listbox"]')!.textContent).toContain("a");
   });
 
@@ -89,7 +89,7 @@ describe("Tools", () => {
 
   it("duplicates, and deletes after confirming", async () => {
     const t = await open(async ({ services }) => { await services.session.saveTool({ id: "a", title: "A", source: VIEW("A"), enabled: true }); });
-    const more = () => click(t.ui.q('.sf-tool-edit .sf-toolbar button[aria-label="More"]')!);
+    const more = () => click(t.ui.q('.sf-tool-edit .sf-toolbar button[aria-label="More"]'));
     await more();
     await click(menuItem("Duplicate"));
     await settle();
@@ -104,13 +104,13 @@ describe("Tools", () => {
 
   it("has one primary: New view while there is no view, then Save", async () => {
     const empty = await open();
-    expect(empty.ui.byText("button", "New view")!.classList.contains("primary")).toBe(true);
+    expect(must(empty.ui.byText("button", "New view")).classList.contains("primary")).toBe(true);
     empty.ui.unmount();
     const t = await open(async ({ services }) => { await services.session.saveTool({ id: "a", title: "A", source: VIEW("A"), enabled: true }); });
-    expect(t.ui.byText("button", "New view")!.classList.contains("primary")).toBe(false);
-    expect(t.ui.byText("button", "Save")!.classList.contains("primary")).toBe(true);
+    expect(must(t.ui.byText("button", "New view")).classList.contains("primary")).toBe(false);
+    expect(must(t.ui.byText("button", "Save")).classList.contains("primary")).toBe(true);
     expect(t.ui.host.textContent).not.toContain("Priority");
-    expect(t.ui.q(".sf-tool-title")!.getAttribute("title")).toBe("Tab order: 3");
+    expect(must(t.ui.q(".sf-tool-title")).getAttribute("title")).toBe("Tab order: 3");
   });
 
   it("selects the view a navigation request names", async () => {
