@@ -636,6 +636,16 @@
   .net-legend, .net-zoom, .net-pop { border: 1px solid CanvasText; }
 }
 
+/* A member row's Offboard and Remove show on the row under a mouse pointer or keyboard focus, so a long list reads as
+   people, not buttons. Touch and narrow panes (stacked rows) always show them; the role select never hides. */
+.portal-rowacts { display: inline-flex; gap: var(--sp-1); transition: opacity var(--dur-fast) var(--ease); }
+@media (hover: hover) and (pointer: fine) {
+  :where(.portal-shell tr:not(:hover):not(:focus-within)) .portal-rowacts { opacity: 0; }
+}
+.portal-stacked .portal-rowacts { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .portal-rowacts { transition: none; } }
+:root[data-motion="reduced"] .portal-rowacts { transition: none; }
+
 /* Members and Invited at narrow widths: one stacked cell per row, so the lone column header says nothing (the table keeps its aria-label), and long addresses wrap instead of clipping. */
 .portal-stacked .tbl { table-layout: fixed; width: 100%; }
 .portal-stacked .tbl thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

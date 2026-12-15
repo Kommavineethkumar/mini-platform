@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, IconButton, Segmented, Select, Table, TextArea, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, Note, Page, SearchBox, StatusPill, Who, confirmDialog, run, useBusy, useDebounced, useResource, useWidth, PageHead } from "../kitx";
+import { Async, CopyButton, EmptyState, Note, Page, SearchBox, StatusPill, Who, confirmDialog, run, useBusy, useDebounced, useResource, useWidth, PageHead, type PageHeadMoreItem } from "../kitx";
 import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, roleChangeReview, type OrgRole } from "../perms";
 import { useSession, type Session } from "../session";
 import { bare, fmtDate, inviteWhen, parseEmails, restoreRefusal } from "../util";
@@ -152,11 +152,12 @@ export function Members() {
   const roleCell = (m: Member) => manage && m.status === "active" && m.userId !== s.me.user.id
     ? <Select ariaLabel={`Role for ${memberLabel(m)}`} value={m.role as string} disabled={busy} options={ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} onChange={(r) => changeRole(m, r)} />
     : <span>{ROLE_LABEL[m.role as OrgRole] ?? m.role}{m.userId === s.me.user.id ? <span class="muted"> · you</span> : ""}</span>;
+  // Offboard and Remove show on the row under the pointer or keyboard focus (always on touch and in narrow panes, portal.css).
   const actions = (m: Member) => m.userId === s.me.user.id ? null : (
-    <span style={{ display: "inline-flex", gap: "var(--sp-1)" }}>
+    <span class="portal-rowacts">
       {m.status === "active" && <Button size="sm" onClick={() => setOffboard(m)}>Offboard</Button>}
       <IconButton icon="trash" label={`Remove ${m.name}`} onClick={async () => {
-        if (!(await confirmMember(m, { title: `Remove ${memberLabel(m)} now?`, body: "They lose access straight away. For 30 days you can restore them from the Removed tab. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
+        if (!(await confirmMember(m, { title: `Remove ${memberLabel(m)} now?`, body: "They lose access straight away. For 30 days you can restore them from Removed people under More actions. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
         await run({ done: `${m.name} removed. Undo brings back their membership and role only.`, undo: { label: "Undo", run: () => restore(m) } }, () => api.removeMember(org, m.userId), refresh);
       }} />
     </span>);
@@ -178,17 +179,28 @@ export function Members() {
     if (!ok) claimed.delete(i.id);
   }}>Revoke</Button> : null;
 
+  const more: PageHeadMoreItem[] = [
+    ...(manage ? [{ label: "Removed people", icon: "history", onClick: () => pickTab("removed") }, { label: "Access reviews", icon: "check", onClick: () => pickTab("reviews") }] : []),
+    { label: "What each role can do", icon: "info", check: roleHelp, sep: manage, onClick: () => {
+      // From another view it opens the list on Members; on Members it switches the list on or off.
+      setRoleHelp(tab !== "active" || !roleHelp);
+      if (tab !== "active") pickTab("active");
+    } },
+  ];
+
   return (
     <Page>
-      <PageHead title="Members" sub={manage ? inviteSummary : undefined}
+      <PageHead title="Members" sub={manage ? inviteSummary : undefined} more={more}
         right={manage ? <Button kind="primary" icon="plus" onClick={() => setInviting(true)}>Invite</Button> : undefined} />
       {!manage && <Note icon="lock">Only owners and admins can change members. You can see who is here.</Note>}
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
-        {manage && <Segmented label="Members, invitations, removed people or access reviews" value={tab} onChange={pickTab} items={[{ value: "active", label: "Members" }, { value: "invited", label: <>Invited{pendingCount !== undefined && pendingCount > 0 && <span class="num muted"> {pendingCount}</span>}</> }, { value: "removed", label: "Removed" }, { value: "reviews", label: width > 0 && width < 420 ? "Reviews" : "Access reviews" }]} />}
+        {manage && <Segmented label="Members, invitations, removed people or access reviews" value={tab} onChange={pickTab} items={[{ value: "active", label: "Members" }, { value: "invited", label: <>Invited{pendingCount !== undefined && pendingCount > 0 && <span class="num muted"> {pendingCount}</span>}</> },
+          // Removed people and access reviews open from More; while one is open it shows here, selected, so the person sees where they are.
+          ...(tab === "removed" ? [{ value: "removed" as const, label: "Removed" }] : []),
+          ...(tab === "reviews" ? [{ value: "reviews" as const, label: width > 0 && width < 420 ? "Reviews" : "Access reviews" }] : [])]} />}
         {tab === "active" && <>
           <SearchBox value={q} onInput={setQ} placeholder="Search by name or email" />
           <Select ariaLabel="Role" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />
-          <IconButton icon="info" label="What each role can do" pressed={roleHelp} expanded={roleHelp} onClick={() => setRoleHelp(!roleHelp)} />
         </>}
       </div>
       {tab === "active" && roleHelp && (
@@ -199,7 +211,7 @@ export function Members() {
 
       <div ref={boxRef} class={narrow ? "portal-stacked" : undefined} style={{ minWidth: 0 }}>
       {tab === "reviews" && manage ? <AccessReviews org={org} /> : tab === "active" ? (
-        <Async res={list} isEmpty={() => rows.length === 0} empty={<EmptyState icon="users" title={q || role ? "Nobody matches" : "No members"} sub={q || role ? "Try a different search or role." : "Invite people to get started."} action={manage && !q && !role ? <Button kind="primary" onClick={() => setInviting(true)}>Invite people</Button> : undefined} />}>
+        <Async res={list} isEmpty={() => rows.length === 0} empty={<EmptyState icon="users" title={q || role ? "Nobody matches" : "No members"} sub={q || role ? "Try a different search or role." : "Invite people to get started."} action={manage && !q && !role ? <Button onClick={() => setInviting(true)}>Invite people</Button> : undefined} />}>
           {() => (
             <Table rows={rows} label="Members" columns={narrow ? [
               { key: "who", title: "Person", render: (m: Member) => (
