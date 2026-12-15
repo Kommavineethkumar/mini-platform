@@ -5,6 +5,11 @@ import { AgentStore } from "../src/core/store";
 import type { ContentBlock, InteractionMode, ModelMessage } from "../src/core/types";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
 
+function requireRunId(id: string | undefined): string {
+  if (id === undefined) throw new Error("Expected a run ID for the synthetic turn");
+  return id;
+}
+
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const textOf = (m: ModelMessage) => blocks(m).map((b) => (b.type === "text" ? b.text : "")).join("");
 const blocks = (m: ModelMessage): ContentBlock[] => (typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content);
@@ -134,7 +139,7 @@ describe("steer and queue (H2)", () => {
     const s = new AgentSession(p, () => opts());
     s.send("first");
     await tick();
-    const id = s.snapshot.runId!;
+    const id = requireRunId(s.snapshot.runId);
     const press = { id: "phone-1", text: "Use the shorter answer." };
     expect(s.steerFromRemote("other-run", press)).toBe(false);
     expect(s.steerFromRemote(id, press)).toBe(true);
@@ -161,7 +166,7 @@ describe("steer and queue (H2)", () => {
     s.send("first");
     await atCompletion;
     try {
-      expect(s.steerFromRemote(s.snapshot.runId!, { id: "phone-late", text: "Do not start a new turn" })).toBe(true);
+      expect(s.steerFromRemote(requireRunId(s.snapshot.runId), { id: "phone-late", text: "Do not start a new turn" })).toBe(true);
     } finally { release(); }
     await s.idle();
     expect(p.requests).toHaveLength(1);

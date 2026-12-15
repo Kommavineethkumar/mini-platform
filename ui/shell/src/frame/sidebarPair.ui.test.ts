@@ -365,6 +365,11 @@ describe("tab onto tab", () => {
 describe("tap the tab in front", () => {
   const tabRow = (id: string, owner: string, active = true): SbEntry => ({ appId: BROWSER, id, kind: "tab", title: id, url: `https://${id}.test/`, ownerInstance: owner, state: { active }, lastActiveAt: now.value });
   const rowBtn = (id: string) => root.querySelector(`.sb-item[data-entry="${BROWSER}\u001f${id}"] .sb-r`) as HTMLElement;
+  function fixtureToolbar(raw: unknown) {
+    const parsed = parseToolbarState(raw);
+    if (parsed === null) throw new Error("invalid Pair toolbar fixture");
+    return parsed;
+  }
   async function pairedTabs() {
     // An earlier icon drag's guard eats the click that follows a drag until its timer runs: let it run.
     await new Promise((r) => setTimeout(r, 0));
@@ -395,7 +400,7 @@ describe("tap the tab in front", () => {
   it("uses the focused pane's toolbar when the other Browser view published the sidebar last", async () => {
     await pairedTabs();
     // br2 shows C, but the snapshot from the other view still says B is active.
-    toolbarStates.value = { br2: parseToolbarState({ v: 1, tabId: "C" })! };
+    toolbarStates.value = { br2: fixtureToolbar({ v: 1, tabId: "C" }) };
     act(() => { rowBtn("B").click(); });
     expect(layout.value.mode).toBe(2);
     expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "B" }), "activate");
@@ -407,7 +412,7 @@ describe("tap the tab in front", () => {
 
   it("does not use a matching toolbar id for another pane, a redacted row or a private row", async () => {
     await pairedTabs();
-    toolbarStates.value = { br2: parseToolbarState({ v: 1, tabId: "C" })! };
+    toolbarStates.value = { br2: fixtureToolbar({ v: 1, tabId: "C" }) };
     expect(tapPairTab(tabRow("C", "br1", false))).toBeNull();
     expect(tapPairTab({ ...tabRow("C", "br2", false), redacted: true })).toBeNull();
     expect(tapPairTab({ ...tabRow("C", "br2", false), private: true })).toBeNull();
@@ -416,7 +421,7 @@ describe("tap the tab in front", () => {
 
   it("does not infer a private tab's activity from its toolbar", async () => {
     await pairedTabs();
-    toolbarStates.value = { br2: parseToolbarState({ v: 1, tabId: "C", private: true })! };
+    toolbarStates.value = { br2: fixtureToolbar({ v: 1, tabId: "C", private: true }) };
     act(() => { rowBtn("C").click(); });
     expect(layout.value.mode).toBe(2);
     expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "C" }), "activate");
@@ -434,7 +439,7 @@ describe("tap the tab in front", () => {
   it("with the lab off, the tab in front is only activated", async () => {
     await pairedTabs();
     labPair.value = false;
-    toolbarStates.value = { br2: parseToolbarState({ v: 1, tabId: "B" })! };
+    toolbarStates.value = { br2: fixtureToolbar({ v: 1, tabId: "B" }) };
     act(() => { rowBtn("B").click(); });
     expect(layout.value.mode).toBe(2);
     expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "B" }), "activate");

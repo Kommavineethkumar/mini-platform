@@ -263,14 +263,15 @@ export class AgentSession {
 
   /** Apply only to the exact running turn, never to the next chat turn if it ended while we read the request. */
   steerFromRemote(runId: string, steer: RemoteSteer): boolean {
-    if (!this.acceptsRemoteSteer(runId)) return false;
+    const ctl = this.ctl;
+    if (!this.acceptsRemoteSteer(runId) || !ctl) return false;
     if (this.remoteSteersSeen?.runId !== runId) this.remoteSteersSeen = { runId, keys: new Set() };
     const key = remoteSteerKey(steer);
     if (this.remoteSteersSeen.keys.has(key)) return false;
     this.remoteSteersSeen.keys.add(key);
     const bound = { text: steer.text };
     this.runBoundRemoteSteers.add(bound);
-    this.ctl!.steer(bound);
+    ctl.steer(bound);
     return true;
   }
 

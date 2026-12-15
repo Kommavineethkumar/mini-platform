@@ -2830,7 +2830,7 @@ export default {
     const id = typeof input?.task === "string" ? input.task : "";
     const starting = input?.card === true && ctx.actor?.kind === "user" &&
       typeof input.startingConversation === "string" && input.startingConversation.length <= 200 &&
-      !!input.startingConversation && id.length <= 200 ? input.startingConversation : undefined;
+      input.startingConversation && id.length <= 200 ? input.startingConversation : undefined;
     let run = id ? await store.getRun(id) : undefined;
     if (!run && id && starting && await kv.get(K.run(id)) === undefined) {
       // A newly saved chat can already refer to its turn before the first run record reaches storage.

@@ -6,6 +6,11 @@ import type { Conversation, RunSummary } from "../src/core/types";
 import { Controller, usageLast7Days } from "../src/ui/controller";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
 
+function requireRunId(id: string | undefined): string {
+  if (id === undefined) throw new Error("Expected a run ID for the synthetic turn");
+  return id;
+}
+
 const conv = (id: string, title: string, patch: Partial<Conversation> = {}): Conversation => ({ id, title, createdAt: 1, updatedAt: 10, items: [], history: [], ...patch });
 
 describe("store: list fields", () => {
@@ -319,7 +324,7 @@ describe("Controller: chat list", () => {
     try {
       await c.send("open a turn");
       await vi.waitFor(() => expect(gates).toHaveLength(1));
-      const rid = c.session.snapshot.runId!;
+      const rid = requireRunId(c.session.snapshot.runId);
       const key = K.ctl(rid);
       const press = { id: "phone-1", text: "Make the answer shorter." };
       const foreign = { cmd: "steer", steers: [{ id: "other", text: "Other task" }] };
@@ -368,7 +373,7 @@ describe("Controller: chat list", () => {
     try {
       await c.send("original turn");
       await vi.waitFor(() => expect(gates).toHaveLength(1));
-      const key = K.ctl(c.session.snapshot.runId!);
+      const key = K.ctl(requireRunId(c.session.snapshot.runId));
       kv.set(key, { cmd: "steer", text: "Must not reach this turn", id: "phone-denied" });
       const cap = mini.cap;
       let claimed = false;
@@ -405,7 +410,7 @@ describe("Controller: chat list", () => {
     try {
       await c.send("keep running");
       await vi.waitFor(() => expect(gates).toHaveLength(1));
-      const key = K.ctl(c.session.snapshot.runId!);
+      const key = K.ctl(requireRunId(c.session.snapshot.runId));
       const cap = mini.cap;
       mini.cap = (kind, op, arg) => op === "compareExchange" && arg.key === key ?
         Promise.reject(Object.assign(new Error("unknown operation compareExchange"), { code: "not_found" })) : cap(kind, op, arg);
@@ -443,7 +448,7 @@ describe("Controller: chat list", () => {
       await c.send("Run A");
       await vi.waitFor(() => expect(gates).toHaveLength(1));
       old = c.session;
-      const oldKey = K.ctl(old.snapshot.runId!);
+      const oldKey = K.ctl(requireRunId(old.snapshot.runId));
       mini.context.workspace = "local:other";
       emit("context", { context: mini.context });
       const switched = (c as unknown as { workspaceSwitch?: Promise<void> }).workspaceSwitch;
@@ -456,7 +461,7 @@ describe("Controller: chat list", () => {
       await c.send("Run B");
       await vi.waitFor(() => expect(gates).toHaveLength(2));
       const current = c.session;
-      const newKey = K.ctl(current.snapshot.runId!);
+      const newKey = K.ctl(requireRunId(current.snapshot.runId));
       const mismatched = { cmd: "steer", text: "Old scope only", id: "for-a" };
       kv.set(oldKey, mismatched);
       kv.set(newKey, { cmd: "steer", text: "New scope only", id: "for-b" });
@@ -513,7 +518,7 @@ describe("Controller: chat list", () => {
       await (c as unknown as { workspaceSwitch?: Promise<void> }).workspaceSwitch;
       release(true);
       await vi.waitFor(() => expect(gates).toHaveLength(1));
-      const mailbox = K.ctl(old.snapshot.runId!);
+      const mailbox = K.ctl(requireRunId(old.snapshot.runId));
       const press = { cmd: "steer", id: "phone-late-scope", text: "Must not reach a run admitted across workspaces" };
       kv.set(mailbox, press);
       await c.sync_forTest();
