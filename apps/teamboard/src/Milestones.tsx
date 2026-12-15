@@ -28,7 +28,7 @@ export function MilestoneManager({ milestones, readError, retrying, onRetry, sha
   if (editing && (editing === "new" || current || missing)) {
     return (
       <MilestoneForm key={editing} milestone={current} missing={missing} tasks={tasks} doneColumn={doneColumn} api={api} canWrite={canWrite}
-        readError={shared ? readError : undefined} retrying={shared ? retrying : undefined} onRetry={shared ? onRetry : undefined}
+        shared={!!shared} readError={shared ? readError : undefined} retrying={shared ? retrying : undefined} onRetry={shared ? onRetry : undefined}
         onBack={() => setEditing(null)} onClose={onClose} onChanged={onChanged} onOpenTask={onOpenTask} />
     );
   }
@@ -65,8 +65,14 @@ export function MilestoneManager({ milestones, readError, retrying, onRetry, sha
   );
 }
 
-function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, readError, retrying, onRetry, onBack, onClose, onChanged, onOpenTask }: {
-  milestone: Milestone | null; missing: boolean; tasks: Task[]; doneColumn: string | undefined; api: BoardApi; canWrite: boolean;
+const sameMilestoneScope = (a: Milestone, b: Milestone) => a.id === b.id &&
+  typeof a.workspaceId === "string" && !!a.workspaceId.trim() && a.workspaceId === b.workspaceId &&
+  (a.projectId === null || (typeof a.projectId === "string" && !!a.projectId.trim())) && a.projectId === b.projectId;
+const knownMilestoneTime = (value: number | undefined): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+
+function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, shared, readError, retrying, onRetry, onBack, onClose, onChanged, onOpenTask }: {
+  milestone: Milestone | null; missing: boolean; tasks: Task[]; doneColumn: string | undefined; api: BoardApi; canWrite: boolean; shared: boolean;
   readError?: string | null; retrying?: boolean; onRetry?: () => void;
   onBack: () => void; onClose: () => void; onChanged: () => void; onOpenTask: (t: Task) => void;
 }) {
@@ -76,6 +82,8 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, r
   }));
   const targetMissing = useRef(missing);
   targetMissing.current = missing;
+  const latestMilestone = useRef({ api, milestone });
+  latestMilestone.current = { api, milestone };
   const unconfirmed = !!milestone && (!!readError || !!retrying);
   const readUnconfirmed = useRef(unconfirmed);
   readUnconfirmed.current = unconfirmed;
@@ -245,6 +253,22 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, r
           !savedDescription || (patch.dueDate !== undefined && saved.dueDate !== patch.dueDate) ||
           (patch.status !== undefined && saved.status !== patch.status)) {
           if (active.current) setError("Team Board could not confirm this save. Your draft is still here. Check the milestone before saving again.");
+          return;
+        }
+        // A valid save reply may predate an exact newer view already shown by the shared board.
+        const latest = latestMilestone.current;
+        const current = latest.milestone;
+        if (shared && active.current && latest.api === api && current &&
+            sameMilestoneScope(milestone, saved) && sameMilestoneScope(saved, current) &&
+            knownMilestoneTime(milestone.updatedAt) && knownMilestoneTime(saved.updatedAt) &&
+            knownMilestoneTime(current.updatedAt) && current.updatedAt > saved.updatedAt &&
+            saved.updatedAt >= milestone.updatedAt &&
+            ((patch.title !== undefined && typeof current.title === "string" && !!current.title.trim() && current.title !== saved.title) ||
+             (patch.description !== undefined && typeof current.description === "string" && current.description !== saved.description) ||
+             (patch.dueDate !== undefined && (current.dueDate === null || isDay(current.dueDate)) && current.dueDate !== saved.dueDate) ||
+             (patch.status !== undefined && (current.status === "open" || current.status === "closed") && current.status !== saved.status))) {
+          setError("The board showed a newer milestone with different values. Your draft is still here.");
+          setComparing(true);
           return;
         }
       } else {

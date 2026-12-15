@@ -890,6 +890,79 @@ it.each(["stale title", "stale description", "old due date", "missing due date",
 );
 
 it.each([
+  "newer title", "newer date", "unrelated field", "same submitted value", "tied time",
+  "unknown current time", "unknown reply time", "different milestone scope", "different reply scope", "personal",
+] as const)("only keeps a saved milestone editor open for a later confirmed conflicting field: %s", async scenario => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const focused = "release";
+  const original: Milestone = { id: focused, workspaceId: "work", projectId: "proj", title: "Release review",
+    description: "Existing rollout plan", dueDate: "2040-04-05", status: "open", updatedAt: 1_000 };
+  const dateEdit = scenario === "newer date";
+  const holdsDraft = scenario === "newer title" || dateEdit;
+  const draftTitle = "My handoff milestone", draftDate = "2040-04-09";
+  const patch = dateEdit ? { dueDate: draftDate } : { title: draftTitle };
+  const saved = { ...original, ...patch, updatedAt: scenario === "unknown reply time" ? NaN : 2_000,
+    ...(scenario === "different reply scope" ? { projectId: "other" } : {}) };
+  const later: Milestone = { ...original, ...patch,
+    title: dateEdit || scenario === "unrelated field" || scenario === "same submitted value"
+      ? (dateEdit ? original.title : draftTitle) : "Teammate's newer milestone",
+    description: scenario === "unrelated field" ? "Teammate changed only the rollout plan" : original.description,
+    dueDate: dateEdit ? "2040-04-13" : original.dueDate,
+    updatedAt: scenario === "tied time" ? 2_000 : scenario === "unknown current time" ? NaN : 3_000,
+    ...(scenario === "different milestone scope" ? { projectId: "other" } : {}),
+  };
+  let confirm!: () => void;
+  const held = new Promise<void>(resolve => { confirm = resolve; });
+  const request = vi.fn(async () => { await held; return { milestone: saved }; });
+  const api = boardApi({ request } as Parameters<typeof boardApi>[0], { account: "acct", workspace: "work", project: "proj" });
+  const changed = vi.fn();
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  const control = () => root.querySelector<HTMLInputElement>(dateEdit ? 'input[aria-label="Target date"]' : "#ms-title");
+  const show = (milestone: Milestone) => act(() => render(<MilestoneManager milestones={[milestone]} tasks={[]}
+    doneColumn={undefined} api={api} canWrite focus={focused} shared={scenario !== "personal"}
+    onClose={() => {}} onChanged={changed} onOpenTask={() => {}} />, root));
+  const message = "The board showed a newer milestone with different values. Your draft is still here.";
+  try {
+    await show(original);
+    const field = must(control());
+    const draft = dateEdit ? draftDate : draftTitle;
+    await act(() => { field.value = draft; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => must(button("Save")).click());
+    expect(request).toHaveBeenCalledExactlyOnceWith("PATCH", "/milestones/release", patch);
+    expect(must(button("Saving…")).disabled).toBe(true);
+
+    // This is the ordinary confirmed input from the Board's current shared milestone list, not a late write echo.
+    await show(later);
+    expect(field.value).toBe(draft);
+    expect(must(button("Saving…")).disabled).toBe(true);
+    await act(async () => { confirm(); await held; });
+    await vi.waitFor(() => expect(button("Saving…")).toBeUndefined());
+    expect(request).toHaveBeenCalledTimes(1);
+    if (!holdsDraft) {
+      expect(changed).toHaveBeenCalledOnce();
+      expect(control()).toBeNull();
+      expect(root.textContent).not.toContain(message);
+      return;
+    }
+    expect.soft(changed).not.toHaveBeenCalled();
+    expect.soft(control() === field, "the later exact board view must keep the original editor").toBe(true);
+    expect.soft(root.textContent).toContain(message);
+    if (control() !== field) return;
+    expect(field.value).toBe(draft);
+    const comparison = must(root.querySelector('[aria-label="Conflicting milestone fields"]'));
+    expect(comparison.textContent).toContain(dateEdit ? later.dueDate : later.title);
+    await act(() => must(button("Save")).click());
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(changed).not.toHaveBeenCalled();
+    expect(field.value).toBe(draft);
+  } finally {
+    confirm();
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it.each([
   "missing milestone", "no reply record", "invalid id", "different date", "different description", "exact",
 ] as const)("keeps a new milestone draft unless its create reply is confirmed (%s)", async outcome => {
   const root = document.body.appendChild(document.createElement("div"));
