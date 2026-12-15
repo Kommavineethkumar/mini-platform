@@ -2251,6 +2251,66 @@ describe("Canvas chat", () => {
     expect(composer()?.value).toBe("");
     expect(posts).toHaveLength(expectedPosts);
   });
+  it.each(["before the first composing input", "with interim composing text", "ordinary pointer selection"] as const)(
+    "keeps the Canvas Chat pointer mention out of unfinished input (%s)", async stage => {
+      const chat = chatNet();
+      const channel = chat.channel("canvas:canvas", ["usr_me", "usr_asha"]);
+      const asha = await teammate("Asha Rao", "member", "usr_asha");
+      asha.setPresence({ cursor: { x: 1, y: 1 } });
+      mocks.messages = chat.api("usr_me");
+      await mount(teamScope("member"));
+      await click(chatButton());
+      await waitFor(() => expect(composer()).toBeTruthy());
+      const field = need(composer(), "Canvas Chat message");
+      field.focus();
+      await typeIn("Review @as");
+      const mention = () => need([...host.querySelectorAll('[role="option"]')].find(el => el.textContent === "Asha Rao"), "the exact teammate option");
+      await waitFor(() => expect(mention()).toBeTruthy());
+      const composing = stage !== "ordinary pointer selection";
+      if (composing) {
+        await act(() => { field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+        if (stage === "with interim composing text") await act(() => {
+          field.value = "検討中 Review @as";
+          field.setSelectionRange(field.value.length, field.value.length);
+          field.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true, data: "検討中" }));
+        });
+        const text = field.value;
+        const selection = [field.selectionStart, field.selectionEnd];
+        const active = field.getAttribute("aria-activedescendant");
+        const stale = mention();
+        await act(() => {
+          stale.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+        });
+        expect(field.value, "a teammate pointer option must not replace unfinished IME text").toBe(text);
+        expect([field.selectionStart, field.selectionEnd]).toEqual(selection);
+        expect(document.activeElement).toBe(field);
+        expect(field.getAttribute("aria-activedescendant")).toBe(active);
+        expect(mention()).toBe(stale);
+        expect(chat.posts).toEqual([]);
+
+        await act(() => {
+          field.value = "確認済み Review @as";
+          field.setSelectionRange(field.value.length, field.value.length);
+          field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "確認済み" }));
+          field.dispatchEvent(new InputEvent("input", { bubbles: true, data: "確認済み" }));
+        });
+      }
+      await act(() => {
+        mention().dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+      });
+      const prefix = composing ? "確認済み Review" : "Review";
+      expect(field.value).toBe(`${prefix} @Asha Rao `);
+      expect(document.activeElement).toBe(field);
+      expect(chat.posts).toEqual([]);
+      await typeIn(`${prefix} @Asha Rao today`);
+      await press("Enter");
+      await waitFor(() => expect(chat.messages).toHaveLength(1));
+      const body = `${prefix} @{user:usr_asha} today`;
+      expect(chat.posts).toEqual([{ conversation: channel.id, body }]);
+      expect(chat.messages[0]).toMatchObject({ body, from: "user:usr_me", conversation: channel.id });
+    },
+  );
+
   it("joins the canvas's channel, shows what is unread, and mentions someone picked from the people here", async () => {
     const chat = chatNet();
     const ashaChat = chat.api("usr_asha");

@@ -270,7 +270,8 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
   };
   const pick = (p: Person, reviewed: Query) => {
     const el = input.current;
-    if (!el || !reviewed || currentQuery.current !== reviewed) return;
+    // Pointer suggestions must leave the field to the input method, just like the keyboard path.
+    if (!el || composing.current || !reviewed || currentQuery.current !== reviewed) return;
     const { text, picked } = currentDraft.current;
     const caret = el.selectionStart ?? text.length;
     const liveQuery = mentionQuery(text, caret);
