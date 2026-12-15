@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Icon, ListRow, MenuItem, MenuSep } from "@mini/kit";
 import { Popup } from "./common";
 import { identityOf, labelOf, PERSONAL, pickerChoices, pickerKey, sameIdentity, storeOf, type Identity } from "../core/identity";
-import type { Tab } from "../core/types";
+import { KV, type Tab } from "../core/types";
 import type { OpenedBy } from "../core/kinOpened";
 import { mini } from "../mini";
 import { projectChoices, type ProjectChoice } from "../portalShare";
@@ -274,16 +274,51 @@ export function ClearProfileDialog({ profileKey, onClose }: { profileKey: string
 
 function ClearProfileReview({ profileKey, onClose }: { profileKey: string; onClose: () => void }) {
   useOcclusion(true, "profile-clear");
-  const l = labelOf({ kind: "project", key: profileKey }, profiles.value);
+  const scopeKey = () => JSON.stringify([mini.context?.account, mini.context?.org, mini.context?.workspace, mini.context?.project]);
+  const [review] = useState(() => {
+    const profile = profiles.peek().find((item) => item.key === profileKey);
+    return {
+      profile: profile && { ...profile }, scope: scopeKey(),
+      app: mini.app?.id, workspace: mini.context?.workspace,
+    };
+  });
+  const l = labelOf({ kind: "project", key: profileKey }, review.profile ? [review.profile] : []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [remove, setRemove] = useState(false);
   const removeBox = useRef<HTMLInputElement | null>(null);
   const live = useRef(false);
   const pending = useRef(false);
+  const retired = useRef(false);
+  const [reviewChanged, setReviewChanged] = useState(false);
+  const matches = (list: ReturnType<typeof profiles.peek>) => {
+    const old = review.profile;
+    const current = list.find((item) => item.key === profileKey);
+    return !!old && !!current && old.projectId === current.projectId && old.createdAt === current.createdAt &&
+      old.name === current.name && old.orgName === current.orgName;
+  };
+  const retireReview = () => {
+    if (!live.current || retired.current) return;
+    retired.current = true;
+    setReviewChanged(true);
+  };
   useLayoutEffect(() => {
     live.current = true;
-    return () => { live.current = false; };
+    const offProfiles = profiles.subscribe((list) => {
+      if (review.profile && !matches(list)) retireReview();
+    });
+    const offContext = mini.on("context", () => { if (scopeKey() !== review.scope) retireReview(); });
+    const offStorage = mini.on("storage.changed", (event) => {
+      // This event names only the list. Even an equal refreshed row could have been removed and recreated.
+      if (review.app && review.workspace && event.appId === review.app &&
+          event.workspace === review.workspace && event.key === KV.profiles) retireReview();
+    });
+    return () => {
+      live.current = false;
+      offProfiles();
+      offContext();
+      offStorage();
+    };
   }, []);
   const close = () => {
     if (pending.current || !live.current) return;
@@ -291,7 +326,8 @@ function ClearProfileReview({ profileKey, onClose }: { profileKey: string; onClo
     onClose();
   };
   const go = async () => {
-    if (!live.current || pending.current || l.missing) return;
+    if (!live.current || pending.current || retired.current || l.missing) return;
+    if (scopeKey() !== review.scope || !matches(profiles.peek())) { retireReview(); return; }
     pending.current = true;
     setBusy(true); setError(null);
     try {
@@ -309,9 +345,11 @@ function ClearProfileReview({ profileKey, onClose }: { profileKey: string; onClo
   return (
     <Dialog title={`Clear ${l.label}?`} width={460} onClose={close}
       sub="Its tabs close, and its sign-ins, cookies, site data, remembered permissions and history are deleted. Your personal profile, the agent's and other projects are not touched."
-      footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="danger" disabled={busy || l.missing} onClick={() => void go()}>Clear profile</Button></>}>
-      <div class="id-row"><Checkbox checked={remove} onChange={setRemove} inputRef={(el) => { removeBox.current = el; }} disabled={busy} label="Also remove the profile from this computer" /></div>
-      {error && <p class="err" role="alert">{error}</p>}
+      footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="danger" disabled={busy || l.missing || reviewChanged} onClick={() => void go()}>Clear profile</Button></>}>
+      <div class="id-row"><Checkbox checked={remove} onChange={setRemove} inputRef={(el) => { removeBox.current = el; }} disabled={busy || reviewChanged} label="Also remove the profile from this computer" /></div>
+      {reviewChanged && !busy
+        ? <p class="err" role="alert">The project profile list changed. Close and reopen this review before clearing a profile.</p>
+        : error && <p class="err" role="alert">{error}</p>}
     </Dialog>
   );
 }

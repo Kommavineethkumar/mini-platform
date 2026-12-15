@@ -7,8 +7,12 @@ import { act } from "preact/test-utils";
 import type { ProjectChoice } from "../portalShare";
 
 const context: { account?: string; workspace?: string } = {};
+const browserAppId = "dev.mini.browser";
+type ProfileStorageChange = { appId: string; workspace: string; key: string };
 const contextHandlers = new Set<() => void>();
+const storageHandlers = new Set<(event: ProfileStorageChange) => void>();
 const notifyContext = () => { for (const handler of [...contextHandlers]) handler(); };
+const notifyStorage = (event: ProfileStorageChange) => { for (const handler of [...storageHandlers]) handler(event); };
 const projectChoices = vi.fn(async (): Promise<ProjectChoice[]> => []);
 const ensureProfile = vi.fn(async (p: { id: string; name: string }) => ({ key: "prj-new", projectId: p.id, name: p.name, createdAt: 1 }));
 const clearProfile = vi.fn(async (_key: string, _opts: { remove: boolean }) => ({ closed: 0, engines: [] as string[] }));
@@ -18,10 +22,13 @@ const chooseNewTabIdentity = vi.fn(async (_choice: unknown): Promise<{ others: n
 vi.mock("../profiles", () => ({ chooseNewTabIdentity, clearProfile, ensureProfile, openIn }));
 vi.mock("../live", () => ({ quietToast: vi.fn() }));
 vi.mock("../tabActions", () => ({ useOcclusion: () => {} }));
-vi.mock("../mini", () => ({ standalone: false, mini: { context, portal: { request: vi.fn() }, on: (name: string, callback: () => void) => {
-  if (name === "context") contextHandlers.add(callback);
-  return () => { contextHandlers.delete(callback); };
-} } }));
+vi.mock("../mini", () => ({ standalone: false, mini: { context, app: { id: browserAppId }, portal: { request: vi.fn() },
+  on: (name: string, callback: (event?: ProfileStorageChange) => void) => {
+    if (name === "context") contextHandlers.add(callback);
+    if (name === "storage.changed") storageHandlers.add(callback);
+    return () => { contextHandlers.delete(callback); storageHandlers.delete(callback); };
+  },
+} }));
 vi.mock("../portalShare", () => ({ projectChoices }));
 const PS = await import("../profileState");
 const { quietToast } = await import("../live");
@@ -388,6 +395,91 @@ describe("clear a project profile", () => {
     await act(async () => button("Clear profile").click());
     expect(clearProfile).toHaveBeenCalledExactlyOnceWith("prj-acme", { remove: false });
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["missing", "recreated with the same key"] as const)("retires Clear profile before repaint when the reviewed profile is %s", async (change) => {
+    const original = PS.profiles.peek().slice();
+    const onClose = vi.fn();
+    await show(h(ClearProfileDialog, { profileKey: "prj-acme", onClose }));
+    const clear = button("Clear profile");
+    await act(() => {
+      PS.profiles.value = change === "missing"
+        ? original.slice(1)
+        : [{ ...original[0], createdAt: original[0].createdAt + 1 }, original[1]];
+      expect(clear.isConnected).toBe(true);
+      clear.click();
+    });
+
+    expect(clearProfile).not.toHaveBeenCalled();
+    expect(button("Clear profile").disabled).toBe(true);
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("Close and reopen");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("does not rearm an old clear when an observed removal returns with identical fields", async () => {
+    const original = PS.profiles.peek().slice();
+    const onClose = vi.fn();
+    const view = () => h(ClearProfileDialog, { profileKey: "prj-acme", onClose });
+    await show(view());
+    await act(() => { PS.profiles.value = original.slice(1); });
+    await act(() => { PS.profiles.value = original.map((profile) => ({ ...profile })); });
+    button("Clear profile").click();
+    expect(clearProfile).not.toHaveBeenCalled();
+    expect(button("Clear profile").disabled).toBe(true);
+    await show(null);
+    await show(view());
+    await act(async () => button("Clear profile").click());
+    expect(clearProfile).toHaveBeenCalledExactlyOnceWith("prj-acme", { remove: false });
+  });
+
+  it("retires an equal-timestamp clear on the exact inventory change, not on an unrelated change or equal clone", async () => {
+    context.workspace = "local:profile-review";
+    const event = { appId: browserAppId, workspace: context.workspace, key: "browser.profiles" };
+    const original = PS.profiles.peek().slice();
+    await show(h(ClearProfileDialog, { profileKey: "prj-acme", onClose: vi.fn() }));
+    await act(() => {
+      notifyStorage({ ...event, appId: "dev.mini.other" });
+      notifyStorage({ ...event, workspace: "local:other" });
+      notifyStorage({ ...event, key: "browser.newTabProfile" });
+      PS.profiles.value = original.map((profile) => ({ ...profile }));
+    });
+    expect(button("Clear profile").disabled).toBe(false);
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    const clear = button("Clear profile");
+    await act(() => {
+      notifyStorage(event);
+      PS.profiles.value = original.map((profile) => ({ ...profile }));
+      clear.click();
+    });
+    expect(clearProfile).not.toHaveBeenCalled();
+    expect(button("Clear profile").disabled).toBe(true);
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("Close and reopen");
+  });
+
+  it("still finishes an accepted removal when its own inventory update becomes visible", async () => {
+    context.workspace = "local:profile-review";
+    const event = { appId: browserAppId, workspace: context.workspace, key: "browser.profiles" };
+    const original = PS.profiles.peek().slice();
+    const onClose = vi.fn();
+    const toast = vi.mocked(quietToast);
+    toast.mockClear();
+    let finish!: (result: Awaited<ReturnType<typeof clearProfile>>) => void;
+    const pending = new Promise<Awaited<ReturnType<typeof clearProfile>>>(resolve => { finish = resolve; });
+    clearProfile.mockReturnValueOnce(pending);
+    await show(h(ClearProfileDialog, { profileKey: "prj-acme", onClose }));
+    try {
+      await act(() => { checkbox().click(); button("Clear profile").click(); });
+      expect(clearProfile).toHaveBeenCalledExactlyOnceWith("prj-acme", { remove: true });
+      await act(() => {
+        notifyStorage(event);
+        PS.profiles.value = original.slice(1);
+      });
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+      expect(onClose).not.toHaveBeenCalled();
+      await act(async () => { finish({ closed: 1, engines: [] }); await pending; });
+      expect(toast).toHaveBeenCalledExactlyOnceWith("Acme launch was cleared; 1 tab closed.");
+      expect(onClose).toHaveBeenCalledOnce();
+    } finally { finish({ closed: 1, engines: [] }); }
   });
 
   it("preserves the checked option and requires an explicit retry after refusal", async () => {
