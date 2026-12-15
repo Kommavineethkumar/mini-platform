@@ -350,6 +350,46 @@ it("does not save an earlier assignee when a teammate is selected immediately be
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
+it.each([true, false])("shows the current saved assignee in a read-only shared Task Sheet (reassigned: %s)", async reassigned => {
+  const baseApi = personalApi({ get: async () => undefined, set: async () => {} }, { workspace: "local:fixture" });
+  const base = await baseApi.board();
+  const first = { id: "member-one", name: "First teammate", email: "first@fixture.test", role: "member" };
+  const second = { id: "member-two", name: "Second teammate", email: "second@fixture.test", role: "member" };
+  const task: Task = { ...must(base.tasks[0]), assignee: "user:member-one", assigneeLabel: first.name };
+  const latest: Task = { ...task, assignee: reassigned ? "user:member-two" : null,
+    assigneeLabel: reassigned ? second.name : null, updatedAt: task.updatedAt + 1 };
+  const data = { ...base, board: { ...base.board, personal: false }, can: { ...base.can, write: false },
+    tasks: [task], people: [first, second] };
+  const updateTask = vi.fn(baseApi.updateTask), addComment = vi.fn(baseApi.addComment);
+  const comments = vi.fn(async () => []);
+  const api = { ...baseApi, updateTask, addComment, comments };
+  const onClose = vi.fn();
+  const show = (row: Task) => act(() => render(<TaskSheet task={row} data={{ ...data, tasks: [row] }} api={api}
+    today="2026-12-12" meId="me" agents={[]} onClose={onClose} onSaved={() => {}}
+    onCommented={() => {}} onDeleted={() => {}} />, root));
+  const picker = () => must(root.querySelector<HTMLButtonElement>('button[aria-label^="Assignee:"]'));
+  document.body.append(root);
+
+  await show(task);
+  const selected = picker();
+  expect(selected.getAttribute("aria-label")).toBe("Assignee: First teammate");
+  expect(selected.disabled).toBe(true);
+  const readCount = comments.mock.calls.length, portalCalls = portal.request.mock.calls.length;
+
+  await show(latest);
+  expect(picker()).toBe(selected);
+  expect(selected.getAttribute("aria-label")).toBe(reassigned ? "Assignee: Second teammate" : "Assignee: Unassigned");
+  expect(selected.disabled).toBe(true);
+  await act(() => selected.click());
+  expect(root.querySelector('[role="listbox"]')).toBeNull();
+  expect(button("Save")).toBeUndefined();
+  expect(updateTask).not.toHaveBeenCalled();
+  expect(addComment).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(comments).toHaveBeenCalledTimes(readCount);
+  expect(portal.request).toHaveBeenCalledTimes(portalCalls);
+});
+
 it.each([
   { scenario:"shared writable", personal:false, writable:true, secondEmail:"second@fixture.test", distinct:true },
   { scenario:"shared read-only", personal:false, writable:false, secondEmail:"second@fixture.test", distinct:false },
