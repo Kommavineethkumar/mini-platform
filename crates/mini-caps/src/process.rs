@@ -248,7 +248,7 @@ impl Capability for ProcessCap {
                 },
                 (None, Some(c)) => {
                     let p = crate::roots::expand(c, env, ctx)
-                        .ok_or_else(|| MiniError::invalid("this workspace has no folder"))?;
+                        .ok_or_else(|| crate::roots::no_base_folder(c))?;
                     if !p.is_absolute() {
                         return Err(MiniError::invalid("`cwd` must be an absolute path"));
                     }
@@ -257,8 +257,7 @@ impl Capability for ProcessCap {
                 (None, None) => env
                     .workspace_folder(ctx)
                     .filter(|p| p.is_dir())
-                    .or_else(home_dir)
-                    .unwrap_or_else(|| PathBuf::from("/")),
+                    .unwrap_or_else(home_or_root),
             };
             if !cwd.is_dir() {
                 return Err(MiniError::invalid("`cwd` is not a folder"));

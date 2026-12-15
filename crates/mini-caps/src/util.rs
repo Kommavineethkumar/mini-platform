@@ -1,6 +1,7 @@
 //! Small helpers shared by the capability providers.
 use mini_contract::{CapCall, CapOutput, MiniError, MiniResult};
 use serde_json::Value;
+use std::ffi::OsString;
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
@@ -80,10 +81,37 @@ pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// The person's home folder. Windows sets USERPROFILE, not HOME, so both are read before asking the system.
 pub(crate) fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME")
+    home_from(std::env::var_os("HOME"), std::env::var_os("USERPROFILE"))
+        .or_else(|| std::env::home_dir().filter(|p| p.is_absolute()))
+}
+
+/// The first of `home` (HOME) and `profile` (USERPROFILE) that is an absolute path. Kept apart from the
+/// environment so tests need not change process-wide variables that parallel tests read.
+pub(crate) fn home_from(home: Option<OsString>, profile: Option<OsString>) -> Option<PathBuf> {
+    [home, profile]
+        .into_iter()
+        .flatten()
         .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
+        .find(|p| p.is_absolute())
+}
+
+/// Where a child starts when there is no workspace folder: the home folder, else the top of the file system.
+/// On Windows a bare `\` names the top of whichever drive is current, so the system drive is named instead.
+pub(crate) fn home_or_root() -> PathBuf {
+    home_dir().unwrap_or_else(|| {
+        #[cfg(windows)]
+        {
+            let drive = std::env::var("SystemDrive")
+                .ok()
+                .filter(|d| d.len() == 2 && d.ends_with(':'))
+                .unwrap_or_else(|| "C:".to_string());
+            PathBuf::from(format!("{drive}\\"))
+        }
+        #[cfg(not(windows))]
+        PathBuf::from("/")
+    })
 }
 
 /// Map an I/O error to a typed error in plain words.
@@ -106,4 +134,31 @@ pub(crate) fn ms(t: std::io::Result<std::time::SystemTime>) -> Option<i64> {
     t.ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|d| d.as_millis() as i64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::home_from;
+    use std::ffi::OsString;
+    use std::path::PathBuf;
+
+    #[cfg(not(windows))]
+    const ABS: &str = "/home/ada";
+    #[cfg(windows)]
+    const ABS: &str = r"C:\Users\ada";
+
+    #[test]
+    fn home_comes_from_profile_when_home_is_unset() {
+        // Windows sets USERPROFILE and leaves HOME unset.
+        assert_eq!(home_from(None, Some(OsString::from(ABS))), Some(PathBuf::from(ABS)));
+    }
+
+    #[test]
+    fn home_prefers_home_and_skips_relative_values() {
+        let other = format!("{ABS}-other");
+        assert_eq!(home_from(Some(ABS.into()), Some(other.clone().into())), Some(PathBuf::from(ABS)));
+        assert_eq!(home_from(Some("relative".into()), Some(other.clone().into())), Some(PathBuf::from(&other)));
+        assert_eq!(home_from(Some("".into()), None), None);
+        assert_eq!(home_from(None, None), None);
+    }
 }

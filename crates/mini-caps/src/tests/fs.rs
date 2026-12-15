@@ -74,6 +74,26 @@ fn only_unbound_default_portal_root_certifies_no_workspace_folder() {
     assert_eq!(e.detail.unwrap(), json!({"reason":"no_workspace_folder"}));
 }
 
+/// Windows sets USERPROFILE, not HOME, and writes paths with `\`: `~\code` is the profile's `code` folder.
+#[cfg(windows)]
+#[test]
+fn windows_home_paths_resolve_from_the_profile() {
+    let f = fx();
+    let ctx = Context::default();
+    let profile = std::path::PathBuf::from(std::env::var_os("USERPROFILE").expect("Windows sets USERPROFILE"));
+    let home = crate::util::home_dir().expect("the home folder is known on Windows");
+    assert!(home.is_absolute());
+    if std::env::var_os("HOME").is_none() {
+        assert_eq!(home, profile);
+    }
+    assert_eq!(crate::roots::expand(r"~\code", f.env.as_ref(), &ctx), Some(home.join("code")));
+    assert_eq!(crate::roots::expand("${home}", f.env.as_ref(), &ctx), Some(home.clone()));
+    let roots = crate::roots::Roots::from_constraints(&json!({"roots": ["~"]}), f.env.as_ref(), &ctx, false)
+        .expect("the home folder is a root")
+        .expect("roots were given");
+    assert_eq!(roots.first(), home.canonicalize().unwrap());
+}
+
 #[tokio::test]
 async fn create_is_exclusive_and_preserves_existing_content() {
     let f = fx();

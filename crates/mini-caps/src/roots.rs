@@ -47,10 +47,21 @@ pub fn file_within(folder: &Path, path: &str) -> MiniResult<PathBuf> {
     Ok(file)
 }
 
-/// Expand `${workspace}`, `${home}` and `~` at the start of a path. `None` when the workspace has no folder.
+/// Expand `${workspace}`, `${home}` and `~` at the start of a path. `None` when the workspace has no folder
+/// (or, for a home path, when no home folder is known).
 pub(crate) fn expand(s: &str, env: &dyn HostEnv, ctx: &Context) -> Option<PathBuf> {
+    expand_with(s, || env.workspace_folder(ctx), home_dir)
+}
+
+/// [`expand`] with the two base folders supplied, so it can be tested without a host or the environment.
+/// Separators are the platform's: on Windows `~\code` is a home path, elsewhere `\` is an ordinary character.
+fn expand_with(
+    s: &str,
+    workspace: impl FnOnce() -> Option<PathBuf>,
+    home: impl FnOnce() -> Option<PathBuf>,
+) -> Option<PathBuf> {
     fn join(base: PathBuf, rest: &str) -> PathBuf {
-        let rest = rest.trim_start_matches('/');
+        let rest = rest.trim_start_matches(std::path::is_separator);
         if rest.is_empty() {
             base
         } else {
@@ -58,15 +69,34 @@ pub(crate) fn expand(s: &str, env: &dyn HostEnv, ctx: &Context) -> Option<PathBu
         }
     }
     if let Some(rest) = s.strip_prefix("${workspace}") {
-        return env.workspace_folder(ctx).map(|b| join(b, rest));
+        return workspace().map(|b| join(b, rest));
     }
     if let Some(rest) = s.strip_prefix("${home}") {
-        return home_dir().map(|b| join(b, rest));
+        return home().map(|b| join(b, rest));
     }
-    if s == "~" || s.starts_with("~/") {
-        return home_dir().map(|b| join(b, &s[1..]));
+    if is_tilde(s) {
+        return home().map(|b| join(b, &s[1..]));
     }
     Some(PathBuf::from(s))
+}
+
+/// `~` alone or followed by a separator: the home folder (`~name` is left as a plain name).
+fn is_tilde(s: &str) -> bool {
+    s.strip_prefix('~').is_some_and(|rest| rest.chars().next().is_none_or(std::path::is_separator))
+}
+
+/// Whether `s` names a path under the home folder.
+fn is_home_path(s: &str) -> bool {
+    s.starts_with("${home}") || is_tilde(s)
+}
+
+/// The error when [`expand`] gives nothing for `s`, naming the folder that is missing.
+pub(crate) fn no_base_folder(s: &str) -> MiniError {
+    if is_home_path(s) {
+        MiniError::invalid("your home folder could not be found")
+    } else {
+        MiniError::invalid("this workspace has no folder")
+    }
 }
 
 /// How long a canonicalized root is reused. Every `host.fs` / `host.pty` / `host.process` call rebuilds its roots,
@@ -127,8 +157,16 @@ impl Roots {
             }
         };
         let mut roots = Vec::new();
+        // Which base folders were unknown, so an empty result can say why. A missing root in a mixed list
+        // is skipped, not an error.
+        let (mut no_home, mut no_workspace) = (false, false);
         for r in &list {
             let Some(p) = expand(r, env, ctx) else {
+                if is_home_path(r) {
+                    no_home = true;
+                } else {
+                    no_workspace = true;
+                }
                 continue;
             };
             if !p.is_absolute() {
@@ -141,7 +179,8 @@ impl Roots {
             }
         }
         if roots.is_empty() {
-            let mut detail = serde_json::json!({ "reason": "no_workspace_folder" });
+            let reason = if no_home && !no_workspace { "no_home_folder" } else { "no_workspace_folder" };
+            let mut detail = serde_json::json!({ "reason": reason });
             // A Portal context with only the workspace root and no folder has no local file to inspect.
             // Do not certify absence for a local workspace or a missing/inaccessible explicit grant root.
             if ctx.account.is_some() && !ctx.workspace.starts_with("local:")
@@ -186,8 +225,7 @@ impl Roots {
         if raw.is_empty() || raw.contains('\0') {
             return Err(MiniError::invalid("`path` must be a non-empty path"));
         }
-        let p = expand(raw, env, ctx)
-            .ok_or_else(|| MiniError::invalid("this workspace has no folder"))?;
+        let p = expand(raw, env, ctx).ok_or_else(|| no_base_folder(raw))?;
         Ok(if p.is_absolute() {
             p
         } else {
@@ -272,5 +310,48 @@ impl Roots {
             return Err(outside());
         }
         Ok((full, exists))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{expand_with, no_base_folder};
+    use std::path::PathBuf;
+
+    #[cfg(not(windows))]
+    const HOME: &str = "/home/ada";
+    #[cfg(windows)]
+    const HOME: &str = r"C:\Users\ada";
+
+    fn home_only(s: &str) -> Option<PathBuf> {
+        expand_with(s, || None, || Some(PathBuf::from(HOME)))
+    }
+
+    #[test]
+    fn home_paths_join_the_home_folder() {
+        let home = PathBuf::from(HOME);
+        assert_eq!(home_only("~"), Some(home.clone()));
+        assert_eq!(home_only("${home}"), Some(home.clone()));
+        assert_eq!(home_only("~/code"), Some(home.join("code")));
+        assert_eq!(home_only("${home}/code"), Some(home.join("code")));
+        // `~name` is a plain relative name, not someone's home folder.
+        assert_eq!(home_only("~ada"), Some(PathBuf::from("~ada")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_home_paths_accept_a_backslash() {
+        let home = PathBuf::from(HOME);
+        assert_eq!(home_only(r"~\code"), Some(home.join("code")));
+        assert_eq!(home_only(r"${home}\code"), Some(home.join("code")));
+    }
+
+    #[test]
+    fn a_missing_base_folder_gives_nothing_and_says_which() {
+        assert_eq!(expand_with("~/code", || Some(PathBuf::from(HOME)), || None), None);
+        assert_eq!(expand_with("${workspace}/a", || None, || Some(PathBuf::from(HOME))), None);
+        assert_eq!(no_base_folder("~/code").message, "your home folder could not be found");
+        assert_eq!(no_base_folder("${home}").message, "your home folder could not be found");
+        assert_eq!(no_base_folder("${workspace}/a").message, "this workspace has no folder");
     }
 }

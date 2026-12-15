@@ -7,7 +7,7 @@ use crate::agent_cli::{parse_patterns, UserPattern};
 use crate::agent_status::{self, Mark, Step, Tracker};
 use crate::fg_proc::{self, Foreground};
 use crate::pty_stream::{FlowClient, FlowGate, Pipe, Replay, Scrollback, FLOW_HIGH, FLOW_LOW, FLOW_STALL, FLUSH_MAX, FLUSH_WINDOW, PENDING_MAX, READ_BUF};
-use crate::roots::{expand, Roots};
+use crate::roots::{expand, no_base_folder, Roots};
 use crate::shell_integration::BootstrapDir;
 use crate::util::*;
 use base64::Engine;
@@ -1644,8 +1644,7 @@ fn spawn_cwd(call: &CapCall) -> MiniResult<PathBuf> {
     let default = || {
         env.workspace_folder(ctx)
             .filter(|p| p.is_dir())
-            .or_else(home_dir)
-            .unwrap_or_else(|| PathBuf::from("/"))
+            .unwrap_or_else(home_or_root)
     };
     let dir = match (&roots, requested) {
         (Some(r), Some(c)) => {
@@ -1664,8 +1663,7 @@ fn spawn_cwd(call: &CapCall) -> MiniResult<PathBuf> {
             _ => r.first().to_path_buf(),
         },
         (None, Some(c)) => {
-            let p = expand(c, env, ctx)
-                .ok_or_else(|| MiniError::invalid("this workspace has no folder"))?;
+            let p = expand(c, env, ctx).ok_or_else(|| no_base_folder(c))?;
             if !p.is_absolute() {
                 return Err(MiniError::invalid("`cwd` must be an absolute path"));
             }
