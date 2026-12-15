@@ -1239,7 +1239,8 @@ export function NoModels({ c }: { c: Controller }) {
 
 /** A finished reply: as it is, or shortened when the chat is pinched (only inside a ZoomRegion with the lab on). */
 function ZoomedReply({ text }: { text: string }) {
-  const plain = useMemo(() => replyForZoom(text), [text]);
+  const level = useZoomLevel();
+  const plain = useMemo(() => replyForZoom(text, level), [text, level]);
   // A reply whose code cannot be kept word for word stays as written at every level.
   if (!plain.codeSafe) return <Markdown text={text} />;
   return <Condensed text={plain.text} kind="reply" keep={plain.keep}><Markdown text={text} /></Condensed>;
