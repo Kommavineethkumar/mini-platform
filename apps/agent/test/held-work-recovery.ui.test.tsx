@@ -32,10 +32,11 @@ const task = (options: {
 
 function fixture() {
   const root = document.body.appendChild(document.createElement("div"));
-  let context: Context = { account: ACCOUNT, org: ORG, workspace: WS, project: PROJECT };
+  let context: Context;
   let scope: CollabScope;
   const setScope = (p: Partial<Context> & { owner?: string; canRead?: boolean } = {}) => {
-    context = { account: p.account ?? ACCOUNT, org: p.org ?? ORG, workspace: p.workspace ?? WS, project: p.project ?? PROJECT };
+    const account = p.account ?? ACCOUNT;
+    context = { account, org: p.org ?? ORG, workspace: p.workspace ?? `${account}/${WS}`, project: p.project ?? PROJECT };
     const ids = { account: context.account, orgId: context.org, workspaceId: context.workspace, projectId: context.project };
     scope = { ...ids, kind: "project", key: collabScopeKey("project", ids), role: "member",
       capabilities: { ...capabilitiesFor("member", "project"), canRead: p.canRead ?? true },
@@ -120,7 +121,7 @@ function heldReply() {
   return { promise, resolve };
 }
 
-it("finds one Portal-held report with no local bot and reads only after the owner opens it", async () => {
+it("finds one Portal-held report through the Host's account-prefixed workspace, and reads only on open", async () => {
   const f = fixture();
   f.queue.mockResolvedValue({ tasks: [
     task(), task({ id: "same-name-other-workspace", workspaceId: "other", body: WRONG }),
@@ -156,6 +157,49 @@ it("finds one Portal-held report with no local bot and reads only after the owne
     expect(f.reports().textContent).not.toContain(BODY);
     expect(f.detail).toHaveBeenCalledTimes(2);
   } finally { await f.close(); }
+});
+
+it.each([WS, `other-account/${WS}`, `${ACCOUNT}/`, `${ACCOUNT}/nested/${WS}`, `${ACCOUNT}/..`])(
+  "rejects the unsupported Host workspace reference %s without opening a held report", async workspace => {
+    const f = fixture();
+    f.setScope({ workspace });
+    try {
+      await f.openPage();
+      await vi.waitFor(() => expect(f.queue).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(f.state().work?.loading).toBe(false));
+      expect(f.root.querySelector('section[aria-label="Reports to review"]')).toBeNull();
+      expect(f.root.textContent).not.toContain(BODY);
+      expect(f.detail).not.toHaveBeenCalled();
+      expect(f.reads.filter(r => r.path === QUEUE).every(r => r.init?.cache !== "no-store")).toBe(true);
+    } finally { await f.close(); }
+  },
+);
+
+it("retires an old report when another account has the same raw workspace, project and owner IDs", async () => {
+  const f = fixture(), old = heldReply();
+  const otherAccount = "acct-second", otherBody = "A separate, verified report in account B.";
+  f.detail.mockReturnValueOnce(old.promise);
+  try {
+    await f.openPage();
+    await vi.waitFor(() => expect(f.button("Read report")).toBeDefined());
+    await f.click("Read report");
+    await vi.waitFor(() => expect(f.detail).toHaveBeenCalledTimes(1));
+    f.queue.mockResolvedValue({ tasks: [task({ body: otherBody })] });
+    f.detail.mockResolvedValue({ task: task({ body: otherBody }) });
+    await act(async () => { f.setScope({ account: otherAccount }); f.emit("context"); f.emit("scope"); });
+    await vi.waitFor(() => expect(f.button("Read report")?.disabled).toBe(false));
+    await act(async () => { old.resolve({ task: task() }); await old.promise; });
+    expect(f.root.textContent).not.toContain(BODY);
+    expect(f.root.textContent).not.toContain(otherBody);
+    expect(f.detail).toHaveBeenCalledTimes(1);
+    expect(f.reads.find(r => r.path === DETAIL)?.init?.signal?.aborted).toBe(true);
+    await f.click("Read report");
+    await vi.waitFor(() => expect(f.root.textContent).toContain(otherBody));
+    expect(f.root.textContent).not.toContain(BODY);
+    expect(f.reads.filter(r => r.path === DETAIL).map(r => [r.account, r.init?.cache])).toEqual([
+      [ACCOUNT, "no-store"], [otherAccount, "no-store"],
+    ]);
+  } finally { old.resolve(undefined); await f.close(); }
 });
 
 it.each(["same-text replacement", "wrong body digest", "other project", "read refused"] as const)(

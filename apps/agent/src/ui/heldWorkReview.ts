@@ -5,7 +5,7 @@ import { sha256Hex } from "../core/store";
 export interface HeldWorkScope {
   account: string;
   orgId: string;
-  workspaceId: string;
+  portalWorkspaceId: string;
   projectId: string;
   owner: string;
   role: CollabScope["role"];
@@ -41,19 +41,24 @@ export function heldWorkScope(mini: Pick<Mini, "collab" | "context">): HeldWorkS
   try {
     const scope = mini.collab.scope(), context = mini.context;
     if (scope.kind !== "project" || scope.capabilities.canRead !== true
-      || !id(scope.account) || !id(scope.orgId) || !id(scope.workspaceId) || !id(scope.projectId) || !id(scope.self?.id)
+      || !id(scope.account) || !id(scope.orgId) || !id(scope.projectId) || !id(scope.self?.id)
       || scope.key !== collabScopeKey("project", scope)
       || context.account !== scope.account || context.org !== scope.orgId
       || context.workspace !== scope.workspaceId || context.project !== scope.projectId) return;
     const { account, orgId, workspaceId, projectId, role } = scope;
+    // The Host uses account/workspace in Context; Portal task records carry the raw workspace id.
+    const prefix = `${account}/`;
+    if (!workspaceId.startsWith(prefix)) return;
+    const portalWorkspaceId = workspaceId.slice(prefix.length);
+    if (!id(portalWorkspaceId)) return;
     const owner = scope.self.id;
-    return { account, orgId, workspaceId, projectId, owner, role,
+    return { account, orgId, portalWorkspaceId, projectId, owner, role,
       key: JSON.stringify([account, orgId, workspaceId, projectId, owner, role]) };
   } catch { return undefined; }
 }
 
 function exactProject(task: Record<string, unknown>, scope: HeldWorkScope): boolean {
-  return task.orgId === scope.orgId && task.workspaceId === scope.workspaceId && task.projectId === scope.projectId;
+  return task.orgId === scope.orgId && task.workspaceId === scope.portalWorkspaceId && task.projectId === scope.projectId;
 }
 
 function reportBody(value: unknown, digest: string): string | undefined {
