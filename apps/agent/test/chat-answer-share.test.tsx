@@ -1,4 +1,8 @@
 // @vitest-environment happy-dom
+import { contextItems } from "../src/core/context-review";
+import { parseLaunch } from "../src/core/launch";
+import { runTurn } from "../src/core/loop";
+import { FakePlatform, done, opts, text } from "./fake";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { LiveRunBody } from "../src/ui/parts";
@@ -290,5 +294,85 @@ it("explains why an answer without project provenance stays private, without che
     expect(root.textContent).toContain("This answer stays private");
     expect(request).not.toHaveBeenCalled();
     expect(c.mini.kv.get).not.toHaveBeenCalled();
+  } finally { render(null, root); root.remove(); }
+});
+
+it("compares only the reviewed Browser excerpt, then shares the exact answer and nothing else", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const selection = "The pilot starts on Tuesday. Capacity is 40.";
+  const answer = "The pilot starts on Tuesday. See https://example.test/calendar";
+  const launch = parseLaunch({ intent: "ask.agent", data: { prompt: "Explain the plan", attachments: [
+    { kind: "page", title: "Release", url: "https://example.test/private-path?key=hidden-query#hidden-fragment", text: selection },
+  ] } });
+  expect(launch.send).toBe(false);
+  const scope = { workspace: context.workspace, project: context.project };
+  const destination = { provider: "mock", model: "test-model" };
+  const items = await contextItems({ scope, attachments: launch.attachments });
+  const agent = new FakePlatform({ script: [[text(answer), done()]] });
+  const turn = await runTurn(agent, { text: launch.prefill, attachments: launch.attachments,
+    options: opts({ ...destination, scope, context, memory: false }),
+    contextReview: { scope, destination, items: items.map(({ id, revision }) => ({ id, revision })) } });
+  const { conversation, run: finished } = turn;
+  const question = conversation.items[0];
+  if (question?.kind !== "user") throw new Error("Expected the original question");
+  conversation.items.push({ ...question, id: "later", attachments: [{ ...question.attachments![0], excerpt: "Later question" }] });
+  const request = vi.fn(async (_account: string, method: string, path: string, _body?: unknown) => {
+    if (path === "/me") return { projectAnswerSharing: 1, user: { id: "author" }, orgs: [{
+      id: "org", workspaces: [{ id: "ws", projects: [{ id: "proj", name: "Pilot" }] }],
+    }] };
+    expect(method).toBe("POST");
+    return { state: "shared", projectId: "proj", contentSha256: sha256Hex(answer),
+      snapshotId: "snap_" + sha256Hex("agent-answer-v1\0author\0" + path.split("/").at(-1)) };
+  });
+  const kv = { get: vi.fn(async (key: string) => key === K.run(finished.id) ? finished : undefined),
+    compareExchange: vi.fn(async () => true) };
+  const c = { mini: { context, portal: { request }, kv }, state: { conv: conversation, runs: { [finished.id]: finished } } } as unknown as Controller;
+  const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.getAttribute("aria-label") === name || b.textContent === name);
+  const click = (name: string) => act(async () => button(name)!.click());
+  const compare = "Compare with attached page";
+  try {
+    await act(() => render(<ChatAnswerShare c={c} run={finished} />, root));
+    await click("Share answer");
+    await vi.waitFor(() => expect(button("Share this answer")).toBeDefined());
+    await vi.waitFor(() => expect(button(compare)).toBeDefined());
+    expect(root.textContent).not.toContain(selection);
+    await click(compare);
+    expect(root.textContent).toContain(selection);
+    expect(root.textContent).not.toMatch(/private-path|hidden-query|hidden-fragment|Later question/);
+    expect(root.querySelector('[aria-label="Answer to share"]')?.textContent).toBe(answer);
+    // The question can be refreshed without changing the finished answer or its recorded digest.
+    const original = question.attachments![0]!;
+    const redraw = () => act(() => render(<ChatAnswerShare c={c} run={finished} />, root));
+    question.attachments = [{ ...original, excerpt: "Unreviewed replacement" }];
+    await redraw();
+    expect(button(compare)).toBeUndefined();
+    expect(root.textContent).not.toContain("Unreviewed replacement");
+    question.attachments = [original];
+    const approved = finished.consumedContext!;
+    for (const invalid of [undefined, { ...approved, leftOut: [null as never] }, { ...approved, scope: { ...scope, project: "other/proj" } },
+      { ...approved, leftOut: [{ id: approved.sent[0]!.id, reason: "removed" as const }] }]) {
+      finished.consumedContext = invalid;
+      await redraw();
+      expect(button(compare)).toBeUndefined();
+      expect(root.textContent).not.toContain(selection);
+    }
+    finished.consumedContext = approved;
+    await redraw();
+    await vi.waitFor(() => expect(button(compare)).toBeDefined());
+    await click(compare);
+    await click("Hide attached page");
+    expect(root.textContent).not.toContain(selection);
+    await click(compare);
+    expect(request.mock.calls).toEqual([["acct", "GET", "/me"]]);
+    expect(kv.get).toHaveBeenCalledTimes(1);
+    expect(kv.compareExchange).not.toHaveBeenCalled();
+    await click("Share this answer");
+    await vi.waitFor(() => expect(root.textContent).toContain("Your teammates can open it"));
+    expect(root.textContent).not.toContain(selection);
+    expect(button(compare)).toBeUndefined();
+    expect(request.mock.calls.filter(([, method]) => method === "POST")).toEqual([
+      ["acct", "POST", expect.stringMatching(/^\/projects\/proj\/answer-shares\//), { title: "Agent answer", content: answer }],
+    ]);
+    expect(JSON.stringify(kv.compareExchange.mock.calls)).not.toMatch(/Capacity|hidden-query|private-path/);
   } finally { render(null, root); root.remove(); }
 });

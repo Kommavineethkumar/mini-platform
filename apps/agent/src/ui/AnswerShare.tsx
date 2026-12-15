@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { Button, Dialog, IconButton } from "@mini/kit";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { answerShareSupport, type AnswerSharePortal, type AnswerShareReceipt, type AnswerShareScope } from "../core/answer-share";
@@ -15,10 +16,11 @@ const messages = {
   unconfirmed: "Could not check this Portal. Nothing was sent.",
 } as const;
 
-export function AnswerShare({ answer, scope, portal, kv, current, verify, onOpen }: {
+export function AnswerShare({ answer, scope, portal, kv, current, verify, onOpen, children }: {
   answer: ReviewedAnswer; scope: AnswerShareScope; portal: AnswerSharePortal; kv: KvStore;
   current: () => boolean; verify: () => Promise<boolean>;
   onOpen?: (receipt: AnswerShareReceipt) => boolean;
+  children?: ComponentChildren;
 }) {
   const [review, setReview] = useState<Review>();
   const [open, setOpen] = useState(false);
@@ -121,10 +123,14 @@ export function AnswerShare({ answer, scope, portal, kv, current, verify, onOpen
       </>}>
       {!review && !error && <p role="status">Checking the project…</p>}
       {review && <>
-        <p>Project: <strong>{review.organisation} / {review.project}</strong></p>
-        <p>Portal account: <strong>{review.account}</strong></p>
-        <p>Sharing includes only the answer below, not the chat, sources or tool activity.</p>
-        <pre aria-label="Answer to share" style={{ whiteSpace: "pre-wrap", maxHeight: "18rem", overflow: "auto" }}>{review.answer.content}</pre>
+        <div style={{ overflowWrap: "anywhere" }}>
+          <div>Project: <strong>{review.organisation} / {review.project}</strong></div>
+          <div class="muted">Portal account: <strong>{review.account}</strong></div>
+        </div>
+        <div>Teammates see only the answer below, including any quotes and links in it. The chat and attachments stay private.</div>
+        <pre aria-label="Answer to share" style={{ margin: 0, padding: "var(--sp-3)", borderRadius: "var(--r-md)", background: "var(--fill2)",
+          whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: "18rem", overflow: "auto" }}>{review.answer.content}</pre>
+        {!review.pending && !review.result && !error && !busy && children}
       </>}
       {operation === "checking" ? <p role="status">Checking the saved share in Portal… Mini will not send it again.</p>
         : state === "unconfirmed" && <p role="status">Portal did not confirm the share. Check Portal; Mini will not send it again.</p>}
