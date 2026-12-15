@@ -652,7 +652,9 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
       if (!presentationCurrent(binding)) return;
       if (!current || JSON.stringify(current) !== JSON.stringify(pending)) {
         setPendingShare(current);
-        setPresentationNote("The saved share changed or expired. Nothing was shared.");
+        setPresentationNote(current
+          ? "The saved share check changed. Mini couldn’t confirm the earlier share. Nothing was sent again."
+          : "The saved share check is no longer available. Mini couldn’t confirm the earlier share. Nothing was sent again.");
         return;
       }
       const result = await mini.request("GET", walkthroughShareCheckPath(binding, pending, pending.operationId));

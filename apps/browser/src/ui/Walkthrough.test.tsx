@@ -615,6 +615,59 @@ describe("presenter", () => {
     } finally { allowRead(); localWalkthrough.get.mockImplementation(get); }
   });
 
+  it.each(["cleared", "expired", "replaced", "unchanged"] as const)(
+    "never infers the earlier Walkthrough share outcome from its local check (%s)", async (caseName) => {
+      const owner = JSON.stringify(["acct-a", "org-a", "ws-a", "project-a", "u-me"]);
+      const key = `browser.walkthrough.share.v1.${createHash("sha256").update(owner).digest("hex")}`;
+      const original = { v: 1, owner, room: "walkthrough-abc", operationId: "fixture-operation-001",
+        expectedHead: 3, expectedEpoch: 42, started: 12, reservedAt: Date.now() };
+      const replacement = { ...original, operationId: "fixture-operation-002", expectedHead: 5 };
+      savedWalkthroughs.set(key, original);
+      const receipt = (reference: typeof original, stepSeq: number) => ({
+        operationId: reference.operationId, started: reference.started, expectedEpoch: reference.expectedEpoch,
+        head: reference.expectedHead + 1, stepSeq, expiresAt: Date.now() + 60_000,
+      });
+      const receiptPath = (reference: typeof original) =>
+        `/api/v1/collab/project/project-a/walkthrough-abc/walkthrough-share-receipt?account=acct-a&org=org-a&operationId=${reference.operationId}`;
+      await open();
+      await vi.waitFor(() => expect(button("Check recorded share")).toBeDefined());
+      expect(checkWalkthrough).not.toHaveBeenCalled();
+      expect(localWalkthrough.compareExchange).not.toHaveBeenCalled();
+
+      if (caseName === "cleared") savedWalkthroughs.delete(key);
+      if (caseName === "expired") savedWalkthroughs.set(key, { ...original, reservedAt: Date.now() - 25 * 60 * 60 * 1000 });
+      if (caseName === "replaced") savedWalkthroughs.set(key, replacement);
+      if (caseName === "unchanged") checkWalkthrough.mockResolvedValueOnce(receipt(original, 5));
+      const beforeCheck = savedWalkthroughs.get(key);
+      await act(async () => { press("Check recorded share"); });
+      if (caseName === "unchanged") {
+        await vi.waitFor(() => expect(root.textContent).toContain("Confirmed shared step 5. Nothing was sent again."));
+        expect(checkWalkthrough.mock.calls).toEqual([["GET", receiptPath(original)]]);
+        expect(localWalkthrough.compareExchange).toHaveBeenCalledExactlyOnceWith(key, original, undefined, "ws-a");
+      } else {
+        await vi.waitFor(() => expect(root.textContent).toMatch(/The saved share/));
+        expect(root.textContent).toContain("Mini couldn’t confirm the earlier share. Nothing was sent again.");
+        expect(root.textContent).not.toContain("Nothing was shared.");
+        expect(checkWalkthrough).not.toHaveBeenCalled();
+        expect(localWalkthrough.compareExchange).not.toHaveBeenCalled();
+        expect(savedWalkthroughs.get(key)).toEqual(beforeCheck);
+        if (caseName === "replaced") {
+          checkWalkthrough.mockResolvedValueOnce(receipt(replacement, 6));
+          await act(async () => { press("Check recorded share"); });
+          await vi.waitFor(() => expect(root.textContent).toContain("Confirmed shared step 6. Nothing was sent again."));
+          expect(checkWalkthrough.mock.calls).toEqual([["GET", receiptPath(replacement)]]);
+          expect(localWalkthrough.compareExchange).toHaveBeenCalledExactlyOnceWith(key, replacement, undefined, "ws-a");
+        }
+      }
+      expect(button("Check recorded share")).toBeUndefined();
+      expect(openRoom).not.toHaveBeenCalled();
+      expect(openTab).not.toHaveBeenCalled();
+      expect(navigate).not.toHaveBeenCalled();
+      expect(evalIn).not.toHaveBeenCalled();
+      expect(presenter.share).not.toHaveBeenCalled();
+    },
+  );
+
   it.each(["clears exact check", "lost cleanup reply", "replacement", "explicit null", "scope changed"] as const)(
     "keeps the verified share separate from local cleanup (%s)", async outcome => {
       const owner = JSON.stringify(["acct-a", "org-a", "ws-a", "project-a", "u-me"]);
