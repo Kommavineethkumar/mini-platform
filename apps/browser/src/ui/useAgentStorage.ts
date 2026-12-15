@@ -3,6 +3,7 @@
 // never a value, so the value is read afresh each time.
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { agentStorageKey, readSiteStorage, type AgentSiteStore } from "../agentStorage";
+import { KV } from "../core/types";
 import { mini } from "../mini";
 
 export interface AgentStorageRead {
@@ -39,8 +40,9 @@ export function useAgentStorage(origin: string | undefined): AgentStorageRead {
     if (typeof mini.on !== "function") return;
     const key = agentStorageKey(origin);
     const again = () => { void reload(); };
-    const offChanged = mini.on("storage.changed", (event: { appId?: string; workspace?: string; key?: string } | undefined) => {
-      if (event?.key !== key) return;
+    const offChanged = mini.on("storage.changed", (event: { appId?: string; workspace?: string; key?: string; prefix?: string } | undefined) => {
+      // The host's "delete agent storage" removes every site at once and names the prefix instead of each key.
+      if (!event || (event.key !== key && event.prefix !== KV.agentStoragePrefix)) return;
       if (event.appId && mini.app?.id && event.appId !== mini.app.id) return;
       if (event.workspace && mini.context?.workspace && event.workspace !== mini.context.workspace) return;
       again();

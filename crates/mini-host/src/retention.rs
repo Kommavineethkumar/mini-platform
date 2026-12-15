@@ -7,7 +7,7 @@
 //! is a hold; when they conflict the hold wins and `source` says so.
 
 use crate::state::HostState;
-use mini_contract::{now_ms, Actor, MiniResult};
+use mini_contract::{now_ms, Actor, ErrorCode, Event, MiniError, MiniResult};
 use mini_store::{HistoryQuery, Store};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex, Weak};
@@ -188,15 +188,19 @@ pub fn sweep(state: &HostState, now: i64) -> MiniResult<Value> {
     let mut report = json!({ "at": now, "transcripts": 0, "audit": 0, "requests": 0, "history": 0, "receipts": 0, "heldBackTranscripts": 0 });
     let eff = effective(state);
     let decls = declared(state);
+    // Each class runs on its own: a storage error in one is kept for the end and the other classes still run.
+    let mut failed: Vec<(&'static str, MiniError)> = Vec::new();
     // Transcripts: the upgrade question and the "keep what exists" answer cover every transcript prefix, built in or declared.
     let any_transcript_limit = decls.iter().any(|d| d.class == "transcripts" && declared_days(&eff["transcripts"], d.days) > 0);
     if any_transcript_limit {
-        let answered = doc["answered"].as_str();
-        let grace_over = now >= doc["firstSeenAt"].as_i64().unwrap_or(now) + PREVIEW_GRACE_MS;
-        let had_old = transcripts_older(state, now) > 0 && doc["sweptOnce"].is_null();
-        if answered.is_none() && !grace_over && had_old {
-            report["heldBackTranscripts"] = json!(transcripts_older(state, now));
-        } else {
+        let r = (|| -> MiniResult<()> {
+            let answered = doc["answered"].as_str();
+            let grace_over = now >= doc["firstSeenAt"].as_i64().unwrap_or(now) + PREVIEW_GRACE_MS;
+            let had_old = transcripts_older(state, now) > 0 && doc["sweptOnce"].is_null();
+            if answered.is_none() && !grace_over && had_old {
+                report["heldBackTranscripts"] = json!(transcripts_older(state, now));
+                return Ok(());
+            }
             let mut n = 0;
             for d in decls.iter().filter(|d| d.class == "transcripts") {
                 let days = declared_days(&eff["transcripts"], d.days);
@@ -213,42 +217,66 @@ pub fn sweep(state: &HostState, now: i64) -> MiniResult<Value> {
             }
             report["transcripts"] = json!(n);
             doc["sweptOnce"] = json!(true);
-            state.store.kv_set(NS, "preview", &doc)?;
-        }
-    }
-    // Apps' own visit lists (class `history`).
-    let mut app_history = 0;
-    for d in decls.iter().filter(|d| d.class == "history") {
-        let days = declared_days(&eff["history"], d.days);
-        if days > 0 {
-            app_history += skip_moving(crate::apps::migrate::app_write(state, &d.app, || state.store.kv_delete_older(&d.app, &d.prefix, now - days * DAY_MS)))?;
-        }
+            state.store.kv_set(NS, "preview", &doc)
+        })();
+        note_failure(&mut failed, "transcripts", r);
     }
     let a_days = eff["audit"]["days"].as_i64().unwrap_or(0);
     if a_days > 0 {
         let cutoff = now - a_days * DAY_MS;
-        report["audit"] = json!(state.store.activity_delete_before(cutoff)?);
-        report["requests"] = json!(state.store.requests_delete_decided_before(cutoff)?);
+        let r = (|| -> MiniResult<()> {
+            report["audit"] = json!(state.store.activity_delete_before(cutoff)?);
+            report["requests"] = json!(state.store.requests_delete_decided_before(cutoff)?);
+            Ok(())
+        })();
+        note_failure(&mut failed, "audit", r);
     }
-    let h_days = eff["history"]["days"].as_i64().unwrap_or(0);
-    if h_days > 0 {
-        let cutoff = now - h_days * DAY_MS;
-        let mut n = state.store.history_delete_before(cutoff)?;
-        n += prune_browser_kv(state, |at| at < cutoff)?;
-        report["history"] = json!(n + app_history);
-        forget_run_names(state);
-    } else if app_history > 0 {
-        report["history"] = json!(app_history);
-    }
+    let r = (|| -> MiniResult<()> {
+        // Apps' own visit lists (class `history`).
+        let mut n = 0;
+        for d in decls.iter().filter(|d| d.class == "history") {
+            let days = declared_days(&eff["history"], d.days);
+            if days > 0 {
+                n += skip_moving(crate::apps::migrate::app_write(state, &d.app, || state.store.kv_delete_older(&d.app, &d.prefix, now - days * DAY_MS)))?;
+            }
+        }
+        let h_days = eff["history"]["days"].as_i64().unwrap_or(0);
+        if h_days > 0 {
+            let cutoff = now - h_days * DAY_MS;
+            n += state.store.history_delete_before(cutoff)?;
+            n += rewrite_browser_history(state, |e| e["visitedAt"].as_i64().is_some_and(|at| at < cutoff))?;
+            forget_run_names(state);
+        }
+        report["history"] = json!(n);
+        Ok(())
+    })();
+    note_failure(&mut failed, "history", r);
     // Invoke receipts (receipts.rs) have their own fixed limits; a retry of a call this old runs as a new call.
-    report["receipts"] = json!(crate::receipts::prune(state, now)?);
+    let r = crate::receipts::prune(state, now).map(|n| report["receipts"] = json!(n));
+    note_failure(&mut failed, "receipts", r);
     let total: i64 = ["transcripts", "audit", "requests", "history", "receipts"].iter().map(|k| report[*k].as_i64().unwrap_or(0)).sum();
     if total > 0 {
         let _ = state.store.checkpoint();
     }
+    if failed.is_empty() {
+        state.store.kv_set(NS, "lastSweep", &json!({ "at": now, "report": report }))?;
+        state.log(&Actor::System, None, "retention.sweep", None, "Retention sweep", "ok", report.clone(), None, None);
+        return Ok(report);
+    }
+    // Still recorded as the last sweep (the other classes did run); the failed classes are tried again at the next daily
+    // sweep. The report and the activity row name classes, never content.
+    let classes: Vec<&str> = failed.iter().map(|(c, _)| *c).collect();
+    report["errors"] = json!(classes);
     state.store.kv_set(NS, "lastSweep", &json!({ "at": now, "report": report }))?;
-    state.log(&Actor::System, None, "retention.sweep", None, "Retention sweep", "ok", report.clone(), None, None);
-    Ok(report)
+    state.log(&Actor::System, None, "retention.sweep", None, "Retention sweep could not finish", "error", report, None, None);
+    let (_, first) = failed.swap_remove(0);
+    Err(MiniError::new(first.code, format!("Old {} could not be removed: {}", classes.join(", "), first.message)))
+}
+
+fn note_failure(failed: &mut Vec<(&'static str, MiniError)>, class: &'static str, r: MiniResult<()>) {
+    if let Err(e) = r {
+        failed.push((class, e));
+    }
 }
 
 /// When did the sweep last run (ms), if ever.
@@ -256,19 +284,46 @@ pub fn last_sweep(state: &HostState) -> Option<i64> {
     state.store.kv_get(NS, "lastSweep").ok().flatten().and_then(|v| v["at"].as_i64())
 }
 
-/// Entries of the Browser app's own history list (kv `browser.history`, a list of `{url,title,visitedAt,by}`)
-/// that match `drop(visitedAt)` are removed. Returns how many.
-fn prune_browser_kv(state: &HostState, drop: impl Fn(i64) -> bool) -> MiniResult<usize> {
+/// How often the Browser's history list is read again when the Browser saved a visit between the host's read and its write.
+const BROWSER_HISTORY_ATTEMPTS: usize = 3;
+
+/// Entries of the Browser app's own history list (kv `browser.history`, a list of `{url,title,visitedAt,by}`) in every
+/// workspace that match `hit` are removed. Returns how many. The Browser writes the same list, so the new list replaces the
+/// one that was read only if it is still there: otherwise a visit saved meanwhile would be lost, and the list is read again.
+fn rewrite_browser_history(state: &HostState, hit: impl Fn(&Value) -> bool) -> MiniResult<usize> {
     let mut removed = 0;
     for ns in state.store.kv_namespaces_with_key(BROWSER_APP, BROWSER_HISTORY_KEY)? {
-        let Some(Value::Array(list)) = state.store.kv_get(&ns, BROWSER_HISTORY_KEY)? else { continue };
-        let keep: Vec<Value> = list.iter().filter(|e| !e["visitedAt"].as_i64().is_some_and(&drop)).cloned().collect();
-        if keep.len() != list.len() {
-            removed += list.len() - keep.len();
-            skip_moving(crate::apps::migrate::app_write(state, BROWSER_APP, || state.store.kv_set(&ns, BROWSER_HISTORY_KEY, &Value::Array(keep))).map(|()| 0))?;
-        }
+        removed += rewrite_browser_list(state, &ns, &hit, || state.store.kv_get(&ns, BROWSER_HISTORY_KEY))?;
     }
     Ok(removed)
+}
+
+/// One workspace's list (`ns`) of [`rewrite_browser_history`]. `read` reads the list; only the pass whose swap lands counts.
+fn rewrite_browser_list(state: &HostState, ns: &str, hit: impl Fn(&Value) -> bool, mut read: impl FnMut() -> MiniResult<Option<Value>>) -> MiniResult<usize> {
+    for _ in 0..BROWSER_HISTORY_ATTEMPTS {
+        let Some(old) = read()? else { return Ok(0) };
+        let Value::Array(list) = &old else { return Ok(0) };
+        let keep: Vec<Value> = list.iter().filter(|e| !hit(e)).cloned().collect();
+        let gone = list.len() - keep.len();
+        if gone == 0 {
+            return Ok(0);
+        }
+        let new = Value::Array(keep);
+        let swap = || state.store.kv_compare_exchange(ns, BROWSER_HISTORY_KEY, Some(&old), Some(&new));
+        match crate::apps::migrate::app_write(state, BROWSER_APP, swap) {
+            Ok(true) => {
+                // The same word the kv capability sends after a write, so a Browser view watching the list reads it again.
+                let workspace = ns.strip_prefix(&format!("app:{BROWSER_APP}:")).unwrap_or_default();
+                state.emit(Event::new("storage.changed", json!({ "workspace": workspace, "key": BROWSER_HISTORY_KEY })).for_app(BROWSER_APP));
+                return Ok(gone);
+            }
+            Ok(false) => {}
+            // The Browser's data is being moved to a new version: skipped this time, like the other app data.
+            Err(e) if crate::apps::migrate::is_updating(&e) => return Ok(0),
+            Err(e) => return Err(e),
+        }
+    }
+    Err(MiniError::new(ErrorCode::Conflict, "The Browser kept changing its history list; try again."))
 }
 
 /// Delete Browsing Data for history, across every store that holds it: the host's history table and the
@@ -276,6 +331,23 @@ fn prune_browser_kv(state: &HostState, drop: impl Fn(i64) -> bool) -> MiniResult
 pub fn clear_history(state: &HostState, since: Option<i64>, agent_only: bool, run: Option<&str>) -> MiniResult<Value> {
     // Its callers are async handlers: the deletes and the WAL checkpoint (which waits for every reader) must not hold a worker.
     off_worker(|| clear_history_now(state, since, agent_only, run))
+}
+
+/// Delete one visit from the host's history table, off the async worker like [`clear_history`]. Returns how many rows went.
+pub fn delete_history_visit(state: &HostState, id: &str) -> MiniResult<usize> {
+    off_worker(|| state.store.history_delete_id(id))
+}
+
+/// Delete every visit of one profile from the host's history table (the Browser clears its own list first). A profile can
+/// hold many rows, so like [`clear_history`] it runs off the async worker, then drops the names of runs left without a
+/// visit and checkpoints the WAL so the deleted pages do not linger there.
+pub fn delete_history_profile(state: &HostState, profile: &str) -> MiniResult<usize> {
+    off_worker(|| {
+        let n = state.store.history_delete_profile(profile)?;
+        forget_run_names(state);
+        let _ = state.store.checkpoint();
+        Ok(n)
+    })
 }
 
 /// Answers with the plain "the Browser is updating, try again" error while the Browser's data is being moved to a new version,
@@ -296,6 +368,10 @@ pub fn clear_agent_storage(state: &HostState) -> MiniResult<usize> {
                 .store
                 .kv_delete_older(BROWSER_APP, BROWSER_AGENT_STORAGE_PREFIX, i64::MAX)
         })?;
+        if n > 0 {
+            // One word for every site at once (naming the prefix, not each key), so an open agent storage view reads again.
+            state.emit(Event::new("storage.changed", json!({ "prefix": BROWSER_AGENT_STORAGE_PREFIX })).for_app(BROWSER_APP));
+        }
         let _ = state.store.checkpoint();
         state.log(
             &Actor::User,
@@ -324,7 +400,6 @@ fn off_worker<T>(f: impl FnOnce() -> T) -> T {
 
 fn clear_history_now(state: &HostState, since: Option<i64>, agent_only: bool, run: Option<&str>) -> MiniResult<Value> {
     let mut host = 0usize;
-    let mut app = 0usize;
     if let Some(r) = run {
         host += state.store.history_delete_run(r)?;
     } else if agent_only {
@@ -335,24 +410,12 @@ fn clear_history_now(state: &HostState, since: Option<i64>, agent_only: bool, ru
         host += state.store.history_delete_all()?;
     }
     // The Browser app marks agent visits `by: "agent"` and (later) `actor: {kind, run}`.
-    for ns in state.store.kv_namespaces_with_key(BROWSER_APP, BROWSER_HISTORY_KEY)? {
-        let Some(Value::Array(list)) = state.store.kv_get(&ns, BROWSER_HISTORY_KEY)? else { continue };
-        let keep: Vec<Value> = list
-            .iter()
-            .filter(|e| {
-                let at = e["visitedAt"].as_i64().unwrap_or(0);
-                let agent = e["by"] == "agent" || e["actor"]["kind"] == "agent";
-                let in_run = run.is_some_and(|r| e["actor"]["run"] == r);
-                let hit = if run.is_some() { in_run } else if agent_only { agent } else { since.is_none_or(|s| at >= s) };
-                !hit
-            })
-            .cloned()
-            .collect();
-        if keep.len() != list.len() {
-            app += list.len() - keep.len();
-            skip_moving(crate::apps::migrate::app_write(state, BROWSER_APP, || state.store.kv_set(&ns, BROWSER_HISTORY_KEY, &Value::Array(keep))).map(|()| 0))?;
-        }
-    }
+    let app = rewrite_browser_history(state, |e| {
+        let at = e["visitedAt"].as_i64().unwrap_or(0);
+        let agent = e["by"] == "agent" || e["actor"]["kind"] == "agent";
+        let in_run = run.is_some_and(|r| e["actor"]["run"] == r);
+        if run.is_some() { in_run } else if agent_only { agent } else { since.is_none_or(|s| at >= s) }
+    })?;
     forget_run_names(state);
     let _ = state.store.checkpoint();
     state.log(&Actor::User, None, "history.cleared", None, "Browsing history cleared", "ok", json!({ "host": host, "app": app, "agentOnly": agent_only, "since": since }), None, None);
@@ -623,5 +686,108 @@ mod tests {
             assert!(state.store.kv_get(ns, key).unwrap().is_some(), "nothing was deleted");
         }
         assert_eq!(super::clear_agent_storage(&state).unwrap(), 1, "once the update is over it goes");
+    }
+
+    fn storage_changed(rx: &mut tokio::sync::broadcast::Receiver<std::sync::Arc<mini_contract::Event>>) -> Vec<serde_json::Map<String, serde_json::Value>> {
+        let mut out = Vec::new();
+        while let Ok(e) = rx.try_recv() {
+            if e.kind == "storage.changed" {
+                assert_eq!(e.app_id.as_deref(), Some(super::BROWSER_APP), "only the Browser hears it");
+                out.push(e.payload.clone());
+            }
+        }
+        out
+    }
+
+    /// An open agent storage section hears that every site went: one key-less word naming the prefix, and none when nothing went.
+    #[test]
+    fn clearing_agent_storage_tells_the_browser_once() {
+        let (_dir, state) = host();
+        state
+            .store
+            .kv_set("app:dev.mini.browser:local:ws_1", "browser.agentStorage.https://shop.example", &json!({ "site": {}, "pages": {} }))
+            .unwrap();
+        let mut rx = state.events.subscribe();
+        assert_eq!(super::clear_agent_storage(&state).unwrap(), 1);
+        let seen = storage_changed(&mut rx);
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0]["prefix"], super::BROWSER_AGENT_STORAGE_PREFIX);
+        assert!(seen[0].get("key").is_none());
+        assert_eq!(super::clear_agent_storage(&state).unwrap(), 0);
+        assert!(storage_changed(&mut rx).is_empty(), "nothing deleted, nothing said");
+    }
+
+    /// Clearing history rewrites the Browser's own list through compare-and-swap, keeps what does not match, counts what went,
+    /// and tells the Browser in that workspace so it reads the list again rather than writing back its cached copy.
+    #[test]
+    fn clearing_agent_history_rewrites_the_browser_list_and_tells_it() {
+        let (_dir, state) = host();
+        let ns = "app:dev.mini.browser:local:ws_1";
+        let list = json!([
+            { "url": "https://a.example", "visitedAt": 1, "by": "person" },
+            { "url": "https://b.example", "visitedAt": 2, "by": "agent" },
+            { "url": "https://c.example", "visitedAt": 3, "actor": { "kind": "agent", "run": "run_1" } },
+        ]);
+        state.store.kv_set(ns, super::BROWSER_HISTORY_KEY, &list).unwrap();
+        state.store.kv_set("app:dev.mini.browser:local:ws_2", super::BROWSER_HISTORY_KEY, &json!([{ "url": "https://d.example", "by": "person" }])).unwrap();
+        let mut rx = state.events.subscribe();
+        let out = super::clear_history(&state, None, true, None).unwrap();
+        assert_eq!(out["browserApp"], 2);
+        let left = state.store.kv_get(ns, super::BROWSER_HISTORY_KEY).unwrap().unwrap();
+        assert_eq!(left, json!([{ "url": "https://a.example", "visitedAt": 1, "by": "person" }]));
+        let seen = storage_changed(&mut rx);
+        assert_eq!(seen.len(), 1, "only the workspace whose list changed: {seen:?}");
+        assert_eq!(seen[0]["workspace"], "local:ws_1");
+        assert_eq!(seen[0]["key"], super::BROWSER_HISTORY_KEY);
+    }
+
+    /// The swap is made against the list that was read: a list changed since (a visit the Browser saved meanwhile) is not
+    /// overwritten. The rewrite reads it again and keeps the new visit.
+    #[test]
+    fn the_browser_history_rewrite_never_overwrites_a_list_it_did_not_read() {
+        let (_dir, state) = host();
+        let ns = "app:dev.mini.browser:local:ws_1";
+        let old = json!([{ "url": "https://a.example", "by": "agent" }]);
+        state.store.kv_set(ns, super::BROWSER_HISTORY_KEY, &old).unwrap();
+        let agent = |e: &serde_json::Value| e["by"] == "agent";
+        // The first read returns `old`, then the Browser saves a visit before the host writes; later reads see that save.
+        let mut reads = 0;
+        let read = || {
+            reads += 1;
+            if reads == 1 {
+                let now = json!([{ "url": "https://a.example", "by": "agent" }, { "url": "https://new.example", "by": "person" }]);
+                state.store.kv_set(ns, super::BROWSER_HISTORY_KEY, &now).unwrap();
+                return Ok(Some(old.clone()));
+            }
+            state.store.kv_get(ns, super::BROWSER_HISTORY_KEY)
+        };
+        assert_eq!(super::rewrite_browser_list(&state, ns, agent, read).unwrap(), 1, "counted once, from the pass that landed");
+        assert_eq!(reads, 2, "the stale read was dropped and the list read again");
+        assert_eq!(
+            state.store.kv_get(ns, super::BROWSER_HISTORY_KEY).unwrap().unwrap(),
+            json!([{ "url": "https://new.example", "by": "person" }]),
+            "the visit saved meanwhile survives"
+        );
+    }
+
+    /// Deleting one profile's visits also drops the name of a run whose only visits were in that profile.
+    #[test]
+    fn deleting_a_profile_forgets_runs_left_without_a_visit() {
+        let (_dir, state) = host();
+        let visit = |id: &str, run: &str, profile: Option<&str>| mini_store::HistoryEntry {
+            id: id.into(),
+            url: format!("https://{id}.example"),
+            title: id.into(),
+            visited_at: 10,
+            actor: mini_store::HistoryActor { kind: "agent".into(), run: Some(run.into()), app: None, profile: profile.map(String::from) },
+        };
+        state.store.history_insert(&visit("v1", "run_p", Some("project-k"))).unwrap();
+        state.store.history_insert(&visit("v2", "run_other", None)).unwrap();
+        super::remember_run_name(&state, "run_p", "Project run");
+        super::remember_run_name(&state, "run_other", "Other run");
+        assert_eq!(super::delete_history_profile(&state, "project-k").unwrap(), 1);
+        assert_eq!(super::run_name(&state, "run_p"), None, "its only visit went");
+        assert_eq!(super::run_name(&state, "run_other").as_deref(), Some("Other run"));
+        assert_eq!(super::delete_history_visit(&state, "v2").unwrap(), 1);
     }
 }
