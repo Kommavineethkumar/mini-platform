@@ -212,3 +212,53 @@ it("ignores a layout request and any retired approval while a different project 
     expect(review()).toBeNull();
   } finally { act(() => render(null, root)); root.remove(); }
 });
+
+it("keeps keyboard focus-only canvas visits out of draft storage and Undo", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const kv = { get: vi.fn(async () => null), set: vi.fn(async () => {}) };
+  const host: Host = { store: new Store(kv), fs: null, fsState: Promise.resolve("standalone"), theme: () => "light",
+    onTheme: () => {}, setTitle: () => {} };
+  const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name)!;
+  const click = (name: string) => act(async () => { button(name).focus(); button(name).click(); });
+  const hero = () => root.querySelector(".canvas-block.kind-hero")?.getAttribute("aria-label");
+  const visit = (kind: string, text?: string) => act(async () => {
+    const editor = root.querySelector<HTMLElement>(`[contenteditable][aria-label="Edit ${kind} text"]`)!;
+    editor.focus();
+    expect(document.activeElement).toBe(editor);
+    if (text !== undefined) editor.textContent = text;
+    button("Live interactive preview").focus();
+  });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await act(async () => render(<App initial={draftOf("focus")} host={host} />, root));
+    await click("Visual");
+    expect(button("Undo").disabled).toBe(true);
+    await visit("Hero");
+    await visit("Card");
+    await act(async () => { await vi.advanceTimersByTimeAsync(450); });
+    expect(kv.set).not.toHaveBeenCalled();
+    expect(button("Undo").disabled).toBe(true);
+
+    const edited = "  Friday review  ";
+    await visit("Hero", edited);
+    expect(hero()).toBe(`Hero: ${edited}`);
+    await visit("Card");
+    await click("Undo");
+    expect(hero()).toBe("Hero: Make something useful");
+    expect(button("Undo").disabled).toBe(true);
+    await visit("Hero");
+    expect(button("Redo").disabled).toBe(false);
+    await click("Redo");
+    expect(hero()).toBe(`Hero: ${edited}`);
+
+    await visit("Hero", "");
+    expect(hero()).toBe("Hero: ");
+    await visit("Card");
+    await click("Undo");
+    expect(hero()).toBe(`Hero: ${edited}`);
+  } finally {
+    act(() => render(null, root));
+    vi.useRealTimers();
+    root.remove();
+  }
+});

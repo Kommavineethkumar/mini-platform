@@ -484,6 +484,7 @@ export function VisualStudio({
                       aria-label={`Edit ${b.kind} text`}
                       onBlur={(e) => {
                         const text = e.currentTarget.textContent ?? "";
+                        if (text === b.text) return;
                         change({
                           blocks: visual.blocks.map((item) =>
                             item.id === b.id ? { ...item, text } : item,
