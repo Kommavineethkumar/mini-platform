@@ -6,6 +6,7 @@
 //   3. the engine Mini browses with (core setting `browser.engine`).
 
 import { parseAutomation, type Automation } from "../core/automation";
+import { identityOf } from "../core/identity";
 
 export type EngineKind = "native" | "offscreen";
 
@@ -54,8 +55,26 @@ export interface EngineInfo {
   current?: boolean;
   /** How pixels reach the screen. Absent: the built-in engine is a native view, a pack streams frames. */
   kind?: EngineKind;
-  features?: { extensions?: boolean | string; devtools?: boolean | string; drm?: string[]; automation?: Automation; page?: PageFeatures };
+  /**
+   * `profiles: false`: the engine keeps one shared cookie and storage profile, so it must not open a private, agent or
+   * project page (the host opens such a page in Built-in instead). Absent: the engine keeps each store apart.
+   */
+  features?: { extensions?: boolean | string; devtools?: boolean | string; drm?: string[]; automation?: Automation; page?: PageFeatures; profiles?: boolean };
 }
+
+/** The store fields of a tab (core/types.ts `Tab`). Anything set means the page must not share the personal profile. */
+export interface TabStore { private?: boolean; agent?: boolean; profile?: string | null }
+
+/** True when the tab's page lives outside the personal profile: a private, agent or project tab. Same rule as the store
+ *  `create` is told (core/identity.ts `identityOf`), so the Browser and the host agree on which tabs CEF may open. */
+export const ownStore = (tab: TabStore): boolean =>
+  identityOf({ private: tab.private === true, agent: tab.agent === true, profile: tab.profile ?? undefined }).kind !== "personal";
+
+/** True unless the host said the engine cannot keep stores apart. */
+export const keepsStoresApart = (e: Pick<EngineInfo, "features"> | undefined): boolean => e?.features?.profiles !== false;
+
+/** Whether the engine may open this tab's page: any engine for a personal tab, only one that keeps stores apart otherwise. */
+export const servesTab = (e: Pick<EngineInfo, "features"> | undefined, tab: TabStore): boolean => !ownStore(tab) || keepsStoresApart(e);
 
 export const SYSTEM = "system";
 /** The id of the host's own Chromium engine (`CEF_ENGINE_ID` in the host). */
@@ -144,7 +163,10 @@ export function parseEngines(body: unknown): EngineInfo[] {
       reason: typeof r.reason === "string" ? r.reason : undefined,
       current: r.current === true || r.selected === true || (top !== undefined && r.id === top) ? true : undefined,
       kind: r.kind === "native" || r.kind === "offscreen" ? r.kind : undefined,
-      features: r.features && typeof r.features === "object" ? { ...r.features, automation: parseAutomation(r.features.automation), page: parsePageFeatures(r.features.page) } : undefined,
+      features: r.features && typeof r.features === "object" ? {
+        ...r.features, automation: parseAutomation(r.features.automation), page: parsePageFeatures(r.features.page),
+        profiles: typeof r.features.profiles === "boolean" ? r.features.profiles : undefined,
+      } : undefined,
     });
   }
   return out;
@@ -216,17 +238,27 @@ export interface ChooseIn {
   tabEngine?: string | null;
   /** The engine a site rule names for the tab's address. */
   siteEngine?: string | null;
+  /** The tab's store. A private, agent or project tab skips every engine that cannot keep stores apart. */
+  store?: TabStore;
 }
 
 export function chooseTarget(i: ChooseIn): Target {
-  const find = (id: string | null | undefined) => (id ? i.engines.find((e) => e.id === id) : undefined);
+  const store = i.store ?? {};
+  const find = (id: string | null | undefined) => {
+    const e = id ? i.engines.find((x) => x.id === id) : undefined;
+    return e && servesTab(e, store) ? e : undefined;
+  };
   const tab = find(i.tabEngine);
   if (tab && usable(tab)) return { id: tab.id, kind: kindOf(tab), why: "tab", info: tab };
   const site = find(i.siteEngine);
   if (site && usable(site) && site.id !== i.current) return { id: site.id, kind: kindOf(site), why: "site", info: site };
   const cur = find(i.current);
   if (cur) return { id: cur.id, kind: kindOf(cur), why: "default", info: cur };
-  return { id: undefined, kind: "native", why: "default" };
+  // No engine id: the host's default. A default that cannot serve this store is not used by the host either: it opens the
+  // page in Built-in, so say so rather than naming the skipped engine.
+  const skipped = i.current !== undefined && i.engines.some((e) => e.id === i.current);
+  const builtIn = skipped ? i.engines.find((e) => e.builtIn) : undefined;
+  return builtIn ? { id: undefined, kind: kindOf(builtIn), why: "default", info: builtIn } : { id: undefined, kind: "native", why: "default" };
 }
 
 // ---------------------------------------------------------------- menus and badge
@@ -242,14 +274,16 @@ export interface EngineMenuCtx {
 export interface MenuAction { id: string; label: string }
 
 /** "Reopen in Chromium", "Always open example.com in Chromium": one pair per other engine that can be used now. */
-export function engineActions(tab: { id: string; url: string; private: boolean; agent: boolean }, ctx: EngineMenuCtx): MenuAction[] {
+export function engineActions(tab: { id: string; url: string; private: boolean; agent: boolean; profile?: string | null }, ctx: EngineMenuCtx): MenuAction[] {
   const here = ctx.effective(tab.id);
-  const others = ctx.engines.filter((e) => usable(e) && e.id !== here);
+  // An engine that cannot keep this tab's store apart is never offered for it (private, agent and project tabs).
+  const fits = (e: EngineInfo) => usable(e) && servesTab(e, tab);
+  const others = ctx.engines.filter((e) => fits(e) && e.id !== here);
   const out: MenuAction[] = others.map((e) => ({ id: `reopen:${e.id}`, label: `Reopen in ${shortName(e)}` }));
   const host = siteOf(tab.url);
   if (host && !tab.private) {
     const ruled = ruleFor(ctx.rules, tab.url);
-    for (const e of ctx.engines.filter((x) => usable(x) && x.id !== ruled)) out.push({ id: `site:${e.id}`, label: `Always open ${host} in ${shortName(e)}` });
+    for (const e of ctx.engines.filter((x) => fits(x) && x.id !== ruled)) out.push({ id: `site:${e.id}`, label: `Always open ${host} in ${shortName(e)}` });
     if (ruled && ctx.rules[host]) out.push({ id: "site:none", label: `Stop opening ${host} in ${shortName(ctx.engines.find((e) => e.id === ruled))}` });
   }
   return out;

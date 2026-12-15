@@ -258,13 +258,14 @@ fn flags(table: &[(&str, bool)]) -> Value {
 }
 
 /// The `features` block of the CEF engine row. Every flag in it comes from the tables above, so the row cannot say more
-/// than the host does.
+/// than the host does. `profiles` is false because CEF keeps no store apart (see [`cef_serves`]): the Browser then never
+/// picks it for a private, agent or project page.
 fn cef_features() -> Value {
     let mut page = page_features();
     if let (Some(page), Value::Object(own)) = (page.as_object_mut(), flags(CEF_PAGE)) {
         page.extend(own);
     }
-    json!({ "drm": [], "page": page, "automation": flags(CEF_AUTOMATION) })
+    json!({ "drm": [], "page": page, "automation": flags(CEF_AUTOMATION), "profiles": false })
 }
 
 /// What a person must be told when Mini switches between two engines, apart from what cannot be carried over (`NOT_MOVED`).
@@ -901,7 +902,7 @@ impl Engines {
             out.push(json!({
                 "id": CEF_ENGINE_ID,
                 "family": "chromium",
-                "label": "CEF (120Hz)",
+                "label": "Smooth Chromium",
                 "builtIn": false,
                 "installed": true,
                 "enabled": true,
@@ -950,7 +951,7 @@ impl Engines {
     pub fn start_download(self: &Arc<Self>, state: &HostState, id: &str) -> MiniResult<Value> {
         if id == CEF_ENGINE_ID {
             if !self.cef.enabled() {
-                return Err(MiniError::new(ErrorCode::UnsupportedRole, "CEF (120Hz) is only available on macOS desktop."));
+                return Err(MiniError::new(ErrorCode::UnsupportedRole, "Smooth Chromium is only available on the Mac desktop app."));
             }
             if cef::installed_cef(&self.profile).is_some() {
                 return Ok(json!({ "id": CEF_ENGINE_ID, "phase": "ready", "received": 0, "total": 0 }));
@@ -2710,6 +2711,9 @@ mod tests {
     fn the_cef_row_claims_only_what_a_person_can_use() {
         let f = cef_features();
         assert_eq!(f["drm"], json!([]));
+        // One shared context: the row must not offer CEF for a private, agent or project page.
+        assert_eq!(f["profiles"], json!(false));
+        assert_eq!(f["profiles"], json!(cef_serves(Store::Agent)));
         assert_eq!(f["page"]["evalReturnsValues"], json!(true));
         for flag in ["find", "contextMenu", "download", "fullscreen", "print", "popupWidgets", "capture"] {
             assert_eq!(f["page"][flag], json!(false), "{flag}");

@@ -5,7 +5,7 @@ import type { Automation } from "../core/automation";
 import { KV } from "../core/types";
 import { engineAction, hostGet, mini } from "../mini";
 import {
-  alwaysFor, chooseTarget, currentOf, parseEngines, readRules, ruleFor, siteOf, staleAlways, withRule, type EngineInfo, type EngineMenuCtx, type SiteRules, type Target,
+  alwaysFor, chooseTarget, currentOf, parseEngines, readRules, ruleFor, siteOf, staleAlways, withRule, type EngineInfo, type EngineMenuCtx, type SiteRules, type Target, type TabStore,
 } from "./model";
 
 export const engines = signal<EngineInfo[]>([]);
@@ -37,10 +37,13 @@ export const engineById = (id: string | null | undefined) => (id ? engines.value
 export const automationOf = (engineId: string | null | undefined): Automation | undefined => engineById(engineId ?? currentEngine.value ?? "system")?.features?.automation;
 
 /** Which engine this tab opens in now (before its page exists). */
-export function targetFor(tab: { id: string; url: string; engine?: string | null }): Target {
+export function targetFor(tab: { id: string; url: string; engine?: string | null } & TabStore): Target {
   const rule = ruleFor(siteRules.value, tab.url);
   const skip = rule && declinedFor(tab.id).has(siteOf(tab.url)) ? null : rule;
-  return chooseTarget({ engines: engines.value, current: currentEngine.value, tabEngine: tab.engine, siteEngine: skip });
+  return chooseTarget({
+    engines: engines.value, current: currentEngine.value, tabEngine: tab.engine, siteEngine: skip,
+    store: { private: tab.private, agent: tab.agent, profile: tab.profile },
+  });
 }
 
 let loading: Promise<unknown> | null = null;
