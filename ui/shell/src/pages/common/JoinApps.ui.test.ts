@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 
-const host = vi.hoisted(() => ({ installs: [] as { source: unknown; scope: unknown }[], catalogReads: 0, catalog: [] as unknown[] }));
+const host = vi.hoisted(() => ({ installs: [] as { source: unknown; scope: unknown }[], catalogReads: 0, catalog: [] as unknown[], catalogRead: undefined as (() => Promise<unknown[]>) | undefined }));
 vi.mock("../../state/store", async (importOriginal) => {
   const real = await importOriginal<typeof import("../../state/store")>();
   return { ...real, refreshApps: vi.fn(async () => {}) };
@@ -16,7 +16,7 @@ vi.mock("../../api/client", async (importOriginal) => {
   return {
     ...real,
     api: new Proxy(real.api, {
-      get: (t, k) => k === "catalog" ? async () => { host.catalogReads++; return host.catalog; }
+      get: (t, k) => k === "catalog" ? async () => { host.catalogReads++; return host.catalogRead ? host.catalogRead() : host.catalog; }
         : k === "install" ? async (source: { packageId: string }, scope: unknown) => {
           host.installs.push({ source, scope });
           return { status: "installed", app: { id: source.packageId, manifest: { name: source.packageId } } };
@@ -54,7 +54,7 @@ const template = (installed: string[], suggested: string[]) =>
 
 beforeEach(() => {
   document.body.appendChild(root);
-  host.installs.length = 0; host.catalogReads = 0;
+  host.installs.length = 0; host.catalogReads = 0; host.catalogRead = undefined;
   host.catalog = [entry("dev.mini.notes", "Notes", true), entry("dev.mini.terminal", "Terminal", true), entry("dev.mini.capital", "Capital", false)];
   localStorage.clear(); templateResults.value = {}; joinAppsFor.value = null; toasts.value = []; onboarded.value = false;
   apps.value = [app("dev.mini.agent", "Agent"), app("dev.mini.teamboard", "Team board")];
@@ -158,6 +158,55 @@ describe("after joining (ACC-03, ACC-04, ACC-06)", () => {
     expect(button("Add Review app")).toBeDefined();
     await click("Add Review app");
     expect(text()).toContain("Who is this for?");
+    expect(host.installs).toHaveLength(0);
+  });
+
+  it("rechecks a failed joined-workspace catalog without showing stale offers or losing Skip", async () => {
+    template([], ["dev.mini.notes"]);
+    await mount(h(JoinResult, { workspace: WS }));
+    await click("Skip Notes");
+    const old = button("Add Notes");
+    host.catalogRead = async () => { throw new Error("Fixture catalog temporarily unavailable"); };
+    template([], ["dev.mini.notes"]);
+    await settle();
+    expect(text(), "Failed catalog must not offer stale joined-workspace actions").toContain("Mini could not read the suggested apps");
+    expect(button("Add Notes")).toBeUndefined();
+    old?.click();
+    expect(text()).not.toContain("Who is this for?");
+    let release!: (entries: unknown[]) => void;
+    const held = new Promise<unknown[]>(resolve => { release = resolve; });
+    host.catalogRead = () => held;
+    const retry = button("Retry suggested apps");
+    expect(retry).toBeDefined();
+    const before = host.catalogReads;
+    retry?.click(); retry?.click();
+    await settle();
+    expect(host.catalogReads).toBe(before + 1);
+    expect(text()).toContain("Reading your organisation's suggestions");
+    expect(button("Add Notes")).toBeUndefined();
+    release([entry("dev.mini.notes", "Notes", true), entry("example.new", "New shared app", true)]);
+    await settle();
+    expect(button("Add New shared app")).toBeDefined();
+    expect(button("Skip Notes")?.getAttribute("aria-pressed")).toBe("true");
+    expect(button("Retry suggested apps")).toBeUndefined();
+    expect(host.installs).toHaveLength(0);
+  });
+
+  it("retires the earlier suggestion immediately when a new scoped catalog read is requested", async () => {
+    template([], ["dev.mini.notes"]);
+    await mount(h(JoinResult, { workspace: WS }));
+    const old = button("Add Notes");
+    expect(old).toBeDefined();
+    let release!: (entries: unknown[]) => void;
+    host.catalogRead = () => new Promise(resolve => { release = resolve; });
+    template([], ["dev.mini.notes"]);
+    old?.click();
+    await settle();
+    expect(text(), "Pending catalog must not offer stale joined-workspace actions").not.toContain("Who is this for?");
+    expect(button("Add Notes")).toBeUndefined();
+    release([]);
+    await settle();
+    expect(button("Add Notes")).toBeUndefined();
     expect(host.installs).toHaveLength(0);
   });
 

@@ -54,26 +54,44 @@ function ScopedJoinResult({ workspace, scope }: { workspace: string; scope: stri
   useEffect(() => { if (result) markOffered(workspace); }, [workspace, !!result]);
   const org = orgOf(contexts.value, workspace);
   const joined = joinedLine(org?.name, org?.role);
+  const catalogRevision = catalogVersion.value;
   const catalog = useLoad(async () => {
     if (!current()) throw new Error("The joined workspace is no longer active.");
+    const revision = catalogVersion.peek();
     const rows = await api.catalog() as SuggestableEntry[];
     if (!current()) throw new Error("The joined workspace is no longer active.");
-    return rows;
-  }, [catalogVersion.value, workspace]);
-  const nameOf = (id: string) => appById.value.get(id)?.manifest.name ?? catalog.data?.find((e) => e.packageId === id)?.name ?? id;
+    return { revision, rows };
+  }, [catalogRevision, workspace]);
+  const checkingCatalog = catalog.loading || (!catalog.error && catalog.data?.revision !== catalogRevision);
+  const visibleCatalog = checkingCatalog || catalog.error || catalog.data?.revision !== catalogRevision ? undefined : catalog.data;
+  const latestOffer = useRef(visibleCatalog);
+  latestOffer.current = visibleCatalog;
+  const retrying = useRef(false);
+  const latestError = useRef(catalog.error);
+  latestError.current = catalog.error;
+  const canChoose = () => current() && catalogVersion.peek() === catalogRevision &&
+    !!visibleCatalog && latestOffer.current === visibleCatalog && !retrying.current;
+  const retryCatalog = async () => {
+    if (!current() || catalogVersion.peek() !== catalogRevision || checkingCatalog ||
+        !catalog.error || latestError.current !== catalog.error || retrying.current) return;
+    retrying.current = true;
+    try { await catalog.reload(); } finally { retrying.current = false; }
+  };
+  const nameOf = (id: string) => appById.value.get(id)?.manifest.name ?? visibleCatalog?.rows.find((e) => e.packageId === id)?.name ?? id;
   return (
     <div class="join-result" data-join-result style={{ display: "grid", gap: "var(--sp-2)" }}>
       {joined && <p style={{ margin: 0 }}>{joined}</p>}
       <p role="status" style={{ margin: 0 }} data-template-line>{templateLine(result, nameOf, waiting)}</p>
-      <SuggestedApps workspace={workspace} current={current} catalog={catalog.data ?? []} loading={catalog.loading} error={catalog.error}
-        fromEvent={result?.suggested ?? []} templateInstalled={result?.installed} nameOf={nameOf} />
+      <SuggestedApps workspace={workspace} current={current} canChoose={canChoose} catalog={visibleCatalog?.rows ?? []}
+        loading={checkingCatalog} error={catalog.error} onRetry={() => void retryCatalog()} fromEvent={result?.suggested ?? []} templateInstalled={result?.installed} nameOf={nameOf} />
     </div>
   );
 }
 
 /** Suggested apps beside the required ones: Add opens the install flow for that app; Skip (the default) adds nothing. */
 export function SuggestedApps(p: {
-  workspace: string; current: () => boolean; catalog: SuggestableEntry[]; loading?: boolean; error?: string; fromEvent: readonly string[];
+  workspace: string; current: () => boolean; canChoose: () => boolean; catalog: SuggestableEntry[]; loading?: boolean; error?: string;
+  onRetry: () => void; fromEvent: readonly string[];
   templateInstalled?: readonly string[]; nameOf: (id: string) => string;
 }) {
   const [choices, setChoices] = useState<Record<string, SuggestChoice>>({});
@@ -97,7 +115,8 @@ export function SuggestedApps(p: {
     <section aria-label="Suggested apps" style={{ display: "grid", gap: "var(--sp-15)" }}>
       <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Suggested apps</div>
       {p.loading ? <div class="muted" role="status">Reading your organisation's suggestions…</div>
-        : p.error && !rows.length ? <ErrorNote error={`Mini could not read the suggested apps: ${p.error}`} />
+        : p.error ? <><ErrorNote error={`Mini could not read the suggested apps: ${p.error}`} />
+          <Button size="sm" onClick={p.onRetry}>Retry suggested apps</Button></>
         : !rows.length ? (withoutOffer.length ? null : <div class="muted">Your organisation suggests no other apps for this workspace.</div>)
         : (
           <ul class="onb-list" style={{ listStyle: "none", margin: 0, padding: 0 }}>
@@ -114,8 +133,8 @@ export function SuggestedApps(p: {
                     ? <span class="muted" style={{ fontSize: textPx(12), display: "inline-flex", gap: "var(--sp-1)", alignItems: "center" }}><Icon name="check" size={12} />Added</span>
                     : (
                       <fieldset aria-label={`${e.name}: add or skip`} style={{ display: "inline-flex", gap: "var(--sp-1)", flex: "none", border: "none", margin: 0, padding: 0, minWidth: 0 }}>
-                        <Button size="sm" kind={c === "skip" ? "primary" : ""} pressed={c === "skip"} disabled={!!adding} onClick={() => set(e.packageId, "skip")} label={`Skip ${e.name}`}>Skip</Button>
-                        <Button size="sm" pressed={false} disabled={!!adding} onClick={() => { if (p.current()) { set(e.packageId, "adding"); setAdding(e); } }} label={`Add ${e.name}`}>Add</Button>
+                        <Button size="sm" kind={c === "skip" ? "primary" : ""} pressed={c === "skip"} disabled={!!adding} onClick={() => { if (p.canChoose()) set(e.packageId, "skip"); }} label={`Skip ${e.name}`}>Skip</Button>
+                        <Button size="sm" pressed={false} disabled={!!adding} onClick={() => { if (p.canChoose()) { set(e.packageId, "adding"); setAdding(e); } }} label={`Add ${e.name}`}>Add</Button>
                       </fieldset>
                     )}
                 </li>
