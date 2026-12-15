@@ -52,7 +52,7 @@ function reportText(run: RunOutput, recipeId: string) {
     : run.status === "partial" ? "Partially completed" : run.status === "error" ? "Failed" : null;
   const started = new Date(run.at);
   return outcome && Number.isFinite(started.getTime())
-    ? 'Manual Recipe check: ' + outcome + ' · Started: ' + started.toISOString() : null;
+    ? `Manual Recipe check: ${outcome} · Started: ${started.toISOString()}` : null;
 }
 
 type BoardUpdate = { scope: string; attempt: number; recipe: Recipe; text: string };
