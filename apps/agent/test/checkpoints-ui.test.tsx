@@ -663,6 +663,57 @@ it("keeps a pending Agent checkpoint submission visible if Escape is pressed", a
   }
 });
 
+it.each(["success", "failure"] as const)("does not hide a pending named checkpoint before its %s", async outcome => {
+  const el = document.body.appendChild(document.createElement("div"));
+  const conv = chat();
+  const state = { conv, runs: {} } as unknown as Controller["state"];
+  type AddResult = Awaited<ReturnType<Controller["addCheckpoint"]>>;
+  let finish!: (result: AddResult) => void;
+  const save = vi.fn<Controller["addCheckpoint"]>(() => new Promise(resolve => { finish = resolve; }));
+  const c = { state, addCheckpoint: save } as unknown as Controller;
+  const close = vi.fn();
+  const button = (text: string) => must(within(el, text), text) as HTMLButtonElement;
+  const editor = () => el.querySelector<HTMLInputElement>('[aria-label="Checkpoint name"]');
+  const paint = () => render(<CheckpointPicker c={c} s={state} conv={conv} locked={false} onClose={close} />, el);
+  try {
+    await act(() => paint());
+    await act(() => button("Close").click());
+    expect(close).toHaveBeenCalledTimes(1);
+    await act(() => { render(null, el); });
+    await act(() => paint());
+    await act(() => button("Add a checkpoint").click());
+    const headerClose = button("Close");
+    await act(() => {
+      const field = must(editor(), "checkpoint editor");
+      field.value = "Release point";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      button("Add").click();
+      headerClose.click();
+    });
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(headerClose.getAttribute("aria-disabled")).toBe("true");
+    await act(() => headerClose.click());
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(editor()?.value).toBe("Release point");
+    expect(save).toHaveBeenCalledExactlyOnceWith("Release point");
+    await act(async () => finish(outcome === "success"
+      ? { ok: true, mark: { id: "fixture", label: "Release point", afterItemId: "i3", at: 4 }, renamed: false }
+      : { ok: false, error: "Checkpoint could not be saved" }));
+    await vi.waitFor(() => expect(el.querySelector('[role="status"]')?.textContent).toContain(outcome === "success"
+      ? "Checkpoint “Release point” added." : "Checkpoint could not be saved"));
+    if (outcome === "failure") expect(editor()?.value).toBe("Release point");
+    else expect(editor()).toBeNull();
+    expect(headerClose.getAttribute("aria-disabled")).not.toBe("true");
+    await act(() => headerClose.click());
+    expect(close).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenCalledTimes(1);
+  } finally {
+    finish?.({ ok: false, error: "Fixture ended" });
+    await act(() => render(null, el));
+    el.remove();
+  }
+});
+
 it.each(["submit", "input", "outside"] as const)(
   "keeps %s focus after saving an exact named checkpoint",
   async startingFocus => {

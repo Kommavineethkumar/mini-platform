@@ -164,7 +164,12 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
     else close();
   };
 
-  const close = () => { active.current = undefined; setNaming(false); onClose(); };
+  const close = () => {
+    if (addFlight.current) return;
+    active.current = undefined;
+    setNaming(false);
+    onClose();
+  };
 
   /** The button or mark at the end of a row: Rewind to here, "Later" for a turn a pick sets aside, "Now" at the newest. */
   const end = (t: PickerTurn, target: Omit<Target, "key" | "itemId">, key: string) => {
@@ -203,7 +208,8 @@ export function CheckpointPicker({ c, s, conv, locked, onClose }: CheckpointPick
             title={locked ? WAIT : !conv.items.length ? "Send a first message, then add a checkpoint." : "Name the point this chat is at now, so you can rewind to it later"}
             onClick={() => { setNote(""); setNaming(true); }}>Add a checkpoint</Button>
         )}
-        <Button size="sm" kind="ghost" onClick={close} title="Close (Escape); nothing was changed">Close</Button>
+        <button type="button" class="btn ghost sm" aria-disabled={adding || undefined} onClick={close}
+          title={adding ? "Wait for Mini to confirm this checkpoint." : "Close (Escape); nothing was changed"}>Close</button>
       </div>
       {naming && (
         <form ref={namingForm} class="ag-cp-name" aria-label="Add a checkpoint" onSubmit={(e) => { e.preventDefault(); void add(); }}>
