@@ -1,5 +1,5 @@
 // The chat list (H1c): pin, rename, search, archive, delete (DC3), unread badges, project label, drafts; the Tasks usage.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { runTurn } from "../src/core/loop";
 import { AgentStore, K, MemoryKv, isUnread } from "../src/core/store";
 import type { Conversation, RunSummary } from "../src/core/types";
@@ -164,7 +164,7 @@ function stub() {
       }
       return c === "actions.invoke" && op === "list" ? { actions: [] } : {};
     },
-    capStream: async function* () {
+    capStream: async function* (_cap?: string, _op?: string, _arg?: unknown) {
       yield { type: "text", text: "Sure." };
       yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } };
     },
@@ -172,7 +172,8 @@ function stub() {
     ui: { setTitle() {}, island() {}, openView() {} },
     invoke: async () => ({ status: "ok", output: {} }),
   };
-  return { mini, kv };
+  const emit = (event: string, value: unknown) => { for (const fn of listeners.get(event) ?? []) fn(value); };
+  return { mini, kv, emit };
 }
 
 async function make() {
@@ -303,6 +304,230 @@ describe("Controller: chat list", () => {
     await c.loadTasks();
     expect(c.state.tasks.queued.map((q) => q.id)).toEqual(["q1"]);
     c.dispose();
+  });
+
+  it("applies remote controls and steers for its own run, preserving a racing record and ignoring duplicate presses", async () => {
+    const { c, kv, mini } = await make();
+    const gates: Array<() => void> = [];
+    const requests: unknown[] = [];
+    mini.capStream = async function* (_cap, _op, arg) {
+      requests.push(arg);
+      await new Promise<void>((resolve) => gates.push(resolve));
+      yield { type: "text", text: "Sure." };
+      yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } };
+    };
+    try {
+      await c.send("open a turn");
+      await vi.waitFor(() => expect(gates).toHaveLength(1));
+      const rid = c.session.snapshot.runId!;
+      const key = K.ctl(rid);
+      const press = { id: "phone-1", text: "Make the answer shorter." };
+      const foreign = { cmd: "steer", steers: [{ id: "other", text: "Other task" }] };
+      kv.set(K.ctl("other-run"), foreign);
+      kv.set(key, { cmd: "pause", at: 1, steers: [press] });
+      const cap = mini.cap;
+      let racing = true;
+      mini.cap = (kind, op, arg) => {
+        if (racing && op === "compareExchange" && arg.key === key) {
+          racing = false;
+          kv.set(key, { cmd: "resume", at: 2, steers: [press] });
+        }
+        return cap(kind, op, arg);
+      };
+      await c.sync_forTest();
+      expect(c.session.snapshot.pauseRequested).toBeFalsy();
+      expect(kv.get(key)).toMatchObject({ cmd: "resume", steers: [press] });
+      await c.sync_forTest();
+      expect(kv.get(key)).toBeUndefined();
+      expect(kv.get(K.ctl("other-run"))).toEqual(foreign);
+      kv.set(key, { cmd: "steer", steers: [press] });
+      await c.sync_forTest();
+      gates[0]();
+      await vi.waitFor(() => expect(gates).toHaveLength(2));
+      expect(JSON.stringify(requests[1]).split(press.text)).toHaveLength(2);
+      expect(JSON.stringify(requests[1])).not.toContain("Other task");
+      gates[1]();
+      await c.session.idle();
+    } finally {
+      c.session.stop();
+      for (const release of gates) release();
+      c.dispose();
+    }
+  });
+
+  it.each(["scope changed during claim", "unknown claim result"])("does not deliver the steer if the %s", async (event) => {
+    const { c, kv, mini } = await make();
+    const gates: Array<() => void> = [];
+    const requests: unknown[] = [];
+    mini.capStream = async function* (_cap, _op, arg) {
+      requests.push(arg);
+      await new Promise<void>((resolve) => gates.push(resolve));
+      yield { type: "text", text: "Sure." };
+      yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } };
+    };
+    try {
+      await c.send("original turn");
+      await vi.waitFor(() => expect(gates).toHaveLength(1));
+      const key = K.ctl(c.session.snapshot.runId!);
+      kv.set(key, { cmd: "steer", text: "Must not reach this turn", id: "phone-denied" });
+      const cap = mini.cap;
+      let claimed = false;
+      mini.cap = async (kind, op, arg) => {
+        const result = await cap(kind, op, arg);
+        if (op !== "compareExchange" || arg.key !== key) return result;
+        expect(arg.expectedWorkspace).toBe("local:w");
+        claimed = true;
+        if (event === "scope changed during claim") mini.context.workspace = "local:other";
+        else return {}; // The record is absent, but ambiguous transport must not treat that as ownership.
+        return result;
+      };
+      await c.sync_forTest();
+      expect(claimed).toBe(true);
+      gates[0]();
+      await c.session.idle();
+      expect(requests).toHaveLength(1);
+      expect(JSON.stringify(requests[0])).not.toContain("Must not reach this turn");
+    } finally {
+      c.session.stop();
+      for (const release of gates) release();
+      c.dispose();
+    }
+  });
+
+  it("keeps old-host pure controls without erasing a record, and does not claim mixed commands for steering", async () => {
+    const { c, kv, mini } = await make();
+    const gates: Array<() => void> = [];
+    mini.capStream = async function* () {
+      await new Promise<void>((resolve) => gates.push(resolve));
+      yield { type: "text", text: "Sure." };
+      yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } };
+    };
+    try {
+      await c.send("keep running");
+      await vi.waitFor(() => expect(gates).toHaveLength(1));
+      const key = K.ctl(c.session.snapshot.runId!);
+      const cap = mini.cap;
+      mini.cap = (kind, op, arg) => op === "compareExchange" && arg.key === key ?
+        Promise.reject(Object.assign(new Error("unknown operation compareExchange"), { code: "not_found" })) : cap(kind, op, arg);
+      const pause = vi.spyOn(c.session, "pause");
+      const cmd = { cmd: "pause", at: 1 };
+      kv.set(key, cmd);
+      await c.sync_forTest();
+      await c.sync_forTest();
+      expect(pause).toHaveBeenCalledTimes(1);
+      expect(kv.get(key)).toEqual(cmd);
+      const mixed = { cmd: "resume", at: 2, steers: [{ id: "phone-v", text: "New words" }] };
+      kv.set(key, mixed);
+      await c.sync_forTest();
+      expect(c.session.snapshot.pauseRequested).toBe(true);
+      expect(kv.get(key)).toEqual(mixed);
+    } finally {
+      c.session.stop();
+      for (const release of gates) release();
+      c.dispose();
+    }
+  });
+
+  it("can claim a fresh run in a new workspace without steering the old workspace's still-running session", async () => {
+    const { c, kv, mini, emit } = await make();
+    const gates: Array<() => void> = [];
+    const requests: unknown[] = [];
+    mini.capStream = async function* (_cap, _op, arg) {
+      requests.push(arg);
+      await new Promise<void>((resolve) => gates.push(resolve));
+      yield { type: "text", text: "Sure." };
+      yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } };
+    };
+    let old: typeof c.session | undefined;
+    try {
+      await c.send("Run A");
+      await vi.waitFor(() => expect(gates).toHaveLength(1));
+      old = c.session;
+      const oldKey = K.ctl(old.snapshot.runId!);
+      mini.context.workspace = "local:other";
+      emit("context", { context: mini.context });
+      const switched = (c as unknown as { workspaceSwitch?: Promise<void> }).workspaceSwitch;
+      expect(switched).toBeDefined();
+      await switched;
+      // The mock uses one Map for every workspace and can restore a previous selection.
+      // Explicitly open a new chat in B as a person does.
+      c.newChat();
+      expect(c.session).not.toBe(old);
+      await c.send("Run B");
+      await vi.waitFor(() => expect(gates).toHaveLength(2));
+      const current = c.session;
+      const newKey = K.ctl(current.snapshot.runId!);
+      const mismatched = { cmd: "steer", text: "Old scope only", id: "for-a" };
+      kv.set(oldKey, mismatched);
+      kv.set(newKey, { cmd: "steer", text: "New scope only", id: "for-b" });
+      const cap = mini.cap;
+      const claimed: Array<[string, string]> = [];
+      mini.cap = async (kind, op, arg) => {
+        if (op === "compareExchange" && (arg.key === oldKey || arg.key === newKey)) claimed.push([arg.key, arg.expectedWorkspace]);
+        return cap(kind, op, arg);
+      };
+      await c.sync_forTest();
+      expect(claimed).toEqual([[newKey, "local:other"]]);
+      expect(kv.get(oldKey)).toEqual(mismatched);
+      gates[1]();
+      await vi.waitFor(() => expect(gates).toHaveLength(3));
+      expect(JSON.stringify(requests[2])).toContain("New scope only");
+      expect(JSON.stringify(requests[2])).not.toContain("Old scope only");
+      gates[2]();
+      await current.idle();
+      old.stop();
+      gates[0]();
+      await old.idle();
+    } finally {
+      old?.stop();
+      c.session.stop();
+      for (const release of gates) release();
+      c.dispose();
+    }
+  });
+
+  it("does not relabel a run with the new workspace when admission was still waiting for its run ID", async () => {
+    const { c, kv, mini, emit } = await make();
+    await c.send("Bind this chat to workspace A");
+    const old = c.session;
+    await old.idle();
+    const gates: Array<() => void> = [];
+    const requests: unknown[] = [];
+    mini.capStream = async function* (_cap, _op, arg) {
+      requests.push(arg);
+      await new Promise<void>((resolve) => gates.push(resolve));
+      yield { type: "text", text: "Sure." };
+      yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } };
+    };
+    let release: (ok: boolean) => void = () => {};
+    try {
+      old.send("Delay this turn before it gets a run id", undefined, "queue", {
+        admit: () => new Promise<boolean>((resolve) => { release = resolve; }),
+      });
+      await vi.waitFor(() => {
+        expect(old.snapshot.running).toBe(true);
+        expect(old.snapshot.runId).toBeUndefined();
+      });
+      mini.context.workspace = "local:other";
+      emit("context", { context: mini.context });
+      await (c as unknown as { workspaceSwitch?: Promise<void> }).workspaceSwitch;
+      release(true);
+      await vi.waitFor(() => expect(gates).toHaveLength(1));
+      const mailbox = K.ctl(old.snapshot.runId!);
+      const press = { cmd: "steer", id: "phone-late-scope", text: "Must not reach a run admitted across workspaces" };
+      kv.set(mailbox, press);
+      await c.sync_forTest();
+      expect(kv.get(mailbox)).toEqual(press);
+      gates[0]();
+      await old.idle();
+      expect(requests).toHaveLength(1);
+      expect(JSON.stringify(requests[0])).not.toContain(press.text);
+    } finally {
+      release(false);
+      old.stop();
+      for (const open of gates) open();
+      c.dispose();
+    }
   });
 
   it("pause, resume and stop of a run owned by another view go through flags that view polls", async () => {

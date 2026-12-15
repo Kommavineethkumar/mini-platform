@@ -548,6 +548,11 @@ export class Controller {
   private tasksLoading: Promise<void> | undefined;
   private tasksAgain = false;
   /** Tells entries in the shared "waiting" list apart from other views'. */
+  private readonly remoteRunScopes = new WeakMap<AgentSession, {
+    runId?: string; scope: string; workspace?: string; admissionRevision: number; crossedWhileStarting?: boolean;
+  }>();
+  private runControlScopeRevision = 0;
+  private readonly legacyRunControls = new WeakMap<AgentSession, { runId: string; serialized: string }>();
   private readonly owner = `v${Math.random().toString(36).slice(2, 8)}`;
   /** The person picked an effort in this view, so the saved one must not overwrite it when it arrives. */
   private effortPicked = false;
@@ -8965,6 +8970,24 @@ export class Controller {
   }
 
   private onSession(sess: AgentSession, st: SessionState) {
+    if (!st.running) {
+      this.remoteRunScopes.delete(sess);
+      this.legacyRunControls.delete(sess);
+    } else {
+      const owner = this.remoteRunScopes.get(sess);
+      if (!owner) {
+        // The running transition predates slot wait, asynchronous admission and saving the run id.
+        this.remoteRunScopes.set(sess, {
+          runId: st.runId, scope: this.graphContextKey(), workspace: this.mini.context?.workspace,
+          admissionRevision: this.runControlScopeRevision,
+        });
+      } else if (!owner.runId && st.runId) {
+        this.remoteRunScopes.set(sess, {
+          ...owner, runId: st.runId,
+          crossedWhileStarting: owner.admissionRevision !== this.runControlScopeRevision || owner.scope !== this.graphContextKey(),
+        });
+      }
+    }
     const id = st.conversationId;
     if (id) this.chatCache.delete(id);
     // A waiting new chat's session reports its chat's id: the only thing that binds a new chat to a chat (`claimFor`).
@@ -9300,6 +9323,7 @@ export class Controller {
     // Another workspace: this one's chat in front and unsent text are kept, and the new one's come back.
     try {
       this.liveOffs.push(this.mini.on("context", (e) => {
+        this.runControlScopeRevision++;
         const next = this.mini.context?.workspace ?? (e as { context?: { workspace?: string } } | undefined)?.context?.workspace;
         if (!next || next === this.selWorkspace) return;
         const switching = this.switchWorkspace(next);
@@ -9543,10 +9567,54 @@ export class Controller {
         changed = true;
         continue;
       }
-      const ctl = await this.mini.kv.get<{ cmd?: string }>(K.ctl(rid)).catch(() => undefined);
-      if (ctl && typeof ctl === "object") {
+      const owner = this.remoteRunScopes.get(sess);
+      if (!owner || owner.runId !== rid || owner.crossedWhileStarting) continue;
+      const revision = this.runControlScopeRevision;
+      const current = () => !this.disposed && this.sessionByRun(rid) === sess && this.remoteRunScopes.get(sess) === owner &&
+        this.selWorkspace === owner.workspace && this.mini.context?.workspace === owner.workspace &&
+        this.runControlScopeRevision === revision && this.graphContextKey() === owner.scope;
+      if (!current()) continue;
+      const key = K.ctl(rid);
+      const read = () => this.mini.kv.get<RemoteCommand>(key, owner.workspace).catch(() => undefined);
+      const ctl = await read();
+      if (current() && ctl && typeof ctl === "object") {
+        const steers = remoteSteers(ctl);
+        const ready = sess.acceptsRemoteSteer(rid);
+        const controls = ["pause", "resume", "takeover", "handback"].includes(ctl.cmd ?? "");
+        if (!controls && (!ready || !steers.length)) continue;
+        // Claim just what we read. A racing writer's new command must not be deleted by this poll.
+        // A waiting run may take its pause/resume, but saves steering for when its turn actually starts.
+        const rest = !ready && steers.length ? { steers } : undefined;
+        let claimed = false;
+        let legacy = false;
+        try {
+          const replacement = rest ? { present: true, value: rest } : { present: false };
+          const result = await this.mini.cap<{ swapped?: boolean }>("storage.kv", "compareExchange", {
+            key, expected: { present: true, value: ctl }, replacement, expectedWorkspace: owner.workspace,
+          });
+          claimed = result?.swapped === true;
+        }
+        catch (e) {
+          // Unexpected/no reply is not ownership, even if the record is gone. Only a definite unsupported operation
+          // means this is a legacy host.
+          const err = e as { code?: string; message?: string } | null;
+          legacy = (err?.code === "not_found" || err?.code === "invalid_input") &&
+            /(?:unknown|unsupported|no operation).*compareExchange/i.test(err.message ?? "");
+        }
+        if (!current()) continue;
+        if (legacy && controls && !steers.length) {
+          // Keep pure legacy controls once per owning view, without a blind delete that can erase racing steers.
+          // Run cleanup can remove the record. Mixed records and all steers require CAS.
+          const latest = await read();
+          const serialized = stableStringify(ctl);
+          const seen = this.legacyRunControls.get(sess);
+          if (!current() || stableStringify(latest) !== serialized ||
+              (seen?.runId === rid && seen.serialized === serialized)) continue;
+          this.legacyRunControls.set(sess, { runId: rid, serialized });
+          claimed = true;
+        }
+        if (!claimed || !current()) continue;
         changed = true;
-        this.mini.kv.delete(K.ctl(rid)).catch(() => {});
         if (ctl.cmd === "pause") {
           sess.pause();
           this.markPause(rid, "pausing");
@@ -9560,6 +9628,7 @@ export class Controller {
           sess.handBack();
           this.markPause(rid, "none");
         }
+        if (ready) for (const steer of steers) sess.steerFromRemote(rid, steer);
       }
     }
     if (ownRunning || this.lastQueued) void this.publishQueued();

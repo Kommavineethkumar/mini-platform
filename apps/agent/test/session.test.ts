@@ -129,6 +129,46 @@ describe("steer and queue (H2)", () => {
     expect(conv.history.at(-1)).toMatchObject({ role: "assistant" });
   });
 
+  it("remote steer takes only its exact active turn, once, with no new prompt after that run ends", async () => {
+    const { p, gates } = held();
+    const s = new AgentSession(p, () => opts());
+    s.send("first");
+    await tick();
+    const id = s.snapshot.runId!;
+    const press = { id: "phone-1", text: "Use the shorter answer." };
+    expect(s.steerFromRemote("other-run", press)).toBe(false);
+    expect(s.steerFromRemote(id, press)).toBe(true);
+    expect(s.steerFromRemote(id, press)).toBe(false);
+    expect(s.snapshot.queue).toEqual([]);
+    gates[0]();
+    await tick(10);
+    expect(gates).toHaveLength(2);
+    expect(p.requests[1].messages.filter((m) => m.role === "user" && textOf(m).includes(press.text))).toHaveLength(1);
+    gates[1]();
+    await s.idle();
+    expect(s.steerFromRemote(id, { id: "late", text: "Never open a new run." })).toBe(false);
+    expect(await new AgentStore(p.store).listRuns()).toHaveLength(1);
+  });
+
+  it("drops a remote steer queued just after model finish instead of creating a follow-up run", async () => {
+    const p = new FakePlatform({ script: [[text("first answer"), done()], [text("must not run"), done()]] });
+    let completed: () => void = () => {};
+    const atCompletion = new Promise<void>((resolve) => { completed = resolve; });
+    let release: () => void = () => {};
+    const heldCompletion = new Promise<void>((resolve) => { release = resolve; });
+    const s = new AgentSession(p, () => opts(), undefined, undefined, undefined, undefined, undefined,
+      async () => { completed(); await heldCompletion; });
+    s.send("first");
+    await atCompletion;
+    try {
+      expect(s.steerFromRemote(s.snapshot.runId!, { id: "phone-late", text: "Do not start a new turn" })).toBe(true);
+    } finally { release(); }
+    await s.idle();
+    expect(p.requests).toHaveLength(1);
+    expect(s.snapshot.queue).toEqual([]);
+    expect(await new AgentStore(p.store).listRuns()).toHaveLength(1);
+  });
+
   it("queue keeps the current behaviour: the message waits and starts its own run afterwards", async () => {
     const { p, gates } = held();
     const s = new AgentSession(p, () => opts(), undefined, undefined, undefined, () => "queue");

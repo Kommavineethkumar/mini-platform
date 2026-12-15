@@ -1,6 +1,6 @@
 // A chat's session: its follow-up queue, steering, pause and resume. Kept apart from the turn engine (`loop.ts`) so
 // opening the app to read a chat does not load the engine: the engine is imported the first time a turn runs.
-import { Control, type RunSlots, type Steer } from "./control";
+import { Control, remoteSteerKey, type RemoteSteer, type RunSlots, type Steer } from "./control";
 import type { ContextReview } from "./context-review";
 import type { LiveBoardOptions } from "./liveboard/types";
 import type { ReviewedEdit } from "./reviewed-edit";
@@ -160,6 +160,9 @@ export class AgentSession {
   private steerIds = new WeakMap<Steer, string>();
   /** Counts `stop` calls: an admission answered after a stop it was asked before holds its message, never starts a run. */
   private stops = 0;
+  // A retried remote press belongs only to this run. It cannot turn into a new queued prompt.
+  private remoteSteersSeen: { runId: string; keys: Set<string> } | undefined;
+  private readonly runBoundRemoteSteers = new WeakSet<Steer>();
   private runningInteractionMode: InteractionMode | undefined;
 
   constructor(
@@ -183,6 +186,7 @@ export class AgentSession {
   private set(patch: Partial<SessionState>) {
     const before = this.state;
     this.state = { ...this.state, ...patch };
+    if (!this.state.running || this.state.runId !== before.runId) this.remoteSteersSeen = undefined;
     this.onState(this.snapshot);
     // The composer shows what waits behind the run: tell it whenever that changes (or the chat it belongs to is known).
     const convId = this.state.conversationId;
@@ -251,6 +255,23 @@ export class AgentSession {
 
   private canSteer(): boolean {
     return !!this.ctl && this.state.running && !this.state.waiting && !this.halt;
+  }
+
+  acceptsRemoteSteer(runId: string): boolean {
+    return this.state.runId === runId && this.canSteer();
+  }
+
+  /** Apply only to the exact running turn, never to the next chat turn if it ended while we read the request. */
+  steerFromRemote(runId: string, steer: RemoteSteer): boolean {
+    if (!this.acceptsRemoteSteer(runId)) return false;
+    if (this.remoteSteersSeen?.runId !== runId) this.remoteSteersSeen = { runId, keys: new Set() };
+    const key = remoteSteerKey(steer);
+    if (this.remoteSteersSeen.keys.has(key)) return false;
+    this.remoteSteersSeen.keys.add(key);
+    const bound = { text: steer.text };
+    this.runBoundRemoteSteers.add(bound);
+    this.ctl!.steer(bound);
+    return true;
   }
 
   private steeredIds(): string[] {
@@ -403,7 +424,7 @@ export class AgentSession {
         throw e;
       } finally {
         release();
-        const late = ctl.takeSteers().map((st): Queued => ({ id: this.steerIds.get(st) ?? `q${++this.seq}`, text: st.text, attachments: st.attachments, how: "queue", interactionMode: this.runningInteractionMode, queuedAt: this.p.now ? this.p.now() : Date.now() }));
+        const late = ctl.takeSteers().filter((st) => !this.runBoundRemoteSteers.has(st)).map((st): Queued => ({ id: this.steerIds.get(st) ?? `q${++this.seq}`, text: st.text, attachments: st.attachments, how: "queue", interactionMode: this.runningInteractionMode, queuedAt: this.p.now ? this.p.now() : Date.now() }));
         const back = new Set(late.map((q) => q.id));
         const uncertain = saved ? [] : this.inRun.filter((id) => !back.has(id));
         this.inRun = [];
@@ -599,7 +620,7 @@ export class AgentSession {
       }
       // Steering messages that arrived as the run ended go out as ordinary messages, first in line, under their own ids
       // (already admitted). Those it took are saved with the chat if it ended well; otherwise it is not known.
-      const late = ctl.takeSteers().map((st): Queued => ({ id: this.steerIds.get(st) ?? `q${++this.seq}`, text: st.text, attachments: st.attachments, how: "queue", interactionMode: next.interactionMode, queuedAt: this.p.now ? this.p.now() : Date.now() }));
+      const late = ctl.takeSteers().filter((st) => !this.runBoundRemoteSteers.has(st)).map((st): Queued => ({ id: this.steerIds.get(st) ?? `q${++this.seq}`, text: st.text, attachments: st.attachments, how: "queue", interactionMode: next.interactionMode, queuedAt: this.p.now ? this.p.now() : Date.now() }));
       const back = new Set(late.map((q) => q.id));
       const taken = this.inRun.filter((id) => !back.has(id));
       this.inRun = [];
