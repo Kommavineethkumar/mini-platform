@@ -17,6 +17,20 @@ describe("versions", () => {
     expect(compareVersions("1.0", "1.0.1")).toBe(-1);
   });
 
+  it("follows exact prerelease precedence without rounding identifiers or merging package identities", () => {
+    expect(compareVersions("2.0.0-rc.2", "2.0.0-rc.10")).toBe(-1);
+    expect(compareVersions("2.0.0-rc.9007199254740992", "2.0.0-rc.9007199254740993")).toBe(-1);
+    expect(compareVersions("2.0.0-rc.10", "2.0.0-rc.B")).toBe(-1);
+    expect(compareVersions("2.0.0-rc.B", "2.0.0-rc.a")).toBe(-1);
+    expect(compareVersions("2.0.0-rc", "2.0.0-rc.1")).toBe(-1);
+    expect(compareVersions("2.0.0-alpha-x", "2.0.0-alpha-y")).toBe(-1);
+    expect(compareVersions("2.0.0-rc.10", "2.0.0")).toBe(-1);
+    expect(compareVersions("2.0.0-rc.10+a", "2.0.0-rc.10+b-with-dashes")).toBe(0);
+    const exact = v("2.0.0-rc.10+first", { widgets: [{ id: "not-this-listing" }] });
+    expect(versionChanges({ version: "2.0.0-rc.10+second" }, [exact, v("1.0.0", {})]).rows)
+      .not.toContainEqual(expect.objectContaining({ what: "not-this-listing", kind: "added" }));
+  });
+
   it("finds the version just before, whatever order the portal lists them in", () => {
     const vs = [v("0.2.0", {}), v("0.0.9", {}), v("0.1.0", {}), v("0.0.10", {})];
     expect(previousVersion(vs, "0.1.0")?.version).toBe("0.0.10");
@@ -101,6 +115,27 @@ it("recovers a temporarily unreadable manifest comparison in the current listing
     expect(load).toHaveBeenCalledTimes(2);
   } finally {
     release(versions);
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("compares a release candidate with its actual preceding candidate", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const listing = { packageId: "fixture.notes", version: "2.0.0-rc.10", capabilities: [], size: 2000 };
+  const widget = { id: "daily-list" };
+  const load = vi.fn().mockResolvedValue([
+    v("2.0.0-rc.10", { widgets: [widget] }, 2000),
+    v("2.0.0-rc.2", { widgets: [widget] }, 1800),
+    v("2.0.0-rc.1", {}, 1300),
+  ]);
+  try {
+    await act(() => render(h(ChangesCard, { listing, load }), root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Changes from"));
+    expect(root.textContent, "Compare this release candidate against its real predecessor").toContain("Changes from 2.0.0-rc.2");
+    expect(root.textContent).not.toContain("New widget");
+    expect(load.mock.calls).toEqual([["fixture.notes"]]);
+  } finally {
     await act(() => render(null, root));
     root.remove();
   }

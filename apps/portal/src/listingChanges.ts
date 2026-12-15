@@ -5,7 +5,13 @@ import type { Listing, PackageVersion } from "./types";
 
 /** -1, 0 or 1 comparing two versions part by part ("1.10.0" after "1.9.2"); a pre-release ("1.0.0-beta") comes before its release. */
 export function compareVersions(a: string, b: string): number {
-  const split = (v: string) => { const [core = "", pre] = v.split("-", 2); return { nums: core.split(".").map((n) => Number.parseInt(n, 10) || 0), pre }; };
+  const split = (v: string) => {
+    const precedence = v.split("+", 1)[0] ?? "";
+    const dash = precedence.indexOf("-");
+    const core = dash < 0 ? precedence : precedence.slice(0, dash);
+    const pre = dash < 0 ? undefined : precedence.slice(dash + 1);
+    return { nums: core.split(".").map((n) => Number.parseInt(n, 10) || 0), pre };
+  };
   const x = split(a), y = split(b);
   for (let i = 0; i < Math.max(x.nums.length, y.nums.length); i++) {
     const d = (x.nums[i] ?? 0) - (y.nums[i] ?? 0);
@@ -14,7 +20,17 @@ export function compareVersions(a: string, b: string): number {
   if (x.pre === y.pre) return 0;
   if (x.pre === undefined) return 1;
   if (y.pre === undefined) return -1;
-  return x.pre < y.pre ? -1 : 1;
+  const xp = x.pre.split("."), yp = y.pre.split(".");
+  for (let i = 0; i < Math.min(xp.length, yp.length); i++) {
+    const left = xp[i]!, right = yp[i]!;
+    if (left === right) continue;
+    const leftNumeric = /^(0|[1-9][0-9]*)$/.test(left), rightNumeric = /^(0|[1-9][0-9]*)$/.test(right);
+    if (leftNumeric !== rightNumeric) return leftNumeric ? -1 : 1;
+    // Numeric identifiers have no leading zero; length then lexical order is exact even beyond Number precision.
+    if (leftNumeric && left.length !== right.length) return left.length < right.length ? -1 : 1;
+    return left < right ? -1 : 1;
+  }
+  return xp.length < yp.length ? -1 : 1;
 }
 
 /** The version just before `version` among the package's versions, or null for the first one. */
