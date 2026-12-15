@@ -15,7 +15,7 @@ import {
   boardOf, isKind, KIND_ICON, KIND_LABEL, laneOf, LANES, LIMITS, oneLine, removalOf, roomOf, summaryOf, validItem, voteId,
   type Card, type CardView, type Item, type Kind, type Lane, type LaneView, type Opening,
 } from "./model";
-import { copyText, explain, ME, useRoom } from "./rooms";
+import { copyText, explain, ME, sessionPeople, useRoom } from "./rooms";
 
 type Order = "written" | "votes";
 const ORDERS: { value: Order; label: string }[] = [{ value: "written", label: "In order" }, { value: "votes", label: "Most votes" }];
@@ -180,6 +180,7 @@ function LiveHeader({ live, onPeople, onStart }: { live: LiveSession; onPeople: 
 export function Session({ opening, onBack }: { opening: Opening; onBack: () => void }) {
   const { room, error } = useRoom<Item>(roomOf(opening.session), validItem);
   const rs = useCollabRoom<Item, unknown>(room);
+  const peers = useMemo(() => sessionPeople(rs.peers), [rs.peers]);
   const [live, setLive] = useState<LiveSession | null>(null);
   const [order, setOrder] = useState<Order>("written");
   const [people, setPeople] = useState(true);
@@ -275,8 +276,8 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
           <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span> · {board.cards === 1 ? "1 card" : `${board.cards} cards`}</p>
         </div>
         <span class="grow" />
-        {room && (doorway ? <DoorwayPresence peers={rs.peers} /> : <PresenceStack peers={rs.peers} />)}
-        {room && <CollabStatusPill scope={room.scope} peers={rs.peers} status={rs.status} compact />}
+        {room && (doorway ? <DoorwayPresence peers={peers} /> : <PresenceStack peers={peers} />)}
+        {room && <CollabStatusPill scope={room.scope} peers={peers} status={rs.status} compact />}
         <Segmented label="Order of cards" items={ORDERS} value={order} onChange={setOrder} />
         <Button size="sm" icon="copy" onClick={() => void copy()} disabled={!room || board.cards === 0}>Copy summary</Button>
         <IconButton icon="users" label={people ? "Hide people" : "Show people"} pressed={people} onClick={() => setPeople(!people)} />
