@@ -45,7 +45,8 @@ export interface SurfaceDeps {
   announce: (text: string) => void;
   now: () => number;
   load: () => unknown;
-  save: (book: SurfaceBook | null) => void;
+  /** True only when this window's local write or clear succeeded. */
+  save: (book: SurfaceBook | null) => boolean;
 }
 
 const ls = (): Storage | undefined => (typeof localStorage === "undefined" ? undefined : localStorage);
@@ -65,8 +66,14 @@ export const surfaceDeps: SurfaceDeps = {
   now: () => Date.now(),
   load: () => { try { const v = ls()?.getItem(SURFACE_KEY); return v ? JSON.parse(v) : null; } catch { return null; } },
   save: (book) => {
-    if (PREVIEW) return; // a gallery preview shares the person's storage and writes none
-    try { if (book?.objects.length) ls()?.setItem(SURFACE_KEY, JSON.stringify(book)); else ls()?.removeItem(SURFACE_KEY); } catch { /* full or private */ }
+    if (PREVIEW) return false; // a gallery preview shares the person's storage and writes none
+    try {
+      const storage = ls();
+      if (!storage) return false;
+      if (book?.objects.length) storage.setItem(SURFACE_KEY, JSON.stringify(book));
+      else storage.removeItem(SURFACE_KEY);
+      return true;
+    } catch { return false; /* full or private */ }
   },
 };
 
@@ -80,10 +87,12 @@ const listening = new Map<string, string>();
 const taking = new Set<string>();
 /** Objects whose app this window already opened for them, so a second hello-less wait opens nothing more. */
 const openedFor = new Set<string>();
+// Once this window forgets the links, an unconfirmed clear must not let the old storage book back in.
+let ignorePersistedLinks = false;
 
 function commit(book: SurfaceBook): void {
   surfaceBook.value = book;
-  deps.save(book);
+  if (deps.save(book) === true) ignorePersistedLinks = false;
 }
 
 /** Tell every listening view of `apps` (all of them when absent) where things stand. */
@@ -213,7 +222,7 @@ export function wireSurface(): void {
   for (const t of types) handleCentrally(t, (ctx, msg) => onSurfaceMessage(ctx.itemId, ctx.appId, msg as SurfaceMessage));
   let was = false, swept = false;
   const onStorage = (e: StorageEvent) => {
-    if (e.key !== SURFACE_KEY || !labSurface.peek()) return;
+    if (e.key !== SURFACE_KEY || !labSurface.peek() || ignorePersistedLinks) return;
     surfaceBook.value = parseBook(deps.load());
     push();
   };
@@ -224,11 +233,12 @@ export function wireSurface(): void {
     // write failed): forgotten once the settings have been read and say off, so turning the lab on later starts clean.
     if (labsKnown.value && !swept) {
       swept = true;
-      if (!on && !was && deps.load() != null) deps.save(null);
+      if (!on && !was && deps.load() != null) ignorePersistedLinks = deps.save(null) !== true;
     }
-    if (on && !was) surfaceBook.value = parseBook(deps.load());
+    if (on && !was && !ignorePersistedLinks) surfaceBook.value = parseBook(deps.load());
     if (!on && was) {
       // Off forgets the links; the items stay as they are in their apps.
+      ignorePersistedLinks = true;
       commit(emptyBook());
       taking.clear(); openedFor.clear();
     }
@@ -242,5 +252,6 @@ export function wireSurface(): void {
 export function resetSurfaceForTest(): void {
   stops?.(); stops = null;
   listening.clear(); taking.clear(); openedFor.clear();
+  ignorePersistedLinks = false;
   surfaceBook.value = emptyBook();
 }
