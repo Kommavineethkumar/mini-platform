@@ -319,6 +319,103 @@ it("excludes an unticked workspace and its project if Create is clicked before r
   expect(posts()[0]?.[3]).not.toHaveProperty("projectIds");
 });
 
+it.each([true, false])("P3784 requires review when an invite workspace disappears (keep other access: %s)", async keepOther => {
+  const workspacePath = `/orgs/${fx.org}/workspaces`;
+  const original = { id: "old", name: "Same-name workspace", projects: [{ id: "old-project", name: "Retired project" }] };
+  const unaffected = { id: "keep", name: "Other workspace", projects: [{ id: "keep-project", name: "Other project" }] };
+  const replacement = { id: "new", name: original.name, projects: [{ id: "new-project", name: "New project" }] };
+  // The workspace endpoint and the session's project tree can finish refreshing at different times.
+  fx.workspaces = [original, unaffected];
+  let roster = fx.workspaces;
+  let reads = 0;
+  fx.request.mockImplementation(async (_account: string, method: string, route: string, body?: InviteInput) => {
+    if (method === "GET" && route === workspacePath) { reads++; return { workspaces: roster }; }
+    if (method === "POST" && route === path()) {
+      return { invite: { ...invite(`fake-${body?.email}`, body?.email ?? ""), workspaceIds: body?.workspaceIds, projectIds: body?.projectIds } };
+    }
+    return fallback(route);
+  });
+  const checkbox = (name: string) => [...root.querySelectorAll("label")].find(el =>
+    el.textContent?.trim().startsWith(name) && el.querySelector('input[type="checkbox"]'))?.querySelector<HTMLInputElement>("input");
+  await act(async () => render(el(), root));
+  await fill("one@acme.test two@acme.test");
+  await vi.waitFor(() => expect(checkbox(original.name)).toBeDefined());
+  await act(() => { need(checkbox(original.name), original.name).click(); });
+  await act(() => { need(checkbox("Retired project"), "old project").click(); });
+  if (keepOther) {
+    await act(() => { need(checkbox(unaffected.name), unaffected.name).click(); });
+    await act(() => { need(checkbox("Other project"), "other project").click(); });
+  }
+  const note = need(root.querySelector("textarea"), "invite message");
+  await act(() => {
+    note.value = "Welcome to the team.";
+    note.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  roster = [replacement, unaffected];
+  await act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["tree"] } })); });
+  await vi.waitFor(() => {
+    expect(reads).toBe(2);
+    expect(checkbox(original.name)?.checked).toBe(false);
+  });
+  await act(async () => { need(button("Create 2 invites"), "create batch").click(); });
+  await vi.waitFor(() => expect(root.textContent).toMatch(/Review access before creating invitations\.|Invitation status/));
+  expect(posts(), "Creating must not use a workspace that the fresh list retired").toHaveLength(0);
+  await text("Review access before creating invitations.");
+  expect(checkbox("Retired project")).toBeUndefined();
+  expect(checkbox(unaffected.name)?.checked).toBe(keepOther);
+
+  const remove = need(button("Remove unavailable workspace access"), "remove unavailable access");
+  const oldCreate = need(button("Create 2 invites"), "original create batch");
+  await act(() => { remove.click(); oldCreate.click(); });
+  expect(posts()).toHaveLength(0);
+  expect(checkbox(original.name)?.checked).toBe(false);
+  expect(checkbox(unaffected.name)?.checked).toBe(keepOther);
+  if (keepOther) expect(checkbox("Other project")?.checked).toBe(true);
+  expect(note.value).toBe("Welcome to the team.");
+  await click("Create 2 invites");
+  await vi.waitFor(() => expect(posts()).toHaveLength(2));
+  expect(posts().map(([, , , body]) => ({
+    email: body.email, workspaceIds: body.workspaceIds, projectIds: body.projectIds, message: body.message,
+  }))).toEqual(["one@acme.test", "two@acme.test"].map(email => ({
+    email, workspaceIds: keepOther ? ["keep"] : [], projectIds: keepOther ? ["keep-project"] : undefined, message: "Welcome to the team.",
+  })));
+});
+
+it("P3784 does not treat an incomplete invitation workspace refresh as a removal", async () => {
+  const original = { id: "selected", name: "Selected workspace", projects: [] };
+  const workspacePath = `/orgs/${fx.org}/workspaces`;
+  fx.workspaces = [original];
+  let roster: unknown = { workspaces: fx.workspaces };
+  fx.request.mockImplementation(async (_account: string, method: string, route: string, body?: InviteInput) => {
+    if (method === "GET" && route === workspacePath) return roster;
+    if (method === "POST" && route === path()) return { invite: { ...invite("fake-selected", body?.email ?? ""), workspaceIds: body?.workspaceIds } };
+    return fallback(route);
+  });
+  const selected = () => root.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  await act(async () => render(el(), root));
+  await fill("one@acme.test");
+  await vi.waitFor(() => expect(selected()).toBeTruthy());
+  await act(() => { need(selected(), "workspace checkbox").click(); });
+
+  roster = { workspaces: null };
+  await act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["tree"] } })); });
+  expect(button("Remove unavailable workspace access")).toBeUndefined();
+  expect(button("Create invite")?.disabled, "Creating must wait for the selected workspace roster to be confirmed").toBe(true);
+  expect(posts()).toHaveLength(0);
+  await text("Portal did not return a complete workspace list for invitations.");
+  roster = { workspaces: fx.workspaces };
+  await click("Retry workspaces");
+  await vi.waitFor(() => {
+    expect(selected()?.checked).toBe(true);
+    expect(button("Create invite")?.disabled).toBe(false);
+  });
+  expect(button("Remove unavailable workspace access")).toBeUndefined();
+  expect(posts()).toHaveLength(0);
+  await click("Create invite");
+  await vi.waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0]?.[3]).toMatchObject({ email: "one@acme.test", workspaceIds: [original.id] });
+});
+
 it("uses the latest Portal invitation recipients if they change before Create repaints", async () => {
   fx.request.mockImplementation(async (_account: string, method: string, route: string, body?: InviteInput) =>
     method === "POST" ? { invite: invite("fixture", body?.email ?? "") } : fallback(route));

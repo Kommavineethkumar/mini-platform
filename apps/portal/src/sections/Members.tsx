@@ -298,7 +298,10 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   checkOnly?: boolean;
 }) {
   const org = bare(s.org.id);
-  const wsRes = useResource(() => api.workspaces(org, s.account), [org, s.account], checkOnly);
+  const wsRes = useResource(() => api.invitationWorkspaces(org, s.account), [org, s.account], checkOnly);
+  const workspaceIds = !wsRes.loading && !wsRes.error && wsRes.data ? new Set(wsRes.data.map(w => bare(w.id))) : undefined;
+  const latestWorkspaceIds = useRef(workspaceIds);
+  latestWorkspaceIds.current = workspaceIds;
   const retryWorkspaceError = useRef(wsRes.error);
   retryWorkspaceError.current = wsRes.error;
   const [emails, paintEmails] = useState<string[]>([]);
@@ -314,11 +317,15 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   const [access, paintAccess] = useState<InviteAccess>({ wsIds: [], projectIds: [] });
   const currentAccess = useRef(access);
   const { wsIds, projectIds } = access;
+  const accessReview = useRef(0);
+  const reviewedAccess = accessReview.current;
+  const unavailableWorkspace = !!workspaceIds && wsIds.some(id => !workspaceIds.has(id));
+  const workspaceScopeUnconfirmed = !!wsIds.length && !workspaceIds;
   const [days, paintDays] = useState("7");
   const currentDays = useRef(days);
   const projectOptions = (ids: string[]) => checkOnly ? [] : s.org.workspaces
     .filter(w => ids.includes(bare(w.id))).flatMap(w => w.projects.map(p => ({ id: bare(p.id), name: p.name, ws: w.name })));
-  const offered = projectOptions(wsIds);
+  const offered = projectOptions(wsIds.filter(id => workspaceIds?.has(id)));
   const chosen = projectIds.filter(id => offered.some(p => p.id === id));
   const [message, paintMessage] = useState("");
   const currentMessage = useRef("");
@@ -368,6 +375,17 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
     currentAccess.current = next;
     paintAccess(next);
   };
+  const removeUnavailableAccess = () => {
+    if (!isCurrent() || running.current || !workspaceIds || latestWorkspaceIds.current !== workspaceIds) return;
+    const previous = currentAccess.current;
+    const wsIds = previous.wsIds.filter(id => workspaceIds.has(id));
+    if (wsIds.length === previous.wsIds.length) return;
+    const projects = new Set(projectOptions(wsIds).map(project => project.id));
+    const next = { wsIds, projectIds: previous.projectIds.filter(id => projects.has(id)) };
+    accessReview.current++;
+    currentAccess.current = next;
+    paintAccess(next);
+  };
   const checkActor = async () => {
     if (!isCurrent()) return false;
     const me = await api.withFreshPortalReads(() => api.me(s.account));
@@ -411,7 +429,8 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   };
 
   const send = async () => {
-    if (composingMessage.current || composingRecipient.current) return;
+    if (composingMessage.current || composingRecipient.current || reviewedAccess !== accessReview.current ||
+        currentAccess.current.wsIds.some(id => !latestWorkspaceIds.current?.has(id))) return;
     const picked = currentEmails.current;
     const r = parseEmails(currentDraft.current, picked);
     const all = [...picked, ...r.emails];
@@ -690,7 +709,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   const pendingCount = emails.length + parseEmails(draft, emails).emails.length;
   return (
     <Dialog title={`Invite people to ${s.org.name}`} sub="Each person gets their own invitation." width={600} onClose={close}
-      footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button disabled={busy} onClick={() => void viewSaved()}>Resume saved batch</Button><Button kind="primary" disabled={busy || (!emails.length && !draft.trim())} onClick={send}>{busy ? "Creating…" : pendingCount > 1 ? `Create ${pendingCount} invites` : "Create invite"}</Button></>}>
+      footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button disabled={busy} onClick={() => void viewSaved()}>Resume saved batch</Button><Button kind="primary" disabled={busy || workspaceScopeUnconfirmed || unavailableWorkspace || (!emails.length && !draft.trim())} onClick={send}>{busy ? "Creating…" : pendingCount > 1 ? `Create ${pendingCount} invites` : "Create invite"}</Button></>}>
       <div>
         <label class="lbl" for="invite-emails">People</label>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", padding: "var(--sp-15)", borderRadius: "var(--r-md)", background: "var(--field)", boxShadow: bad.length ? "0 0 0 1.5px var(--danger)" : "var(--pill-shadow)" }}>
@@ -738,6 +757,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
       </div>
       <div>
         <div class="lbl">Workspaces</div>
+        {workspaceScopeUnconfirmed && wsRes.loading && <p role="status">Checking selected workspace access…</p>}
         {wsRes.loading && !wsRes.data ? <div class="muted" style={{ fontSize: 12.5 }}>Loading workspaces…</div> : wsFailure ? <div>
           <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{plainReason(wsFailure)}</div>
           <Button size="sm" disabled={busy} onClick={retryWorkspaces}>Retry workspaces</Button>
@@ -745,6 +765,12 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
           <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2) 18px" }}>{wsList.map((w) => <Checkbox key={w.id} disabled={busy} checked={wsIds.includes(bare(w.id))} label={w.name} onChange={(on) => selectAccess("wsIds", bare(w.id), on)} />)}</div>
         )}
       </div>
+      {unavailableWorkspace && <div>
+        <p role="status">A selected workspace is no longer available. Review access before creating invitations.
+          {!wsIds.some(id => workspaceIds?.has(id)) && " If you remove it and choose no other workspace, the invitations will be organisation-only."}
+        </p>
+        <Button size="sm" disabled={busy} onClick={removeUnavailableAccess}>Remove unavailable workspace access</Button>
+      </div>}
       {offered.length > 0 && (
         <div>
           <div class="lbl">Projects</div>

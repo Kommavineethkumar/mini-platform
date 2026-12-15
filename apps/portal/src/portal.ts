@@ -1100,6 +1100,14 @@ export const revokeInvite = (o: string, id: string) => req("DELETE", `/orgs/${en
 // ---------------------------------------------------------------- workspaces and projects
 
 export const workspaces = async (o: string, targetAccount?: string) => asList<Workspace>(await req("GET", `/orgs/${enc(o)}/workspaces`, undefined, targetAccount), "workspaces");
+// Invite drafts distinguish an incomplete response from a confirmed missing workspace.
+export const invitationWorkspaces = async (o: string, targetAccount: string) => {
+  const rows = knownList<Workspace>(await req("GET", `/orgs/${enc(o)}/workspaces`, undefined, targetAccount), "workspaces");
+  if (!rows || rows.some(w => typeof w?.id !== "string" || !bare(w.id) || typeof w.name !== "string")) {
+    throw new Error("Portal did not return a complete workspace list for invitations.");
+  }
+  return rows;
+};
 export const createWorkspace = (o: string, body: { name: string; slug: string }) => req<any>("POST", `/orgs/${enc(o)}/workspaces`, body).then((r): Workspace => r?.workspace ?? r);
 export const patchWorkspace = (ws: string, body: { name?: string; slug?: string; description?: string; leadUserId?: string | null }) => req<any>("PATCH", `/workspaces/${enc(ws)}`, body).then((r): Workspace => r?.workspace ?? r);
 export const deleteWorkspace = (ws: string) => req("DELETE", `/workspaces/${enc(ws)}`);
