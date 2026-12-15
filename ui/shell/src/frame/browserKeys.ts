@@ -6,6 +6,8 @@ export function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string |
   if (e.isComposing || e.keyCode === 229 || (e.ctrlKey && e.metaKey)) return null;
   // Tab cycling uses Control on every platform, including macOS.
   if (e.key === "Tab" && e.ctrlKey && !e.altKey) return e.shiftKey ? "browser.prevTab" : "browser.nextTab";
+  // Ctrl+PageUp/PageDown is the standard tab chord on Windows and Linux; like Ctrl+Tab it works on every platform.
+  if ((e.key === "PageUp" || e.key === "PageDown") && e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) return e.key === "PageUp" ? "browser.prevTab" : "browser.nextTab";
   if (e.key === "F12") return "browser.inspect";
   if (!mod) return null;
   const code = e.code || `Key${e.key.toUpperCase()}`;
@@ -22,7 +24,8 @@ export function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string |
     const historyKey = e.metaKey ? "y" : "h";
     if (!e.shiftKey && (k === historyKey || (!/^[a-z]$/.test(k) && code === `Key${historyKey.toUpperCase()}`))) return "browser.history";
   }
-  if (e.shiftKey && (e.code === "BracketLeft" || e.code === "BracketRight")) {
+  // Mac only: Ctrl+Shift+[ / ] steps workspaces in the shell (Frame.tsx), so it is never a Browser chord.
+  if (e.metaKey && e.shiftKey && (e.code === "BracketLeft" || e.code === "BracketRight")) {
     return e.code === "BracketLeft" ? "browser.prevTab" : "browser.nextTab";
   }
   if (k === "t" && e.shiftKey) return "browser.reopenClosedTab";

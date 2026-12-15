@@ -54,6 +54,20 @@ describe("browserShortcutCommand", () => {
       expect(browserShortcutCommand({ ...tab, ...extra }, false)).toBeNull();
     }
   });
+  it("steps tabs with Ctrl+PageUp/PageDown, and treats Ctrl+Shift+[ / ] as the shell's workspace chord, not a Browser one", () => {
+    const ctrl = (k: string, code: string, extra: object = {}) => ({ ...key(k, code), metaKey: false, ctrlKey: true, ...extra }) as KeyboardEvent;
+    for (const mod of [true, false]) {
+      expect(browserShortcutCommand(ctrl("PageUp", "PageUp"), mod)).toBe("browser.prevTab");
+      expect(browserShortcutCommand(ctrl("PageDown", "PageDown"), mod)).toBe("browser.nextTab");
+    }
+    for (const extra of [{ altKey: true }, { shiftKey: true }, { metaKey: true }, { ctrlKey: false }]) {
+      expect(browserShortcutCommand(ctrl("PageUp", "PageUp", extra), false)).toBeNull();
+    }
+    expect(browserShortcutCommand(ctrl("{", "BracketLeft", { shiftKey: true }), true)).toBeNull();
+    expect(browserShortcutCommand(ctrl("}", "BracketRight", { shiftKey: true }), true)).toBeNull();
+    expect(browserShortcutCommand(key("{", "BracketLeft", { shift: true }), true)).toBe("browser.prevTab");
+    expect(browserShortcutCommand(key("}", "BracketRight", { shift: true }), true)).toBe("browser.nextTab");
+  });
   it("reserves the Look panel shortcut and does not open tabs during composition", () => {
     expect(browserShortcutCommand(key("L", "KeyL", { shift: true }), true)).toBeNull();
     expect(browserShortcutCommand(key("l", "KeyL"), true)).toBe("browser.focusAddress");

@@ -352,3 +352,26 @@ it("a private tab pins with a plain toast and no Undo", async () => {
     expect(toast()?.action).toBeUndefined();
   });
 });
+
+it("steps tabs with Ctrl+PageUp/PageDown and leaves Ctrl+Shift+[ to the shell", async () => {
+  await init();
+  await boot({ wipePrivate: false });
+  const root = document.createElement("div");
+  document.body.appendChild(root);
+  try {
+    await act(async () => { render(h(Main, {}), root); await new Promise((r) => setTimeout(r, 100)); });
+    const add = must(root.querySelector<HTMLButtonElement>('button[aria-label="New tab"]'), "New tab button");
+    await act(async () => { add.click(); await new Promise((r) => setTimeout(r, 100)); });
+    const press = async (init: KeyboardEventInit) => {
+      await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { ctrlKey: true, bubbles: true, cancelable: true, ...init })); await new Promise((r) => setTimeout(r, 100)); });
+    };
+    const start = activeTab.peek()?.id;
+    await press({ key: "PageUp" });
+    expect(activeTab.peek()?.id).not.toBe(start);
+    await press({ key: "PageDown" });
+    expect(activeTab.peek()?.id).toBe(start);
+    // Ctrl+Shift+[ is the shell's workspace chord, so the Browser must not step tabs on it.
+    await press({ key: "{", code: "BracketLeft", shiftKey: true });
+    expect(activeTab.peek()?.id).toBe(start);
+  } finally { render(null, root); root.remove(); }
+});

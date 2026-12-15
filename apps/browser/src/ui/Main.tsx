@@ -722,6 +722,9 @@ export function Main() {
     if (e.ctrlKey && !e.metaKey && !e.altKey && e.key === "Tab") {
       e.preventDefault(); runCommand(e.shiftKey ? "browser.prevTab" : "browser.nextTab"); return;
     }
+    if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && (e.key === "PageUp" || e.key === "PageDown")) {
+      e.preventDefault(); runCommand(e.key === "PageUp" ? "browser.prevTab" : "browser.nextTab"); return;
+    }
     const inspection = inspectShortcut(e);
     if (inspection) { e.preventDefault(); runCommand(inspection === "pick" ? "browser.inspectPick" : "browser.inspect"); return; }
     if ((e.altKey || e.metaKey) && ["ArrowLeft", "ArrowRight"].includes(e.key)) {
@@ -739,7 +742,7 @@ export function Main() {
       if (t) void activate(t.id);
       return;
     }
-    if (!e.altKey && e.shiftKey && ["BracketLeft", "BracketRight"].includes(e.code)) {
+    if (e.metaKey && !e.altKey && e.shiftKey && ["BracketLeft", "BracketRight"].includes(e.code)) {
       e.preventDefault(); runCommand(e.code === "BracketLeft" ? "browser.prevTab" : "browser.nextTab"); return;
     }
     if (!e.altKey && e.key.toLowerCase() === "j" && (isApplePlatform() ? e.metaKey && e.shiftKey && !e.ctrlKey : e.ctrlKey && !e.shiftKey && !e.metaKey)) {
