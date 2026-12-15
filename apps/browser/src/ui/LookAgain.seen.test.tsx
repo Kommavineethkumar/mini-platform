@@ -146,6 +146,44 @@ describe("seen change by change", () => {
     expect(chip()).toBeNull();
   });
 
+  it.each([0, 1])("Mark all refuses a replaced rendered diff (timestamp delta %i)", async (delta) => {
+    await changed();
+    await click(must(chip()));
+    const stale = must(button("Mark all as seen", must(panel())));
+    const acknowledge = vi.spyOn(L.snapshots(), "acknowledge");
+    const old = L.changeNotes.peek().t1;
+    const replacement = { ...old, at: old.at + delta, seenIds: [], unseen: old.entries.length,
+      entries: [...old.entries.slice(0, -1), { kind: "added" as const, text: P("New closing paragraph") }] };
+
+    await act(async () => {
+      L.changeNotes.value = { ...L.changeNotes.peek(), t1: replacement };
+      stale.click(); // The previous button is still rendered in this turn.
+    });
+    await settle();
+    expect(L.changeNotes.peek().t1.seen).toBe(false);
+    expect(acknowledge).not.toHaveBeenCalled();
+    expect(must(panel()).textContent).toContain("New closing paragraph");
+
+    await click(must(button("Mark all as seen", must(panel()))));
+    expect(L.changeNotes.peek().t1.seen).toBe(true);
+    expect(acknowledge).toHaveBeenCalledExactlyOnceWith(replacement.url, replacement.profile, replacement.at);
+  });
+
+  it.each(["tab", "profile", "panel"])("Mark all ignores an old button after the current %s changes", async (changedSurface) => {
+    await changed();
+    await click(must(chip()));
+    const stale = must(button("Mark all as seen", must(panel())));
+    const acknowledge = vi.spyOn(L.snapshots(), "acknowledge");
+    await act(async () => {
+      if (changedSurface === "tab") tabs.value = { ...tabs.peek(), tabs: [tab, { ...tab, id: "t2" }], activeId: "t2" };
+      if (changedSurface === "profile") tabs.value = { ...tabs.peek(), tabs: [{ ...tab, profile: "project" }] };
+      if (changedSurface === "panel") L.closeChanges();
+      stale.click();
+    });
+    expect(L.changeNotes.peek().t1.seen).toBe(false);
+    expect(acknowledge).not.toHaveBeenCalled();
+  });
+
   it("a change the page drops while unseen is not waited for", async () => {
     await changed();
     await click(must(chip()));

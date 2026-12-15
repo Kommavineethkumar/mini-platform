@@ -429,7 +429,17 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
   const more = note.entries.length - shown.length;
   const ids = changeIds(note.entries);
   const unseen = note.seen ? 0 : note.unseen ?? note.entries.length;
-  const allSeen = () => { acknowledgeChanges(tab.id); setTimeout(() => ref.current?.focus(), 0); };
+  const allSeen = () => {
+    const state = tabs.peek();
+    if (state.activeId !== tab.id || changePanel.peek() !== tab.id) return;
+    const currentTab = state.tabs.find(t => t.id === tab.id);
+    if (!currentTab || currentTab.private || currentTab.agent || (currentTab.profile ?? "") !== (note.profile ?? "")) return;
+    const latest = noteFor(currentTab);
+    // A newer diff can arrive before Preact replaces the button. Seen-row updates preserve the same entries.
+    if (!latest || latest.seen || latest.at !== note.at || latest.url !== note.url || latest.entries !== note.entries) return;
+    acknowledgeChanges(tab.id);
+    setTimeout(() => ref.current?.focus(), 0);
+  };
   return (
     <section ref={ref} class="la-panel" role="region" aria-label={`Changes since ${sinceWord(note.since, t)}`} tabIndex={-1} data-mini-region="look-again" data-mini-region-label="Changes since you last looked"
       onScroll={lookOnScroll}
