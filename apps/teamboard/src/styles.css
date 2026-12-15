@@ -127,6 +127,8 @@ button.opt:focus-visible { outline: 2px solid var(--progress); outline-offset: 1
 .kv .fld { color: var(--muted); align-self: start; padding-top: 7px; overflow-wrap: anywhere; }
 .kv .fld-c { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .kv .fld-c .pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.kv > .kv-more { grid-column: 1 / -1; }
+.kv-more > .kv { margin-top: var(--sp-2); }
 .kv .fld-c > textarea.inp { height: auto; }
 .kv a { color: var(--progress-ink); }
 .req { color: var(--danger-ink); }
@@ -573,6 +575,7 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 
 /* Hooks for the sheets: a quiet "More details" style disclosure, and comment actions that show on hover or focus. */
 .tb .set-disc > summary { cursor: pointer; color: var(--muted); font-size: var(--fs-sm); min-height: var(--icon-hit); display: flex; align-items: center; }
+.tb .set-disc > summary[hidden] { display: none; }
 .cm .cm-acts > :not(.has) { opacity: 0; }
 .cm:hover .cm-acts > *, .cm:focus-within .cm-acts > * { opacity: 1; }
 @media (hover: none) { .cm .cm-acts > * { opacity: 1; } }
