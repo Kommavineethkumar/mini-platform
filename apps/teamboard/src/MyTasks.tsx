@@ -21,13 +21,27 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
   const [text, setText] = useState("");
   const [adding, setAdding] = useState(false);
   const submission = useRef(false);
-  const composingInput = useRef<HTMLInputElement>();
+  const quickAddInput = useRef<HTMLInputElement>(null);
+  const composition = useRef<{ input: HTMLInputElement; settled: string; active: boolean }>();
   const finishComposition = (input: HTMLInputElement, commit: boolean) => {
-    if (composingInput.current !== input) return;
-    composingInput.current = undefined;
-    // The finished value can arrive on compositionend before a separate input event.
-    if (commit) setText(input.value);
+    const owning = composition.current;
+    if (!owning?.active || owning.input !== input || quickAddInput.current !== input) return;
+    if (commit) {
+      composition.current = undefined;
+      // The finished value can arrive on compositionend before a separate input event.
+      setText(input.value);
+    } else {
+      // Refresh can take focus first, then remove the editor after the read settles.
+      owning.active = false;
+    }
   };
+  const hideQuickAdd = useCallback(() => {
+    if (composition.current) {
+      setText(composition.current.settled);
+      composition.current = undefined;
+    }
+    setQuickAddUser("");
+  }, []);
 
   const scope = useMemo(() => ({ active: false, ticket: 0, accessTicket: 0, confirmed: undefined as MyTask[] | undefined }), [api]);
   const [checkingScope, setCheckingScope] = useState<typeof scope>();
@@ -64,11 +78,14 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     const ticket = ++scope.accessTicket;
     try {
       const [user, board] = await Promise.all([whoAmI(ctx.account ?? ""), api.board({ assignee: "me" })]);
-      if (scope.active && ticket === scope.accessTicket) setQuickAddUser(board.can.write ? user.id : "");
+      if (scope.active && ticket === scope.accessTicket) {
+        if (board.can.write && user.id) setQuickAddUser(user.id);
+        else hideQuickAdd();
+      }
     } catch {
-      if (scope.active && ticket === scope.accessTicket) setQuickAddUser("");
+      if (scope.active && ticket === scope.accessTicket) hideQuickAdd();
     }
-  }, [api, ctx.account, scope]);
+  }, [api, ctx.account, scope, hideQuickAdd]);
   const refresh = () => { void load(); void refreshQuickAdd(); };
 
   // a task assigned to me, moved or finished anywhere in the organisation shows up as it happens
@@ -187,11 +204,22 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
       {quickAddUser && (
         <div class="panel-add">
           <input class="inp" aria-label="Add a task for yourself" placeholder="Add a task for yourself" value={text} maxLength={200} readOnly={adding} aria-busy={adding}
-            onInput={(e) => setText((e.target as HTMLInputElement).value)}
-            onCompositionStart={e => { composingInput.current = e.currentTarget; }}
+            ref={quickAddInput} onInput={(e) => {
+              if (quickAddInput.current !== e.currentTarget) return;
+              if (composition.current?.active === false && !e.isComposing && e.inputType !== "insertCompositionText") {
+                composition.current = undefined;
+              }
+              setText(e.currentTarget.value);
+            }}
+            onCompositionStart={e => {
+              const input = e.currentTarget;
+              if (quickAddInput.current !== input) return;
+              const previous = composition.current;
+              composition.current = { input, settled: previous?.input === input ? previous.settled : input.value, active: true };
+            }}
             onCompositionEnd={e => finishComposition(e.currentTarget, true)} onBlur={e => finishComposition(e.currentTarget, false)}
             onKeyDown={(e) => {
-              if (e.key !== "Enter" || composingInput.current === e.currentTarget || e.isComposing || e.keyCode === 229 || e.repeat) return;
+              if (quickAddInput.current !== e.currentTarget || e.key !== "Enter" || composition.current?.active || e.isComposing || e.keyCode === 229 || e.repeat) return;
               e.preventDefault();
               void add(e.currentTarget.value);
             }} />

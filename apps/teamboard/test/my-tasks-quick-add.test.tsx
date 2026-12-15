@@ -61,6 +61,49 @@ it("restores quick add on Refresh after the first permissions read fails", async
   expect(test.create).toHaveBeenCalledExactlyOnceWith({ title: "Recovered fixture task", assignee: "user:usr_fixture" });
 });
 
+it.each(["active composition", "blurred composition", "ordinary draft"] as const)(
+  "restores only settled My Tasks wording after Quick Add temporarily disappears: %s", async scenario => {
+    const input = await mount();
+    const settled = "Review the release checklist";
+    const originalReads = test.board.mock.calls.length;
+    await inputText(input, settled);
+    if (scenario !== "ordinary draft") {
+      await act(() => { input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+      await inputText(input, "途中");
+      if (scenario === "blurred composition") {
+        await act(() => { input.dispatchEvent(new FocusEvent("blur")); });
+      }
+      expect(input.value).toBe("途中");
+    }
+    if (scenario === "blurred composition") test.board.mockResolvedValueOnce({ can: { write: false } });
+    else test.board.mockRejectedValueOnce(new Error("Synthetic permission read unavailable"));
+    const refresh = root.querySelector<HTMLButtonElement>('[aria-label="Refresh my tasks"]');
+    if (!refresh) throw new Error("Missing My Tasks refresh");
+    await act(() => refresh.click());
+    await vi.waitFor(() => expect(input.isConnected).toBe(false));
+    expect(root.querySelector("input")).toBeNull();
+    expect(test.create).not.toHaveBeenCalled();
+
+    await act(() => refresh.click());
+    await vi.waitFor(() => expect(root.querySelector("input")).not.toBeNull());
+    const restored = root.querySelector<HTMLInputElement>("input");
+    if (!restored) throw new Error("Missing reopened Quick Add input");
+    expect(restored).not.toBe(input);
+    expect.soft(restored.value).toBe(settled);
+    if (scenario !== "ordinary draft") {
+      await act(() => {
+        input.value = "Late old composition";
+        input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+        input.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: false }));
+        enter(input);
+      });
+    }
+    expect(restored.value).toBe(settled);
+    expect(test.create).not.toHaveBeenCalled();
+    expect(test.board.mock.calls.length - originalReads).toBe(2);
+  },
+);
+
 it("does not submit quick add during composition or key repeat", async () => {
   const input = await mount();
   await inputText(input, "候補");
