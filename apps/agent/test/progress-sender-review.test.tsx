@@ -90,6 +90,52 @@ it.each(["receipt", "ended"] as const)("names the exact pending progress check: 
   } finally { finish(); await act(() => render(null, root)); }
 });
 
+it.each(["receipt", "ended"] as const)("retires the retained progress check on a project change: %s", async action => {
+  const root = document.createElement("div");
+  let changeContext!: () => void;
+  let finishLocal!: (hasPending: boolean) => void;
+  const held = new Promise<boolean>(resolve => { finishLocal = resolve; });
+  const mini = {
+    context: { account: "fixture", org: "fixture-org", workspace: "fixture-workspace", project: "prior" },
+    on: (_event: string, cb: () => void) => { changeContext = cb; return () => {}; },
+  };
+  const hasPendingAgentProgressSend = vi.fn(async () => mini.context.project === "prior" ? true : held);
+  const checkAgentProgressSend = vi.fn(async () => "receipt-" + mini.context.project);
+  const checkAgentProgressTerminal = vi.fn(async () => "expired" as const);
+  const sendAgentProgress = vi.fn(), confirmed = vi.fn();
+  const c = { mini, canPreviewTaskGraphProgress: () => true, hasPendingAgentProgressSend,
+    checkAgentProgressSend, checkAgentProgressTerminal, sendAgentProgress } as unknown as Controller;
+  const label = action === "receipt" ? "Check sent progress" : "Check if progress share ended";
+  const currentCheck = () => vi.waitFor(() => {
+    const button = [...root.querySelectorAll("button")].find(node => node.textContent === label && !node.disabled);
+    if (!button) throw new Error("Missing current check.");
+    return button;
+  });
+  try {
+    await act(() => render(<GraphProgressSenderReview c={c} onReceipt={confirmed} />, root));
+    const retained = await currentCheck();
+    await act(() => {
+      mini.context.project = "current";
+      changeContext();
+      retained.click();
+    });
+    expect(checkAgentProgressSend).not.toHaveBeenCalled();
+    expect(checkAgentProgressTerminal).not.toHaveBeenCalled();
+    expect(confirmed).not.toHaveBeenCalled();
+    expect(hasPendingAgentProgressSend).toHaveBeenCalledTimes(2);
+
+    await act(async () => { finishLocal(true); await held; });
+    const fresh = await currentCheck();
+    await act(async () => { fresh.click(); fresh.click(); });
+    expect(checkAgentProgressSend).toHaveBeenCalledTimes(action === "receipt" ? 1 : 0);
+    expect(checkAgentProgressTerminal).toHaveBeenCalledTimes(action === "ended" ? 1 : 0);
+    if (action === "receipt") expect(confirmed).toHaveBeenCalledExactlyOnceWith("receipt-current");
+    else expect(root.textContent).toContain("Portal confirmed the progress share was expired.");
+    expect(sendAgentProgress).not.toHaveBeenCalled();
+    expect(hasPendingAgentProgressSend).toHaveBeenCalledTimes(2);
+  } finally { finishLocal(false); await act(() => render(null, root)); }
+});
+
 it.each(["initial read", "after checking a receipt", "before changing project"] as const)(
   "can retry an unavailable progress send status %s without sending", async scenario => {
     const root = document.createElement("div");

@@ -108,22 +108,25 @@ export function GraphProgressSenderReview({ c, snapshot, onReceipt }: {
     currentReview.current = undefined;
     void work(active => c.sendAgentProgress(review.snapshot, review.recipient, active), confirmReceipt);
   };
-  const check = () => void work(active => c.checkAgentProgressSend(active), confirmReceipt, "receipt");
-  const checkEnded = () => void work(active => c.checkAgentProgressTerminal(active), state => {
-    setUnconfirmed(false); setEnded(state);
-  }, "ended");
+  const receiptSequence = sequence.current;
+  const check = (action: "receipt" | "ended") => {
+    if (sequence.current !== receiptSequence || unconfirmed !== true || !c.canPreviewTaskGraphProgress()) return;
+    if (action === "receipt") void work(active => c.checkAgentProgressSend(active), confirmReceipt, action);
+    else void work(active => c.checkAgentProgressTerminal(active), state => {
+      setUnconfirmed(false); setEnded(state);
+    }, action);
+  };
   if (ended) return <section aria-label="Ended progress share">
     <p role="status">Portal confirmed the progress share was {ended}. Nothing was sent again.</p>
     <p>Preview current progress before starting a new share.</p>
   </section>;
-  const receiptSequence = sequence.current;
   if (receipt) return <SavedGraphProgressReceipt key={receipt} c={c} checkpointId={receipt} current={() => sequence.current === receiptSequence} />;
   if (unconfirmed === true) return <section aria-label="Pending progress send">
     <p role="status">{pendingCheck === "receipt" ? "Checking the saved progress receipt…"
       : pendingCheck === "ended" ? "Checking whether the progress share ended…"
       : "This send needs checking. Mini won’t send it again."}</p>
-    <Button size="sm" disabled={busy} onClick={check}>Check sent progress</Button>
-    <Button size="sm" disabled={busy} onClick={checkEnded}>Check if progress share ended</Button>
+    <Button size="sm" disabled={busy} onClick={() => check("receipt")}>Check sent progress</Button>
+    <Button size="sm" disabled={busy} onClick={() => check("ended")}>Check if progress share ended</Button>
     {error && <p role="alert">{error}</p>}
   </section>;
   if (unconfirmed === undefined) return error ? <>
