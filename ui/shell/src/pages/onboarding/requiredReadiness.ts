@@ -102,7 +102,14 @@ export function readinessLoader(
       const active = () => request === generation && same(current, captured);
       publish({kind:"checking", scope:captured});
       if (!active()) return;
-      const [template, inventory] = await Promise.all([read(reads.template, captured), read(reads.inventory, captured)]);
+      const template = await read(reads.template, captured);
+      if (!active()) return;
+      const withoutInventory = compareReadiness(captured, template, null);
+      if (withoutInventory.kind === "checked" || withoutInventory.source === "template") {
+        publish({...withoutInventory, scope:captured});
+        return;
+      }
+      const inventory = await read(reads.inventory, captured);
       if (!active()) return;
       const outcome = compareReadiness(captured, template, inventory);
       publish({...outcome, scope:captured});

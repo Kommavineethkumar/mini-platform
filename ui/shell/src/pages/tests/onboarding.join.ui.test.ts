@@ -549,6 +549,13 @@ it.each(["distinct teams", "same display names"] as const)("opens only the exact
   let active = { account: "acct_old", org: "old", workspace: "acct_old/ws_old" };
   const original = { ...active };
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    const path = new URL(String(url), "http://fixture.local");
+    if (path.pathname === "/api/v1/portal/acct_choice/orgs/south/templates/effective" &&
+        path.searchParams.get("workspace") === "ws_south") {
+      return new Response(JSON.stringify({orgId:"south",workspaceId:"ws_south",
+        items:[{packageId:"dev.acme.ready",version:"1.0.0",required:true,sha256:null}]}),
+        {headers:{"Content-Type":"application/json"}});
+    }
     if (String(url).includes("/api/v1/apps?")) {
       readScopes.push(new URL(String(url), "http://fixture.local").searchParams.get("workspace") ?? "");
       return new Response("[]", { headers: { "Content-Type": "application/json" } });
@@ -850,6 +857,9 @@ it("checks required apps read-only in the exact opened team workspace", async ()
   const hash = "a".repeat(64);
   const json = (value:unknown, status=200) => new Response(JSON.stringify(value), {status,headers:{"Content-Type":"application/json"}});
   const trace: {method:string;url:URL}[]=[];
+  let holdInventory = false;
+  const heldInventory: ((response: Response) => void)[] = [];
+  const inventoryTrace = () => trace.filter(x => x.url.pathname === "/api/v1/apps" && x.url.searchParams.get("account") === account);
   const winner = {id:"dev.acme.ready",version:"1.2.3",enabled:true,source:"portal:acct_fixture",sha256:hash,manifest:{name:"Ready app",views:[]}};
   const winners = [winner, {...winner,id:"dev.acme.disabled",enabled:false},
     {...winner,id:"dev.acme.wrong-version",version:"1.2.2"}, {...winner,id:"dev.acme.unverified",sha256:"b".repeat(64)}];
@@ -858,7 +868,11 @@ it("checks required apps read-only in the exact opened team workspace", async ()
     trace.push({method:init.method ?? "GET",url});
     if (url.pathname.endsWith("/templates/effective"))
       return new Promise<Response>(respond => templates.push({url,respond}));
-    if (url.pathname === "/api/v1/apps") return json(winners);
+    if (url.pathname === "/api/v1/apps") {
+      if (holdInventory && url.searchParams.get("account") === account)
+        return new Promise<Response>(resolve => heldInventory.push(resolve));
+      return json(winners);
+    }
     throw new TypeError("No external calls in fixture");
   }));
   localStorage.setItem(PROGRESS_KEY,JSON.stringify({v:1,start:"org",step:"managed",connectedAccount:account}));
@@ -898,9 +912,9 @@ it("checks required apps read-only in the exact opened team workspace", async ()
   const recheck = need(button("Recheck required apps"),"confirmed readiness recheck");
   const beforeRecheck = trace.length;
   await act(() => { recheck.click(); recheck.click(); }); await ready(4);
-  expect(trace.slice(beforeRecheck).map(x=>x.url.pathname).sort()).toEqual([
-    "/api/v1/apps", `/api/v1/portal/${account}/orgs/${org}/templates/effective`,
-  ]);
+  expect(trace.slice(beforeRecheck).map(x=>x.url.pathname).sort()).toContain(
+    `/api/v1/portal/${account}/orgs/${org}/templates/effective`,
+  );
   await respond(3,{orgId:org,workspaceId:a,items:[{...needed("dev.acme.wrong-version"),version:"1.2.2"}]});
   await vi.waitFor(() => expect(row("wrong-version").textContent).toContain("Installed version matches"));
   expect(section()).toBe(visibleSection);
@@ -911,17 +925,32 @@ it("checks required apps read-only in the exact opened team workspace", async ()
   const retry = need(button("Retry required apps"),"readiness retry");
   const beforeRetry = trace.length;
   await act(() => { retry.click(); retry.click(); }); await ready(6);
-  expect(trace.slice(beforeRetry).map(x=>x.url.pathname).sort()).toEqual([
-    "/api/v1/apps", `/api/v1/portal/${account}/orgs/${org}/templates/effective`,
-  ]);
-  await respond(5,{error:{message:"offline"}},503);
+  expect(trace.slice(beforeRetry).map(x=>x.url.pathname).sort()).toContain(
+    `/api/v1/portal/${account}/orgs/${org}/templates/effective`,
+  );
+  await respond(5,{error:{code:"forbidden",message:"Unavailable"}},403);
   await vi.waitFor(() => expect(section()?.textContent).toContain("Could not verify required apps"));
-  await click(button("Retry required apps")); await ready(7);
-  await respond(6,{orgId:org,workspaceId:a,items:[]});
-  await vi.waitFor(() => expect(section()?.textContent).toContain("No apps required by this workspace"));
-  await click(button("Recheck required apps")); await ready(8);
-  await respond(7,{orgId:org,workspaceId:a,items:[needed("dev.acme.ready")]});
-  await vi.waitFor(() => expect(row("ready").textContent).toContain("Installed version matches"));
+  holdInventory = true;
+  const beforeEmptyInventory = inventoryTrace().length;
+  try {
+    await click(button("Retry required apps")); await ready(7);
+    await respond(6,{orgId:org,workspaceId:a,items:[{...needed("dev.acme.suggested"),required:false}]});
+    await vi.waitFor(() => expect(section()?.textContent, "A confirmed empty template must not wait for installed inventory").toContain("No apps required by this workspace"));
+    expect(inventoryTrace()).toHaveLength(beforeEmptyInventory);
+    // A subsequent current template with a required app reads the exact installed winner once.
+    const again = need(button("Recheck required apps"), "empty readiness recheck");
+    await act(() => { again.click(); again.click(); }); await ready(8);
+    expect(inventoryTrace()).toHaveLength(beforeEmptyInventory);
+    await respond(7,{orgId:org,workspaceId:a,items:[needed("dev.acme.ready")]});
+    await vi.waitFor(() => expect(heldInventory).toHaveLength(1));
+    expect(section()?.textContent).toContain("Checking required apps");
+    expect(section()?.textContent).not.toContain("Installed version matches");
+    await act(async () => { heldInventory.shift()!(json(winners)); });
+    await vi.waitFor(() => expect(row("ready").textContent).toContain("Installed version matches"));
+  } finally {
+    holdInventory = false;
+    heldInventory.splice(0).forEach(resolve => resolve(json(winners)));
+  }
   // Same authenticated account and workspace IDs, but a different member now owns the Shell view.
   await click(button("Recheck required apps")); await ready(9);
   expect(section()).toBe(visibleSection);
@@ -930,7 +959,9 @@ it("checks required apps read-only in the exact opened team workspace", async ()
   await ready(10);
   await respond(9,{orgId:org,workspaceId:a,items:[needed("dev.acme.replacement")]});
   await vi.waitFor(() => expect(section()?.textContent).toContain("dev.acme.replacement · Not installed"));
+  const beforeRetiredInventory = inventoryTrace().length;
   await respond(8,{orgId:org,workspaceId:a,items:[needed("dev.acme.prior-member")]});
+  expect(inventoryTrace()).toHaveLength(beforeRetiredInventory);
   expect(section()?.textContent).not.toContain("dev.acme.prior-member");
   expect(section()?.textContent).toContain("dev.acme.replacement · Not installed");
   expect(templates.map(x=>x.url.searchParams.get("workspace"))).toEqual([a,b,a,a,a,a,a,a,a,a]);

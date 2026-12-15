@@ -36,11 +36,14 @@ export function RequiredAppsReadiness({account, orgId, workspaceId, memberId, re
         return {scope:exact, payload:await api.portal<unknown>(encodeURIComponent(exact.account), "GET",
           `orgs/${encodeURIComponent(exact.orgId)}/templates/effective?${query}`)};
       },
-      inventory: async exact => ({
-        scope:exact, payload:await api.shellApps(new URLSearchParams({
-          account:exact.account, org:exact.orgId, workspace:`${exact.account}/${exact.workspaceId}`,
-        })),
-      }),
+      inventory: async exact => {
+        if (!stillCurrent()) return null;
+        return {
+          scope:exact, payload:await api.shellApps(new URLSearchParams({
+            account:exact.account, org:exact.orgId, workspace:`${exact.account}/${exact.workspaceId}`,
+          })),
+        };
+      },
     }, result => { if (stillCurrent()) setSnapshot({memberId, state:result}); });
     let reading = false;
     const check = () => {
