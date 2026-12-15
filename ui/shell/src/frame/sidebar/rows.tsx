@@ -2,11 +2,11 @@
 import type { ComponentChildren } from "preact";
 import { memo } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Chip, Icon, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
+import { AppIcon, Chip, Icon, MenuItem, MenuSep, Popover, Spinner, listStep } from "@mini/kit";
 import { api, hostUrl } from "../../api/client";
 import { folded, now, rowShow, sidebarLayoutEntries, toggleFold } from "../../state/sidebar";
 import { keyOf, snoozeChoices, type Node, type SbEntry } from "../../state/sidebarModel";
-import { otherMarks, primaryMark, rowFacts, rowLabel, rowView, type RowView } from "../../state/rowFacts";
+import { otherMarks, primaryMark, rowFacts, rowLabel, rowView, type RowShow, type RowView } from "../../state/rowFacts";
 import type { PaneName } from "../../state/threadModel";
 import { sidebarCommand } from "./commands";
 import { runRowAction } from "./placeUndo";
@@ -227,6 +227,43 @@ export function SectionHead({ id, title, count, icon, children, defaultOpen = tr
 
 export function useOpen(id: string, defaultOpen = true) {
   return defaultOpen ? !folded.value.has(id) : folded.value.has(`open:${id}`);
+}
+
+/**
+ * The name of an icon-only button for an entry (a favourite tile, a rail tab): its title, as its tooltip shows it, then the
+ * state its row would say (state/rowFacts.ts `rowLabel`), so a badge or an unread mark drawn on the icon is heard too.
+ */
+export function tileLabel(e: SbEntry, show: RowShow, o: { asking?: string | null; meta?: string } = {}): string {
+  return rowLabel({ ...rowFacts(e, { asking: o.asking }), detail: "" }, show, { meta: o.meta });
+}
+
+/** The buttons the arrows walk through in a sidebar list, in screen order: rows, section and site headings, stacks and sites. */
+const LIST_STOPS = ".sb-r, .sb-sechead, .sb-sites-heading, .sb-site, .sb-pilerow, .sb-inbox-open";
+
+/**
+ * The arrow keys over a whole sidebar list (Browser, Day, Stacks, Inbox and Sites; Thread, Rooms and Lanes walk their own),
+ * as a source list does: Up and Down move between the rows, Home and End go to the ends, Left folds an open row and Right
+ * unfolds a folded one. A key a row has already used (a lifted row moving, a site heading folding) and every chord (Alt with
+ * the arrows reorders) are left alone.
+ */
+export function onListKey(ev: KeyboardEvent): void {
+  if (ev.defaultPrevented || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.isComposing) return;
+  const at = ev.target instanceof HTMLElement && ev.target.matches(LIST_STOPS) ? ev.target : null;
+  if (!at) return;
+  if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") {
+    // A row folds itself (a folder, "Earlier today", a section) or through the triangle beside it (a row with children).
+    const fold = at.hasAttribute("aria-expanded") ? at : at.closest(".sb-item")?.querySelector<HTMLElement>("button.sb-disc[aria-expanded]");
+    if (!fold || (fold.getAttribute("aria-expanded") === "true") === (ev.key === "ArrowRight")) return;
+    ev.preventDefault();
+    fold.click();
+    return;
+  }
+  const list = ev.currentTarget as HTMLElement;
+  const rows = [...list.querySelectorAll<HTMLElement>(LIST_STOPS)].filter((el) => !el.closest("[hidden], [inert]") && !(el as HTMLButtonElement).disabled);
+  const to = listStep(ev.key, rows.indexOf(at), rows.length);
+  if (to === null) return;
+  ev.preventDefault(); // the list must not scroll by itself as well
+  rows[to]?.focus();
 }
 
 /** The snooze menu (direction 06), and "Pick a time…" (flow TAB-08), which opens the picker in its place. */

@@ -7,6 +7,7 @@ import { api, type DataProtectionStatus, type RetentionView } from "../../api/cl
 import { Privacy } from "../settings/Privacy";
 import { useLockScreen } from "../../frame/LockScreen";
 import { protection } from "../../state/lock";
+import { must } from "../../testSupport";
 
 const KEY = "7QX3-9MBD-04KF-ZT8N-C2WH-VJ5R-A61E-YP0G-HDS7-3KMX-N94B-QTW2-8FZC-6RA1";
 const ready = (o: Partial<DataProtectionStatus> = {}): DataProtectionStatus => ({
@@ -230,6 +231,27 @@ describe("the lock screen", () => {
     await settle();
     expect(unlock).toHaveBeenCalledWith({ passphrase: "my passphrase" });
     expect(document.getElementById("mini-lock-screen")).toBeNull();
+  });
+
+  it("puts focus in the unlock field when it appears, and gives it back to the app once unlocked", async () => {
+    vi.spyOn(api, "dpStatus").mockResolvedValue(ready());
+    vi.spyOn(api, "dpUnlock").mockResolvedValue(ready());
+    function App() { useLockScreen(true, false); return h("button", { id: "app-btn" }, "in the app"); }
+    await act(() => { render(h(App, {}), root); });
+    await settle();
+    const before = document.getElementById("app-btn") as HTMLButtonElement;
+    before.focus();
+    await act(() => { protection.value = ready({ state: "locked", reason: "user_locked", canUseRecovery: true, canUsePassphrase: true, hasPassphrase: true }); });
+    await settle();
+    const screen = must(document.getElementById("mini-lock-screen"), "lock screen");
+    const input = screen.querySelector("input") as HTMLInputElement;
+    expect(input.type).toBe("password");
+    expect(document.activeElement, "focus is in the passphrase field, not a mode button").toBe(input);
+    await type(input, "my passphrase");
+    await click([...screen.querySelectorAll("button")].find((b) => b.textContent === "Unlock"));
+    await settle();
+    expect(document.getElementById("mini-lock-screen")).toBeNull();
+    expect(document.activeElement, "focus is back where it was").toBe(document.getElementById("app-btn"));
   });
 
   it("stays up after a wrong key and says so, without logging or showing the secret", async () => {

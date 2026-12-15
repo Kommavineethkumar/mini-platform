@@ -38,6 +38,8 @@ const contextMenu = (selectionText?: string) => {
   const menu = { tabId: "a", source: capturePageActionSource("a") as NonNullable<ReturnType<typeof capturePageActionSource>>, x: 120, y: 150, pageX: 120, pageY: 150, hit: selectionText ? { selectionText } : {} };
   const close = vi.fn();
   act(() => render(h(PageContextMenu, { menu, onClose: close }), root));
+  // Open the rows that wait behind More…, so every page action is on screen.
+  act(() => { item("More…").click(); });
   return close;
 };
 
@@ -45,23 +47,25 @@ it("BRW-21: a selection's right-click menu offers Ask, Summarize, Translate and 
   contextMenu("The ferry taught the town to wait.");
   const l = labels();
   const at = (s: string) => l.indexOf(s);
-  expect(at("Ask Agent about Selection")).toBeGreaterThan(-1);
-  expect([at("Summarize Selection"), at("Translate Selection"), at("Explain Selection")]).toEqual([at("Ask Agent about Selection") + 1, at("Ask Agent about Selection") + 2, at("Ask Agent about Selection") + 3]);
+  expect(at("Ask the agent about the selection")).toBeGreaterThan(-1);
+  // Ask is a daily row and the shortcuts wait behind More…, so Ask comes first and the three shortcuts follow together.
+  expect(at("Summarize selection")).toBeGreaterThan(at("Ask the agent about the selection"));
+  expect([at("Translate selection"), at("Explain selection")]).toEqual([at("Summarize selection") + 1, at("Summarize selection") + 2]);
 });
 
 it("BRW-21: Summarize hands the text to the shell's Lasso card, once, with where the menu was", () => {
   const close = contextMenu("The ferry taught the town to wait.");
-  act(() => { item("Summarize Selection").click(); item("Explain Selection").click(); });
+  act(() => { item("Summarize selection").click(); item("Explain selection").click(); });
   expect(close).toHaveBeenCalledOnce();
   expect(posted).toEqual([{ type: "lasso.run", action: "summarize", text: "The ferry taught the town to wait.", url: "https://harbourline.example/news", title: "Harbour", rect: { x: 120, y: 150, w: 0, h: 0 } }]);
   expect(send).not.toHaveBeenCalled(); // not the Ask path: the card's own shortcut
 });
 
 it.each([
-  ["Ask Agent about Page", "none", "No Agent app is available for this action."],
-  ["Ask Agent about Selection", "denied", "Browser wasn’t allowed to hand this to Agent."],
-  ["Ask Agent about Page", "cancelled", undefined],
-  ["Ask Agent about Selection", "pending", undefined],
+  ["Ask the agent about this page", "none", "No Agent app is available for this action."],
+  ["Ask the agent about the selection", "denied", "Browser wasn’t allowed to hand this to Agent."],
+  ["Ask the agent about this page", "cancelled", undefined],
+  ["Ask the agent about the selection", "pending", undefined],
 ] as const)("reports only a definite refused handoff from %s (%s)", async (label, status, feedback) => {
   let finish!: () => void;
   send.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({ ok: false, status, handler: null }); }));
@@ -69,7 +73,7 @@ it.each([
   const ask = item(label);
   await act(async () => { ask.click(); ask.click(); });
   expect(close).toHaveBeenCalledOnce();
-  const text = label.endsWith("Selection") ? "An exact synthetic selection." : "A synthetic page.";
+  const text = label.endsWith("selection") ? "An exact synthetic selection." : "A synthetic page.";
   expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ intent: "ask.agent", data: expect.objectContaining({
     attachments: [{ kind: "page", title: "Harbour", url: "https://harbourline.example/news", text }],
   }) }));
@@ -82,7 +86,7 @@ it.each(["read rejected", "malformed reply"] as const)("does not stage an unread
   if (failure === "read rejected") evalIn.mockRejectedValueOnce(new Error("Fixture page read unavailable"));
   else evalIn.mockResolvedValueOnce({ unexpected: "synthetic reply" });
   const close = contextMenu();
-  await act(async () => { item("Ask Agent about Page").click(); });
+  await act(async () => { item("Ask the agent about this page").click(); });
   expect(close).toHaveBeenCalledOnce();
   expect(evalIn).toHaveBeenCalledOnce();
   expect(send).not.toHaveBeenCalled();
@@ -90,7 +94,7 @@ it.each(["read rejected", "malformed reply"] as const)("does not stage an unread
 
   const closeRetry = contextMenu();
   evalIn.mockResolvedValueOnce("Reviewed synthetic page text.");
-  await act(async () => { item("Ask Agent about Page").click(); });
+  await act(async () => { item("Ask the agent about this page").click(); });
   expect(closeRetry).toHaveBeenCalledOnce();
   expect(evalIn).toHaveBeenCalledTimes(2);
   expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "ask.agent", data: {
@@ -101,20 +105,20 @@ it.each(["read rejected", "malformed reply"] as const)("does not stage an unread
 
 it("BRW-21: no shortcuts without a selection, nor on a private or agent tab", () => {
   contextMenu();
-  expect(labels()).not.toContain("Summarize Selection");
+  expect(labels()).not.toContain("Summarize selection");
   tabs.value = { activeId: "a", tabs: [tab({ private: true })] };
   contextMenu("Secret words");
-  expect(labels()).not.toContain("Translate Selection");
+  expect(labels()).not.toContain("Translate selection");
   tabs.value = { activeId: "a", tabs: [tab({ agent: true })] };
   contextMenu("Agent words");
-  expect(labels()).not.toContain("Explain Selection");
+  expect(labels()).not.toContain("Explain selection");
 });
 
 it("BRW-23: Page actions always offers Change This Site's Layout, which starts the shell's edit mode", () => {
   act(() => render(h(PageActions, { tabId: "a", onDone: () => true }), root));
-  expect(labels()).toContain("Change This Site's Layout…");
-  expect(labels()).not.toContain("Revert This Site's Layout");
-  act(() => { item("Change This Site's Layout…").click(); });
+  expect(labels()).toContain("Change this site's layout…");
+  expect(labels()).not.toContain("Undo this site's layout changes");
+  act(() => { item("Change this site's layout…").click(); });
   expect(editSite).toHaveBeenCalledOnce();
 });
 
@@ -122,7 +126,7 @@ it("BRW-23: a context menu cannot start layout editing on a replacement active t
   const b = tab({ id: "b", url: "https://another.example/" });
   tabs.value = { activeId: "a", tabs: [tab(), b] };
   const close = contextMenu();
-  const edit = item("Change This Site's Layout…");
+  const edit = item("Change this site's layout…");
   act(() => { tabs.value = { activeId: "b", tabs: [tab(), b] }; edit.click(); });
   expect(close).toHaveBeenCalledOnce();
   expect(editSite).not.toHaveBeenCalled();
@@ -132,16 +136,16 @@ it("BRW-23: a context menu cannot start layout editing on a replacement active t
 it("BRW-23: with saved edits it shows their count, and the way back to the site's own", () => {
   edits.n = 2;
   act(() => render(h(PageActions, { tabId: "a", onDone: () => true }), root));
-  expect(labels()).toContain("Change This Site's Layout… (2 edits)");
-  act(() => { item("Revert This Site's Layout").click(); });
+  expect(labels()).toContain("Change this site's layout… (2 edits)");
+  act(() => { item("Undo this site's layout changes").click(); });
   expect(revertSite).toHaveBeenCalledWith("harbourline.example");
 });
 
 it("BRW-23: a page that cannot be edited (private tab, not a web page) offers no layout entry", () => {
   tabs.value = { activeId: "a", tabs: [tab({ private: true })] };
   act(() => render(h(PageActions, { tabId: "a", onDone: () => true }), root));
-  expect(labels().some((l) => l.startsWith("Change This Site"))).toBe(false);
+  expect(labels().some((l) => l.startsWith("Change this site"))).toBe(false);
   tabs.value = { activeId: "a", tabs: [tab({ url: "mini://newtab" })] };
   act(() => render(h(PageActions, { key: "2", tabId: "a", onDone: () => true }), root));
-  expect(labels().some((l) => l.startsWith("Change This Site"))).toBe(false);
+  expect(labels().some((l) => l.startsWith("Change this site"))).toBe(false);
 });

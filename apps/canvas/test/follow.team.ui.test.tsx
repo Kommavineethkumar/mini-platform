@@ -26,6 +26,7 @@ import { PresentMode } from "../src/PresentMode";
 import { App } from "../src/App";
 import { liveOf, livePresent, type CanvasRoom } from "../src/collab";
 import type { BoxShape, Shape, ShapeId } from "../src/model";
+import { moreOffers, moreRow } from "./fixtures/boardMenus";
 import { followSlide, type PresentState } from "../src/slides";
 import { fakeCollab, relay, teamScope } from "./teamNet";
 
@@ -50,7 +51,7 @@ const tick = async (ms = 40) => { await act(async () => { await new Promise((r) 
 const cross = () => tick(180);
 const button = (label: string) => [...el.querySelectorAll("button")].find((x) => x.getAttribute("aria-label") === label || x.textContent?.trim() === label);
 const click = async (label: string) => {
-  const b = button(label);
+  const b = button(label) ?? await moreRow(label, el);
   if (!b) throw new Error(`no button "${label}"`);
   await act(async () => { b.click(); });
   await tick();
@@ -152,7 +153,7 @@ describe("following a presenter", () => {
   it("does not let an already-queued Follow activation replace the user's own show", async () => {
     await mount("member");
     await shows(asha, { slide: F2, index: 1 });
-    const present = button("Present frames as slides"), follow = button("Follow");
+    const present = await moreRow("Present frames as slides", el), follow = button("Follow");
     if (!present || !follow) throw new Error("Missing Present or Follow controls");
     const sent = net.log.length;
     await act(() => {
@@ -457,7 +458,7 @@ describe("presenting to teammates", () => {
       };
       mocks.collab = switched;
       await act(() => { render(<App />, el); });
-      await vi.waitFor(() => expect(button("Present frames as slides")?.disabled).toBe(false));
+      await vi.waitFor(async () => expect(await moreOffers("Present frames as slides", el)).toBe(true));
       const canvas = el.querySelector("canvas");
       if (!canvas || !oldCanvas) throw new Error("Missing first board");
       await act(() => {
@@ -476,7 +477,7 @@ describe("presenting to teammates", () => {
         current = next;
         for (const fn of listeners) fn(nextScope);
       });
-      await vi.waitFor(() => expect(button("Present frames as slides")?.disabled).toBe(false));
+      await vi.waitFor(async () => expect(await moreOffers("Present frames as slides", el)).toBe(true));
       await cross();
       expect(view(), "the source show must not carry onto the destination board").toBeNull();
       expect(oldPresence).toHaveBeenCalledWith({ live: null });

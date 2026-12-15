@@ -61,6 +61,7 @@ const tick = async (n = 8) => { for (let i = 0; i < n; i++) await act(async () =
 const mount = async () => { await act(async () => { render(<App />, host); }); await tick(); };
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); }); await tick(); };
 const button = (name: string) => [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === name);
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 const block = () => host.querySelector(".editor .run-block");
 const kindButton = () => [...host.querySelectorAll<HTMLButtonElement>(".editor .bar button")].find((b) => /Change kind/.test(b.getAttribute("aria-label") ?? ""));
 const menuItem = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="Change kind"] [role="menuitem"]')].find((m) => m.textContent === name);
@@ -112,7 +113,7 @@ describe("a note that runs, in Notes", () => {
       await click(kindButton());
       await click(menuItem("Note"));
       expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith(RECIPE.id, {kind:"note"}, "local:ws_1");
-      const box = host.querySelector<HTMLTextAreaElement>(".editor textarea")!;
+      const box = must(host.querySelector<HTMLTextAreaElement>(".editor textarea"));
       await act(() => {
         box.focus();
         box.value = newer.text;
@@ -165,7 +166,7 @@ describe("a note that runs, in Notes", () => {
     apiMocks.create.mockImplementationOnce(() => held);
     try {
       await mount();
-      const create = button("New recipe")!;
+      const create = must(button("New recipe"));
       await act(() => { create.click(); create.click(); });
       await tick();
       expect(apiMocks.create).toHaveBeenCalledExactlyOnceWith(RECIPE_STARTER, false, "local:ws_1", undefined, "recipe");
@@ -195,7 +196,7 @@ describe("a note that runs, in Notes", () => {
       expect(apiMocks.create).toHaveBeenCalledTimes(1);
       const ordinary = [...host.querySelectorAll<HTMLElement>(".item")].find(row => row.querySelector(".title")?.textContent === PLAIN.title);
       await click(ordinary);
-      const box = host.querySelector<HTMLTextAreaElement>(".editor textarea")!;
+      const box = must(host.querySelector<HTMLTextAreaElement>(".editor textarea"));
       expect(box.value).toBe(PLAIN.text);
       const draft = "New words in the note I chose";
       await act(() => {

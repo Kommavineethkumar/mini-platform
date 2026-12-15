@@ -77,7 +77,11 @@ it.each(["More menu", "keyboard", "hosted toolbar"] as const)("counts rapid page
 
 const openSystemItem = () => must([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
   .find(action => action.textContent?.trim() === "Open in system browser"));
-const openInPaneMore = () => act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="More"]')).click());
+// Opens More and its "More…" fold, so every row is in reach.
+const openInPaneMore = async () => {
+  await act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="More"]')).click());
+  await act(() => must([...document.querySelectorAll<HTMLButtonElement>('[aria-label="More"] [role="menuitem"]')].find((row) => row.textContent?.includes("More…"))).click());
+};
 
 it.each([
   ["MacIntel", "⌘T", "⇧⌘N", "⇧⌘T", "⌘W", "⌘Y"],
@@ -707,17 +711,17 @@ it.each([
     await act(() => { pages.value = { ...previous, [id]: { ...previous[id], wvId: "fixture-only" } }; });
     await call("toolbar.item", { id: "site" });
     expect(list).toHaveBeenCalledExactlyOnceWith({ site: "login-fixture.invalid" });
-    await vi.waitFor(() => expect(must(popup()).textContent).not.toContain("Looking…"));
+    await vi.waitFor(() => expect(popup()?.querySelector('[role="alert"]')?.textContent).toBe(notice));
     expect(must(popup()).textContent).not.toContain("No saved login");
-    expect(popup()?.querySelector('[role="alert"]')?.textContent).toBe(notice);
     expect(fill).not.toHaveBeenCalled();
 
-    // A fresh panel is a fresh list check; a confirmed empty reply can use the normal empty message.
+    // A fresh panel is a fresh list check; a confirmed empty reply adds no Saved logins section at all.
     await dismiss();
     expect(popup()).toBeNull();
     await call("toolbar.item", { id: "site" });
     expect(list).toHaveBeenCalledTimes(2);
-    await vi.waitFor(() => expect(popup()?.textContent).toContain("No saved login for login-fixture.invalid."));
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(must(popup()).textContent).not.toContain("Saved logins");
     expect(popup()?.querySelector('[role="alert"]')).toBeNull();
     expect(fill).not.toHaveBeenCalled();
   } finally { await dismiss(); list.mockRestore(); fill.mockRestore(); pages.value = previous; }

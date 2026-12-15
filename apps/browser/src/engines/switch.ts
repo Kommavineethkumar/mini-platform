@@ -19,7 +19,7 @@ const markFailed = (id: string, request: PendingSwitch, error: string) => {
   if (latest?.token === request.token) put(id, { ...latest, phase: "error", error });
 };
 
-const TAB_CHANGED = "The page or tab controls changed. Reopen Engine options.";
+const TAB_CHANGED = "The page or tab controls changed. Open How Mini browses again.";
 const tabFor = (id: string) => tabs.peek().tabs.find(t => t.id === id);
 const agentDriving = (tab: Tab) => tab.agent && tab.control !== "person";
 

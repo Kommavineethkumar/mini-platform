@@ -31,6 +31,7 @@ import { createCollabRoom, mini, type CollabHost, type CollabRoomOptions, type M
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
 import { buildTree, transact, validShape, type BoxShape, type Doc, type DocOp, type Shape } from "../src/model";
+import { boardAction } from "./fixtures/boardMenus";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {
@@ -262,7 +263,7 @@ describe("presenting", () => {
     await seed();
     await mount();
     expect(zoom()).toBe("100%");
-    await act(async () => { need(button("Present frames as slides"), "present button").click(); });
+    await boardAction("Present frames as slides", el);
     await tick();
     expect(root().hasAttribute("data-presenting")).toBe(true);
     expect(slideSaid()).toBe("Slide 1 of 2: Frame 1");
@@ -299,7 +300,7 @@ describe("presenting", () => {
     const boardCanvas = need(el.querySelector<HTMLCanvasElement>("canvas:not([hidden])"), "board canvas");
     const other = document.body.appendChild(document.createElement("button"));
     try {
-      await act(() => { need(button("Present frames as slides"), "present button").click(); });
+      await boardAction("Present frames as slides", el);
       await tick();
       const view = need(el.querySelector(".canvas-present"), "presentation");
       const exit = need([...view.querySelectorAll("button")].find(b => b.textContent === "Exit"), "exit button");
@@ -332,7 +333,7 @@ describe("presenting", () => {
       toast: noop, say: noop, tools: [], setTool: noop, travel: noop, canUndo: false, canRedo: false,
       removeSelection: noop, duplicateSelection: noop, reorderSelection: noop, zoomBy: noop, fit: noop, panels: [],
     };
-    const View = () => { const nav = useNavigation(navHost); return <>{nav.toolbar}{nav.overlay}</>; };
+    const View = () => { const nav = useNavigation(navHost); return <><button type="button" disabled={!nav.canPresent} onClick={nav.startPresent}>Present frames as slides</button>{nav.overlay}</>; };
     await act(() => render(<View />, el));
     await act(() => { need(button("Present frames as slides"), "present button").click(); });
     await act(() => { need(button("Slides"), "slides button").click(); });
@@ -357,7 +358,7 @@ describe("presenting", () => {
   it("keeps a skipped frame on the board: for the next show and after a reload, until it is turned back on", async () => {
     await seed();
     await mount();
-    const present = async () => { await act(async () => { need(button("Present frames as slides"), "present button").click(); }); await tick(); };
+    const present = async () => { await boardAction("Present frames as slides", el); await tick(); };
     await present();
     await act(async () => { need(button("Slides"), "slides button").click(); });
     await act(async () => { need(el.querySelector<HTMLInputElement>('input[aria-label="Show Frame 1"]'), "skip toggle").click(); });
@@ -783,7 +784,7 @@ describe("a link that arrives in the middle of something", () => {
     await seed();
     await mount();
     await tick(80);
-    await act(async () => { need(button("Board history"), "the history button").click(); });
+    await boardAction("Board history", el);
     await tick();
     expect(el.querySelector(".canvas-history")).not.toBeNull();
     await arrive(linkParams([R], null, HERE));

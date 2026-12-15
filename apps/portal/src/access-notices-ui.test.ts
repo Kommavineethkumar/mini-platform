@@ -3,6 +3,8 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { AccessNotices, ProjectUnavailable } from "./sections/AccessNotices";
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
+
 
 const { read, milestones } = vi.hoisted(() => ({ read: vi.fn(), milestones: vi.fn() }));
 vi.mock("./portal", async (orig) => ({ ...await orig<typeof import("./portal")>(), accessNotices: read, milestones }));
@@ -64,7 +66,7 @@ it.each([false, true])("keeps one explicit Home notice retry visible while pendi
     const retry = await vi.waitFor(() => {
       const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry access notices");
       expect(found).toBeDefined();
-      return found!;
+      return must(found, "Retry access notices button");
     });
     const before = read.mock.calls.length;
     await act(() => { retry.click(); retry.click(); });

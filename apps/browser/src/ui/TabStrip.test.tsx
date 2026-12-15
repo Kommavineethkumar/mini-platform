@@ -418,6 +418,42 @@ describe("TabStrip options", () => {
     await act(() => { owners.value = {}; });
     expect(menu()).toBeNull();
   });
+
+  const optionNames = () => [...document.querySelectorAll<HTMLElement>('[aria-label="Tab options"] [role="menuitem"]')].map(el => el.textContent?.trim());
+
+  it("shows the daily rows at rest and reveals the rest in place under More…", async () => {
+    tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
+    activeTab.value = tabs.value.tabs[0];
+    await show();
+    await act(() => { openOptions("b"); });
+    const atRest = optionNames();
+    expect(atRest).toEqual(expect.arrayContaining(["Pin tab", "Duplicate", "Copy link", "More…", "Close tab"]));
+    expect(atRest.at(-1)).toBe("Close tab");
+    expect(atRest.at(-2)).toBe("More…");
+    expect(atRest.length).toBeLessThanOrEqual(10);
+    expect(atRest).not.toContain("Open in split pane");
+    expect(atRest).not.toContain("Mute tab");
+    await act(() => { option("More…").click(); });
+    const revealed = optionNames();
+    expect(revealed).not.toContain("More…");
+    expect(revealed).toEqual(expect.arrayContaining(["Open in split pane", "Open in new window", "Mute tab", "Close tab"]));
+    expect(revealed.at(-1)).toBe("Close tab");
+    expect(document.activeElement?.getAttribute("role")).toBe("menuitem");
+    expect(document.activeElement?.textContent?.trim()).toBe(revealed[atRest.length - 2]);
+    await act(() => { option("Open in split pane").click(); });
+    expect(handleSidebarCommand).toHaveBeenCalledExactlyOnceWith("sidebar.action", { id: "b", action: "splitTab" });
+    await act(() => { openOptions("b"); });
+    expect(optionNames()).toContain("More…");
+  });
+
+  it("keeps Mute tab among the daily rows while the tab is making sound", async () => {
+    tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
+    activeTab.value = tabs.value.tabs[0];
+    audible.value = new Set(["b"]);
+    await show();
+    await act(() => { openOptions("b"); });
+    expect(optionNames()).toContain("Mute tab");
+  });
 });
 
 describe("TabStrip sound control", () => {

@@ -9,6 +9,7 @@ import { App } from "../src/App";
 import type { RestoreReview } from "../src/core";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
+import { moreAction } from "./menus";
 
 const wired = vi.hoisted(() => ({
   checkpoints: vi.fn(), diff: vi.fn(), restore: vi.fn(), toast: vi.fn(),
@@ -79,11 +80,15 @@ async function diskFixture() {
   const rootEl = document.createElement("div");
   document.body.append(rootEl);
   wired.read.mockImplementation((path: string) => worker["files.read.v1"]({ path }, ctx));
-  const press = (label: string) => act(async () => {
-    const target = [...rootEl.querySelectorAll("button")].find(b => b.textContent?.trim() === label || b.getAttribute("aria-label") === label);
-    expect(target).toBeTruthy();
-    target!.click();
-  });
+  const press = async (label: string) => {
+    // Open checkpoints is a row of the bar's More.
+    const row = label === "Open checkpoints" ? await moreAction(rootEl, label) : null;
+    await act(async () => {
+      const target = row ?? [...rootEl.querySelectorAll("button")].find(b => b.textContent?.trim() === label || b.getAttribute("aria-label") === label);
+      expect(target).toBeTruthy();
+      target!.click();
+    });
+  };
   const cleanup = async () => {
     await act(async () => { render(null, rootEl); });
     rootEl.remove();

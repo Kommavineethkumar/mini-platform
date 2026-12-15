@@ -58,6 +58,12 @@ let root: HTMLDivElement;
 const need = <T,>(value: T | null | undefined): T => { if (value == null) throw new Error("expected a value"); return value; };
 const rel = (p: string) => p.slice(W.length);
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
+/** Press Pin in the path bar's More menu ("Pin this file"). */
+const pinViaMore = async () => {
+  await act(async () => { need(root.querySelector<HTMLButtonElement>('button[aria-label="More"]')).click(); });
+  const row = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.querySelector(".t")?.textContent === "Pin this file");
+  await act(async () => { need(row).click(); });
+};
 const say = async (lost: string[], back: string[] = []) => {
   await act(async () => { for (const fn of host.listeners.get("access") ?? []) fn({ lost, back }); });
   await flush();
@@ -225,7 +231,7 @@ it("the pinned rows keep what each file was last found to be while taken, asking
   await say(["host.fs"]);
   clearAsks(); sidebar.set.mockClear();
   // A pin pressed while taken publishes the rows again: the open file is the buffer, the others are not looked at.
-  await act(async () => { need(root.querySelector<HTMLButtonElement>('button[aria-label="Pin this file"]')).click(); });
+  await pinViaMore();
   await flush();
   expect(sidebar.set).toHaveBeenCalled();
   expect(askedFolder()).toBe(0);
@@ -248,7 +254,7 @@ it("the pinned files' check begun before the word is dropped", async () => {
   let release: (() => void) | null = null;
   mocks.stat.mockImplementationOnce((p: string) => new Promise((done) => { release = () => done({ kind: "file", size: 8, mtime: 1, path: p }); }));
   sidebar.set.mockClear();
-  await act(async () => { need(root.querySelector<HTMLButtonElement>('button[aria-label="Pin this file"]')).click(); });
+  await pinViaMore();
   await vi.waitFor(() => expect(release).not.toBeNull()); // the check is under way at the host
   expect(sidebar.set).not.toHaveBeenCalled();
   clearAsks();

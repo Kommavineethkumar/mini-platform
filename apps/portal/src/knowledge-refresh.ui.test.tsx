@@ -32,6 +32,7 @@ vi.mock("./portal", async (orig) => {
 import { Knowledge } from "./sections/Knowledge";
 import { ConfirmHost } from "./kitx";
 import { normEntry, normHits, normStatus, normTree } from "./knowledge";
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 
 const entry = (path: string, updatedAt: number) => ({ path, title: path, kind: "note", share: "portal", state: "reviewed", author: "", updatedAt });
 const tree = (entries: unknown[]) => normTree({ connected: true, path: "", folders: [], entries, stamp: { commit: "abc", syncedAt: Date.now() - 60_000 } });
@@ -72,7 +73,7 @@ it("lets a disconnected Knowledge member check for a repository a teammate conne
   expect(check(), "A disconnected member needs an explicit Knowledge check").toBeDefined();
   expect(fx.treeReads).toBe(1);
 
-  const action = check()!;
+  const action = must(check(), "Knowledge check");
   await act(() => { action.click(); action.click(); });
   expect(fx.treeReads).toBe(2);
   expect(root.querySelector('[role="status"][aria-label="Loading"]')).not.toBeNull();
@@ -340,7 +341,7 @@ it("refreshes current Knowledge search without joining the earlier pending read"
   fx.request.mockReturnValueOnce(old).mockReturnValueOnce(latest);
   try {
     await act(() => render(h(Knowledge, null), root));
-    const search = root.querySelector<HTMLInputElement>('input[placeholder="Search knowledge"]')!;
+    const search = must(root.querySelector<HTMLInputElement>('input[placeholder="Search knowledge"]'), "search box");
     await act(() => { search.value = "launch"; search.dispatchEvent(new Event("input", { bubbles: true })); });
     await vi.waitFor(() => expect(fx.request.mock.calls).toEqual([[fx.account, "GET", searchPath, undefined]]));
     await act(() => refresh().click());

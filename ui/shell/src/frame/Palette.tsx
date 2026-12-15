@@ -894,7 +894,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     return { next: nextBarPane(boxes, pane?.id, 1), prev: nextBarPane(boxes, pane?.id, -1) };
   }, [barOn, locked, clue, wholeWindow, pane?.id, place, wW, wH, lay]);
   const flat = groups.flatMap((g) => g.items);
-  const cur = flat[Math.min(sel, flat.length - 1)];
+  const cur = flat[Math.max(0, Math.min(sel, flat.length - 1))];
   searchSelection.current = sel > 0 ? cur?.id ?? null : null;
   // Why the selected row is where it is (lab on, the window's bar): read from what the bar ranked with, never stored.
   const whyGroup = barOn && !locked && !reelFocus && cur ? groups.find((g) => g.items.includes(cur)) : undefined;
@@ -980,8 +980,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // A confirm step belongs to its row: moving to another row or typing puts it away.
   useEffect(() => { setConfirm((c) => (c && c.itemId === cur?.id ? c : null)); setAsk((c) => (c && c.itemId === cur?.id ? c : null)); }, [cur?.id]);
   useEffect(() => { setConfirm(null); setAsk(null); setSaid(""); setRefusedLong(false); setRowMenu(null); }, [q]);
-  // The confirm step takes focus on its Run button, so a second Return (or Space) is the press that runs it.
-  useEffect(() => { if (confirm || ask) confirmBox.current?.querySelector<HTMLElement>("button")?.focus(); }, [confirm, ask]);
+  // The confirm step takes focus on its Run button, so a second Return (or Space) is the press that runs it. A
+  // destructive step takes focus on Back instead: Return then cancels, and running it takes a Tab or a click.
+  useEffect(() => {
+    if (!confirm && !ask) return;
+    const box = confirmBox.current;
+    box?.querySelector<HTMLElement>(box.hasAttribute("data-destructive") ? ".pal-back" : "button")?.focus();
+  }, [confirm, ask]);
   // Opened from the toast's Undo (lab on): the undo leads and its confirm step is up, so the next press is the one that
   // runs it. It comes after the effects above, which put a confirm step away on opening. The ask holds while this bar is
   // open, and goes when it closes.
@@ -1558,7 +1563,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (cur && isRecallForgetKey(e) && recallRowForget(cur)) { e.preventDefault(); e.stopPropagation(); forgetRecallRow(cur); return; }
     // Delete at the end of the field (where it would edit nothing) on a "Layouts I had" row says Not it.
     if (cur && isRecallNotItKey(e, field) && (recallRowNotIt(cur) || recallThingRowNotIt(cur))) { e.preventDefault(); e.stopPropagation(); notItRecallRow(cur); return; }
-    if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.min(flat.length - 1, s + 1)); }
+    if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.max(0, Math.min(flat.length - 1, s + 1))); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => Math.max(0, s - 1)); }
     else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
@@ -1629,14 +1634,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
               {wordsSaid && <div class="muted" style={{ fontSize: textPx(12.5) }} data-bar-words="shown">{wordsSaid}</div>}
               {paneFillSaid && <div class="muted" style={{ fontSize: textPx(12.5) }} data-pane-fill="shown" role="status">{paneFillSaid}</div>}
               {confirm?.itemId === cur.id ? (
-                <div ref={keepConfirmBox} class="pal-confirm" role="group" aria-label={`Confirm ${a.title}`} aria-describedby="pal-confirm-why">
+                <div ref={keepConfirmBox} class="pal-confirm" role="group" aria-label={`Confirm ${a.title}`} aria-describedby="pal-confirm-why" data-destructive={a.sideEffect === "destructive" ? "" : undefined}>
                   <div id="pal-confirm-why" class="pal-confirm-why"><Icon name={a.sideEffect === "destructive" ? "danger" : "warn"} size={14} />{confirmWhy(a, isPastedRow(confirm.itemId))} Run it?</div>
                   {pastedWhere && <div class="muted" style={{ fontSize: textPx(12.5) }} data-testid="pal-pasted-control">{controlSentence(pastedWhere.match)} Mini points to it once the line has run.</div>}
                   {pastedWhere?.match.exact && <div id="pal-perform-why" class="muted" style={{ fontSize: textPx(12.5) }} data-testid="pal-perform-why">Or let Mini's hand press it there so you see where it runs. Esc stops it before the press.</div>}
                   <div style={{ display: "flex", gap: "var(--sp-2)" }}>
                     <Button kind={a.sideEffect === "destructive" ? "danger" : "primary"} size="sm" onClick={runConfirmed}>Run {a.title}</Button>
                     {pastedWhere?.match.exact && <Button size="sm" class="pal-perform" describedBy="pal-perform-why" onClick={performConfirmed}>Run it on the button</Button>}
-                    <Button size="sm" onClick={() => { setConfirm(null); input.current?.focus(); }}>Back</Button>
+                    <Button size="sm" class="pal-back" onClick={() => { setConfirm(null); input.current?.focus(); }}>Back</Button>
                   </div>
                 </div>
               ) : (
@@ -1698,11 +1703,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         </>
       )}
       {ask?.itemId === cur.id && (
-        <fieldset ref={keepConfirmBox} class="pal-confirm" aria-label={`Confirm ${ask.name ?? ask.label}`} aria-describedby="pal-ask-why">
+        <fieldset ref={keepConfirmBox} class="pal-confirm" aria-label={`Confirm ${ask.name ?? ask.label}`} aria-describedby="pal-ask-why" data-destructive={ask.danger ? "" : undefined}>
           <div id="pal-ask-why" class="pal-confirm-why"><Icon name={ask.danger ? "danger" : ask.question ? "refresh" : "warn"} size={14} />{ask.sentence}{ask.question ? "" : " Run it?"}</div>
           <div style={{ display: "flex", gap: "var(--sp-2)" }}>
             <Button kind={ask.danger ? "danger" : "primary"} size="sm" onClick={() => { const go = ask.go; setAsk(null); go(); }}>{ask.label}</Button>
-            <Button size="sm" onClick={() => { setAsk(null); input.current?.focus(); }}>Back</Button>
+            <Button size="sm" class="pal-back" onClick={() => { setAsk(null); input.current?.focus(); }}>Back</Button>
           </div>
         </fieldset>
       )}
@@ -1776,11 +1781,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
             </div>
             {undoShownLine && <div class="pal-app-preview-pane" data-undo-pane="shown">{undoShownLine}</div>}
             {asking ? (
-              <fieldset ref={keepConfirmBox} class="pal-confirm" aria-label={`Confirm ${a.title}`} aria-describedby="pal-confirm-why">
+              <fieldset ref={keepConfirmBox} class="pal-confirm" aria-label={`Confirm ${a.title}`} aria-describedby="pal-confirm-why" data-destructive={a.sideEffect === "destructive" ? "" : undefined}>
                 <div id="pal-confirm-why" class="pal-confirm-why"><Icon name={a.sideEffect === "destructive" ? "danger" : "warn"} size={14} />{riskSentence(a)} Run it?</div>
                 <div style={{ display: "flex", gap: "var(--sp-2)" }}>
                   <Button kind={a.sideEffect === "destructive" ? "danger" : "primary"} size="sm" onClick={runConfirmed}>Run {a.title}</Button>
-                  <Button size="sm" onClick={() => { setConfirm(null); input.current?.focus(); }}>Back</Button>
+                  <Button size="sm" class="pal-back" onClick={() => { setConfirm(null); input.current?.focus(); }}>Back</Button>
                 </div>
               </fieldset>
             ) : (
@@ -1830,6 +1835,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   );
 
   const anchor = wholeWindow ? "this window" : paneApp;
+  // The words for an empty or missed search. They show beside the listbox (a listbox holds only options) and the one
+  // polite region at the foot reads the same sentence, so nothing is announced twice.
+  const noMatchText = "noMatch" in ranked && ranked.noMatch ? `Nothing in Mini matches "${q.trim()}".` : null;
+  const emptyText = scopedOn
+    ? (q.trim().length >= CROSS_MIN_CHARS && cross.q !== q.trim() ? `Searching ${wsName || "this workspace"}…` : scopedEmpty(q, CROSS_MIN_CHARS, wsName))
+    : q ? `Nothing matches "${q}".` : "Nothing to show yet.";
 
   return (
     <>
@@ -1928,8 +1939,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
             if (standalone) dispatchPalettePayload({ kind: "command", command: `${RECALL_PREFIX}${id}` });
             else runCommand(`${RECALL_PREFIX}${id}`);
           }} /> : <>
+          <div class="pal-results" style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0 }}>
+          {noMatchText && <div class="pal-empty pal-nomatch">{noMatchText}</div>}
+          {!flat.length && <div class="pal-empty">{emptyText}{agent && q && !scopedOn ? <div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" onClick={() => { const text = q; if (tooLong({ kind: "agent", text })) return; close(); if (standalone) dispatchPalettePayload({ kind: "agent", text }); else askAgent(text); }}>Ask the agent instead</Button></div> : null}</div>}
           <div class="pal-list" id="pal-list" ref={listRef} role="listbox" aria-label="Results">
-            {"noMatch" in ranked && ranked.noMatch && <div class="pal-empty pal-nomatch" role="status">Nothing in Mini matches "{q.trim()}".</div>}
             {(() => {
               let runningIdx = 0;
               return groups.map((g) => (
@@ -1983,9 +1996,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
               </div>
               ));
             })()}
-            {notice && <div class="pal-notice muted" role="status" style={{ fontSize: textPx(12), padding: "var(--sp-15) var(--sp-3)" }}>{notice}</div>}
-            {!flat.length && scopedOn && <div class="pal-empty" role="status">{q.trim().length >= CROSS_MIN_CHARS && cross.q !== q.trim() ? `Searching ${wsName || "this workspace"}…` : scopedEmpty(q, CROSS_MIN_CHARS, wsName)}</div>}
-            {!flat.length && !scopedOn && <div class="pal-empty" role="status">{q ? `Nothing matches "${q}".` : "Nothing to show yet."}{agent && q ? <div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" onClick={() => { const text = q; if (tooLong({ kind: "agent", text })) return; close(); if (standalone) dispatchPalettePayload({ kind: "agent", text }); else askAgent(text); }}>Ask the agent instead</Button></div> : null}</div>}
+          </div>
+          {notice && <div class="pal-notice muted" style={{ fontSize: textPx(12), padding: "var(--sp-15) var(--sp-3)" }}>{notice}</div>}
           </div>
           {detail}
           {rowMenu && (() => {
@@ -2033,7 +2045,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           <span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> {barOn && (confirm || q) ? (confirm ? "back" : "clear") : "close"}</span>
         </div>
       </div>
-      <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{said ? `${said} ` : ""}{calc ? `${calc.display}. ` : ""}{flat.length} result{flat.length === 1 ? "" : "s"}</span>
+      <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{said ? `${said} ` : ""}{calc ? `${calc.display}. ` : ""}{noMatchText ? `${noMatchText} ` : ""}{flat.length ? `${flat.length} result${flat.length === 1 ? "" : "s"}` : emptyText}{notice ? ` ${notice}` : ""}</span>
     </>
   );
 }

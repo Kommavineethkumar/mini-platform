@@ -3,6 +3,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { PacketCorrections } from "./sections/PacketCorrections";
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 
 const scope = { projectId: "project", packetId: "packet", revision: 1, snapshotId: "snapshot" };
 const { read, exchange, get, history, followUp } = vi.hoisted(() => ({
@@ -248,13 +249,13 @@ it("retains the packet follow-up choice while appending older eligible revisions
     await act(() => button("Choose follow-up revision").click());
     await vi.waitFor(() => expect(select()).not.toBeNull());
     await act(() => {
-      const choice = select()!;
+      const choice = must(select(), "follow-up select");
       choice.value="revision-three";
       choice.dispatchEvent(new Event("change", { bubbles:true }));
     });
     expect(button("Confirm follow-up").disabled).toBe(false);
     await act(() => button("Show older follow-up choices").click());
-    await vi.waitFor(() => expect([...select()!.options].map(option => option.value)).toEqual(["","revision-three","revision-two"]));
+    await vi.waitFor(() => expect([...must(select(), "follow-up select").options].map(option => option.value)).toEqual(["","revision-three","revision-two"]));
     expect(select()?.value, "Showing earlier revisions must not erase the reviewed choice").toBe("revision-three");
     expect(button("Confirm follow-up").disabled).toBe(false);
     expect(history.mock.calls).toEqual([["fixture","project","packet",undefined], ["fixture","project","packet",3]]);

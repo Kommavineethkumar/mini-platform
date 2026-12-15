@@ -241,3 +241,13 @@ it("uses the final composed file name even when input does not fire again", () =
     root.remove();
   }
 });
+
+it("keeps three hints in the footer and the editor keys in its tooltip", () => {
+  const root = document.createElement("div"); document.body.appendChild(root);
+  act(() => render(<QuickOpen files={[]} open={[]} loading={false} truncated={false} onPick={() => {}} onClose={() => {}} />, root));
+  const foot = must(root.querySelector(".qo-foot"));
+  expect(foot.textContent).toContain("close");
+  expect(foot.textContent).not.toContain("go to line");
+  expect(foot.getAttribute("title")).toMatch(/go to line · .* find in this file$/);
+  act(() => render(null, root)); root.remove();
+});

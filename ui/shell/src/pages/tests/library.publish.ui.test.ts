@@ -75,7 +75,7 @@ describe("publish flow", () => {
       expect(pub).toHaveBeenCalledExactlyOnceWith({ path: "/tmp/notes-1.0.0.minipkg", account: "acc1", scope: { kind: "user" } });
       expect(close).not.toHaveBeenCalled();
       expect(text()).toContain("Step 4 of 4");
-      expect(btn("Publishing...")?.disabled).toBe(true);
+      expect(btn("Publishing…")?.disabled).toBe(true);
     } finally { await act(async () => { confirm({ listing: { status: "approved" } }); await pending; }); }
     await vi.waitFor(() => expect(btn("Done")).toBeDefined());
     expect(pub).toHaveBeenCalledTimes(1);

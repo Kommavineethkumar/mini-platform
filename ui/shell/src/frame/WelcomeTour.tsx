@@ -5,7 +5,9 @@
 //
 // The card is a non-modal <dialog open> that takes focus on its primary button at each step, so Return walks the tour. Native
 // pages step aside for it while it shows (useOverlayHold), since it may sit over a pane. The ring is decoration
-// (aria-hidden): the card says in words what it points at. Reduced motion: no slide (welcomeTour.css).
+// (aria-hidden): the card says in words what it points at. Focus stays on the primary button from step to step, so a hidden
+// status line says each new step (its count, title and line) once the person moves; the first card is named by the dialog
+// itself. Reduced motion: no slide (welcomeTour.css).
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, IconButton, useOverlayHold } from "@mini/kit";
 import { TOUR_STEPS, stepTour, tourAt, tourCount } from "../state/welcomeTour";
@@ -36,6 +38,10 @@ function WelcomeTourCard({ at }: { at: number }) {
   const last = at === TOUR_STEPS.length - 1;
   const primary = useRef<HTMLDivElement>(null);
   const [ring, setRing] = useState<Ring | null>(null);
+  // The step the card opened on: the status line stays empty until the person has moved off it.
+  const opened = useRef(at);
+  const moved = useRef(false);
+  if (at !== opened.current) moved.current = true;
   useLayoutEffect(() => {
     const place = () => setRing(anchorBox(step.anchors));
     place();
@@ -72,6 +78,7 @@ function WelcomeTourCard({ at }: { at: number }) {
           {at > 0 && <Button size="sm" onClick={() => stepTour("back")}>Back</Button>}
           <Button kind="primary" size="sm" onClick={() => stepTour("next")}>{last ? "Done" : "Next"}</Button>
         </div>
+        <span class="sr-only" role="status">{moved.current ? `${tourCount(at)}. ${step.title}. ${step.line}` : ""}</span>
       </dialog>
     </>
   );

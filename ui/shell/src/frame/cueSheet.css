@@ -10,7 +10,7 @@
   background: var(--sb-fill, var(--fill)); color: var(--sb-label2, var(--ink2)); cursor: default; }
 .cs-step:hover:not(:disabled) { background: var(--sb-fill2, var(--fill2)); color: var(--sb-label, var(--ink)); }
 .cs-step:disabled { opacity: var(--op-disabled); cursor: default; }
-.cs-step:focus-visible, .cs-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cs-step:focus-visible, .cs-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 /* ───────────── the sheet ───────────── */
 .cs-wrap { position: fixed; z-index: 32; /* style-ok: over panes (1) and occlusion pictures (20), under menus (35) and dialogs, as Rehearsal's list */
@@ -40,7 +40,7 @@
   cursor: default; padding: var(--sp-05) var(--sp-1); border-radius: var(--r-sm); }
 .cs-quiet:hover:not(:disabled) { color: var(--ink); background: var(--hover); }
 .cs-quiet:disabled { opacity: var(--op-disabled); cursor: default; }
-.cs-go:focus-visible, .cs-quiet:focus-visible, .cs-x:focus-visible, .cs-src:focus-visible, .cs-cue button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cs-go:focus-visible, .cs-quiet:focus-visible, .cs-x:focus-visible, .cs-src:focus-visible, .cs-cue button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 .cs-cues { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-05); }
 .cs-cue button { display: grid; gap: var(--sp-05); width: 100%; padding: var(--sp-1) var(--sp-15); border: 0; border-radius: var(--r-md);
@@ -64,7 +64,7 @@
 .cs-pick { max-width: 140px; }
 .cs-brief-in { width: 100%; resize: vertical; }
 .cs-field input:focus-visible, .cs-compose input:focus-visible, .cs-edit input:focus-visible, .cs-find input:focus-visible, .cs-brief-in:focus-visible, .cs-pick:focus-visible {
-  outline: 2px solid var(--accent); outline-offset: 0; }
+  outline: 2px solid var(--focus-ring); outline-offset: 0; }
 .cs-brief { margin: 0; padding: var(--sp-1) var(--sp-15); border-inline-start: 3px solid var(--agent); /* style-ok: the Agent's mark, as in the hub's mock */
   border-radius: 0 var(--r-sm) var(--r-sm) 0; background: var(--agent-wash); color: var(--ink); overflow-wrap: anywhere; }
 

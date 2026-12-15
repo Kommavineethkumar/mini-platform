@@ -8,6 +8,11 @@ import type { MeWorkspace, Milestone, Project } from "./types";
 
 import { Roadmap } from "./sections/Roadmap";
 
+const must = <T>(value: T | null | undefined, what: string): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 const { loadMilestones } = vi.hoisted(() => ({ loadMilestones: vi.fn() }));
 vi.mock("./portal", async original => ({ ...await original<typeof import("./portal")>(), milestones: loadMilestones }));
 
@@ -30,16 +35,16 @@ describe("buildRoadmap", () => {
     expect(r.unplaced.map((x) => x.key)).toEqual(["p_c"]);
   });
   it("sorts marks by day and keeps undated open milestones aside", () => {
-    const a = r.lanes[0]!;
+    const a = must(r.lanes[0], "a");
     expect(a.marks.map((m) => m.id)).toEqual(["m0", "m1", "target:p_a"]);
     expect(a.undated.map((m) => m.id)).toEqual(["mx"]);
     expect(a.tone).toBe("warn");
   });
   it("marks overdue milestones and a passed target date with open work", () => {
-    const a = r.lanes[0]!;
+    const a = must(r.lanes[0], "a");
     expect(a.marks.find((m) => m.id === "m0")).toMatchObject({ overdue: true, tone: "danger", pct: 25 });
     expect(a.marks.find((m) => m.id === "m1")).toMatchObject({ overdue: false, tone: "progress" });
-    const b = r.lanes[1]!;
+    const b = must(r.lanes[1], "b");
     expect(b.marks.find((m) => m.kind === "target")).toMatchObject({ overdue: true, tone: "danger" });
     expect(b.marks.find((m) => m.id === "m2")).toMatchObject({ closed: true, overdue: false, tone: "ok" });
   });
@@ -91,7 +96,7 @@ it("does not call a roadmap empty while milestone reads failed", async () => {
     await vi.waitFor(() => expect(root.textContent).toContain("Could not load every project’s milestones"));
     expect(root.textContent).not.toContain("No project here has a target date");
     expect(root.textContent).not.toContain("Not on the roadmap yet");
-    const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry milestones")!;
+    const retry = must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry milestones"), "retry");
     await act(() => retry.click());
     await vi.waitFor(() => expect(root.querySelector('[aria-label*="RESTORED"]')).not.toBeNull());
     expect(root.textContent).not.toContain("Could not load every project’s milestones");
@@ -279,7 +284,7 @@ it("keeps one logical Roadmap tab stop when dates are re-ordered", async () => {
     const next = mark("Alpha: milestone M1");
     expect(document.activeElement).toBe(next);
     expect(next.tabIndex).toBe(0);
-    const label = root.querySelector<HTMLButtonElement>('button[aria-label$="Open details"]')!;
+    const label = must(root.querySelector<HTMLButtonElement>('button[aria-label$="Open details"]'), "label");
     await act(() => { label.focus(); label.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); });
     expect(document.activeElement).toBe(label);
   } finally {

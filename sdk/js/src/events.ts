@@ -142,7 +142,7 @@ export class EventsSocket implements EventBus {
   /** Send an off-screen frame ack directly on the open event socket, bypassing HTTP/RPC. */
   sendFrameAck(id: string, seq: number, generation?: number): boolean {
     const ws = this.ws;
-    if (!ws || ws.readyState !== 1) return false;
+    if (ws?.readyState !== 1) return false;
     try {
       ws.send(generation === undefined
         ? `{"type":"frame.ack","id":${JSON.stringify(id)},"seq":${seq}}`
@@ -156,7 +156,7 @@ export class EventsSocket implements EventBus {
   /** Send off-screen interactive input directly on the open event socket, bypassing HTTP/RPC. */
   sendFrameInput(id: string, events: unknown[], scroll?: string, viewInstance?: string): boolean {
     const ws = this.ws;
-    if (!ws || ws.readyState !== 1) return false;
+    if (ws?.readyState !== 1) return false;
     try {
       // Zero-object template fast path for single wheel and single mouse events.
       if (events.length === 1) {
@@ -193,7 +193,7 @@ export class EventsSocket implements EventBus {
   /** Send off-screen viewport resize directly on the open event socket, bypassing HTTP/RPC. */
   sendFrameBounds(id: string, w: number, h: number, scale?: number, viewInstance?: string): boolean {
     const ws = this.ws;
-    if (!ws || ws.readyState !== 1) return false;
+    if (ws?.readyState !== 1) return false;
     try {
       const sc = scale !== undefined ? `,"scale":${scale}` : "";
       const vi = viewInstance !== undefined ? `,"viewInstance":${JSON.stringify(viewInstance)}` : "";
@@ -208,7 +208,7 @@ export class EventsSocket implements EventBus {
   setFramePages(ids: readonly string[]): boolean {
     this.framePages = [...ids];
     const ws = this.ws;
-    if (!ws || ws.readyState !== 1) return false;
+    if (ws?.readyState !== 1) return false;
     try {
       ws.send(JSON.stringify({ type: "frames.pages", ids: this.framePages }));
       return true;

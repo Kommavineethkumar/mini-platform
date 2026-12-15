@@ -382,6 +382,6 @@ it("toolbarMenu: without the flag the menu is what it was; with it the row sits 
   const both = toolbarMenu({ ...base, canCloseUnpinned: true, canCloseDuplicates: true }).map((e) => e.id);
   expect(both).toEqual([...today, "s6", "menu:closeUnpinned", "menu:closeDuplicates"]);
   const all = toolbarMenu({ ...base, canCloseUnpinned: true, canCloseDuplicates: true, hasPrivateTabs: true }).map((e) => e.id);
-  expect(all.slice(-5)).toEqual(["s6", "menu:closeUnpinned", "menu:closeDuplicates", "s5", "menu:closePrivate"]);
+  expect(all.slice(-4)).toEqual(["s6", "menu:closeUnpinned", "menu:closeDuplicates", "menu:closePrivate"]);
   for (const list of [alone, both, all]) expect(list.some((id, i) => /^s\d$/.test(id) && /^s\d$/.test(list[i + 1] ?? ""))).toBe(false);
 });

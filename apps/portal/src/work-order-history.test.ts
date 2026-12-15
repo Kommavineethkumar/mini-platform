@@ -13,6 +13,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { clearPortalGetCache, setAccount, type WorkOrderTimeline } from "./portal";
 import { WorkOrderHistory } from "./sections/WorkOrderHistory";
 
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
+
 function need<T>(v: T | null | undefined, what: string): T {
   if (v == null) throw new Error(`missing ${what}`);
   return v;
@@ -26,7 +28,7 @@ vi.mock("@mini/sdk", async orig => ({
       fx.freshSummary(method, path, body, init);
       const route = /^\/api\/v1\/portal\/([^/]+)(\/work-orders\/[^/]+\/(?:recommendation-summary\?revision=\d+|recommendation-comparison(?:\/summary-preview)?\?otherOrder=[^&]+&leftRevision=\d+&rightRevision=\d+))$/.exec(path);
       if (!route || method !== "GET" || body !== undefined || init.cache !== "no-store") throw new Error("Unexpected exact summary request");
-      return fx.request(decodeURIComponent(route[1]!), method, route[2]!, body);
+      return fx.request(decodeURIComponent(must(route[1], "route id")), method, must(route[2], "route path"), body);
     },
     kv: {
       get: async (key: string, ws: string) => fx.device.kv ? fx.device.kv.get(key, ws) : fx.saved.get(`${ws}/${key}`),

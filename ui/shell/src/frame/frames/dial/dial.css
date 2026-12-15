@@ -43,7 +43,7 @@
 :root[data-frame="dial"] .dl-hub:active::after { background: var(--field); box-shadow: 0 0 0 var(--bw-md) var(--muted), var(--dl-pop); }
 :root[data-frame="dial"] .dl[data-open] .dl-hub { color: var(--sys-accent); }
 :root[data-frame="dial"] .dl-hub:focus-visible { outline: none; }
-:root[data-frame="dial"] .dl-hub:focus-visible::after { box-shadow: 0 0 0 var(--bw-strong) var(--sys-accent), var(--dl-pop); }
+:root[data-frame="dial"] .dl-hub:focus-visible::after { box-shadow: 0 0 0 var(--bw-strong) var(--focus-ring), var(--dl-pop); }
 
 /* the ring: one tick per tab and chat, the current ones long and in the accent; it turns while an app works */
 :root[data-frame="dial"] .dl-ring { position: absolute; z-index: 2; left: -34px; top: -34px; width: 68px; height: 68px; overflow: visible; pointer-events: none; }
@@ -149,7 +149,7 @@
   flex: 1; display: flex; align-items: center; gap: var(--sp-25); min-width: 0; height: 36px; padding: 0 var(--sp-2); border: 0; border-radius: var(--dl-row-r);
   background: none; color: var(--ink); font: inherit; font-size: calc(14px * var(--text-scale, 1)); text-align: left; cursor: default;
 }
-:root[data-frame="dial"] .dl-row:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: -2px; }
+:root[data-frame="dial"] .dl-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 :root[data-frame="dial"] .dl-rt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-frame="dial"] .dl-row em {
   flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 calc(11px * var(--text-scale, 1)) var(--mono);

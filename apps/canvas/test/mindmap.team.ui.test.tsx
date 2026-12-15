@@ -27,6 +27,7 @@ import type { MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
 import { isBox, isConnector, type BoxShape, type Shape, type ShapeId } from "../src/model";
+import { reach } from "./fixtures/boardMenus";
 import { isMindNode, mindForest } from "../src/mindTree";
 import { fakeCollab, relay, teamScope } from "./teamNet";
 
@@ -84,7 +85,7 @@ function person(scope: CollabScope) {
       await tick();
     },
     async click(label: string) {
-      const b = [...el.querySelectorAll("button")].find((x) => x.getAttribute("aria-label") === label || x.textContent?.trim() === label);
+      const b = [...el.querySelectorAll("button")].find((x) => x.getAttribute("aria-label") === label || x.textContent?.trim() === label) ?? await reach(label, el);
       if (!b) throw new Error(`no button "${label}"`);
       await act(async () => { b.click(); });
       await tick();

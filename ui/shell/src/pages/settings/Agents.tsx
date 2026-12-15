@@ -127,7 +127,7 @@ function AgentDetail({ agent, catalog, onClose, onRevoke, onActivity }: { agent:
     <Sheet title={agent.name} sub={`${agent.kind} · ${agent.status}`} width={440} onClose={onClose}
       footer={<>
         <Button onClick={onActivity}>Show its calls in Activity</Button>
-        {agent.status !== "revoked" && <Button kind="danger" onClick={onRevoke}>Disconnect...</Button>}
+        {agent.status !== "revoked" && <Button kind="danger" onClick={onRevoke}>Disconnect…</Button>}
       </>}>
       <div data-testid="agent-detail">
         <KV keyWidth={130} rows={[

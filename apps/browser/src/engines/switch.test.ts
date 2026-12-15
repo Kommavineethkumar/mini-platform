@@ -134,7 +134,7 @@ it("retires a page changed during download without cancelling a sibling switch",
   expect(b?.engineId).toBe("chromium");
   expect(S.pendingSwitches.value.a).toBeUndefined();
   expect(engineAction.mock.calls.map(([args]) => args.action)).toEqual(["download", "warm"]);
-  expect(quietToast).toHaveBeenCalledExactlyOnceWith("The page or tab controls changed. Reopen Engine options.");
+  expect(quietToast).toHaveBeenCalledExactlyOnceWith("The page or tab controls changed. Open How Mini browses again.");
 });
 
 it.each(["agent drives", "private changed", "same id new tab", "navigated away and back"] as const)(
@@ -157,7 +157,7 @@ it.each(["agent drives", "private changed", "same id new tab", "navigated away a
     await Promise.resolve();
     expect(reopenTab).not.toHaveBeenCalled();
     expect(S.pendingSwitches.value.a).toBeUndefined();
-    expect(quietToast).toHaveBeenCalledExactlyOnceWith("The page or tab controls changed. Reopen Engine options.");
+    expect(quietToast).toHaveBeenCalledExactlyOnceWith("The page or tab controls changed. Open How Mini browses again.");
     expect(engineAction.mock.calls.map(([args]) => args.action)).toEqual(["download", "warm"]);
   });
 

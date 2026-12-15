@@ -177,7 +177,7 @@ export function PublishDialog(props: {
           <div class="muted pub-small">Publishing as {scope.label}. You'll see the status in My listings.</div>
           {info && props.resubmit && (info.appId === props.resubmit.packageId || !props.resubmit.packageId) && info.version === props.resubmit.version
             && <Banner tone="warn" role="alert" title="Same version as the one sent back">Build it again with a newer version number before you resubmit.</Banner>}
-          {inspected?.path === path.trim() && inspected.state === "loading" && <div class="muted pub-small" role="status">Reading what the package can use...</div>}
+          {inspected?.path === path.trim() && inspected.state === "loading" && <div class="muted pub-small" role="status">Reading what the package can use…</div>}
           {inspected?.path === path.trim() && inspected.state === "error" && <div class="muted pub-small" role="status">Mini could not read the package's permissions ({inspected.error}). Publishing will check the file again.</div>}
           {info && lab && <section aria-label="What it can touch" class="pub-stack" data-testid="publish-touch">
             {touchDiff && <div class="muted pub-small" data-testid="publish-touch-diff">{touchDiff}</div>}
@@ -195,7 +195,7 @@ export function PublishDialog(props: {
 
   return (
     <Dialog title={info ? `Submit ${info.name} ${info.version}?` : `Submit ${fileName(path)}?`} sub={sub} width={520} onClose={close}
-      footer={<>{backBtn}<Button kind="primary" icon="upload" onClick={submit} disabled={act.busy}>{act.busy ? "Publishing..." : self ? "Publish" : "Submit for approval"}</Button></>}>
+      footer={<>{backBtn}<Button kind="primary" icon="upload" onClick={submit} disabled={act.busy}>{act.busy ? "Publishing…" : self ? "Publish" : "Submit for approval"}</Button></>}>
       <div class="pub-stack">
         <ListRow title="Package" sub={path.trim()} />
         <ListRow title="Account" sub={acctLabel} />

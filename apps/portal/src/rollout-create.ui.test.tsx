@@ -5,6 +5,11 @@ import { afterEach, expect, it, vi } from "vitest";
 import { clearPortalGetCache, setAccount } from "./portal";
 import { Rollouts } from "./sections/Rollouts";
 
+const must = <T,>(value: T | null | undefined, what: string): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 const { request, scope } = vi.hoisted(() => ({ request: vi.fn(), scope: { account: "fixture", org: "org" } }));
 vi.mock("./session", () => ({ useSession: () => ({ account: scope.account, org: { id: scope.org }, role: "approver", isOperator: false }) }));
 vi.mock("./host", async original => ({ ...await original<typeof import("./host")>(), mini: { portal: { request } } }));
@@ -73,9 +78,9 @@ it("waits for finished rollout text and starts only the exact version and note",
       return field;
     });
     const [pkg, to, from] = root.querySelectorAll<HTMLInputElement>("input.inp");
-    const note = root.querySelector<HTMLTextAreaElement>("textarea")!;
+    const note = must(root.querySelector<HTMLTextAreaElement>("textarea"), "note");
     await act(() => { input(pkg, "fixture.app"); input(to, "2.0.0"); input(from, "1.0.0"); pilot.click(); });
-    const start = button("Start pilot")!;
+    const start = must(button("Start pilot"), "start");
     await act(() => { compose(to, "compositionstart"); input(to, "2.0.1"); start.click(); });
     expect(writes()).toEqual([]);
     expect(start.disabled).toBe(true);
@@ -136,12 +141,12 @@ it("checks an unconfirmed pilot start without sending it again or discarding the
       version.value = "2.0.0"; version.dispatchEvent(new Event("input", { bubbles: true }));
       pilot.click();
     });
-    const start = button("Start pilot")!;
+    const start = must(button("Start pilot"), "start");
     await act(async () => start.click());
     expect(writes()).toHaveLength(1);
     expect(start.disabled).toBe(true);
     await vi.waitFor(() => expect(button("Check rollout status")).toBeDefined());
-    const check = button("Check rollout status")!;
+    const check = must(button("Check rollout status"), "check");
     await act(async () => { check.click(); check.click(); });
     expect(read).toBe(2);
     await vi.waitFor(() => expect(root.textContent).toContain("Could not check the rollout list"));

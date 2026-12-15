@@ -88,6 +88,10 @@ function BoardExportMenu({ room, doc, selection, palette, say, onCopyMermaid }: 
   const frameReviewed = kind === "frame" && frame !== null && frame === picked.frame;
   const selectionReviewed = kind === "selection" && sameSelection(selected, picked.ids);
   const canExport = kind === "frame" ? frameReviewed : kind === "selection" ? selectionReviewed : can.board;
+  // Only the scopes that apply are offered. A scope picked earlier stays listed after it lapses, so Whole board is still
+  // there to pick instead; with neither scope, the whole board is implied and the scope rows are not shown.
+  const offer = { selection: can.selection || kind === "selection", frame: can.frame || kind === "frame" };
+  const offerScopes = offer.selection || offer.frame;
 
   const close = (id: symbol | undefined): boolean => {
     if (!id || openReview.current !== id) return false;
@@ -148,12 +152,14 @@ function BoardExportMenu({ room, doc, selection, palette, say, onCopyMermaid }: 
       <IconButton icon="download" label="Export" title="Export as PNG or SVG" expanded={at !== null} haspopup="menu" onClick={open} />
       {at && (
         <Popover x={at.x} y={at.y} width={250} onClose={() => close(at.id)} label="Export">
-          <MenuItem check={selectionReviewed} selected={selectionReviewed} disabled={!can.selection} onClick={() => { if (openReview.current === at.id) setPicked("selection", null, selected); }}
-            sub={can.selection ? `${selected.length} ${selected.length === 1 ? "shape" : "shapes"}` : "Nothing selected"}>Selection</MenuItem>
-          <MenuItem check={frameReviewed} selected={frameReviewed} disabled={!can.frame} onClick={() => { if (openReview.current === at.id) setPicked("frame", frame); }}
-            sub={can.frame ? frameName : "Select a frame, or a shape in one"}>Frame</MenuItem>
-          <MenuItem check={kind === "board"} selected={kind === "board"} disabled={!can.board} onClick={() => { if (openReview.current === at.id) setPicked("board"); }}>Whole board</MenuItem>
-          <MenuSep />
+          {offer.selection && <MenuItem check={selectionReviewed} selected={selectionReviewed} disabled={!can.selection} onClick={() => { if (openReview.current === at.id) setPicked("selection", null, selected); }}
+            sub={can.selection ? `${selected.length} ${selected.length === 1 ? "shape" : "shapes"}` : "Nothing selected"}>Selection</MenuItem>}
+          {offer.frame && <MenuItem check={frameReviewed} selected={frameReviewed} disabled={!can.frame} onClick={() => { if (openReview.current === at.id) setPicked("frame", frame); }}
+            sub={can.frame ? frameName : "Select a frame, or a shape in one"}>Frame</MenuItem>}
+          {offerScopes && <>
+            <MenuItem check={kind === "board"} selected={kind === "board"} disabled={!can.board} onClick={() => { if (openReview.current === at.id) setPicked("board"); }}>Whole board</MenuItem>
+            <MenuSep />
+          </>}
           <MenuItem check={transparent} selected={transparent} onClick={() => {
             if (openReview.current !== at.id) return;
             latestBackground.current = !latestBackground.current;

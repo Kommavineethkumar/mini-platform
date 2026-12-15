@@ -35,7 +35,7 @@ export function BoardUpdateDraft({ text, current }: { text: string; current: () 
 
   // Team Board's single-line comment input removes line breaks on paste. Preview the exact text that survives it.
   const commentNote = note.split(/[\r\n\u2028\u2029]+/).map(line => line.trim()).filter(Boolean).join(" ");
-  const report = text + (commentNote ? " · Note: " + commentNote : "");
+  const report = `${text}${commentNote ? ` · Note: ${commentNote}` : ""}`;
   const copy = async () => {
     if (!showing.current || !current() || copying.current || writing.current || entered.current !== note || note.length > NOTE_LIMIT) return;
     copying.current = true;

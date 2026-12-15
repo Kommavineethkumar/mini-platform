@@ -10,6 +10,11 @@ import { ToastHost } from "./kitx";
 import { ProjectHome } from "./sections/ProjectHome";
 import { rollupProjects } from "./projects";
 
+const must = <T>(value: T | null | undefined, what: string): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 const { read, pin, fresh, pinReply, go, session } = vi.hoisted(() => ({
   read: vi.fn(), pin: vi.fn(), fresh: vi.fn(), pinReply: vi.fn(), go: vi.fn(), session: { account: "fixture-account", actor: "u_me" },
 }));
@@ -59,8 +64,8 @@ describe("projectHome: next tasks", () => {
     const inReview = task({ title: "in review", columnName: "Review" });
     const h = home([blockedMine, mine, soon, late, done, inReview]);
     expect(h.next.map((x) => x.task.title)).toEqual(["mine", "late", "soon", "blocked"]);
-    expect(h.next.find((x) => x.task.title === "late")!.overdue).toBe(true);
-    expect(h.next.find((x) => x.task.title === "mine")!.mine).toBe(true);
+    expect(must(h.next.find((x) => x.task.title === "late"), "late task").overdue).toBe(true);
+    expect(must(h.next.find((x) => x.task.title === "mine"), "mine task").mine).toBe(true);
     expect(h.nextTotal).toBe(4);
   });
 
@@ -81,7 +86,7 @@ describe("projectHome: pending reviews", () => {
     expect(member.reviewTotal).toBe(4);
     expect(member.reviewsForMe).toBe(2);
     expect(member.reviews.map((r) => r.task.title)).toEqual(["I assigned it", "my bot finished", "theirs", "approve run"]);
-    expect(member.reviews.find((r) => r.task.title === "approve run")!.kind).toBe("approval");
+    expect(must(member.reviews.find((r) => r.task.title === "approve run"), "approval review").kind).toBe("approval");
     // A manager is the one who decides approvals.
     const manager = home([approval, someoneElses], [], ME, true);
     expect(manager.reviews[0]).toMatchObject({ kind: "approval", needsMe: true });
@@ -206,17 +211,17 @@ it.each(["missing-change", "wrong-snapshot"] as const)("does not show a false pi
   pinReply.mockReset().mockResolvedValue(scenario === "missing-change" ? { snapshot: { ...entry, pinnedAt: 22 } } :
     { snapshot: { ...entry, id: "different", pinnedAt: 22 }, changed: true });
   try {
-    await act(() => render(h("div", {}, h(ProjectHome, { row: row!, tasks: [], today: TODAY }), h(ToastHost, {})), root));
+    await act(() => render(h("div", {}, h(ProjectHome, { row: must(row, "row"), tasks: [], today: TODAY }), h(ToastHost, {})), root));
     await vi.waitFor(() => expect(root.querySelector("select")).not.toBeNull());
     await act(() => {
-      const select = root.querySelector("select")!;
+      const select = must(root.querySelector("select"), "select");
       select.value = "evidence";
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
     await act(() => {
       for (const dismiss of [...root.querySelectorAll("button")].filter(b => b.textContent?.trim() === "Dismiss")) dismiss.click();
     });
-    const button = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Pin")!;
+    const button = must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Pin"), "button");
     await act(() => { button.click(); button.click(); });
     await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
     expect(root.textContent, "withholds a false pin confirmation").toContain("Portal did not confirm the pin change.");
@@ -269,10 +274,10 @@ it("does not let members change pins until a failed evidence refresh is retried 
 });
 
 it("retires expired project evidence and blocks stale actions at the expiry boundary", async () => {
-  const row = rollupProjects({
+  const row = must(rollupProjects({
     workspaces: [{ id: "ws", name: "Team", role: "admin", projects: [{ id: "p", name: "Project", role: "manager" }] }],
     tasks: [], meId: ME, today: TODAY, orgAdmin: true,
-  })[0]!;
+  })[0], "project row");
   const root = document.body.appendChild(document.createElement("div"));
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   const now = Date.now();
@@ -288,10 +293,10 @@ it("retires expired project evidence and blocks stale actions at the expiry boun
   try {
     await act(async () => render(h(ProjectHome, { row, tasks: [], today: TODAY }), root));
     await vi.waitFor(() => expect(root.querySelector("select")).not.toBeNull());
-    const oldOpen = root.querySelector<HTMLButtonElement>('[aria-label="Open Earlier pinned evidence in Shared"]')!;
-    const select = root.querySelector("select")!;
+    const oldOpen = must(root.querySelector<HTMLButtonElement>('[aria-label="Open Earlier pinned evidence in Shared"]'), "oldOpen");
+    const select = must(root.querySelector("select"), "select");
     await act(() => { select.value = "old-candidate"; select.dispatchEvent(new Event("change", { bubbles: true })); });
-    const oldPin = button("Pin")!;
+    const oldPin = must(button("Pin"), "oldPin");
     expect(oldOpen).not.toBeNull();
     expect(oldPin.disabled).toBe(false);
     await act(() => { vi.setSystemTime(expiry); oldOpen.click(); oldPin.click(); });
@@ -314,10 +319,10 @@ it("retires expired project evidence and blocks stale actions at the expiry boun
   }
 });
 
-const linkedProject = () => rollupProjects({
+const linkedProject = () => must(rollupProjects({
   workspaces: [{ id: "ws", name: "Team", role: "admin", projects: [{ id: "p", name: "Project", role: "manager" }] }],
   tasks: [], meId: ME, today: TODAY, orgAdmin: true,
-})[0]!;
+})[0], "linked project row");
 const listed = "/api/v1/portal/fixture-account/orgs/fixture/portfolios";
 const fixtureLink = (id: string, title: string) => ({
   portfolio: { id, name: "Release portfolio" }, projects: [{ id: "p", name: "Project" }, { id: "other", name: "A different project" }],
@@ -347,7 +352,7 @@ it("shows already confirmed linked work and retries using the same bounded, unca
     expect(root.textContent).toContain("This view checks at most the first 8 portfolios.");
     expect(root.textContent).not.toContain("Unconfirmed portfolio link");
     expect(root.textContent).not.toContain("Recovered portfolio link");
-    const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry linked work")!;
+    const retry = must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry linked work"), "retry");
     available = true;
     await act(() => { retry.click(); retry.click(); });
     await vi.waitFor(() => expect(root.textContent).toContain("Recovered portfolio link"));

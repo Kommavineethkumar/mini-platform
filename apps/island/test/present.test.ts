@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PresentedActivity } from "@mini/sdk/island";
-import { DOCK, VOICE_KEY, clampVisible, describe as describeActivity, dockSize, escapeAction, needsTick, pill, split, wantedMode } from "../src/model/present";
+import { CARD_ROWS, DOCK, VOICE_KEY, cardRows, clampVisible, describe as describeActivity, dockSize, escapeAction, needsTick, percentOnly, pill, rowEnd, split, wantedMode } from "../src/model/present";
 
 const a = (id: string, o: Partial<PresentedActivity> = {}): PresentedActivity => ({ key: `app/${id}`, appId: "app", appName: "App", id, kind: "progress", title: id, priority: "normal", stale: false, seq: 1, ...o } as PresentedActivity);
 
@@ -45,6 +45,32 @@ describe("what a pill says", () => {
     expect(needsTick([a("t", { kind: "timer", endsAt: 5 })])).toBe(true);
     expect(needsTick([a("t", { kind: "timer", endsAt: 5, endedAt: 1 })])).toBe(false);
     expect(needsTick([a("r", { kind: "recording", startedAt: 1 })])).toBe(true);
+  });
+});
+
+describe("the card at rest", () => {
+  const now = 100_000;
+  it("shows the first rows and counts the rest behind \"Show n more\"", () => {
+    const eight = Array.from({ length: 8 }, (_, i) => a(`r${i}`));
+    expect(CARD_ROWS).toBe(6);
+    expect(cardRows(eight, false).rows.map((x) => x.id)).toEqual(["r0", "r1", "r2", "r3", "r4", "r5"]);
+    expect(cardRows(eight, false).hidden).toBe(2);
+    expect(cardRows(eight, true)).toMatchObject({ hidden: 0 });
+    expect(cardRows(eight, true).rows).toHaveLength(8);
+    expect(cardRows(eight.slice(0, 6), false)).toMatchObject({ hidden: 0 });
+    expect(cardRows([], false)).toEqual({ rows: [], hidden: 0 });
+  });
+  it("says a bare percentage once (the bar), and keeps every other end text", () => {
+    const pct = pill(a("p", { progress: 0.42 }), now);
+    const count = pill(a("c", { compact: { text: "3 of 9" }, progress: 0.3 }), now);
+    expect(percentOnly(pct)).toBe(true);
+    expect(percentOnly(count)).toBe(false);
+    expect(percentOnly(pill(a("t", { kind: "timer", endsAt: now + 65_000 }), now))).toBe(false);
+    expect(rowEnd(pct)).toBe("");
+    expect(rowEnd(count)).toBe("3 of 9");
+    expect(rowEnd(pill(a("s", { stale: true, progress: 0.5 }), now))).toBe("Out of date");
+    expect(rowEnd(pill(a("t", { kind: "timer", endsAt: now + 65_000 }), now))).toBe("1:05");
+    expect(rowEnd(pill(a("e", { endedAt: 1, progress: 1 }), now))).toBe("");
   });
 });
 

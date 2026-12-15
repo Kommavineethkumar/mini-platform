@@ -69,6 +69,17 @@ describe("Checkbox and Radio", () => {
     expect(l.classList.contains("disabled")).toBe(true); expect(l.style.opacity).toBe("");
     expect(body(".mini-check.disabled")).toMatch(/opacity:\s*var\(--op-disabled\)/);
   });
+  it("a disabled radio marks its label, disables its input and uses the token", () => {
+    const l = present(mount(<Radio checked={false} label="a" disabled />).container.querySelector<HTMLElement>("label"));
+    expect(l.classList.contains("disabled")).toBe(true); expect(l.style.opacity).toBe("");
+    expect(present(l.querySelector<HTMLInputElement>('input[type="radio"]')).disabled).toBe(true);
+    expect(body(".mini-radio.disabled")).toMatch(/opacity:\s*var\(--op-disabled\)/);
+  });
+  it("an enabled radio is not marked disabled", () => {
+    const l = present(mount(<Radio checked={false} label="a" />).container.querySelector<HTMLElement>("label"));
+    expect(l.classList.contains("disabled")).toBe(false);
+    expect(present(l.querySelector<HTMLInputElement>("input")).disabled).toBe(false);
+  });
   it("an enabled checkbox is not marked disabled", () => {
     const l = present(mount(<Checkbox checked={false} label="a" />).container.querySelector("label"));
     expect(l.classList.contains("disabled")).toBe(false);

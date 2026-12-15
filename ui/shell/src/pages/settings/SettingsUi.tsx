@@ -1,7 +1,7 @@
-import { createContext, type ComponentChildren } from "preact";
-import { useContext, useEffect, useState } from "preact/hooks";
+import { createContext, type ComponentChildren, type JSX } from "preact";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
-import { Icon, IconButton, MenuItem, Popover, textPx } from "@mini/kit";
+import { Icon, IconButton, MenuItem, Popover, reducedMotion, textPx } from "@mini/kit";
 import "./settingsUi.css";
 
 /**
@@ -53,7 +53,7 @@ export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] 
   const [at, setAt] = useState<{ x: number; y: number } | undefined>();
   return (
     <>
-      <IconButton icon="more" label={label} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt({ x: Math.max(8, r.right - 180), y: r.bottom + 4 }); }} />
+      <IconButton icon="more" label={label} haspopup="menu" expanded={!!at} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt({ x: Math.max(8, r.right - 180), y: r.bottom + 4 }); }} />
       {at && (
         <Popover x={at.x} y={at.y} width={180} label={label} onClose={() => setAt(undefined)}>
           {(typeof items === "function" ? items() : items).map((i) => <MenuItem icon={i.icon} danger={i.danger} onClick={() => { setAt(undefined); i.run(); }}>{i.text}</MenuItem>)}
@@ -63,28 +63,94 @@ export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] 
   );
 }
 
-/** Card with a lead icon used by selectable options (agent mode, onboarding choices). */
-export function Choice({ selected, onClick, title, sub, lead, name, disabled }: { selected: boolean; onClick: () => void; title: ComponentChildren; sub?: ComponentChildren; lead?: ComponentChildren; name?: string; disabled?: boolean }) {
+/**
+ * Card with a lead icon used by selectable options (agent mode, onboarding choices): a `role="radio"` button whose look
+ * (ring, dot, forced-colours outline) is `.set-choice` in settingsUi.css. Put the cards of one question in a `ChoiceGroup`,
+ * which makes them one Tab stop with arrow keys between them. `tabIndex` is only for a Choice used on its own; without
+ * it a lone card is its own Tab stop, as any button.
+ */
+export function Choice({ selected, onClick, title, sub, lead, name, disabled, tabIndex }: { selected: boolean; onClick: () => void; title: ComponentChildren; sub?: ComponentChildren; lead?: ComponentChildren; name?: string; disabled?: boolean; tabIndex?: number }) {
   return (
-    <button type="button" role="radio" aria-checked={selected} onClick={onClick} data-name={name} disabled={disabled}
-      style={{ opacity: disabled ? "var(--op-disabled)" : undefined, display: "flex", gap: "var(--sp-25)", alignItems: "flex-start", textAlign: "left", padding: "var(--sp-3) var(--sp-35)", border: 0, borderRadius: "var(--r-xl)", background: "var(--raised)", boxShadow: selected ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : "var(--card-shadow)", width: "100%", transition: "box-shadow var(--dur-fast) var(--ease)" }}>
+    <button type="button" role="radio" class="set-choice" aria-checked={selected} data-selected={selected ? "" : undefined} onClick={onClick} data-name={name} disabled={disabled} tabIndex={tabIndex}>
       {lead}
-      <span style={{ flex: 1, minWidth: 0 }}>
-        <span style={{ display: "block", fontSize: textPx(13.5), fontWeight: "var(--fw-semibold)" }}>{title}</span>
-        {sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{sub}</span>}
+      <span class="set-choice-tx">
+        <span class="set-choice-t">{title}</span>
+        {sub && <span class="set-choice-s muted">{sub}</span>}
       </span>
-      <span aria-hidden="true" style={{ width: 16, height: 16, flex: "none", borderRadius: "var(--r-round)", marginTop: "var(--sp-05)", boxShadow: `inset 0 0 0 ${selected ? "5px var(--accent)" : "1.5px var(--hair3)"}`, transition: "box-shadow var(--dur-base) var(--ease)" }} />
+      <span class="set-choice-dot" aria-hidden="true" />
     </button>
   );
+}
+
+const RADIO = '[role="radio"]';
+/** The radios of `group` itself, in order, leaving out those of a radio group nested inside it. */
+const radiosOf = (group: HTMLElement) => [...group.querySelectorAll<HTMLElement>(RADIO)].filter((r) => r.closest('[role="radiogroup"]') === group);
+/** A radio that can be pressed now: not disabled by itself or by a disabled fieldset around it (a locked setting). */
+const pressable = (r: HTMLElement) => !r.matches(":disabled") && r.getAttribute("aria-disabled") !== "true";
+const checked = (r: HTMLElement) => r.getAttribute("aria-checked") === "true";
+
+/** Where a key moves in a radio group: the next or previous card, the first, the last, or nowhere (any other key). */
+export function choiceStep(key: string): 1 | -1 | "first" | "last" | 0 {
+  if (key === "ArrowDown" || key === "ArrowRight") return 1;
+  if (key === "ArrowUp" || key === "ArrowLeft") return -1;
+  return key === "Home" ? "first" : key === "End" ? "last" : 0;
+}
+
+/**
+ * The radio group around a question's `Choice` cards (ARIA radio group pattern). The cards are ONE Tab stop: the chosen
+ * card, else the first that can be pressed. ArrowDown / ArrowRight and ArrowUp / ArrowLeft move to the next and previous
+ * card (wrapping), Home and End to the first and last, skipping disabled cards. By default the move also chooses the card,
+ * by pressing it, so its own `onClick` (and any side effect in it) runs exactly as for a click. `selectOnMove={false}` is
+ * for choices that apply at once with a cost (a save, a question): the arrows then only move focus, and Space or Return
+ * chooses, as in the kit's SubNav.
+ */
+export function ChoiceGroup({ label, selectOnMove = true, style, children }: { label: string; selectOnMove?: boolean; style?: JSX.CSSProperties; children?: ComponentChildren }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // The roving Tab stop follows the cards after every draw: which card is chosen, and which can be pressed, are the
+  // cards' own props, so the group reads them from the cards rather than keeping a second copy.
+  useLayoutEffect(() => {
+    const group = ref.current;
+    if (!group) return;
+    const radios = radiosOf(group);
+    const live = radios.filter(pressable);
+    const stop = live.find(checked) ?? live[0];
+    for (const r of radios) r.tabIndex = r === stop ? 0 : -1;
+  });
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
+    const step = choiceStep(e.key);
+    const group = e.currentTarget as HTMLElement;
+    const target = e.target instanceof HTMLElement ? e.target : null;
+    const on = target?.closest<HTMLElement>(RADIO);
+    // Keys from anything else inside the group (a field a card reveals) are that thing's own.
+    if (!step || (target !== group && (!on || on.closest('[role="radiogroup"]') !== group))) return;
+    const live = radiosOf(group).filter(pressable);
+    if (!live.length) return;
+    // From the focused card, else the chosen one (a key on the group itself); with neither, ArrowDown starts at the top.
+    const from = on && live.includes(on) ? on : live.find(checked);
+    const at = from ? live.indexOf(from) : -1;
+    const next = step === "first" ? live[0] : step === "last" ? live[live.length - 1]
+      : at < 0 ? live[step === 1 ? 0 : live.length - 1] : live[(at + step + live.length) % live.length];
+    if (!next) return;
+    e.preventDefault();
+    if (selectOnMove && !checked(next)) next.click();
+    next.focus();
+  };
+  return <div ref={ref} role="radiogroup" aria-label={label} style={style} onKeyDown={onKeyDown}>{children}</div>;
 }
 
 // ---------------------------------------------------------------- groups and rows (the settings revamp)
 
 /** A card of related settings, with an optional title and one line under it. Replaces the inline card styles each section repeated. */
 export function SettingGroup({ title, sub, id, flush, children, ...rest }: { title?: ComponentChildren; sub?: ComponentChildren; id?: string; flush?: boolean; children?: ComponentChildren; "data-testid"?: string }) {
+  const uid = useId();
+  const titleId = `set-group-t-${uid}`, subId = `set-group-s-${uid}`;
+  // A titled card is a named group whose title is a heading (under the page's h1 and a part's h2), so a screen reader can
+  // jump between cards and hears which card a row belongs to. An untitled card is only a box: no group, no extra noise.
+  const named = title ? { role: "group" as const, "aria-labelledby": titleId, "aria-describedby": sub ? subId : undefined } : {};
   return (
-    <div class="set-group" data-setting={id} data-flush={flush ? "" : undefined} data-testid={rest["data-testid"]}>
-      {(title || sub) && <div class="set-group-head">{title && <div class="t">{title}</div>}{sub && <div class="s">{sub}</div>}</div>}
+    <div class="set-group" data-setting={id} data-flush={flush ? "" : undefined} data-testid={rest["data-testid"]} {...named}>
+      {(title || sub) && <div class="set-group-head">{title && <h3 class="t" id={titleId}>{title}</h3>}{sub && <div class="s" id={subId}>{sub}</div>}</div>}
       {children}
     </div>
   );
@@ -166,14 +232,29 @@ export function settingEl(id: string, root: ParentNode = document): HTMLElement 
   return root.querySelector<HTMLElement>(`[data-setting="${id.replace(/["\\]/g, "")}"]`);
 }
 
-/** Scroll a setting into view and flash it, so the eye finds it. Returns false when this section has no such row. */
-export function focusSetting(id: string, root: ParentNode = document, ms = 1800): boolean {
+/** What a jump to a setting does besides scroll and flash: how long the flash lasts, and whether the keyboard goes there too. */
+export type FocusSettingOptions = {
+  ms?: number;
+  /** Also move focus to the row's first control (a search pick: the keyboard follows the eye). Off for links and routes,
+   *  which only show the row. */
+  focus?: boolean;
+};
+
+/** The first control a person would use in a setting's row or card: the "?" tip and roving radios off the Tab order are skipped. */
+const CONTROL = 'button:not(:disabled):not(.set-help-btn):not([tabindex="-1"]), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Scroll a setting into view and flash it, so the eye finds it (smoothly, unless motion is reduced). With `focus`, the
+ * keyboard lands on its first control as well. Returns false when this section has no such row.
+ */
+export function focusSetting(id: string, root: ParentNode = document, { ms = 1800, focus = false }: FocusSettingOptions = {}): boolean {
   const el = settingEl(id, root);
   if (!el) return false;
   // Simple first: a row may sit inside a closed "More options" disclosure. Open every one around it, so a search hit or a
   // link always lands on something the person can see.
   for (let d = el.closest("details"); d; d = d.parentElement?.closest("details") ?? null) d.open = true;
-  el.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  el.scrollIntoView?.({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+  if (focus) el.querySelector<HTMLElement>(CONTROL)?.focus({ preventScroll: true });
   el.classList.remove("set-flash");
   void el.offsetWidth; // restart the animation when the same row is found twice
   el.classList.add("set-flash");
@@ -182,10 +263,10 @@ export function focusSetting(id: string, root: ParentNode = document, ms = 1800)
 }
 
 /** `focusSetting` for a row that is not on the page yet (the section is still loading): look again every `every` ms, up to `tries` times. Returns the cancel. */
-export function focusSettingSoon(id: string, root: ParentNode = document, tries = 30, every = 100): () => void {
+export function focusSettingSoon(id: string, root: ParentNode = document, { tries = 30, every = 100, focus = false }: { tries?: number; every?: number; focus?: boolean } = {}): () => void {
   let n = 0;
   let t: ReturnType<typeof setTimeout> | undefined;
-  const look = () => { if (focusSetting(id, root) || ++n >= tries) return; t = setTimeout(look, every); };
+  const look = () => { if (focusSetting(id, root, { focus }) || ++n >= tries) return; t = setTimeout(look, every); };
   t = setTimeout(look, 0);
   return () => clearTimeout(t);
 }

@@ -8,6 +8,7 @@ import { apps, paletteOpen } from "../state/store";
 import { clipboardHistory } from "../state/desktopBridge";
 import { Palette, optionId } from "./Palette";
 import { Launcher, launcherOptionId } from "./Launcher";
+import { must } from "../testSupport";
 
 const ACTIONS = [
   { id: "browser.tabs.list.v1", appId: "dev.mini.browser", appName: "Browser", title: "List tabs", sideEffect: "none", input: { type: "object", properties: {} } },
@@ -160,7 +161,7 @@ describe("palette", () => {
 });
 
 describe("launcher", () => {
-  it("is a combobox that points at the app Return opens", async () => {
+  it("is a combobox that names the app Return opens", async () => {
     apps.value = [
       { id: "dev.mini.notes", enabled: true, scope: { kind: "local" }, manifest: { name: "Notes", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: "Notes", slots: ["pane"] }] } },
       { id: "dev.mini.terminal", enabled: true, scope: { kind: "local" }, manifest: { name: "Terminal", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: "Terminal", slots: ["pane"] }] } },
@@ -172,8 +173,10 @@ describe("launcher", () => {
     expect(f.getAttribute("aria-expanded")).toBe("true");
     expect(f.hasAttribute("aria-activedescendant")).toBe(false);
     await type("term");
-    expect(f.getAttribute("aria-activedescendant")).toBe(launcherOptionId("dev.mini.terminal"));
+    // Focus stays in the field: Return's target is marked on the row and spoken by the live line, not pointed at.
+    expect(f.hasAttribute("aria-activedescendant")).toBe(false);
     expect(root.querySelector(`#${CSS.escape(launcherOptionId("dev.mini.terminal"))}`)).not.toBeNull();
-    expect(root.querySelector('[aria-live="polite"]')!.textContent).toBe("1 app matches");
+    expect(root.querySelector('.lc-row[data-default]')?.getAttribute("data-app")).toBe("dev.mini.terminal");
+    expect(must(root.querySelector('[aria-live="polite"]'), "live region").textContent).toBe("1 app matches. Return opens Terminal.");
   });
 });

@@ -59,6 +59,10 @@
   --sb-accent: var(--sys-accent, #0a84ff);
   --sb-red: var(--badge-red, #ff453a);
 }
+/* Increase Contrast (the system setting or Mini's own): the selected row's keyline goes from a half pixel to a full
+   hairline in --sel-strong-line, which the kit raises to --hair3 in both contrast blocks. */
+@media (prefers-contrast: more) { :root .sidebar { --sb-selshadow: inset 0 0 0 1px var(--sel-strong-line); } }
+:root[data-contrast="more"] .sidebar { --sb-selshadow: inset 0 0 0 1px var(--sel-strong-line); }
 .sidebar, .sidebar *, .sidebar *::before, .sidebar *::after { box-sizing: border-box; }
 /* The desktop window provides vibrancy on macOS; docked tint washes the entire continuous .shell plane (styles.css),
    so .sidebar::before only tints the floating slide-over .sheet. */
@@ -114,6 +118,8 @@
 .sb-badge { position: absolute; top: -2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4.5px; box-sizing: border-box; border-radius: var(--c-badge-r, var(--r-md)); background: var(--sb-red); color: var(--on-badge, #fff); font-size: var(--fs-meta); font-weight: var(--fw-semibold); display: grid; place-items: center; box-shadow: 0 0 0 1.5px var(--sb-ring); line-height: 1; }
 
 /* small app buttons (rail, Day and Stacks) */
+/* The rail's app row and pinned layouts are <fieldset>s (named groups): drop the default fieldset frame and min-content width. */
+.app-row, .sb-lays-rail { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 .app-row { display: flex; gap: 3px; justify-content: space-between; }
 .app-btn { position: relative; width: var(--hit, 28px); height: var(--hit, 28px); border: 0; padding: 0; border-radius: var(--r-md); display: flex; align-items: center; justify-content: center; background: transparent; color: var(--sb-label2); flex: none; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .app-btn:hover { background: var(--sb-fill2); color: var(--sb-label); }
@@ -138,7 +144,7 @@
 .sidebar .sb-tidy:active { box-shadow: inset 0 0 0 var(--bw) var(--agent-line); }
 .sb-r { flex: 1; min-width: 0; align-self: stretch; border: 0; background: transparent; padding: 0 var(--sp-1) 0 calc(8px + var(--l) * 16px); display: flex; align-items: center; gap: var(--sp-3); text-align: left; border-radius: var(--r-md); color: inherit; }
 /* Row title: 14px at about 62% ink, one line, clipped with a soft right-edge fade in place of an ellipsis; the selected row reads at full ink. */
-.sb-r .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: clip; white-space: nowrap; font-size: var(--fs-body); font-weight: var(--fw-regular); color: color-mix(in srgb, var(--sb-label) 62%, transparent); -webkit-mask-image: linear-gradient(to right, var(--ink, black) calc(100% - var(--sp-5)), transparent); mask-image: linear-gradient(to right, var(--ink, black) calc(100% - var(--sp-5)), transparent); }
+.sb-r .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: clip; white-space: nowrap; unicode-bidi: plaintext; font-size: var(--fs-body); font-weight: var(--fw-regular); color: color-mix(in srgb, var(--sb-label) 62%, transparent); -webkit-mask-image: linear-gradient(to right, var(--ink, black) calc(100% - var(--sp-5)), transparent); mask-image: linear-gradient(to right, var(--ink, black) calc(100% - var(--sp-5)), transparent); }
 .sb-r .sb-sub { flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sb-label2); font-size: var(--fs-meta); }
 /* Agent presence (TAB-22, state/agentRow.ts): a live line under the title with the step the run is on, and a "Needs you" ring
    while the run waits on the person. Kit tokens only; the ring's ping stops under reduced motion. */
@@ -180,6 +186,10 @@
 .dark .sb-fb, .mini.dark .sb-fb { background: var(--agent); --on-fb: var(--on-upd-tip); }
 .sb-fb svg { width: 7px !important; height: 7px !important; }
 .sb-disc { position: absolute; left: calc(var(--l) * 16px - 6px); top: 50%; transform: translateY(-50%); width: 14px; height: 16px; border: 0; background: transparent; padding: 0; display: grid; place-items: center; color: var(--sb-label3); z-index: 1; }
+/* The drawn triangle stays 14×16, but the press target reaches the kit's small hit height (24px) above and below and
+   a step further into the row's left gutter. It stops at the row icon on the right (the icon starts where the triangle
+   ends, 8px + level × 16px) and inside the scroller's clip on the left, so it never steals a press from the row. */
+.sb-disc:not(.in)::before { content: ""; position: absolute; inset: calc((100% - var(--hit-sm, 24px)) / 2) 0 calc((100% - var(--hit-sm, 24px)) / 2) calc(-1 * var(--sp-05, 2px)); }
 .sb-disc.in { position: static; transform: none; margin-right: -4px; width: 14px; }
 .sb-disc svg { transition: transform var(--dur-base) var(--ease); }
 .sb-fstack { display: flex; gap: 3px; flex: none; }
@@ -390,7 +400,7 @@
    24 px rather than cover the app button it sits on: the same update is a full-size button in the Library and the app's settings. */
 .upd-btn::before { content: ""; position: absolute; inset: -4px; border-radius: var(--r-round); }
 .upd-btn:hover { transform: scale(1.12); }
-.upd-btn:focus-visible { outline: 2px solid var(--sys-accent, #2f6fed); outline-offset: 2px; }
+.upd-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .upd-btn[data-state="error"] { background: var(--danger, #c8372d); }
 /* Needs review (What it can touch lab): the update asks for more access, so the icon takes amber, the colour for "needs you". */
 .upd-btn[data-needs="review"] { background: var(--warn-wash); color: var(--warn-ink); box-shadow: inset 0 0 0 1px var(--warn-ink); }

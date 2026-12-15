@@ -1,6 +1,6 @@
 // The board view: everything Canvas puts on screen, laid out from what `App` hands it. Nothing here
 // holds board state or talks to the room; it is the markup and the few helpers only the markup uses.
-import type { JSX, RefObject } from "preact";
+import { Fragment, type JSX, type RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type MutableRef, type StateUpdater } from "preact/hooks";
 import type { SurfaceState, SurfaceView } from "@mini/types/oneSurface";
 import type { BoardBotsView } from "./useBoardBots";
@@ -34,7 +34,9 @@ import type { Layout } from "./spatial";
 import { placeBoard, } from "./usePins";
 import type { Tool } from "./tools";
 import { tidyTargets } from "./align";
-import { TidyBar, type TidyAction } from "./Tidy";
+import type { TidyAction } from "./Tidy";
+import { ArrangeMenu, BoardMoreMenu, ShapePicker, type MoreRow } from "./boardMenus";
+import { MENU_SHORTCUT } from "./navigation";
 import { AnnotateLayer } from "./AnnotateLayer";
 import { ExportMenu } from "./ExportMenu";
 import { COLLAB_LIMITS } from "@mini/types";
@@ -53,7 +55,12 @@ function workshopPeople(me: { id: string; name: string }, peers: readonly { id: 
 }
 
 const TOOLS = TOOL_ENTRIES;
-const INSPECT_LABEL = "Inspect: edit the selected shape and comment on it";
+/** The tools that are always a tab; every other shape waits in the shape picker, and the last one used is a tab too. */
+const TAB_TOOLS: readonly Tool[] = ["select", "text", "sticky", "connector"];
+// Frame holds other shapes rather than being one, so it ends the list.
+const SHAPE_TOOLS = TOOLS.filter((t) => !TAB_TOOLS.includes(t.value)).sort((a, b) => Number(a.value === "frame") - Number(b.value === "frame"));
+/** The shape tab before any shape is picked: Rectangle. */
+const FIRST_SHAPE = SHAPE_TOOLS[0];
 /** A layer row: a text shape by its first line, anything else by its kind (a kind this build does not know by its stored name). */
 const layerName = (s: Shape) => { const t = s.kind === "text" ? textOf(s)?.trim() : ""; return t ? `Text: ${(t.split("\n")[0] ?? "").slice(0, 40)}` : kindName(s.kind); };
 
@@ -201,6 +208,17 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   useEffect(() => mini.onActive?.(setShown), []);
   const composingText = useRef<HTMLTextAreaElement | null>(null);
   const chatCloseRequest = useRef<() => void>();
+  // The shape tab shows the shape tool in use, else the last one used (a key or the picker can choose any of them).
+  const lastShape = useRef(FIRST_SHAPE);
+  const [allNotes, setAllNotes] = useState(false);
+  const inUse = SHAPE_TOOLS.find((t) => t.value === tool);
+  if (inUse) lastShape.current = inUse;
+  const tabs = TOOLS.filter((t) => TAB_TOOLS.includes(t.value) || t === lastShape.current);
+  const toggleWorkshop = () => {
+    if (!workshopOpen) setWorkshopOpen(true);
+    else if (workshopCloseRequest.current) workshopCloseRequest.current(() => setWorkshopOpen(false));
+    else setWorkshopOpen(false);
+  };
   const toggleChat = () => {
     if (chatOpen && chatCloseRequest.current) chatCloseRequest.current();
     else setChatOpen(!chatOpen);
@@ -264,111 +282,125 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     if (next) next.focus(); else canvasRef.current?.focus({ preventScroll: true });
   });
 
+  // The notes under the toolbar share one slot, most urgent first; the rest wait behind "Show N more notes".
+  const notes: { key: string; node: JSX.Element }[] = [];
+  if (error) notes.push({ key: "error", node: <><ErrorNote error={error} />{retryOpen && <Button size="sm" onClick={retryOpen}>Retry canvas</Button>}</> });
+  if (incomplete) notes.push({ key: "incomplete", node: (
+    <div class="cap-note" role="alert" data-mini-region="save-note" data-mini-region-label="Incomplete edit">
+      <span>Confirmed {incomplete.confirmed} of {incomplete.confirmed + incomplete.missing.length} changes. Only confirmed changes are in the undo history. Check the board before continuing.</span>
+      <Button size="sm" kind="ghost" onClick={() => setIncomplete(null)}>Dismiss</Button>
+      <details>
+        <summary>Unconfirmed shapes ({incomplete.missing.length})</summary>
+        <div style={{ maxHeight: "6rem", overflow: "auto" }}>
+          {incomplete.missing.map((id, i) => <Fragment key={id}>{i > 0 && ", "}<span title={id}>{shapeName(store.current.doc.get(id))}</span></Fragment>)}
+        </div>
+      </details>
+    </div>
+  ) });
+  for (const [i, copy] of textConflicts.entries()) notes.push({ key: `text-${copy.id}`, node: (
+    <section class="cap-note" aria-label={textConflicts.length > 1 ? `Unsaved shape edit ${i + 1}` : "Unsaved shape edit"}>
+      <p role="alert">{copy.reason === "removed"
+        ? "Someone removed this shape while you were editing. Your text was not added to the board."
+        : copy.reason === "unconfirmed" ? "Mini could not confirm that this text was added to the board. Your copy is kept here."
+          : "Someone changed this shape’s text while you were editing. Your text was not added to the board."}</p>
+      <textarea class="inp" aria-label="Your unsaved shape text" rows={2} value={copy.text} readOnly />
+      <Button size="sm" kind="ghost" onClick={copy.dismiss}>Dismiss unsaved text</Button>
+    </section>
+  ) });
+  if (cap.state !== "ok") notes.push({ key: "limit", node: (
+    <p class="cap-note" role="status" data-mini-region="limit-note" data-mini-region-label="Limit note">
+      {cap.state === "full" ? fullMessage(cap.max) : `This canvas holds ${count} of ${cap.max} shapes and connectors. Start another canvas for more.`}
+    </p>
+  ) });
+  if (surf.on && selectedLink && (selectedLink.elsewhere.length > 0 || selectedLink.pending)) notes.push({ key: "also-on", node: (
+    <fieldset class="surface-strip" aria-label="Where else this sticky lives" data-mini-region="surface" data-mini-region-label="Also on">
+      <span>{alsoOnLine(selectedLink) || (selectedLink.pending ? `On its way to ${selectedLink.pending.appName}…` : "")}</span>
+      {selectedLink.elsewhere.map((e) => <Button key={e.app} size="sm" kind="ghost" onClick={() => surfaceApi()?.open(selectedLink.id, e.app)}>{openLabel(e)}</Button>)}
+      {!readOnly && !selectedLink.pending && canPutHere() && surfaceTargets(CANVAS_APP, selectedLink, [NOTES_APP]).filter((t) => !t.where && !t.pending).map((t) => (
+        <Button key={t.app} size="sm" kind="ghost" icon="note" onClick={putInNotes} title="The same sticky as a note in Notes on this device, not a copy: edit it in either place">{t.put}</Button>
+      ))}
+      <span class="grow" />
+      {!readOnly && <Button size="sm" kind="ghost" onClick={separateSticky} title="This sticky and the other places keep their words and stop following each other">Make a separate copy</Button>}
+    </fieldset>
+  ) });
+  if (surf.on && selectedSticky && !(selectedLink && (selectedLink.elsewhere.length > 0 || selectedLink.pending)) && !readOnly && canPutHere()) notes.push({ key: "show-elsewhere", node: (
+    <fieldset class="surface-strip" aria-label="Show this sticky elsewhere" data-mini-region="surface" data-mini-region-label="Show elsewhere">
+      <span class="grow" />
+      {surfaceTargets(CANVAS_APP, undefined, [NOTES_APP]).map((t) => (
+        <Button key={t.app} size="sm" kind="ghost" icon="note" onClick={putInNotes} title="The same sticky as a note in Notes on this device, not a copy: edit it in either place">{t.put}</Button>
+      ))}
+    </fieldset>
+  ) });
+
+  // The More menu: what a person reaches for now and then, each row only when it applies. The rest waits behind "More…".
+  const moreDaily: MoreRow[] = [];
+  if (nav.canPresent) moreDaily.push({ label: "Present frames as slides", icon: "play", run: nav.startPresent });
+  if (!readOnly) moreDaily.push({ label: "New mind map", icon: "plus", run: mind.start });
+  if (diagram.shown) moreDaily.push({ label: "Describe a diagram", icon: "wand", run: diagram.open });
+  moreDaily.push({ label: "Layers", icon: "layers", check: layersOpen, run: () => setLayersOpen(!layersOpen) });
+  if (chat.status !== "off") moreDaily.push({ label: "Chat", icon: "users", check: chatOpen, sub: chat.unread > 0 && !chatOpen ? `${chat.unread} unread` : undefined, run: toggleChat });
+  if (team) moreDaily.push({ label: "Workshop", icon: "list", check: workshopOpen, run: toggleWorkshop });
+  if (reviewOn && room) moreDaily.push({ label: "Inspect", icon: "edit", check: reviewOpen, run: () => setReviewOpen(!reviewOpen) });
+  const moreRest: MoreRow[] = [
+    { label: "Zoom in", icon: "plus", run: () => zoomBy(1.25) },
+    { label: "Zoom out", icon: "minus", run: () => zoomBy(1 / 1.25) },
+    { label: "Board history", icon: "history", disabled: !past.available, run: past.show },
+  ];
+  const toggleCommenting = () => { setCommenting(!commenting); setComposeFor(null); };
+  if (canAnnotate) moreRest.push({ label: "Comment for the Agent", icon: "agent", check: commenting, run: toggleCommenting });
+  if (placeBoard(room) && kv) moreRest.push({ label: "Pin this board", icon: "bookmark", check: pinnedNow, run: () => void togglePin() });
+
   return (
     <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined} data-presenting={nav.presenting ? "" : undefined}>
       <header class="bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
-        {!readOnly && <Segmented label="Tool" items={TOOLS.map((t) => ({ value: t.value, label: <span title={`${t.label} (${t.key.toUpperCase()})`}>{t.label}</span> }))} value={tool} onChange={(t) => setTool(t)} />}
-        {diagram.shown && <IconButton icon="wand" label="Describe a diagram" title="Describe a diagram for your model to draw" onClick={diagram.open} />}
-        {canAnnotate && <IconButton icon="agent" label="Comment for the Agent" title="Comment for the Agent (C on a selected shape)" pressed={commenting}
-          onClick={() => { setCommenting(!commenting); setComposeFor(null); }} />}
+        {!readOnly && <Segmented label="Tool" items={tabs.map((t) => ({ value: t.value, label: <span title={`${t.label} (${t.key.toUpperCase()})`}>{t.label}</span> }))} value={tool} onChange={(t) => setTool(t)} />}
+        {!readOnly && <ShapePicker tool={tool} shapes={SHAPE_TOOLS} onPick={setTool} />}
+        {/* While the mode is on, its button stays in the bar so it can be turned off in one step; at rest it lives in More. */}
+        {canAnnotate && commenting && <IconButton icon="agent" label="Comment for the Agent" title="Comment for the Agent (C on a selected shape)" pressed onClick={toggleCommenting} />}
+        {hasSel && (
+          <span class="group sel-group">
+            <IconButton icon="trash" label="Delete" onClick={removeSelection} />
+            <ArrangeMenu count={tidyTargets(store.current, selection).length} onOrder={reorderSelection} onTidy={tidy} />
+          </span>
+        )}
+        {canComment && focus && <Button size="sm" kind="ghost" icon="note" label={`Comment on ${frameName(focus)}`} onClick={startComment}>Comment</Button>}
+        {!readOnly && (
+          <span class="group">
+            <Button size="sm" kind="ghost" disabled={!historyLen.undo} onClick={() => travel("undo")}>Undo</Button>
+            {historyLen.redo > 0 && <Button size="sm" kind="ghost" onClick={() => travel("redo")}>Redo</Button>}
+          </span>
+        )}
         <span class="group">
-          <IconButton icon="trash" label="Delete" disabled={!hasSel} onClick={removeSelection} />
-          <IconButton icon="up" label="Bring to front" disabled={!hasSel} onClick={() => reorderSelection("front")} />
-          <IconButton icon="down" label="Send to back" disabled={!hasSel} onClick={() => reorderSelection("back")} />
-          <Button size="sm" kind="ghost" disabled={readOnly || !historyLen.undo} onClick={() => travel("undo")}>Undo</Button>
-          <Button size="sm" kind="ghost" disabled={readOnly || !historyLen.redo} onClick={() => travel("redo")}>Redo</Button>
-        </span>
-        {!readOnly && <TidyBar count={tidyTargets(store.current, selection).length} onAction={tidy} />}
-        <span class="group">
-          <IconButton icon="minus" label="Zoom out" onClick={() => zoomBy(1 / 1.25)} />
           <Button size="sm" kind="ghost" label={`Zoom to fit, now ${Math.round(vp.zoom * 100)}%`} onClick={fit}><span class="num">{Math.round(vp.zoom * 100)}%</span></Button>
-          <IconButton icon="plus" label="Zoom in" onClick={() => zoomBy(1.25)} />
-          <IconButton icon="layers" label="Layers" pressed={layersOpen} onClick={() => setLayersOpen(!layersOpen)} />
-          {!readOnly && <Button size="sm" kind="ghost" icon="plus" label="New mind map" onClick={mind.start}>Mind map</Button>}
           {!unavailable && <ExportMenu room={room} boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} doc={() => store.current.doc} selection={selection} say={sayDone} onCopyMermaid={mermaid.copy}
             palette={() => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null)} />}
-          {placeBoard(room) && kv && <IconButton icon="pin" label="Pin this board" title={pinnedNow ? "Unpin this board" : "Pin this board to the sidebar"} pressed={pinnedNow} active={pinnedNow} onClick={() => void togglePin()} />}
-        </span>
-        <span class="group">
-          {canComment && <Button size="sm" kind="ghost" icon="note" disabled={!focus} label={focus ? `Comment on ${frameName(focus)}` : "Comment on frame: select one frame first"} onClick={startComment}>Comment</Button>}
           {room && (
             <Button size="sm" kind="ghost" icon="pin" pressed={feedbackOpen} label={openThreads ? `Comments, ${openThreads} open` : "Comments"} onClick={toggleFeedback}>
               Comments{openThreads > 0 && <Badge kind="progress">{openThreads}</Badge>}
             </Button>
           )}
-          {reviewOn && room && (
-            <Button size="sm" kind="ghost" icon="edit" pressed={reviewOpen} label={INSPECT_LABEL} onClick={() => setReviewOpen(!reviewOpen)}>Inspect</Button>
-          )}
-          {team && (
-            <Button size="sm" kind="ghost" icon="list" pressed={workshopOpen} label="Workshop" onClick={() => {
-              if (!workshopOpen) setWorkshopOpen(true);
-              else if (workshopCloseRequest.current) workshopCloseRequest.current(() => setWorkshopOpen(false));
-              else setWorkshopOpen(false);
-            }}>Workshop</Button>
-          )}
-          {chat.status !== "off" && (
-            <Button size="sm" kind="ghost" icon="users" pressed={chatOpen} label={chat.unread && !chatOpen ? `Chat, ${chat.unread} unread` : "Chat"} onClick={toggleChat}>
-              Chat{chat.unread > 0 && !chatOpen && <Badge kind="progress">{chat.unread}</Badge>}
+          {chat.status !== "off" && chat.unread > 0 && !chatOpen && (
+            <Button size="sm" kind="ghost" icon="users" pressed={false} label={`Chat, ${chat.unread} unread`} onClick={toggleChat}>
+              Chat<Badge kind="progress">{chat.unread}</Badge>
             </Button>
           )}
         </span>
-        {nav.toolbar}
-        {past.toolbar}
         <span class="grow" />
-        {room && (team ? <Pill kind={status.kind} dot>{status.text}</Pill> : <Pill kind="neutral">On this device</Pill>)}
+        {room && team && (rs.status === "loading" || rs.status === "closed") && <Pill kind={status.kind} dot>{status.text}</Pill>}
         {team && doorwayOn && door.items.length > 0 && <DoorwayStack door={door} anchors={chipAnchors.current} />}
         {team && !doorwayOn && rs.peers.length > 0 && <PresenceStack peers={rs.peers} />}
         {room && <CollabStatusPill compact scope={room.scope} peers={rs.peers} status={rs.status} />}
+        <BoardMoreMenu daily={moreDaily} menu={{ label: "Command menu", icon: "search", shortcut: MENU_SHORTCUT, run: nav.openMenu }} rest={moreRest} />
       </header>
-      <ErrorNote error={error} />
-      {incomplete && (
-        <div class="cap-note" role="alert" data-mini-region="save-note" data-mini-region-label="Incomplete edit">
-          <span>Confirmed {incomplete.confirmed} of {incomplete.confirmed + incomplete.missing.length} changes. Only confirmed changes are in the undo history. Check the board before continuing.</span>
-          <Button size="sm" kind="ghost" onClick={() => setIncomplete(null)}>Dismiss</Button>
-          <details>
-            <summary>Unconfirmed shapes ({incomplete.missing.length})</summary>
-            <div style={{ maxHeight: "6rem", overflow: "auto" }}>{incomplete.missing.join(", ")}</div>
-          </details>
+      {notes.length > 0 && (
+        <div class="canvas-notes" style={allNotes ? { maxHeight: "35vh", overflowY: "auto" } : undefined}>
+          {(allNotes ? notes : notes.slice(0, 1)).map((n) => <Fragment key={n.key}>{n.node}</Fragment>)}
+          {notes.length > 1 && (
+            <Button size="sm" kind="ghost" class="note-more" expanded={allNotes} onClick={() => setAllNotes(!allNotes)}>
+              {allNotes ? "Show fewer notes" : `Show ${notes.length - 1} more ${notes.length === 2 ? "note" : "notes"}`}
+            </Button>
+          )}
         </div>
-      )}
-      {textConflicts.length > 0 && (
-        <div style={{ maxHeight: "35vh", overflowY: "auto" }}>
-          {textConflicts.map((copy, i) => (
-            <section key={copy.id} class="cap-note" aria-label={textConflicts.length > 1 ? `Unsaved shape edit ${i + 1}` : "Unsaved shape edit"}>
-              <p role="alert">{copy.reason === "removed"
-                ? "Someone removed this shape while you were editing. Your text was not added to the board."
-                : copy.reason === "unconfirmed" ? "Mini could not confirm that this text was added to the board. Your copy is kept here."
-                  : "Someone changed this shape’s text while you were editing. Your text was not added to the board."}</p>
-              <textarea class="inp" aria-label="Your unsaved shape text" rows={2} value={copy.text} readOnly />
-              <Button size="sm" kind="ghost" onClick={copy.dismiss}>Dismiss unsaved text</Button>
-            </section>
-          ))}
-        </div>
-      )}
-      {error && retryOpen && <Button size="sm" onClick={retryOpen}>Retry canvas</Button>}
-      {surf.on && selectedLink && (selectedLink.elsewhere.length > 0 || selectedLink.pending) && (
-        <fieldset class="surface-strip" aria-label="Where else this sticky lives" data-mini-region="surface" data-mini-region-label="Also on">
-          <span>{alsoOnLine(selectedLink) || (selectedLink.pending ? `On its way to ${selectedLink.pending.appName}…` : "")}</span>
-          {selectedLink.elsewhere.map((e) => <Button key={e.app} size="sm" kind="ghost" onClick={() => surfaceApi()?.open(selectedLink.id, e.app)}>{openLabel(e)}</Button>)}
-          {!readOnly && !selectedLink.pending && canPutHere() && surfaceTargets(CANVAS_APP, selectedLink, [NOTES_APP]).filter((t) => !t.where && !t.pending).map((t) => (
-            <Button key={t.app} size="sm" kind="ghost" icon="note" onClick={putInNotes} title="The same sticky as a note in Notes on this device, not a copy: edit it in either place">{t.put}</Button>
-          ))}
-          <span class="grow" />
-          {!readOnly && <Button size="sm" kind="ghost" onClick={separateSticky} title="This sticky and the other places keep their words and stop following each other">Make a separate copy</Button>}
-        </fieldset>
-      )}
-      {surf.on && selectedSticky && !(selectedLink && (selectedLink.elsewhere.length > 0 || selectedLink.pending)) && !readOnly && canPutHere() && (
-        <fieldset class="surface-strip" aria-label="Show this sticky elsewhere" data-mini-region="surface" data-mini-region-label="Show elsewhere">
-          <span class="grow" />
-          {surfaceTargets(CANVAS_APP, undefined, [NOTES_APP]).map((t) => (
-            <Button key={t.app} size="sm" kind="ghost" icon="note" onClick={putInNotes} title="The same sticky as a note in Notes on this device, not a copy: edit it in either place">{t.put}</Button>
-          ))}
-        </fieldset>
-      )}
-      {cap.state !== "ok" && (
-        <p class="cap-note" role="status" data-mini-region="limit-note" data-mini-region-label="Limit note">
-          {cap.state === "full" ? fullMessage(cap.max) : `This canvas holds ${count} of ${cap.max} shapes and connectors. Start another canvas for more.`}
-        </p>
       )}
       <div class="main">
         <div ref={stageRef} class="stage" data-mini-region="off">
@@ -434,7 +466,10 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           </>}
         </div>
         {!unavailable && layersOpen && (
-          <LayersList boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} layersRef={layersRef} order={order} selection={selection} store={store} selectLayer={p.selectLayer} />
+          <div class="layers-pane">
+            <div class="layers-head"><span>Layers</span><IconButton icon="x" label="Close layers" onClick={() => setLayersOpen(false)} /></div>
+            <LayersList boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} layersRef={layersRef} order={order} selection={selection} store={store} selectLayer={p.selectLayer} />
+          </div>
         )}
         {chatOpen && chat.status !== "off" && chatMod && <chatMod.ChatPanel key={JSON.stringify([chat.identity, chatDraftKey, draftWorkspace])} chat={chat} peers={rs.peers} readingVisible={!nav.presenting && !past.open && shown}
           draftStorage={kv?.compareExchange && draftWorkspace && chatDraftKey ? { kv, workspace: draftWorkspace, key: chatDraftKey } : undefined}
@@ -464,7 +499,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             }} onClose={(trigger) => {
               setReviewOpen(false);
               if (trigger.ownerDocument.activeElement !== trigger) return;
-              const toggle = trigger.closest(".canvas-app")?.querySelector<HTMLButtonElement>(`button[aria-label="${INSPECT_LABEL}"]`);
+              const toggle = trigger.closest(".canvas-app")?.querySelector<HTMLButtonElement>('.bar button[aria-label="More"]');
               if (toggle?.isConnected) toggle.focus({ preventScroll: true });
             }}>
             {reviewOpen && reviewFrame && nextVersionPanel(reviewFrame)}

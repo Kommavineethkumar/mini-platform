@@ -310,6 +310,11 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .hist-row .lnk .ti { font-weight: 450; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hist-row .lnk .ho { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 .hist-row .lnk .hist-changes { flex: none; margin-left: var(--sp-1); }
+/* A list row's own controls rest hidden and show on hover or keyboard focus. Opacity, not display, so Tab still reaches them;
+   screens without hover always show them. */
+.row-acts { display: flex; align-items: center; gap: var(--sp-1); flex: none; opacity: 0; }
+:is(.hist-row, .dl-row, .bm-folder):is(:hover, :focus-within) .row-acts { opacity: 1; }
+@media (hover: none) { .row-acts { opacity: 1; } }
 .la-hist-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); border: 0; margin: 0 0 var(--sp-1); padding: var(--sp-1) var(--sp-2) var(--sp-1) calc(44px + var(--sp-25) + var(--sp-2)); min-width: 0; font-size: var(--fs-sm); } /* style-ok: lines up with the row's 44px time column */
 .la-hist-q { color: var(--muted); line-height: var(--lh); flex: 1 1 240px; min-width: 0; } /* style-ok: wraps before the buttons get squeezed */
 .la-hist-acts { display: flex; align-items: center; gap: var(--sp-1); flex: none; }

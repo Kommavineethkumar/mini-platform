@@ -1,0 +1,174 @@
+// @vitest-environment happy-dom
+// The calm session: one More in the header, one More per card, quiet lanes, and every moved control still reachable.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { Session } from "../src/Session";
+
+type Snap = Record<string, unknown>;
+const fx = vi.hoisted(() => ({
+  room: undefined as unknown,
+  snap: undefined as unknown as Record<string, unknown>,
+}));
+
+vi.mock("@mini/sdk", async original => ({
+  ...(await original<object>()),
+  mini: {
+    collab: {
+      scope: () => ({ kind: "personal", key: "k", label: { workspace: "k" } }),
+      onScope: () => () => {},
+      room: async () => fx.room,
+    },
+    settings: {},
+    on: () => () => {},
+    ui: { setTitle: () => {} },
+  },
+  liveSession: () => ({
+    snapshot: () => fx.snap,
+    subscribe: () => () => {},
+    close() {},
+    start: vi.fn(async () => ({ ok: true })),
+    spotlight: vi.fn(async () => ({ ok: true })),
+    lookAt: vi.fn(),
+    end: vi.fn(async () => ({ ok: true })),
+    takeOver: vi.fn(async () => ({ ok: true })),
+    passHost: vi.fn(async () => ({ ok: true })),
+    setTimer: vi.fn(async () => ({ ok: true })),
+    clearTimer: vi.fn(async () => ({ ok: true })),
+    raiseHand: vi.fn(() => true),
+    react: vi.fn(() => true),
+  }),
+}));
+
+const me = { id: "me", name: "Rico", hue: null, me: true, host: false, hand: null, reaction: null, focus: null };
+const idle = (): Snap => ({
+  state: null, phase: "idle", people: [me], hands: [], bursts: [],
+  me: { id: "me", name: "Rico", hand: false, host: false },
+  hostHere: false, canStart: true, canControl: false, canTakeOver: false,
+});
+const hosting = (): Snap => ({
+  ...idle(), phase: "live", canStart: false, canControl: true,
+  state: { title: "Offsite ideas", kind: "brainstorm", host: { id: "me", name: "Rico" }, startedAt: 1, endedAt: null, timer: null, spotlight: null },
+  me: { id: "me", name: "Rico", hand: false, host: true },
+});
+
+const by = { id: "me", name: "Rico" };
+const twoCards = () => [
+  { id: "c2", value: { t: "card", text: "Customer day", lane: "ideas", by, at: 1 } },
+  { id: "c1", value: { t: "card", text: "Hack week", lane: "ideas", by, at: 2 } },
+  { id: "v:c1:amy", value: { t: "vote", card: "c1", by: { id: "amy", name: "Amy" }, at: 3 } },
+];
+
+function fakeRoom(entries: unknown[]) {
+  return {
+    scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by },
+    status: "ready", readOnly: false,
+    entries: () => entries, arrangement: () => ({}), presence: () => [], subscribe: () => () => {},
+    get: () => undefined, close: vi.fn(),
+    patch: vi.fn(async () => {}), batch: vi.fn(async () => {}), update: vi.fn(async () => {}),
+  };
+}
+
+let root: HTMLDivElement;
+beforeEach(() => { root = document.body.appendChild(document.createElement("div")); fx.snap = idle(); });
+afterEach(async () => {
+  await act(() => render(null, root));
+  root.remove();
+  for (const n of document.body.querySelectorAll("[role=menu]")) n.remove();
+});
+
+async function open(entries: unknown[] = twoCards()) {
+  const room = fakeRoom(entries);
+  fx.room = room;
+  await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  return room;
+}
+
+const named = (scope: ParentNode, name: string) => [...scope.querySelectorAll<HTMLElement>("button")]
+  .find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === name);
+const header = () => root.querySelector("header.bar") as HTMLElement;
+const items = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+const item = (name: string) => items().find((i) => i.textContent?.trim() === name);
+const click = (el: Element | null | undefined) => act(() => { expect(el, "element to click").toBeTruthy(); (el as HTMLElement).click(); });
+const card = (text: string) => [...root.querySelectorAll<HTMLElement>(".card")].find((c) => c.querySelector(".card-text")?.textContent === text);
+const cardOf = (text: string) => card(text) ?? root;
+const lane = (title: string) => root.querySelector(`section.lane[aria-label="${title}"]`) as HTMLElement;
+
+it("keeps one More in the header and folds the order, the summary and the people toggle into it", async () => {
+  await open();
+  const buttons = [...header().querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim());
+  expect(buttons.filter((n) => n === "More")).toHaveLength(1);
+  expect(root.querySelector("[role=tab]")).toBeNull();
+  for (const gone of ["Copy summary", "Hide people", "Show people"]) expect(named(root, gone)).toBeUndefined();
+  expect(header().textContent).toContain("Brainstorm · 2 cards");
+
+  await click(named(header(), "More"));
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Oldest first", "Most votes first", "Copy summary", "Show people"]);
+  expect(item("Oldest first")?.getAttribute("aria-current")).toBe("true");
+  expect(root.querySelector(".lane .card .card-text")?.textContent).toBe("Customer day");
+  await click(item("Most votes first"));
+  expect(items()).toHaveLength(0);
+  expect(root.querySelector(".lane .card .card-text")?.textContent).toBe("Hack week");
+});
+
+it("shows people only when asked while alone and idle", async () => {
+  await open();
+  expect(root.querySelector('aside[aria-label="People"]')).toBeNull();
+  await click(named(header(), "More"));
+  await click(item("Show people"));
+  expect(root.querySelector('aside[aria-label="People"]')).not.toBeNull();
+  await click(named(header(), "More"));
+  expect(item("Hide people")).toBeTruthy();
+});
+
+it("keeps move, edit and delete behind each card's More", async () => {
+  const room = await open();
+  expect(root.querySelector("select")).toBeNull();
+  expect(named(root, "Edit Hack week")).toBeUndefined();
+  expect(named(root, "Delete Hack week")).toBeUndefined();
+
+  const more = () => named(cardOf("Customer day"), "More for Customer day");
+  await click(more());
+  expect(more()?.getAttribute("aria-expanded")).toBe("true");
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Edit", "Move to Shortlist", "Move to Decided", "Delete"]);
+  await click(item("Move to Shortlist"));
+  expect(room.patch).toHaveBeenCalledWith("c2", { lane: "shortlist" }, expect.objectContaining({ text: "Customer day" }));
+
+  await click(more());
+  await click(item("Delete"));
+  expect(room.batch).toHaveBeenCalledTimes(1);
+
+  await click(more());
+  await click(item("Edit"));
+  expect(card("Customer day")).toBeUndefined();
+  expect(root.querySelector('input[aria-label="Card text"]')).not.toBeNull();
+});
+
+it("offers to put a card on screen to the host of a running session", async () => {
+  fx.snap = hosting();
+  await open();
+  expect(root.querySelector('aside[aria-label="People"]')).not.toBeNull();
+  await click(named(cardOf("Hack week"), "More for Hack week"));
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Show to everyone", "Edit", "Move to Shortlist", "Move to Decided", "Delete"]);
+});
+
+it("draws an empty lane as its title and its add field", async () => {
+  await open();
+  const shortlist = lane("Shortlist");
+  expect(shortlist.querySelector(".count")).toBeNull();
+  expect(shortlist.textContent).not.toContain("Nothing here yet.");
+  expect(named(shortlist, "Add to the shortlist")).toBeUndefined();
+  const field = shortlist.querySelector('input[aria-label="Add to the shortlist"]') as HTMLInputElement;
+  await act(() => { field.value = "Pilot in March"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(named(shortlist, "Add to the shortlist")).toBeTruthy();
+  expect(lane("Ideas").querySelector(".count")?.textContent).toBe("2");
+});
+
+it("has nothing to sort or copy on an empty board", async () => {
+  await open([]);
+  const readout = header().querySelector(".heading .muted")?.textContent;
+  expect(readout).toBe("Brainstorm");
+  await click(named(header(), "More"));
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Show people"]);
+});

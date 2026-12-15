@@ -6,6 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { InstalledApp } from "@mini/types";
 import type { ViewItem } from "../state/layout";
+import { must } from "../testSupport";
 
 const HOST = "http://127.0.0.1:7410";
 const mk = (id: string, name: string): InstalledApp => ({
@@ -122,7 +123,11 @@ it("the sidebar menu's Show row switches to the full workspace and saves the cho
 
 it("the window menu offers the sidebar and both scopes", async () => {
   const el = await show([item("dev.test.app", "a1")]);
-  await click(el.querySelector('.pop-bar [aria-label="Window options"]')!);
+  const more = must(el.querySelector<HTMLElement>('.pop-bar [aria-label="Window options"]'), "window options");
+  expect(more.getAttribute("aria-haspopup")).toBe("menu");
+  expect(more.getAttribute("aria-expanded")).toBe("false");
+  await click(more);
+  expect(more.getAttribute("aria-expanded")).toBe("true");
   expect(menuItem("Show sidebar")).toBeTruthy();
   expect(menuItem("Sidebar: Current app")).toBeTruthy();
   await click(menuItem("Sidebar: Full workspace")!);

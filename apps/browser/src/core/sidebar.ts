@@ -227,10 +227,10 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
   }
   if (eng && !t.agent) for (const a of engineActions(t, eng)) out.push({ id: a.id, label: a.label });
   if (inspect && !t.sleeping && /^https?:/i.test(t.url)) out.push({ id: "inspect", label: "Inspect page" });
-  out.push({ id: "splitTab", label: "Open in Split Pane" }, { id: "windowTab", label: "Open in New Window" });
+  out.push({ id: "splitTab", label: "Open in split pane" }, { id: "windowTab", label: "Open in new window" });
   // A refused (or never confirmed) request is offered again for the same state; the toggle stays to change one's mind.
   if (mute?.state === "failed") out.push({ id: "retryMute", label: mute.muted ? "Try muting again" : "Try unmuting again" });
-  out.push({ id: t.muted ? "unmute" : "mute", label: t.muted ? "Unmute Tab" : "Mute Tab" });
+  out.push({ id: t.muted ? "unmute" : "mute", label: t.muted ? "Unmute tab" : "Mute tab" });
   // `siteMute` is whether the tab's site is muted; the caller leaves it out for a page with no site, so no row then.
   if (siteMute !== undefined && !t.private && !t.agent) out.push({ id: siteMute ? "unmuteSite" : "muteSite", label: siteMute ? "Unmute this site" : "Mute this site" });
   out.push({ id: "duplicate", label: "Duplicate" });

@@ -7,6 +7,7 @@ import { confirmDlg } from "../../state/store";
 import { RelayDevices } from "./Devices";
 import { RelayPairing } from "./Pairing";
 import type { RelayDevice } from "./model";
+import { must } from "../../testSupport";
 
 let root: HTMLDivElement;
 let devices: RelayDevice[];
@@ -34,6 +35,10 @@ describe("Remembered devices", () => {
     await act(() => render(h(RelayDevices, { sessions: 0 }), root)); await settle();
     expect(root.textContent).toContain("My iPhone"); expect(root.textContent).toContain("Read-only"); expect(root.textContent).toContain("Full access");
     expect(root.textContent).toContain("without a new pairing code");
+    // Last used is a <time> in tabular figures with the full date and time on hover (F9).
+    const used = root.querySelector<HTMLTimeElement>("time.num");
+    expect(used?.dateTime).toBe(new Date(Date.parse("2026-11-16")).toISOString());
+    expect(used?.title).not.toBe("");
     await act(() => button("Forget My iPhone").click()); await settle();
     // Forget asks first, naming the device (SYN-04): nothing is forgotten until it is confirmed.
     expect(confirmDlg.value?.title).toBe("Forget My iPhone?");
@@ -102,6 +107,19 @@ describe("Pairing: remember this device", () => {
     expect(root.textContent).toContain("30 days");
     await act(() => button("Create pairing link").click()); await settle();
     expect(pair).toHaveBeenCalledWith("full", true);
+  });
+
+  it("announces the link once and keeps the per-second countdown out of the live region", async () => {
+    vi.spyOn(api, "pairRelay").mockResolvedValue(grant());
+    await mount();
+    await act(() => button("Create pairing link").click()); await settle();
+    const status = root.querySelector('[role="status"]');
+    expect(status?.textContent).toBe("Pairing link ready. Access: Full.");
+    const countdown = [...root.querySelectorAll('[aria-hidden="true"]')].find((el) => el.textContent?.startsWith("Expires in"));
+    expect(countdown?.textContent).toMatch(/^Expires in \d\d:\d\d$/);
+    expect(countdown?.classList.contains("num")).toBe(true);
+    expect(status?.contains(must(countdown, "countdown"))).toBe(false);
+    expect(root.querySelector(".sr-only")?.textContent).toBe("Link expires in 5 min.");
   });
 
   it("drops a link already shown when the option changes, so its grant never disagrees with the screen", async () => {

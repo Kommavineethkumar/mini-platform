@@ -80,7 +80,7 @@ export function LensPanel({ tab, onDone, onMore }: { tab: LensTab; onDone(): voi
         <Checkbox checked={!!view.remembered} disabled={!site.can} onChange={(on) => void rememberSite(tab, on).catch(report)}
           label={host ? `Always open ${host} in ${view.name}` : "Always open this site in this engine"} sub={site.can ? undefined : site.note} />
       </div>
-      <div class="lens-foot"><Button size="sm" kind="ghost" onClick={onMore}>Engine options</Button></div>
+      <div class="lens-foot"><Button size="sm" kind="ghost" onClick={onMore}>How Mini browses</Button></div>
     </div>
   );
 }

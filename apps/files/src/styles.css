@@ -56,25 +56,6 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   background: var(--hover);
   color: var(--ink);
 }
-.toolbar.unified .root-switch .inp { min-width: 0; max-width: 160px; }
-
-.root-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-15);
-  min-width: 0;
-  color: var(--muted);
-}
-/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
-.root-switch .inp {
-  max-width: min(50vw, 220px);
-  min-width: 110px;
-  height: 26px;
-  min-height: 0;
-  border-radius: var(--c-field-r, var(--r-sm));
-  font-size: var(--fs-sm);
-}
-
 .location {
   display: flex;
   align-items: center;
@@ -230,6 +211,10 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 }
 
 .error-note { margin: 0 var(--sp-2) var(--sp-15); }
+/* The quiet "{n} more" under the one banner shown; it opens the rest in place. */
+.banner-more { align-self: flex-start; margin: 0 var(--sp-2) var(--sp-15); padding: var(--sp-05) var(--sp-1); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.banner-more:hover { color: var(--ink); }
+.banner-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 /* Pre-mended (labs): a failed save's three-part card (saveFailure.ts), in place of the red line above the preview. */
 .files-save-fail { padding: var(--sp-2) var(--sp-3) 0; flex-shrink: 0; max-height: 50%; overflow: auto; }
 
@@ -293,18 +278,6 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .csv-wrap th, .csv-wrap td { border-bottom: 1px solid var(--hair); padding: var(--sp-15) var(--sp-2); text-align: left; vertical-align: top; }
 .csv-wrap th { position: sticky; top: 0; background: var(--wash); color: var(--ink); font-weight: var(--fw-semibold); }
 
-.preview-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex: none;
-  height: 34px;
-  padding: 0 var(--sp-3);
-  border-top: 1px solid var(--hair);
-  color: var(--muted);
-  font-size: calc(11.5px * var(--text-scale));
-}
-
 .rewind-wrap { margin-bottom: var(--sp-3); }
 .checkpoint-list { display: flex; flex-direction: column; gap: var(--sp-15); }
 .checkpoint-card {
@@ -317,6 +290,10 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
 }
 .checkpoint-card.inspected { box-shadow: 0 0 0 1.5px var(--ink); }
+/* Restore shows on the card in use (hover, focus, inspected); it stays in the tab order and clickable at rest. */
+.checkpoint-card .checkpoint-restore { opacity: 0; transition: opacity var(--dur-fast); }
+.checkpoint-card:hover .checkpoint-restore, .checkpoint-card:focus-within .checkpoint-restore, .checkpoint-card.inspected .checkpoint-restore { opacity: 1; }
+@media (hover: none) { .checkpoint-card .checkpoint-restore { opacity: 1; } }
 .checkpoint-main { display: flex; align-items: center; gap: var(--sp-2); flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
 .checkpoint-main span { display: flex; flex-direction: column; min-width: 0; gap: var(--sp-05); }
 .checkpoint-main strong, .checkpoint-main small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -336,7 +313,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* Under 480px the toolbar can't hold the item count and the workspace select's full name ("Active worl" was cut: a
    native select can't take an ellipsis). The count leaves the row but stays for screen readers. */
 @media (max-width: 480px) { .toolbar.unified .location-count { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
-@media (max-width: 420px) { .root-switch .inp { max-width: 150px; } .file-column { flex-basis: 100%; } .preview-title strong { max-width: 120px; } .preview-path { display: none; } .outline { width: 110px; } }
+@media (max-width: 420px) { .file-column { flex-basis: 100%; } .preview-title strong { max-width: 120px; } .preview-path { display: none; } .outline { width: 110px; } }
 @media (prefers-reduced-motion: reduce) { .files * { scroll-behavior: auto !important; transition-duration: 1ms !important; } }
 @media (forced-colors: active) {
   .file-column, .preview-column, .search-row, .checkpoint-card { border: 1px solid CanvasText; }
@@ -346,10 +323,6 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 
 .name-input { width: 100%; box-sizing: border-box; margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-25); border: 1px solid var(--line, rgba(128,128,128,.35)); border-radius: var(--c-field-r, var(--r-md)); background: transparent; color: inherit; font: inherit; }
 
-/* Narrow panes: the folder picker gives up its icon and some width so the breadcrumb is not cut to "Workspa…". */
-.narrow .root-switch > svg { display: none; }
-/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
-.narrow .toolbar.unified .root-switch .inp, .narrow .root-switch .inp { min-width: 0; max-width: 132px; }
 
 /* ---- the bar knows the pane: a dry run drawn in the pane while the command bar is on one of Files' actions (BarDryRun.tsx).
    The row it touches is outlined, a new file is a dashed ghost row, and a strip along the bottom (the bar covers the top)

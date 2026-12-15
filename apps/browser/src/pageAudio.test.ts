@@ -499,7 +499,7 @@ describe("sidebar entries follow the mute status", () => {
     await A.mutePage("wv1", true, "t1");
     vi.advanceTimersByTime(A.MUTE_CONFIRM_TIMEOUT);
     expect(entry()).toMatchObject({ subtitle: "Couldn't mute", state: { audible: true } });
-    expect(entry().actions).toEqual(expect.arrayContaining([{ id: "retryMute", label: "Try muting again" }, { id: "unmute", label: "Unmute Tab" }]));
+    expect(entry().actions).toEqual(expect.arrayContaining([{ id: "retryMute", label: "Try muting again" }, { id: "unmute", label: "Unmute tab" }]));
     const plan = planAction(s, (s as { tabs: never[] }).tabs[0]!, "retryMute", { now: 1, uid: () => "x" });
     expect(plan.effects).toEqual([{ kind: "retryMute", id: "t1" }]);
   });

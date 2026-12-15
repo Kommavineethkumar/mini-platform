@@ -6,6 +6,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { clearPortalGetCache, setAccount } from "./portal";
 import { Catalog } from "./sections/Catalog";
 
+const must = <T>(value: T | null | undefined, what: string): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 const fx = vi.hoisted(() => ({ request: vi.fn(), tab: "rollouts", older: false, org: "org-1", account: "fixture", contextListeners: new Set<() => void>(), workspace: undefined as string | undefined, kv: new Map<string, unknown>(), readKv: vi.fn<(key: string) => unknown>() }));
 vi.mock("./session", () => ({ useSession: () => ({ account: fx.account, org: { id: fx.org }, role: "approver", isAdmin: false, nav: { params: { tab: fx.tab } } }) }));
 vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<typeof import("@mini/sdk")>()), mini: { get context() { return { workspace: fx.workspace }; }, kv: {
@@ -204,7 +209,7 @@ it("requires confirmation for pause and resume and never promotes from these con
 });
 
 it.each(["another rollout", "another version", "unchanged stage"])("does not claim a pause from an unmatched response (%s)", async (mismatch) => {
-  const original = fx.request.getMockImplementation()!;
+  const original = must(fx.request.getMockImplementation(), "original");
   fx.request.mockImplementation(async (account, method, target, body) => {
     if (method !== "POST") return original(account, method, target, body);
     return { rollout: { id: mismatch === "another rollout" ? "pilot-2" : "pilot-1", orgId: "org-1",
@@ -239,7 +244,7 @@ it("does not submit an open pause dialog after the workspace changes", async () 
 
 it("does not refresh from a departed workspace after a late pause response", async () => {
   fx.workspace = "fixture/engineering";
-  const original = fx.request.getMockImplementation()!;
+  const original = must(fx.request.getMockImplementation(), "original");
   let complete!: (result: unknown) => void;
   const held = new Promise(resolve => { complete = resolve; });
   fx.request.mockImplementation(async (account, method, target, body) => method === "POST"
@@ -297,7 +302,7 @@ it("does not change an open pilot until a failed refresh is resolved", async () 
 });
 
 if (process.env.MINI_P89_ROLLOUT_PORTAL) it("reads real Portal workflow readiness without mutating the rollout", async () => {
-  const base = new URL(process.env.MINI_P89_ROLLOUT_PORTAL!);
+  const base = new URL(must(process.env.MINI_P89_ROLLOUT_PORTAL, "MINI_P89_ROLLOUT_PORTAL"));
   if (base.protocol !== "http:" || base.hostname !== "127.0.0.1" || !base.port) throw new Error("Not a loopback fixture");
   const { MINI_P89_ROLLOUT_TOKEN: token, MINI_P89_ROLLOUT_ORG: org, MINI_P89_ROLLOUT_SUPPORTED: supported } = process.env;
   if (!token || !org) throw new Error("Missing fixture identity");
@@ -494,10 +499,10 @@ it("keeps the pilot report draft on incidental dismissal until the reporter expl
     workspaceName: "Pilot team", onClose }), root));
   await vi.waitFor(() => expect(button("Start pilot check")).toBeDefined());
   await act(() => button("Start pilot check").click());
-  const dialog = root.querySelector('[role="dialog"]')!;
+  const dialog = must(root.querySelector('[role="dialog"]'), "dialog");
   const scrim = dialog.previousElementSibling as HTMLElement;
-  const note = dialog.querySelector<HTMLTextAreaElement>('[aria-label="Pilot note"]')!;
-  const headerClose = dialog.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!;
+  const note = must(dialog.querySelector<HTMLTextAreaElement>('[aria-label="Pilot note"]'), "note");
+  const headerClose = must(dialog.querySelector<HTMLButtonElement>('button[aria-label="Close"]'), "headerClose");
   expect(scrim.classList.contains("mini-scrim")).toBe(true);
   await act(() => {
     note.value = "Pilot review notes not yet submitted";
@@ -738,7 +743,7 @@ it("checks capability read-only and distinguishes no advertisement from an unver
 
 if (process.env.MINI_P89_REPORT_PORTAL) it("reports an unsupported workflow as a pilot member on real Portal", async () => {
   const { PilotChecks } = await import("./sections/PilotChecks");
-  const url = new URL(process.env.MINI_P89_REPORT_PORTAL!);
+  const url = new URL(must(process.env.MINI_P89_REPORT_PORTAL, "MINI_P89_REPORT_PORTAL"));
   const { MINI_P89_ROLLOUT_ORG: org, MINI_P89_PILOT: token, MINI_P89_WORKSPACE: workspace } = process.env;
   if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port || !org || !token || !workspace) throw new Error("Expected disposable pilot.");
   let posts = 0;
@@ -1003,7 +1008,7 @@ it("closes only the reviewed pending attempt after reopen without blocking anoth
   const orgId = "org-1";
   let firstAttempt = "", freshAttempt = "", closes = 0, firstClosed = false, secondBroad = false;
   const witnesses: string[] = [];
-  const row = (rollout: string) => [...root.querySelectorAll(".portal-list > li")].find(r => r.querySelector("h3")?.textContent === rollout)!;
+  const row = (rollout: string) => must([...root.querySelectorAll(".portal-list > li")].find(r => r.querySelector("h3")?.textContent === rollout), `${rollout} row`);
   fx.request.mockImplementation(async (_account, method, target, body) => {
     if (target === path) return { rollouts: ["first", "second"].map(id => ({
       id, orgId, subject: { id }, toVersion, promotionReceiptSupported: true, promotionAttemptClosureSupported: true,
@@ -1069,7 +1074,7 @@ it("closes only the reviewed pending attempt after reopen without blocking anoth
 });
 
 if (process.env.MINI_P89_PROMOTE_PORTAL) it("promotes the reviewed checks through real Portal Catalog", async () => {
-  const url = new URL(process.env.MINI_P89_PROMOTE_PORTAL!);
+  const url = new URL(must(process.env.MINI_P89_PROMOTE_PORTAL, "MINI_P89_PROMOTE_PORTAL"));
   const { MINI_P89_ROLLOUT_TOKEN: token, MINI_P89_ROLLOUT_ORG: org } = process.env;
   if (!token || !org || url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port) throw new Error("Expected disposable Portal.");
   fx.org = org; fx.workspace = "fixture/account-workspace";

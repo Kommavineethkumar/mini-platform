@@ -9,7 +9,7 @@ import { SIZES } from "../core/types";
 import type { Store, WState } from "../store";
 import { ActionTileView } from "./ActionTile";
 import { BuiltinView, waitingCount } from "./builtins";
-import { editing as editSignal, gridRef, modal, pure, useStore } from "./ctx";
+import { editing as editSignal, gridRef, pure, useStore } from "./ctx";
 import { useLazy } from "./lazy";
 import { GridCtl } from "./gridctl";
 import { AudienceView, audience, redact } from "./Redacted";
@@ -108,7 +108,6 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
           <span class="sizes" role="group" aria-label="Size">
             {SIZES.filter((s) => sizes.includes(s)).map((s) => <button type="button" class="sz" aria-pressed={inst.size === s} aria-label={`Size ${s.toUpperCase()}`} onClick={() => { store.resize(inst.id, s); store.say(`${title}, size ${s.toUpperCase()}.`); }}>{s.toUpperCase()}</button>)}
           </span>
-          {inst.ref.t === "custom" && store.custom(inst) && <IconButton icon="edit" label={`Rebuild ${title}`} onClick={() => modal.value = { t: "builder", edit: { custom: store.custom(inst)!, instanceId: inst.id } }} size={14} />}
           <IconButton icon="more" label={`Edit widget ${title}`} haspopup="dialog" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); openEdit(inst.id, { x: r.right - 300, y: r.bottom + 6 }); }} size={14} />
           <IconButton icon="trash" label={`Remove ${title}`} onClick={() => { store.remove(inst.id); store.say(`${title} removed.`); }} size={14} />
         </div>

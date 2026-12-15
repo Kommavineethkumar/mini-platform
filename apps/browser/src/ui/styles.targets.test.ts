@@ -28,3 +28,17 @@ describe("toolbar hit targets and narrow bar", () => {
     expect(narrow).toMatch(/\.br-bar \.eng-chip \{[^}]*min-width: 28px/);
   });
 });
+
+describe("list row controls rest hidden", () => {
+  it("fades them with opacity, not display, so Tab still reaches them", () => {
+    const rule = present(/^\.row-acts \{[^}]*\}/m.exec(css))[0];
+    expect(rule).toMatch(/opacity: 0/);
+    expect(rule).not.toMatch(/display: none|visibility: hidden/);
+  });
+  it("shows them on hover or keyboard focus in history, download and bookmark folder rows", () => {
+    expect(css).toMatch(/^:is\(\.hist-row, \.dl-row, \.bm-folder\):is\(:hover, :focus-within\) \.row-acts \{ opacity: 1; \}/m);
+  });
+  it("always shows them on screens without hover", () => {
+    expect(css).toMatch(/@media \(hover: none\) \{ \.row-acts \{ opacity: 1; \} \}/);
+  });
+});

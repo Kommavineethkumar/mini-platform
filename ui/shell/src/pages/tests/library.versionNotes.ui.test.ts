@@ -42,7 +42,7 @@ it("distinguishes a failed Portal history read from the listed version", async (
   const releaseRow = () => [...(notes()[0]?.previousElementSibling?.children ?? [])].map((node) => node.textContent);
 
   await show(entry({ whatsNew: "First listing notes." }));
-  expect(document.body.textContent).toContain("Loading...");
+  expect(document.body.textContent).toContain("Loading…");
   expect(document.body.textContent).not.toContain(unavailable);
   await act(async () => { refuse(new Error("Synthetic temporary read failure")); });
   await vi.waitFor(() => expect(document.body.textContent).toContain(unavailable));
@@ -51,7 +51,7 @@ it("distinguishes a failed Portal history read from the listed version", async (
   expect(notes()[0]?.textContent).toBe("First listing notes.");
 
   await show(entry({ source: "portal:prt_2", version: "2.0.0", whatsNew: "Second listing notes." }));
-  expect(document.body.textContent).toContain("Loading...");
+  expect(document.body.textContent).toContain("Loading…");
   expect(document.body.textContent).not.toContain(unavailable);
   expect(notes()).toHaveLength(0);
   await act(async () => { confirm({ versions: [{ version: "2.0.0" }, { version: "1.9.0" }] }); });

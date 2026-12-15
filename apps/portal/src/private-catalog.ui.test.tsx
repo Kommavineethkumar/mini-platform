@@ -6,6 +6,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import { importCommand, keyLooksRight, verifySteps, type BundleStatus } from "./catalogbundle";
 import { PrivateCatalog } from "./sections/Server";
 
+const must = <T,>(value: T | null | undefined, what: string): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
+
 describe("verifySteps", () => {
   it("passes every check for an accepted bundle", () => {
     expect(verifySteps("valid").map((s) => s.state)).toEqual(["passed", "passed", "passed", "passed"]);
@@ -73,7 +78,7 @@ describe("Private catalog section", () => {
     expect(copy()?.disabled).toBe(true);
     await act(() => { key.value = "ab".repeat(32); key.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(copy()?.disabled).toBe(false);
-    const email = [...document.querySelectorAll("input")].find(i => i.value === "op@acme.test")!;
+    const email = must([...document.querySelectorAll("input")].find(i => i.value === "op@acme.test"), "email");
     const fill = async (field: HTMLInputElement, value: string) => {
       await act(() => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); });
     };

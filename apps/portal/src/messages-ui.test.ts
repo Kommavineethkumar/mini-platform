@@ -8,6 +8,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Address, ChatMessage, Conversation, MailItem, Message } from "@mini/types";
 import type { Session } from "./session";
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 
 type Listener = (e: any) => void;
 const world = vi.hoisted(() => ({
@@ -202,7 +203,7 @@ describe("the list", () => {
     await act(async () => button(/^Mail$/).click());
     expect(rows().map((b) => b.querySelector(".msg-row-title")?.textContent)).toEqual(["Launch notes"]);
     await act(async () => button(/^All$/).click());
-    const search = root.querySelector<HTMLInputElement>('input[type="search"]')!;
+    const search = must(root.querySelector<HTMLInputElement>('input[type="search"]'), "search box");
     await type(search, "other.example");
     expect(rows().map((b) => b.querySelector(".msg-row-title")?.textContent)).toEqual(["Launch notes"]);
     await type(search, "cal");
@@ -250,7 +251,7 @@ describe("the list", () => {
     await mount();
     if (initial === "empty") expect(root.textContent).toContain("No conversations yet");
     else if (initial === "filtered") {
-      await type(root.querySelector<HTMLInputElement>('input[type="search"]')!, "Current");
+      await type(must(root.querySelector<HTMLInputElement>('input[type="search"]'), "search box"), "Current");
       expect(root.textContent).toContain("Nothing matches");
     } else expect(rowFor(/^Channel: Previous workspace chat/)).toBeTruthy();
     world.listError = new Error("Fixture conversation refresh failed");
@@ -364,13 +365,13 @@ describe("a thread", () => {
     expect(world.calls).toContainEqual(["history", "c1", undefined, 50]);
     expect(items()).toHaveLength(51);
     expect(items()[0]).toBe("message 11");
-    const bot = [...root.querySelectorAll(".msg-item")].find((e) => e.textContent?.includes("Summary ready"))!;
+    const bot = must([...root.querySelectorAll(".msg-item")].find((e) => e.textContent?.includes("Summary ready")), "bot message");
     expect(bot.querySelector(".msg-who")?.textContent).toBe("scout (Bea Lund's bot)");
     expect(bot.querySelector(".msg-via")?.textContent).toBe("via scout");
-    const mention = [...root.querySelectorAll(".msg-item")].find((e) => e.textContent?.includes("can you look"))!;
+    const mention = must([...root.querySelectorAll(".msg-item")].find((e) => e.textContent?.includes("can you look")), "mention message");
     expect(mention.querySelector(".msg-mention[data-me]")?.textContent).toBe("@Amy");
     expect(mention.querySelector("button.msg-mention")?.getAttribute("aria-label")).toBe("@Cal: message Cal");
-    const pending = root.querySelector(".msg-item[data-pending]")!;
+    const pending = must(root.querySelector(".msg-item[data-pending]"), "pending message");
     expect(pending.textContent).toContain("queued hello");
     expect(pending.textContent).toContain("Waiting to send");
     expect(world.calls).toContainEqual(["markRead", "c1", { seq: 60 }]);
@@ -554,7 +555,7 @@ describe("a thread", () => {
   it("shows the portal's notice as its own line, never as a person, and a remote sender's host", async () => {
     await mount();
     await open(/^Mail: Launch notes/);
-    const note = root.querySelector('.msg-notice[role="note"]')!;
+    const note = must(root.querySelector('.msg-notice[role="note"]'), "notice");
     expect(note.textContent).toContain("Portal");
     expect(note.textContent).toContain("Not delivered to user:zed@other.example (their organization does not accept mail from yours).");
     expect([...root.querySelectorAll(".msg-who")].map((e) => e.textContent)).toEqual(["You", "zed@other.example"]);
@@ -580,7 +581,7 @@ describe("a thread", () => {
   it("adds a message that arrives live", async () => {
     await mount();
     await open(/^Direct message: Bea Lund/);
-    const h = world.handles.filter((x) => x.id === "c2" && !x.closed).at(-1)!;
+    const h = must(world.handles.filter((x) => x.id === "c2" && !x.closed).at(-1), "live handle");
     await act(async () => h.emit(stored("c2", 2, { body: "Are you there?" })));
     expect(items()).toEqual(["Lunch?", "Are you there?"]);
     expect(world.calls).toContainEqual(["markRead", "c2", { seq: 2 }]);
@@ -591,7 +592,7 @@ describe("the composer", () => {
   it("suggests people after @, sends mentions by address on Enter, and keeps Shift+Enter for a new line", async () => {
     await mount();
     await open(/^Direct message: Bea Lund/);
-    const box = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
+    const box = must(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'), "message box");
     await type(box, "ping @c");
     const options = [...root.querySelectorAll('[role="listbox"] [role="option"]')].map((o) => o.textContent);
     expect(options).toEqual(["Cal cal@acme.test"]);
@@ -612,9 +613,9 @@ describe("the composer", () => {
     const inMail = field === "Subject";
     await mount();
     await open(inMail ? /^Mail: Launch notes/ : /^Direct message: Bea Lund/);
-    const body = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
+    const body = must(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'), "message box");
     await type(body, "A finished earlier draft");
-    const input = inMail ? root.querySelector<HTMLInputElement>('input[aria-label="Subject"]')! : body;
+    const input = inMail ? must(root.querySelector<HTMLInputElement>('input[aria-label="Subject"]'), "subject box") : body;
     if (inMail) await type(input, "Earlier subject");
     const send = button(/^Send$/);
     await act(() => {
@@ -642,7 +643,7 @@ describe("the composer", () => {
   it.each(["earlier option","fresh Enter"] as const)("keeps the exact existing thread draft through a same-turn mention event (%s)", async action => {
     await mount();
     await open(/^Direct message: Bea Lund/);
-    const box = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
+    const box = must(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'), "message box");
     const enter = () => box.dispatchEvent(new KeyboardEvent("keydown", { key:"Enter", bubbles:true, cancelable:true }));
     const sends = () => world.calls.filter(([name]) => name === "send");
     if (action === "earlier option") await type(box, "old @c");
@@ -669,7 +670,7 @@ describe("the composer", () => {
     world.sendResult = (m) => ({ pending: true, clientId: "q9", conversation: "c2", from: me, body: m.body, at: Date.now() });
     await mount();
     await open(/^Direct message: Bea Lund/);
-    const box = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
+    const box = must(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'), "message box");
     await type(box, "later");
     await key(box, "Enter");
     await settle();

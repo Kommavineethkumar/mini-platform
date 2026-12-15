@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, problemOf, statusLine, statusTone, type Status } from "../src/status";
+import { formatBytes, phaseLabel, problemOf, statusLine, statusTone, type Status } from "../src/status";
 
 const base: Status = { downloaded: true, available: true, selected: true, downloadBytes: 196562867 };
 const refusal = "macOS stopped the engine as it started. Download the engine again; if it keeps happening, use Built-in.";
@@ -12,10 +12,12 @@ describe("the pack's status line", () => {
   it("reports the ordinary states", () => {
     expect(statusLine(base)).toBe("Downloaded");
     expect(statusLine({ ...base, local: true })).toBe("Using an engine already on this computer");
-    expect(statusLine({ ...base, downloaded: false })).toBe("Not downloaded (187 MB)");
+    expect(statusLine({ ...base, downloaded: false })).toBe("Not downloaded");
     expect(statusLine({ ...base, downloaded: false, available: false, reason: "No build for this computer." })).toBe("No build for this computer.");
     expect(statusLine({ ...base, available: false, reason: "This engine is turned off." })).toBe("This engine is turned off.");
     expect(statusLine({ ...base, download: { phase: "downloading", received: 50 << 20, total: 200 << 20 } })).toBe("Downloading 50 MB of 200 MB");
+    expect(statusLine({ ...base, download: { phase: "verifying", received: 50 << 20, total: 200 << 20 } })).toBe("Checking 50 MB of 200 MB");
+    expect(phaseLabel("verifying")).toBe("Checking");
   });
   it("shows no problem once the engine starts again, or when there is nothing downloaded to blame", () => {
     expect(problemOf({ ...base, startError: null })).toBeUndefined();

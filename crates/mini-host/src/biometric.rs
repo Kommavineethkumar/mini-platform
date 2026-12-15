@@ -69,7 +69,7 @@ pub fn confirm_with(gate: Option<&dyn Gate>, on: bool, reason: &str) -> MiniResu
     match gate.authenticate(reason) {
         Outcome::Approved | Outcome::Unavailable => Ok(()),
         Outcome::Cancelled => Err(MiniError::new(ErrorCode::RequestDenied, "Touch ID was cancelled.").with_detail(json!({ "reason": "touch_id_cancelled" }))),
-        Outcome::Failed(why) => Err(MiniError::new(ErrorCode::RequestDenied, format!("Touch ID did not confirm it was you ({why}).")).with_detail(json!({ "reason": "touch_id_failed" }))),
+        Outcome::Failed(why) => Err(MiniError::new(ErrorCode::RequestDenied, format!("Touch ID did not confirm it was you ({why}). Try again.")).with_detail(json!({ "reason": "touch_id_failed" }))),
     }
 }
 
@@ -88,7 +88,7 @@ pub fn require_with(gate: Option<&dyn Gate>, on: bool, reason: &str) -> MiniResu
         Outcome::Approved => Ok(()),
         Outcome::Unavailable => Err(unavailable()),
         Outcome::Cancelled => Err(MiniError::new(ErrorCode::RequestDenied, "Touch ID was cancelled.").with_detail(json!({ "reason": "touch_id_cancelled" }))),
-        Outcome::Failed(why) => Err(MiniError::new(ErrorCode::RequestDenied, format!("Touch ID did not confirm it was you ({why}).")).with_detail(json!({ "reason": "touch_id_failed" }))),
+        Outcome::Failed(why) => Err(MiniError::new(ErrorCode::RequestDenied, format!("Touch ID did not confirm it was you ({why}). Try again, or use your passphrase.")).with_detail(json!({ "reason": "touch_id_failed" }))),
     }
 }
 
@@ -127,6 +127,14 @@ mod tests {
         assert!(confirm_with(Some(&fake(Outcome::Approved)), true, "x").is_ok());
         assert_eq!(reason(&confirm_with(Some(&fake(Outcome::Cancelled)), true, "x").unwrap_err()), "touch_id_cancelled");
         assert_eq!(reason(&confirm_with(Some(&fake(Outcome::Failed("locked out".into()))), true, "x").unwrap_err()), "touch_id_failed");
+    }
+
+    #[test]
+    fn a_failure_says_what_to_do_next() {
+        let e = confirm_with(Some(&fake(Outcome::Failed("not recognized".into()))), true, "x").unwrap_err();
+        assert!(e.message.contains("(not recognized)") && e.message.ends_with("Try again."), "{}", e.message);
+        let e = require_with(Some(&fake(Outcome::Failed("not recognized".into()))), true, "x").unwrap_err();
+        assert!(e.message.ends_with("Try again, or use your passphrase."), "{}", e.message);
     }
 
     #[test]

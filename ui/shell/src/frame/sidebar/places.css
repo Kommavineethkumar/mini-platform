@@ -6,7 +6,7 @@
 /* A larger hit area than the mark itself. */
 .sb-place-back::before { content: ""; position: absolute; inset: -5px; }
 .sb-place-back:hover { box-shadow: 0 0 0 1.5px var(--sb-ring), 0 0 0 3px var(--sb-accent); } /* style-ok: the same ring, widened on hover */
-.sb-place-back:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: 1px; }
+.sb-place-back:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 /* The Places section (frame/sidebar/Places.tsx): a place's row says what it remembers; a moved spot is said in the warning colour. */
 .sb-place-status.moved { color: var(--warn-ink); }
 /* Another place on the same page as the row above it ("Bulk API, halfway down"): set in under its page's first place. */
@@ -22,6 +22,6 @@
 .sb-pin-spot { position: absolute; left: 3px; bottom: 3px; display: grid; padding: 0; border: 0; background: none; color: inherit; border-radius: var(--r-2xs); cursor: default; }
 button.sb-pin-spot::before { content: ""; position: absolute; inset: -5px; }
 button.sb-pin-spot:hover .sb-place-page { border-color: var(--sb-accent); }
-button.sb-pin-spot:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: 1px; }
+button.sb-pin-spot:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 span.sb-pin-spot { pointer-events: none; }
 .sb-place-mark.sb-place-other { height: 1px; background: var(--sb-label3); }

@@ -4,7 +4,7 @@
 import "./approvalCard.css";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Fragment, type ComponentChildren } from "preact";
-import { Button, LinkButton, textPx, useFocusScope } from "@mini/kit";
+import { Button, LinkButton, listStep, useFocusScope } from "@mini/kit";
 import {
   CLICK_GUARD_MS, EXPIRY_CHOICES, RISK_CLASS_LABEL, RISK_WORD, UNDO_GLYPH, UNDO_TONE, cardKey, guestBadge, guestWaiting, middleEllipsis, placeChoices,
   sentenceFor, stainNote, stainValueRows, waitLeft,
@@ -75,7 +75,7 @@ function Cell({ term, c, undo, extra }: { term: string; c: CardCell; undo?: Undo
 }
 
 /**
- * "{agent} is waiting" with the time left before the request lapses, and how long its MCP session has run (spec 5.6, "External
+ * "{agent} is waiting" with the time left before the request lapses, and how long the agent has been connected (spec 5.6, "External
  * agent enters a pane"). Ticks once a second while it is shown.
  */
 function GuestWaiting({ card }: { card: ApprovalCard }) {
@@ -89,7 +89,7 @@ function GuestWaiting({ card }: { card: ApprovalCard }) {
     <div class="ac-waiting" role="status">
       <span>{line}</span>
       <span class="ac-waiting-left"><time dateTime={new Date(card.expiresAt).toISOString()}>{waitLeft(card.expiresAt, now)}</time></span>
-      {ran !== undefined && <span class="ac-waiting-session">MCP session · {ran < 1 ? "under a minute" : `${ran} min`}</span>}
+      {ran !== undefined && <span class="ac-waiting-session">{ran < 1 ? "Connected for under a minute" : `Connected for ${ran} min`}</span>}
     </div>
   );
 }
@@ -387,6 +387,43 @@ export function ApprovalCardButtons({ card, busy, armed, onPick }: { card: Appro
   );
 }
 
+/** One choice in a `RadioChoices` group: `face` is what it shows; `label`, when given, is its name for assistive tech. */
+export interface RadioChoice<T> { value: T; face: ComponentChildren; label?: string; title?: string }
+
+/**
+ * A radio group with one Tab stop (WAI-ARIA radio group): the checked radio takes Tab, or the first one while none is
+ * checked; the arrow keys (either axis, wrapping), Home and End move to a choice and choose it. Each radio is a button
+ * with `itemClass`, plus `on` while checked. Shared by the scope sheet's chips and a question's choices (the review
+ * dialog in frame/Overlays.tsx and the Requests page), so the same control reads and behaves the same everywhere.
+ */
+export function RadioChoices<T extends string | number>({ label, items, value, onChange, class: cls, itemClass, disabled }: {
+  label: string; items: RadioChoice<T>[]; value: T | undefined; onChange: (v: T) => void; class?: string; itemClass: string; disabled?: boolean;
+}) {
+  const at = items.findIndex((it) => it.value === value);
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (disabled || e.altKey || e.ctrlKey || e.metaKey) return;
+    const radios = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="radio"]')];
+    const from = radios.indexOf(e.target as HTMLElement);
+    const key = e.key === "ArrowRight" ? "ArrowDown" : e.key === "ArrowLeft" ? "ArrowUp" : e.key;
+    const n = listStep(key, from >= 0 ? from : at, items.length, true);
+    if (n === null) return;
+    e.preventDefault();
+    const next = items[n];
+    if (next && n !== at) onChange(next.value);
+    radios[n]?.focus();
+  };
+  return (
+    <div class={cls} role="radiogroup" aria-label={label} onKeyDown={onKeyDown}>
+      {items.map((it, i) => (
+        <button key={it.value} type="button" role="radio" aria-checked={i === at} class={i === at ? `${itemClass} on` : itemClass}
+          tabIndex={i === at || (at < 0 && i === 0) ? 0 : -1} aria-label={it.label} title={it.title} disabled={disabled} onClick={() => onChange(it.value)}>
+          {it.face}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /**
  * "Always for this…" (spec 5.9): one sentence with the place and an end, and two chips. Where: the request's own place (the
  * default) or a parent folder or domain the host accepts. Until: 1, 7, 30 or 90 days, never longer than the risk allows.
@@ -401,6 +438,11 @@ export function ScopeSheet({ card, offer, action, place, isSite, busy, onConfirm
   const [where, setWhere] = useState(places[0] ?? place);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus(); }, []);
+  // An Escape layer over the review dialog: Escape steps back to the card (as Back does) instead of closing the review.
+  // Read through refs, since the scope keeps the options it was mounted with.
+  const back = useRef({ onCancel, busy });
+  back.current = { onCancel, busy };
+  useFocusScope(ref, { onEscape: () => back.current.onCancel(), canEscape: () => !back.current.busy, autofocus: false, restore: false });
   const days = Math.round(ms / 86_400_000);
   const until = new Date(Date.now() + ms).toLocaleDateString([], { day: "numeric", month: "long" });
   // A guest's pane scope is bound to that one agent (constraints.agent), so it names the agent. Any other lasting yes is a
@@ -417,23 +459,18 @@ export function ScopeSheet({ card, offer, action, place, isSite, busy, onConfirm
     <div class="ac-sheet" ref={ref} role="group" aria-label="Always for this">
       <div class="ac-sentence" aria-live="polite">{sentence}</div>
       {places.length > 1 && (
-        <div class="ac-chips" role="radiogroup" aria-label="Where">
-          {places.map((p, i) => (
-            <button key={p} type="button" role="radio" aria-checked={p === where} class={`ac-chip${p === where ? " on" : ""}`} title={numbersMasked(p)}
-              aria-label={i === 0 ? `${numbersMasked(p)}, only here` : `${numbersMasked(p)}, and everything in it`} onClick={() => setWhere(p)}>{middleEllipsis(numbersMasked(p), 32)}</button>
-          ))}
-        </div>
+        <RadioChoices label="Where" class="ac-chips" itemClass="ac-chip" value={where} onChange={setWhere}
+          items={places.map((p, i) => ({
+            value: p, face: middleEllipsis(numbersMasked(p), 32), title: numbersMasked(p),
+            label: i === 0 ? `${numbersMasked(p)}, only here` : `${numbersMasked(p)}, and everything in it`,
+          }))} />
       )}
-      <div class="ac-chips" role="radiogroup" aria-label="Until">
-        {choices.map((c) => {
-          const d = Math.round(c / 86_400_000);
-          return <button key={c} type="button" role="radio" aria-checked={c === ms} class={`ac-chip${c === ms ? " on" : ""}`} onClick={() => setMs(c)}>{d} {d === 1 ? "day" : "days"}</button>;
-        })}
-      </div>
+      <RadioChoices label="Until" class="ac-chips" itemClass="ac-chip" value={ms} onChange={setMs}
+        items={choices.map((c) => { const d = Math.round(c / 86_400_000); return { value: c, face: `${d} ${d === 1 ? "day" : "days"}` }; })} />
       {external && card.who.name && card.who.name !== "external agents" && (
-        <div class="muted ac-who-note" style={{ fontSize: textPx(12) }}>This covers every external agent using the command line or MCP, not only {card.who.name}.</div>
+        <div class="muted ac-who-note" style={{ fontSize: "var(--fs-sm)" }}>This covers every connected agent, not only {card.who.name}.</div>
       )}
-      <div class="muted" style={{ fontSize: textPx(12) }}>It ends by itself and never renews. You can strike it any time in Settings, Agent and access.</div>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>It ends by itself and never renews. You can strike it any time in Settings, Agent and access.</div>
       <div class="ac-sheet-row">
         <Button onClick={onCancel} disabled={busy}>Back</Button>
         <Button kind="primary" disabled={busy} onClick={() => onConfirm(ms, parent)}>Allow always for this</Button>

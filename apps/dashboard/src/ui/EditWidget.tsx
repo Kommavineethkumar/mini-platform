@@ -1,19 +1,23 @@
 // "Edit widget" for one tile (right click, Control-click, the "..." in edit mode, or Enter on a focused tile in edit mode): its size
-// (only the sizes the widget declares), its theme (Auto follows the scheme, Light and Dark pin this tile only), a tint, the split layout,
-// and its settings form. Every change is saved at once through the store (`setTileStyle`, `setSize`, `setInput`).
-import { useMemo, useState } from "preact/hooks";
-import { Button, Popover, Segmented } from "@mini/kit";
+// (only the sizes the widget declares) up front; its theme (Auto follows the scheme, Light and Dark pin this tile only), a tint, the split
+// layout and Reset look under "More look options". Rename, settings, links and Rebuild open their own dialogs. Every change is saved at
+// once through the store (`styleTile`, `resize`).
+import { useMemo } from "preact/hooks";
+import { Button, Disclosure, Popover, Segmented } from "@mini/kit";
 import { normalizeWidgetStyle, type WidgetStyleMode, type WidgetStyleTint } from "@mini/types";
 import { builtinSpec } from "../core/builtins";
-import { buildInput, fieldsOf, initialValues, type Raw } from "../core/schemaForm";
+import { fieldsOf } from "../core/schemaForm";
 import { SIZES, type Instance, type Size } from "../core/types";
 import { modal, useStore } from "./ctx";
-import { SchemaForm } from "./SchemaForm";
 
 const TINT_LABEL: { value: WidgetStyleTint | ""; label: string }[] = [
   { value: "", label: "None" }, { value: "accent", label: "Orange" }, { value: "agent", label: "Coral" }, { value: "ok", label: "Green" }, { value: "warn", label: "Amber" }, { value: "danger", label: "Red" },
 ];
 const SIZE_NAME: Record<Size, string> = { s: "S", m: "M", l: "L", xl: "XL" };
+/** Whether "More look options" was left open last time, on this computer. */
+const LOOK_KEY = "dash.ew.look";
+const lookOpen = () => { try { return localStorage.getItem(LOOK_KEY) === "1"; } catch { return false; } };
+const keepLook = (open: boolean) => { try { localStorage.setItem(LOOK_KEY, open ? "1" : "0"); } catch { /* storage off: it simply starts folded */ } };
 
 export function EditWidget({ inst, x, y, onClose }: { inst: Instance; x: number; y: number; onClose: () => void }) {
   const store = useStore();
@@ -23,8 +27,8 @@ export function EditWidget({ inst, x, y, onClose }: { inst: Instance; x: number;
   const spec = inst.ref.t === "builtin" ? builtinSpec(inst.ref.id) : undefined;
   const schema = spec?.schema ?? store.decl(inst)?.input;
   const fields = useMemo(() => fieldsOf(schema), [inst.id]);
-  const [raw, setRaw] = useState<Raw>(() => initialValues(fields, inst.input));
-  const built = useMemo(() => buildInput(fields, raw), [fields, raw]);
+  const custom = store.custom(inst);
+  const links = spec?.settings === "links";
   const say = (t: string) => store.say(`${title}: ${t}.`);
   const left = Math.min(x, (typeof window !== "undefined" ? window.innerWidth : 1200) - 312);
   return (
@@ -36,6 +40,7 @@ export function EditWidget({ inst, x, y, onClose }: { inst: Instance; x: number;
           <Segmented<Size> label="Size" value={inst.size} onChange={(s) => { store.resize(inst.id, s); say(`size ${s.toUpperCase()}`); }}
             items={SIZES.filter((s) => sizes.includes(s)).map((s) => ({ value: s, label: SIZE_NAME[s] }))} />
         </div>
+        <Disclosure title="More look options" defaultOpen={!!inst.style || lookOpen()} onToggle={keepLook}>
         <div class="ew-f">
           <span class="ew-l">Theme</span>
           <Segmented<WidgetStyleMode> label="Theme" value={style.mode} onChange={(m) => { store.styleTile(inst.id, { mode: m }); say(m === "auto" ? "theme follows Mini" : `theme always ${m}`); }}
@@ -52,19 +57,15 @@ export function EditWidget({ inst, x, y, onClose }: { inst: Instance; x: number;
         </div>
         <label class="ew-check">
           <input type="checkbox" checked={style.split !== false} onChange={(e) => { const on = (e.currentTarget as HTMLInputElement).checked; store.styleTile(inst.id, { split: on }); say(on ? "summary beside detail" : "one pane"); }} />
-          <span>Summary beside detail <span class="muted">(medium and larger)</span></span>
+          <span>Show the summary beside the details <span class="muted">(medium and larger)</span></span>
         </label>
-        {fields.length > 0 && spec?.settings !== "links" && (
-          <div class="ew-set">
-            <div class="ew-l">Settings</div>
-            <SchemaForm fields={fields} raw={raw} errors={built.errors} onChange={setRaw} />
-            <div class="ew-row"><Button size="sm" kind="primary" disabled={Object.keys(built.errors).length > 0} onClick={() => { store.setSettings(inst.id, Object.keys(built.value).length ? built.value : undefined); say("settings saved"); }}>Save settings</Button></div>
-          </div>
-        )}
+        {inst.style && <div class="ew-row"><Button size="sm" kind="ghost" onClick={() => { store.styleTile(inst.id, null); say("default look"); }}>Reset look</Button></div>}
+        </Disclosure>
         <div class="ew-row">
-          {(spec?.settings === "links" || inst.ref.t !== "action") && <Button size="sm" kind="ghost" onClick={() => { onClose(); modal.value = { t: "settings", instance: inst }; }}>{spec?.settings === "links" ? "Edit links…" : "Rename…"}</Button>}
+          {(links || inst.ref.t !== "action") && <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => { onClose(); modal.value = { t: "settings", instance: inst }; }}>
+            {links ? "Edit links…" : fields.length > 0 ? "Rename and settings…" : "Rename…"}</Button>}
+          {custom && <Button size="sm" kind="ghost" haspopup="dialog" label={`Rebuild ${title}`} onClick={() => { onClose(); modal.value = { t: "builder", edit: { custom, instanceId: inst.id } }; }}>Rebuild…</Button>}
           <span style={{ flex: 1 }} />
-          {inst.style && <Button size="sm" kind="ghost" onClick={() => { store.styleTile(inst.id, null); say("default look"); }}>Reset look</Button>}
           <Button size="sm" onClick={onClose}>Done</Button>
         </div>
       </div>

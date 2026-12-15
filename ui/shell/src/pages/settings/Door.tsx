@@ -239,7 +239,7 @@ export function DoorButtons({ gate, c, busy = false }: { gate: ReturnType<typeof
   return (
     <>
       <Button kind="ghost" onClick={gate.notNow} disabled={wait || (gate.stage === "door" && gate.accepted && !c.error)}>{DOOR_NOT_NOW}</Button>
-      <Button kind="primary" onClick={() => void gate.accept()} disabled={wait}>{wait ? "Stepping inside..." : DOOR_ACCEPT}</Button>
+      <Button kind="primary" onClick={() => void gate.accept()} disabled={wait}>{wait ? "Stepping inside…" : DOOR_ACCEPT}</Button>
     </>
   );
 }

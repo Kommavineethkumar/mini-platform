@@ -124,7 +124,7 @@ function ariaKey(word: string, withMods: boolean): string | null {
   if (/^F([1-9]|1[0-9]|2[0-4])$/i.test(word)) return word.toUpperCase();
   if (/^[A-Za-z]$/.test(word)) return word.toUpperCase();
   if (/^[0-9]$/.test(word)) return withMods ? word : null;
-  if (/^[!-\/:-@\[-`{-~]$/.test(word)) return word;
+  if (/^[!-/:-@[-`{-~]$/.test(word)) return word;
   return null;
 }
 

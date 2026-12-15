@@ -128,6 +128,17 @@ describe("Today card", () => {
     s.dispose();
   });
 
+  it("keeps a quiet line quiet: no Clear badge, and none on an idle line", async () => {
+    const s = new Store({ host: host(), kv }); await s.load();
+    draw(s, { ...data(), requests: { ok: true, requests: [] } });
+    const badges = (label: string) => row(label).querySelector(".td-row")?.childElementCount;
+    expect(row("Requests").textContent).not.toContain("Clear");
+    expect(badges("Requests")).toBe(1);
+    for (const li of root.querySelectorAll('.td-i[data-state="idle"]')) expect(li.querySelector(".td-row")?.childElementCount).toBe(1);
+    expect(badges("Meetings")).toBe(2); // a line with news keeps its badge
+    s.dispose();
+  });
+
   it("opens things, and never offers to approve or deny", async () => {
     const h = host(); const s = new Store({ host: h, kv }); await s.load();
     draw(s);
@@ -176,18 +187,23 @@ describe("Today card", () => {
 
 describe("Layouts dialog", () => {
   const text = (re: RegExp) => [...document.querySelectorAll("button")].find((b) => re.test(b.getAttribute("aria-label") ?? "") || re.test(b.textContent?.trim() ?? "")) as HTMLButtonElement | undefined;
+  const press = (re: RegExp) => { const b = text(re); if (!b) throw new Error(`no button ${re}`); b.click(); };
   it("switches to a preset and adds the briefing cards from edit mode", async () => {
     const s = new Store({ host: host(), kv }); await s.load();
     render(<App store={s} />, root);
     expect(text(/^Layouts$/)).toBeUndefined();
     await act(() => { text(/^Edit$/)!.click(); });
-    await act(() => { text(/^Layouts$/)!.click(); });
-    await vi.waitFor(() => { expect(document.body.textContent).toContain("Today / Command Center"); });
-    expect(document.body.textContent).toContain("Today / Command Center");
+    // Layouts lives in the Editing bar's More menu.
+    expect(text(/^Layouts/)).toBeUndefined();
+    await act(() => press(/^More$/));
+    await act(() => press(/^Layouts…$/));
+    await vi.waitFor(() => { expect(document.body.textContent).toContain("Command Center: the Today briefing"); });
+    expect(text(/^Use the Today layout$/)).toBeTruthy();
     await act(() => { text(/^Use the Minimal layout$/)!.click(); });
     expect(modal.value).toBeNull();
     expect(s.doc.value!.items.map((i) => (i.ref as { id: string }).id)).toEqual(["greeting", "needs-you", "clock"]);
-    await act(() => { text(/^Layouts$/)!.click(); });
+    await act(() => press(/^More$/));
+    await act(() => press(/^Layouts…$/));
     await act(() => { text(/^Add Today and Bot fleet$/)!.click(); });
     expect((s.doc.value!.items[0].ref as { id: string }).id).toBe("today");
     expect(s.toastText.value).toContain("Added Today.");

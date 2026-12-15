@@ -26,6 +26,7 @@ import { mini } from "@mini/sdk";
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
 import { isBox, type BoxShape, type Shape, type ShapeId } from "../src/model";
+import { moreOffers, reach } from "./fixtures/boardMenus";
 import { mindForest } from "../src/mindTree";
 import { fakeCollab, relay, teamScope } from "./teamNet";
 
@@ -66,7 +67,7 @@ const type = async (text: string, k?: string) => {
   await tick();
 };
 const click = async (label: string) => {
-  const b = [...el.querySelectorAll("button")].find((x) => x.getAttribute("aria-label") === label || x.textContent?.trim() === label);
+  const b = [...el.querySelectorAll("button")].find((x) => x.getAttribute("aria-label") === label || x.textContent?.trim() === label) ?? await reach(label, el);
   if (!b) throw new Error(`no button "${label}"`);
   await act(async () => { b.click(); });
   await tick();
@@ -157,9 +158,10 @@ describe("a mind map on a view-only board", () => {
     sent = net.log.length;
   });
 
-  it("is shown without the tools that make one", () => {
+  it("is shown without the tools that make one", async () => {
     expect(el.querySelector(".collab-pill")?.textContent).toContain("View only");
     expect([...el.querySelectorAll("button")].some((b) => b.textContent?.trim() === "New mind map" || b.getAttribute("aria-label") === "New mind map")).toBe(false);
+    expect(await moreOffers("New mind map", el)).toBe(false);
   });
 
   it("walks the tree with the arrows, sending nothing", async () => {

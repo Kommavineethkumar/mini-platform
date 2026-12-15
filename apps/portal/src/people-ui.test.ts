@@ -53,7 +53,8 @@ describe("org chart", () => {
 
   it("nests reports under their manager and folds a branch", async () => {
     const onOpen = await mount();
-    const chart = root.querySelector('ul[aria-label="Org chart"]')!;
+    const chart = root.querySelector('ul[aria-label="Org chart"]');
+    if (!chart) throw new Error("Missing org chart");
     expect([...chart.children].map((li) => li.querySelector(".portal-rowbtn span span")?.textContent)).toEqual(["Amy", "Dee (you)"]);
     expect(chart.querySelector("ul ul")?.textContent).toContain("Cal");
     expect(texts(".portal-rowbtn")).toContainEqual(expect.stringContaining("Leads Design"));

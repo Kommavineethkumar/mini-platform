@@ -24,6 +24,7 @@ import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCol
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
 import { isBox, validShape, type BoxShape, type Shape } from "../src/model";
+import { arrangeRow, closeMenus, menuRows } from "./fixtures/boardMenus";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {
@@ -70,6 +71,12 @@ const button = (label: string) => {
   return b;
 };
 const click = async (label: string) => { await act(async () => { button(label).click(); }); await tick(); };
+const tidyRow = async (label: string) => {
+  const row = await arrangeRow(label);
+  if (!row) throw new Error(`no "${label}" in Arrange`);
+  await act(async () => { row.click(); });
+  await tick();
+};
 /** What the room holds now, read through a second handle on the same store. */
 const saved = async () => {
   const room = (await createCollabRoom<Shape, never>(host, "canvas", { validate: validShape, scope: "personal" })) as unknown as CanvasRoom;
@@ -200,33 +207,38 @@ describe("snapping a drag on the canvas", () => {
 
 describe("align and distribute", () => {
   it("offers nothing for one shape, align for two, distribute for three", async () => {
-    expect(el.querySelector('[data-tidy]')).toBeNull();
+    expect(el.querySelector('button[aria-label="Arrange"]')).toBeNull();
     await press([50, 50]);
-    expect(el.querySelector('[data-tidy]')).toBeNull();
+    expect(await arrangeRow("Align top")).toBeNull();
+    expect(await arrangeRow("Bring to front")).not.toBeNull();
+    await closeMenus();
     await press([250, 60], { shiftKey: true });
-    expect(button("Align top").disabled).toBe(false);
-    expect(button("Distribute horizontally").disabled).toBe(true);
+    expect((await arrangeRow("Align top"))?.disabled).toBe(false);
+    expect((await arrangeRow("Distribute horizontally"))?.disabled).toBe(true);
+    await closeMenus();
     await press([520, 320], { shiftKey: true });
-    expect(button("Distribute horizontally").disabled).toBe(false);
+    expect((await arrangeRow("Distribute horizontally"))?.disabled).toBe(false);
+    await closeMenus();
   });
 
   it("names the arrangement controls and exposes the same shortcuts available from the canvas", async () => {
     await press([50, 50]);
     await press([250, 60], { shiftKey: true });
     await press([520, 320], { shiftKey: true });
-    const controls = el.querySelector('[role="group"][aria-label="Arrange selected shapes"]');
-
-    expect(controls).not.toBeNull();
-    expect(controls?.querySelectorAll("button")).toHaveLength(8);
-    expect(button("Align left").getAttribute("aria-keyshortcuts")).toBe("Alt+A");
-    expect(button("Distribute vertically").getAttribute("aria-keyshortcuts")).toBe("Alt+Shift+V");
+    expect(button("Arrange").getAttribute("aria-haspopup")).toBe("menu");
+    expect(await arrangeRow("Align left")).not.toBeNull();
+    // Front, back, six aligns and two distributes.
+    expect(menuRows("Arrange selected shapes")).toHaveLength(10);
+    expect((await arrangeRow("Align left"))?.getAttribute("aria-keyshortcuts")).toBe("Alt+A");
+    expect((await arrangeRow("Distribute vertically"))?.getAttribute("aria-keyshortcuts")).toBe("Alt+Shift+V");
+    await closeMenus();
   });
 
   it("aligns the selection in one step that Undo takes back and Redo replays", async () => {
     await press([50, 50]);
     await press([250, 60], { shiftKey: true });
     await press([520, 320], { shiftKey: true });
-    await click("Align top");
+    await tidyRow("Align top");
     expect(await saved()).toMatchObject({ a: { x: 0, y: 0 }, b: { x: 203, y: 0 }, c: { x: 500, y: 0 } });
     await click("Undo");
     expect(await saved()).toMatchObject({ a: { x: 0, y: 0 }, b: { x: 203, y: 37 }, c: { x: 500, y: 300 } });
@@ -238,7 +250,7 @@ describe("align and distribute", () => {
     await press([50, 50]);
     await press([250, 60], { shiftKey: true });
     await press([520, 320], { shiftKey: true });
-    await click("Distribute horizontally"); // 550 wide, 250 of it shapes: gaps of 150
+    await tidyRow("Distribute horizontally"); // 550 wide, 250 of it shapes: gaps of 150
     expect((await saved()).b).toMatchObject({ x: 250, y: 37 });
     await click("Undo");
     expect((await saved()).b).toMatchObject({ x: 203, y: 37 });

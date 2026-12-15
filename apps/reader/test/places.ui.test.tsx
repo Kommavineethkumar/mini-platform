@@ -271,8 +271,8 @@ it("keeps a new workspace's pin controls unknown until rereading its saved place
   const path = "papers/paper.pdf", a = "ws-a", b = "ws-b", aKey = placesKey(a), bKey = placesKey(b);
   const aPins = { v: 1, pins: [{ path, title: "A's PDF", at: 1 }] };
   const bPins = { v: 1, pins: [] };
-  kvHost.data.set(a + "|" + aKey, aPins);
-  kvHost.data.set(b + "|" + bKey, bPins);
+  kvHost.data.set(`${a}|${aKey}`, aPins);
+  kvHost.data.set(`${b}|${bKey}`, bPins);
   await act(async () => { must(fx.listeners.get("context"))({} as never); });
   await vi.waitFor(() => expect(lastRows().map(r => r.id)).toEqual([path]));
   await open(path);
@@ -328,8 +328,8 @@ it("keeps a new workspace's pin controls unknown until rereading its saved place
     expect(stub.props?.gen).toBe(generation);
     expect(sidebar.set.mock.calls).toHaveLength(published);
     expect(kvHost.set.mock.calls).toHaveLength(writes);
-    expect(kvHost.data.get(a + "|" + aKey)).toEqual(aPins);
-    expect(kvHost.data.get(b + "|" + bKey)).toEqual(bPins);
+    expect(kvHost.data.get(`${a}|${aKey}`)).toEqual(aPins);
+    expect(kvHost.data.get(`${b}|${bKey}`)).toEqual(bPins);
   } finally {
     fail(new Error("End of fixture"));
     finish(bPins);

@@ -234,7 +234,7 @@ export function useFeedbackDraft(kv: Kv, workspace: string, key: string) {
       setSending(undefined); setRefused(true); setProblem(undefined);
     }).catch(() => {
       reconcile.current = undefined;
-      setProblem("Portal refused delivery, but the local copy could not be updated. Reopen comments to check it.");
+      setProblem("The comment was not accepted, but the local copy could not be updated. Reopen comments to check it.");
     });
   };
 

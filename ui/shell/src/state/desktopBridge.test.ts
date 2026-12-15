@@ -184,10 +184,9 @@ describe("desktopBridge lock redaction & receivers", () => {
 });
 
 describe("nativeAppMenu builder & palette system presets", () => {
-  it("builds Mini defaults when no app pane is focused, and app actions + lifecycle when an app is focused", () => {
-    const def = buildNativeAppMenu(null, undefined, []);
-    expect(def.title).toBe("Mini");
-    expect(def.items.some((i) => i.id === "shell.openPalette")).toBe(true);
+  it("hides the app menu when no app pane is focused, and lists app actions + lifecycle when an app is focused", () => {
+    // File and the Mini menu already hold the palette, All Apps and Settings: no items hides the app menu.
+    expect(buildNativeAppMenu(null, undefined, []).items).toEqual([]);
 
     const app = { id: "dev.mini.notes", manifest: { name: "Notes" } } as never;
     const actions = [
@@ -237,7 +236,7 @@ describe("MenuBarPopover lock UI", () => {
     expect(root.textContent).toContain("Approvals");
     expect(root.textContent).toContain("Services");
     expect(root.textContent).toContain("Routines");
-    expect(root.textContent).toContain("Global Command Palette");
+    expect(root.textContent).toContain("Command palette");
 
     act(() => render(null, root));
     root.remove();

@@ -43,6 +43,7 @@ beforeEach(() => {
 afterEach(() => render(null, host));
 const tick = async (n = 6) => { for (let i = 0; i < n; i++) await act(async () => { await Promise.resolve(); }); };
 const buttons = (re: RegExp) => [...document.querySelectorAll("button")].filter((b) => re.test((b.textContent ?? "").trim()) || re.test(b.getAttribute("aria-label") ?? "")) as HTMLButtonElement[];
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 const click = async (el: Element | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); }); await tick(); };
 const mount = async () => { await act(async () => { render(<App />, host); }); await tick(); };
 const tab = (name: string) => [...host.querySelectorAll('[role="tab"]')].find((t) => t.textContent === name);
@@ -58,7 +59,7 @@ describe("Write / Split / Preview", () => {
     expect(host.querySelector(".md")).toBeTruthy();
     await click(tab("Preview"));
     expect(host.querySelector("textarea")).toBeNull();
-    const md = host.querySelector(".md")!;
+    const md = must(host.querySelector(".md"));
     expect(md.querySelector("h2")?.textContent).toBe("Tasks");
     expect([...md.querySelectorAll("th")].map((c) => c.textContent)).toEqual(["A", "B"]);
     expect([...md.querySelectorAll("td")].map((c) => c.textContent)).toEqual(["1", "2"]);
@@ -105,7 +106,7 @@ describe("tags and backlinks", () => {
     expect(wiki.map((w) => [w.textContent, w.classList.contains("missing")])).toEqual([["Roadmap", false], ["Missing Note", true]]);
     await click(wiki[0]);
     expect(host.querySelector(".bar .grow")?.textContent).toBe("Roadmap");
-    const nav = host.querySelector('nav[aria-label="Linked from"]')!;
+    const nav = must(host.querySelector('nav[aria-label="Linked from"]'));
     expect([...nav.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Plan"]);
     await click(nav.querySelector("button")!);
     expect(host.querySelector(".bar .grow")?.textContent).toBe("Plan");
@@ -114,7 +115,7 @@ describe("tags and backlinks", () => {
   it("a [[link]] to a note that does not exist offers to create it", async () => {
     await mount();
     await click(tab("Preview"));
-    await click(host.querySelector(".md-wiki.missing")!);
+    await click(must(host.querySelector(".md-wiki.missing")));
     expect(document.body.textContent).toContain("Create this note?");
     expect(apiMocks.create).not.toHaveBeenCalled();
     await click(buttons(/^Create note$/)[0]);
@@ -225,7 +226,7 @@ describe("Trash", () => {
     sdk.params = {};
     apiMocks.trash.mockRejectedValue(new Error("Fixture Trash unavailable"));
     await mount();
-    await click(host.querySelector(".trash-open")!);
+    await click(must(host.querySelector(".trash-open")));
     expect(host.textContent).toContain("Could not verify Trash");
     expect(host.textContent).not.toContain("Trash is empty");
     expect(buttons(/^Empty Trash$/)[0]?.disabled).toBe(true);
@@ -245,7 +246,7 @@ describe("Trash", () => {
     sdk.params = {};
     apiMocks.trash.mockResolvedValue([GONE]);
     await mount();
-    await click(host.querySelector(".trash-open")!);
+    await click(must(host.querySelector(".trash-open")));
     expect(host.querySelector(".item .title")?.textContent).toBe("Old idea");
     expect(buttons(/^Empty Trash$/)[0]?.disabled).toBe(false);
     apiMocks.trash.mockRejectedValueOnce(new Error("Fixture refresh unavailable"));
@@ -343,7 +344,7 @@ describe("Trash", () => {
       (await worker["notes.delete.v1"]({ id, expectedWorkspace, permanent, expectedTrashedAt }, ctx)).deleted);
     sdk.params = { trash: true };
     await mount();
-    await click(host.querySelector(".item")!);
+    await click(must(host.querySelector(".item")));
     await click(buttons(/^Delete permanently$/)[0]);
     await worker["notes.restore.v1"]({ id }, ctx);
 
@@ -361,10 +362,10 @@ describe("Trash", () => {
     apiMocks.trash.mockResolvedValue([GONE]);
     sdk.params = {};
     await mount();
-    await click(host.querySelector(".trash-open")!);
+    await click(must(host.querySelector(".trash-open")));
     expect(host.querySelector(".tags")).toBeNull();
     expect([...host.querySelectorAll(".item .title")].map((t) => t.textContent)).toEqual(["Old idea"]);
-    await click(host.querySelector(".item")!);
+    await click(must(host.querySelector(".item")));
     expect(host.querySelector("textarea")).toBeNull();
     expect(host.querySelector<HTMLInputElement>('.md input[type="checkbox"]')?.disabled).toBe(true);
     await click(buttons(/^Delete permanently$/)[0]);
@@ -378,8 +379,8 @@ describe("Trash", () => {
     apiMocks.trash.mockResolvedValue([GONE]);
     sdk.params = {};
     await mount();
-    await click(host.querySelector(".trash-open")!);
-    await click(host.querySelector(".item")!);
+    await click(must(host.querySelector(".trash-open")));
+    await click(must(host.querySelector(".item")));
     let finish!: (rows: typeof GONE[]) => void;
     const delayed = new Promise<typeof GONE[]>(resolve => { finish = resolve; });
     apiMocks.trash.mockImplementationOnce(() => delayed);
@@ -406,7 +407,7 @@ describe("Trash", () => {
     apiMocks.trash.mockResolvedValue([GONE]);
     sdk.params = { trash: true };
     await mount();
-    await click(host.querySelector(".item")!);
+    await click(must(host.querySelector(".item")));
     let finish!: (note: typeof PLAN) => void;
     const pending = new Promise<typeof PLAN>(resolve => { finish = resolve; });
     apiMocks.restore.mockImplementationOnce(() => pending);
@@ -460,7 +461,7 @@ describe("Trash", () => {
       return result.note;
     });
     await mount();
-    await click(host.querySelector(".item")!);
+    await click(must(host.querySelector(".item")));
     const restore = buttons(/^Restore$/)[0]!;
     await act(() => { restore.click(); restore.click(); });
     await tick();
@@ -483,7 +484,7 @@ describe("Trash", () => {
     sdk.params = { trash: true };
     apiMocks.restore.mockRejectedValueOnce(new Error("Could not restore note"));
     await mount();
-    await click(host.querySelector(".item")!);
+    await click(must(host.querySelector(".item")));
     await click(buttons(/^Restore$/)[0]);
     expect(apiMocks.restore).toHaveBeenCalledTimes(1);
     expect(host.textContent).toContain("Could not restore note");
@@ -590,12 +591,12 @@ describe("Trash", () => {
     sdk.params = { trash: true };
     await mount();
     expect(host.querySelectorAll(".item").length).toBe(2);
-    await click(host.querySelector(".item")!);
+    await click(must(host.querySelector(".item")));
     await click(buttons(/^Restore$/)[0]);
     expect(apiMocks.restore).toHaveBeenCalledWith("n_9", "local:ws_1");
     expect(host.querySelector("textarea")).toBeTruthy();
     apiMocks.trash.mockResolvedValue([{ ...GONE, id: "n_8", title: "Older", text: "Older" }]);
-    await click(host.querySelector(".trash-open")!);
+    await click(must(host.querySelector(".trash-open")));
     await click(buttons(/^Empty Trash$/)[0]);
     await click(buttons(/^Empty Trash$/).pop());
     expect(apiMocks.remove).toHaveBeenCalledWith("n_8", "local:ws_1", true, GONE.trashedAt);

@@ -45,7 +45,7 @@ describe("when a hint may show", () => {
     expect(verdict(markSeen(EMPTY_MEMORY, "palette"), "palette", ok)).toBe("seen");
     expect(verdict(markSeen(EMPTY_MEMORY, "split"), "palette", ok)).toBe("show");
   });
-  it("Don't show tips, the lock, presenting (Glance-safe included) and a command with no key each stop it", () => {
+  it("Show tips off, the lock, presenting (Glance-safe included) and a command with no key each stop it", () => {
     expect(verdict(setOff(EMPTY_MEMORY, true), "palette", ok)).toBe("off");
     expect(verdict(EMPTY_MEMORY, "palette", { ...ok, locked: true })).toBe("locked");
     expect(verdict(EMPTY_MEMORY, "palette", { ...ok, presenting: true })).toBe("presenting");

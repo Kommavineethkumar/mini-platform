@@ -1,0 +1,95 @@
+// The board toolbar's three small menus (docs/dev/SIMPLE_FIRST.md): the shape picker beside the tool tabs, Arrange for a
+// selection, and More, the last control, which holds everything a person needs now and then. Nothing here does any work
+// itself: each row calls back into the board, and every row is also a command (Mod+J) and, where it has one, a key.
+import type { ComponentChildren } from "preact";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
+import type { ToolEntry } from "./kinds";
+import { TIDY_ITEMS, needsFor, type TidyAction } from "./Tidy";
+
+type At = { x: number; y: number } | null;
+
+/** A menu that opens under the button that was pressed, and closes when a row is chosen or the kit says so. */
+function useAnchored(): [at: At, toggle: (e: MouseEvent) => void, close: () => void] {
+  const [at, setAt] = useState<At>(null);
+  const toggle = (e: MouseEvent) => {
+    if (at) { setAt(null); return; }
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setAt({ x: r.left, y: r.bottom + 4 });
+  };
+  return [at, toggle, () => setAt(null)];
+}
+
+/** The shape tools that are not tabs: one menu of them, each with its one-key shortcut. */
+export function ShapePicker({ tool, shapes, onPick }: { tool: string; shapes: readonly ToolEntry[]; onPick: (value: ToolEntry["value"]) => void }) {
+  const [at, toggle, close] = useAnchored();
+  return (
+    <>
+      <IconButton icon="down" label="Pick a shape" title="Pick a shape (R, O, D, P, H, Y, F)" haspopup="menu" expanded={at !== null} onClick={toggle} />
+      {at && (
+        <Popover x={at.x} y={at.y} width={220} onClose={close} label="Shapes">
+          {shapes.map((s) => (
+            <MenuItem key={s.value} check={tool === s.value} selected={tool === s.value} shortcut={s.key.toUpperCase()} onClick={() => { close(); onPick(s.value); }}>{s.label}</MenuItem>
+          ))}
+        </Popover>
+      )}
+    </>
+  );
+}
+
+/** Order and tidy the selection: front and back for any selection, align and distribute for two or more top-level shapes. */
+export function ArrangeMenu({ count, onOrder, onTidy }: { count: number; onOrder: (side: "front" | "back") => void; onTidy: (a: TidyAction) => void }) {
+  const [at, toggle, close] = useAnchored();
+  return (
+    <>
+      <IconButton icon="move" label="Arrange" title="Arrange the selected shapes" haspopup="menu" expanded={at !== null} onClick={toggle} />
+      {at && (
+        <Popover x={at.x} y={at.y} width={260} onClose={close} label="Arrange selected shapes">
+          <MenuItem icon="up" shortcut="]" onClick={() => { close(); onOrder("front"); }}>Bring to front</MenuItem>
+          <MenuItem icon="down" shortcut="[" onClick={() => { close(); onOrder("back"); }}>Send to back</MenuItem>
+          {count >= 2 && <MenuSep />}
+          {count >= 2 && TIDY_ITEMS.map((it) => (
+            <MenuItem key={it.label} shortcut={it.keys} disabled={count < needsFor(it.action)} onClick={() => { close(); onTidy(it.action); }}>{it.label}</MenuItem>
+          ))}
+        </Popover>
+      )}
+    </>
+  );
+}
+
+/** One row of the board's More menu. `check` makes it a toggle that shows its state. */
+export interface MoreRow { label: string; icon: string; run: () => void; check?: boolean; sub?: ComponentChildren; shortcut?: string; disabled?: boolean }
+
+/** The board's More menu: the daily rows, a line, the command menu, then "More…" for the rest, shown in place. */
+export function BoardMoreMenu({ daily, menu, rest }: { daily: readonly MoreRow[]; menu: MoreRow; rest: readonly MoreRow[] }) {
+  const [at, toggle, close] = useAnchored();
+  const [showAll, setShowAll] = useState(false);
+  const mark = useRef<HTMLSpanElement>(null);
+  const pressed = useRef(false);
+  // The rows shown in place of "More…" take its place for the keyboard too: focus goes to the first of them.
+  useLayoutEffect(() => {
+    if (!showAll || !pressed.current) return;
+    pressed.current = false;
+    let el = mark.current?.nextElementSibling ?? null;
+    while (el && el.getAttribute("role") !== "menuitem") el = el.nextElementSibling;
+    (el as HTMLElement | null)?.focus();
+  }, [showAll]);
+  const done = () => { close(); setShowAll(false); };
+  const row = (r: MoreRow) => (
+    <MenuItem key={r.label} icon={r.icon} check={r.check} sub={r.sub} shortcut={r.shortcut} disabled={r.disabled} onClick={() => { done(); r.run(); }}>{r.label}</MenuItem>
+  );
+  return (
+    <>
+      <IconButton icon="more" label="More" haspopup="menu" expanded={at !== null} onClick={(e) => { if (at) done(); else toggle(e); }} />
+      {at && (
+        <Popover x={at.x} y={at.y} width={260} onClose={done} label="More">
+          {daily.map(row)}
+          {daily.length > 0 && <MenuSep />}
+          {row(menu)}
+          <span ref={mark} hidden />
+          {rest.length > 0 && (showAll ? rest.map(row) : <MenuItem icon="more" onClick={() => { pressed.current = true; setShowAll(true); }}>More…</MenuItem>)}
+        </Popover>
+      )}
+    </>
+  );
+}

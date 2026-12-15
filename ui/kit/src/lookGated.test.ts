@@ -67,7 +67,11 @@ function addedForced(rules: readonly Rule[]): string[] {
 
 const ALLOWED_FORCED = [
   `${FORCED}{.mini-group{border: 1px solid ButtonText;}}`,
-  `${FORCED}{.dark .mini-seg .thumb{background: #26262b;}}`,
+  `${FORCED}{.dark .mini-seg .thumb{background: Highlight;}}`,
+  // The kit's own forced-colours cues (no hook): a pressed button, a current row or checked custom radio, and a focused pane head.
+  `${FORCED}{.btn[aria-pressed="true"]:not(.mini-linkbtn, .mini-tb-btn, .live-hand, .primary, .danger){background: Highlight;color: HighlightText;forced-color-adjust: none;}}`,
+  `${FORCED}{.row[aria-current]:not([aria-current="false"]), [role="radio"][aria-checked="true"]:not(.mini-radio):not(.mini-switch){outline: 2px solid Highlight;outline-offset: -2px;}}`,
+  `${FORCED}{.grip:focus-visible, .pane:focus-within > .phead{outline: 2px solid Highlight;outline-offset: 1px;}}`,
 ];
 
 /** The one ungated forced-colours rule that names look variables: on :root, every variable of a fill, ink, shadow or weight set to `initial !important`
@@ -112,7 +116,7 @@ describe("rules that read data-look", () => {
 });
 
 describe("ungated forced-colours rules added by the look", () => {
-  it("are exactly the group border and the dark thumb", () => {
+  it("are exactly the group border, the dark thumb and the kit's own selected and focus cues", () => {
     expect(addedForcedBesidesReset(RULES).sort()).toEqual([...ALLOWED_FORCED].sort());
   });
 

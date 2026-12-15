@@ -40,6 +40,11 @@ const { ConfirmHost } = await import("./kitx");
 const { ProjectSheet } = await import("./sections/ProjectSheet");
 const { rollupProjects } = await import("./projects");
 import type { MeWorkspace } from "./types";
+
+const must = <T>(value: T | null | undefined, what: string): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
 const root = document.createElement("div");
 document.body.append(root);
 const advance = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
@@ -204,21 +209,21 @@ it("adds only the current milestone draft and honors Cancel", async () => {
 
 it.each(["title", "description"] as const)("changes only the edited Portal milestone field: %s", async field => {
   const workspaces: MeWorkspace[] = [{ id: "ws_1", name: "Engineering", role: "admin", projects: [{ id: "p1", name: "Payments", role: "manager" }] }];
-  const row = rollupProjects({ workspaces, tasks: [], meId: "u1", today: "2026-12-08", orgAdmin: true }).find(row => row.projectId === "p1")!;
+  const row = must(rollupProjects({ workspaces, tasks: [], meId: "u1", today: "2026-12-08", orgAdmin: true }).find(row => row.projectId === "p1"), "row");
   let stored = { id: "m1", title: "Original milestone", description: "Opening notes", dueDate: "2026-12-15", status: "open", doneTasks: 0, totalTasks: 0 };
   spy.getMilestones.mockImplementation(async () => [{ ...stored }]);
   spy.patchMilestone.mockImplementation(async (_id, patch) => (stored = { ...stored, ...patch }));
   try {
     await act(() => render(h(ProjectSheet, { row, initialTab: "milestones", tasks: [], today: "2026-12-08", onClose: () => {}, onChanged: async () => {} }), root));
     await advance(0);
-    const edit = root.querySelector<HTMLButtonElement>('[aria-label="Edit Original milestone"]')!;
+    const edit = must(root.querySelector<HTMLButtonElement>('[aria-label="Edit Original milestone"]'), "edit");
     await act(() => edit.click());
-    const save = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save milestone")!;
+    const save = must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save milestone"), "save");
     const initiallyDisabled = save.disabled;
     if (field === "title") stored = { ...stored, description: "Teammate notes", dueDate: "2027-01-12", status: "closed" };
     else stored = { ...stored, title: "Teammate title", dueDate: "2027-01-12", status: "closed" };
-    const input = field === "title" ? root.querySelector<HTMLInputElement>('input[placeholder="Beta"]')!
-      : root.querySelector<HTMLTextAreaElement>('textarea[placeholder="Optional: what is done when this is done"]')!;
+    const input = must(field === "title" ? root.querySelector<HTMLInputElement>('input[placeholder="Beta"]')
+      : root.querySelector<HTMLTextAreaElement>('textarea[placeholder="Optional: what is done when this is done"]'), `${field} field`);
     await act(() => {
       input.value = field === "title" ? "Renamed milestone" : "";
       input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -276,21 +281,21 @@ it("does not report an old empty check-in list while checking or after the refre
 
 it("posts a project check-in only once and locks its reviewed contents until the reply", async () => {
   const workspaces: MeWorkspace[] = [{ id:"ws_1", name:"Engineering", role:"admin", projects:[{ id:"p1", name:"Payments", role:"manager" }] }];
-  const row = rollupProjects({ workspaces, tasks:[], meId:"u1", today:"2026-12-08", orgAdmin:true })[0]!;
+  const row = must(rollupProjects({ workspaces, tasks:[], meId:"u1", today:"2026-12-08", orgAdmin:true })[0], "row");
   let finish!: () => void;
   const gate = new Promise<void>(resolve => { finish = resolve; });
   spy.postCheckIn.mockReturnValue(gate);
   const onChanged = vi.fn(async () => {});
   await act(() => render(h(ProjectSheet, { row, initialTab:"updates", tasks:[], today:"2026-12-08", onClose:() => {}, onChanged }), root));
-  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+  const button = (label: string) => must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label), `${label} button`);
   await advance(0);
   await act(() => button("Post the first check-in").click());
-  const input = root.querySelector("textarea")!;
+  const input = must(root.querySelector("textarea"), "input");
   await act(() => { input.value = "Finished the synthetic review."; input.dispatchEvent(new Event("input", { bubbles:true })); });
   try {
     await act(() => {
       const dialog = root.querySelector('[aria-modal="true"].dialog') ?? [...root.querySelectorAll('[role="dialog"]')].at(-1)!;
-      const post = [...dialog.querySelectorAll("button")].find(b => b.textContent?.trim() === "Post check-in")!;
+      const post = must([...dialog.querySelectorAll("button")].find(b => b.textContent?.trim() === "Post check-in"), "Post check-in button");
       post.click(); post.click();
     });
     expect(spy.postCheckIn.mock.calls).toEqual([["p1", { body:"Finished the synthetic review.", health:row.health }]]);
@@ -336,7 +341,7 @@ it("requires a fresh check-in after the sheet switches to another project", asyn
   const rows = rollupProjects({ workspaces, tasks:[], meId:"u1", today:"2026-12-08", orgAdmin:true });
   const draw = (id: string) => act(() => render(h(ProjectSheet, { row:rows.find(row => row.projectId === id)!, initialTab:"updates",
     tasks:[], today:"2026-12-08", onClose:() => {}, onChanged:async () => {} }), root));
-  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+  const button = (label: string) => must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label), `${label} button`);
   const begin = () => act(() => button("Post the first check-in").click());
   const fill = (value: string) => act(() => { const input = root.querySelector("textarea")!; input.value = value; input.dispatchEvent(new Event("input", { bubbles:true })); });
   await draw("p1"); await advance(0);

@@ -768,7 +768,7 @@ function ReviewPane(p: ReviewPanelProps) {
       </div>
     </aside>
     {reviewingClose && draftClose && (
-      <div style={{ display: "contents" }} onKeyDown={e => e.stopPropagation()}>
+      <div role="none" style={{ display: "contents" }} onKeyDown={e => e.stopPropagation()}>
         <Dialog alert title="Close review?" width={420}
           sub="Unsaved comment or reply text in this panel will be lost."
           onClose={() => dismissClose(draftClose)} footer={<>

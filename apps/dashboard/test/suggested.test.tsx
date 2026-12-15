@@ -61,34 +61,47 @@ describe("the shelf", () => {
   const store = { doc: { value: null } } as never;
   const draw = () => { wireSuggestions(bridge as never); push([card(), card({ id: "usage:build:dev.mini.terminal/x", kind: "build", source: "usage", app: "dev.mini.terminal", appName: "Terminal", action: "terminal.run.v1", actionTitle: "Run", widget: undefined, widgetTitle: undefined, reason: 'You use "Run" often' })]); render(<Suggested store={store} />, root); return root; };
 
-  it("draws names and a reason, with Add / Not now / one Don't suggest, and Build one for a usage card", () => {
+  it("draws names and a reason, with Add and one More, and Build one for a usage card", () => {
     const r = draw();
     expect(r.querySelectorAll("[data-suggestion]")).toHaveLength(2);
     const text = r.textContent ?? "";
     expect(text).toContain("Add the Recent notes widget?");
     expect(text).toContain("Pinned notes at a glance");
     expect(text).toContain("Build a widget for this?");
-    const labels = [...r.querySelectorAll("button")].map((b) => b.textContent);
-    expect(labels).toEqual(["Add", "Not now", "Don't suggest", "Build one", "Not now", "Don't suggest"]);
+    const labels = [...r.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent);
+    expect(labels).toEqual(["Add", "More for Recent notes", "Build one", "More for Run"]);
   });
   it("sends the press to the shell and changes nothing itself", async () => {
     sent.length = 0;
     const r = draw();
-    const btn = (t: string, i = 0) => [...r.querySelectorAll("button")].filter((b) => b.textContent === t)[i] as HTMLButtonElement;
-    // The one "Don't suggest" button opens a menu; the menu's row is what sends.
+    const btn = (t: string) => [...r.querySelectorAll("button")].find((b) => b.textContent === t) as HTMLButtonElement;
+    const more = (i: number) => r.querySelectorAll<HTMLButtonElement>('button[aria-label^="More for"]')[i];
+    // Each card has one More; its rows are what send. "Don't suggest…" shows how far it goes in place.
     const rows = () => [...document.querySelectorAll<HTMLButtonElement>("[role=menuitem]")];
-    const pick = async (i: number, row: string) => {
-      await act(() => { btn("Don't suggest", i).click(); });
-      const item = rows().find((b) => b.textContent?.startsWith(row));
-      if (!item) throw new Error(`no menu row ${row}`);
-      await act(() => { item.click(); });
+    const rowText = () => rows().map((b) => b.querySelector(".t")?.firstChild?.textContent ?? b.textContent);
+    const row = (t: string) => {
+      const item = rows().find((b) => b.textContent?.startsWith(t));
+      if (!item) throw new Error(`no menu row ${t}`);
+      return item;
+    };
+    const pick = async (i: number, choice: string) => {
+      await act(() => { more(i).click(); });
+      await act(() => { row("Don't suggest…").click(); });
+      await act(() => { row(choice).click(); });
       expect(rows()).toHaveLength(0); // a pick closes the menu
     };
-    btn("Add").click(); btn("Not now").click();
-    await act(() => { btn("Don't suggest").click(); });
-    expect(rows().map((b) => b.querySelector(".t")?.firstChild?.textContent)).toEqual(["This one", "From Notes"]);
-    expect(sent.map((s) => s.payload.op)).toEqual(["add", "notNow"]); // opening the menu sends nothing
-    await pick(0, "From Notes"); btn("Build one").click(); await pick(1, "From my usage"); await pick(0, "This one");
+    btn("Add").click();
+    await act(() => { more(0).click(); });
+    expect(more(0).getAttribute("aria-expanded")).toBe("true");
+    expect(rowText()).toEqual(["Not now", "Don't suggest…"]);
+    await act(() => { row("Not now").click(); });
+    expect(rows()).toHaveLength(0);
+    await act(() => { more(0).click(); });
+    await act(() => { row("Don't suggest…").click(); });
+    expect(rowText()).toEqual(["Not now", "This one", "From Notes"]);
+    expect(sent.map((s) => s.payload.op)).toEqual(["add", "notNow"]); // opening the menu and its rows sends nothing
+    await act(() => { row("From Notes").click(); });
+    btn("Build one").click(); await pick(1, "From my usage"); await pick(0, "This one");
     expect(sent.map((s) => s.payload)).toEqual([
       { card: "app:dev.mini.notes/recent", op: "add" }, { card: "app:dev.mini.notes/recent", op: "notNow" }, { card: "app:dev.mini.notes/recent", op: "neverApp" },
       { card: "usage:build:dev.mini.terminal/x", op: "build" }, { card: "usage:build:dev.mini.terminal/x", op: "neverUsage" }, { card: "app:dev.mini.notes/recent", op: "neverThis" },
@@ -106,7 +119,7 @@ describe("the shelf", () => {
     expect(el.textContent).toContain("Build a small app for this?");
     expect(el.textContent).toContain("Search notes · New event · Start timer");
     expect(el.textContent).toContain("You use these 3 actions often");
-    expect([...el.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Build one", "Not now", "Don't suggest"]);
+    expect([...el.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Build one", "More for a small app"]);
     (el.querySelector("button") as HTMLButtonElement).click();
     expect(sent).toEqual([{ type: "suggestion.act", payload: { card: "usage:app:1x2y3z", op: "build" } }]);
   });

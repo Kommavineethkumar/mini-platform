@@ -266,14 +266,25 @@ it("the person's placement moves an item between the band and the menu", () => {
 it("the pill opens an address field; typing asks the app for suggestions; Return commits what was typed", async () => {
   show({ mode: 1, items: [web] });
   publish("b1");
-  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const text = must(q<HTMLButtonElement>(".bb-text"));
+  // It opens a field in place, not a dialog: no popup claim, only whether the field is open.
+  expect(text.hasAttribute("aria-haspopup")).toBe(false);
+  expect(text.getAttribute("aria-expanded")).toBe("false");
+  act(() => text.click());
   const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
   expect(input.value).toBe("https://github.com/mini/pull/18");
+  // One polite status is there before any result, so the first count is announced; the list is only named once it exists.
+  const status = must(q<HTMLElement>(".bb-addr [role=status]"));
+  expect(status.textContent).toBe("");
+  expect(input.hasAttribute("aria-controls")).toBe(false);
   suggestRows = [{ kind: "history", title: "GitHub", url: "https://github.com/", label: "History", top: true }, { kind: "search", title: "Search for gi", url: "https://s.test/?q=gi", label: "Search the web" }];
   act(() => { input.value = "gi"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await tick();
   expect(must(calls("toolbar.suggest").at(-1)).args).toEqual({ text: "gi" });
   expect(root.querySelectorAll('[role="option"]')).toHaveLength(2);
+  expect(q(".bb-addr [role=status]")).toBe(status);
+  expect(status.textContent).toBe("2 suggestions");
+  expect(input.getAttribute("aria-controls")).toBe("bb-list");
   act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
   expect(must(calls("toolbar.commit").at(-1)).args).toEqual({ text: "gi", row: null, alt: false, meta: false });
   expect(q('[data-testid="band-address"]')).toBeNull(); // closed
@@ -508,6 +519,46 @@ it("draws the lock only as a not-secure warning, and the title after the host wi
   publish("b1", state({ security: "insecure" }));
   expect(q(".bb-pill .bb-lock.sec-insecure svg")).not.toBeNull();
   expect(q(".bb-pill .bb-title")).toBeNull();
+  // Hover says what the warning means, the same words a screen reader hears; the address names it too.
+  const lock = must(q<HTMLElement>(".bb-lock"));
+  expect(lock.title).toBe(lock.getAttribute("aria-label"));
+  expect(lock.title).toMatch(/not secure/);
+  expect(must(q(".bb-text")).getAttribute("aria-label")).toMatch(/^Address: github\.com, not secure\./);
+});
+
+it("warns a private tab that its connection is not secure too", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ private: true, security: "insecure" }));
+  expect(q(".bb-pill.private .bb-lock.sec-insecure svg")).not.toBeNull();
+  expect(must(q(".bb-text")).getAttribute("aria-label")).toMatch(/, not secure/);
+  publish("b1", state({ private: true, security: "secure" }));
+  expect(q(".bb-lock")).toBeNull();
+  expect(must(q(".bb-text")).getAttribute("aria-label")).not.toMatch(/not secure/);
+});
+
+it("the page items toolbar moves focus with the arrow keys, Home and End", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  const bar = must(q<HTMLElement>('.bb-right[role="toolbar"]'));
+  const buttons = [...bar.querySelectorAll<HTMLButtonElement>("button")].filter((b) => !b.disabled);
+  expect(buttons.length).toBeGreaterThan(1);
+  const key = (k: string, opts: KeyboardEventInit = {}) => {
+    const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...opts });
+    act(() => { (document.activeElement as HTMLElement).dispatchEvent(e); });
+    return e;
+  };
+  must(buttons[0]).focus();
+  expect(key("ArrowRight").defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(buttons[1]);
+  key("ArrowLeft");
+  expect(document.activeElement).toBe(buttons[0]);
+  key("End");
+  expect(document.activeElement).toBe(buttons.at(-1));
+  key("Home");
+  expect(document.activeElement).toBe(buttons[0]);
+  // A modified arrow is someone else's shortcut: the toolbar leaves it alone.
+  expect(key("ArrowRight", { metaKey: true }).defaultPrevented).toBe(false);
+  expect(document.activeElement).toBe(buttons[0]);
 });
 
 it("control budget: at rest the band keeps at most six controls around the address, the rest wait in More", () => {

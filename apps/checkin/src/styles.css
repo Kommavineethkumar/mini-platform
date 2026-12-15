@@ -19,6 +19,7 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
   padding-bottom: var(--sp-3);
   border-bottom: 1px solid var(--hair);
 }
+.composer-foot { justify-content: space-between; }
 
 .entry {
   border: 0;
@@ -57,11 +58,15 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
   background: var(--c-card-c, var(--raised));
   box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
 }
+/* The remove control rests hidden and shows on hover or keyboard focus; touch screens always show it. */
+.signoff .ib { opacity: 0; transition: opacity var(--t-swap, 0ms); }
+.signoff:hover .ib, .signoff:focus-within .ib { opacity: 1; }
+@media (hover: none) { .signoff .ib { opacity: 1; } }
 
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @media (max-width: 639px) { .page { padding: var(--sp-3); } .actions > * { max-width: 100%; } }
 @media (pointer: coarse) { button, input, select, textarea { min-height: 44px; } }
-@media (forced-colors: active) { .entry, .composer, .checks li, .signoff { border: 1px solid CanvasText; box-shadow: none; } .viewbar { border-color: CanvasText; } }
+@media (forced-colors: active) { .entry, .composer, .checks li, .signoff { border: 1px solid CanvasText; box-shadow: none; } .signoff .ib { opacity: 1; } .viewbar { border-color: CanvasText; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
 /* Under a look a card's rest edge and its hover edge both resolve to the look's one card shadow, so the hover vanished; the hover edge is a stronger hairline again. */

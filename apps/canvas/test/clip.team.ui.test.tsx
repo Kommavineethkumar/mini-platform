@@ -29,6 +29,7 @@ import type { MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
 import { isBox, type BoxShape, type Shape, type ShapeId } from "../src/model";
+import { reach } from "./fixtures/boardMenus";
 import { fakeCollab, relay, teamScope } from "./teamNet";
 
 for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as const) {
@@ -76,7 +77,7 @@ function person(scope: CollabScope) {
     async click(label: string) {
       // The Inspect panel is loaded on first use, so its buttons can arrive a little after the click that opens it.
       const find = () => [...el.querySelectorAll("button")].find((x) => x.getAttribute("aria-label") === label || x.textContent?.trim() === label);
-      let b = find();
+      let b = find() ?? await reach(label, el) ?? undefined;
       for (let i = 0; !b && i < 100; i++) { await tick(20); b = find(); }
       if (!b) throw new Error(`no button "${label}"`);
       await act(async () => { b.click(); });

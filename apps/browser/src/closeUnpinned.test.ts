@@ -211,7 +211,7 @@ it("the shell's menu offers the row only when two or more tabs qualify, above Cl
   const menu = shellMenu();
   expect(menu.find((e) => e.id === "menu:closeUnpinned")).toMatchObject({ label: "Close unpinned tabs", danger: true });
   const at = menu.findIndex((e) => e.id === "menu:closeUnpinned");
-  expect(menu.slice(at, at + 3).map((e) => e.id)).toEqual(["menu:closeUnpinned", "s5", "menu:closePrivate"]);
+  expect(menu.slice(at, at + 2).map((e) => e.id)).toEqual(["menu:closeUnpinned", "menu:closePrivate"]);
 });
 
 it("a press from the shell's menu closes the tabs, writes the ring once, and shows one toast with one Undo", async () => {
@@ -347,6 +347,6 @@ it("toolbarMenu: without the flag the menu is what it was; with it there is one 
   const withRow = toolbarMenu({ ...base, canCloseUnpinned: true }).map((e) => e.id);
   expect(withRow).toEqual([...today, "s6", "menu:closeUnpinned"]);
   const both = toolbarMenu({ ...base, canCloseUnpinned: true, hasPrivateTabs: true }).map((e) => e.id);
-  expect(both.slice(-4)).toEqual(["s6", "menu:closeUnpinned", "s5", "menu:closePrivate"]);
+  expect(both.slice(-3)).toEqual(["s6", "menu:closeUnpinned", "menu:closePrivate"]);
   for (const list of [withRow, both]) expect(list.some((id, i) => /^s\d$/.test(id) && /^s\d$/.test(list[i + 1] ?? ""))).toBe(false);
 });

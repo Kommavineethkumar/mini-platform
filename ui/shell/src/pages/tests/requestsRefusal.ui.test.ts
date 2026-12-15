@@ -7,6 +7,7 @@ import { act } from "preact/test-utils";
 import type { ApprovalRequest } from "@mini/types";
 import { api, HostError } from "../../api/client";
 import { RequestsPage } from "../requests";
+import { must } from "../../testSupport";
 
 const req = (o: Partial<ApprovalRequest> = {}): ApprovalRequest => ({
   id: "req_1", kind: "action", action: "notes.create.v1", actor: { kind: "agent", runId: "run_42", appId: "dev.mini.agent" }, summary: "Make a note",
@@ -31,6 +32,34 @@ const mount = async () => { act(() => { render(h(RequestsPage, { navigate() {}, 
 const labels = () => [...root.querySelectorAll<HTMLButtonElement>("button")].map((b) => b.textContent?.trim());
 const button = (t: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t);
 const press = async (t: string) => { await act(async () => { button(t)!.click(); }); await flush(); };
+
+describe("the Requests page's decision bar", () => {
+  it("moves the focus to the first way it showed when More ways to allow is pressed", async () => {
+    await mount();
+    act(() => { must(button("More ways to allow"), "More ways to allow").focus(); });
+    await press("More ways to allow");
+    expect(button("More ways to allow")).toBeUndefined();
+    expect(document.activeElement).toBe(button("Allow for this task"));
+  });
+
+  it("keeps the countdown in tabular numerals, as a time", async () => {
+    await mount();
+    const t = root.querySelector<HTMLTimeElement>(".rq-head time.num");
+    expect(t).toBeTruthy();
+    expect(t?.dateTime).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+    expect(t?.textContent).toMatch(/\d/);
+  });
+
+  it("names who is asking as a group, and tells a failed check from a caution by glyph and word, not colour alone", async () => {
+    vi.spyOn(api, "requests").mockImplementation(async () => [req({ detail: { checks: [{ ok: true, text: "Signed" }, { ok: "warn", text: "New site" }, { ok: false, text: "Expired key" }] } })]);
+    await mount();
+    expect(root.querySelector('[aria-label="Who is asking"]')?.getAttribute("role")).toBe("group");
+    const checks = [...root.querySelectorAll<HTMLElement>(".req-check")];
+    expect(checks.map((c) => c.textContent)).toEqual(["Passed: Signed", "Caution: New site", "Failed: Expired key"]);
+    const glyphs = checks.map((c) => c.querySelector("svg")?.outerHTML);
+    expect(new Set(glyphs).size).toBe(3);
+  });
+});
 
 describe("a refused decision on the Requests page", () => {
   it("says the plain sentence and keeps only what the refusal leaves", async () => {

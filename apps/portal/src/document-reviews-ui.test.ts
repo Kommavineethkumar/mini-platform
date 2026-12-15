@@ -4,6 +4,8 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
+
 
 const world = vi.hoisted(() => ({ sent: [] as unknown[], list: "reviews" as "reviews" | "empty" | "unsupported" | "failed", listReads: 0, context: { workspace: "review-workspace" }, reader: true, reply: null as Promise<{ ok: boolean; status: string }> | null, fallbackReads: 0, fallbackHold: null as Promise<void> | null, failFallback: false, latestListed: 2, latestDetail: 2, useDetailCache: false, detailReads: 0, notePage: null as number | null, secondNote: false, detail: { id: "drv_1", projectId: "p1" }, fallback: { id: "drv_1", projectId: "p1", page: 1 } }));
 
@@ -182,7 +184,7 @@ it("names two same-page note actions separately from the document Reader action"
     ]);
     expect(world.sent).toEqual([]);
     expect(world.fallbackReads).toBe(0);
-    const second = buttons[2]!;
+    const second = must(buttons[2], "second button");
     expect(second.type).toBe("button");
     expect(second.tabIndex).toBe(0);
     second.focus();
@@ -326,7 +328,7 @@ it("retries an unavailable page-text fallback without reopening Reader", async (
   const initial = await open();
   await act(() => initial.click());
   await vi.waitFor(() => expect(root.textContent).toContain("Page text temporarily unavailable"));
-  const retry = [...root.querySelectorAll("button")].find(button => button.textContent === "Retry page text")!;
+  const retry = must([...root.querySelectorAll("button")].find(button => button.textContent === "Retry page text"), "Retry page text button");
   expect(retry).toBeDefined();
   world.failFallback = false;
   let release!: () => void;

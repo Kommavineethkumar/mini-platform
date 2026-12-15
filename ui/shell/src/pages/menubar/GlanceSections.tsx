@@ -76,12 +76,16 @@ function useActs() {
 const open = (target: Extract<GlanceAct, { kind: "open" }>["target"]) => { void sendGlanceAct({ kind: "open", target }); };
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-function Progress({ value }: { value: number | null | undefined }) {
+/**
+ * An activity's progress bar, shared with the notch island (`cls` picks the look): a fill for a known fraction, a sweep
+ * while the amount is unknown (`null`), nothing when the activity has no progress. It is named after the activity.
+ */
+export function GlanceProgress({ value, label, cls }: { value: number | null | undefined; label: string; cls: "mb-bar" | "isl-bar" }) {
   if (value === undefined) return null;
-  const known = typeof value === "number";
+  const pct = typeof value === "number" ? Math.round(Math.min(1, Math.max(0, value)) * 100) : null;
   return (
-    <div class={`mb-bar${known ? "" : " busy"}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={known ? Math.round(value * 100) : undefined}>
-      <span style={known ? { width: `${Math.round(Math.min(1, Math.max(0, value)) * 100)}%` } : undefined} />
+    <div class={`${cls}${pct === null ? " busy" : ""}`} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined}>
+      <span style={pct === null ? undefined : { width: `${pct}%` }} />
     </div>
   );
 }
@@ -154,7 +158,7 @@ export function NowList({ model }: { model: GlanceModel }) {
               })}
             </div>
           )}
-          <Progress value={a.progress} />
+          <GlanceProgress value={a.progress} label={`Progress: ${a.title}`} cls="mb-bar" />
           {a.actions.map((x) => failed[`${a.key}/${x.id}`]).filter(Boolean).slice(0, 1).map((m) => <div class="mb-err" role="alert">{m}</div>)}
         </div>
       ))}

@@ -37,6 +37,7 @@ import { sentKey, storedSent } from "../src/agentReplies";
 import { CANVAS_ROOM, readRoom, type Coords } from "../src/collab";
 import { makeCanvasDuplicate } from "../src/duplicate";
 import { validShape, type BoxShape as Shape, type Shape as CanvasShape } from "../src/model";
+import { moreOffers, moreRow } from "./fixtures/boardMenus";
 import { fakeCollab as fakeTeam, relay, teamScope } from "./teamNet";
 
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
@@ -125,7 +126,8 @@ const comment = async (wx: number, wy: number, text: string, o: KeyboardEventIni
 };
 const pill = () => host.querySelector(".annot-pill");
 const launched = (i = 0) => mocks.openView.mock.calls[i]?.[0] as AgentLaunch;
-const enterComments = async () => { await click(button("Comment for the Agent")); expect(button("Comment for the Agent")?.getAttribute("aria-pressed")).toBe("true"); };
+/** Turns the mode on from the board's More menu; while it is on, its pressed button stays in the bar. */
+const enterComments = async () => { await click(await moreRow("Comment for the Agent", host)); expect(button("Comment for the Agent")?.getAttribute("aria-pressed")).toBe("true"); };
 
 it.each(["ordinary removal", "a Send click in the removal turn"] as const)("keeps an unsent annotation after %s", async scenario => {
   const net = relay();
@@ -182,6 +184,7 @@ describe("Comments to the Agent, switched off", () => {
     await mount(false);
     expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes");
     expect(button("Comment for the Agent")).toBeNull();
+    expect(await moreOffers("Comment for the Agent", host)).toBe(false);
     expect(host.querySelector(".annot-pins, .annot-dock, .annot-composer")).toBeNull();
     expect(host.querySelector(".canvas-app")?.hasAttribute("data-annotating")).toBe(false);
     await clickAt(150, 120);
@@ -198,10 +201,10 @@ describe("Comments to the Agent, switched off", () => {
     await mount(false);
     await act(async () => { for (const cb of mocks.settingsCbs) cb({ labsAnnotate: true }); });
     await tick();
-    expect(button("Comment for the Agent")).toBeTruthy();
+    expect(await moreOffers("Comment for the Agent", host)).toBe(true);
     await act(async () => { for (const cb of mocks.settingsCbs) cb({ labsAnnotate: false }); });
     await tick();
-    expect(button("Comment for the Agent")).toBeNull();
+    expect(await moreOffers("Comment for the Agent", host)).toBe(false);
   });
 });
 

@@ -6,6 +6,8 @@ import { ConfirmHost } from "./kitx";
 import { setAccount } from "./portal";
 import { Shared } from "./sections/Shared";
 
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
+
 const fx = vi.hoisted(() => ({ retract: vi.fn(), base: "fixture", list: vi.fn(async () => [{ name: "release-guide", version: 1, body: "Fixture instructions", publishedAt: 1 }]),
   versions: vi.fn(async (): Promise<{ version: number; description: string; publishedAt: number }[]> => []), read: vi.fn() }));
 vi.mock("./session", () => ({ useSession: () => ({
@@ -68,7 +70,7 @@ it("keeps a current team skills filter clearable when the refreshed list becomes
   try {
     await act(() => render(h(Shared, {}), root));
     await vi.waitFor(() => expect(field()).not.toBeNull());
-    const search = field()!;
+    const search = must(field(), "skills search");
     await act(() => type(search, "fixture-skill-0"));
     expect(root.textContent).toContain("fixture-skill-0");
     expect(root.textContent).not.toContain("release-guide");

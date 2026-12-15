@@ -24,10 +24,12 @@ describe("Wave 7 useCollabRoom presence-storm benchmark", () => {
       arrangement: () => ({}),
       presence: () => peers.slice(),
       subscribe: (type, cb) => {
-        let s = subs.get(type);
-        if (!s) subs.set(type, (s = new Set()));
+        const s = subs.get(type) ?? new Set<(ev?: unknown) => void>();
+        subs.set(type, s);
         s.add(cb);
-        return () => { s!.delete(cb); };
+        return () => {
+          s.delete(cb);
+        };
       },
     };
 
@@ -54,7 +56,9 @@ describe("Wave 7 useCollabRoom presence-storm benchmark", () => {
     await act(async () => {
       for (let i = 0; i < 200; i++) {
         peers = [{ id: "u1", session: "s1", name: "Alice", role: "member", hue: 0, at: Date.now() + i }];
-        subs.get("presence")?.forEach((cb) => cb());
+        subs.get("presence")?.forEach((cb) => {
+          cb();
+        });
       }
     });
     // Allow any rAF/microtask flush to settle

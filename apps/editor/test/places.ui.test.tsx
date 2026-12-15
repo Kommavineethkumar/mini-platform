@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Pins as places in the Editor: pinning a file is the person's press on the toolbar's Pin button; the file is then a sidebar
+// Pins as places in the Editor: pinning a file is the person's press on Pin in the path bar's More menu; the file is then a sidebar
 // row with the place actions, and "Back to where you were" returns to the spot after edits, or opens at the top when it moved.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
@@ -45,8 +45,13 @@ let root: HTMLDivElement;
 let disk: Record<string, string>;
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
 const click = async (selector: string) => { const el = root.querySelector<HTMLElement>(selector); expect(el).toBeTruthy(); await act(async () => { el?.click(); }); await flush(); };
+/** The Pin row in the path bar's More menu: "Pin this file", or "Unpin this file" with a check once pinned. */
+const pinRow = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => /^(Pin|Unpin) this file$/.test(b.querySelector(".t")?.textContent ?? "")) ?? null;
+/** Pin or unpin the open file from the path bar's More menu. */
+const pinViaMore = async () => { await click('button[aria-label="More"]'); const row = pinRow(); expect(row).toBeTruthy(); await act(async () => { row?.click(); }); await flush(); };
+/** Whether the More menu shows the open file as pinned (its Pin row is checked); the menu is closed again after. */
+const pinnedShown = async () => { await click('button[aria-label="More"]'); const on = pinRow()?.getAttribute("aria-current") === "true"; await click('button[aria-label="More"]'); return on; };
 const view = () => must(EditorView.findFromDOM(must(root.querySelector<HTMLElement>(".cm-editor"))));
-const pinButton = () => root.querySelector<HTMLButtonElement>('button[aria-label="Pin this file"]');
 const kept = () => kvHost.data.get(`ws-a|${placesKey("ws-a")}`) as { pins: { path: string; spot?: { line: number } }[] } | undefined;
 const lastRows = () => must(sidebar.set.mock.calls.at(-1))[0] as { id: string; subtitle?: string; actions: { id: string }[] }[];
 const command = async (cmd: string, args: { id: string; action?: string }) => {
@@ -78,14 +83,14 @@ async function pinAtSum() {
   await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy()); // the editor chunk loads with the first file
   const pos = CODE.indexOf("sum += n");
   await act(async () => { view().dispatch({ selection: { anchor: pos } }); });
-  await click('button[aria-label="Pin this file"]');
+  await pinViaMore();
 }
 
 it("publishes nothing until a file is pinned, then the pinned file as a place", async () => {
   expect(sidebar.set).not.toHaveBeenCalled();
   expect(sidebar.handlers.has("activate") && sidebar.handlers.has("action")).toBe(true);
   await pinAtSum();
-  expect(pinButton()?.getAttribute("aria-pressed")).toBe("true");
+  expect(await pinnedShown()).toBe(true);
   expect(kept()?.pins).toMatchObject([{ path: "util.ts", spot: { line: 4 } }]);
   const rows = lastRows();
   expect(rows).toHaveLength(1);
@@ -97,15 +102,16 @@ it("publishes nothing until a file is pinned, then the pinned file as a place", 
 
 it("pins a file only once on a fast double click and can then unpin it", async () => {
   await click('.trow[title="util.ts"]');
-  await vi.waitFor(() => expect(pinButton()).not.toBeNull());
-  const pin = must(pinButton());
+  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy());
+  await click('button[aria-label="More"]');
+  const pin = must(pinRow());
   const writes = () => kvHost.set.mock.calls.filter(c => c[0] === placesKey("ws-a"));
   await act(async () => { pin.click(); pin.click(); });
   await flush();
   expect(writes()).toHaveLength(1);
   expect(toasts.filter(t => t === "Pinned util.ts to the sidebar")).toHaveLength(1);
   expect(kept()?.pins.map(p => p.path)).toEqual(["util.ts"]);
-  await click('button[aria-label="Pin this file"]');
+  await pinViaMore();
   expect(writes()).toHaveLength(2);
   expect(kept()?.pins).toEqual([]);
 });
@@ -149,7 +155,7 @@ it("remembers a new spot only in the open, pinned file, and unpins from the side
   expect(kept()?.pins).toEqual([]);
   expect(lastRows()).toEqual([]);
   await click('.tab button.name'); // util.ts again
-  expect(pinButton()?.getAttribute("aria-pressed")).toBe("false");
+  expect(await pinnedShown()).toBe(false);
 });
 
 it("brings the pinned files back to the sidebar when the Editor opens again, with a deleted file marked", async () => {
@@ -207,14 +213,14 @@ it("gives an unpinned file back with its places on Undo, never after it was pinn
   const { placeId } = await command("action", { id: "util.ts", action: "addPlace" }) as { placeId: string };
   expect(await command("action", { id: "util.ts", action: "unpin" })).toEqual({ done: true, undo: "undoPlace" });
   expect(lastRows()).toEqual([]);
-  expect(pinButton()?.getAttribute("aria-pressed")).toBe("false");
+  expect(await pinnedShown()).toBe(false);
   expect(await command("action", { id: "util.ts", action: "undoPlace" })).toEqual({ done: true });
   expect(keptPin()).toMatchObject({ path: "util.ts", more: [{ id: placeId }] });
   expect(lastRows()[0]?.actions.map((a) => a.id)).toContain(`place:${placeId}`);
-  expect(pinButton()?.getAttribute("aria-pressed")).toBe("true");
-  // Unpinned again, then pinned by hand on the toolbar: the new pin is the place, so Undo brings nothing back.
+  expect(await pinnedShown()).toBe(true);
+  // Unpinned again, then pinned by hand from the More menu: the new pin is the place, so Undo brings nothing back.
   expect(await command("action", { id: "util.ts", action: "unpin" })).toEqual({ done: true, undo: "undoPlace" });
-  await click('button[aria-label="Pin this file"]');
+  await pinViaMore();
   await expect(must(sidebar.handlers.get("action"))({ id: "util.ts", action: "undoPlace" })).rejects.toThrow("can't be brought back now");
   expect(keptPin().more).toBeUndefined();
 });

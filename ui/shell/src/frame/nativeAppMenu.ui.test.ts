@@ -99,6 +99,8 @@ describe("native <App> menu actions (W5-A)", () => {
       ...NOTES_ACTIONS.slice(0, 8).map((a) => `action:${a.id}`), undefined, "view.detach", "view.reload", "view.close",
     ]);
     expect(menu?.items?.[0]?.label).toBe("Notes 0");
+    // Notes 1 needs text, so choosing it opens the palette to ask: the item says so with an ellipsis.
+    expect(menu?.items?.[1]).toMatchObject({ id: "action:dev.mini.notes.a1", label: "Notes 1…" });
   });
 
   it("follows the apps list: a switched-off app lists no actions, a newly installed one does", async () => {

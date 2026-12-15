@@ -612,7 +612,7 @@ it.each([false, true])("reconciles a delivery decision after a failed exact chec
   fx.request.mockImplementation(async (_account, method, route) => {
     if (route.endsWith("/work-orders")) return { sent: [fakeOrder], received: [] };
     if (route.endsWith("/timeline")) return fakeTimeline;
-    if (method === "POST" && route === path + "/decision") throw { code: "network_error", status: 0, message: "Fixture lost reply" };
+    if (method === "POST" && route === `${path}/decision`) throw { code: "network_error", status: 0, message: "Fixture lost reply" };
     if (method === "GET" && route === path) {
       if (++exactReads === 2) throw { code: "network_error", status: 0, message: "Fixture failed the first decision read" };
       return { ...copy, revision: { ...copy.revision, verdict: exactReads === 3 && recorded ? verdict : null } };
@@ -636,7 +636,7 @@ it.each([false, true])("reconciles a delivery decision after a failed exact chec
   expect(text().includes("Accepted by Reviewer")).toBe(recorded);
   expect(report()?.querySelector('[aria-label="Delivery review controls"]')).toBeNull();
   expect(fx.request.mock.calls.filter(([, method, route]) => method === "GET" && route === path)).toHaveLength(3);
-  expect(fx.request.mock.calls.filter(([, method]) => method === "POST").map(c => c[2])).toEqual([path + "/decision"]);
+  expect(fx.request.mock.calls.filter(([, method]) => method === "POST").map(c => c[2])).toEqual([`${path}/decision`]);
 });
 
 it.each([false, true])("can retry an unreadable delivery check before exposing a draft (pending: %s)", async pending => {

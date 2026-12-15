@@ -10,6 +10,11 @@ import { App } from "../src/App";
 import { HOUR_PX } from "../src/WeekGrid";
 import { clock, rangeLabel, PRIVATE_ROOM, SCHEDULE_ROOM, validEvent, type ScheduleEvent, type Span } from "../src/model";
 
+function must<T>(value: T | null | undefined, what: string): T {
+  if (value === null || value === undefined) throw new Error(`Missing ${what}`);
+  return value;
+}
+
 const fx = vi.hoisted(() => ({
   collab: undefined as MiniCollab | undefined,
   request: vi.fn(), openView: vi.fn(),
@@ -25,10 +30,12 @@ vi.mock("@mini/sdk", async load => ({
 }));
 
 const root = document.createElement("div");
-const draft = () => root.querySelector<HTMLTextAreaElement>("textarea")!;
+const maybeDraft = () => root.querySelector<HTMLTextAreaElement>("textarea");
+const draft = () => must(maybeDraft(), "agenda draft");
 const section = () => root.querySelector('[aria-label="Saved timing changes"]');
 const times = () => [...(section()?.querySelectorAll("time") ?? [])].map(t => t.dateTime);
-const button = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
+const maybeButton = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text);
+const button = (text: string) => must(maybeButton(text), `button "${text}"`);
 const local = (day: number, hour: number, minute: number) => +new Date(2030, 2, day, hour, minute);
 const played: { close(): void }[] = [];
 
@@ -96,7 +103,7 @@ async function setup(span?: Span & { repeat?: ScheduleEvent["repeat"] }, queueFi
       .find(el => el.getAttribute("aria-label")?.includes(time));
   };
   await vi.waitFor(() => expect(entry()).toBeTruthy());
-  await act(() => entry()!.click());
+  await act(() => must(entry(), "element").click());
   await act(() => {
     const el = draft();
     el.value = "A’s unsent agenda";
@@ -140,7 +147,7 @@ async function recurringFixture(role: "member" | "viewer",
     const entry = () => [...root.querySelectorAll<HTMLButtonElement>('.ev-body[aria-label^="Evening design review,"]')]
       .find(el => el.getAttribute("aria-label")?.includes(`${exactDay}, ${time}`));
     await vi.waitFor(() => expect(entry()).toBeTruthy());
-    await act(() => entry()!.click());
+    await act(() => must(entry(), "element").click());
   };
   return { net, peer, saved, original, selectOccurrence, sent };
 }
@@ -154,17 +161,17 @@ it("shows a viewer the selected recurring occurrence, retires a skipped date, an
   await selectOccurrence(9);
   expect(occurrenceTimes()).toEqual(occurrencePair(9));
   expect(selectedOccurrence()?.textContent).toContain("Selected occurrence:");
-  const start = root.querySelector<HTMLInputElement>('.event-form input[type="date"]')!;
+  const start = must(root.querySelector<HTMLInputElement>('.event-form input[type="date"]'), "element");
   expect(start.value).toBe("2030-03-02");
   expect(start.labels?.[0]?.textContent).toContain("Series starts");
-  expect(button("Save")).toBeUndefined();
+  expect(maybeButton("Save")).toBeUndefined();
   const requests = fx.request.mock.calls.length;
   await act(async () => { await peer.update("series", { ...original, skipped: ["2030-03-09"] }, { ifSeq: saved.seq }); });
   await vi.waitFor(() => expect(selectedOccurrence()?.textContent).toContain("can’t be confirmed"));
   expect(occurrenceTimes()).toEqual([]);
   expect(start.value).toBe("2030-03-02");
   await act(() => button("Close").click());
-  await act(() => root.querySelector<HTMLButtonElement>('button[aria-label="Next week"]')!.click());
+  await act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="Next week"]'), "element").click());
   await selectOccurrence(16);
   expect(occurrenceTimes()).toEqual(occurrencePair(16));
   await act(() => { net.replace(); });
@@ -256,7 +263,7 @@ it("keeps exactly one cancelled occurrence absent when a viewer reopens their sy
   });
   await showAgenda();
   expect(agendaTimes()).toEqual([when(target), when(decoy)]);
-  const firstSession = viewerLoads[0]!;
+  const firstSession = must(viewerLoads[0], "element");
   expect(firstSession).toBeTruthy();
   await quit();
   expect(viewerCloses.has(firstSession)).toBe(true);
@@ -264,7 +271,7 @@ it("keeps exactly one cancelled occurrence absent when a viewer reopens their sy
   await mount(organizer);
   expect(root.querySelector('.ev-body[aria-label^="Viewer private fixture,"]')).toBeNull();
   await vi.waitFor(() => expect(weekEvent(target)).toBeDefined());
-  await act(() => weekEvent(target)!.click());
+  await act(() => must(weekEvent(target), "element").click());
   await act(() => button("Delete").click());
   const beforeWrites = sends.mock.calls.length;
   const beforeLog = net.log.length;
@@ -293,15 +300,15 @@ it("keeps exactly one cancelled occurrence absent when a viewer reopens their sy
   expect(agendaTimes()).toEqual([when(decoy)]);
 
   await act(() => button("Week").click());
-  await act(() => root.querySelector<HTMLButtonElement>('button[aria-label="Next week"]')!.click());
+  await act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="Next week"]'), "element").click());
   await vi.waitFor(() => expect(weekEvent(next)).toBeDefined());
   await showAgenda();
   expect(agendaTimes()).toEqual([when(next)]);
-  await act(() => root.querySelector<HTMLButtonElement>(".agenda .row-open")!.click());
+  await act(() => must(root.querySelector<HTMLButtonElement>(".agenda .row-open"), "element").click());
   expect(occurrenceTimes()).toEqual([new Date(next.start).toISOString(), new Date(next.end).toISOString()]);
   expect(root.querySelector<HTMLTextAreaElement>(".event-form textarea")?.value).toBe(original.notes);
-  expect(button("Save")).toBeUndefined();
-  expect(button("Delete")).toBeUndefined();
+  expect(maybeButton("Save")).toBeUndefined();
+  expect(maybeButton("Delete")).toBeUndefined();
   expect(viewerSends()).toEqual([]);
   expect(net.log).toHaveLength(beforeLog + 1);
   expect(fx.request).not.toHaveBeenCalled();
@@ -312,10 +319,10 @@ it("leaves the shared recurring event editor on its original series fields", asy
   const { net, selectOccurrence } = await recurringFixture("member");
   await selectOccurrence(9);
   expect(selectedOccurrence()).toBeNull();
-  const start = root.querySelector<HTMLInputElement>('.event-form input[type="date"]')!;
+  const start = must(root.querySelector<HTMLInputElement>('.event-form input[type="date"]'), "element");
   expect(start.value).toBe("2030-03-02");
   expect(start.labels?.[0]?.textContent).toContain("Date");
-  expect(button("Save")).toBeTruthy();
+  expect(maybeButton("Save")).toBeTruthy();
   expect(net.log.filter(row => row.by === "a")).toEqual([]);
 });
 
@@ -352,7 +359,7 @@ it.each([
     expect(warning()).not.toBeNull();
     expect(net.log.filter(op => op.by === "a")).toEqual([]);
     await act(() => button("Save").click());
-    await vi.waitFor(() => expect(draft()).toBeNull());
+    await vi.waitFor(() => expect(maybeDraft()).toBeNull());
     const updated = peer.get("series");
     expect(updated?.seq).toBeGreaterThan(saved.seq);
     expect(updated?.value).toEqual({ ...original, start:local(10, 23, 30), end:local(11, 3, 30), notes:"A’s unsent weekly agenda" });
@@ -376,7 +383,7 @@ it.each([
   const before = peer.get("series");
   const decoy = peer.get("decoy");
   const nudge = (key: "ArrowRight" | "ArrowDown") => act(() => {
-    findOccurrence()!.dispatchEvent(new KeyboardEvent("keydown", { key, altKey:true, bubbles:true, cancelable:true }));
+    must(findOccurrence(), "element").dispatchEvent(new KeyboardEvent("keydown", { key, altKey:true, bubbles:true, cancelable:true }));
   });
 
   const status = () => root.querySelector('.notice [aria-live="polite"] .mini-banner-body');
@@ -405,7 +412,7 @@ const nudgeOneOffDay = async (span: Span, key: "ArrowLeft" | "ArrowRight") => {
     .find(el => el.getAttribute("aria-label")?.includes(`${date}, ${time}`));
   await vi.waitFor(() => expect(field()).toBeTruthy());
   await act(async () => {
-    field()!.dispatchEvent(new KeyboardEvent("keydown", { key, altKey:true, bubbles:true, cancelable:true }));
+    must(field(), "element").dispatchEvent(new KeyboardEvent("keydown", { key, altKey:true, bubbles:true, cancelable:true }));
   });
 };
 
@@ -502,8 +509,8 @@ it("shows the exact teammate reschedule while preserving the Schedule draft and 
 });
 
 const multiday = (): Span => ({ start:local(8, 10, 0) + 23_456, end:local(11, 15, 30) + 42_321 });
-const timeField = (label: string) => [...root.querySelectorAll<HTMLInputElement>(".when-row input")]
-  .find(input => [...(input.labels ?? [])].some(l => l.textContent?.trim() === label))!;
+const timeField = (label: string) => must([...root.querySelectorAll<HTMLInputElement>(".when-row input")]
+  .find(input => [...(input.labels ?? [])].some(l => l.textContent?.trim() === label)), `time field "${label}"`);
 const setTimeField = (label: string, value: string) => act(() => {
   const field = timeField(label);
   field.value = value;
@@ -524,7 +531,7 @@ it.each(["Starts", "Ends", "Date"] as const)("keeps the shared multi-day span wh
   expect(draft().value).toBe("A’s unsent agenda");
   expect(net.log.filter(op => op.by === "a")).toEqual([]);
   await act(async () => { button("Save").click(); });
-  await vi.waitFor(() => expect(draft()).toBeNull());
+  await vi.waitFor(() => expect(maybeDraft()).toBeNull());
   const value = { ...original, ...expected, notes:"A’s unsent agenda" };
   expect(peer.get("first")?.value).toEqual(value);
   expect(shownEnd).toContain(field === "Date" ? "Ends on 2030-03-18" : "Ends on 2030-03-11");
@@ -550,7 +557,7 @@ it.each(["Starts then Date", "Date then Ends", "Date then both clocks"] as const
     expect(draft().value).toBe("A’s unsent agenda");
     expect(update).not.toHaveBeenCalled();
     await act(() => button("Save").click());
-    await vi.waitFor(() => expect(draft()).toBeNull());
+    await vi.waitFor(() => expect(maybeDraft()).toBeNull());
     const value = { ...original, notes:"A’s unsent agenda",
       start: edited === "Date then Ends" ? local(15, 10, 0) + 23_456 : local(15, 9, 15),
       end: edited === "Starts then Date" ? local(18, 15, 30) + 42_321 : local(18, 16, 5) };
@@ -585,7 +592,7 @@ it.each(["Starts", "Ends"] as const)("keeps a combined shared timing draft when 
 
     await setTimeField(changed, "04:30");
     await act(() => button("Save").click());
-    await vi.waitFor(() => expect(draft()).toBeNull());
+    await vi.waitFor(() => expect(maybeDraft()).toBeNull());
     const value = { ...original, notes:"A’s unsent agenda",
       start: changed === "Starts" ? local(10, 4, 30) : local(7, 10, 0) + 23_456,
       end: changed === "Starts" ? local(13, 15, 30) + 42_321 : local(10, 4, 30) };
@@ -675,7 +682,7 @@ it.each(["start", "end"] as const)("keeps the shared draft when moving its origi
 
     await setTimeField("Date", "2030-03-15");
     await act(async () => { button("Save").click(); });
-    await vi.waitFor(() => expect(draft()).toBeNull());
+    await vi.waitFor(() => expect(maybeDraft()).toBeNull());
     const value = { ...original, notes:"A’s unsent agenda",
       start: missing === "start" ? local(15, 2, 30) + 23_456 : local(15, 10, 0) + 23_456,
       end: missing === "start" ? local(17, 15, 30) + 42_321 : local(16, 2, 30) + 42_321,
@@ -700,8 +707,8 @@ it.each(["Escape", "backdrop", "header close"] as const)("reviews dirty shared d
   const teammateRevision = peer.get("first")?.seq;
   const dismiss = () => {
     if (trigger === "Escape") note.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-    else if (trigger === "backdrop") root.querySelector<HTMLElement>(".mini-scrim")!.click();
-    else root.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click();
+    else if (trigger === "backdrop") must(root.querySelector<HTMLElement>(".mini-scrim"), "element").click();
+    else must(root.querySelector<HTMLButtonElement>('button[aria-label="Close"]'), "element").click();
   };
   const oldSave = button("Save"), oldDelete = button("Delete");
   await act(() => { note.focus(); dismiss(); oldSave.click(); oldDelete.click(); });
@@ -715,12 +722,12 @@ it.each(["Escape", "backdrop", "header close"] as const)("reviews dirty shared d
   expect(draft()).toBe(note);
   expect(draft().value).toBe("A’s unsent agenda");
   expect(document.activeElement).toBe(note);
-  expect(button("Discard draft")).toBeUndefined();
+  expect(maybeButton("Discard draft")).toBeUndefined();
 
   await act(dismiss);
-  expect(button("Keep editing")).toBeTruthy();
+  expect(maybeButton("Keep editing")).toBeTruthy();
   await act(() => button("Discard draft").click());
-  expect(draft()).toBeNull();
+  expect(maybeDraft()).toBeNull();
   expect(net.log.filter(row => row.by === "a")).toEqual([]);
   expect(peer.get("first")).toMatchObject({ seq: teammateRevision, value: moved });
   expect(peer.get("decoy")?.value.start).toBe(local(9, 11, 0));
@@ -730,7 +737,7 @@ it.each(["Escape", "backdrop", "header close"] as const)("reviews dirty shared d
 it.each(["Escape", "backdrop", "header close"] as const)("protects a new shared event draft from %s", async trigger => {
   const { net, peer, moved, saved } = await setup();
   await act(() => { button("Cancel").click(); button("New event").click(); });
-  const title = root.querySelector<HTMLInputElement>('input[placeholder="What is it?"]')!;
+  const title = must(root.querySelector<HTMLInputElement>('input[placeholder="What is it?"]'), "element");
   const note = draft();
   const rawTitle = "  Teammate design review  ";
   const rawNote = "  Please bring the open decisions.  ";
@@ -745,8 +752,8 @@ it.each(["Escape", "backdrop", "header close"] as const)("protects a new shared 
   const requestCount = fx.request.mock.calls.length;
   const dismiss = () => {
     if (trigger === "Escape") note.dispatchEvent(new KeyboardEvent("keydown", { key:"Escape", bubbles:true, cancelable:true }));
-    else if (trigger === "backdrop") root.querySelector<HTMLElement>(".mini-scrim")!.click();
-    else root.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click();
+    else if (trigger === "backdrop") must(root.querySelector<HTMLElement>(".mini-scrim"), "element").click();
+    else must(root.querySelector<HTMLButtonElement>('button[aria-label="Close"]'), "element").click();
   };
   await act(() => { note.focus(); dismiss(); });
   expect(draft(), "passive dismissal keeps the exact new event draft").toBe(note);
@@ -764,7 +771,7 @@ it.each(["Escape", "backdrop", "header close"] as const)("protects a new shared 
   expect(note.value).toBe(rawNote);
   await act(dismiss);
   await act(() => button("Discard draft").click());
-  expect(draft()).toBeNull();
+  expect(maybeDraft()).toBeNull();
   expect(net.log.filter(row => row.by === "a")).toEqual([]);
   expect(peer.get("first")).toMatchObject({ seq:revision, value:moved });
   expect(fx.request).toHaveBeenCalledTimes(requestCount);
@@ -773,16 +780,16 @@ it.each(["Escape", "backdrop", "header close"] as const)("protects a new shared 
 it("still closes a clean new team event passively or a dirty one by explicit Cancel", async () => {
   const { net } = await setup();
   await act(() => { button("Cancel").click(); button("New event").click(); });
-  await act(() => root.querySelector<HTMLElement>(".mini-scrim")!.click());
-  expect(draft()).toBeNull();
+  await act(() => must(root.querySelector<HTMLElement>(".mini-scrim"), "element").click());
+  expect(maybeDraft()).toBeNull();
   await act(() => button("New event").click());
   await act(() => {
     draft().value = "Unsaved details";
     draft().dispatchEvent(new Event("input", { bubbles:true }));
     button("Cancel").click();
   });
-  expect(draft()).toBeNull();
-  expect(button("Discard draft")).toBeUndefined();
+  expect(maybeDraft()).toBeNull();
+  expect(maybeButton("Discard draft")).toBeUndefined();
   expect(net.log.filter(row => row.by === "a")).toEqual([]);
 });
 
@@ -792,11 +799,11 @@ it.each(["clean backdrop", "explicit Cancel"] as const)("still closes a shared e
     await act(() => {
       draft().value = "";
       draft().dispatchEvent(new Event("input", { bubbles: true }));
-      root.querySelector<HTMLElement>(".mini-scrim")!.click();
+      must(root.querySelector<HTMLElement>(".mini-scrim"), "element").click();
     });
   } else await act(() => button("Cancel").click());
-  expect(draft()).toBeNull();
-  expect(button("Discard draft")).toBeUndefined();
+  expect(maybeDraft()).toBeNull();
+  expect(maybeButton("Discard draft")).toBeUndefined();
   expect(net.log.filter(row => row.by === "a")).toEqual([]);
 });
 
@@ -860,7 +867,7 @@ it.each(["match", "different value", "room replacement", "role changes and retur
     expect(source().get("first")?.pending).toBe(true);
   }
   await act(async () => { await flush(); });
-  const stored = peer.get("first")!;
+  const stored = must(peer.get("first"), "element");
   expect(stored.value).toEqual(submit);
   expect(stored.seq).toBeGreaterThan(saved.seq);
   expect(source().get("first")).toMatchObject({ seq:stored.seq, value:submit });
@@ -932,17 +939,17 @@ it.each(["empty week", "no matching events"] as const)("does not assert an offli
   const { net, source, roomLoads, queuedSends } = await setup(undefined, true);
   await act(() => button("Cancel").click());
   await act(() => button("Agenda").click());
-  const agenda = () => root.querySelector('[aria-label="Agenda"]')!;
+  const agenda = () => must(root.querySelector('[aria-label="Agenda"]'), "element");
   const rows = () => [...agenda().querySelectorAll(".row-title .t")].map(row => row.textContent);
   await vi.waitFor(() => expect(rows()).toEqual(["Design review", "Design review"]));
-  const search = root.querySelector<HTMLInputElement>('input[aria-label="Search events"]')!;
+  const search = must(root.querySelector<HTMLInputElement>('input[aria-label="Search events"]'), "element");
   const query = "Retention review";
   const searchFor = (value: string) => act(() => {
     search.value = value;
     search.dispatchEvent(new Event("input", { bubbles:true }));
   });
   const week = (direction: "Previous" | "Next") =>
-    act(() => root.querySelector<HTMLButtonElement>(`button[aria-label="${direction} week"]`)!.click());
+    act(() => must(root.querySelector<HTMLButtonElement>(`button[aria-label="${direction} week"]`), "element").click());
   if (scenario === "empty week") await week("Next");
   else await searchFor(query);
   const liveMessage = scenario === "empty week" ? "Nothing is planned this week." : `Nothing this week matches “${query}”.`;
@@ -1003,16 +1010,16 @@ it.each(["move", "resize", "cancel"] as const)("explains a teammate’s timing c
   const hour12 = new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 ?? true;
   const eventAt = ({ start, end }: Span) => [...root.querySelectorAll<HTMLButtonElement>('.ev-body[aria-label^="Design review,"]')]
     .find(el => el.getAttribute("aria-label")?.includes(rangeLabel(start, end, hour12)));
-  const event = eventAt(original)!;
-  const cols = root.querySelector(".cols")!;
+  const event = must(eventAt(original), "element");
+  const cols = must(root.querySelector(".cols"), "element");
   const columns = [...cols.querySelectorAll(".col")];
-  const col = columns.indexOf(event.closest(".col")!);
+  const col = columns.indexOf(must(event.closest(".col"), "element"));
   expect(col).toBeGreaterThanOrEqual(0);
   cols.getBoundingClientRect = () => new DOMRect(0, 0, columns.length * 100, 24 * HOUR_PX);
   const fire = (target: EventTarget, type: string, y: number) => {
     target.dispatchEvent(new PointerEvent(type, { button: 0, pointerId: 51, clientX: col * 100 + 50, clientY: y, bubbles: true }));
   };
-  const grip = gesture === "resize" ? event.parentElement!.querySelector<HTMLElement>(".ev-grip")! : event;
+  const grip = gesture === "resize" ? must(must(event.parentElement, "event row").querySelector<HTMLElement>(".ev-grip"), "resize grip") : event;
   const from = (gesture === "resize" ? 10.5 : 10) * HOUR_PX;
   const to = from + HOUR_PX / 2;
   await act(() => fire(grip, "pointerdown", from));
@@ -1039,7 +1046,7 @@ it.each(["move", "resize", "cancel"] as const)("explains a teammate’s timing c
 
   if (gesture === "move") {
     await act(() => {
-      eventAt(moved)!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true, cancelable: true }));
+      must(eventAt(moved), "element").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true, cancelable: true }));
     });
     const nudged = { ...moved, start: local(9, 12, 15), end: local(9, 12, 45) };
     await vi.waitFor(() => expect(peer.get("first")?.value).toEqual(nudged));
@@ -1061,11 +1068,11 @@ it.each([
   const prior = peer.get("first"), decoy = peer.get("decoy");
   const expected = { ...original, start: local(8, 10, 30), end: local(8, 11, 0) };
   const day = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" }).format(start);
-  const event = [...root.querySelectorAll<HTMLButtonElement>('.ev-body[aria-label^="Design review,"]')]
-    .find(el => el.getAttribute("aria-label")?.includes(day))!;
-  const cols = root.querySelector(".cols")!;
+  const event = must([...root.querySelectorAll<HTMLButtonElement>('.ev-body[aria-label^="Design review,"]')]
+    .find(el => el.getAttribute("aria-label")?.includes(day)), "Design review event");
+  const cols = must(root.querySelector(".cols"), "element");
   const columns = [...cols.querySelectorAll(".col")];
-  const col = columns.indexOf(event.closest(".col")!);
+  const col = columns.indexOf(must(event.closest(".col"), "element"));
   expect(col).toBeGreaterThan(daily ? 0 : -1);
   cols.getBoundingClientRect = () => new DOMRect(0, 0, columns.length * 100, 24 * HOUR_PX);
   const drag = (target: EventTarget, type: string, x: number, y: number) =>
@@ -1097,7 +1104,7 @@ it.each([
       expect(root.textContent).not.toContain(queuedMessage);
       expect(net.log.filter(row => row.by === "a")).toEqual([]);
     } else {
-      await act(() => root.querySelector<HTMLButtonElement>('.notice button[aria-label="Dismiss"]')!.click());
+      await act(() => must(root.querySelector<HTMLButtonElement>('.notice button[aria-label="Dismiss"]'), "element").click());
       expect(status()).toBeUndefined();
       expect(net.log.filter(row => row.by === "a")).toEqual([]);
       // The fake transport, not the UI or its dismiss button, sends the original held change once.

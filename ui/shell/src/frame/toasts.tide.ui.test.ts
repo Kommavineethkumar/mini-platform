@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The shell's toast host under the Tide lab (BUILD.md row 18). Lab off: the stack gets exactly the props it got before
-// and the store's own timer dismisses toasts. Lab on: plain toasts carry their ttl as `duration`, the stack gets
+// and the store's own timer dismisses toasts, waiting while the person reads them (hover, focus, hidden window). Lab on: plain toasts carry their ttl as `duration`, the stack gets
 // pauseOnHover, countdown and the undo window, and the store's timer leaves the dismissing to the stack (until the lab
 // is turned off again). Requests are never timed.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,8 +17,8 @@ vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 
 import { UNDO_WINDOW_MS } from "@mini/kit";
 import { labTide } from "../state/labSignals";
-import { dismissedRequests, pendingRequests, toast, toasts } from "../state/store";
-import { TIDE_TOAST_PROPS, Toasts } from "./Overlays";
+import { dismissedRequests, holdToasts, pendingRequests, toast, toasts } from "../state/store";
+import { TIDE_TOAST_PROPS, Toasts, toastsHeld } from "./Overlays";
 
 const request: ApprovalRequest = {
   id: "req_1", kind: "question", actor: { kind: "agent", runId: "run_1", appId: "dev.mini.agent" }, summary: "Which day works?", risk: "low", status: "pending",
@@ -91,6 +91,41 @@ describe("Toasts host and the Tide lab", () => {
     labTide.value = false;
     act(() => { vi.advanceTimersByTime(4500); });
     expect(toasts.value).toEqual([]);
+  });
+
+  it("lab off: the store's timer waits while the person is reading the toasts, then dismisses within one more ttl", () => {
+    let held = true;
+    const release = holdToasts(() => held);
+    try {
+      toast("Copied");
+      act(() => { vi.advanceTimersByTime(4500 * 3); });
+      expect(toasts.value.map((t) => t.text)).toEqual(["Copied"]);
+      held = false;
+      act(() => { vi.advanceTimersByTime(4500); });
+      expect(toasts.value).toEqual([]);
+    } finally { release(); }
+    // Once released, the hold no longer applies.
+    held = true;
+    toast("Saved");
+    act(() => { vi.advanceTimersByTime(4500); });
+    expect(toasts.value).toEqual([]);
+  });
+
+  it("counts the toasts as being read while the focus is in the stack or the window is hidden", () => {
+    const stackEl = document.createElement("div");
+    const inner = document.createElement("button");
+    stackEl.appendChild(inner);
+    document.body.appendChild(stackEl);
+    try {
+      expect(toastsHeld(stackEl)).toBe(false);
+      inner.focus();
+      expect(toastsHeld(stackEl)).toBe(true);
+      inner.blur();
+      expect(toastsHeld(null)).toBe(false);
+      const vis = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      expect(toastsHeld(null)).toBe(true);
+      vis.mockRestore();
+    } finally { stackEl.remove(); }
   });
 
   it("follows the lab switch on the next render", () => {

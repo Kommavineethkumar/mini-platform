@@ -95,6 +95,19 @@ export function HostLost({ error, code, probe = () => api.status(), restart = ()
     return () => clearInterval(t);
   }, [nextAt]);
 
+  // The disabled "Trying again…" button lets go of the keyboard focus (it falls to <body>). When the ask ends, the
+  // focus goes back to the card's button, unless the person has since put it somewhere else.
+  const box = useRef<HTMLDivElement>(null);
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    const ended = wasBusy.current && !busy;
+    wasBusy.current = busy;
+    if (!ended) return;
+    const at = document.activeElement;
+    if (at && at !== document.body) return;
+    box.current?.querySelector<HTMLButtonElement>(".mini-fail-acts button:not(:disabled)")?.focus({ preventScroll: true });
+  }, [busy]);
+
   const left = nextAt === undefined ? undefined : Math.max(1, Math.ceil((nextAt - now) / 1000));
   const next = w.retries
     ? <span class="mini-retry-in" aria-live="off"> {left !== undefined ? `It asks again in ${left} ${left === 1 ? "second" : "seconds"}.` : "Asking Mini’s host now."}</span>
@@ -105,8 +118,8 @@ export function HostLost({ error, code, probe = () => api.status(), restart = ()
   return (
     <div class="boot" data-testid="host-lost">
       <BootDrag />
-      <div style={{ width: "100%", maxWidth: 520, textAlign: "left" }}>
-        <ErrorCard title={w.title} level={1} happened={w.happened} safe={w.safe} todo={<>{w.todo}{next}</>} action={action} details={w.details} />
+      <div ref={box} style={{ width: "100%", maxWidth: 520, textAlign: "left" }}>
+        <ErrorCard title={w.title} level={1} happened={w.happened} safe={w.safe} todo={<>{w.todo}{next}</>} action={action} details={w.details} focusAction />
       </div>
     </div>
   );

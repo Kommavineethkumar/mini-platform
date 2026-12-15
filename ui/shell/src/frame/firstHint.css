@@ -11,7 +11,7 @@
 .first-hint-text { min-width: 0; }
 .first-hint-keys { display: inline-flex; gap: var(--sp-05); vertical-align: baseline; }
 .first-hint-close { --icon-hit: 24px; }
-.first-hint-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.first-hint-close:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 @keyframes first-hint-in { from { opacity: 0; transform: translateY(var(--first-hint-rise, 4px)); } to { opacity: 1; transform: none; } }
 .first-hint[data-side="above"] { --first-hint-rise: -4px; }
 .first-hint[data-side="left"], .first-hint[data-side="right"] { --first-hint-rise: 0px; }

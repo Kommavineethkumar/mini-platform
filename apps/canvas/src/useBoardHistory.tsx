@@ -8,7 +8,7 @@
 // The recorder also thins the room after it writes. Someone with view-only access records nothing and can play back.
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { IconButton, useCollabRoom } from "@mini/kit";
+import { useCollabRoom } from "@mini/kit";
 import type { CollabOp, CollabRoom, MiniCollab } from "@mini/sdk";
 import { COLLAB_LIMITS } from "@mini/types";
 import { ROOM_MAX, type CanvasRoom } from "./collab";
@@ -76,8 +76,8 @@ export interface BoardHistory {
   show: () => void;
   /** Leave the history view (nothing in it is unsaved: it only looks). */
   close: () => void;
-  /** The toolbar's button. */
-  toolbar: ComponentChildren;
+  /** The board can show its history now (it has a room and a name). */
+  available: boolean;
   /** The view, when open. */
   overlay: ComponentChildren;
 }
@@ -395,12 +395,11 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
     h.say(made.ops.length === 1 ? "1 shape copied to the board." : `${made.ops.length} shapes copied to the board.`);
   };
 
-  const toolbar = <IconButton icon="history" label="Board history" haspopup="dialog" expanded={open} disabled={!host.room || name === null} onClick={show} />;
   const copyStatus = copyForView(copyAttempt);
   const overlay = open && (
     <HistoryMode timeline={timeline} state={problem || name === null ? "problem" : loaded ? "ready" : "loading"} problem={problem?.text} offline={hs.status === "offline"} onRetry={problem?.retry} live={host.doc()} readOnly={host.readOnly || !room || hs.readOnly}
       paused={full} viewport={host.viewport()} zoom={host.zoom} {...(host.playMs !== undefined ? { playMs: host.playMs } : {})}
       restoreBlocked={!connectionAllowsRestore()} restoreStatus={restoreForBoard()} restoreEpoch={restoreEpoch} onRestore={restore} onCopy={copy} copyEpoch={copyEpoch} copyStatus={copyStatus ? copyStatus.pending ? "pending" : "unconfirmed" : null} onExit={close} />
   );
-  return { open, show, close, toolbar, overlay };
+  return { open, show, close, available: !!host.room && name !== null, overlay };
 }

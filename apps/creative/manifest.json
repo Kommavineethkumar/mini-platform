@@ -35,8 +35,8 @@
     {
       "key": "labsDoorway",
       "type": "boolean",
-      "title": "Labs: Doorway",
-      "description": "People joining and leaving a session move like people: newcomers step in a beat apart with a ring in their colour, someone who leaves stays a moment before the list closes up, a dropped connection that comes back is a return, and what changed while you were away is told when you look again. Off by default; also in Settings › Labs.",
+      "title": "Labs: Show people arriving and leaving",
+      "description": "People joining and leaving a session move like people: newcomers step in a beat apart with a ring in their colour, someone who leaves stays a moment before the list closes up, a dropped connection that comes back is a return, and what changed while you were away is told when you look again. Off by default; also in Settings › Labs. Was called Doorway.",
       "default": false
     }
   ],

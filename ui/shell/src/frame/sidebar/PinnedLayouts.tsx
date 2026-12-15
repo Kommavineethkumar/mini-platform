@@ -58,7 +58,7 @@ export function PinnedLayouts({ rail }: { rail?: boolean }) {
 
   if (rail) {
     return (
-      <div class="sb-lays-rail" role="toolbar" aria-label="Pinned layouts">
+      <fieldset class="sb-lays-rail" aria-label="Pinned layouts">
         {list.map((s) => (
           <button key={s.id} type="button" class={`app-btn sb-lay-ic${active === s.id ? " sel" : ""}`} aria-label={`Layout: ${s.name}`} title={`${s.name} · ${layoutHint(s)}`} aria-current={active === s.id ? "true" : undefined}
             onClick={() => apply(s)} onContextMenu={ctx(s) as never} onKeyDown={key(s) as never}>
@@ -66,7 +66,7 @@ export function PinnedLayouts({ rail }: { rail?: boolean }) {
           </button>
         ))}
         {menuEl}
-      </div>
+      </fieldset>
     );
   }
   return (

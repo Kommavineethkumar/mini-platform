@@ -10,6 +10,8 @@ import type { PageBox, Size } from "../src/view/layout";
 import type { LinkTarget } from "../src/view/links";
 import { RenderQueue } from "../src/view/renderQueue";
 
+const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("expected a value"); return x; };
+
 const engine = vi.hoisted(() => ({
   /** Every text layer built, in order. */
   layers: [] as { textDivs: HTMLElement[] }[],
@@ -122,7 +124,7 @@ function setup(rotate = 0) {
   options.debounceRendering = (cb) => cb();
   options.requestAnimationFrame = (cb) => { setTimeout(cb, 0); };
   for (const side of ["width", "height"] as const) {
-    const set = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, side)!.set!;
+    const set = must(must(Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, side)).set);
     vi.spyOn(HTMLCanvasElement.prototype, side, "set").mockImplementation(function (this: HTMLCanvasElement, v: number) {
       set.call(this, v);
       inked.delete(this);
@@ -146,8 +148,8 @@ function setup(rotate = 0) {
     render(<PageView doc={o.doc ?? doc} box={box} rotation={rotation} live={o.live ?? true} label="1" queue={queue}
       gen={o.gen ?? 1} priority={0} onSize={o.onSize ?? (() => {})} onLink={o.onLink} find={o.find} />, host);
   };
-  const el = () => host.querySelector(".page")!;
-  const canvas = () => visible()!;
+  const el = () => must(host.querySelector(".page"));
+  const canvas = () => must(visible());
   const cssSize = () => [canvas().style.width, canvas().style.height];
   return { at, el, canvas, drawn: isDrawn, draws, size, drawImage, cssSize, getAnnotations, getTextContent, text, doc };
 }

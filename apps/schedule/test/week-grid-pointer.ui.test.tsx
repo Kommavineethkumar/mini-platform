@@ -5,6 +5,11 @@ import { expect, it, vi } from "vitest";
 import { HOUR_PX, WeekGrid } from "../src/WeekGrid";
 import { addDays, atMinute, dayKey, type Occurrence } from "../src/model";
 
+function must<T>(value: T | null | undefined, what: string): T {
+  if (value === null || value === undefined) throw new Error(`Missing ${what}`);
+  return value;
+}
+
 it.each(["pointerup", "pointercancel"] as const)("ignores a second pointer's %s during an event move", async release => {
   const day = +new Date(2026, 11, 9);
   const start = atMinute(day, 9 * 60);
@@ -108,7 +113,7 @@ it.each(["next day", "week view"] as const)("does not make a draft from an old e
     expect(ghostAfterSwitch).toBeNull();
 
     // A fresh pointer on the current layout uses the newly displayed day and coordinates.
-    const fresh = root.querySelector(".col:last-child"), freshDay = dates.at(-1)!;
+    const fresh = root.querySelector(".col:last-child"), freshDay = must(dates.at(-1), "last shown day");
     if (!fresh) throw new Error("Missing updated Schedule grid");
     await act(() => fire(fresh, "pointerdown", 12, 11 * HOUR_PX, 650));
     await act(() => fire(window, "pointermove", 12, 11.5 * HOUR_PX, 650));

@@ -1,7 +1,7 @@
 import { TAB_SEARCH_PREFIX } from "@mini/types/toolbar";
 import { historyFor } from "../core/identity";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Chip, Icon, Kbd, ListRow, MenuItem } from "@mini/kit";
+import { Chip, Icon, Kbd, ListRow, MenuItem, formatShortcut } from "@mini/kit";
 import { completion, type Suggestion } from "../core/suggest";
 import { displayUrl, fieldText, securityOf } from "../core/url";
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
@@ -429,7 +429,14 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
               meta={r.label}
               trail={ch && <Chip class="omni-changes" size="sm" icon="eye" title={barChipTitle(ch, t)}>{barChipText(ch, t)}</Chip>} />
           ); })}
-          {searchingTabs ? <div class="sug-foot"><span>↑ ↓ select</span><span>↵ switch tab</span></div> : <div class="sug-foot">{query.trim() && <span><Kbd>⇥</Kbd> complete</span>}<span><Kbd>↵</Kbd> {enterWord(enterPick(text, rows, sel, moved.current && shownFor === text, searchChoice.value))}</span><span><Kbd>⌥↵</Kbd> open beside</span><span><Kbd>⌘↵</Kbd> ask the agent</span></div>}
+          {searchingTabs ? <div class="sug-foot"><span>↑ ↓ select</span><span>↵ switch tab</span></div> : (() => {
+            // Two hints at rest; the full list (Tab completes, Alt+Enter opens beside) lives in the footer's title and still works.
+            const word = enterWord(enterPick(text, rows, sel, moved.current && shownFor === text, searchChoice.value));
+            const enter = formatShortcut("Enter");
+            const ask = formatShortcut("Mod+Enter");
+            const all = [query.trim() && `${formatShortcut("Tab")} complete`, `${enter} ${word}`, `${formatShortcut("Alt+Enter")} open beside`, `${ask} ask the agent`].filter(Boolean).join(" · ");
+            return <div class="sug-foot" title={all}><span><Kbd>{enter}</Kbd> {word}</span><span><Kbd>{ask}</Kbd> ask the agent</span></div>;
+          })()}
         </div>
       )}
     </div>

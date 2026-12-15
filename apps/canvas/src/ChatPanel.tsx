@@ -400,8 +400,8 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
         }}>Retry reading draft</Button>
       </div>}
       {held && !chat.refusals.some(row => row.clientId === held.attemptId) && <div class="chat-note" style={{ flexDirection: "column", alignItems: "stretch" }}>
-        <p>{deliveryConfirmed ? "Portal confirmed delivery. Retry to clear the saved copy on this device without sending again."
-          : "This send is not confirmed. Copy your text or check Portal without sending again."}</p>
+        <p>{deliveryConfirmed ? "Delivered. Retry to clear the saved copy on this device without sending again."
+          : "This send is not confirmed. Copy your text, or check again without sending."}</p>
         <textarea class="inp" aria-label={deliveryConfirmed ? "Confirmed chat send" : "Unconfirmed chat send"} rows={2} readOnly value={held.submitted.text} />
         <Button type="button" size="sm" disabled={!editable || (!deliveryConfirmed && chat.status !== "ready")}
           onClick={() => void checkSend()}>{deliveryConfirmed ? "Retry cleanup" : "Check send"}</Button>
@@ -434,7 +434,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
       )}
       {chat.status === "ready" && chat.refusals.length > 0 && <section aria-label="Refused messages on this device">
         {chat.refusals.map(row => <div class="chat-note" key={row.clientId} style={{ flexDirection: "column", alignItems: "stretch" }}>
-          <p>Not sent. Portal refused this message because the chat was read-only. Only you can copy this text on this device.</p>
+          <p>Not sent: this chat is read-only. Only you can copy this text on this device.</p>
           <textarea class="inp" aria-label="Refused message text" rows={2} readOnly
             value={segments(row.body).map(s => "mention" in s ? `@${chat.names[s.mention] ?? s.mention}` : s.text).join("")} />
           <Button type="button" size="sm" disabled={dismissing || !editable} onClick={() => void dismissRefusal(row.clientId)}>Dismiss refused message</Button>
@@ -481,9 +481,17 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1)" }}>
             <Button type="submit" kind="primary" size="sm" disabled={!editable || !!held || !draft.trim()}>Send</Button>
-            {draftStorage && <Button type="button" size="sm" disabled={!editable || !draft.trim()} onClick={() => void saveDraft()}>Save draft on this device</Button>}
-            {availableDraft && <Button type="button" size="sm" disabled={!editable} onClick={() => void discardDraft()}>Discard saved draft</Button>}
           </div>
+          {/* Send stands alone; keeping a draft on this device waits here, open by itself when there is a draft or a problem. */}
+          {(draftStorage || availableDraft) && (
+            <details class="set-disc chat-draft-opts" open={!!availableDraft || !!problem}>
+              <summary>Draft options</summary>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1)" }}>
+                {draftStorage && <Button type="button" size="sm" disabled={!editable || !draft.trim()} onClick={() => void saveDraft()}>Save draft on this device</Button>}
+                {availableDraft && <Button type="button" size="sm" disabled={!editable} onClick={() => void discardDraft()}>Discard saved draft</Button>}
+              </div>
+            </details>
+          )}
         </form>
       ) : <>
         <p class="chat-note">You can read this chat but not write in it.</p>

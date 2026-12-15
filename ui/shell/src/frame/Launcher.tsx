@@ -13,7 +13,7 @@ import { arrangeApp, arrangeFor, arrangeOptionsFor, launcher, launcherApps, laun
 import { DRAG_THRESHOLD, pinIndexAt, zoneAt, type ArrangeOption } from "../state/launcherArrange";
 import { openCore, winH, winW } from "../state/store";
 import { wireUpdates } from "../state/updates";
-import { Tile, launcherOptionId, type TileProps } from "./launcher/Tile";
+import { Tile, type TileProps } from "./launcher/Tile";
 import { DropTargets } from "./launcher/DropTargets";
 import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
 import { useLocalFlip } from "./launcher/useLocalFlip";
@@ -34,6 +34,14 @@ function Group({ id, title, rows, hint, tile }: GroupProps) {
       <div class="lc-grid" data-group={id}>{rows.map((r, i) => <Tile key={r.app.id} row={r} group={id} index={i} {...tile(r, id, i, rows.length)} />)}</div>
     </section>
   );
+}
+
+/** The launcher's one spoken line while searching: how many apps match and which one Return opens, or that none do. */
+function searchSaid(q: string, results: LauncherApp[] | null): string {
+  if (!results) return "";
+  const [top] = results;
+  if (!top) return `Nothing matches "${q.trim()}".`;
+  return `${results.length} ${results.length === 1 ? "app matches" : "apps match"}. Return opens ${top.app.manifest.name}.`;
 }
 
 /** The launcher's nearest tile in a direction, by geometry (the grid wraps with the window, so rows and columns are not fixed). */
@@ -110,8 +118,10 @@ export function Launcher() {
   useLayoutEffect(() => { if (tips && !root.current?.contains(document.activeElement)) input.current?.focus(); }, [tips]);
   const installed = launcherApps.value.length;
   const open = (r: LauncherApp) => { if (dragged.current) return; arrangeFor.value = null; wentOn.current = true; close(); openApp(r.app); focusFrontView(); };
-  // Return in the field opens the first result: point the combobox at it (Z1).
+  // Return in the field opens the first tile. While searching, that result is marked on screen (a ↵ hint) and said in
+  // the live line; the field keeps real focus, so it does not point assistive tech at a tile that is not an option.
   const first = (g.results ?? g.pinned.concat(g.recent, g.all))[0];
+  const defaultId = g.results && first ? first.app.id : null;
   const shown = g.results ? g.results.length : installed;
   const arranging = arrangeFor.value;
   const drag = launcherDrag.value;
@@ -192,6 +202,7 @@ export function Launcher() {
       lift: lifted ? { dx: drag!.x - dragFrom.current.x, dy: drag!.y - dragFrom.current.y } : undefined,
       gap: group === "pinned" && pinGap !== null && !lifted ? (pinGap === index ? "before" : pinGap === count && index === count - 1 ? "after" : undefined) : undefined,
       digit: digitOf(group, r.app.id),
+      isDefault: group === "results" && r.app.id === defaultId,
       onOpen: open, onArrange: arrange, onToggleArrange: toggleArrange, onDragStart: startDrag,
     };
   };
@@ -217,7 +228,6 @@ export function Launcher() {
       toggleArrange(at.row, at.group);
     } else if (e.key === "Enter" && e.target === input.current) {
       e.preventDefault();
-      const first = (g.results ?? g.pinned.concat(g.recent, g.all))[0];
       if (first) open(first);
     } else if (arrow && e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey) {
       // Alt+Shift+Arrow: move the focused pin one place.
@@ -248,15 +258,15 @@ export function Launcher() {
         <div class="lc-head">
           <Icon name="search" size={17} color="var(--muted)" />
           <input ref={input} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} placeholder={installed ? `Search ${installed} ${installed === 1 ? "app" : "apps"}` : "Search apps"} aria-label="Search apps" autocomplete="off" spellcheck={false}
-            role="combobox" aria-expanded={shown > 0} aria-controls="lc-body" aria-autocomplete="list" aria-activedescendant={q.trim() && first ? launcherOptionId(first.app.id) : undefined} />
+            role="combobox" aria-expanded={shown > 0} aria-controls="lc-body" aria-autocomplete="list" />
           {q.trim() && <span class="lc-count num" aria-hidden="true">{`${g.results?.length ?? 0} of ${installed}`}</span>}
         </div>
         <div class="lc-body" id="lc-body" role="region" aria-label={g.results ? "Matching apps" : "Apps"}>
           {g.results ? (
             g.results.length ? <Group id="results" title="Results" rows={g.results} tile={tile} />
-              : <div class="lc-empty" role="status">Nothing matches "{q.trim()}".<Button size="sm" onClick={() => { close(); openCore("library"); }}>Find it in the Library</Button></div>
+              : <div class="lc-empty">Nothing matches "{q.trim()}".<Button size="sm" onClick={() => { close(); openCore("library"); }}>Find it in the Library</Button></div>
           ) : installed === 0 ? (
-            <div class="lc-empty" role="status"><Icon name="grid" size={22} />No apps are installed in this workspace.<Button size="sm" onClick={() => { close(); openCore("library"); }}>Open the Library</Button></div>
+            <div class="lc-empty"><Icon name="grid" size={22} />No apps are installed in this workspace.<Button size="sm" onClick={() => { close(); openCore("library"); }}>Open the Library</Button></div>
           ) : (
             <>
               <Group id="pinned" title="Pinned" rows={g.pinned} tile={tile} hint="Drag to reorder. Shown in the sidebar while there is room" />
@@ -277,7 +287,7 @@ export function Launcher() {
         </div>
       </div>
       {drag && <DropTargets options={dragOptions} over={typeof drag.over === "string" ? drag.over : null} />}
-      <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{g.results ? `${g.results.length} ${g.results.length === 1 ? "app matches" : "apps match"}` : ""}</span>
+      <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{searchSaid(q, g.results)}</span>
     </>
   );
 }

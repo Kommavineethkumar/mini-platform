@@ -107,7 +107,7 @@ function Status({ s }: { s: DataProtectionStatus }) {
       <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-3)" }}>{levelNote(level, s.keystore)}{s.keystore.available ? "" : " The keystore is not available now."}</div>
       {m.running || (m.needed && m.state) ? (
         <div style={{ padding: "0 0 var(--sp-3)" }}>
-          <div style={{ fontSize: "var(--fs-sm)", marginBottom: "var(--sp-1)" }}>{m.running ? "Encrypting existing data (sealing)..." : "Encrypting existing data (sealing) is paused."} {m.state ? `${m.state.sealed} of ${m.state.total} values` : ""}</div>
+          <div style={{ fontSize: "var(--fs-sm)", marginBottom: "var(--sp-1)" }}>{m.running ? "Encrypting existing data (sealing)…" : "Encrypting existing data (sealing) is paused."} {m.state ? `${m.state.sealed} of ${m.state.total} values` : ""}</div>
           <ProgressLine value={m.state?.fraction ?? 0} />
         </div>
       ) : m.needed ? <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-3)" }}>{m.unsealed} older values are not encrypted yet. They are encrypted (sealed) once you have saved your recovery key.</div> : null}
@@ -131,7 +131,9 @@ function RecoverySection({ s, reload }: { s: DataProtectionStatus; reload: () =>
         <div style={{ fontSize: "var(--fs-body)", lineHeight: 1.5 }}>Mini will show the new key once. Save it before you close the window. Re-sealing runs in the background and can take a minute on a large profile.</div>
       </ConfirmDialog>}
       {doc && (
-        <Dialog title="Your new recovery key" sub="Save it now. Mini cannot show it again." width={560} onClose={() => { /* must confirm */ }}
+        // No onClose on purpose: Done (after "I saved my recovery key") is the only way out, so there is no Close button, the
+        // scrim does nothing and Escape is not taken. A Close that did nothing would be a control that lies.
+        <Dialog title="Your new recovery key" sub="Save it now. Mini cannot show it again." width={560}
           footer={<Button kind="primary" disabled={!saved || act.busy} onClick={() => void done()}>Done</Button>}>
           <RecoveryKeyBox doc={doc} />
           <Checkbox checked={saved} onChange={setSaved} label={<b>I saved my recovery key</b>} />
@@ -162,7 +164,7 @@ function PassphraseSection({ s, reload }: { s: DataProtectionStatus; reload: () 
           <Field label="New passphrase" type="password" value={p} onInput={setP} autoFocus />
           <Field label="Repeat passphrase" type="password" value={p2} onInput={setP2} onEnter={() => void save()} error={p2 ? passphraseProblem(p, p2) : undefined} />
           <ErrorNote error={act.error} />
-          <div style={{ display: "flex", gap: "var(--sp-2)" }}><Button kind="primary" disabled={act.busy || !!passphraseProblem(p, p2)} onClick={() => void save()}>{act.busy ? "Working..." : "Save passphrase"}</Button><Button kind="ghost" onClick={() => setOpen(false)}>Cancel</Button></div>
+          <div style={{ display: "flex", gap: "var(--sp-2)" }}><Button kind="primary" disabled={act.busy || !!passphraseProblem(p, p2)} onClick={() => void save()}>{act.busy ? "Working…" : "Save passphrase"}</Button><Button kind="ghost" onClick={() => setOpen(false)}>Cancel</Button></div>
         </div>
       )}
       {!open && <ErrorNote error={act.error} />}
@@ -216,11 +218,11 @@ function RetentionSection() {
         const info = d.classes[c.id];
         return (
           <Setting id={`retention-${c.id}`} title={c.title} help={c.sub} sub={`Now: ${daysLabel(info.days)}.${SOURCE[info.source] ? ` ${SOURCE[info.source]}` : ""}`}
-            control={<Field label={undefined} placeholder="days" width={90} value={shown(c.id)} onInput={(v) => setDraft({ ...draft, [c.id]: v })} error={draft[c.id] !== undefined && parseDays(draft[c.id]!) === undefined ? "0 to 3650" : undefined} />} />
+            control={<Field label={undefined} ariaLabel={`${c.title}, days to keep`} placeholder="days" width={90} value={shown(c.id)} onInput={(v) => setDraft({ ...draft, [c.id]: v })} error={draft[c.id] !== undefined && parseDays(draft[c.id]!) === undefined ? "0 to 3650" : undefined} />} />
         );
       })}
       <ErrorNote error={act.error} />
-      <div style={{ padding: "var(--sp-1) 0 var(--sp-3)" }}><Button kind="primary" disabled={!changed.length || bad || act.busy} onClick={() => void save()}>{act.busy ? "Saving..." : "Save"}</Button></div>
+      <div style={{ padding: "var(--sp-1) 0 var(--sp-3)" }}><Button kind="primary" disabled={!changed.length || bad || act.busy} onClick={() => void save()}>{act.busy ? "Saving…" : "Save"}</Button></div>
     </SettingGroup>
   );
 }
@@ -277,7 +279,7 @@ function ExportSection() {
     <SettingGroup id="export">
       <Setting id="export-data" title="Export my data" sub="Saves your chats, memory, terminal text, history and activity as one decrypted file."
         help="The file is not encrypted, so keep it as private as the data in it."
-        control={<Button onClick={async () => { const doc = await act.run(() => api.dpExport()); if (doc) downloadText(`mini-export-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(doc, null, 2), "application/json"); }} disabled={act.busy}>{act.busy ? "Preparing..." : "Export my data"}</Button>} />
+        control={<Button onClick={async () => { const doc = await act.run(() => api.dpExport()); if (doc) downloadText(`mini-export-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(doc, null, 2), "application/json"); }} disabled={act.busy}>{act.busy ? "Preparing…" : "Export my data"}</Button>} />
       <ErrorNote error={act.error} />
     </SettingGroup>
   );

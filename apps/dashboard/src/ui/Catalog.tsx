@@ -6,7 +6,7 @@
 // "Not available on the Dashboard" and the grid refuses it.
 import { useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { AppIcon, Button, Chip, ChipGroup, Dialog, Field, Icon, WG_SIZE_LABEL, WidgetCard, type WgData } from "@mini/kit";
+import { AppIcon, Button, Chip, ChipGroup, Dialog, Field, Icon, Select, WG_SIZE_LABEL, WidgetCard, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
 import { BUILTINS } from "../core/builtins";
 import { cellsFor } from "../core/grid";
@@ -56,12 +56,19 @@ export function addEntry(store: Store, e: CatEntry, size: Size, at?: { cell: { c
   return store.place({ app: e.appId, widget: e.decl!.id, size, ...(at ?? {}) }).ok;
 }
 
+/** The most apps the catalog filter shows as chips; more than this and it is one menu. */
+const CHIP_APPS = 5;
+
 export function Catalog() {
   const store = useStore();
   const all = useMemo(() => catalogEntries(store), [store.decls.value, store.library.value]);
   const [q, setQ] = useState("");
   const [app, setApp] = useState("*");
-  const apps = useMemo(() => { const m = new Map<string, string>(); for (const e of all) if (!m.has(e.appId)) m.set(e.appId, e.appName); return [...m]; }, [all]);
+  const apps = useMemo(() => {
+    const m = new Map<string, { name: string; n: number }>();
+    for (const e of all) { const a = m.get(e.appId); if (a) a.n++; else m.set(e.appId, { name: e.appName, n: 1 }); }
+    return [...m];
+  }, [all]);
   const shown = filterCatalog(all, q, app);
   const zone = useRef<HTMLDivElement>(null);
   const drag = catalogDrag.value;
@@ -72,10 +79,16 @@ export function Catalog() {
         <span class="muted cat-sub">Drag one onto your dashboard, or press Add.</span>
       </div>
       <Field value={q} onInput={setQ} placeholder="Search widgets" icon="search" ariaLabel="Search widgets" />
-      <ChipGroup label="Show widgets from">
-        <Chip pressed={app === "*"} count={all.length} onClick={() => setApp("*")}>All</Chip>
-        {apps.map(([id, name]) => <Chip pressed={app === id} onClick={() => setApp(app === id ? "*" : id)}>{name}</Chip>)}
-      </ChipGroup>
+      {/* One app needs no filter; a few fit as chips; past CHIP_APPS the filter is one menu. */}
+      {apps.length > CHIP_APPS
+        ? <Select ariaLabel="Show widgets from" value={app} onChange={setApp}
+            options={[{ value: "*", label: `All (${all.length})` }, ...apps.map(([id, a]) => ({ value: id, label: `${a.name} (${a.n})` }))]} />
+        : apps.length > 1 && (
+          <ChipGroup label="Show widgets from">
+            <Chip pressed={app === "*"} count={all.length} onClick={() => setApp("*")}>All</Chip>
+            {apps.map(([id, a]) => <Chip pressed={app === id} onClick={() => setApp(app === id ? "*" : id)}>{a.name}</Chip>)}
+          </ChipGroup>
+        )}
       {drag && (
         <div ref={zone} class="cat-side" data-over={drag.over === "sidebar" ? "1" : undefined} data-ok={drag.sidebar ? "1" : "no"} role="status">
           <Icon name="sidebar" size={14} />{drag.sidebar ? "Drop here to add it to Mini's sidebar" : "Not available in the sidebar"}
@@ -87,7 +100,7 @@ export function Catalog() {
       </div>
       <div class="cat-foot">
         <Button size="sm" kind="ghost" icon="wand" onClick={() => (modal.value = { t: "builder" })}>Build your own</Button>
-        <Button size="sm" kind="ghost" icon="eye" onClick={() => (modal.value = { t: "gallery" })}>Preview with your data</Button>
+        <Button size="sm" kind="ghost" icon="eye" onClick={() => (modal.value = { t: "gallery" })}>Preview widgets and actions</Button>
       </div>
       {store.declsNote.value && <p class="muted cat-note">{store.declsNote.value}</p>}
     </aside>
@@ -154,15 +167,15 @@ function CatalogCard({ e, zone }: { e: CatEntry; zone: () => HTMLElement | null 
       {e.description && <p class="cat-d">{e.description}</p>}
       <div class="cat-row">
         {e.sizes.length > 1 && (
-          <span class="cat-sizes" role="radiogroup" aria-label={`Size of ${e.title}`}>
+          <span class="cat-sizes cat-more" role="radiogroup" aria-label={`Size of ${e.title}`}>
             {SIZES.filter((s) => e.sizes.includes(s)).map((s) => <button type="button" role="radio" aria-checked={size === s} aria-label={WG_SIZE_LABEL[s]} title={WG_SIZE_LABEL[s]} onClick={() => setSize(s)}>{s.toUpperCase()}</button>)}
           </span>
         )}
         <span style={{ flex: 1 }} />
-        {side && <Button size="sm" kind="ghost" onClick={() => store.addToSidebar(e.decl!, size)} label={`Add ${e.title} to the sidebar`}>Sidebar</Button>}
+        {side && <Button size="sm" kind="ghost" class="cat-more" onClick={() => store.addToSidebar(e.decl!, size)} label={`Add ${e.title} to the sidebar`}>Sidebar</Button>}
         {e.kind === "library"
           ? <Button size="sm" onClick={() => setAsking(true)} label={`Get ${e.appName}`}>Get app</Button>
-          : <Button size="sm" kind={ok ? "primary" : ""} icon="plus" disabled={!ok} onClick={add} label={`Add ${e.title}`}>Add</Button>}
+          : <Button size="sm" icon="plus" disabled={!ok} onClick={add} label={`Add ${e.title}`}>Add</Button>}
       </div>
       {asking && (
         <Dialog title={`${e.appName} is not installed`} label="Install app" alert width={400} onClose={() => setAsking(false)}

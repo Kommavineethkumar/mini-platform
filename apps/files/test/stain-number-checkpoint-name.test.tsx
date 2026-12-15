@@ -15,6 +15,7 @@ import { checkpointNameShown } from "../src/checkpointName";
 import { contentHash, type Checkpoint } from "../src/core";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
+import { moreAction } from "./menus";
 
 type Handler = (req: { action: string; input: Record<string, string | number | boolean> }) => { label?: string; end: () => void } | null;
 const apiMocks = vi.hoisted(() => ({
@@ -131,8 +132,9 @@ it("draws a name the Agent gave masked in the Checkpoints list, the scrubber and
   apiMocks.restore.mockImplementation(async (id: string, review: unknown) => worker["files.checkpoint.restore.v1"]({ id, review: review as never }, wctx));
 
   await act(async () => { render(<App />, host); });
-  await vi.waitFor(() => expect(host.querySelector('[aria-label="Open checkpoints"]')).not.toBeNull());
-  await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]')?.click(); });
+  await vi.waitFor(() => expect(host.querySelector('[aria-label="More"]')).not.toBeNull());
+  const openCheckpoints = await moreAction(host, "Open checkpoints");
+  await act(async () => { openCheckpoints?.click(); });
   const rows = () => [...host.querySelectorAll<HTMLButtonElement>(".checkpoint-main")];
   await vi.waitFor(() => expect(rows()).toHaveLength(2));
   // Each row's text is its button's accessible name; neither holds the number.

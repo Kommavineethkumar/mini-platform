@@ -139,7 +139,7 @@ export const KINDS: readonly Kind[] = [
     id: "clipper", label: "Web clipper",
     does: "saves pages, or parts of them, to your notes",
     words: ["web clipper", "clipper", "clip", "evernote", "onenote", "notion", "save to notes", "save pages", "save articles"],
-    offers: [{ via: "builtin", name: "Save to Notes", how: "Save Page to Notes and Save Selection to Notes are in More and in a page's right-click menu.", target: { kind: "menu", label: "Save Page to Notes is in More." } }],
+    offers: [{ via: "builtin", name: "Save to Notes", how: "Save page to Notes and Save selection to Notes are in More, and under More… in a page's right-click menu.", target: { kind: "menu", label: "Save page to Notes is in More." } }],
   },
   {
     id: "readlater", label: "Read-later list",

@@ -1,7 +1,7 @@
 import { blockedHostNotice } from "../../state/hostCompatibility";
 // Library (L1): catalog of apps, installed apps, updates; install, review, settings, install from file, publish.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Empty, ErrorNote, Field, Icon, PageHead, Pill, Select, Table, Tabs, Toggle, useAutoChunk, useFieldId, useRovingGrid, textPx } from "@mini/kit";
+import { Banner, Button, Empty, ErrorNote, Field, Icon, PageHead, Pill, Select, Table, Tabs, Toggle, useAutoChunk, useFieldId, useRovingGrid, textPx } from "@mini/kit";
 import type { ContextsTree } from "@mini/types";
 import { api, type CatalogWithStatus, type ShellApp } from "../../api/client";
 import { useApps, useContexts } from "../common/data";
@@ -395,12 +395,13 @@ export function LibraryPage(props: PageProps) {
             {KIND_CHIPS.map((c) => <button type="button" class="kind-chip" aria-pressed={kind === c.value} onClick={() => setKind(c.value)}>{c.label}<span class="num"> {counts[c.value]}</span></button>)}
           </div>
         )}
-        {installedAll.flatMap(({ app: a }) => noticesOf(a).map((n) => <div role="alert" key={`${a.id}:${n.scope?.kind}:${n.scope?.id ?? ""}`} style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-35)", borderRadius: "var(--r-lg)", background: "var(--warn-wash)", color: "var(--ink)", fontSize: "var(--fs-body)" }}>
-          <span style={{ color: "var(--warn-ink)", display: "flex" }}><Icon name="warn" size={15} /></span>
-          <span>{n.message}</span>
-          <span style={{ flex: 1 }} />
-          <Button size="sm" onClick={() => openSettings(a.id)}>Open</Button>
-        </div>))}
+        {/* A standing notice is part of the page, not news: a note, so it is not read out on every visit. Its button names the app. */}
+        {installedAll.flatMap(({ app: a }) => noticesOf(a).map((n) => (
+          <Banner key={`${a.id}:${n.scope?.kind}:${n.scope?.id ?? ""}`} tone="warn" role="note"
+            action={<Button size="sm" label={`Open ${a.manifest.name} settings`} onClick={() => openSettings(a.id)}>Open</Button>}>
+            {n.message}
+          </Banner>
+        )))}
         {streetOn && tab === "apps" && <fieldset class="street-view"><legend class="sr-only">Show the apps as</legend>
           <Button size="sm" kind={streetMode === "street" ? "" : "ghost"} pressed={streetMode === "street"} onClick={() => setStreetMode("street")}>Walk the street</Button>
           <Button size="sm" kind={streetMode === "list" ? "" : "ghost"} pressed={streetMode === "list"} onClick={() => setStreetMode("list")}>Plain list</Button>

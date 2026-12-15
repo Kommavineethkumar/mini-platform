@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Select, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
+import { expiresIn, formatCountdown } from "../common/format";
 import { useAction, useNow } from "../common/hooks";
 import { Code } from "../common/ui";
 import { nativePairUrl, pairBundle, type RelayPair, type RelayScope } from "./model";
@@ -31,7 +32,8 @@ export function RelayPairing({ enabled, toast }: { enabled: boolean; toast: (mes
     await navigator.clipboard.writeText(format === "browser" ? pair.url : format === "native" ? nativePairUrl(pair) : pairBundle(pair));
     toast(format === "browser" ? "Pairing link copied" : format === "native" ? "Native pairing link copied" : "Pairing bundle copied");
   });
-  const visible = enabled && pair && pair.expiresAt > Math.max(now, Date.now());
+  const at = Math.max(now, Date.now());
+  const visible = enabled && pair && pair.expiresAt > at;
   return <SettingGroup id="relay-pair" title="Pair another device" sub="Choose the access this device will receive. Share pairing details only with a device you trust.">
     <Setting id="relay-pair-scope" title="Device access"
       sub={scope === "full" ? "This pairing link grants full user access to this Mini." : "Read-only access allows viewing supported data, but cannot change settings or run actions."}
@@ -45,7 +47,13 @@ export function RelayPairing({ enabled, toast }: { enabled: boolean; toast: (mes
       control={<Button disabled={!enabled || action.busy} onClick={() => void create()}>Create pairing link</Button>} />
     {action.error && <div class="set-row"><ErrorNote error={action.error} /></div>}
     {visible && <div class="set-row" style={{ flexDirection: "column", alignItems: "stretch", gap: "var(--sp-2)" }}>
-      <div role="status">Pairing link expires in {Math.ceil((pair.expiresAt - Math.max(now, Date.now())) / 1000)} seconds. Access: {pair.scope === "full" ? "Full" : "Read-only"}.</div>
+      {/* The live region says once that the link is ready; the countdown ticks every second beside it, hidden from assistive
+          tech so it is not read out each second. A screen reader reads the minute-level `expiresIn` line instead. */}
+      <div>
+        <span role="status">Pairing link ready. Access: {pair.scope === "full" ? "Full" : "Read-only"}.</span>{" "}
+        <span class="muted num" aria-hidden="true">Expires in {formatCountdown(pair.expiresAt, at)}</span>
+        <span class="sr-only">Link {expiresIn(pair.expiresAt, at)}.</span>
+      </div>
       <PairQr value={pair.url} />
       <div class="hint">Scan with the other device to pair now. If you opened your Mini Relay bookmark there, choose Copy pairing link here and paste it into Pairing code on that device.</div>
       <Code>{pair.url}</Code>

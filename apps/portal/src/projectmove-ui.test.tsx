@@ -364,7 +364,7 @@ it("recovers review choices only for the same import file and still-available pe
   await pick(async () => initial);
   const picker = (label: string) => {
     const field = must([...root.querySelectorAll("label")].find(l => l.textContent?.startsWith(label)), label);
-    return must(document.getElementById(field.htmlFor) as HTMLSelectElement | null, label + " select");
+    return must(document.getElementById(field.htmlFor) as HTMLSelectElement | null, `${label} select`);
   };
   const select = (label: string, value: string) => {
     const field = picker(label);

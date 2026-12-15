@@ -46,7 +46,7 @@ export interface EventDialogProps {
   /** Existing timed project events can span several dates even though the editor shows only a start date. */
   preserveProjectClockDates?: boolean;
   /** A queued comparison or a refusal leaves the dialog open. */
-  onSave: (value: ScheduleEvent, visibility: Visibility) => Promise<void | QueuedEditCheck>;
+  onSave: (value: ScheduleEvent, visibility: Visibility) => Promise<QueuedEditCheck | undefined> | Promise<void>;
   /** `one`: only the occurrence that was opened; `all`: the event, or the whole series. */
   onDelete?: (which: "one" | "all") => Promise<void>;
   onClose: () => void;
@@ -228,7 +228,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   // A missing title is the state of every new event: say so only once they have tried to save.
   const titleProblem = tried && !draft.title.trim() ? "Give the event a title." : undefined;
 
-  const submit = async (kind: "save" | "delete", write: () => Promise<void | QueuedEditCheck>) => {
+  const submit = async (kind: "save" | "delete", write: () => Promise<QueuedEditCheck | undefined> | Promise<void>) => {
     if (readOnly || writing.current || currentDiscard.current || !active.current) return;
     writing.current = true;
     setBusy(kind);

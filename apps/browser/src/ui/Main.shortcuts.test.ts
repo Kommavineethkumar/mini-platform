@@ -31,7 +31,7 @@ it("closes the currently selected tab after tabs change", async () => {
 });
 afterEach(() => { document.body.innerHTML = ""; });
 
-it("offers the engine control on Built-in and handles browser.open.v1 as a personal tab", async () => {
+it("keeps the engine chip off a calm bar on Built-in and handles browser.open.v1 as a personal tab", async () => {
   await init(); await boot({ wipePrivate: false });
   const handlers = new Map<string, (input: any) => any>();
   const handle = mini.handle.bind(mini);
@@ -39,7 +39,9 @@ it("offers the engine control on Built-in and handles browser.open.v1 as a perso
   const root = document.createElement("div"); document.body.appendChild(root);
   try {
     await act(async () => { render(h(Main, {}), root); });
-    expect(root.querySelector('button[aria-label="Built-in. Engine options"]')).not.toBeNull();
+    // One engine, idle and healthy: nothing to choose, so the chip stays off the bar and More stays the last control.
+    expect(root.querySelector('button[aria-label="Built-in. How Mini browses"]')).toBeNull();
+    expect(root.querySelector('.br-bar button[aria-label="More"]')).not.toBeNull();
     let result: any;
     await act(async () => { result = await handlers.get("browser.open.v1")!({ url: "https://personal.example/" }); });
     expect(tabs.value.tabs.find((t) => t.id === result.tabId)).toMatchObject({ url: "https://personal.example/", agent: false, private: false });
@@ -47,13 +49,13 @@ it("offers the engine control on Built-in and handles browser.open.v1 as a perso
   } finally { render(null, root); root.remove(); spy.mockRestore(); }
 });
 
-it("shows the new tab's profile before anything is typed, and Mod+Alt+P opens the profile panel (also when Option changes the key)", async () => {
+it("keeps the Personal profile off a calm bar, and Mod+Alt+P opens the profile panel (also when Option changes the key)", async () => {
   await init(); await boot({ wipePrivate: false });
   const root = document.createElement("div"); document.body.appendChild(root);
   try {
     await act(async () => { render(h(Main, {}), root); await new Promise((r) => setTimeout(r, 50)); });
-    const chip = root.querySelector(".br-bar .id-chip")!;
-    expect(chip.textContent).toContain("Personal");
+    // Personal is the usual profile, so the chip only shows for another one; More and the shortcut still reach the panel.
+    expect(root.querySelector(".br-bar .id-chip")).toBeNull();
     await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "π", code: "KeyP", altKey: true, metaKey: true })); await new Promise((r) => setTimeout(r, 50)); });
     expect(document.querySelector('[role="listbox"][aria-label="Profile for new tabs"]')).not.toBeNull();
   } finally { render(null, root); root.remove(); }
@@ -123,6 +125,7 @@ it.each([
 
     if (visible && surface === "keyboard") {
       await openMore();
+      await act(() => [...document.querySelectorAll<HTMLButtonElement>('[aria-label="More"] [role="menuitem"]')].find((el) => el.textContent?.includes("More…"))?.click());
       const wake = document.querySelector<HTMLElement>(`[data-snoozed-tab="${old}"]`)?.closest("button");
       if (!wake) throw new Error("Missing explicit Snoozed-tab row");
       await act(() => wake.click());

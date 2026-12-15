@@ -4,7 +4,7 @@
 // (Schedule's "Join in Mini"). A session someone was sent to is added to the list, so it can be found again.
 import { useEffect, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Banner, useCollabRoom } from "@mini/kit";
+import { useCollabRoom } from "@mini/kit";
 import { Home } from "./Home";
 import { parseParams, sameSession, SESSIONS_ROOM, validSession, type Opening, type SessionInfo } from "./model";
 import { ME, SessionScope, useRoom } from "./rooms";
@@ -64,12 +64,9 @@ export function App() {
     <Session key={open.opening.session} opening={open.opening} onBack={() => setOpen(null)} />
   </SessionScope.Provider>;
   return (
-    <>
-      {refused && <Banner class="creative-notice" tone="danger" role="alert">The session you were sent to could not be opened: its link is not one Creative understands.</Banner>}
-      <Home room={index.room} state={list} error={index.error} now={now} onOpen={opening => {
-        const scope = index.room?.scope.key;
-        if (scope && scope === mini.collab.scope().key) setOpen({ opening, scope });
-      }} />
-    </>
+    <Home room={index.room} state={list} error={index.error} now={now} refused={refused} onOpen={opening => {
+      const scope = index.room?.scope.key;
+      if (scope && scope === mini.collab.scope().key) setOpen({ opening, scope });
+    }} />
   );
 }

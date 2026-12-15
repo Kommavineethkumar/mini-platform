@@ -43,9 +43,10 @@ export function hidePastedHand(): void {
   if (pastedHand.peek()) pastedHand.value = null;
 }
 
-/** A control that can be pointed at: in the page, drawn, and not hidden, inert or disabled. */
+/** A control that can be pointed at: in the page, drawn, and not hidden, inert or disabled (natively, or by
+ *  aria-disabled while its action runs, which keeps focus on it). */
 export function usable(el: Element | null | undefined): el is HTMLElement {
-  if (!el?.isConnected || (el as HTMLButtonElement).disabled || el.closest("[hidden], [inert], [aria-hidden='true']")) return false;
+  if (!el?.isConnected || (el as HTMLButtonElement).disabled || el.getAttribute("aria-disabled") === "true" || el.closest("[hidden], [inert], [aria-hidden='true']")) return false;
   // Not drawn (display: none, a closed <details>, visibility: hidden): there is nothing to ring.
   const drawn = (el as HTMLElement & { checkVisibility?: (o?: object) => boolean }).checkVisibility;
   return typeof drawn !== "function" || drawn.call(el, { visibilityProperty: true });

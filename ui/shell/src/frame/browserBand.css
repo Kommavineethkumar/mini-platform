@@ -127,6 +127,13 @@
   border-radius: 0; box-shadow: none; max-height: min(420px, calc(var(--vvh) - var(--bb-top) - 64px));
 }
 .bb-sug .bb-note { flex: none; margin-left: var(--sp-1); }
+/* Forced colours drop box-shadows, so the field, the list and the centred panel get real edges. Inside the centred panel only the
+   panel is edged, with one rule between the field and the list (no doubled lines). */
+@media (forced-colors: active) {
+  .bb-addr.centered, .bb-field, .bb-sug { border: 1px solid CanvasText; }
+  .bb-addr.centered :is(.bb-field, .bb-sug) { border: 0; }
+  .bb-addr.centered .bb-sug { border-top: 1px solid CanvasText; }
+}
 .bb-foot { display: flex; flex-wrap: wrap; gap: var(--sp-35); padding: var(--sp-15) var(--sp-25) var(--sp-1); color: var(--muted); font-size: var(--fs-meta); border-top: 1px solid var(--hair); margin-top: var(--sp-1); }
 
 /* Page items. A chip (zoom, reader) shows its text; a dot says something is in progress or unseen. */
@@ -171,16 +178,13 @@
 .bb-cust-row { display: flex; align-items: center; gap: var(--sp-25); min-height: 40px; padding: var(--sp-05) var(--sp-1); border-radius: var(--c-row-r, var(--r-md)); }
 .bb-cust-row .t { flex: 1; min-width: 0; }
 .bb-cust-row .sub { color: var(--muted); font-size: var(--fs-sm); }
-.bb-seg { display: inline-flex; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--hair); overflow: hidden; }
-.bb-seg button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); padding: 0 var(--sp-25); min-height: var(--hit-sm, 24px); }
-.bb-seg button[aria-pressed="true"] { background: var(--sel); color: var(--ink); font-weight: var(--fw-semibold); }
 .bb-cust-opt { margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--hair); }
 
 @media (prefers-reduced-motion: reduce) { .bb-pill { transition: none; } }
-/* The lens mark in the pill: a dot in the engine's colour and its name. After the pill's own button rule, so it reads as a button. */
-.bb-pill .bb-lens { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); height: 20px; min-width: 20px; margin-right: var(--sp-1); padding: 0 var(--sp-15, 6px);
+/* The lens mark in the pill: a dot in the engine's colour and its name. After the pill's own button rule, so it reads as a button. A small
+   control (--hit-sm, which grows under a finger), never taller than the pill; its keyboard ring is the shell's one accent ring. */
+.bb-pill .bb-lens { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); height: min(var(--hit-sm), 100%); min-width: var(--hit-sm); margin-right: var(--sp-1); padding: 0 var(--sp-15, 6px);
   border-radius: var(--r-pill); background: color-mix(in srgb, var(--bb-lens) 14%, transparent); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-medium); white-space: nowrap; cursor: default; }
 .bb-pill .bb-lens:hover { background: color-mix(in srgb, var(--bb-lens) 24%, transparent); }
-.bb-pill .bb-lens:focus-visible { outline: var(--bw-strong, 2px) solid var(--bb-lens); outline-offset: 1px; }
 .bb-lens-dot { display: block; flex: none; width: 8px; height: 8px; border-radius: var(--r-round, 50%); background: var(--bb-lens); }
 .bb-lens-site { color: var(--muted); font-weight: var(--fw-regular); }

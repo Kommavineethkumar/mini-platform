@@ -63,7 +63,7 @@ export function UpdatesList(props: {
         <span style={{ fontSize: "var(--fs-body)" }}><b style={{ fontWeight: "var(--fw-semibold)" }}>{props.entries.length} {props.entries.length === 1 ? "update" : "updates"}</b></span>
         {note && <span class="muted" data-testid="update-all-note" style={{ fontSize: textPx(12.5), flex: "1 1 240px" }}>{note}</span>}
         <span style={{ flex: note ? "none" : 1 }} />
-        {plan.now.length > 0 && <Button kind="primary" size="sm" onClick={() => void updateAll()} disabled={all || props.batchContext === undefined}>{all ? "Updating..." : "Update all"}</Button>}
+        {plan.now.length > 0 && <Button kind="primary" size="sm" onClick={() => void updateAll()} disabled={all || props.batchContext === undefined}>{all ? "Updating…" : "Update all"}</Button>}
       </div>
       <ul aria-label="Updates" style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", borderTop: "1px solid var(--hair)" }}>
         {props.entries.map((e) => {
@@ -88,7 +88,7 @@ export function UpdatesList(props: {
               </div>
               <span style={{ display: "inline-flex", gap: "var(--sp-15)", alignItems: "center", flex: "none" }}>
                 <UpdateButton appId={e.packageId} offer={offerFromEntry(e)} mayStart={mayStart} />
-                <Button size="sm" kind={r.review ? "" : "primary"} label={`${r.review ? "Review" : "Update"} ${e.name}`} disabled={busy || all} onClick={() => props.onUpdate(e)}>{busy ? "Updating..." : r.review ? "Review" : "Update"}</Button>
+                <Button size="sm" label={`${r.review ? "Review" : "Update"} ${e.name}`} disabled={busy || all} onClick={() => props.onUpdate(e)}>{busy ? "Updating…" : r.review ? "Review" : "Update"}</Button>
               </span>
             </li>
           );

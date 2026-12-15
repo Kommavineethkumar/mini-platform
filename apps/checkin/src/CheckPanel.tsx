@@ -2,7 +2,7 @@
 // it, and inspect each run: when it ran, what it gathered, what failed, whether it waits for approval, and who saw it.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, ErrorNote, Field, Pill, Select } from "@mini/kit";
+import { Button, Disclosure, ErrorNote, Field, IconButton, MenuItem, MenuSep, Pill, Popover, Select } from "@mini/kit";
 import { explain, personal, type Context } from "./core";
 import type { CheckRun, Digest, GatheredInputs, Member, ProjectCheck } from "./projectcheck";
 
@@ -14,20 +14,30 @@ interface Preview { check: ProjectCheck; gathered: GatheredInputs; digest: Diges
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const STATUS: Record<CheckRun["status"], [string, "ok" | "warn" | "danger" | undefined]> = {
-  published: ["Published", "ok"], awaiting_approval: ["Waiting for your approval", "warn"], held_scope: ["Held: audience grew", "warn"],
-  failed: ["Failed", "danger"], blocked_access: ["Stopped: access lost", "danger"], missed: ["Missed", undefined], skipped_paused: ["Skipped (paused)", undefined],
+  published: ["Published", "ok"], awaiting_approval: ["Waiting for your approval", "warn"], held_scope: ["Waiting: more people would read it", "warn"],
+  failed: ["Failed", "danger"], blocked_access: ["Stopped: no access to the project", "danger"], missed: ["Missed", undefined], skipped_paused: ["Skipped while paused", undefined],
   running: ["Running", undefined], publishing: ["Publishing", "warn"],
 };
 const PAUSED: Record<string, string> = { owner: "Paused by you", owner_access_lost: "Paused: you lost access to the project", scope_widened: "Paused: new people would read it" };
+/** "2026-W48" → "Week of 23 Nov" (the ISO week's Monday, in UTC so the device zone never shifts it). */
+function weekLabel(period: string): string {
+  const m = /^(\d{4})-W(\d{2})$/.exec(period);
+  if (!m) return period;
+  const jan4 = new Date(Date.UTC(Number(m[1]), 0, 4));
+  const monday = new Date(jan4.getTime() - ((jan4.getUTCDay() + 6) % 7) * 86_400_000 + (Number(m[2]) - 1) * 7 * 86_400_000);
+  return `Week of ${monday.toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" })}`;
+}
+/** A run listed before "Show older runs": the newest 6, plus any older one that still waits on you or can be retried. */
+const shownAtRest = (r: CheckRun, i: number) => i < 6 || r.status === "awaiting_approval" || r.status === "held_scope" || ((r.status === "failed" || r.status === "publishing") && !!r.failure?.retryable);
 const zone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } };
 const call = <T,>(action: string, input: unknown) => mini.call(action, input) as Promise<T>;
 
 function runMessage(result: RunResult | undefined, retryPeriod?: string): string {
   if (result?.retryUnavailable) return "This run is no longer eligible for retry. Nothing was started.";
   if (result?.unknown) return "This check no longer exists.";
-  if (retryPeriod !== undefined && result?.run?.period !== retryPeriod) return `Could not confirm the retry for ${retryPeriod}.`;
+  if (retryPeriod !== undefined && result?.run?.period !== retryPeriod) return `Could not confirm the retry for ${weekLabel(retryPeriod)}.`;
   if (result?.duplicate) return retryPeriod
-    ? `${retryPeriod} already has a run. No new run was started.`
+    ? `${weekLabel(retryPeriod)} already has a run. No new run was started.`
     : "This week already has a run. No new run was started.";
   const run = result?.run;
   switch (run?.status) {
@@ -112,31 +122,47 @@ function ScopedCheckPanel({ project }: { project: string }) {
       throw new Error(`Could not confirm the run from the reply. ${explain(e)}`);
     }
   });
+  const pauseToggle = (c: ProjectCheck) => void run(async () => {
+    const paused = c.status === "active";
+    try {
+      const result = await call<{ note?: string }>("checkin.check.pause.v1", { checkId: c.id, paused });
+      if (result?.note) return (paused ? "Pause saved. " : "Resume saved. ") + result.note;
+      return paused ? "Check paused." : "Check resumed.";
+    } catch (e) {
+      await reload();
+      throw new Error(`Could not confirm ${paused ? "pausing" : "resuming"} the check. ${explain(e)}`);
+    }
+  });
+  const [menuFor, setMenuFor] = useState<{ id: string; x: number; y: number } | null>(null);
+  // Checks whose older runs are shown; by default a card lists the newest 6 plus any run that still needs something.
+  const [allRuns, setAllRuns] = useState<ReadonlySet<string>>(new Set());
   const renderedRevision = edits.current;
   const input = { weekday: Number(weekday), time, timeZone: tz.trim() };
   const mine = schedules.state === "ready" ? schedules.checks.filter(l => l.check.scope.project === project.split("/").pop()) : [];
   return <section class="stack" aria-label="Recurring project check">
     <ErrorNote error={error} /><p aria-live="polite" class="muted">{notice}</p>
     {mine.map(({ check: c, when, runs, seen }) => <article class="entry stack" key={c.id} aria-label={c.title}>
-      <div class="entry-head"><strong>{c.title}</strong><Pill kind={c.status === "active" ? "ok" : "warn"}>{c.status === "active" ? "Active" : PAUSED[c.pausedReason ?? "owner"]}</Pill></div>
-      <p>{when.rule}. {when.next ? <>Next run: <span class="num">{when.next}</span>.</> : "Not scheduled while paused."}</p>
-      <p class="muted">Owner: {c.owner.name}. Publishes to the project's updates for {c.scope.audience.length} members ({c.scope.audience.map(m => m.name).join(", ")}). {c.approval ? "" : "The first digest waits for your approval."}</p>
+      <div class="entry-head"><strong>{c.title}</strong>{c.status !== "active" && <Pill kind="warn">{PAUSED[c.pausedReason ?? "owner"]}</Pill>}</div>
+      <p>{when.rule}. {when.next ? <>Next run: <span class="num" title={when.next.split(" · ").slice(1).join(" · ") || undefined}>{when.next.split(" · ")[0]}</span>.</> : "Not scheduled while paused."}</p>
+      <p class="muted">Owner: {c.owner.name}. Publishes to the project's updates for <span title={c.scope.audience.map(m => m.name).join(", ")}>{c.scope.audience.length} members</span>. {c.approval ? "" : "The first digest waits for your approval."}</p>
       <div class="actions">
-        <Button disabled={busy} onClick={() => void run(async () => {
-          const paused = c.status === "active";
-          try {
-            const result = await call<{ note?: string }>("checkin.check.pause.v1", { checkId: c.id, paused });
-            if (result?.note) return (paused ? "Pause saved. " : "Resume saved. ") + result.note;
-            return paused ? "Check paused." : "Check resumed.";
-          } catch (e) {
-            await reload();
-            throw new Error(`Could not confirm ${paused ? "pausing" : "resuming"} the check. ${explain(e)}`);
-          }
-        })}>{c.status === "active" ? "Pause" : "Resume"}</Button>
-        <Button disabled={busy} onClick={() => void startRun(c.id)}>Run this week now</Button>
-        <Button disabled={busy} onClick={() => {
-          if (active.current && !inFlight.current) reviewRemoval({ checkId: c.id });
-        }}>Remove</Button>
+        {c.status === "active"
+          ? <Button disabled={busy} onClick={() => void startRun(c.id)}>Run this week now</Button>
+          : <Button disabled={busy} onClick={() => pauseToggle(c)}>Resume</Button>}
+        <IconButton icon="more" label="More" haspopup="menu" expanded={menuFor?.id === c.id} onClick={e => {
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          setMenuFor(menuFor?.id === c.id ? null : { id: c.id, x: r.right - 220, y: r.bottom + 4 });
+        }} />
+        {menuFor?.id === c.id && <Popover x={menuFor.x} y={menuFor.y} width={220} label={`More for ${c.title}`} onClose={() => setMenuFor(null)}>
+          {c.status === "active"
+            ? <MenuItem disabled={busy} onClick={() => { setMenuFor(null); pauseToggle(c); }}>Pause</MenuItem>
+            : <MenuItem disabled={busy} onClick={() => { setMenuFor(null); void startRun(c.id); }}>Run this week now</MenuItem>}
+          <MenuSep />
+          <MenuItem danger disabled={busy} onClick={() => {
+            setMenuFor(null);
+            if (active.current && !inFlight.current) reviewRemoval({ checkId: c.id });
+          }}>Remove</MenuItem>
+        </Popover>}
       </div>
       {removal?.checkId === c.id && <section class="stack" aria-label="Confirm check removal">
         <p>Remove “{c.title}”? This stops its schedule and deletes its run history.</p>
@@ -157,10 +183,10 @@ function ScopedCheckPanel({ project }: { project: string }) {
         </div>
       </section>}
       <h3>Runs</h3>{!runs.length && <p class="muted">No runs yet.</p>}
-      {runs.map(r => { const [label, kind] = STATUS[r.status]; const s = seen[r.period]; return <details class="entry" key={r.period} open={r.status === "awaiting_approval" || r.status === "held_scope"}>
-        <summary><span class="num">{r.period}</span> · {new Date(r.scheduledFor).toLocaleString()} · <Pill kind={kind}>{label}</Pill>
-          {r.publication ? <> · {s ? (s.count ? `Seen by ${s.count}${s.names ? `: ${s.names.join(", ")}` : ""}` : "Not seen yet") : "Seen: unknown (portal unreachable)"}</> : null}
-          {r.duplicateWakes ? <span class="muted"> · {r.duplicateWakes} duplicate wake{r.duplicateWakes === 1 ? "" : "s"} ignored</span> : null}</summary>
+      {(allRuns.has(c.id) ? runs : runs.filter(shownAtRest)).map(r => { const [label, kind] = STATUS[r.status]; const s = seen[r.period]; return <details class="entry" key={r.period} open={r.status === "awaiting_approval" || r.status === "held_scope"}>
+        <summary><span class="num" title={r.period}>{weekLabel(r.period)}</span> · {new Date(r.scheduledFor).toLocaleString()} · {r.status === "published" ? <span class="muted">{label}</span> : <Pill kind={kind}>{label}</Pill>}
+          {r.publication ? <> · {s ? (s.count ? `Seen by ${s.count}${s.names ? `: ${s.names.join(", ")}` : ""}` : "Not seen yet") : "Seen by: not known yet"}</> : null}</summary>
+        {r.duplicateWakes ? <p class="muted">Started {r.duplicateWakes} extra time{r.duplicateWakes === 1 ? "" : "s"}; the extras were ignored.</p> : null}
         {r.failure ? <p role="status">Failed while {({ access: "checking access", gather: "gathering", provider: "writing the digest", publish: "publishing" } as const)[r.failure.stage]}: {r.failure.message} {r.failure.retryable ? "" : "This will not be retried."}</p> : null}
         {r.note ? <p class="muted">{r.note}</p> : null}
         {r.gathered ? <Gathered g={r.gathered} /> : null}
@@ -191,16 +217,22 @@ function ScopedCheckPanel({ project }: { project: string }) {
         {(r.status === "failed" || r.status === "publishing") && r.failure?.retryable ? <Button disabled={busy} onClick={() => void startRun(c.id, r.period)}>Retry</Button> : null}
         {r.publication ? <p class="muted">Published {new Date(r.publication.publishedAt).toLocaleString()}{r.publication.created ? "" : " (already published; not posted again)"}.</p> : null}
       </details>; })}
+      {(() => {
+        const hidden = allRuns.has(c.id) ? 0 : runs.filter((r, i) => !shownAtRest(r, i)).length;
+        return hidden > 0 ? <div class="actions"><Button onClick={() => setAllRuns(prev => new Set(prev).add(c.id))}>Show older runs ({hidden})</Button></div> : null;
+      })()}
     </article>)}
     {schedules.state === "loading" && <p role="status">Checking recurring schedules…</p>}
     {schedules.state === "error" && <><ErrorNote error={schedules.message} /><Button onClick={() => void reload()}>Retry loading checks</Button></>}
     {schedules.state === "ready" && !mine.length && <div class="composer stack" aria-label="New recurring check">
       <h3>Weekly test and review check</h3>
-      <p class="muted">Once a week, gathers this project's overdue test tasks and stale reviews into a digest for you. It is published only as a project update inside Mini, and the first one waits for your approval.</p>
-      <Select label="Day" value={weekday} onChange={v => { setWeekday(v); invalidateReview(); }} options={DAYS.map((d, i) => ({ value: String(i), label: d }))} />
-      <Field label="Time (24-hour)" value={time} onInput={v => { setTime(v); invalidateReview(); }} placeholder="09:00" />
-      <Field label="Time zone" value={tz} onInput={v => { setTz(v); invalidateReview(); }} placeholder="Europe/Berlin" />
-      <div class="actions"><Button disabled={busy} onClick={() => {
+      <p class="muted">Once a week, collects this project's overdue test tasks and stale reviews into a project update. You approve the first one.</p>
+      <div class="actions">
+        <Select label="Day" value={weekday} onChange={v => { setWeekday(v); invalidateReview(); }} options={DAYS.map((d, i) => ({ value: String(i), label: d }))} />
+        <Field label="Time (24-hour)" value={time} onInput={v => { setTime(v); invalidateReview(); }} placeholder="09:00" />
+        <Field label="Time zone" value={tz} onInput={v => { setTz(v); invalidateReview(); }} placeholder="Europe/Berlin" />
+      </div>
+      <div class="actions"><Button kind={preview ? undefined : "primary"} disabled={busy} onClick={() => {
         const revision = renderedRevision;
         if (edits.current !== revision) return;
         void run(async () => {
@@ -213,8 +245,10 @@ function ScopedCheckPanel({ project }: { project: string }) {
       {preview ? <section class="stack" aria-label="Preview">
         <p><strong>When:</strong> {preview.when.rule}. First run: <span class="num">{preview.when.next}</span>.</p>
         <p><strong>Who reads it:</strong> {preview.audience.map(m => m.name).join(", ")}. <span class="muted">{preview.definitions.audience}</span></p>
-        <p class="muted">{preview.definitions.testTask} {preview.definitions.staleReview} {preview.definitions.delivery}</p>
-        <Gathered g={preview.gathered} />
+        <Disclosure title="What it gathers">
+          <p class="muted">{preview.definitions.testTask} {preview.definitions.staleReview} {preview.definitions.delivery}</p>
+          <Gathered g={preview.gathered} />
+        </Disclosure>
         <pre class="body">{preview.digest.title}{"\n\n"}{preview.digest.body}</pre>
         <Button kind="primary" disabled={busy} onClick={() => {
           if (!review || review.revision !== edits.current) return;

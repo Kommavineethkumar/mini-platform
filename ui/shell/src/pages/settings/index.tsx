@@ -1,7 +1,7 @@
 // Settings (A7, V1, V2, V3, PM4, SET-04). Eleven items in the side list (nav.ts); an item that owns several sections shows
 // them as tabs under the page title. Every section keeps its id, so old links and aliases still land where the setting now lives.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Banner, EmptyPanel, SubNav, Tabs } from "@mini/kit";
+import { Banner, EmptyPanel, SubNav, Tabs, formatShortcut } from "@mini/kit";
 import { api } from "../../api/client";
 import { useLoad } from "../common/hooks";
 import { Body, Page } from "../common/ui";
@@ -73,10 +73,12 @@ function SettingsSearch({ q, setQ, hits, onPick, inputRef }: { q: string; setQ: 
       <div class="set-search-f">
         <Icon name="search" size={13} />
         <input ref={inputRef} type="search" class="inp" value={q} placeholder="Search settings" aria-label="Search settings" autocomplete="off" spellcheck={false}
-          role="combobox" aria-expanded={!!q.trim() && hits.length > 0} aria-controls="set-hits" aria-autocomplete="list" aria-activedescendant={q.trim() && cur ? optId(cur.value) : undefined}
+          role="combobox" aria-expanded={!!q.trim() && hits.length > 0} aria-controls={q.trim() && hits.length > 0 ? "set-hits" : undefined} aria-autocomplete="list" aria-activedescendant={q.trim() && cur ? optId(cur.value) : undefined}
           onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={onKey as any} />
       </div>
-      {q.trim() && (
+      {/* Only options live in the listbox. With no match, a plain panel takes its place (same box, so the side list stays
+          hidden while searching) and says what to try next. */}
+      {q.trim() && hits.length > 0 && (
         <div ref={list} id="set-hits" class="set-hits" role="listbox" aria-label="Matching settings">
           {hits.map((h) => (
             <button type="button" key={h.value} id={optId(h.value)} role="option" aria-selected={h === cur} tabIndex={-1} class="set-hit" onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(h)}>
@@ -84,7 +86,11 @@ function SettingsSearch({ q, setQ, hits, onPick, inputRef }: { q: string; setQ: 
               <span class="tl"><span class="a">{h.label}</span>{h.match && <span class="b">{h.match}</span>}</span>
             </button>
           ))}
-          {!hits.length && <EmptyPanel size="compact" icon={null} title={<>No settings match "{q.trim()}".</>} />}
+        </div>
+      )}
+      {q.trim() && !hits.length && (
+        <div class="set-hits">
+          <EmptyPanel size="compact" icon={null} title={<>No settings match "{q.trim()}".</>} body={`Try a shorter word, or search all of Mini with ${formatShortcut("Mod+K")}.`} />
         </div>
       )}
       <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{q.trim() ? `${hits.length} ${hits.length === 1 ? "section matches" : "sections match"}` : ""}</span>
@@ -118,7 +124,8 @@ export function SettingsPage(props: PageProps) {
   const drilling = () => { const bar = back.current?.parentElement; return !!bar && typeof getComputedStyle === "function" && getComputedStyle(bar).display !== "none"; };
   const moveFocus = useRef<"list" | "page" | null>(null);
   // A search result can name a row: the page opens on its section, scrolls to the row and lights it up (once, however it was reached).
-  const [jump, setJump] = useState<{ section: string; row: string; n: number } | null>(() => (props.params?.row ? { section: fromRoute, row: String(props.params.row), n: 0 } : null));
+  // `focus`: the jump came from a search pick, so the keyboard follows the eye to the row's control (a link only shows it).
+  const [jump, setJump] = useState<{ section: string; row: string; n: number; focus?: boolean } | null>(() => (props.params?.row ? { section: fromRoute, row: String(props.params.row), n: 0 } : null));
   // A row named by a link from another section (Privacy's "Where your data lives" → About) arrives as a new route, not a search pick.
   const routeRow = props.params?.row ? String(props.params.row) : "";
   useEffect(() => {
@@ -126,17 +133,18 @@ export function SettingsPage(props: PageProps) {
   }, [fromRoute, routeRow]);
   const body = useRef<HTMLDivElement>(null);
   useNavScrollCue(body);
-  /** Open a section (and a row in it). A tab press keeps the keyboard on the tab strip; any other way in, a narrow Settings moves it to "‹ Settings". */
-  const go = (s: string, row?: string, fromTab = false) => {
+  /** Open a section (and a row in it). A tab press keeps the keyboard on the tab strip; any other way in, a narrow Settings moves it to "‹ Settings".
+   *  `focus` (a search pick) then moves the keyboard on to the row's first control once the row is there. */
+  const go = (s: string, row?: string, { fromTab = false, focus = false }: { fromTab?: boolean; focus?: boolean } = {}) => {
     if (drilling() && !fromTab) moveFocus.current = "page";
     setDrill("page");
     setSection(s);
-    setJump(row ? { section: s, row, n: Date.now() } : null);
+    setJump(row ? { section: s, row, n: Date.now(), focus } : null);
     props.navigate("settings", row ? { section: s, row } : { section: s });
   };
   useEffect(() => {
     if (!jump || jump.section !== section) return;
-    return focusSettingSoon(jump.row, body.current ?? document);
+    return focusSettingSoon(jump.row, body.current ?? document, { focus: jump.focus });
   }, [jump, section]);
   const toList = () => { moveFocus.current = drilling() ? "list" : null; setDrill("list"); };
   // After a step of the drill-down, the keyboard lands where the eye goes: the back button on a section, the section's own
@@ -220,8 +228,8 @@ export function SettingsPage(props: PageProps) {
     <Page>
       <div class="set-responsive" data-drill={drill}>
         <div class="set-layout" style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex" }}>
-          <SubNav<string> items={nav} value={item?.id ?? section} onChange={pick}
-            header={<><h2 class="set-title">Settings</h2><SettingsSearch q={q} setQ={setQ} hits={hits} inputRef={search} onPick={(h) => { go(h.value, h.row); setQ(""); }} />
+          <SubNav<string> items={nav} value={item?.id ?? section} onChange={pick} roving
+            header={<><h2 class="set-title">Settings</h2><SettingsSearch q={q} setQ={setQ} hits={hits} inputRef={search} onPick={(h) => { go(h.value, h.row, { focus: true }); setQ(""); }} />
               {partF && !q.trim() && <PartFilterList f={partF} current={{ section, row: partRow }} labelOf={labelOf} onPick={(r) => go(r.section, r.row)} onClear={clearPart} />}</>} />
           <div ref={body} class="set-pane">
             <div class="set-back-bar"><button ref={back} type="button" class="btn ghost set-back" aria-label="Back to Settings" onClick={toList}>‹ Settings</button></div>
@@ -236,7 +244,7 @@ export function SettingsPage(props: PageProps) {
                   <h1 class="t-head">{item.label}</h1>
                   {tabs.length > 1 && (
                     <div class="set-tabs">
-                      <Tabs<string> label={`${item.label} settings`} value={section} onChange={(v) => go(v, undefined, true)}
+                      <Tabs<string> label={`${item.label} settings`} value={section} onChange={(v) => go(v, undefined, { fromTab: true })}
                         items={tabs.map((t) => ({ value: t.section, label: t.section === firstAdvanced && t !== tabs[0] ? <span class="set-tab-adv">{t.label}</span> : t.label }))} />
                     </div>
                   )}

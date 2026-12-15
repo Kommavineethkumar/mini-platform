@@ -62,7 +62,7 @@ const searched = () => apiMocks.search.mock.calls.map((c) => c[0]);
 
 describe("Files content search", () => {
   it("offers a retry when the response omits search results", async () => {
-    expect(count()).toBe("1 items");
+    expect(count()).toBe("1 item");
     await type("handoff");
     await wait(300);
     await act(async () => { pending[0]?.ok({ truncated:false } as Res); });
@@ -261,7 +261,7 @@ it("does not offer the old file as a match while a new query is pending or fails
   await wait(300);
   await act(async () => { pending[0]?.ok(hit("earlier-query.md")); });
   expect(names()).toEqual(["earlier-query.md"]);
-  expect(count()).toBe("1 items");
+  expect(count()).toBe("1 item");
   await type("before");
   expect(names()).toEqual(["earlier-query.md"]);
   await type("after");
@@ -290,7 +290,7 @@ it.each(["retry", "elsewhere"] as const)("retries a failed Files search without 
   expect(count()).toBeUndefined();
   const retry = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry search");
   if (!retry) throw new Error("expected the Retry search button");
-  const elsewhere = must(host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]'));
+  const elsewhere = must(host.querySelector<HTMLButtonElement>('[aria-label="New file"]'));
   await act(() => { (focus === "retry" ? retry : elsewhere).focus(); retry.click(); retry.click(); });
   expect(document.activeElement === (focus === "retry" ? input() : elsewhere)).toBe(true);
   expect(input().value).toBe("draft");
@@ -303,7 +303,7 @@ it.each(["retry", "elsewhere"] as const)("retries a failed Files search without 
   expect(document.activeElement).toBe(elsewhere);
   expect(apiMocks.read).toHaveBeenCalledTimes(reads);
   expect(names()).toEqual(["draft.md"]);
-  expect(count()).toBe("1 items");
+  expect(count()).toBe("1 item");
   expect(peak).toBe(1);
 });
 

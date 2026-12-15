@@ -35,6 +35,20 @@ export function pill(a: PresentedActivity, now: number): Pill {
   };
 }
 
+/** True when the pill's text is just its progress as a percentage, so the line drawing the same progress would say it twice. */
+export const percentOnly = (p: Pill): boolean => p.progress !== undefined && p.trailing === `${Math.round(p.progress * 100)}%`;
+
+/** The card row's end text: "Out of date", a countdown or "3 of 9"; nothing for a bare percentage (the row's bar shows it). */
+export const rowEnd = (p: Pill): string => (p.stale ? "Out of date" : p.progress !== undefined && (percentOnly(p) || !p.trailing) ? "" : p.trailing);
+
+/** How many card rows show before a "Show n more" row. */
+export const CARD_ROWS = 6;
+/** The card's rows: the first `CARD_ROWS` unless the person asked for all, and how many are left behind "Show n more". */
+export function cardRows<T>(all: readonly T[], showAll: boolean): { rows: T[]; hidden: number } {
+  if (showAll) return { rows: [...all], hidden: 0 };
+  return { rows: all.slice(0, CARD_ROWS), hidden: Math.max(0, all.length - CARD_ROWS) };
+}
+
 /** Text for screen readers: what it is, who owns it, how far along. */
 export function describe(a: PresentedActivity, now: number): string {
   const p = pill(a, now);

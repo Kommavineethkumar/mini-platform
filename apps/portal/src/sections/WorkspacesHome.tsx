@@ -81,7 +81,9 @@ function mineWorkspaceLabels(rows: readonly WorkspaceRow[]): Map<string, string>
     if (group.length < 2) continue;
     const slugs = group.map(ws => ws.slug?.trim() ?? "");
     if (slugs.some(slug => !slug || ids.has(slug)) || new Set(slugs.map(slug => slug.toLowerCase())).size !== group.length) continue;
-    group.forEach((ws, index) => labels.set(ws.id, `${ws.name} (${slugs[index]})`));
+    group.forEach((ws, index) => {
+      labels.set(ws.id, `${ws.name} (${slugs[index]})`);
+    });
   }
   return labels;
 }

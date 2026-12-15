@@ -21,8 +21,10 @@ function Card({ c }: { c: SuggestionCard }) {
         <div style={{ minWidth: 0, flex: 1 }}>
           <div class="tt">{c.kind === "add" ? `Add the ${c.widgetTitle ?? c.widget} widget?` : c.steps ? "Build a small app for this?" : "Build a widget for this?"}</div>
           <div class="st">{c.steps ? c.steps.map((s) => s.actionTitle).join(" · ") : `${c.appName}${c.kind === "build" && c.actionTitle ? ` · ${c.actionTitle}` : ""}`}</div>
+          {/* Where the suggestion came from is said in words, not only by the icon. */}
+          <div class="st">{c.source === "usage" ? "From your usage, counted on this computer" : `Suggested by ${c.appName}`}</div>
         </div>
-        <span class="sg-from" title={c.source === "usage" ? "From how you use Mini. Only counts are kept, on this computer." : `Suggested by ${c.appName}`}>
+        <span class="sg-from" aria-hidden="true">
           <Icon name={c.source === "usage" ? "clock" : "layers"} size={12} />
         </span>
       </div>

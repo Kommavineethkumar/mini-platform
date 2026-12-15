@@ -2,7 +2,7 @@ import { stageInstant } from "./instantSidebar";
 import { BandRim } from "./Rim";
 import { anchorOf, slowUse } from "../state/firstHints";
 import { batch, effect, signal } from "@preact/signals";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut, useTooltip } from "@mini/kit";
 import { hideSidebarOnCollapse, sidebarMode, sidebarSheet, setSidebarCollapsed, sidebarCollapsed, sidebarHidden, sidebarToggleStyle, layout, focused, activeLabel, toggleAgentPanel, agentPanelOpen, connection, maxPanes, soloPane, islandEntries, islandOpen, peerWindows, winW, relaySessionId } from "../state/store";
 import { sidebarGlidingIn, sidebarGlidingOut } from "./sidebarSlide";
@@ -11,7 +11,7 @@ import { micActive } from "./micRuntime";
 import { PaneHeader, startSoloMove } from "./Panes";
 import { PaneBandActions } from "./ViewActions";
 import { LayoutPickerButton } from "./LayoutPicker";
-import { PaneCountButton } from "./PaneCount";
+import { BAND_ICON, PaneCountButton } from "./PaneCount";
 import { IslandCard, IslandView } from "./Island";
 import { IslandHost } from "./voice/IslandHost";
 import { takeover } from "./voice/hostState";
@@ -49,6 +49,7 @@ import { focusedCollab, inTeamContext, setAppCollabMode } from "../state/collabS
 import { shellSkin, shellStageMode } from "../state/stageMode";
 import { openRuntimeSwitcher } from "./RuntimeSwitcher";
 import { useRelayStatus } from "../pages/relay/useRelayStatus";
+import { REMOTE_LABEL } from "../pages";
 import { navigate, paletteOpen, toast, topbarRelayChip, topbarSearchEntry } from "../state/store";
 import { packById, themePackPref } from "../state/themePack";
 import { frameSupports } from "./frames/capabilities";
@@ -61,7 +62,7 @@ import { TabletRoomsButton } from "./TabletRooms";
 // ---------------------------------------------------------------- status items (CONTRACT § 5)
 
 function StatusIcon({ icon }: { icon: string }) {
-  return icon.startsWith("data:") ? <img class="tb-st-img" src={icon} alt="" aria-hidden="true" /> : <Icon name={icon} size={15} />;
+  return icon.startsWith("data:") ? <img class="tb-st-img" src={icon} alt="" aria-hidden="true" /> : <Icon name={icon} size={BAND_ICON} />;
 }
 
 const label = (i: ShownStatus) => [appName(i.appId), i.tooltip ?? i.text].filter(Boolean).join(": ");
@@ -99,10 +100,12 @@ function StatusItems({ slot, more }: { slot: ShownStatus | null; more: number })
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setMenu({ x: r.right - 240, y: r.bottom + 6, item: i });
   };
+  // A slot that opens a menu says whether it is expanded (as Controls and the layout menu do).
+  const expanded = (i: ShownStatus) => (i.menu?.length ? !!menu && menu.item.appId === i.appId : undefined);
   return (
     <div class="tb-status nodrag" role="group" aria-label="Status" data-mini-region="shell.topband.status" data-mini-region-label="Status">
       {slot && (
-        <button key={slot.appId} type="button" class="tb-st" data-tint={slot.tint} aria-label={label(slot)} title={label(slot)} aria-haspopup={slot.menu?.length ? "menu" : undefined} onClick={(e) => click(slot, e as unknown as MouseEvent)}>
+        <button key={slot.appId} type="button" class="tb-st" data-tint={slot.tint} aria-label={label(slot)} title={label(slot)} aria-haspopup={slot.menu?.length ? "menu" : undefined} aria-expanded={expanded(slot)} onClick={(e) => click(slot, e as unknown as MouseEvent)}>
           <StatusIcon icon={slot.icon} />
           {slot.text && <span class="tb-st-t">{slot.text}</span>}
           {slot.progress !== undefined && <span class="tb-st-bar" aria-hidden="true"><i style={{ width: `${Math.round(slot.progress * 100)}%` }} /></span>}
@@ -142,9 +145,9 @@ function NowItems({ items, close }: { items: readonly ShownStatus[]; close: () =
 }
 
 /**
- * One calm Controls button for the band's secondary switches: Presenting, Do Not Disturb, windows and runtimes, the relay when it
- * is idle or its chip is hidden, and (Now) the status items the slot folded. Each shows its state inside the menu; while one is
- * on, a dot on the button and its name say so ("Controls: Presenting on"), so it can never be forgotten.
+ * One calm Controls button for the band's secondary switches: Presenting, Do Not Disturb, windows and runtimes, remote access
+ * when it is idle or its chip is hidden, and (Now) the status items the slot folded. Each shows its state inside the menu; while
+ * one is on, a dot on the button and its name say so ("Controls: Presenting on"), so it can never be forgotten.
  */
 function TopbarControls({ focusMode, others, relayInMenu, now }: { focusMode: boolean; others: number; relayInMenu: boolean; now: readonly ShownStatus[] }) {
   useEffect(() => { wireProactive(); }, []);
@@ -157,6 +160,9 @@ function TopbarControls({ focusMode, others, relayInMenu, now }: { focusMode: bo
   // What is on, in the button's name. A running quiet hour or focus block is a timed Do Not Disturb: it counts too.
   const on = [presentingOn && "Presenting", dndOn && "Do Not Disturb", quietActive.value && "Quiet hour", focusDimActive.value && "Focus block"].filter((w): w is string => !!w);
   const live = on.length > 0;
+  // The window count is drawn for the eye only; the same news reaches assistive tech as the button's description.
+  const note = !live && others > 0 ? `${others} other window${others === 1 ? "" : "s"} open` : "";
+  const noteId = useId();
   const close = () => { setAt(null); setDndPick(false); setQuietPick(false); };
   const place = (el: HTMLElement) => { const r = el.getBoundingClientRect(); setAt({ x: r.right - 248, y: r.bottom + 6 }); };
   const open = (e: MouseEvent) => {
@@ -173,11 +179,12 @@ function TopbarControls({ focusMode, others, relayInMenu, now }: { focusMode: bo
   }, [ask]);
   return (
     <span class="tb-ctl nodrag">
-      <button ref={btn} type="button" class="ib tb-controls" data-testid="topbar-controls" aria-label={live ? `Controls: ${on.join(", ")} on` : "Controls"} aria-haspopup="menu" aria-expanded={!!at} title="Controls: presenting, Do Not Disturb, windows" onClick={(e) => open(e as unknown as MouseEvent)}>
-        <Icon name="sliders" size={16} />
+      <button ref={btn} type="button" class="ib tb-controls" data-testid="topbar-controls" aria-label={live ? `Controls: ${on.join(", ")} on` : "Controls"} aria-describedby={note ? noteId : undefined} aria-haspopup="menu" aria-expanded={!!at} title="Controls: presenting, Do Not Disturb, windows" onClick={(e) => open(e as unknown as MouseEvent)}>
+        <Icon name="sliders" size={BAND_ICON} />
         {live && <span class="tb-ctl-dot" aria-hidden="true" />}
         {others > 0 && !live && <span class="tb-act-n num" aria-hidden="true">{others > 9 ? "9+" : others}</span>}
       </button>
+      {note && <span id={noteId} hidden>{note}</span>}
       {at && (
         <Popover x={at.x} y={at.y} width={248} label="Controls" onClose={close}>
           <NowItems items={now} close={close} />
@@ -191,7 +198,7 @@ function TopbarControls({ focusMode, others, relayInMenu, now }: { focusMode: bo
           {!dndPick && !quietPick && <FocusMenuItems close={close} />}
           {!focusMode && <MenuSep />}
           {!focusMode && <MenuItem icon="columns" sub={others ? `Other windows and runtimes · ${others} open` : "Other windows and runtimes"} onClick={() => { close(); openRuntimeSwitcher(); }}>Windows…</MenuItem>}
-          {relayInMenu && <MenuItem icon="link" onClick={() => { close(); navigate("relay"); }}>Mini Relay</MenuItem>}
+          {relayInMenu && <MenuItem icon="link" onClick={() => { close(); navigate("relay"); }}>{REMOTE_LABEL}</MenuItem>}
         </Popover>
       )}
     </span>
@@ -207,7 +214,7 @@ export function BandSearch() {
   return (
     <button type="button" class="tb-st tb-search nodrag" data-testid="band-search" aria-label={`Search, open or ask (${formatShortcut("Mod+K")})`} title={`Search, open or ask (${formatShortcut("Mod+K")})`}
       onClick={() => { paletteOpen.value = true; }}>
-      <Icon name="search" size={15} /><span class="tb-st-t">Search {formatShortcut("Mod+K")}</span>
+      <Icon name="search" size={BAND_ICON} /><span class="tb-st-t">Search {formatShortcut("Mod+K")}</span>
     </button>
   );
 }
@@ -223,7 +230,7 @@ function EditLayoutButton() {
       <button type="button" class="ib tb-edit nodrag" data-mini-edit-keep="" aria-label={label} aria-pressed={isEditing.value}
         aria-keyshortcuts={isMacKeys ? "Meta+Shift+E" : "Control+Shift+E"} {...anchor} onClick={toggleEditMode}
         style={isEditing.value ? { background: "color-mix(in srgb, var(--guide) 12%, transparent)", color: "var(--guide)" } : undefined}>
-        <EdIcon name="layout" size={16} />
+        <EdIcon name="layout" size={BAND_ICON} />
       </button>
       {tip}
     </>
@@ -294,7 +301,7 @@ function ShowSidebarButton({ hidden }: { hidden: boolean }) {
   }, [hidden]);
   return (
     <span ref={slotRef} class="tb-sb-slot">
-      <IconButton icon="sidebar" size={18} label="Show sidebar" expanded={hidden ? sidebarSheet.peek() : undefined} onClick={(e) => { toggleSidebar(); slowUse("sidebar", anchorOf(e.currentTarget as Element)); }} />
+      <IconButton icon="sidebar" size={BAND_ICON} label="Show sidebar" expanded={hidden ? sidebarSheet.peek() : undefined} onClick={(e) => { toggleSidebar(); slowUse("sidebar", anchorOf(e.currentTarget as Element)); }} />
     </span>
   );
 }
@@ -331,10 +338,10 @@ export function TopBand() {
     return () => document.removeEventListener("visibilitychange", visibility);
   }, []);
   const relay = useRelayStatus(lockedNow.value || !windowVisible || covered || voiceUp || relaySessionId.value !== null, { idlePollMs: 60_000 });
-  // Idle Relay moves into Controls; the chip and menu share the band's single status request.
+  // Idle remote access moves into Controls; the chip and menu share the band's single status request.
   const relayIdle = !lockedNow.value && !relay.unavailable && !relay.error
     && relay.data?.status.state === "running" && !(relay.data.status.sessions && relay.data.status.sessions > 0);
-  // The person hid the Relay chip (Settings › Appearance › Top bar): Mini Relay stays one press away in Controls.
+  // The person hid the Relay chip (Settings › Appearance › Top bar): remote access stays one press away in Controls.
   const relayChip = topbarRelayChip.value;
   const relayLive = !lockedNow.value && !relay.unavailable && !relay.error && !!relay.data?.status && relay.data.status.state !== "stopped";
   const relayInMenu = relayIdle || (!relayChip && relayLive);
@@ -470,7 +477,7 @@ export function TopBand() {
       {/* Rests quiet until hovered or focused, unless editing; the Layout picker has the same row (Mod+Shift+E). */}
       <span data-rest={isEditing.value ? undefined : "hover"}><EditLayoutButton /></span>
       <TopbarControls focusMode={focusMode} others={others} relayInMenu={relayInMenu} now={status.now} />
-      <IconButton icon="agent" size={16} label={agentOpen ? "Close agent panel" : "Open agent panel"} color={agentOpen ? "var(--agent-mark, var(--agent))" : "var(--card-ink-muted, var(--muted))"} active={agentOpen} onClick={toggleAgentPanel} />
+      <IconButton icon="agent" size={BAND_ICON} label={agentOpen ? "Close agent panel" : "Open agent panel"} color={agentOpen ? "var(--agent-mark, var(--agent))" : "var(--card-ink-muted, var(--muted))"} active={agentOpen} onClick={toggleAgentPanel} />
       </div>
       <IslandCard />
       <WindowCaption />

@@ -33,8 +33,13 @@ let root: HTMLDivElement;
 const tab = (id: string, extra: Record<string, unknown> = {}) => ({ id, url: `https://${id}.example/`, title: id.toUpperCase(), lastActive: 1, ...extra });
 const chip = (id: string) => must(root.querySelector<HTMLElement>(`[role="tab"][data-tab-id="${id}"]`), `tab ${id}`);
 const show = async () => { await act(async () => render(h(TabStrip, {}), root)); };
-const openOptions = async (id: string) => { await act(() => { chip(id).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); }); };
 const options = () => [...document.querySelectorAll<HTMLElement>('[aria-label="Tab options"] [role="menuitem"]')].map((el) => el.textContent?.trim());
+/** Opens the menu on tab `id` and reveals the rows behind More…, where Rename tab… waits. */
+const openOptions = async (id: string) => {
+  await act(() => { chip(id).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+  const more = [...document.querySelectorAll<HTMLElement>('[aria-label="Tab options"] [role="menuitem"]')].find((el) => el.textContent?.trim() === "More…");
+  if (more) await act(() => more.click());
+};
 const option = (name: string) => must([...document.querySelectorAll<HTMLElement>('[aria-label="Tab options"] [role="menuitem"]')].find((el) => el.textContent?.trim() === name), `option ${name}`);
 const dialog = () => document.querySelector<HTMLElement>('[aria-label="Rename tab"]');
 const field = () => must(dialog()?.querySelector("input"), "name field");

@@ -80,6 +80,8 @@ html.mini-vibrant .shell .slot-empty { background: var(--fill); }
 .pal-scrim { -webkit-backdrop-filter: none; backdrop-filter: none; }
 /* Forced colours remove the shadow that outlines the palette: give it an edge the system can colour. */
 @media (forced-colors: active) { .palette { outline: 1px solid CanvasText; } }
+/* Forced colours drop the accent fill, so the selected row would look like the rest: outline it in the system Highlight, as the kit does for tabs. */
+@media (forced-colors: active) { .pal-item[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
 
 /* Pane headers. (Grips: styles.css, a hairline that lights up in the system accent.) */
 /* Pane-header buttons: 24 px under a mouse, the finger's 40 under a touch (the header itself grows to 44, tokens.css .phead). */
@@ -88,6 +90,16 @@ html.mini-vibrant .shell .slot-empty { background: var(--fill); }
 
 /* The window is not key (macOS; state/windowKey.ts puts `mini-inactive` on <html>): the chrome fades like a native app's, and
    the content never does. Tokens, so every theme gets it (kit tokens.css --inactive-*). Icons and titles in the bands and
-   pane headers only; the sidebar's selection is in sidebar.css. */
-html.mini-inactive :is(.phead, .pop-bar, .tb-acts) .ib { opacity: var(--inactive-chrome); }
-html.mini-inactive :is(.phead, .pop-bar) :is(.ico, .app, .ttl, .sep, .sub) { opacity: var(--inactive-chrome-text); }
+   pane headers only; the sidebar's selection is in sidebar.css. The whole top band fades (sidebar toggle, layouts, Controls,
+   status items, the mode button), except the island, which reports live work. */
+html.mini-inactive :is(.phead, .pop-bar, .tb-acts) .ib,
+html.mini-inactive .topband :is(.ib, .tb-st, .tb-mode):not(.tb-center *) { opacity: var(--inactive-chrome); }
+html.mini-inactive :is(.phead, .pop-bar) :is(.ico, .app, .ttl, .sep, .sub),
+html.mini-inactive .topband .tb-title :is(.a, .b) { opacity: var(--inactive-chrome-text); }
+/* Forced colours: the system draws every control at full strength, so no fade (as sidebar.css does). */
+@media (forced-colors: active) {
+  html.mini-inactive :is(.phead, .pop-bar, .tb-acts) .ib,
+  html.mini-inactive .topband :is(.ib, .tb-st, .tb-mode):not(.tb-center *),
+  html.mini-inactive :is(.phead, .pop-bar) :is(.ico, .app, .ttl, .sep, .sub),
+  html.mini-inactive .topband .tb-title :is(.a, .b) { opacity: 1; }
+}

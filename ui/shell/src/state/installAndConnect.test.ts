@@ -48,7 +48,7 @@ describe("creating an account (first-time sign-up)", () => {
   });
   it("labels the button and the toast", () => {
     expect(connectLabel("create")).toBe("Create account");
-    expect(connectLabel("signin", true)).toBe("Connecting...");
+    expect(connectLabel("signin", true)).toBe("Connecting…");
     expect(connectDoneText("create")).toBe("Account created");
   });
 });

@@ -65,6 +65,13 @@ it("filters sections as you type and opens one with the keyboard", async () => {
 it("says when nothing matches and Escape clears", async () => {
   await type("qqqzzz");
   expect(root.textContent).toContain('No settings match "qqqzzz".');
+  // The empty state is not an option: no listbox holds it, the field says it has nothing to show, and it offers a next step.
+  expect(root.querySelector('[role="listbox"]')).toBeNull();
+  expect(field().getAttribute("aria-expanded")).toBe("false");
+  expect(field().hasAttribute("aria-controls")).toBe(false);
+  expect(root.querySelector(".set-hits")?.textContent).toMatch(/Try a shorter word, or search all of Mini with .+K\./);
+  // The section list stays out of the way while the search is open, as it does with results.
+  expect(root.querySelector("nav button.row")).toBeNull();
   key("Escape");
   expect(field().value).toBe("");
   expect(root.querySelector("nav button.row")).not.toBeNull();

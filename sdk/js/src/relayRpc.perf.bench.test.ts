@@ -2,6 +2,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RelayRpc } from "./relayRpc";
 
+function must<T>(v: T | null | undefined, what = "value"): T {
+  if (v == null) throw new Error(`expected ${what}`);
+  return v;
+}
+
 const PAYLOAD_32K = {
   items: Array.from({ length: 200 }, (_, i) => ({
     id: `item_${i}`,
@@ -71,7 +76,7 @@ describe("Wave 6 RelayRpc latency, dedup, and eager-connect benchmark", () => {
     if (MockRelaySocket.instances.length === 0) {
       await rpc.requestJson("GET", "/api/v1/status", undefined, undefined, http);
     }
-    const ws = MockRelaySocket.instances[0]!;
+    const ws = must(MockRelaySocket.instances[0], "a relay socket");
     ws.emitHello(64, 1_048_576);
     ws.sent = [];
 
@@ -137,7 +142,7 @@ describe("Wave 6 RelayRpc latency, dedup, and eager-connect benchmark", () => {
     const usPerAck = ((performance.now() - t0) * 1000) / 1000;
     console.log(`[WAVE6 GUARD sdk/EventsSocket.sendFrameAck] 1000 acks avg=${usPerAck.toFixed(2)}us/ack`);
     expect(sent).toHaveLength(1000);
-    expect(JSON.parse(sent[0]!)).toEqual({ type: "frame.ack", id: "cr_1", seq: 1, generation: 2 });
+    expect(JSON.parse(must(sent[0], "first frame"))).toEqual({ type: "frame.ack", id: "cr_1", seq: 1, generation: 2 });
     off();
     expect(bus.sendFrameAck("cr_1", 1001, 2)).toBe(false);
   });
@@ -165,14 +170,14 @@ describe("Wave 6 RelayRpc latency, dedup, and eager-connect benchmark", () => {
     const usPerMsg = ((performance.now() - t0) * 1000) / 1000;
     console.log(`[CHROMIUM WS FASTPATH] 1000 input+bounds msgs avg=${usPerMsg.toFixed(2)}us/msg`);
     expect(sent).toHaveLength(1000);
-    expect(JSON.parse(sent[0]!)).toEqual({
+    expect(JSON.parse(must(sent[0], "first frame"))).toEqual({
       type: "frame.input",
       id: "cr_1",
       events: [{ type: "wheel", x: 100, y: 100, deltaX: 0, deltaY: 60, modifiers: 0 }],
       scroll: "start",
       viewInstance: "v1",
     });
-    expect(JSON.parse(sent[1]!)).toEqual({
+    expect(JSON.parse(must(sent[1], "second frame"))).toEqual({
       type: "frame.bounds",
       id: "cr_1",
       w: 800,

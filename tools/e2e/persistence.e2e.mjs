@@ -468,8 +468,12 @@ const CASES = {
     async create({ frame, host, prepared: { folder } }) {
       const line = token("Edited in Files");
       await frame.getByText(folder, { exact: true }).dblclick();
-      await frame.getByRole("button", { name: "Bookmark this folder" }).click();
-      await frame.getByRole("button", { name: "Remove folder bookmark" }).waitFor();
+      // Folder actions are rows of the bar's More.
+      await frame.getByRole("button", { name: "More", exact: true }).click();
+      await frame.getByRole("menuitem", { name: /^Bookmark this folder/ }).click();
+      await frame.getByRole("button", { name: "More", exact: true }).click();
+      await frame.getByRole("menuitem", { name: /^Remove folder bookmark/ }).waitFor();
+      await frame.getByRole("button", { name: "More", exact: true }).click();
       await frame.getByText("plan.md", { exact: true }).click();
       await frame.getByRole("button", { name: "Edit", exact: true }).click();
       await frame.getByLabel("Edit plan.md").fill(`# Plan\n${line}\n`);
@@ -479,10 +483,9 @@ const CASES = {
       return { folder, line };
     },
     async check({ frame }, { folder, line }) {
-      // The bookmark is offered as a workspace folder, and choosing it shows the edited file.
-      const pick = frame.getByLabel("Workspace folder");
-      await until("the folder bookmark to be listed", async () => (await pick.evaluate((s) => [...s.options].map((o) => o.textContent + o.value).join("|"))).includes(folder));
-      await pick.selectOption(folder);
+      // The bookmark is offered as a place in the bar's More, and choosing it shows the edited file.
+      await frame.getByRole("button", { name: "More", exact: true }).click();
+      await frame.getByRole("menuitem", { name: new RegExp(`^${folder}`) }).click();
       await frame.getByText("plan.md", { exact: true }).click();
       await frame.getByText(line).waitFor({ timeout: 10000 });
     },

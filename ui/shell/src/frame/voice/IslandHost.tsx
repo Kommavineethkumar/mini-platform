@@ -358,6 +358,8 @@ export function IslandHost() {
   // The presenter's link: the shell keeps the Island app's `bar` view mounted for as long as it is installed and enabled.
   const mic = micActive.value;
   const micHere = !!mic && (mic.appId === VOICE_ID || mic.appId === VOICE_ISLAND_ID) && takeover.value !== "rest";
+  // Hover and a screen reader name the same action: who holds the microphone, and that pressing stops it.
+  const micLabel = micHere ? `Microphone in use by ${appById.value.get(mic.appId)?.manifest.name ?? "Voice"}. Stop listening` : "";
   const card = !!app && presenter.value === "app" && takeover.value === "rest" && dock.value.h > 48;
   // The Island app's pill while the Pointer tail stands in for it (labs.pointertail): unseen, so out of the tab order and the reading order too.
   const tailed = !!app && presenter.value === "app" && takeover.value === "rest" && dock.value.h <= 48 && ((tailShown.value && ccPress.value === "idle") || ccOpen.value);
@@ -377,7 +379,7 @@ export function IslandHost() {
           {...(tailed ? { inert: true } : {})}>
           <AppFrame item={{ id: ISLAND_ITEM_ID, appId: app.id, viewId: "bar", slot: "pane" }} app={app} slotOverride="topbar-island" />
           {micHere && (
-            <button type="button" class="vi-mic" data-testid="vi-mic-live" aria-label={`Microphone in use by ${appById.value.get(mic!.appId)?.manifest.name ?? "Voice"}. Stop listening`} title="Your microphone is in use. Click to stop." onClick={() => micBridge.stopByUser()}>
+            <button type="button" class="vi-mic" data-testid="vi-mic-live" aria-label={micLabel} title={micLabel} onClick={() => micBridge.stopByUser()}>
               <span class="rec" aria-hidden="true" />Mic in use
             </button>
           )}

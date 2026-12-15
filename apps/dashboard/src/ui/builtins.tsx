@@ -9,7 +9,7 @@ import type { QuickLink } from "../core/builtins";
 import { clock } from "../core/format";
 import type { Instance } from "../core/types";
 import type { Store, WState } from "../store";
-import { useStore } from "./ctx";
+import { modal, useStore } from "./ctx";
 import { buildBriefing, type AppSource, type BriefingInput, type SectionState } from "../core/briefing";
 import { audience, redact } from "./Redacted";
 import { NEEDS_YOU_LABEL, dashboardMayAllow, needsYouOffers } from "../core/needsYouOffers";
@@ -54,7 +54,7 @@ function Today({ state }: { state: WState }) {
                   <span class="li-ic"><Icon name={s.icon as never} size={15} /></span>
                   <span class="li-tx"><span class="li-t">{s.label}</span><span class="li-s">{s.headline}</span></span>
                 </button>
-                <Pill kind={BRIEF_PILL[s.state]}>{s.badge}</Pill>
+                {s.state !== "idle" && s.badge !== "Clear" && <Pill kind={BRIEF_PILL[s.state]}>{s.badge}</Pill>}
               </div>
               {items.length > 0 && (
                 <ul class="td-sub" role="list" aria-label={`${s.label} items`}>
@@ -166,6 +166,7 @@ function NeedsYou({ inst, state, preview }: { inst: Instance; state: WState; pre
   const data = state.data as (RequestsResult & InboxData) | undefined;
   const inline = store.inline.value;
   const [selected, setSelected] = useState(0);
+  const [keysHint, setKeysHint] = useState(false);
   const requests = data?.ok ? data.requests : [];
   const runs = validRuns(data);
   const count = requests.length + runs.length;
@@ -200,10 +201,11 @@ function NeedsYou({ inst, state, preview }: { inst: Instance; state: WState; pre
   }, [preview, selected, count, requests, runs, inline.on]);
   const inboxScroller = useScrollCue<HTMLDivElement>([count]);
   if (!data) return null;
-  return <div class="wv" aria-label="Smart Inbox">
+  return <div class="wv" aria-label="Needs you">
     {!data.ok && <EmptyPanel size="compact" fill icon={null} title={data.reason === "forbidden" ? "Dashboard can't list your waiting requests yet. Open Requests to see them." : data.message} action={{ label: "Open Requests", onClick: () => openRequests() }} />}
     {!count && data.ok && <EmptyPanel size="compact" fill icon="check" title="All clear. Nothing is waiting for you." />}
-    {count > 0 && <div class="wv-main dash-scroll" ref={inboxScroller}><ul class="list ny" role="list">
+    {count > 0 && <div class="wv-main dash-scroll" ref={inboxScroller} onFocusIn={() => setKeysHint(true)}
+      onFocusOut={(e) => { if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setKeysHint(false); }}><ul class="list ny" role="list">
       {requests.map((r, i) => <li class={`li ny-i${selected === i ? " inbox-selected" : ""}`} key={r.id} onClick={() => setSelected(i)}>
         <span class="li-dot" style={{ background: r.risk === "high" ? "var(--danger)" : "var(--agent)" }} aria-hidden="true" />
         <span class="li-tx"><span class="li-t wrap">{r.summary}</span><span class="li-s">{[r.actorName, r.kind.replace("_", " "), ago(r.createdAt)].filter(Boolean).join(" · ")}{r.agentId && <>
@@ -217,7 +219,7 @@ function NeedsYou({ inst, state, preview }: { inst: Instance; state: WState; pre
       </li>)}
       {runs.map((r, i) => { const conversation = data.conversations?.find((c) => c.id === r.conversationId); return <li class={`li ny-i${selected === requests.length + i ? " inbox-selected" : ""}`} key={r.id} onClick={() => setSelected(requests.length + i)}><button type="button" class="li-main" aria-label={`Open run: ${r.title}`} onClick={() => openRun(r)}><span class="li-dot" style={{ background: runDot(r.status) }} aria-hidden="true" /><span class="li-tx"><span class="li-t">{r.title || "Agent run"}</span><span class="li-s">{conversation?.bot ? "Bot" : "Agent"}{conversation?.title ? ` · ${conversation.title}` : ""} · {r.status}{r.startedAt ? ` · ${ago(r.startedAt)}` : ""}</span></span></button></li>; })}
     </ul></div>}
-    {count > 0 && <p class="muted org-note">j/k or ↑/↓ select · a allow once at low risk · d don't allow · Enter/o open</p>}
+    {count > 0 && keysHint && <p class="muted org-note">j/k or ↑/↓ select · a allow once at low risk · d don't allow · Enter/o open</p>}
     {!inline.on && requests.length > 0 && <p class="muted org-note ny-note" role="note">{inline.lockedByOrg ? "Your organization asks you to decide requests in Requests, where you see the whole request." : "You chose to decide requests in Requests."}</p>}
     <div class="wv-foot"><LinkButton tone="muted" trailingIcon="right" onClick={() => openRequests()}>Open Requests</LinkButton></div>
   </div>;
@@ -285,7 +287,11 @@ export async function openLink(store: Store, l: QuickLink) {
 function Links({ inst }: { inst: Instance }) {
   const store = useStore();
   const links = (Array.isArray(inst.input?.links) ? inst.input!.links : []) as QuickLink[];
-  if (!links.length) return <EmptyPanel size="compact" fill icon="link" title="No links yet." body="Choose Edit, then the gear on this widget, to add some." />;
+  if (!links.length) {
+    const own = !store.fixed.value && !!store.doc.value?.items.some((i) => i.id === inst.id);
+    return <EmptyPanel size="compact" fill icon="link" title="No links yet." body="Add links to the apps and sites you use most."
+      actions={own ? <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => { modal.value = { t: "settings", instance: inst }; }}>Add links</Button> : undefined} />;
+  }
   return (
     <div class="links" role="list">
       {links.map((l) => (

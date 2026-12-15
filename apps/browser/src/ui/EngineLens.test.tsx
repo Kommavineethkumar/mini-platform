@@ -85,7 +85,7 @@ describe("with one engine on this computer", () => {
     await act(() => opt("Chromium").click());
     expect(requestEngine).not.toHaveBeenCalled();
     await act(() => { opt("Chromium").dispatchEvent(new FocusEvent("focus")); });
-    expect(say()).toBe("Chromium: Not downloaded yet (197 MB). Get it in Engine options.");
+    expect(say()).toBe("Chromium: Not downloaded yet (197 MB). Get it in How Mini browses.");
     expect(tick().disabled).toBe(true);
     expect(root.textContent).toContain("Only one engine can run on this computer, so there is nothing for a site to remember yet.");
   });
@@ -192,7 +192,7 @@ describe("with two engines", () => {
 
   it("opens the full engine options", async () => {
     await panel();
-    const more = [...root.querySelectorAll("button")].find((b) => b.textContent === "Engine options")!;
+    const more = [...root.querySelectorAll("button")].find((b) => b.textContent === "How Mini browses")!;
     await act(() => more.click());
     expect(onMore).toHaveBeenCalledOnce();
   });

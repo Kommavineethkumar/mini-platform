@@ -471,15 +471,17 @@ export function App() {
   const q = query.trim().toLowerCase();
   const oneDay = view === "day" || view === "river";
   const days = useMemo(() => (oneDay ? [startOfDay(anchor)] : weekDays(anchor, weekStart)), [anchor, oneDay, weekStart]);
+  const firstDay = days[0];
+  if (firstDay === undefined) throw new Error("The schedule has no days to show.");
   const portfolioWeekStart = view === "week" && room && ownsOverlayRoom() && room.scope.kind !== "personal" &&
     room.status !== "closed" && room.status !== "access-removed" && mini.context?.account && mini.context?.org
-    ? dayKey(days[0]!) : null;
+    ? dayKey(firstDay) : null;
   const portfolioRoomContext = roomContext.current;
   const portfolioScope = useMemo<PortfolioWeekScope | null>(() => room && portfolioWeekStart
     ? { weekStart: portfolioWeekStart, days: days.map(dayKey) } : null, [room, portfolioWeekStart, portfolioRoomContext, room?.scope.self?.id]);
   const portfolio = usePortfolioWeek(portfolioScope, () => ownsOverlayRoom() &&
     room?.status !== "closed" && room?.status !== "access-removed");
-  const occurrences = useMemo(() => expandEvents(stored, { start: days[0]!, end: addDays(days[days.length - 1]!, 1) }), [stored, days]);
+  const occurrences = useMemo(() => expandEvents(stored, { start: firstDay, end: addDays(days[days.length - 1]!, 1) }), [stored, days]);
   const shown = useMemo(() => (q ? occurrences.filter((o) => matches(o.value, q)) : occurrences), [occurrences, q]);
   const overlays = useMemo<OverlayItem[]>(
     () => (gathered?.items ?? []).filter((i) => shownSources[i.source] && (!q || i.title.toLowerCase().includes(q))),
@@ -495,7 +497,7 @@ export function App() {
   // linked from them can be offered back, on the person's press.
   useGravitySoon(stored, now);
   const tasks = useMemo<RiverTask[]>(
-    () => (view === "river" && shownSources.board ? riverTasks(gathered?.items ?? [], days[0]!) : []),
+    () => (view === "river" && shownSources.board ? riverTasks(gathered?.items ?? [], firstDay) : []),
     [view, shownSources.board, gathered, days],
   );
   const known = useMemo(() => {
@@ -661,7 +663,7 @@ export function App() {
 
   /** Save over the reviewed event. Changing visibility copies first, but never removes a newer source. */
   const saveEdit = async (s: Stored, seq: number, value: ScheduleEvent, visibility: Visibility,
-    check: TimingReview | undefined): Promise<void | QueuedEditCheck> => {
+    check: TimingReview | undefined): Promise<QueuedEditCheck | undefined> => {
     const toPrivate = chooseVisibility ? visibility === "me" : s.private;
     const source = reviewedRoom(s, seq);
     if (toPrivate === s.private) {

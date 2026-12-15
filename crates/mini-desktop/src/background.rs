@@ -154,7 +154,9 @@ pub fn menu_model(snap: &Snapshot) -> Vec<MenuEntry> {
         MenuEntry::Item { command: TrayCommand::Running, label: format!("{} running", plural(items, "background item", "background items")) }
     });
     if g.pending_approvals > 0 {
-        v.push(MenuEntry::Info(format!("{} waiting", plural(g.pending_approvals, "approval", "approvals"))));
+        // Like the running count, the approvals count is a way in: it opens Mini, where the approvals wait (the same
+        // action as the menu bar popover's Approvals button).
+        v.push(MenuEntry::Item { command: TrayCommand::Open, label: format!("{} waiting", plural(g.pending_approvals, "approval", "approvals")) });
     }
     v.push(MenuEntry::Separator);
     v.push(if g.paused_until.is_some() {
@@ -301,7 +303,7 @@ mod tests {
             vec![
                 MenuEntry::Item { command: TrayCommand::Open, label: "Open Mini".into() },
                 MenuEntry::Item { command: TrayCommand::Running, label: "4 background items running".into() },
-                MenuEntry::Info("2 approvals waiting".into()),
+                MenuEntry::Item { command: TrayCommand::Open, label: "2 approvals waiting".into() },
                 MenuEntry::Separator,
                 MenuEntry::Item { command: TrayCommand::PauseOneHour, label: "Pause background work for 1 hour".into() },
                 MenuEntry::Item { command: TrayCommand::Settings, label: "Settings\u{2026}".into() },

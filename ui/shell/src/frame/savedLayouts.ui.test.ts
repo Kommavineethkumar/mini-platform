@@ -240,7 +240,8 @@ describe("band and sidebar details", () => {
     expect(css).toMatch(/\.grip\.v::before \{[^}]*width: 1px/);
     expect(css).toMatch(/\.shell:not\(\.is-resizing\) \.panes \{\s*transition: grid-template-columns[^;]*, grid-template-rows/);
     expect(css).toMatch(/\.shell\.is-resizing \.panes \{\s*transition: none !important/);
-    expect(css).toMatch(/\.pane\[data-pos="first"\] \{ border-radius: var\(--pane-r\) 0 0 var\(--pane-r\); \}/);
+    // A drop zone filling a slot wears the same corners as the pane under it.
+    expect(css).toMatch(/:is\(\.pane, \.zone\)\[data-pos="first"\] \{ border-radius: var\(--pane-r\) 0 0 var\(--pane-r\); \}/);
     expect(css).not.toMatch(/--pane-seam-r/);
   });
 });

@@ -1,4 +1,7 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { RedactedBody, Ring, WidgetBody, WidgetCard, nowIndex, presetVars, splitFor, widgetThemeAttrs, type WgData, type WgPreset } from "./widgets";
@@ -174,5 +177,18 @@ describe("a bot's face on a row", () => {
     draw(faced({ seed: "ada" }));
     expect(root.querySelector(".mini-bot")?.getAttribute("aria-hidden")).toBe("true");
     expect(root.querySelector(".mini-bot")?.getAttribute("aria-label")).toBeNull();
+  });
+});
+
+// Settings > Text size reaches widget text only through --text-scale: every size is a --fs-* token or calc(Npx * var(--text-scale)).
+describe("widget text follows the text size setting", () => {
+  it("has no bare px font size in widgets.css", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "widgets.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const fixed: string[] = [];
+    for (const m of css.matchAll(/(?<![-\w])(font(?:-size)?)\s*:\s*([^;{}]+)/g)) {
+      const bare = m[2].replace(/calc\([^)]*var\(--text-scale(?:,\s*1)?\)\)/g, "");
+      if (/(^|[\s,/(])\d+(\.\d+)?px/.test(bare)) fixed.push(`${m[1]}: ${m[2].trim()}`);
+    }
+    expect(fixed).toEqual([]);
   });
 });

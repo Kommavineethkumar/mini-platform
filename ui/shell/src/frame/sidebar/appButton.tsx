@@ -9,6 +9,7 @@ import { arrangeApp, openApp } from "../../state/launcher";
 import { badges, islands } from "../../state/store";
 import { AppSurfaceMenu } from "../AppSurfaceMenu";
 import { prefetchAppOpen } from "../AppFrame";
+import { isRowMenuKey } from "../palette/pins";
 import { pairTarget } from "../../state/pair";
 import { beginPaneDrag, dropOnAppButton, leaveAppButton, overAppButton } from "./dnd";
 
@@ -24,6 +25,8 @@ export interface AppButtonHandlers {
   onFocus: () => void;
   onPointerDown: (e: JSX.TargetedPointerEvent<HTMLElement>) => void;
   onContextMenu: (e: JSX.TargetedMouseEvent<HTMLElement>) => void;
+  /** The menu key or Shift+F10 opens the same menu from the keyboard. */
+  onKeyDown: (e: JSX.TargetedKeyboardEvent<HTMLElement>) => void;
   onDragOver: (e: JSX.TargetedDragEvent<HTMLElement>) => void;
   onDragLeave: (e: JSX.TargetedDragEvent<HTMLElement>) => void;
   onDrop: (e: JSX.TargetedDragEvent<HTMLElement>) => void;
@@ -42,6 +45,14 @@ export function useAppButton(a: ShellApp): { props: AppButtonHandlers; menu: JSX
       onFocus: () => prefetchAppOpen(a.id),
       onPointerDown: (e) => beginPaneDrag(e, { appId: a.id, title: a.manifest.name }),
       onContextMenu: (e) => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY }); },
+      // The menu a right click opens, from the keyboard too (the menu key, or Shift+F10), at the button's lower left: there is
+      // no pointer to anchor it, and the lower left keeps the button itself in view.
+      onKeyDown: (e) => {
+        if (!isRowMenuKey(e)) return;
+        e.preventDefault();
+        const r = e.currentTarget.getBoundingClientRect();
+        setCtx({ x: r.left, y: r.bottom });
+      },
       // A Browser tab dropped on the Agent's icon (Pair lab); every other drop is left alone.
       onDragOver: (e) => overAppButton(a.id, e),
       onDragLeave: (e) => leaveAppButton(a.id, e),

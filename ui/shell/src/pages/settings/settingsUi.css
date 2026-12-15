@@ -4,7 +4,9 @@
 .set-group-head { padding: var(--sp-3) 0 var(--sp-05); }
 /* A group that only says why it has no options here (Appearance, Top bar in a theme frame): the same room under the note as over it. */
 .set-group-head:last-child { padding-bottom: var(--sp-3); }
-.set-group-head .t { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+/* The card title is an h3 (a heading for assistive tech, SettingGroup): it keeps the text face and spacing of the row it
+   always was, not the browser's heading margins or the kit's display face for headings. */
+.set-group-head .t { margin: 0; font: inherit; letter-spacing: inherit; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .set-group-head .s { font-size: var(--fs-sm); color: var(--muted); margin-top: var(--sp-05); }
 .set-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) 0; border-top: 1px solid var(--hair); transition: background-color var(--dur-layout) var(--ease); }
 .set-row:first-child, .set-group-head + .set-row { border-top: 0; }
@@ -36,6 +38,26 @@
    but dimmed and out of reach (a disabled fieldset), so the value it holds still reads. */
 .set-lock { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); }
 .set-lock-ctl { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); opacity: .55; }
+/* A choice card (SettingsUi Choice: agent mode, tunnel, provider): a radio drawn as a raised card with a dot at its end.
+   Chosen, the card takes an accent ring and the dot fills with the accent. The ring is a shadow so the card keeps its size. */
+.set-choice { display: flex; gap: var(--sp-25); align-items: flex-start; width: 100%; padding: var(--sp-3) var(--sp-35); border: 0; border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); text-align: start; transition: box-shadow var(--dur-fast) var(--ease); }
+.set-choice[data-selected] { box-shadow: 0 0 0 var(--bw-md) var(--sys-accent), var(--card-shadow); }
+/* Disabled by its own prop only; inside a locked setting's fieldset the fieldset already dims it once. */
+.set-choice[disabled] { opacity: var(--op-disabled); }
+.set-choice-tx { flex: 1; min-width: 0; }
+.set-choice-t { display: block; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.set-choice-s { display: block; font-size: var(--fs-sm); margin-top: var(--sp-05); }
+/* The dot: a hairline ring; chosen, a thick accent ring that leaves a small centre (--sp-15) open. */
+.set-choice-dot { --dot: var(--sp-4); width: var(--dot); height: var(--dot); flex: none; margin-top: var(--sp-05); border-radius: var(--r-round); box-shadow: inset 0 0 0 var(--bw-md) var(--hair3); transition: box-shadow var(--dur-base) var(--ease); }
+.set-choice[data-selected] .set-choice-dot { box-shadow: inset 0 0 0 calc((var(--dot) - var(--sp-15)) / 2) var(--accent); }
+/* Forced colours drop shadows, which were the only sign of the chosen card: a system border on every card, a Highlight
+   outline on the chosen one, and a dot drawn in system colours that fills when chosen. */
+@media (forced-colors: active) {
+  .set-choice { border: 1px solid ButtonText; }
+  .set-choice[data-selected] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .set-choice-dot { forced-color-adjust: none; box-shadow: inset 0 0 0 1px ButtonText; }
+  .set-choice[data-selected] .set-choice-dot { box-shadow: inset 0 0 0 calc((var(--dot) - var(--sp-15)) / 2) Highlight; }
+}
 /* Your packs under Appearance › Theme pack (ThemePacks.tsx, flow SET-11): a small heading, then a row a theme.json can be
    dropped on (dashed until a file is held over it, then lit with the accent), then one row per pack. */
 .set-packs { border-top: 1px solid var(--hair); padding: var(--sp-2) 0 var(--sp-1); }
@@ -68,7 +90,7 @@
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .set-layout details > summary:hover, .set-disc > summary:hover { color: var(--ink); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
-.set-layout details > summary:focus-visible, .set-disc > summary:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: 2px; }
+.set-layout details > summary:focus-visible, .set-disc > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 /* "More options" (SettingsUi MoreOptions): whole cards inside keep the page's spacing; inside a card it is one more row,
    with the card's hairline above it. */
 .set-disc-groups { display: flex; flex-direction: column; gap: var(--sp-5); margin-top: var(--sp-3); }

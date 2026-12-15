@@ -68,6 +68,14 @@ describe("the notch island", () => {
     expect(text()).not.toContain("12 of 40");
   });
 
+  it("an activity with no known amount sweeps: no value, still named", async () => {
+    await show(model({ ...one, activities: [{ ...activity, progress: null }] }), { expanded: true });
+    const bar = must(root.querySelector(".isl-bar[role=progressbar]"));
+    expect(bar.classList.contains("busy")).toBe(true);
+    expect(bar.hasAttribute("aria-valuenow")).toBe(false);
+    expect(bar.getAttribute("aria-label")).toBe("Progress: Exporting");
+  });
+
   it("compact falls back to what is waiting", () => {
     expect(compactOf(model())).toBeNull();
     expect(compactOf(model({ counts: { requests: 2, urgent: 1, activities: 0 }, requests: [request()] }))).toMatchObject({ icon: "bell", text: "2", tint: "warn" });
@@ -83,7 +91,10 @@ describe("the notch island", () => {
     expect(expandSpy).toHaveBeenLastCalledWith(true);
     await show(model(one), { expanded: true });
     expect(text()).toContain("Notes · 12 of 40");
-    expect(root.querySelector("[role=progressbar]")!.getAttribute("aria-valuenow")).toBe("30");
+    const bar = must(root.querySelector("[role=progressbar]"));
+    expect(bar.getAttribute("aria-valuenow")).toBe("30");
+    expect(bar.getAttribute("aria-label")).toBe("Progress: Exporting");
+    expect(bar.classList.contains("busy")).toBe(false);
     await act(() => { isl.dispatchEvent(new MouseEvent("mouseleave")); });
     expect(expandSpy).toHaveBeenCalledTimes(1);
     // Coming back in time keeps it open.

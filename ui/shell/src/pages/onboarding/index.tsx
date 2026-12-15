@@ -126,7 +126,7 @@ export function OnboardingPage(props: PageProps) {
   const back = () => { const p = prevStep(start, step, express); if (p) go(p, -1); };
   const info = stepInfo(start, step, express);
   const ctx: Ctx = { start, next, back, toast: props.toast, navigate: props.navigate, info };
-  const stepRef = useRef<HTMLDivElement>(null);
+  const stepRef = useRef<HTMLFieldSetElement>(null);
 
   // The locked sidebar beside this page shows each choice before it is applied (state/setupDraft.ts).
   const cat = useLoad(() => api.catalog(), []);
@@ -212,7 +212,7 @@ export function OnboardingPage(props: PageProps) {
       <div class={`onb-wrap${labBackdrop.value ? " has-backdrop" : ""}`}>
         <div class={`card onb-card${wide && stepsOf(start, step, express) ? " has-rail" : ""}`}>
           <OnboardingStepper start={start} step={step} express={express} wide={wide} />
-          <div key={step} ref={stepRef} tabIndex={-1} class={`onb-step ${dir.current > 0 ? "fwd" : "back"}`} aria-label={label}>
+          <fieldset key={step} ref={stepRef} tabIndex={-1} class={`onb-step ${dir.current > 0 ? "fwd" : "back"}`} aria-label={label}>
             {step === "welcome" && <Welcome {...ctx} next={() => begin()} onPath={begin} onQuick={quickStart} note={quickNote} catalog={cat.data} installed={installedIds} onFifteen={keepFifteen} />}
             {step === "workspace" && <Workspace {...ctx} name={name} onName={setName} />}
             {step === "team" && <Team {...ctx} value={start} onChange={(value) => { if (value !== start) { setConnectedAccount(undefined); setJoinedDestination(undefined); } setStart(value); }} />}
@@ -224,7 +224,7 @@ export function OnboardingPage(props: PageProps) {
               onChoose={(id, dest) => { setConnectedAccount(id); setJoinedDestination(dest); }} />}
             {step === "portal" && <PortalHelp {...ctx} initialLocation={portal?.initialPortal === "" ? "server" : "local"} onConnect={(initialPortal, setupCode, login) => { setPortal((prev) => ({ initialPortal, setupCode, ...(login ?? (prev && prev.initialPortal === initialPortal ? { email: prev.email, password: prev.password } : undefined)) })); next(); }} />}
             {step === "done" && <Done {...ctx} picked={picked} express={express} onRows={setRows} />}
-          </div>
+          </fieldset>
           <div class="sr-only" role="status" data-onb-announce>{announce}</div>
         </div>
       </div>
@@ -419,7 +419,7 @@ function Workspace(c: Ctx & { name: string; onName: (v: string) => void }) {
   const go = async () => { if (problem) return; const ok = await act.run(() => applyWorkspaceName(c.name)); if (ok !== undefined) c.next(); };
   return (
     <Frame title="Name your workspace" sub="A workspace keeps its own tabs, apps and layout. You can add more any time in Settings, Workspaces." left={stepText(c)}
-      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" onClick={() => void go()} disabled={act.busy || !!problem}>{act.busy ? "Saving..." : "Continue"}</Button></>}>
+      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" onClick={() => void go()} disabled={act.busy || !!problem}>{act.busy ? "Saving…" : "Continue"}</Button></>}>
       <Field label="Workspace name" name="workspace-name" value={c.name} onInput={c.onName} onEnter={() => void go()} error={c.name ? problem : undefined} autoFocus />
       <SidebarNote>The name appears at the top of the sidebar as you type.</SidebarNote>
       <div class="onb-note"><Icon name="lock" size={13} />Everything in a personal workspace stays on this computer.</div>
@@ -454,7 +454,7 @@ function Apps(c: Ctx & { picked?: string[]; onPick: Dispatch<StateUpdater<string
     <Frame title="Pick your starter apps" sub="Every built-in app is picked for you, so Mini is complete from the start. Untick any you do not want." left={stepText(c)}
       right={<>
         <Button kind="ghost" onClick={() => leave("back")}>Back</Button>
-        <Button onClick={() => leave("skip")}>Skip</Button>
+        <Button onClick={() => leave("skip")}>Continue without apps</Button>
         <Button kind="primary" onClick={() => leave("next")}>{chosen.length ? `Continue with ${chosen.length}` : "Continue"}</Button>
       </>}>
       {cat.error && !cat.data ? <ErrorState error={cat.error} cause={cat.cause} onRetry={cat.reload} title="Mini cannot load the catalog" safe="Nothing was installed." />
@@ -520,7 +520,7 @@ function CombinedReview({ reviews, onClose, onDone }: { reviews: InstallReview[]
   };
   return (
     <Dialog title="Review permissions" sub={n ? `${n} permissions across ${reviews.length} ${reviews.length === 1 ? "app" : "apps"}. Nothing is installed until you accept.` : "These apps only use automatic permissions."} width={620} onClose={close}
-      footer={<><Button onClick={close} disabled={act.busy}>Not now</Button><Button kind="primary" onClick={confirm} disabled={act.busy}>{act.busy ? "Installing..." : "Install and allow"}</Button></>}>
+      footer={<><Button onClick={close} disabled={act.busy}>Not now</Button><Button kind="primary" onClick={confirm} disabled={act.busy}>{act.busy ? "Installing…" : "Install and allow"}</Button></>}>
       {reviews.map((r) => (
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", marginBottom: "var(--sp-05)" }}>
@@ -607,7 +607,7 @@ export function BrowserEngine(c: Ctx) {
           if (!running.current && !reviewNow.current && !leaving.current) { leaving.current = true; c.back(); }
         }}>Back</Button>
         <Button onClick={() => { if (!running.current && !reviewNow.current) advance(); }} disabled={act.busy || !!review}>Skip</Button>
-        <Button kind="primary" onClick={() => void go()} disabled={act.busy || (list.loading && !list.data)}>{act.busy ? "Working..." : pickLabel(chosen?.engine, current)}</Button>
+        <Button kind="primary" onClick={() => void go()} disabled={act.busy || (list.loading && !list.data)}>{act.busy ? "Switching browser…" : pickLabel(chosen?.engine, current)}</Button>
       </>}>
       {list.error && !list.data ? <ErrorState error={list.error} cause={list.cause} onRetry={list.reload} title="Mini cannot list the engines" safe="Your engines were not changed." />
         : list.loading && !list.data ? <Loading rows={3} />
@@ -748,7 +748,7 @@ export function ModelStep(c: Ctx) {
   );
   return (
     <Frame title="Give the agent a model" sub="Mini looked for models you already have. Connect one in a click, add a key, or skip; the agent waits until it has one." left={stepText(c)}
-      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button onClick={c.next} disabled={act.busy}>Skip for now</Button><Button kind="primary" onClick={() => void finish()} disabled={act.busy}>{act.busy && !open && !linking ? "Saving..." : "Continue"}</Button></>}>
+      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button onClick={c.next} disabled={act.busy}>Skip for now</Button><Button kind="primary" onClick={() => void finish()} disabled={act.busy}>{act.busy && !open && !linking ? "Saving…" : "Continue"}</Button></>}>
       <section class="onb-found" aria-labelledby="onb-found-h">
         <div class="onb-found-head">
           <span id="onb-found-h" class="onb-eyebrow">Found on this computer</span>
@@ -775,7 +775,7 @@ export function ModelStep(c: Ctx) {
                 {p.keyed && <Field label="API key" type="password" value={open.apiKey} onInput={(v) => setOpen({ ...open, apiKey: v })} mono error={errs.apiKey} autoFocus onEnter={save} />}
                 <Field label="Model" value={open.models} onInput={(v) => setOpen({ ...open, models: v })} mono error={errs.models} hint="Change it any time in Settings, Models." />
                 <ErrorNote error={act.error} />
-                <div style={{ display: "flex", gap: "var(--sp-2)" }}><Button kind="primary" size="sm" onClick={save} disabled={act.busy}>{act.busy ? "Connecting..." : "Connect"}</Button><Button size="sm" kind="ghost" onClick={() => setOpen(undefined)}>Cancel</Button></div>
+                <div style={{ display: "flex", gap: "var(--sp-2)" }}><Button kind="primary" size="sm" onClick={save} disabled={act.busy}>{act.busy ? "Connecting…" : "Connect"}</Button><Button size="sm" kind="ghost" onClick={() => setOpen(undefined)}>Cancel</Button></div>
               </div>
             )}
           </div>
@@ -1215,7 +1215,7 @@ function RecoveryPill({ toast }: { toast: Ctx["toast"] }) {
       </button>
       {open && (
         <Dialog title="Save your recovery key" sub="Your chats, terminal text and browsing history are encrypted on this computer. This key opens them if the keychain ever fails." width={560} onClose={() => setOpen(false)}
-          footer={<><Button onClick={() => setOpen(false)} disabled={act.busy}>Later</Button><Button kind="primary" onClick={() => void confirm()} disabled={!ready || act.busy}>{act.busy ? "Saving..." : "Done"}</Button></>}>
+          footer={<><Button onClick={() => setOpen(false)} disabled={act.busy}>Later</Button><Button kind="primary" onClick={() => void confirm()} disabled={!ready || act.busy}>{act.busy ? "Saving…" : "Done"}</Button></>}>
           <RecoveryBody toast={(m) => toast(m)} onReady={setReady} />
           <ErrorNote error={act.error} />
         </Dialog>
@@ -1324,7 +1324,7 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
       right={busy ? <Button kind="ghost" onClick={c.back} disabled>Back</Button>
         : <><Button kind="ghost" onClick={c.back} disabled={finishing.busy}>Back</Button><Button kind="primary" onClick={finish} disabled={finishing.busy}>{fifteenRoom && fifteenRoom.id === "room" ? `Open ${fifteenRoom.name}` : dash ? "Open Dashboard" : "Start using Mini"}<Icon name="right" size={13} /></Button></>}>
       {total > 0 && (
-        <div class="onb-list" aria-label="Starter apps">
+        <fieldset class="onb-list" aria-label="Starter apps">
           {busy && <ProgressLine value={total ? settled / total : undefined} label="Installing apps" color="var(--sys-accent)" style={{ marginBottom: "var(--sp-15)" }} />}
           <div class="sr-only" role="status" aria-live="polite">{busy ? `${settled} of ${total} apps ready` : ready === total ? `${total} apps set up` : `${ready} of ${total} apps set up`}</div>
           <div class="onb-rows">
@@ -1344,7 +1344,7 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
               );
             })}
           </div>
-        </div>
+        </fieldset>
       )}
       {inventory === "failed" && <div class="onb-note" role="status">
         <span>Could not refresh the app list. Your setup choices have not changed.</span>

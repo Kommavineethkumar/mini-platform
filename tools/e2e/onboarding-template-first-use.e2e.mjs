@@ -188,7 +188,7 @@ try {
   stage = "Skip the optional browser engine setup";
   await click("Skip");
   stage = "Skip unrelated starter apps";
-  await click("Skip");
+  await click("Continue without apps");
   stage = "Skip optional provider setup";
   await click("Skip for now");
   stage = "Finish onboarding";

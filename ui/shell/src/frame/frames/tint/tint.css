@@ -51,6 +51,10 @@
 :root.dark[data-frame="tint"][data-fo-preset="mint"] { --x-tint-a: #12352a; --x-tint-b: #22331a; --x-tint-c: #10313a; --x-desk: #0f1412; }
 :root.dark[data-frame="tint"][data-fo-preset="sky"] { --x-tint-a: #14294a; --x-tint-b: #1f1f4a; --x-tint-c: #0f303d; --x-desk: #0f1217; }
 :root.dark[data-frame="tint"][data-fo-preset="graphite"] { --x-tint-a: #222228; --x-tint-b: #26252b; --x-tint-c: #1c1d22; --x-desk: #121214; }
+/* Increase contrast (Appearance, or asked for by the system): the search field's and the address pill's edge is a faint veil, so it takes
+   the kit's strongest hairline, as the kit's own fields do. After the light and dark blocks so it wins over both. */
+:root[data-frame="tint"][data-contrast="more"] { --tint-strip-edge: var(--hair3); }
+@media (prefers-contrast: more) { :root[data-frame="tint"]:not([data-contrast="more"]) { --tint-strip-edge: var(--hair3); } }
 
 /* The sidebar is a card while the person has hidden it, or at the narrow width: the stage then starts 8px from the window's edge. */
 :root[data-frame="tint"][data-tint-side="hidden"] { --frame-left: 8px; }
@@ -322,6 +326,19 @@
 :root[data-frame="tint"][data-tint-side="hidden"] .tint-row:has(.tint-hit[aria-current="true"]) { background: var(--tint-sel); box-shadow: none; }
 @media (prefers-reduced-motion: reduce) { :root[data-frame="tint"]:not([data-motion="full"])[data-tint-side="hidden"] .tint-side { transition: none; } }
 :root[data-frame="tint"][data-motion="reduced"][data-tint-side="hidden"] .tint-side { transition: none; }
+/* Reduce transparency and Increase contrast (Appearance, or asked for by the system) turn glass solid everywhere else (kit tokens.css);
+   the sliding sidebar card is this frame's glass, so it is drawn solid too, with no blur. `body .shell` outranks the liquid material's
+   see-through floor on .tint-side (liquid.css), which would otherwise leave the card part clear. Mini's "Off" (data-transparency="full")
+   cancels the system's Reduce Transparency only; the :where() guard adds no specificity. */
+:root[data-frame="tint"]:is([data-transparency="reduced"], [data-contrast="more"])[data-tint-side="hidden"] body .shell .tint-side {
+  background: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-frame="tint"]:where(:not([data-transparency="full"]))[data-tint-side="hidden"] body .shell .tint-side { background: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@media (prefers-contrast: more) {
+  :root[data-frame="tint"][data-tint-side="hidden"] body .shell .tint-side { background: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
 
 /* ───────────── a finger needs more room than a pointer ───────────── */
 :root[data-frame="tint"][data-pointer="coarse"] .tint-item, :root[data-frame="tint"][data-pointer="coarse"] .tint-hit { height: 44px; }

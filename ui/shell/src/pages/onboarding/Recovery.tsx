@@ -1,8 +1,8 @@
 // The recovery key (D13): shown at first run for everyone with Copy, Download and Print, and a confirmation that
 // it was saved; also the Locked screen (passphrase, recovery key, retry) and the passphrase setup used when this
 // computer has no keychain. Shared by the onboarding step and Settings, Privacy and data.
-import { useEffect, useState } from "preact/hooks";
-import { Button, ErrorNote, Field, Icon, Spinner, textPx, Checkbox } from "@mini/kit";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { Button, ErrorNote, Field, Icon, Segmented, Spinner, textPx, Checkbox } from "@mini/kit";
 import { api, type DataProtectionStatus, type RecoveryDoc } from "../../api/client";
 import { humanError } from "../common/errors";
 import { useAction } from "../common/hooks";
@@ -72,7 +72,7 @@ export function PassphraseSetup({ why, onDone, cta = "Set passphrase" }: { why?:
       <Field label="Repeat passphrase" type={shown ? "text" : "password"} value={p2} onInput={setP2} onEnter={() => void go()} error={problem && p2 ? problem : undefined} />
       <Checkbox checked={shown} onChange={setShown} label="Show passphrase" />
       <ErrorNote error={act.error} />
-      <div><Button kind="primary" onClick={() => void go()} disabled={act.busy || !!passphraseProblem(p, p2)}>{act.busy ? "Working..." : cta}</Button></div>
+      <div><Button kind="primary" onClick={() => void go()} disabled={act.busy || !!passphraseProblem(p, p2)}>{act.busy ? "Setting passphrase…" : cta}</Button></div>
     </div>
   );
 }
@@ -83,6 +83,8 @@ export function LockedPanel({ st, onUnlocked, allowErase = true }: { st: DataPro
   const [mode, setMode] = useState<"pass" | "key">((st.reason === "needs_passphrase" || st.reason === "user_locked") && st.canUsePassphrase ? "pass" : "key");
   const [suggest, setSuggest] = useState<string | undefined>();
   const [erase, setErase] = useState(false);
+  const warnId = useId();
+  const warning = useRef<HTMLDivElement>(null);
   // A refusal of what was typed sits under that field; a refused keychain retry or erase sits above the buttons.
   const [typed, setTyped] = useState(true);
   const act = useAction();
@@ -97,14 +99,13 @@ export function LockedPanel({ st, onUnlocked, allowErase = true }: { st: DataPro
     catch { /* act shows it */ }
   };
   useEffect(() => { setSuggest(undefined); }, [rk]);
+  // Opening the erase panel moves focus to its warning, so what erasing costs is read before the button that does it.
+  useEffect(() => { if (erase) warning.current?.focus(); }, [erase]);
   return (
     <div class="rk-lock" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <div><b style={{ fontSize: "var(--fs-lead)" }}>{t.title}</b><div class="muted" style={{ fontSize: "var(--fs-body)", marginTop: 3, lineHeight: 1.5 }}>{t.sub}</div></div>
       {st.canUsePassphrase && st.canUseRecovery && (
-        <div role="tablist" style={{ display: "flex", gap: "var(--sp-2)" }}>
-          <Button size="sm" kind={mode === "pass" ? "primary" : "ghost"} onClick={() => show("pass")}>Passphrase</Button>
-          <Button size="sm" kind={mode === "key" ? "primary" : "ghost"} onClick={() => show("key")}>Recovery key</Button>
-        </div>
+        <div><Segmented label="Unlock with" value={mode} onChange={show} items={[{ value: "pass", label: "Passphrase" }, { value: "key", label: "Recovery key" }]} /></div>
       )}
       {mode === "pass" && st.canUsePassphrase
         ? <Field label="Passphrase" type="password" value={pass} onInput={setPass} onEnter={() => void unlock({ passphrase: pass })} autoFocus error={typed ? act.error : undefined} />
@@ -120,17 +121,17 @@ export function LockedPanel({ st, onUnlocked, allowErase = true }: { st: DataPro
       {!typed && <ErrorNote error={act.error} />}
       <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         {mode === "pass" && st.canUsePassphrase
-          ? <Button kind="primary" onClick={() => void unlock({ passphrase: pass })} disabled={act.busy || !pass}>{act.busy ? "Unlocking..." : "Unlock"}</Button>
-          : st.canUseRecovery && <Button kind="primary" onClick={() => void unlock({ recoveryKey: rk })} disabled={act.busy || !rk.trim()}>{act.busy ? "Unlocking..." : "Unlock with recovery key"}</Button>}
+          ? <Button kind="primary" onClick={() => void unlock({ passphrase: pass })} disabled={act.busy || !pass}>{act.busy ? "Unlocking…" : "Unlock"}</Button>
+          : st.canUseRecovery && <Button kind="primary" onClick={() => void unlock({ recoveryKey: rk })} disabled={act.busy || !rk.trim()}>{act.busy ? "Unlocking…" : "Unlock with recovery key"}</Button>}
         {st.touchId?.canUnlock && <Button icon="lock" onClick={() => void unlock({ touchId: true })} disabled={act.busy}>Unlock with Touch ID</Button>}
         {st.canRetryOs && <Button onClick={() => void unlock({ retryOs: true })} disabled={act.busy}>Try the keychain again</Button>}
-        {allowErase && <Button kind="ghost" onClick={() => setErase(!erase)}>Erase sealed data</Button>}
+        {allowErase && <Button kind="ghost" expanded={erase} onClick={() => setErase(!erase)}>Erase sealed data…</Button>}
       </div>
       {suggest && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Did you mean <b>{suggest}</b>?</div>}
       {erase && (
         <div class="card" style={{ padding: "var(--sp-3)", borderColor: "var(--danger)" }}>
-          <div style={{ fontSize: "var(--fs-body)", lineHeight: 1.5 }}>This deletes your chats, agent memory, terminal text, history and activity details for good, and starts with a new key. Settings, apps and permissions stay.</div>
-          <div style={{ marginTop: "var(--sp-2)" }}><Button kind="danger" size="sm" disabled={act.busy} onClick={async () => { setTyped(false); const r = await act.run(() => api.dpErase()); if (r) onUnlocked(r); }}>Erase sealed data</Button></div>
+          <div id={warnId} ref={warning} tabIndex={-1} style={{ fontSize: "var(--fs-body)", lineHeight: 1.5 }}>This deletes your chats, agent memory, terminal text, history and activity details for good, and starts with a new key. Settings, apps and permissions stay.</div>
+          <div style={{ marginTop: "var(--sp-2)" }}><Button kind="danger" size="sm" describedBy={warnId} disabled={act.busy} onClick={async () => { setTyped(false); const r = await act.run(() => api.dpErase()); if (r) onUnlocked(r); }}>Erase for good</Button></div>
         </div>
       )}
     </div>
@@ -154,7 +155,7 @@ export function RecoveryBody({ toast, onReady }: { toast: (m: string) => void; o
   const view = recoveryView(st, !!doc);
   useEffect(() => onReady(canContinue(view, confirmed)), [view, confirmed]);
   if (err) return <ErrorNote error={err} />;
-  if (view === "loading") return <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}><Spinner /> <span class="muted">Opening your key file...</span></div>;
+  if (view === "loading") return <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}><Spinner /> <span class="muted">Opening your key file…</span></div>;
   if (view === "setup") return <PassphraseSetup why={st?.why} onDone={() => void load()} />;
   if (view === "unlock" && st) return <LockedPanel st={st} onUnlocked={() => void load()} />;
   if (view === "saved") return <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}><Icon name="check" size={15} /><span>Your recovery key is saved. You can make a new one in Settings, Privacy and data.</span></div>;

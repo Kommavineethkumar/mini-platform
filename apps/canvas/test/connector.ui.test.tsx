@@ -27,6 +27,7 @@ import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
 import { QUICK_GAP } from "../src/connectorOps";
 import { validShape, type BoxShape, type Connector, type Shape } from "../src/model";
+import { closeMenus, menuRows } from "./fixtures/boardMenus";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {
@@ -177,8 +178,12 @@ describe("Connectors on the canvas", () => {
     expect(picked()?.textContent).toBe("Connector");
     expect(picked()?.querySelector("[title]")?.getAttribute("title")).toBe("Connector (L)");
     const keys = [...el.querySelectorAll('[role="tablist"][aria-label="Tool"] [title]')].map((t) => t.getAttribute("title")?.slice(-2, -1));
-    expect(keys).toEqual(["V", "R", "O", "T", "F", "D", "P", "H", "Y", "S", "L"]);
-    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys).toEqual(["V", "R", "T", "S", "L"]);
+    await act(async () => { el.querySelector<HTMLButtonElement>('button[aria-label="Pick a shape"]')?.click(); });
+    const shapes = menuRows("Shapes").map((b) => b.getAttribute("aria-keyshortcuts"));
+    expect(shapes).toEqual(["R", "O", "D", "P", "H", "Y", "F"]);
+    expect(new Set([...keys, ...shapes.filter((k) => k !== "R")]).size).toBe(11);
+    await closeMenus();
     expect(lines(await stored())).toEqual([]);
   });
 

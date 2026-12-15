@@ -560,7 +560,7 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, privateTab
       )}
       {fresh && (
         <div class="start-import">
-          <ImportBookmarksButton kind="ghost" label="Bring your bookmarks from another browser" />
+          <ImportBookmarksButton kind="ghost" />
           {hidden === true && <button ref={showSuggestions} type="button" class="btn ghost sm" onClick={e => toggleSuggestions(false, e)}>Show suggestions</button>}
         </div>
       )}
@@ -802,7 +802,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer }
   const time = (t: number) => HIST_TIME_FMT.format(t);
   return (
     <div class="int"><div class="int-in">
-      <PageHead icon="history" title={<span ref={historyHeading} tabIndex={-1}>History</span>} sub={status ? "mini://history" : `mini://history · ${allHistory.value.length.toLocaleString()} pages`}
+      <PageHead icon="history" title={<span ref={historyHeading} tabIndex={-1}>History</span>} sub={status ? undefined : `${allHistory.value.length.toLocaleString()} ${allHistory.value.length === 1 ? "page" : "pages"}`}
         right={<div ref={clearActions} style={{ display: "contents" }}>{headRight}</div>} />
       <LookAgainForget />
       {busy && !restoring && <p role="status">Deleting history…</p>}
@@ -832,9 +832,9 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer }
               <SiteTile url={h.url} title={h.title} />
               <button type="button" class="lnk" onKeyDown={rowKey} {...middleOpens(onOpenBackground && ((u) => onOpenBackground(u, h.by === "you" ? h.profile : undefined)), h.url)} onClick={(e) => { if (!previewClick(e, h.url, (h.by === "you" ? h.profile : undefined) ?? null)) openRow(h, ch, e); }} title={historyRowTitle(h.url, ch, now)}><span class="ti">{h.title || hostOf(h.url)}</span><span class="ho">{hostOf(h.url)}</span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
               {h.profile && h.by === "you" && <Pill><span title="Visited in this project profile; opens there again">{labelOf(identityOf({ private: false, agent: false, profile: h.profile }), profiles.value).label}</span></Pill>}
-              {h.by === "agent" && <Pill kind="agent"><span title={h.run ? `Run ${h.run}` : undefined}>{agentMarker(h)}</span></Pill>}
+              {h.by === "agent" && <Pill kind="agent"><span title="Opened by the agent">{agentMarker(h)}</span></Pill>}
               {lookOn && <LookAgainRowForget row={h} rowKey={h.id ?? h.url + h.visitedAt} viewer={viewer} title={h.title || hostOf(h.url)} disabled={busy} />}
-              <IconButton icon="x" label={`Remove ${h.title || h.url} from history`} size={13} disabled={busy} onClick={() => void remove(h)} />
+              <span class="row-acts"><IconButton icon="x" label={`Remove ${h.title || h.url} from history`} size={13} disabled={busy} onClick={() => void remove(h)} /></span>
             </div>
             {lookOn && <LookAgainRowAsk row={h} rowKey={h.id ?? h.url + h.visitedAt} viewer={viewer} />}
             </Fragment>
@@ -1145,7 +1145,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
   const now = Date.now();
   return (
     <div class="int"><div class="int-in" style={{ maxWidth: 960 }}>
-      <PageHead icon="bookmark" title={<span ref={bookmarksHeading} tabIndex={-1}>Bookmarks</span>} count={showCounts ? b.items.length : undefined} sub="mini://bookmarks" right={<ImportBookmarksButton />} />
+      <PageHead icon="bookmark" title={<span ref={bookmarksHeading} tabIndex={-1}>Bookmarks</span>} count={showCounts ? b.items.length : undefined} right={<ImportBookmarksButton />} />
       {readStatus === "loading" && <p role="status">Loading saved bookmarks…</p>}
       {readStatus === "unavailable" && <div>
         <p role="alert">Couldn’t load saved bookmarks.</p>
@@ -1156,12 +1156,14 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
           {nav("all", "All bookmarks", b.items.length)}
           {nav("none", "Unfiled", folderCounts.unfiled)}
           {b.folders.map((f) => (
-            <div style={{ display: "flex", alignItems: "center" }} key={f.id}>
+            <div class="bm-folder" style={{ display: "flex", alignItems: "center" }} key={f.id}>
               {renaming?.kind === "folder" && renaming.id === f.id
                 ? renameInput(renaming)
                 : <div style={{ flex: 1, minWidth: 0 }}>{nav(f.id, f.name, folderCounts.counts.get(f.id) ?? 0)}</div>}
+              <span class="row-acts">
               <IconButton icon="edit" label={`Rename folder ${f.name}`} size={13} disabled={creating || deletingFolder} onClick={(e) => startRename(e, "folder", f.id, f.name)} />
               <IconButton icon="trash" label={`Delete folder ${f.name}`} size={13} disabled={creating || deletingFolder} onClick={() => void removeFolder(f)} />
+              </span>
             </div>
           ))}
           <div style={{ marginTop: "var(--sp-2)" }}>
@@ -1206,11 +1208,13 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
                     onMouseDown={onOpenBackground ? (e) => { if (e.button === 1) e.preventDefault(); } : undefined}
                     onAuxClick={onOpenBackground ? (e) => { if (e.button === 1) { e.preventDefault(); void onOpenBackground(x.url).catch(() => setOpenProblem("Couldn’t open that bookmark in the background.")); } } : undefined} title={historyRowTitle(x.url, ch, now)}><span class="ti">{x.title}</span><span class="ho">{hostOf(x.url)}</span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
                 ); })()}
+              <span class="row-acts">
               <IconButton icon="edit" label={`Rename bookmark ${x.title}`} size={13} onClick={(e) => startRename(e, "bookmark", x.id, x.title)} />
               {x !== retainedDraft && b.folders.length > 0 && (
                 <div style={{ width: 130 }}><Select ariaLabel={`Folder for ${x.title || hostOf(x.url) || x.url}`} value={x.folder ?? ""} onChange={(v) => void moveToFolder(x, v || null)} options={folderOptions} /></div>
               )}
               {x !== retainedDraft && <IconButton icon="trash" label={`Remove bookmark ${x.title}`} size={13} disabled={removing.has(x.id)} onClick={() => void removeBookmark(x.id)} />}
+              </span>
             </div>
           ))}
           {items.length > shownItems.length && (

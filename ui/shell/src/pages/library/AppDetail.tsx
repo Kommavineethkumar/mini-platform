@@ -225,7 +225,7 @@ export function AppDetail(props: {
       )}
       <div>
         <Cap>Versions</Cap>
-        {versions.loading && !versions.data ? <div class="muted" style={{ fontSize: textPx(12.5) }}>Loading...</div>
+        {versions.loading && !versions.data ? <div class="muted" style={{ fontSize: textPx(12.5) }}>Loading…</div>
           : <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
               {versions.unavailable && <>
                 <p class="muted" style={{ margin: 0, fontSize: textPx(12.5) }}>Version history couldn’t be loaded. Showing the listed version only.</p>
