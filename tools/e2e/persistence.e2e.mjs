@@ -538,7 +538,7 @@ const CASES = {
     async create({ frame, host, reader }) {
       const name = token("Persisted note");
       await frame.getByRole("button", { name: /^(New item|Add first item)$/ }).first().click();
-      await frame.getByRole("button", { name: "Secure Note", exact: true }).click();
+      await frame.getByRole("button", { name: "Secure note", exact: true }).click();
       await frame.getByLabel("Name").fill(name);
       await frame.getByLabel("Secure note").fill(token("secret text"));
       await frame.getByRole("button", { name: "Save item" }).click();
