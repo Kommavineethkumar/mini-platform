@@ -1070,6 +1070,89 @@ it.each(["Not shared", "Awaiting response"] as const)(
   },
 );
 
+it.each(["renamed exact team", "replaced recipient", "unchanged team"] as const)(
+  "keeps exact goal work-order choice details when returning to another page: %s", async scenario => {
+    const recipient = { id:"peer", name:"Original receiving team" };
+    const changed = scenario === "renamed exact team" ? { ...recipient, name:"Renamed receiving team" }
+      : scenario === "replaced recipient" ? { id:"other-peer", name:"Replacement receiving team" } : recipient;
+    const chosen = { workOrderId:"exact-order-001", label:"Release follow-up", status:"queued", recipient };
+    const decoy = { ...chosen, workOrderId:"decoy-order-02", recipient:{ id:"decoy", name:"Same-title teammate team" } };
+    const updated = { ...chosen, status:"accepted", recipient:changed };
+    const later = { ...decoy, workOrderId:"later-order-03", label:"Later page work order" };
+    const readPath = "portfolios/first/goal-change-options?requestingWorkspaceId=requester";
+    const previewPath = "portfolios/first/goal-change-preview";
+    const page = (orders: typeof chosen[], next: string | null) => ({ portfolioId:"first", requestingWorkspaceId:"requester", orders, next });
+    let firstPageReads = 0;
+    fx.readCheck.mockClear();
+    fx.saveCheck.mockClear();
+    fx.request.mockReset().mockImplementation(async (_account, method, path, body) => {
+      if (method === "GET" && path === readPath) return page([++firstPageReads === 1 ? chosen : updated, decoy], "page2");
+      if (method === "GET" && path === readPath + "&after=page2") return page([later], null);
+      if (method === "POST" && path === previewPath) return {
+        portfolioId:"first", requestingWorkspaceId:"requester", proposedGoal:body.proposedGoal,
+        latestProposalRevision:1, reviewBinding:"b".repeat(64), changesApplied:false, approvalsCarriedForward:false,
+        impact:body.workOrderIds.map((workOrderId: string) => ({
+          workOrderId, recipient:workOrderId === chosen.workOrderId ? changed : decoy.recipient, status:"accepted",
+          disposition:"fresh_team_confirmation", reusableUnderProposedGoal:false,
+        })),
+      };
+      throw new Error("This fixture never records or shares a goal.");
+    });
+    const root = document.body.appendChild(document.createElement("div"));
+    const choose = () => [...root.querySelectorAll<HTMLInputElement>('[aria-label="Work orders available to review"] input')];
+    const btn = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === name);
+    const offPage = () => root.querySelector<HTMLElement>('[aria-label="Selected from other pages"]');
+    const wording = "  Keep my revised launch goal  ";
+    try {
+      await act(() => render(<GoalChangeProposal ctx={{ account:"fixture", workspace:"fixture/requester" }}
+        portfolio="first" owner="lead" onClose={() => {}} />, root));
+      await vi.waitFor(() => expect(choose()).toHaveLength(2));
+      const draft = must(root.querySelector("textarea"));
+      await act(() => { draft.value = wording; draft.dispatchEvent(new Event("input", { bubbles:true })); must(choose()[0]).click(); });
+      expect(choose().map(input => input.checked)).toEqual([true, false]);
+      await act(() => must(btn("First work-order page")).click());
+      await vi.waitFor(() => expect(root.textContent).toContain(changed.name + " · accepted"));
+      if (scenario === "replaced recipient") {
+        expect.soft(choose().map(input => input.checked), "an old choice must never select a different receiving team").toEqual([false, false]);
+        expect.soft(choose()[0]?.disabled).toBe(true);
+        expect.soft(offPage()?.textContent).toContain(recipient.name);
+      } else {
+        expect(choose().map(input => input.checked)).toEqual([true, false]);
+      }
+      expect(draft.value).toBe(wording);
+      await act(() => must(btn("More work orders")).click());
+      await vi.waitFor(() => expect(root.textContent).toContain(later.label));
+      const expectedTeam = scenario === "replaced recipient" ? recipient.name : changed.name;
+      expect.soft(offPage()?.textContent, "the exact selected work order keeps its latest confirmed receiving-team name").toContain(expectedTeam);
+      expect(offPage()?.textContent).not.toContain(decoy.recipient.name);
+      expect(choose().map(input => input.checked)).toEqual([false]);
+      expect(draft.value).toBe(wording);
+      expect(fx.request.mock.calls).toEqual([
+        ["fixture", "GET", readPath, undefined],
+        ["fixture", "GET", readPath, undefined],
+        ["fixture", "GET", readPath + "&after=page2", undefined],
+      ]);
+      await act(() => must(btn("Preview goal impact")).click());
+      await vi.waitFor(() => expect(btn("Preview goal impact")?.disabled !== true || btn("Record reviewed proposal") !== undefined).toBe(true));
+      if (scenario === "replaced recipient") {
+        expect.soft(root.textContent).toContain("A selected work order’s receiving team changed.");
+        expect.soft(btn("Record reviewed proposal")).toBeUndefined();
+        expect(draft.value).toBe(wording);
+      } else {
+        expect(btn("Record reviewed proposal")).toBeDefined();
+        expect(root.querySelector("h4")?.textContent).toBe(wording.trim());
+      }
+      expect(fx.request.mock.calls.slice(3)).toEqual([[
+        "fixture", "POST", previewPath, { proposedGoal:wording.trim(), requestingWorkspaceId:"requester", workOrderIds:[chosen.workOrderId] },
+      ]]);
+      expect(fx.saveCheck).not.toHaveBeenCalled();
+    } finally {
+      await act(() => render(null, root));
+      root.remove();
+    }
+  },
+);
+
 it.each(["before repaint", "detached", "explicit removal"] as const)("keeps only the valid goal work-order selection across paging: %s", async when => {
   const recipient = { id: "peer", name: "Peer team" };
   const order = (workOrderId: string, label: string) => ({ workOrderId, label, status: "queued", recipient });

@@ -7,6 +7,8 @@ import { bare, explain, type Ctx } from "./core";
 
 type Recipient = { id: string; name: string };
 type Choice = { workOrderId: string; label: string; status: string; recipient: Recipient };
+const sameChoice = (chosen: Choice, incoming: Pick<Choice, "workOrderId" | "recipient">) =>
+  chosen.workOrderId === incoming.workOrderId && chosen.recipient.id === incoming.recipient?.id;
 type Options = { portfolioId: string; requestingWorkspaceId: string; orders: Choice[]; next: string | null };
 type Draft = { proposedGoal: string; requestingWorkspaceId: string; workOrderIds: string[] };
 type Preview = {
@@ -36,7 +38,8 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
   const changeSelection = (row: Choice, on: boolean) => {
     const old = currentSelection.current;
     if (on && (old.length >= 24 || old.some(r => r.workOrderId === row.workOrderId))) return;
-    const next = on ? [...old, row] : old.filter(r => r.workOrderId !== row.workOrderId);
+    if (!on && !old.some(previous => sameChoice(previous, row))) return;
+    const next = on ? [...old, row] : old.filter(previous => !sameChoice(previous, row));
     currentSelection.current = next;
     setSelected(next);
   };
@@ -94,6 +97,16 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
         throw new Error("Portal did not return work orders for this portfolio and workspace.");
       }
       currentPage.current = page;
+      const chosen = currentSelection.current;
+      const refreshed = chosen.map(previous => {
+        const rows = page.orders.filter(row => row.workOrderId === previous.workOrderId);
+        const exact = rows.length === 1 ? rows[0] : undefined;
+        return exact && sameChoice(previous, exact) ? exact : previous;
+      });
+      if (refreshed.some((row, index) => row !== chosen[index])) {
+        currentSelection.current = refreshed;
+        setSelected(refreshed);
+      }
       setOptions(page);
     } finally {
       readingOptions.current = false;
@@ -146,6 +159,7 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
     if (composing.current) return;
     setReview(undefined);
     const draft = draftFromForm();
+    const chosen = currentSelection.current;
     if (!draft.proposedGoal || !draft.workOrderIds.length) return;
     const found = await client.request<Preview>("POST", `${root}/goal-change-preview`, draft);
     checkScope();
@@ -155,9 +169,13 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
         JSON.stringify(found.impact.map(i => i.workOrderId).sort()) !== JSON.stringify(draft.workOrderIds)) {
       throw new Error("Portal did not return the exact impact of this goal draft.");
     }
+    if (found.impact.some(row => !chosen.some(previous => sameChoice(previous, row)))) {
+      throw new Error("A selected work order’s receiving team changed. Remove that selection and choose the current work order before previewing again.");
+    }
     const currentDraft = draftFromForm();
     if (composing.current || currentDraft.proposedGoal !== draft.proposedGoal ||
-        JSON.stringify(currentDraft.workOrderIds) !== JSON.stringify(draft.workOrderIds)) {
+        JSON.stringify(currentDraft.workOrderIds) !== JSON.stringify(draft.workOrderIds) ||
+        currentSelection.current.some(row => !chosen.some(previous => sameChoice(previous, row)))) {
       throw new Error("The goal draft changed while Portal checked it. Your edits are still here. Preview the current draft again.");
     }
     setReview({ draft, preview: found });
@@ -213,7 +231,8 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
     setResult(shown => shown === result ? undefined : shown);
   };
 
-  const offPage = options ? selected.filter(row => !options.orders.some(current => current.workOrderId === row.workOrderId)) : [];
+  const offPage = options ? selected.filter(row => !options.orders.some(current => sameChoice(row, current))) : [];
+  const recipientChanged = (row: Choice) => selected.some(previous => previous.workOrderId === row.workOrderId && !sameChoice(previous, row));
 
   return <Dialog title="Propose a goal change" sub="Review selected work orders for this workspace before recording a proposal." width={720}
     onClose={close} footer={discard ? <>
@@ -291,7 +310,8 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
         </section>}
         {options && <ul aria-label="Work orders available to review">{options.orders.map(row => <li key={row.workOrderId}>
           <Checkbox label={`${row.label} · ${row.recipient.name} · ${row.status} · ${row.workOrderId.slice(-8)}`}
-            checked={selected.some(r => r.workOrderId === row.workOrderId)} disabled={busy || !!discard}
+            checked={selected.some(previous => sameChoice(previous, row))} disabled={busy || !!discard || recipientChanged(row)}
+            sub={recipientChanged(row) ? "Remove the earlier selection before choosing this receiving team." : undefined}
             onChange={on => {
               if (!current() || readingOptions.current || discardReview.current || activeReview.current || currentPage.current !== options) return;
               changeSelection(row, on);
