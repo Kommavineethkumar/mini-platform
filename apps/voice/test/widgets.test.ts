@@ -31,8 +31,8 @@ describe("voice widget", () => {
     expect(checkWidgetData(d)).toBeNull();
     expect(calls).toEqual([{ capability: "storage.kv", op: "get", args: { key: "voice.target" } }]);
     expect(d.items.map((i) => [i.id, i.subtitle])).toEqual([["shortcut", "Ctrl+Alt+V"], ["target", "A bot you chose"], ["language", "Deutsch"], ["send", "Answers are silent"]]);
-    expect(d.items[1]!.title).toBe("Talk to");
-    expect(d.items[3]!.title).toBe("Waits for you to press Done");
+    expect(d.items[1]?.title).toBe("Talk to");
+    expect(d.items[3]?.title).toBe("Waits for you to press Done");
     expect(JSON.stringify(d)).not.toContain("conv_secret_42");
   });
 
@@ -40,14 +40,14 @@ describe("voice widget", () => {
     const d = await worker["voice.widget.status.v1"]({}, ctx({}, {}));
     expect(checkWidgetData(d)).toBeNull();
     expect(d.items.map((i) => i.subtitle)).toEqual(["⌘/Ctrl+Shift+Space", "Your main agent", "Automatic", "Answers are read aloud"]);
-    expect(d.items[3]!.title).toBe("Sends when you stop talking");
+    expect(d.items[3]?.title).toBe("Sends when you stop talking");
     const bad = voiceWidget({ settings: { shortcut: 7, language: "<script>", autoSend: "yes", speakReplies: null }, target: 5 });
     expect(checkWidgetData(bad)).toBeNull();
     expect(bad.items.map((i) => i.subtitle)).toEqual(["⌘/Ctrl+Shift+Space", "Your main agent", "Automatic", "Answers are read aloud"]);
     expect(checkWidgetData(voiceWidget({ settings: null }))).toBeNull();
     // A language the picker does not name shows its code; the preview says what the live widget says.
-    expect(voiceWidget({ settings: { language: "nl-NL" } }).items[2]!.subtitle).toBe("nl-NL");
-    expect(manifest.widgets[0]!.preview.items?.[1]?.title).toBe("Talk to");
+    expect(voiceWidget({ settings: { language: "nl-NL" } }).items[2]?.subtitle).toBe("nl-NL");
+    expect(manifest.widgets[0]?.preview.items?.[1]?.title).toBe("Talk to");
   });
 
   it("formats a shortcut without needing to know the platform, and keeps the glance short", () => {

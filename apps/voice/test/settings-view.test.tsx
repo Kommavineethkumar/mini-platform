@@ -40,22 +40,25 @@ const host: Host = {
 
 let root: HTMLElement | null = null;
 async function openSettings(raw: Record<string, unknown> = {}) {
-  root = document.createElement("div");
-  document.body.append(root);
-  await act(() => render(<Main host={host} settings={{ current: readSettings(raw) }} />, root!));
+  const el = document.createElement("div");
+  root = el;
+  document.body.append(el);
+  await act(() => render(<Main host={host} settings={{ current: readSettings(raw) }} />, el));
   await flush();
-  await act(() => root!.querySelector<HTMLButtonElement>('[aria-label="Voice settings"]')!.click());
+  await act(() => must(el.querySelector<HTMLButtonElement>('[aria-label="Voice settings"]')).click());
   await flush();
-  return root;
+  return el;
 }
 /** The titles of the setting rows, in order; `shown` leaves out the ones inside a closed fold. */
 const rows = (el: HTMLElement, shown: boolean) => [...el.querySelectorAll<HTMLElement>('div[style*="fw-medium"]')]
   .filter((t) => !shown || !t.closest("[hidden]"))
   .map((t) => t.textContent?.trim());
-const fold = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>(".mini-disc-head")].find((b) => b.textContent?.includes("More voice options"))!;
+const must = <T,>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("missing"); return v; };
+const fold = (el: HTMLElement) => must([...el.querySelectorAll<HTMLButtonElement>(".mini-disc-head")].find((b) => b.textContent?.includes("More voice options")));
 
 afterEach(async () => {
-  if (root) { await act(() => render(null, root!)); root.remove(); root = null; }
+  const el = root;
+  if (el) { await act(() => render(null, el)); el.remove(); root = null; }
 });
 
 describe("Voice settings", () => {

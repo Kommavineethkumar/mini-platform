@@ -39,18 +39,21 @@ function fakeHost(agent: boolean | null = true): Host {
 let root: HTMLElement | null = null;
 async function mount(state: Partial<VoiceSessionState>, raw: Record<string, unknown> = {}, agent: boolean | null = true) {
   voice.state = { ...emptyVoiceSession(), engineLabel: "On this device", ...state };
-  root = document.createElement("div");
-  document.body.append(root);
+  const el = document.createElement("div");
+  root = el;
+  document.body.append(el);
   const current = readSettings(raw);
-  await act(() => render(<Main host={fakeHost(agent)} settings={{ current }} />, root!));
+  await act(() => render(<Main host={fakeHost(agent)} settings={{ current }} />, el));
   await flush();
-  return root;
+  return el;
 }
 const buttonByText = (el: HTMLElement, text: string) => [...el.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 const tabs = (el: HTMLElement) => [...el.querySelectorAll('[role="tab"]')];
+const must = <T,>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("missing"); return v; };
 
 afterEach(async () => {
-  if (root) { await act(() => render(null, root!)); root.remove(); root = null; }
+  const el = root;
+  if (el) { await act(() => render(null, el)); el.remove(); root = null; }
 });
 
 describe("Live screen at rest", () => {
@@ -58,7 +61,7 @@ describe("Live screen at rest", () => {
     const el = await mount({});
     const lists = el.querySelectorAll('[role="tablist"]');
     expect(lists).toHaveLength(1);
-    expect(lists[0]!.getAttribute("aria-label")).toBe("Voice mode");
+    expect(must(lists[0]).getAttribute("aria-label")).toBe("Voice mode");
     expect(tabs(el).map((t) => t.textContent?.trim())).toEqual(["Talk to Mini", "Team debrief"]);
     expect(el.querySelectorAll('[aria-label="Voice settings"]')).toHaveLength(1);
     expect(el.querySelector('[aria-label="Voice status"]')).toBeNull();
@@ -81,14 +84,14 @@ describe("cards that point at one setting", () => {
   for (const inputDevice of ["usb-1", ""]) {
     it(`"Choose input device" opens More voice options on the device row (saved device: "${inputDevice}")`, async () => {
       const el = await mount({ phase: "error", face: "error", status: "No microphone", error: { kind: "mic_missing", message: "No microphone was found." } }, { inputDevice });
-      await act(() => buttonByText(el, "Choose input device")!.click());
+      await act(() => must(buttonByText(el, "Choose input device")).click());
       await flush();
       const fold = [...el.querySelectorAll<HTMLButtonElement>(".mini-disc-head")].find((b) => b.textContent?.includes("More voice options"));
       expect(fold?.getAttribute("aria-expanded")).toBe("true");
       const row = el.querySelector('[data-voice-row="device"]');
       expect(row).not.toBeNull();
-      expect(row!.closest("[hidden]")).toBeNull();
-      expect(row!.contains(document.activeElement)).toBe(true);
+      expect(must(row).closest("[hidden]")).toBeNull();
+      expect(must(row).contains(document.activeElement)).toBe(true);
     });
   }
 });
@@ -98,12 +101,12 @@ describe("Settings' Done", () => {
     const el = await mount({});
     await act(() => (tabs(el)[1] as HTMLElement).click());
     await flush();
-    expect(tabs(el)[1]!.getAttribute("aria-selected")).toBe("true");
-    await act(() => el.querySelector<HTMLButtonElement>('[aria-label="Voice settings"]')!.click());
+    expect(must(tabs(el)[1]).getAttribute("aria-selected")).toBe("true");
+    await act(() => must(el.querySelector<HTMLButtonElement>('[aria-label="Voice settings"]')).click());
     await flush();
     expect(tabs(el)).toHaveLength(0);
-    await act(() => buttonByText(el, "Done")!.click());
+    await act(() => must(buttonByText(el, "Done")).click());
     await flush();
-    expect(tabs(el)[1]!.getAttribute("aria-selected")).toBe("true");
+    expect(must(tabs(el)[1]).getAttribute("aria-selected")).toBe("true");
   });
 });
