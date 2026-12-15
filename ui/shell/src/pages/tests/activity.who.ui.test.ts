@@ -7,6 +7,7 @@ import type { ActivityEvent } from "@mini/types";
 import { api } from "../../api/client";
 import { ActivityPage } from "../activity";
 import type { PageProps } from "../common/shell";
+import { invalidateLoadCache } from "../common/hooks";
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
@@ -62,5 +63,30 @@ describe("Activity's Who filter, per agent (AGT-56)", () => {
     expect(who().value).toBe("ext:ag_cu");
     expect(shown()).toHaveLength(1);
     expect(shown()[0]).toContain("Cursor read a file");
+  });
+});
+
+describe("Activity's quiet head", () => {
+  const buttons = () => [...root.querySelectorAll("button")].map((b) => b.textContent?.trim());
+  it("says how long Mini keeps events in the line under the title and names the export plainly", async () => {
+    await mount();
+    expect(root.textContent).toContain("Mini keeps 90 days.");
+    expect(root.textContent).not.toContain("Kept 90 days");
+    const exp = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Export list");
+    expect(exp?.getAttribute("title")).toBe("Save the events shown as a JSON file");
+    expect(root.querySelectorAll(".card").length).toBeGreaterThan(0);
+  });
+
+  it("leaves the summary cards out while the log is empty", async () => {
+    invalidateLoadCache("activity:");
+    vi.spyOn(api, "activity").mockResolvedValue([]);
+    vi.spyOn(api, "activityStats").mockResolvedValue({ days: [], totals: {} });
+    vi.spyOn(api, "agents").mockResolvedValue([]);
+    const props = { navigate: vi.fn(), openApp: () => {}, toast: () => {}, params: {} } as unknown as PageProps;
+    act(() => { render(h(ActivityPage, props), root); });
+    await settle();
+    expect(root.textContent).not.toContain("Busiest weekday");
+    expect(root.textContent).not.toContain("No busy weekday yet");
+    expect(buttons()).toContain("Export list");
   });
 });

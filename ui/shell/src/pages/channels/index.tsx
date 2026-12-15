@@ -3,7 +3,7 @@ import { Button, ErrorNote, Field, Pill, Toggle } from "@mini/kit";
 import { api, type Channel, type ChannelAccount } from "../../api/client";
 import { useAction, useNow } from "../common/hooks";
 import { Code, ConfirmDialog, ErrorState, Loading } from "../common/ui";
-import { SectionHead, Setting, SettingGroup } from "../settings/SettingsUi";
+import { MoreOptions, SectionHead, Setting, SettingGroup } from "../settings/SettingsUi";
 import { useChannels } from "./useChannels";
 
 // Nothing here knows a platform: its name, the credentials it needs, how to get them, what it calls an account's id
@@ -141,12 +141,15 @@ function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: (
     {/* The error says to paste a new one: this is where. A platform with nothing to paste shows its setup steps until it runs. */}
     {usable && fields.length > 0 && channel.state === "error" && <div class="set-row" style={stacked}>{credentialFields}</div>}
     {usable && fields.length === 0 && channel.state !== "on" && setupHelp && <div class="set-row" style={stacked}>{setupHelp}</div>}
-    {/* A platform that delivers by webhook: what the owner pastes into the platform's own settings. */}
-    {usable && channel.webhook && <div class="set-row" style={stacked}>
-      <div class="hint">Give {channel.name} this callback URL and verify token, so messages can reach Mini. Keep both private.</div>
-      <Code copy>{channel.webhook.url}</Code>
-      <Code copy>{channel.webhook.verifyToken}</Code>
-    </div>}
+    {/* A platform that delivers by webhook: what the owner pastes into the platform's own settings. It is needed once, so it
+        waits under a fold that opens by itself until the channel is on. */}
+    {usable && channel.webhook && <MoreOptions name={`channel-${channel.id}-webhook`} summary={`What to paste into ${channel.name}'s settings`} open={channel.state !== "on"}>
+      <div class="set-row" style={stacked}>
+        <div class="hint">Give {channel.name} this callback URL and verify token, so messages can reach Mini. Keep both private.</div>
+        <Code copy>{channel.webhook.url}</Code>
+        <Code copy>{channel.webhook.verifyToken}</Code>
+      </div>
+    </MoreOptions>}
     {usable && <Setting id={`channel-${channel.id}-pair`} title="Connect your account"
       sub={channel.enabled ? "Make a one-time code, then send it to your bot from the account you want to connect." : `Turn ${channel.name} on to pair an account.`}
       control={<Button disabled={disabled || !channel.enabled} onClick={() => void pairUp()}>Pair an account</Button>} />}

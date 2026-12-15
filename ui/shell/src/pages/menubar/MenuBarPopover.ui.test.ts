@@ -56,6 +56,18 @@ describe("the menu bar popover", () => {
     expect(button("Customize…")).toBeUndefined();
   });
 
+  it("without a model, shows a count only above 0 and leaves Settings to the head's gear", async () => {
+    await show(null, snapshot({ pendingApprovals: 0, services: 2, routines: 0 }));
+    expect([...root.querySelectorAll(".mb-stat")].map((b) => b.getAttribute("aria-label"))).toEqual(["Running services: 2"]);
+    await show(null, snapshot({ pendingApprovals: 0, services: 0, routines: 0 }));
+    expect(root.querySelector(".mb-metrics")).toBeNull();
+    // What the tiles opened is still one press away: Open Mini and Background tasks; Settings is the gear in the head.
+    expect(button("Open Mini")).toBeDefined();
+    expect(text()).toContain("Background tasks");
+    expect(text()).not.toContain("Settings…");
+    expect(root.querySelector('.mb-head button[aria-label="Settings"]')).not.toBeNull();
+  });
+
   it("names Pause by what it does, in the tray menu's words", async () => {
     // crates/mini-desktop/src/background.rs: PAUSE_MINUTES = 60, tray item "Pause background work for 1 hour".
     expect(PAUSE_MINUTES).toBe(60);
