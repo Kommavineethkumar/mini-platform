@@ -155,16 +155,6 @@ pub(crate) enum CefUiCmd {
     },
 }
 
-/// Incoming zero-copy GPU frame wake signal delivered to the main thread.
-/// Actual latest `IOSurfaceRef` pointers per `page_key` are coalesced in `LATEST_FRAMES`
-/// so stale frames are released immediately with zero queueing lag.
-#[allow(dead_code)]
-pub(crate) struct CefGpuFrame {
-    pub page_key: u64,
-    pub surface_ptr: usize,
-    pub scale: f64,
-}
-
 /// Thread-safe handle registered with `mini_host::engines::Engines::set_cef_presenter`.
 pub(crate) struct DesktopCefPresenter {
     proxy: Mutex<EventLoopProxy<UserEvent>>,
@@ -254,7 +244,7 @@ mod crop;
 #[cfg(target_os = "macos")]
 pub(crate) mod mac_impl {
     use super::{
-        cef_modifiers, classify_cmd_shortcut, macos_vk, page_first_chord_packets, CefGpuFrame, CefTxMsg, CefUiCmd,
+        cef_modifiers, classify_cmd_shortcut, macos_vk, page_first_chord_packets, CefTxMsg, CefUiCmd,
         CmdChord, EVENTFLAG_LEFT_MOUSE_BUTTON, EVENTFLAG_RIGHT_MOUSE_BUTTON,
     };
     use mini_host::engines::cef::{
@@ -926,6 +916,8 @@ pub(crate) mod mac_impl {
         last_h: i32,
         visible: bool,
         scale: f64,
+        /// The scale the engine was last told; a change alone re-sends the resize.
+        sent_scale: f64,
         input_tx: Sender<CefTxMsg>,
     }
 
@@ -1041,11 +1033,16 @@ pub(crate) mod mac_impl {
                 Self::apply_bounds(s, bounds, radius, phase == PagePlacement::Slide);
                 Self::sync_visible_rect(id, s);
             }
-            let w = bounds.2.round().max(1.0) as i32;
-            let h = bounds.3.round().max(1.0) as i32;
-            if w != s.last_w || h != s.last_h {
+            // A zero or sliver pane (minimized, off-stage) keeps the engine at its last real size.
+            let Some((w, h)) = super::crop::engine_size(bounds.2, bounds.3) else { return };
+            // The window may have moved to a display with another backing scale (Stage Manager, a second monitor).
+            if let Some(scale) = s.view.window().and_then(|win| super::crop::usable_scale(win.backingScaleFactor())) {
+                s.scale = scale;
+            }
+            if super::crop::resize_needed((s.last_w, s.last_h, s.sent_scale), (w, h, s.scale)) {
                 s.last_w = w;
                 s.last_h = h;
+                s.sent_scale = s.scale;
                 let scale_x100 = (s.scale * 100.0).round() as i32;
                 let pkt = encode_bin_cmd(CEF_BIN_RESIZE, 0, 0, s.page_key, w, h, scale_x100, 0, 0);
                 let _ = s.input_tx.send(CefTxMsg::Bin(pkt));
@@ -1056,9 +1053,15 @@ pub(crate) mod mac_impl {
             match cmd {
                 CefUiCmd::ShellPainted { id, ticket } => self.shell_painted(&id, ticket),
                 CefUiCmd::Create { id, page_key, window, bounds, visible, scale, input_tx } => {
-                    let Some(w) = win.as_deref() else { return };
+                    let Some(w) = win.as_deref() else {
+                        tracing::warn!(%id, "cef surface: no window to mount in; not created");
+                        return;
+                    };
                     let Some(ns_win) = ns_window_of(w) else { return };
                     let Some(parent) = ns_win.contentView() else { return };
+                    // A second create for the same pane (a reloaded shell asking again) replaces the view; the old one
+                    // must not stay in the window, nor its layer and tables.
+                    self.remove_surface(&id, Some(page_key));
                     let (x, y, bw, bh) = appkit_rect(bounds, parent.bounds().size.height, parent.isFlipped());
                     let cls = cef_view_class();
                     let view: Retained<NSView> = unsafe {
@@ -1120,6 +1123,7 @@ pub(crate) mod mac_impl {
                         last_h: bounds.3.round().max(1.0) as i32,
                         visible,
                         scale,
+                        sent_scale: scale,
                         input_tx,
                     };
                     Self::sync_visible_rect(&id, &surf);
@@ -1129,8 +1133,10 @@ pub(crate) mod mac_impl {
                     let Some(s) = self.by_id.get_mut(&id) else { return };
                     s.reveal.cancel();
                     s.bounds = bounds;
-                    s.last_w = bounds.2.round().max(1.0) as i32;
-                    s.last_h = bounds.3.round().max(1.0) as i32;
+                    if let Some((w, h)) = super::crop::engine_size(bounds.2, bounds.3) {
+                        s.last_w = w;
+                        s.last_h = h;
+                    }
                     Self::apply_bounds(s, bounds, radius, false);
                     Self::sync_visible_rect(&id, s);
                 }
@@ -1149,22 +1155,24 @@ pub(crate) mod mac_impl {
                         Self::sync_visible_rect(&id, s);
                     }
                 }
-                CefUiCmd::Close { id } => {
-                    if let Some(s) = self.by_id.remove(&id) {
-                        visible_rects_map().lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
-                        ACTIVE_VIEWS.with_borrow_mut(|views| views.remove(&s.page_key));
-                        LOCAL_TARGETS.with(|cell| {
-                            cell.borrow_mut().remove(&((&*s.view as *const NSView) as usize));
-                        });
-                        latest_frames().lock().unwrap_or_else(|e| e.into_inner()).remove(&s.page_key);
-                        s.view.removeFromSuperview();
-                    }
-                }
+                CefUiCmd::Close { id } => self.remove_surface(&id, None),
             }
         }
 
-        pub fn present_frame(&mut self, _wake: CefGpuFrame) {
-            drain_frames_on_main_queue(std::ptr::null_mut());
+        /// Unmount pane `id` and drop every table entry that points at it. `keep_frames_of` is the page key a replacing
+        /// surface will take over: its not-yet-painted frame stays queued for the new view instead of being lost.
+        fn remove_surface(&mut self, id: &str, keep_frames_of: Option<u64>) {
+            if let Some(s) = self.by_id.remove(id) {
+                visible_rects_map().lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+                ACTIVE_VIEWS.with_borrow_mut(|views| views.remove(&s.page_key));
+                LOCAL_TARGETS.with(|cell| {
+                    cell.borrow_mut().remove(&((&*s.view as *const NSView) as usize));
+                });
+                if keep_frames_of != Some(s.page_key) {
+                    latest_frames().lock().unwrap_or_else(|e| e.into_inner()).remove(&s.page_key);
+                }
+                s.view.removeFromSuperview();
+            }
         }
     }
 
@@ -1182,7 +1190,7 @@ pub(crate) mod mac_impl {
 
 #[cfg(not(target_os = "macos"))]
 pub(crate) mod mac_impl {
-    use super::{CefGpuFrame, CefUiCmd};
+    use super::CefUiCmd;
     use tao::window::Window;
 
     #[derive(Default)]
@@ -1191,7 +1199,6 @@ pub(crate) mod mac_impl {
     impl CefViews {
         pub fn set_bounds_from_ipc(&mut self, _id: &str, _bounds: (f64, f64, f64, f64), _radius: f64, _phase: crate::ipc::PagePlacement) {}
         pub fn handle_cmd(&mut self, _cmd: CefUiCmd, _win: Option<std::rc::Rc<Window>>) {}
-        pub fn present_frame(&mut self, _frame: CefGpuFrame) {}
     }
 }
 

@@ -189,6 +189,11 @@ impl Native {
         let Some(w) = self.windows.get_mut(id) else { return };
         let size = w.window.inner_size().to_logical::<f64>(w.window.scale_factor());
         let logical = (size.width, size.height);
+        // A minimized, off-stage (Stage Manager) or mid-animation window reports a zero or sliver size. That is not a
+        // layout: keep the last real one, so the shell and its pages are not squeezed flat and then re-placed.
+        if !geometry::is_usable_window_size(logical.0, logical.1) {
+            return;
+        }
         let fs = Current::full_screen(&w.window);
         let prev_logical = w.last_logical_size;
         if prev_logical.is_some_and(|(pw, ph)| (pw - logical.0).abs() < 0.01 && (ph - logical.1).abs() < 0.01) && fs == w.full_screen {

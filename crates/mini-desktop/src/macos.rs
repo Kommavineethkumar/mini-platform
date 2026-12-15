@@ -197,7 +197,7 @@ define_class!(
         /// A window became covered or uncovered: the loop re-decides what it wakes up for.
         #[unsafe(method(miniOcclusionChanged:))]
         fn occlusion_changed(&self, _note: Option<&AnyObject>) {
-            self.post(UserEvent::Screen { activated: false });
+            self.post(UserEvent::Occlusion);
         }
 
         /// Reduce Transparency, Increase Contrast or another accessibility display option changed in System Settings.

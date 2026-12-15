@@ -14,6 +14,27 @@ pub(super) fn normalized(width: u32, height: u32, [x, y, w, h]: [i32; 4]) -> Opt
     Some([x as f64 / sw, y as f64 / sh, w as f64 / sw, h as f64 / sh])
 }
 
+/// Smallest edge (logical points) the engine is ever asked to render at. A pane squeezed below it is the window being
+/// minimized, moved off-stage (Stage Manager) or animated, not a layout: the engine keeps its last real size, so the
+/// page is not reflowed to a sliver and back (a flash, and a reload for pages that react to their size).
+const MIN_ENGINE_EDGE: f64 = 8.0;
+
+/// The size to give the engine for a pane of `w` x `h`, or `None` when the pane is too small to be a layout.
+pub(super) fn engine_size(w: f64, h: f64) -> Option<(i32, i32)> {
+    (w.is_finite() && h.is_finite() && w >= MIN_ENGINE_EDGE && h >= MIN_ENGINE_EDGE)
+        .then(|| (w.round() as i32, h.round() as i32))
+}
+
+/// A backing scale the engine can render at, or `None` for a degenerate reading (zero, negative, NaN).
+pub(super) fn usable_scale(scale: f64) -> Option<f64> {
+    (scale.is_finite() && scale > 0.0).then(|| scale.clamp(1.0, 4.0))
+}
+
+/// Whether the engine must hear about a pane again: its size changed, or only the display scale did.
+pub(super) fn resize_needed(sent: (i32, i32, f64), now: (i32, i32, f64)) -> bool {
+    sent.0 != now.0 || sent.1 != now.1 || (sent.2 - now.2).abs() > 0.005
+}
+
 /// Host origin and trailing anchor in host coordinates. Negative positions
 /// are possible when a pane is partially outside the window.
 pub(super) fn horizontal_host(left: f64, width: f64) -> (f64, f64) {
@@ -180,7 +201,31 @@ impl Presentation {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn scale_only_change_resizes_the_engine() {
+        assert!(!super::resize_needed((800, 600, 2.0), (800, 600, 2.0)));
+        assert!(super::resize_needed((800, 600, 2.0), (800, 600, 1.0)));
+        assert!(super::resize_needed((800, 600, 2.0), (801, 600, 2.0)));
+    }
+
+    #[test]
+    fn degenerate_scales_are_ignored() {
+        assert_eq!(super::usable_scale(0.0), None);
+        assert_eq!(super::usable_scale(f64::NAN), None);
+        assert_eq!(super::usable_scale(-2.0), None);
+        assert_eq!(super::usable_scale(2.0), Some(2.0));
+        assert_eq!(super::usable_scale(9.0), Some(4.0));
+    }
+
     use super::*;
+
+    #[test]
+    fn slivers_and_zero_panes_never_reach_the_engine() {
+        assert_eq!(engine_size(0.0, 0.0), None);
+        assert_eq!(engine_size(800.0, 3.0), None);
+        assert_eq!(engine_size(f64::NAN, 600.0), None);
+        assert_eq!(engine_size(800.4, 600.6), Some((800, 601)));
+    }
 
     #[test]
     fn host_stays_fixed_and_page_and_pointer_share_the_same_origin() {

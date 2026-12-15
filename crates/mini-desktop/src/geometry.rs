@@ -59,6 +59,15 @@ impl Viewport {
     }
 }
 
+/// Smallest window edge (logical points) that counts as a real layout. Below it the window is minimized, off-stage
+/// (Stage Manager) or mid-animation, and its size must not reach the shell or the pages.
+pub const MIN_WINDOW_EDGE: f64 = 32.0;
+
+/// Whether a window of this logical size is worth laying the shell out in.
+pub fn is_usable_window_size(w: f64, h: f64) -> bool {
+    w.is_finite() && h.is_finite() && w >= MIN_WINDOW_EDGE && h >= MIN_WINDOW_EDGE
+}
+
 /// Snap a logical rect to whole device pixels at `scale` (backing scale factor): each edge is rounded,
 /// so neighbouring rects never overlap or leave a hairline gap, and sizes are never negative.
 pub fn snap(b: Bounds, scale: f64) -> Bounds {
@@ -140,6 +149,15 @@ pub(crate) fn window_button_origins(bar_h: f64, flipped: bool, heights: [f64; 3]
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn zero_and_sliver_window_sizes_are_not_layouts() {
+        assert!(!is_usable_window_size(0.0, 0.0));
+        assert!(!is_usable_window_size(1280.0, 0.0));
+        assert!(!is_usable_window_size(12.0, 800.0));
+        assert!(!is_usable_window_size(f64::NAN, 800.0));
+        assert!(is_usable_window_size(480.0, 320.0));
+    }
+
     use super::*;
 
     fn b(x: f64, y: f64, w: f64, h: f64) -> Bounds {

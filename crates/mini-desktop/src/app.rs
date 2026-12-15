@@ -287,10 +287,13 @@ pub(crate) enum UserEvent {
     NoticeClicked(String, serde_json::Value),
     /// The environment a clicked notice needed opened (no window was on it): `.0` is the notice's `open`.
     NoticeOpened(serde_json::Value, Result<mini_host::environments::Opened, mini_host::environments::BindError>),
-    /// macOS: a window was covered or uncovered, or (`activated`) Mini became the active app. Only wakes the loop so
-    /// it re-decides its timers; an activation also looks at the clipboard.
+    /// macOS: Mini became the active app (`activated`). Looks at the clipboard once.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Screen { activated: bool },
+    /// macOS: a window was covered, uncovered or moved off-stage (Stage Manager). It only wakes the loop; no surface is
+    /// closed, no shell is reloaded and the last CEF frame stays on its layer.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    Occlusion,
     /// macOS: an accessibility display option (Reduce Transparency, Increase Contrast) changed in System Settings, or
     /// Low Power Mode went on or off.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -305,9 +308,6 @@ pub(crate) enum UserEvent {
     CefCmd(crate::cef_surface::CefUiCmd),
     #[cfg(target_os = "macos")]
     CefPrepared(String, u32),
-    /// Zero-copy GPU IOSurface frame delivered from MiniCefHelper at 120Hz.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    CefFrame(crate::cef_surface::CefGpuFrame),
     Quit,
 }
 
@@ -1474,6 +1474,9 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                     native.poll_clipboard_now();
                 }
             }
+            Event::UserEvent(UserEvent::Occlusion) => {
+                tracing::debug!("a window was covered or uncovered; nothing is closed or reloaded");
+            }
             #[cfg(target_os = "macos")]
             Event::UserEvent(UserEvent::CefPrepared(window, ticket)) => {
                 native.run_in_shell_of(&window, &format!("window.dispatchEvent(new CustomEvent('mini:cef-prepared',{{detail:{ticket}}}))"));
@@ -1493,9 +1496,6 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                     _ => None,
                 };
                 cef_views.handle_cmd(cmd, win);
-            }
-            Event::UserEvent(UserEvent::CefFrame(frame)) => {
-                cef_views.present_frame(frame);
             }
             Event::UserEvent(UserEvent::Quit) | Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 menu.update_badge(|| None);
