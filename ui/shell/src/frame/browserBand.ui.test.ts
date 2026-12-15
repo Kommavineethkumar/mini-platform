@@ -85,7 +85,10 @@ it("takes the title's place with a domain pill, and keeps the page items beside 
   expect(q(".topband .tb-title.solo")).toBeNull();
   expect(must(q(".bb-pill .bb-t")).textContent).toBe("github.com");
   expect(must(q('[aria-label="Back"]')).hasAttribute("disabled")).toBe(false);
-  expect(must(q('[aria-label="Forward"]')).hasAttribute("disabled")).toBe(true);
+  // Forward shows only when there is somewhere to go.
+  expect(q('[aria-label="Forward"]')).toBeNull();
+  publish("b1", state({ canForward: true }));
+  expect(must(q('[aria-label="Forward"]')).hasAttribute("disabled")).toBe(false);
   // Items placed in the band show; the menu's items and the ones with nothing to say do not.
   expect([...root.querySelectorAll<HTMLElement>(".bb-right [data-item]")].map((b) => b.dataset.item)).toEqual(["bookmark"]);
   expect(q(".tb-center")).not.toBeNull(); // Mini | Voice stays in the middle
@@ -213,7 +216,7 @@ it("hides the pane-count buttons where only one pane can exist, and keeps them w
 
 it("narrows in steps: Forward leaves first, then the band lets go below 720 px", () => {
   show({ mode: 1, items: [web] });
-  publish("b1");
+  publish("b1", state({ canForward: true }));
   expect(q('[aria-label="Forward"]')).not.toBeNull();
   act(() => { winW.value = 900; });
   expect(q('[aria-label="Forward"]')).toBeNull(); // compact: Forward is in More
@@ -512,10 +515,16 @@ it("control budget: at rest the band keeps at most six controls around the addre
   publish("b1");
   const controls = [...root.querySelectorAll<HTMLElement>(".bb-left button, .bb-right button")].filter((b) => !b.closest(".bb-pill"));
   const names = controls.map((b) => b.getAttribute("aria-label") ?? b.textContent ?? "");
-  expect(names).toEqual(["Back", "Forward", "Reload", "Bookmark this page", "More"]);
+  // Forward only when it can go; the bookmark is in the DOM and the tab order but waits at rest until hover, focus or a bookmark.
+  expect(names).toEqual(["Back", "Reload", "Bookmark this page", "More"]);
+  expect(must(q('[data-item="bookmark"]')).getAttribute("data-rest")).toBe("hover");
+  expect(must(q(".bb-right")).hasAttribute("data-rest-scope")).toBe(true);
   expect(controls.length).toBeLessThanOrEqual(6);
   expect(q(".bb-pill")).not.toBeNull();
   expect(controls.some((b) => /^More/.test(b.getAttribute("aria-label") ?? ""))).toBe(true);
+  // A bookmarked page keeps its lit star in view.
+  publish("b1", state({ items: [{ id: "bookmark", title: "Edit bookmark", icon: "star", default: "band", active: true }] }));
+  expect(must(q('[data-item="bookmark"]')).hasAttribute("data-rest")).toBe(false);
 });
 
 it("⌘L from the app opens the address field", () => {

@@ -19,6 +19,7 @@ import { popOut, openBeside } from "../state/store";
 import type { ViewItem } from "../state/layout";
 import { sidebarCommand } from "./sidebar/commands";
 import { sidebarGlidingIn, sidebarGlidingOut, sidebarSliding } from "./sidebarSlide";
+import { MENU_BUDGET, MORE_LABEL, folds, useMoreFold } from "./menuFold";
 import "./browserBand.css";
 
 // ---------------------------------------------------------------- room
@@ -236,6 +237,11 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all", 
   // The lock is a warning, not a badge: it appears only when the connection is not secure.
   const showLock = !blank && s.security === "insecure" && !s.private;
   const title = !iconOnly && !blank && pillW >= TITLE_MIN_W ? s.title : undefined;
+  // The pill keeps one mark, the first that applies: not secure (the lock) or private, then an agent at the wheel, then an engine
+  // other than the person's default (the app only names one then). The others are said in the pill's tooltip.
+  const engine = s.engine && !lens ? s.engine : undefined;
+  const mark = iconOnly || showLock ? null : s.private ? "private" : s.agent ? "agent" : engine && pillW > 200 ? "engine" : null;
+  const unsaid = [s.private && mark !== "private" && "Private", s.agent && mark !== "agent" && "Agent", engine && mark !== "engine" && `Opened in ${engine}`].filter(Boolean);
   const indicator = <Icon name={secIcon(s)} size={14} />;
   return (
     <>
@@ -243,7 +249,8 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all", 
         {part !== "address" && (
           <>
             <IconButton icon="left" size={18} label="Back" onClick={() => press(view, "back")} disabled={!s.web || !s.canBack} />
-            {forward && <IconButton icon="right" size={18} label="Forward" onClick={() => press(view, "forward")} disabled={!s.web || !s.canForward} />}
+            {/* Forward only when there is somewhere to go: a greyed-out button says nothing. */}
+            {forward && s.web && s.canForward && <IconButton icon="right" size={18} label="Forward" onClick={() => press(view, "forward")} />}
             {fit?.reload !== false && <ReloadButton key={viewTabKey} view={view} />}
           </>
         )}
@@ -253,13 +260,13 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all", 
                 {indicator}
               </button>
             : null}
-          <button type="button" class="bb-text" aria-label={`Address: ${label}${s.title && !blank ? `, ${s.title}` : ""}. Search or type an address`} aria-haspopup="dialog" aria-expanded={open} title={s.url || undefined} onClick={() => setOpen(true)}>
+          <button type="button" class="bb-text" aria-label={`Address: ${label}${s.title && !blank ? `, ${s.title}` : ""}. Search or type an address`} aria-haspopup="dialog" aria-expanded={open} title={[s.url, ...unsaid].filter(Boolean).join(" · ") || undefined} onClick={() => setOpen(true)}>
             {!showLock && (blank || s.private || iconOnly) && <span class="bb-ic" aria-hidden="true">{indicator}</span>}
             {!iconOnly && <span class={`bb-t${blank ? " ph" : ""}`}>{label}</span>}
             {title && <><span class="bb-rule" aria-hidden="true" /><span class="bb-title">{title}</span></>}
-            {!iconOnly && s.private && <Chip size="sm" tone="private" class="bb-tag">Private</Chip>}
-            {!iconOnly && s.agent && <Chip size="sm" tone="agent" icon="agent" class="bb-tag">Agent</Chip>}
-            {!iconOnly && s.engine && !lens && pillW > 200 && <Chip size="sm" class="bb-tag" title={`Opened in ${s.engine}`}>{s.engine}</Chip>}
+            {mark === "private" && <Chip size="sm" tone="private" class="bb-tag">Private</Chip>}
+            {mark === "agent" && <Chip size="sm" tone="agent" icon="agent" class="bb-tag">Agent</Chip>}
+            {mark === "engine" && <Chip size="sm" class="bb-tag" title={`Opened in ${engine}`}>{engine}</Chip>}
           </button>
           <LensMark view={view} named={!iconOnly && pillW > 200} />
         </div>}
@@ -602,12 +609,17 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
 
 // ---------------------------------------------------------------- the right: page items, tabs, more
 
+/** The bookmark star waits at rest (it shows on hover or focus of the page items or the pill, browserBand.css) until the page is
+ *  bookmarked: then it stays, lit. */
+const BOOKMARK_ITEM = "bookmark";
+
 function ItemButton({ view, it }: { view: BandView; it: ToolbarItem }) {
   const { anchor, tip } = useTooltip({ label: it.title, shortcut: it.shortcut, disabled: it.disabled });
   if (!it.shortcut) delete anchor["aria-describedby"];
   return (
     <span class="bb-it">
       <button type="button" class={`ib bb-btn${it.text ? " chip" : ""}${it.active ? " on" : ""}${it.hollow ? " hollow" : ""}`} aria-label={it.title} aria-pressed={it.active ? "true" : undefined} {...anchor} disabled={it.disabled} data-item={it.id}
+        data-rest={it.id === BOOKMARK_ITEM && !it.active ? "hover" : undefined}
         onClick={(e) => press(view, it.id, e.currentTarget as Element)}>
         <Icon name={it.icon} size={it.text ? 12 : 18} />
         {it.text && <span class="num">{it.text}</span>}
@@ -618,16 +630,38 @@ function ItemButton({ view, it }: { view: BandView; it: ToolbarItem }) {
   );
 }
 
+/** After More…, the keyboard lands on the first row it showed, never on the page (the More… row itself is gone). Put the returned
+ *  ref on an empty marker just before the rows More… showed. */
+function useLandAfterMore(revealed: boolean) {
+  const mark = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (!revealed) return;
+    for (let e = mark.current?.nextElementSibling; e; e = e.nextElementSibling) {
+      const row = e.getAttribute("role") === "menuitem" ? e : e.querySelector('[role="menuitem"]');
+      if (row instanceof HTMLElement && !row.hasAttribute("disabled")) { row.focus({ preventScroll: true }); return; }
+    }
+  }, [revealed]);
+  return mark;
+}
+
+/** How many tabs the Tabs menu lists before More…. */
+const TAB_ROWS = 10;
+
 function TabChipMenu({ view, at, onClose }: { view: BandView; at: { x: number; y: number }; onClose: () => void }) {
   const rows = entries.value.filter((e) => e.appId === view.appId && e.kind === "tab");
+  const [all, reveal] = useMoreFold();
+  const mark = useLandAfterMore(all);
+  const folded = !all && folds(TAB_ROWS, rows.length - TAB_ROWS);
+  const tab = (e: (typeof rows)[number]) => (
+    <div key={e.id} class="bb-tab">
+      <MenuItem icon={e.state?.agent ? "agent" : "globe"} check={!!e.state?.active} sub={e.subtitle} onClick={() => { onClose(); void sidebarCommand(e, "activate"); }}>{e.title}</MenuItem>
+    </div>
+  );
   return (
     <Popover x={at.x} y={at.y} width={300} label="Tabs" onClose={onClose}>
       <div class="bb-tabs">
-        {rows.map((e) => (
-          <div key={e.id} class="bb-tab">
-            <MenuItem icon={e.state?.agent ? "agent" : "globe"} check={!!e.state?.active} sub={e.subtitle} onClick={() => { onClose(); void sidebarCommand(e, "activate"); }}>{e.title}</MenuItem>
-          </div>
-        ))}
+        {rows.slice(0, TAB_ROWS).map(tab)}
+        {folded ? <MenuItem icon="more" onClick={reveal}>{MORE_LABEL}</MenuItem> : <><span ref={mark} hidden />{rows.slice(TAB_ROWS).map(tab)}</>}
       </div>
       <MenuSep />
       <MenuItem icon="plus" shortcut={formatShortcut("Mod+T")} onClick={() => { onClose(); press(view, "menu:newTab"); }}>New tab</MenuItem>
@@ -674,6 +708,38 @@ function Entry({ e, view, anchor, close }: { e: ToolbarMenuEntry; view: BandView
   return <MenuItem icon={e.icon} shortcut={e.shortcut ? formatShortcut(e.shortcut) : undefined} sub={e.sub} danger={e.danger} disabled={e.disabled} onClick={() => { close(); press(view, e.id, anchor); }}>{e.label}</MenuItem>;
 }
 
+/** How many page items the band shows at rest beside the bookmark: the one that applies most. */
+const PAGE_ITEMS_AT_REST = 1;
+/** Which page item applies most: something in progress, then something unseen, then something on, then something with a passing
+ *  word (Reader ready, a zoom other than 100%), then the rest; ties keep the person's order. */
+const urgency = (it: ToolbarItem) => (it.dot === "busy" ? 0 : it.dot ? 1 : it.active ? 2 : it.live !== undefined ? 3 : 4);
+
+/**
+ * The page items the band keeps at rest, and the ones it moves to More (under "This page"). The bookmark keeps its own rule
+ * (BOOKMARK_ITEM), and an item the person put in the top bar themselves (`chosen`, from Customize toolbar) always stays.
+ */
+export function capPageItems(shown: readonly ToolbarItem[], chosen: ReadonlySet<string>): { shown: ToolbarItem[]; moved: ToolbarItem[] } {
+  const free = (it: ToolbarItem) => it.id === BOOKMARK_ITEM || chosen.has(it.id);
+  const keep = new Set([...shown].filter((it) => !free(it)).sort((a, b) => urgency(a) - urgency(b)).slice(0, PAGE_ITEMS_AT_REST));
+  return { shown: shown.filter((it) => free(it) || keep.has(it)), moved: shown.filter((it) => !free(it) && !keep.has(it)) };
+}
+
+const isRow = (e: ToolbarMenuEntry) => e.kind !== "sep" && e.kind !== "title";
+
+/** The app's menu as More lists it: no separator at either end or twice in a row, and no heading left without a row under it. */
+export function tidyMenu(list: readonly ToolbarMenuEntry[]): ToolbarMenuEntry[] {
+  const out: ToolbarMenuEntry[] = [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    const e = list[i], next = out[0];
+    if (!e) continue;
+    if (e.kind === "sep" && (!next || next.kind === "sep")) continue;
+    if (e.kind === "title" && (!next || !isRow(next))) continue;
+    out.unshift(e);
+  }
+  while (out[0]?.kind === "sep") out.shift();
+  return out;
+}
+
 /** `pane`: the view when it is alone on the stage, so its pane has no header and its own controls (pop out, view options) live in More. */
 export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: BandFit | null; hidden: boolean; pane: ViewItem | null }) {
   const s = view.state;
@@ -684,16 +750,46 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const [customize, setCustomize] = useState(false);
   const [viewMenu, setViewMenu] = useState<{ x: number; y: number } | null>(null);
+  const [all, reveal] = useMoreFold(!!at);
+  const mark = useLandAfterMore(all);
   if (!placed) return null;
-  const shown = fit?.shown ?? placed.band;
-  const overflow = [...(fit?.overflow ?? []), ...placed.menu];
+  const chosen = new Set(placed.all.filter((it) => it.placement === "band" && it.default !== "band").map((it) => it.id));
+  const { shown, moved } = capPageItems(fit?.shown ?? placed.band, chosen);
+  // More, in one order (docs/dev/SIMPLE_FIRST.md): the navigation the strip had no room for, the page items that wait here ("This
+  // page"), the items placed in the menu, then the app's own menu up to the budget, then More… for the rest in place. A row that
+  // cannot be pressed now is left out, and a row the menu already lists is not listed twice.
+  const page = [...moved, ...(fit?.overflow ?? [])].filter((it) => !it.disabled);
+  const items = placed.menu.filter((it) => !it.disabled);
   const hiddenNav = navInMenu(fit ?? null);
-  const forwardInMenu = hiddenNav.includes("forward");
-  const reloadInMenu = hiddenNav.includes("reload");
+  const forwardInMenu = hiddenNav.includes("forward") && s.web && s.canForward;
+  const reloadInMenu = hiddenNav.includes("reload") && s.web;
+  const listed = new Set([...page, ...items].map((it) => it.id));
+  const menu = tidyMenu(s.menu.filter((e) => {
+    if (e.disabled) return false;
+    if (e.kind) return true;
+    if (listed.has(e.id)) return false;
+    listed.add(e.id);
+    return true;
+  }));
+  const lead = Number(forwardInMenu) + Number(reloadInMenu) + page.length + items.length;
+  const menuRows = menu.filter(isRow).length;
+  const tail = 1 + (pane ? 3 : 0); // Customize toolbar…, and a lone pane's own three rows
+  const room = Math.min(menuRows, Math.max(0, MENU_BUDGET - 1 - lead));
+  const fits = !folds(lead + room, menuRows - room + tail);
+  // Where More… cuts the app's menu: after its first `room` rows (a heading or separator just before the cut goes with the rest).
+  let cut = menu.length;
+  if (!fits) for (let i = 0, n = 0; i < menu.length; i++) { const e = menu[i]; if (e && isRow(e) && ++n > room) { cut = i; break; } }
+  const folded = !fits && !all;
+  const head = folded ? tidyMenu(menu.slice(0, cut)) : menu;
   const close = () => setAt(null);
+  const itemRow = (it: ToolbarItem) => (
+    <MenuItem key={it.id} icon={it.icon} check={it.active} sub={it.text} shortcut={it.shortcut ? formatShortcut(it.shortcut) : undefined} onClick={() => { close(); press(view, it.id, more.current); }}>{it.title}</MenuItem>
+  );
+  const menuNodes = head.map((e) => <Entry key={e.id} e={e} view={view} anchor={more.current} close={close} />);
+  if (!fits && !folded) menuNodes.splice(cut, 0, <span key="bb-more-mark" ref={mark} hidden />);
   return (
     <>
-      <div class="bb-right nodrag" role="toolbar" aria-label="Page" data-testid="band-items" aria-hidden={hidden ? "true" : undefined} {...({ inert: hidden } as object)}>
+      <div class="bb-right nodrag" role="toolbar" aria-label="Page" data-testid="band-items" data-rest-scope="" aria-hidden={hidden ? "true" : undefined} {...({ inert: hidden } as object)}>
         {shown.map((it) => <ItemButton key={it.id} view={view} it={it} />)}
         {view.tabChip && <TabChip view={view} />}
         <button {...anchor} ref={(el) => { more.current = el; anchor.ref(el); }} type="button" class="ib bb-btn" aria-label="More" aria-haspopup="menu" aria-expanded={!!at} data-testid="band-more"
@@ -704,21 +800,26 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
       </div>
       {at && (
         <Popover x={at.x} y={at.y} width={260} label="More" onClose={close}>
-          {forwardInMenu && <MenuItem icon="right" disabled={!s.web || !s.canForward} onClick={() => { close(); press(view, "forward"); }}>Forward</MenuItem>}
-          {reloadInMenu && <MenuItem icon={s.loading ? "x" : "refresh"} disabled={!s.web} onClick={() => { close(); press(view, s.loading ? "stop" : "reload"); }}>{s.loading ? "Stop loading" : "Reload"}</MenuItem>}
-          {overflow.map((it) => (
-            <MenuItem key={it.id} icon={it.icon} check={it.active} sub={it.text} disabled={it.disabled} shortcut={it.shortcut ? formatShortcut(it.shortcut) : undefined} onClick={() => { close(); press(view, it.id, more.current); }}>{it.title}</MenuItem>
-          ))}
-          {(hiddenNav.length > 0 || overflow.length > 0) && s.menu.length > 0 && <MenuSep />}
-          {s.menu.map((e) => <Entry key={e.id} e={e} view={view} anchor={more.current} close={close} />)}
-          <MenuSep />
-          <MenuItem icon="gear" onClick={() => { close(); setCustomize(true); }}>Customize toolbar…</MenuItem>
-          {pane && (
+          {forwardInMenu && <MenuItem icon="right" onClick={() => { close(); press(view, "forward"); }}>Forward</MenuItem>}
+          {reloadInMenu && <MenuItem icon={s.loading ? "x" : "refresh"} onClick={() => { close(); press(view, s.loading ? "stop" : "reload"); }}>{s.loading ? "Stop loading" : "Reload"}</MenuItem>}
+          {page.length > 0 && <div class="sec-title">This page</div>}
+          {page.map(itemRow)}
+          {page.length > 0 && items.length > 0 && <MenuSep />}
+          {items.map(itemRow)}
+          {lead > 0 && head.length > 0 && <MenuSep />}
+          {menuNodes}
+          {folded ? <MenuItem icon="more" onClick={reveal}>{MORE_LABEL}</MenuItem> : (
             <>
               <MenuSep />
-              <MenuItem icon="popout" onClick={() => { close(); popOut({ appId: pane.appId, viewId: pane.viewId, params: pane.params }); }}>Open in new window</MenuItem>
-              <MenuItem icon="beside" onClick={() => { close(); openBeside(pane.id); }}>Open beside</MenuItem>
-              <MenuItem icon="more" onClick={() => { const at0 = at; close(); setViewMenu({ x: at0?.x ?? 8, y: at0?.y ?? 52 }); }}>View options…</MenuItem>
+              <MenuItem icon="gear" onClick={() => { close(); setCustomize(true); }}>Customize toolbar…</MenuItem>
+              {pane && (
+                <>
+                  <MenuSep />
+                  <MenuItem icon="popout" onClick={() => { close(); popOut({ appId: pane.appId, viewId: pane.viewId, params: pane.params }); }}>Open in new window</MenuItem>
+                  <MenuItem icon="beside" onClick={() => { close(); openBeside(pane.id); }}>Open beside</MenuItem>
+                  <MenuItem icon="more" onClick={() => { const at0 = at; close(); setViewMenu({ x: at0?.x ?? 8, y: at0?.y ?? 52 }); }}>View options…</MenuItem>
+                </>
+              )}
             </>
           )}
         </Popover>

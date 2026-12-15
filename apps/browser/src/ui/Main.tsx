@@ -20,7 +20,7 @@ import { isVisible, iframeRect, mini, onSidebar, onSlot, sidebarGuess, standalon
 import { READER_JUMP_MS, readerJump } from "../highlights";
 import { acceptEngine, alwaysEngine, anchorIn, cover, control, declineEngine, engineInfoOfTab, evalIn, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, mode, onFrameLoad, onShellRect, pages, pageStill, navigate, retryPage, scheduleBounds, setContainer, startPageEffects, takePage, useBuiltIn, visible, owners } from "../pages";
 import { badgeFor, shortName, siteOf, usable } from "../engines/model";
-import { automationOf, engineById, engines as engineList, engineBusy } from "../engines/registry";
+import { automationOf, currentEngine, engineById, engines as engineList, engineBusy } from "../engines/registry";
 import { reportsUnsupported } from "../core/automation";
 import { accessRequests } from "../access";
 import { quietToast } from "../live";
@@ -364,7 +364,7 @@ export function Main() {
   const blockedInfo = activeBlocked.value;
   const covered = !!internal || !!rd;
   const engInfo = activeEngine.value;
-  const badge = web ? badgeFor(engInfo) : null;
+  const badge = web ? badgeFor(engInfo, currentEngine.value) : null;
   // Labs, Engine as a lens: the colour ring on the address for a web page (browse.html#engine-lens).
   const lens = lensOn.value && web && tab ? lensView(tab) : undefined;
   // The switch turned off (or the page stopped being a web page) while the lens is open: close it rather than leave it hanging, and

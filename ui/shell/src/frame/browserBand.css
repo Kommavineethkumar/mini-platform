@@ -75,6 +75,13 @@
 .bb-pill:hover .bb-title { color: var(--bb-ink); }
 .bb-ic { display: inline-flex; flex: none; color: var(--bb-ink-muted); }
 .bb-tag { flex: none; }
+/* The pill's one mark is quiet: a plain chip (the engine) takes the band's muted ink; Private and Agent keep their tones. */
+.bb-pill .bb-tag:not([data-tone]) { color: var(--bb-ink-muted); }
+/* The bookmark star waits at rest (data-rest, quiet.css) and shows on hover or focus of the page items; the pill sits apart from it,
+   so pointing at the pill shows it too. */
+:is(.topband, .frame-field):has(.bb-pill:hover) .bb-right [data-rest="hover"] { opacity: 1; }
+/* Where it cannot be pressed (a built-in page) it does not show at all, rather than greyed out. */
+.bb-right .ib[data-rest="hover"]:disabled { visibility: hidden; }
 /* The pill wears the address button's ring, for the keyboard only (a press with the mouse opens the address field instead); the lock
    inside it rings on its own, so the two can be told apart. */
 .bb-pill:has(.bb-text:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 1px; }

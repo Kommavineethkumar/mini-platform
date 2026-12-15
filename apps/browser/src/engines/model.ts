@@ -255,9 +255,10 @@ export function engineActions(tab: { id: string; url: string; private: boolean; 
   return out;
 }
 
-/** A small badge on the toolbar when the page is not in Built-in. */
-export function badgeFor(engine: EngineInfo | undefined): { label: string; title: string } | null {
-  if (!engine || engine.builtIn) return null;
+/** A small badge on the toolbar when the page is not in Built-in, and only when it differs from the person's default engine
+ *  (`defaultId`, what Settings › Browser engine picks): a tab in the engine every page opens in has nothing to point out. */
+export function badgeFor(engine: EngineInfo | undefined, defaultId?: string): { label: string; title: string } | null {
+  if (!engine || engine.builtIn || engine.id === defaultId) return null;
   return { label: shortName(engine), title: `This tab is in ${shortName(engine)}${engine.version ? ` ${engine.version.split(".")[0]}` : ""}` };
 }
 

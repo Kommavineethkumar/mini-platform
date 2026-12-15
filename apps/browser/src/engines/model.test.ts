@@ -71,6 +71,12 @@ describe("engine list", () => {
     expect(badgeFor(undefined)).toBeNull();
     expect(badgeFor(chr)).toEqual({ label: "Chromium", title: "This tab is in Chromium 157" });
   });
+  it("badges a tab only when its engine differs from the person's default engine", () => {
+    expect(badgeFor(chr, chr.id)).toBeNull();
+    expect(badgeFor(chr, sys.id)).toEqual({ label: "Chromium", title: "This tab is in Chromium 157" });
+    expect(badgeFor(wk, chr.id)?.label).toBe("WebKit");
+    expect(badgeFor(sys, chr.id)).toBeNull();
+  });
 });
 
 describe("site rules", () => {
