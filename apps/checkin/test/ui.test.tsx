@@ -30,6 +30,13 @@ if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {}
 const host = document.createElement("div"); document.body.append(host);
 const realParent = Object.getOwnPropertyDescriptor(window, "parent");
 const hostInShell = (on: boolean) => Object.defineProperty(window, "parent", { configurable: true, get: () => (on ? ({} as Window) : window) });
+// The composer's other ways to draft sit in its More (⋯) menu, which portals outside `host`.
+const openMore = () => { if (!document.querySelector('[role="menuitem"]')) host.querySelector<HTMLButtonElement>('[aria-label="More"]')?.click(); };
+const menuItem = (text: string) => {
+  const found = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent?.trim() === text);
+  if (!found) throw new Error(`Missing menu item: ${text}`);
+  return found;
+};
 afterEach(() => { render(null, host); mocks.store.clear(); mocks.portalRequest.mockReset(); mocks.beforeGet.mockReset(); mocks.afterMilestoneSet.mockReset(); vi.clearAllMocks(); if (realParent) Object.defineProperty(window, "parent", realParent); else hostInShell(false); });
 it("drafts and hands the live text to the Agent", async () => {
   await act(async () => { render(<App />, host); });
@@ -38,7 +45,8 @@ it("drafts and hands the live text to the Agent", async () => {
   await act(async () => { button("Draft from my tasks").click(); });
   for (let i = 0; i < 5; i++) await act(async () => { await Promise.resolve(); });
   expect(host.querySelector("textarea")?.value).toContain("Done work");
-  await act(async () => { button("Ask Agent to refine").click(); });
+  await act(() => openMore());
+  await act(async () => { menuItem("Ask Agent to refine").click(); });
   expect(mocks.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.agent", params: expect.objectContaining({ prompt: expect.stringContaining("Done work"), send: false, source: "checkin" }) }));
 });
 
@@ -271,7 +279,8 @@ it("ignores pulled draft sources that arrive after a workspace switch", async ()
   let finish!: (value: typeof board) => void;
   mocks.call.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   const button = (text: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
-  await act(() => button("Pull from sources").click());
+  await act(() => openMore());
+  await act(() => menuItem("Pick what to include").click());
   await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
 
   await act(() => { listeners.get("context")?.({ workspace: "local:two" }); });
@@ -282,12 +291,13 @@ it("ignores pulled draft sources that arrive after a workspace switch", async ()
   });
 
   await act(async () => { finish({ ...board, tasks: [{ ...board.tasks[0]!, title: "Previous workspace source" }] }); });
-  await vi.waitFor(() => expect(button("Pull from sources").disabled).toBe(false));
+  await vi.waitFor(() => expect(button("Draft from my tasks").disabled).toBe(false));
   expect(host.querySelector('[aria-label="Draft sources"]')).toBeNull();
   expect(host.textContent).not.toContain("Previous workspace source");
   expect(completed.value).toBe("New workspace draft");
 
-  await act(() => button("Pull from sources").click());
+  await act(() => openMore());
+  await act(() => menuItem("Pick what to include").click());
   await vi.waitFor(() => expect(host.querySelector('[aria-label="Draft sources"]')?.textContent).toContain("Done work"));
   expect(host.textContent).not.toContain("Previous workspace source");
   expect(completed.value).toBe("New workspace draft");
@@ -599,18 +609,14 @@ it("hands off the latest check-in draft and ignores the old button on workspace 
     if (!input) throw new Error("Missing check-in input");
     return input;
   };
-  const handoff = () => {
-    const action = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Ask Agent to refine");
-    if (!action) throw new Error("Missing Agent handoff");
-    return action;
-  };
   const type = (text: string) => {
     const input = field();
     input.value = text;
     input.dispatchEvent(new Event("input", { bubbles: true }));
   };
   await act(() => type("Old draft"));
-  const old = handoff();
+  await act(() => openMore());
+  const old = menuItem("Ask Agent to refine");
   await act(() => { type("Final draft"); old.click(); });
   expect(mocks.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     app: "dev.mini.agent",
@@ -619,7 +625,9 @@ it("hands off the latest check-in draft and ignores the old button on workspace 
   mocks.openView.mockClear();
   await act(() => { listeners.get("context")?.({ workspace: "local:next" }); old.click(); });
   expect(mocks.openView).not.toHaveBeenCalled();
-  await act(() => { type("New workspace draft"); handoff().click(); });
+  await act(() => type("New workspace draft"));
+  await act(() => openMore());
+  await act(() => menuItem("Ask Agent to refine").click());
   expect(mocks.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     params: expect.objectContaining({ prompt: expect.stringContaining("New workspace draft"), send: false }),
   }));
@@ -638,9 +646,13 @@ it("does not post or hand unfinished Check-in text to Agent", async () => {
     draft.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
     draft.value = "ka";
     draft.dispatchEvent(new Event("input", { bubbles: true }));
-    button("Ask Agent to refine").click();
+  });
+  await act(() => openMore());
+  await act(() => {
+    menuItem("Ask Agent to refine").click();
     button("Post check-in").click();
   });
+  await act(() => openMore());
   expect(mocks.openView).not.toHaveBeenCalled();
   expect(mocks.beforeSet).not.toHaveBeenCalled();
   await act(() => {
@@ -648,7 +660,7 @@ it("does not post or hand unfinished Check-in text to Agent", async () => {
     draft.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
     expect(mocks.openView).not.toHaveBeenCalled();
     expect(mocks.beforeSet).not.toHaveBeenCalled();
-    button("Ask Agent to refine").click();
+    menuItem("Ask Agent to refine").click();
     button("Post check-in").click(); button("Post check-in").click();
   });
   expect(mocks.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
@@ -1091,4 +1103,111 @@ it("confirms that each signed-in reader sees an update without replaying a neigh
     expect(seen()).toHaveLength(2);
     expect(host.textContent).toContain("Shared release update");
   } finally { loseFirst(new Error("End fixture")); }
+});
+
+it("composer More menu reaches every drafting helper", async () => {
+  await act(async () => { render(<App />, host); });
+  const labels = () => [...document.querySelectorAll('[role="menuitem"]')].map(b => b.textContent?.trim());
+  expect([...host.querySelectorAll("button")].some(b => b.textContent?.trim() === "Pull from sources")).toBe(false);
+  await act(() => openMore());
+  expect(labels()).toContain("Pick what to include");
+  expect(labels()).not.toContain("Ask Agent to refine");
+  await act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  render(null, host);
+  await act(async () => { render(<App />, host); });
+  const completed = host.querySelector("textarea")!;
+  await act(() => {
+    completed.value = "Shipped the picker";
+    completed.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() => openMore());
+  expect(labels()).toEqual(expect.arrayContaining(["Pick what to include", "Ask Agent to refine"]));
+  await act(() => menuItem("Ask Agent to refine").click());
+  expect(mocks.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.agent", params: expect.objectContaining({ prompt: expect.stringContaining("Shipped the picker") }) }));
+});
+
+it("local milestone add lives in a fold once a milestone exists", async () => {
+  const view = (name: string) => [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === name)!;
+  const add = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add milestone");
+  await act(async () => { render(<App />, host); });
+  await act(() => view("Release gates").click());
+  await vi.waitFor(() => expect(host.textContent).toContain("No active milestones."));
+  expect(add()?.className).toContain("primary");
+  render(null, host);
+
+  mocks.store.set(key({ workspace: "local:one" }, "milestones"), [{ id: "release", title: "Launch" }]);
+  await act(async () => { render(<App />, host); });
+  await act(() => view("Release gates").click());
+  await vi.waitFor(() => expect(host.querySelector<HTMLSelectElement>("select")?.value).toBe("release"));
+  const fold = [...host.querySelectorAll<HTMLButtonElement>('button[aria-expanded="false"]')].find(b => b.textContent?.includes("Add a local milestone"));
+  expect(fold).toBeDefined();
+  await act(() => fold!.click());
+  expect(fold!.getAttribute("aria-expanded")).toBe("true");
+  expect(add()?.className).not.toContain("primary");
+  const label = [...host.querySelectorAll<HTMLLabelElement>("label[for]")].find(l => l.textContent?.trim() === "Local milestone")!;
+  const field = host.querySelector<HTMLInputElement>(`[id="${label.htmlFor}"]`)!;
+  await act(() => { field.value = "Beta"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { add()!.click(); });
+  await vi.waitFor(() => expect(mocks.store.get(key({ workspace: "local:one" }, "milestones"))).toEqual([{ id: "release", title: "Launch" }, expect.objectContaining({ title: "Beta" })]));
+});
+
+it("sign-off remove is an icon button with the old name, and only non-zero counts show", async () => {
+  const scope = { workspace: "local:one" };
+  const signs = key(scope, "signoffs:release");
+  mocks.store.set(key(scope, "milestones"), [{ id: "release", title: "Launch" }]);
+  mocks.store.set(signs, [{ id: "qa", title: "QA smoke pass", reviewedAt: null }]);
+  await act(async () => { render(<App />, host); });
+  const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates")!;
+  await act(() => gates.click());
+  await vi.waitFor(() => expect(host.querySelector('button[aria-label="Remove QA smoke pass"]')).not.toBeNull());
+  expect(host.textContent).toContain("1 / 1 tasks complete");
+  expect(host.textContent).not.toContain("blocked tasks");
+  await act(async () => { host.querySelector<HTMLButtonElement>('button[aria-label="Remove QA smoke pass"]')!.click(); });
+  await vi.waitFor(() => expect(host.querySelector('button[aria-label="Remove QA smoke pass"]')).toBeNull());
+  expect(mocks.store.get(signs)).toEqual([]);
+  render(null, host);
+
+  const original = mocks.call.getMockImplementation()!;
+  const stuck = { id: "2", title: "Stuck work", columnId: "todo", column: "todo", blocked: true };
+  mocks.call.mockImplementation(async () => ({ board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [stuck] }));
+  try {
+    await act(async () => { render(<App />, host); });
+    const again = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates")!;
+    await act(() => again.click());
+    await vi.waitFor(() => expect(host.textContent).toContain("1 blocked tasks"));
+  } finally { mocks.call.mockImplementation(original); }
+});
+
+it("switching views clears the previous view's message", async () => {
+  await act(async () => { render(<App />, host); });
+  await vi.waitFor(() => expect(host.textContent).toContain("No check-ins yet."));
+  const field = host.querySelector("textarea")!;
+  mocks.beforeSet.mockRejectedValueOnce(new Error("Submission confirmation lost"));
+  await act(() => {
+    field.value = "Will fail";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Post check-in")!.click();
+  });
+  await vi.waitFor(() => expect(host.querySelector('[role="alert"]')?.textContent).toContain("Could not confirm the check-in."));
+  const view = (name: string) => [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === name)!;
+  await act(() => view("Release gates").click());
+  expect(host.textContent).not.toContain("Could not confirm the check-in.");
+  await act(() => view("Weekly check").click());
+  // Weekly check owns its own message line; the App's line is not repeated above it.
+  expect(host.querySelectorAll('[aria-live="polite"]').length).toBeLessThanOrEqual(1);
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+});
+
+it("marks only off-track and at-risk check-ins with a pill", async () => {
+  mocks.store.set(key({ workspace: "local:one" }, "updates"), [
+    { id: "a", health: "on_track", title: "Calm week", body: "Fine", createdAt: 2 },
+    { id: "b", health: "at_risk", title: "Shaky week", body: "Hmm", createdAt: 1 },
+  ]);
+  await act(async () => { render(<App />, host); });
+  await vi.waitFor(() => expect(host.querySelectorAll("article")).toHaveLength(2));
+  const [calm, shaky] = [...host.querySelectorAll("article")];
+  expect(calm!.innerHTML).not.toContain("--r-pill");
+  expect(calm!.querySelector(".sr-only")?.textContent).toBe("On track");
+  expect(shaky!.textContent).toMatch(/at risk/i);
+  expect(shaky!.innerHTML).toContain("--r-pill");
 });
