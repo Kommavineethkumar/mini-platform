@@ -4,8 +4,9 @@ import { mini } from "../mini";
 import type { DraftPreparation } from "../packetDraftJournal";
 import { checkOwnedPreparation, findOwnedPreparation, findOwnedPacketCheck, settleOwnedPacketCheck, type OwnedPacketCheck } from "../packetChecks";
 import { useOcclusion } from "../tabActions";
+import type { PacketAddress } from "../portalShare";
 
-export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
+export function PacketSendChecks({ onClose, expectedAddress }: { onClose?: () => void; expectedAddress?: PacketAddress }) {
   useOcclusion(!!onClose, "packet-checks");
   const context = useRef({
     account: mini.context?.account, org: mini.context?.org,
@@ -96,8 +97,12 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
       setLoading(true); setLoadFailed(false); setStatus("");
       const scope = { account, workspace, project, org };
       try {
-        const send = await findOwnedPacketCheck(mini, scope, current);
+        const send = await findOwnedPacketCheck(mini, scope, current, expectedAddress);
         if (!current()) return;
+        if (expectedAddress && !send) {
+          setStatus("This saved packet send check is no longer available. Reopen packet send checks to see what’s current.");
+          return;
+        }
         const prep = send ? undefined : await findOwnedPreparation(mini, scope, current);
         if (current()) { setPending(send); setPreparation(prep); }
       } catch {
@@ -107,7 +112,7 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
     retry.current = load;
     void load();
     return () => { live.current = false; dismissible.current = false; retry.current = undefined; off(); };
-  }, [context, project]);
+  }, [context, project, expectedAddress]);
 
   async function check(trigger: EventTarget | null, action: "check" | "close", reviewed?: symbol) {
     const { account, workspace } = context;

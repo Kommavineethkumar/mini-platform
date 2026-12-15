@@ -14,11 +14,14 @@ const sameAddress = (a: PacketAddress, b: PacketAddress) =>
 const accountRecord = (host: Host, scope: PacketSendScope) =>
   host.portal.request<{ user?: { id?: string }; researchPacketRevisions?: boolean; researchPacketClosure?: number }>(scope.account, "GET", "/me");
 
-export async function findOwnedPacketCheck(host: Host, scope: PacketCheckScope, current: () => boolean): Promise<OwnedPacketCheck | undefined> {
+export async function findOwnedPacketCheck(
+  host: Host, scope: PacketCheckScope, current: () => boolean, expectedAddress?: PacketAddress,
+): Promise<OwnedPacketCheck | undefined> {
   if (!current()) throw changed();
   const address = await readPacketSend(host.kv, scope);
   if (!current()) throw changed();
-  if (!address || (scope.project !== undefined && scope.project !== address.projectId)) return;
+  if (!address || (scope.project !== undefined && scope.project !== address.projectId) ||
+      (expectedAddress && !sameAddress(expectedAddress, address))) return;
   const me = await accountRecord(host, scope);
   const author = me?.user?.id;
   if (!current()) throw changed();
@@ -34,7 +37,7 @@ export async function settleOwnedPacketCheck(
   host: Host, scope: PacketCheckScope, expected: OwnedPacketCheck, current: () => boolean,
   action: "check" | "close",
 ): Promise<ManagedPacketOutcome> {
-  const pending = await findOwnedPacketCheck(host, scope, current);
+  const pending = await findOwnedPacketCheck(host, scope, current, expected.address);
   if (!pending || pending.author !== expected.author || !sameAddress(pending.address, expected.address) || !current()) throw changed();
   if (action === "close" && !pending.canClose) throw new Error("Portal does not support closing this saved send.");
   const result = action === "close" ? await closeManagedPacket(host.portal, scope.account, pending.address)

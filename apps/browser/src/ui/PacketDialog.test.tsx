@@ -84,7 +84,8 @@ const copyText = vi.fn(async (_text: string) => true);
 vi.mock("../tabActions", () => ({ copyText, useOcclusion: vi.fn() }));
 const { PacketDialog } = await import("./PacketDialog");
 const { PacketSendChecks } = await import("./PacketSendChecks");
-const { makePacketDraft, replacePacketDraft, readPacketDraft, reservePacketDraftSend, readDraftPreparation } = await import("../packetDraftJournal");
+const { makePacketDraft, replacePacketDraft, readPacketDraft, reservePacketDraftSend, releasePacketDraftSend, readDraftPreparation } = await import("../packetDraftJournal");
+const { packetSendKey } = await import("../packetSendJournal");
 
 let root: HTMLElement;
 let excerpt: string | undefined;
@@ -1887,6 +1888,67 @@ it("reloads Portal projects without closing the Browser packet or dropping a pic
   expect(posts()).toEqual([]);
   expect(stored.size).toBe(0);
 });
+
+it.each(["same address", "different project", "different submission", "no send"] as const)(
+  "keeps the composer recovery bound to the send it opened (%s)", async outcome => {
+    versioned = closureSupported = true;
+    const firstScope = { ...initialContext, author: "me", projectId: "p-1", base: null };
+    const first = { projectId: firstScope.projectId, packetId: "reserved-first-fixture-packet", submissionId: "r1.first-fixture-submission", baseRevision: 0 };
+    const firstDraft = await makePacketDraft(firstScope, "Same fixture title", [{ url: "https://fixture.invalid/a" }]);
+    const store = client as unknown as Parameters<typeof reservePacketDraftSend>[0];
+    expect(await replacePacketDraft(client.kv, firstScope, undefined, firstDraft)).toBe(true);
+    expect(await reservePacketDraftSend(store, firstScope, firstDraft, first)).toBe(true);
+
+    const originalGet = client.kv.get;
+    const key = packetSendKey(firstScope);
+    let reads = 0;
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    client.kv.get = async <T,>(k: string, workspace?: string) => {
+      if (k === key && ++reads === 2) await held;
+      return originalGet<T>(k, workspace);
+    };
+    try {
+      await openDialog(false);
+      await vi.waitFor(() => expect(reads).toBe(2));
+      expect(root.textContent).toContain("Looking for a saved packet check");
+      if (outcome !== "same address") {
+        expect(await releasePacketDraftSend(store, firstScope, first, "not-posted")).toBe(true);
+        if (outcome !== "no send") {
+          const otherScope = { ...firstScope, projectId: outcome === "different project" ? "p-2" : firstScope.projectId };
+          const other = { ...first, projectId: otherScope.projectId, submissionId: "r1.second-fixture-submission" };
+          const otherDraft = outcome === "different project"
+            ? await makePacketDraft(otherScope, "Same fixture title", [{ url: "https://fixture.invalid/b" }]) : firstDraft;
+          if (outcome === "different project") expect(await replacePacketDraft(client.kv, otherScope, undefined, otherDraft)).toBe(true);
+          expect(await reservePacketDraftSend(store, otherScope, otherDraft, other)).toBe(true);
+        }
+      }
+      const calls = request.mock.calls.slice();
+      const writes = compareMany.mock.calls.length + compareExchange.mock.calls.length;
+      const bytes = JSON.stringify([...stored]);
+      await act(async () => { release(); await held; });
+      if (outcome === "same address") {
+        await vi.waitFor(() => expect(root.textContent).toContain("Review closing send"));
+        expect(request.mock.calls.slice(calls.length).map(([, method, path]) => [method, path])).toEqual([["GET", "/me"]]);
+        const receiptPath = "/projects/p-1/research-packets/reserved-first-fixture-packet/submissions/r1.first-fixture-submission";
+        nextAction = () => ({ ...first, state: "closed_without_publication", closedAt: 123 });
+        await click("Check packet send");
+        await vi.waitFor(() => expect(root.textContent).toContain("Your saved draft was kept"));
+        expect(request.mock.calls.some(([, method, path]) => method === "GET" && path === receiptPath)).toBe(true);
+        expect(await readPacketDraft(client.kv, firstScope)).toEqual(firstDraft);
+      } else {
+        await vi.waitFor(() => expect(root.textContent).not.toContain("Looking for a saved packet check"));
+        expect(["Check packet send", "Review closing send", "Check preparation"].some(label =>
+          [...root.querySelectorAll("button")].some(button => button.textContent === label))).toBe(false);
+        expect(root.textContent).toContain("This saved packet send check is no longer available.");
+        expect(request.mock.calls).toEqual(calls);
+        expect(compareMany.mock.calls.length + compareExchange.mock.calls.length).toBe(writes);
+        expect(JSON.stringify([...stored])).toBe(bytes);
+      }
+      expect(posts()).toEqual([]);
+    } finally { release(); client.kv.get = originalGet; }
+  },
+);
 
 it("can close packet send checks after changing workspace", async () => {
   const root = document.createElement("div");

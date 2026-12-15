@@ -691,7 +691,10 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
     );
   }
 
-  if (checking && isManagedPacketId(checking.submissionId)) return <PacketSendChecks onClose={onClose} />;
+  if (checking && isManagedPacketId(checking.submissionId)) return (
+    <PacketSendChecks key={JSON.stringify([checking.projectId, checking.packetId, checking.submissionId, checking.baseRevision])}
+      expectedAddress={checking} onClose={onClose} />
+  );
 
   if (checking) return (
     <Dialog title="Check packet send" sub={checkedProject ? `Check what Portal saved for “${checkedProject}”.` : "Check what Portal saved for the previous send."}
