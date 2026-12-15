@@ -67,6 +67,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
   const composing = useRef(false);
   const list = useRef<HTMLOListElement>(null);
   const followingLatest = useRef(true);
+  const [awayFromLatest, setAwayFromLatest] = useState(false);
   const readingNow = useRef(readingVisible);
   readingNow.current = readingVisible;
   const [saved, setSaved] = useState<SavedDraft>();
@@ -220,14 +221,22 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
     if (!readingNow.current) return;
     const wasFollowing = followingLatest.current;
     followingLatest.current = el.scrollHeight - el.clientHeight - el.scrollTop <= 8;
+    if (wasFollowing !== followingLatest.current) setAwayFromLatest(!followingLatest.current);
     if (!wasFollowing && followingLatest.current) markReadAtEnd();
   };
+  const canJump = readingVisible && chat.status === "ready" && awayFromLatest && chat.unread > 0;
+  const jump = useMemo(() => canJump ? {} : undefined, [chat.identity, canJump]);
+  const currentJump = useRef(jump);
+  currentJump.current = jump;
   useEffect(() => {
     markReadAtEnd();
     document.addEventListener("visibilitychange", markReadAtEnd);
     return () => document.removeEventListener("visibilitychange", markReadAtEnd);
   }, [chat.items, chat.status, readingVisible]);
-  useLayoutEffect(() => { followingLatest.current = true; }, [chat.identity, chat.status]);
+  useLayoutEffect(() => {
+    followingLatest.current = true;
+    setAwayFromLatest(false);
+  }, [chat.identity, chat.status]);
   useLayoutEffect(() => {
     const el = list.current;
     if (el && readingVisible && followingLatest.current) el.scrollTop = el.scrollHeight;
@@ -411,7 +420,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
       {chat.status === "ready" && (
         <div class="chat-log" role="log" aria-label="Messages" data-mini-region="chat/messages" data-mini-region-label="Chat messages">
           {!chat.items.length && <p class="chat-note">No messages yet. Say something to the people on this canvas.</p>}
-          <ol ref={list} class="mini-scroll-fade" onScroll={(e) => updateFollowing(e.currentTarget)}>
+          <ol ref={list} tabIndex={-1} class="mini-scroll-fade" onScroll={(e) => updateFollowing(e.currentTarget)}>
             {chat.items.filter(m => !m.pending || !chat.refusals.some(row => row.clientId === m.clientId)).map((m) => {
               // The portal's own line ("not delivered"): not something anyone here wrote.
               if (m.notice) return <li key={rowKey(m)} class="chat-note" role="note"><Icon name="warn" size={12} /> {noticeText(m.notice)}</li>;
@@ -429,6 +438,16 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
               );
             })}
           </ol>
+          {jump && <div class="chat-note" key={chat.identity}>
+            <Button type="button" size="sm" onClick={event => {
+              const trigger = event.currentTarget as HTMLButtonElement | null, log = list.current;
+              if (currentJump.current !== jump || closed.current || !readingNow.current || followingLatest.current ||
+                  !trigger?.isConnected || !log?.isConnected || log.ownerDocument.visibilityState === "hidden") return;
+              if (log.ownerDocument.activeElement === trigger) log.focus({ preventScroll: true });
+              log.scrollTop = log.scrollHeight;
+              updateFollowing(log);
+            }}>Jump to latest</Button>
+          </div>}
         </div>
       )}
       {chat.status === "ready" && chat.refusals.length > 0 && <section aria-label="Refused messages on this device">

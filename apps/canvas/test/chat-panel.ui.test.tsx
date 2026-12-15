@@ -54,6 +54,83 @@ it("keeps earlier Canvas chat reading position and does not mark an unseen teamm
   expect(chat.send).not.toHaveBeenCalled();
 });
 
+it.each(["keyboard", "pointer", "covered", "replaced"] as const)("offers an explicit Canvas Chat jump for earlier readers (%s)", async action => {
+  const messages = (n: number): ChatMessage[] => Array.from({ length: n }, (_, i) => ({
+    id: `message-${i + 1}`, seq: i + 1, conversation: "fixture", from: "user:usr_reviewer",
+    body: `Teammate message ${i + 1}`, mentions: [], hops: 0, at: i + 1,
+  }));
+  const send = vi.fn(async () => undefined);
+  const markRead = vi.fn<(seq: number) => void>();
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: false,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => false, names: {}, me: "user:usr_me",
+    unread: 0, send, async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  const paint = (n: number, unread = 0, readingVisible = true, identity = chat.identity) => act(() =>
+    render(<ChatPanel chat={{ ...chat, identity, unread, items: messages(n), markRead: () => markRead(n) }} peers={[]} readingVisible={readingVisible} onClose={() => {}} />, root));
+  const jumpButton = () => [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Jump to latest");
+  document.body.append(root);
+  await paint(5);
+  const list = root.querySelector<HTMLOListElement>('[role="log"] ol');
+  if (!list) throw new Error("Missing rendered conversation");
+  let top = 0;
+  const max = () => list.children.length * 100 - 200;
+  Object.defineProperties(list, {
+    clientHeight: { get: () => 200 },
+    scrollHeight: { get: () => max() + 200 },
+    scrollTop: { get: () => top, set: value => { top = Math.min(max(), Math.max(0, value)); } },
+  });
+  await act(() => {
+    list.scrollTop = 110;
+    list.dispatchEvent(new Event("scroll"));
+  });
+  expect(jumpButton()).toBeUndefined();
+  await paint(6, 1);
+  expect(list.scrollTop).toBe(110);
+  expect(markRead.mock.calls).toEqual([[5]]);
+  const jump = jumpButton();
+  expect(jump, "a visible earlier reader needs a deliberate Jump to latest control").toBeDefined();
+  if (!jump) return;
+
+  if (action === "covered") {
+    await paint(6, 1, false);
+    expect(jumpButton()).toBeUndefined();
+    await act(() => jump.click());
+    expect(list.scrollTop).toBe(110);
+    expect(markRead.mock.calls).toEqual([[5]]);
+    await paint(6, 1);
+    expect(list.scrollTop).toBe(110);
+    expect(jumpButton()).not.toBe(jump);
+    expect(jumpButton()).toBeDefined();
+    await act(() => jump.click());
+    expect(markRead.mock.calls).toEqual([[5]]);
+    return;
+  }
+  if (action === "replaced") {
+    await paint(4, 1, true, "other-room");
+    expect(jumpButton()).toBeUndefined();
+    const previous = markRead.mock.calls.slice();
+    list.scrollTop = 90;
+    await act(() => jump.click());
+    expect(list.scrollTop).toBe(90);
+    expect(markRead.mock.calls).toEqual(previous);
+    return;
+  }
+
+  const outside = document.body.appendChild(document.createElement("button"));
+  try {
+    (action === "keyboard" ? jump : outside).focus();
+    await act(() => jump.click());
+    expect(list.scrollTop).toBe(max());
+    expect(document.activeElement).toBe(action === "keyboard" ? list : outside);
+    expect(jumpButton()).toBeUndefined();
+    expect(markRead.mock.calls).toEqual([[5], [6]]);
+    await act(() => { list.dispatchEvent(new Event("scroll")); jump.click(); });
+    expect(markRead.mock.calls).toEqual([[5], [6]]);
+    expect(send).not.toHaveBeenCalled();
+  } finally { outside.remove(); }
+});
+
 it.each(["typing", "choosing a teammate"])("sends exactly what is in the Canvas composer after %s before repaint", async (edit) => {
   const send = vi.fn(async () => undefined);
   const chat: CanvasChat = {
