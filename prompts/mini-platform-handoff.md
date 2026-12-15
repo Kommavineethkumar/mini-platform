@@ -28710,3 +28710,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** A verified exact Portal handoff-offer receipt remains confirmed when clearing its local pending record fails. Offer local-only retry against the exact original record and current scope, preserve replacements, and never re-read or resend the Portal offer as part of cleanup.
 
 **Verification:** Three old-source confirmed receipts disappeared; all five candidate offline tests and scoped Portal TypeScript passed, no repeated read or send.
+
+## Prompt 3391: Clear only the saved Agent message shown in the current chat
+
+**Status:** Verified on main (b728f52541d9939bb6f5051afe8fadb89c4da83f). Not deployed.
+
+**Prompt:** The ordinary Composer Clear saved copy control applies only to the exact displayed failed message in the still-current chat and visit. Ignore older cells and other chats even when content or IDs look the same. Preserve the fresh deliberate clear, resend, restore, and storage behavior.
+
+**Verification:** Two old-source stale controls called the wrong fake action. All 55 offline tests and Agent TypeScript passed; no actual message sent or deleted.
