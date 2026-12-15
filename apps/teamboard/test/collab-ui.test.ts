@@ -3391,3 +3391,89 @@ it.each([
   expect(sdk.mini.portal.request.mock.calls).toHaveLength(previousReads);
   expect(sdk.mini.portal.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
 });
+
+it.each(["arrives", "confirmed absent", "read unavailable", "newer link", "unsent draft"] as const)(
+  "settles a new linked Team Board task against the existing shared refresh only: %s", async scenario => {
+    const old = mk("same-title-decoy", "Publish checklist", "todo", 12, { notes: "Unrelated teammate’s copy" });
+    const created = mk("exact-new-task", old.title, "todo", 13, { notes: "Exact new task from the first teammate" });
+    tasks.push(old);
+    const normal = must(sdk.mini.portal.request.getMockImplementation());
+    const readPath = "projects/prj_1/board";
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let waiting = 0;
+    let holdNext = false;
+    const fromSdk = sdk.mini.request.getMockImplementation();
+    const fakeBoard = async (account: string, method: string, path: string, body?: unknown) => {
+      if (holdNext && method === "GET" && path.endsWith("/board")) {
+        holdNext = false;
+        waiting++;
+        await held;
+        if (scenario === "read unavailable") throw new Error("Fixture board temporarily unavailable");
+      }
+      return normal(account, method, path, body);
+    };
+    sdk.mini.portal.request.mockImplementation(fakeBoard);
+    sdk.mini.request.mockImplementation((method, path, body, opts) =>
+      path === `/api/v1/portal/acct/${readPath}`
+        ? fakeBoard("acct", method, readPath, body)
+        : must(fromSdk)(method, path, body, opts));
+    const showLink = (id: string) => act(() => {
+      for (const cb of sdk.handlers.get("command") ?? []) cb({ name: "view.params", args: { task: id } });
+    });
+    const currentTitle = () => host.querySelector<HTMLInputElement>('[aria-label="Task title"]');
+    const notes = () => host.querySelector<HTMLTextAreaElement>("#ts-notes")?.value;
+    const notices = () => sdk.mini.ui.toastError.mock.calls.map(([message]) => message);
+    try {
+      await mount();
+      if (scenario === "unsent draft") {
+        await act(() => must(host.querySelector<HTMLButtonElement>('[data-task="t1"]')).click());
+        await vi.waitFor(() => expect(currentTitle()?.value).toBe("Fix login redirect"));
+      }
+      const boardReads = boardCalls;
+      holdNext = true;
+      await act(() => must(host.querySelector<HTMLButtonElement>('[aria-label="Refresh board"]')).click());
+      await vi.waitFor(() => expect(waiting).toBe(1));
+      if (scenario !== "confirmed absent") tasks.push(created);
+      await showLink(created.id);
+      await flush();
+
+      expect.soft(notices().length, "do not report a missing linked card while its scoped board read is in flight").toBe(0);
+      expect(currentTitle()?.value).toBe(scenario === "unsent draft" ? "Fix login redirect" : undefined);
+      expect(boardCalls).toBe(boardReads);
+      if (scenario === "newer link") {
+        await showLink("t2");
+        await vi.waitFor(() => expect(currentTitle()?.value).toBe("Write release notes"));
+      }
+      if (scenario === "unsent draft") await type(must(currentTitle()), "Private unsent task title");
+      await act(async () => { release(); await held; });
+      await flush();
+
+      if (scenario === "arrives") {
+        await vi.waitFor(() => expect(notes()).toBe(created.notes));
+        expect(currentTitle()?.value).toBe(created.title);
+        expect(notices()).toEqual([]);
+      } else if (scenario === "confirmed absent") {
+        expect(currentTitle()).toBeNull();
+        expect(notices()).toEqual([expect.stringContaining("not found")]);
+      } else if (scenario === "read unavailable") {
+        expect(currentTitle()).toBeNull();
+        expect(notices()).toEqual([expect.stringContaining("Could not check the current board for that task")]);
+      } else if (scenario === "newer link") {
+        expect(currentTitle()?.value).toBe("Write release notes");
+        expect(notices()).toEqual([]);
+      } else {
+        expect(currentTitle()?.value).toBe("Private unsent task title");
+        expect(notices()).toEqual([expect.stringContaining("Finish or close the current task")]);
+      }
+      expect(waiting).toBe(1);
+      expect(boardCalls).toBe(boardReads + (scenario === "read unavailable" ? 0 : 1));
+      expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
+      expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
+      expect(sdk.mini.request.mock.calls.filter(([method]) => method !== "GET")).toEqual([]);
+    } finally {
+      release();
+      sdk.mini.request.mockImplementation(must(fromSdk));
+    }
+  },
+);

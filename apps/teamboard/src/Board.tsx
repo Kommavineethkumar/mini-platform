@@ -216,6 +216,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [groupId, setGroupId] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [wantTick, setWantTick] = useState(0);
+  type LinkBoardRead = { api: typeof api; result?: BoardData | null };
+  const linkBoardRead = useRef<LinkBoardRead>();
+  const initialTask = taskParam(mini.view.params);
+  const wanted = useRef<{ id: string; sidebar: boolean; epoch: number; waitingFor?: LinkBoardRead } | undefined>(
+    initialTask ? { id: initialTask, sidebar: false, epoch: openEpoch.current } : undefined,
+  );
   const [quick, setQuick] = useState<Quick[]>([]);
   const [view, setView] = useState<ViewMode>(DEFAULT_PREFS.view);
   type ViewDiscard = { api: typeof api; column: string; from: ViewMode; to: ViewMode; version: symbol; id: number };
@@ -389,6 +395,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
     // a refresh never lands on top of a drag or a write in flight (the card would jump); it is remembered and done afterwards
     if (silent && (busy.current > 0 || dragRef.current)) { stale.current = true; return; }
     const read = ++nextBoardRead.current;
+    const forLink: LinkBoardRead = { api };
+    linkBoardRead.current = forLink;
     const at = currentInspection.current;
     const epoch = openEpoch.current;
     const inspect = at?.api === api && openIdNow.current && activeInspectionScope(at.ctx) ? at : undefined;
@@ -407,6 +415,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         const draft = openDraft.read();
         if (draft) setRecoveredTaskDraft(previous => previous?.api === api ? previous : { api, draft });
       }
+      forLink.result = d;
       latestBoard.current = d;
       setData(d);
       if (read === nextBoardRead.current) {
@@ -430,6 +439,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
         setBoardReadError(message);
         if (!silent) setError(message);
       }
+    } finally {
+      forLink.result ??= null;
+      if (liveBoardApi.current === api && wanted.current?.waitingFor === forLink) setWantTick(n => n + 1);
     }
   }, [api, personal, readMilestones, publishMilestones]);
   const flush = () => { if (stale.current && busy.current === 0 && !dragRef.current) void load(true); };
@@ -573,11 +585,6 @@ export function Board({ ctx }: { ctx: Ctx }) {
     else savePrefs(next);
   };
 
-  // A task named in view params opens after its board loads.
-  const initialTask = taskParam(mini.view.params);
-  const wanted = useRef<{ id: string; sidebar: boolean; epoch: number } | undefined>(
-    initialTask ? { id: initialTask, sidebar: false, epoch: openEpoch.current } : undefined,
-  );
   const queueOpen = (id: string, sidebar: boolean) => {
     wanted.current = { id, sidebar, epoch: ++openEpoch.current };
     setWantTick((n) => n + 1);
@@ -589,16 +596,36 @@ export function Board({ ctx }: { ctx: Ctx }) {
   useEffect(() => onSidebarActivate((id) => { queueOpen(id, true); return undefined; }), []);
   useEffect(() => {
     if (!data || !wanted.current) return;
-    const { id, sidebar, epoch } = wanted.current;
-    wanted.current = undefined;
+    const request = wanted.current;
+    const { id, sidebar, epoch, waitingFor } = request;
     const current = () => openEpoch.current === epoch;
     const canLeaveCurrentTask = () => {
       if (openIdNow.current === id || !blockFollowing.current?.()) return true;
       mini.ui.toastError("Finish or close the current task before opening another task.");
       return false;
     };
-    if (!current() || !canLeaveCurrentTask()) return;
-    if (data.tasks.some(t => t.id === id)) { setOpenId(id); return; }
+    if (!current() || (waitingFor && !activeInspectionScope(ctx)) || !canLeaveCurrentTask()) {
+      wanted.current = undefined;
+      return;
+    }
+    const flight = linkBoardRead.current;
+    if (waitingFor) {
+      if (flight === waitingFor && waitingFor.result === undefined) return;
+      if (flight !== waitingFor || waitingFor.result === null) {
+        wanted.current = undefined;
+        mini.ui.toastError("Could not check the current board for that task. Refresh the board and open its link again.");
+        return;
+      }
+    }
+    const found = (waitingFor?.result ?? data).tasks.some(t => t.id === id);
+    // A link can arrive before this Board publishes an in-progress refresh containing the new card.
+    if (!found && !waitingFor && !sidebar && !personal && flight?.api === api &&
+        flight.result === undefined && activeInspectionScope(ctx)) {
+      request.waitingFor = flight;
+      return;
+    }
+    wanted.current = undefined;
+    if (found) { setOpenId(id); return; }
     const missing = () => mini.ui.toastError("That task was not found on this board. It may be on another board, or deleted.");
     if (!sidebar || personal) { missing(); return; }
     // Sidebar entries span projects in this workspace. Only a still-assigned exact card can redirect the board.
