@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.18.0",
+  "version": "1.19.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -14,6 +14,7 @@
     "ui": "ui/index.html",
     "worker": "worker.js"
   },
+  "skills": "skills/",
   "views": [
     {
       "id": "main",

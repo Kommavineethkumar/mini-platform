@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.18.0",
-    "sha256": "ad2aeed14941c89ff6ab4226fad7414ef3ec39366181a26c57207755f8203888",
-    "size": 1384247,
+    "version": "1.19.0",
+    "sha256": "5b557c9b3abfe4749a8aed18b62f2d00ff5b03cddb89af22d5abd254d0183cd4",
+    "size": 1451821,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.18.0",
+      "version": "1.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -20,6 +20,7 @@
         "ui": "ui/index.html",
         "worker": "worker.js"
       },
+      "skills": "skills/",
       "views": [
         {
           "id": "main",
