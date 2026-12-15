@@ -64,6 +64,7 @@ export function TableView(p: {
             const date = () => target ? <time class="due" dateTime={target} title={`Target date ${target}`}>Target {shortDay(target)}</time>
               : due && <span class={`due ${due.tone}`}>{due.label}</span>;
             const who = assigneeName(t);
+            const milestone = msName(t);
             const labels = blockedByServer(t) ? t.labels.filter((l) => l.trim().toLowerCase() !== "blocked") : t.labels;
             const also = p.alsoOn?.(t.id) ?? "";
             return (
@@ -76,7 +77,7 @@ export function TableView(p: {
                     {labels.map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}
                   </span>
                   {also && <span class="t-also tv-also"><Icon name="link" size={11} /> {also}</span>}
-                  <span class="tv-sub">{who}{due || target ? <> · {date()}</> : null}{msName(t) ? <> · {msName(t)}</> : null}</span>
+                  <span class="tv-sub">{who}{due || target ? <> · {date()}</> : null}{milestone ? <> · {milestone}</> : null}</span>
                 </td>
                 <td class="tv-c-status">
                   {p.canWrite
@@ -91,7 +92,9 @@ export function TableView(p: {
                 </td>
                 <td class="tv-c-assignee"><span class="tv-who"><AssigneeMark task={t} size={18} /><span class="ell">{who}</span></span></td>
                 <td class="tv-c-due num">{date() ?? <span class="muted">—</span>}</td>
-                {showMs && <td class="tv-c-ms">{msName(t) ? <span class="t-ms" title={`Milestone: ${msName(t)}`}><Icon name="flag" size={11} /><span class="ell">{msName(t)}</span></span> : <span class="muted">—</span>}</td>}
+                {showMs && <td class="tv-c-ms">{milestone
+                  ? <span class="t-ms" title={`Milestone: ${milestone}`}><Icon name="flag" size={11} /><span class="ell">{milestone}</span></span>
+                  : <span class="muted">{t.milestoneId ? "Linked milestone name unavailable" : "—"}</span>}</td>}
                 {defs.map((d) => <td key={d.id} class="tv-c-field"><FieldReadout def={d} value={t.fields?.[d.id]} people={p.people} today={p.today} /></td>)}
               </tr>
             );

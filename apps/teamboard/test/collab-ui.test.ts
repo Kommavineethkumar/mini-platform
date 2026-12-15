@@ -3033,6 +3033,58 @@ it("shows confirmed shared milestone dates in Timeline before the first task is 
   expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
 });
 
+it("distinguishes a linked milestone with no available name from an unlinked Table task", async () => {
+  sdk.kv.set("teamboard.view.prj_1", { view: "table", sort: null });
+  const previous: Milestone = { id: "previous-link", title: "First release", status: "open", dueDate: null };
+  const exact: Milestone = { id: "new-exact-link", title: "Teammate release", status: "open", dueDate: null };
+  tasks = [
+    mk("t1", "New release notes", "todo", 0, { milestoneId: previous.id }),
+    mk("t2", "No milestone", "todo", 1),
+    mk("t3", "First release notes", "todo", 2, { milestoneId: previous.id }),
+  ];
+  let unavailable = false;
+  let milestones = [previous];
+  const reads = vi.fn();
+  const original = must(sdk.mini.portal.request.getMockImplementation());
+  sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+    if (method === "GET" && path === "projects/prj_1/milestones") {
+      reads();
+      if (unavailable) throw new Error("Milestone list temporarily unavailable");
+      return { milestones };
+    }
+    return original(account, method, path, body);
+  });
+  await mount();
+  const cell = (id: string) => must(host.querySelector(`table [data-task="${id}"]`)
+    ?.closest("tr")?.querySelector(".tv-c-ms"), `milestone cell ${id}`);
+  await vi.waitFor(() => expect(cell("t1").textContent).toBe(previous.title));
+  expect(cell("t2").textContent).toBe("—");
+  expect(cell("t3").textContent).toBe(previous.title);
+  const initialBoards = boardCalls, initialMilestones = reads.mock.calls.length;
+  const refresh = () => act(() => must(host.querySelector<HTMLButtonElement>('button[aria-label="Refresh board"]')).click());
+
+  tasks = tasks.map(t => t.id === "t1" ? { ...t, milestoneId: exact.id, updatedAt: 2 } : t);
+  unavailable = true;
+  await refresh();
+  await vi.waitFor(() => expect(cell("t1").textContent).not.toBe(previous.title));
+  expect(cell("t1").textContent).toBe("Linked milestone name unavailable");
+  expect(cell("t1").outerHTML).not.toContain(exact.id);
+  expect(cell("t2").textContent).toBe("—");
+  expect(cell("t3").textContent).toBe(previous.title);
+  expect(boardCalls).toBe(initialBoards + 1);
+  expect(reads).toHaveBeenCalledTimes(initialMilestones + 1);
+
+  milestones = [previous, exact];
+  unavailable = false;
+  await refresh();
+  await vi.waitFor(() => expect(cell("t1").textContent).toBe(exact.title));
+  expect(cell("t2").textContent).toBe("—");
+  expect(cell("t3").textContent).toBe(previous.title);
+  expect(boardCalls).toBe(initialBoards + 2);
+  expect(reads).toHaveBeenCalledTimes(initialMilestones + 2);
+  expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
+});
+
 it("distinguishes an unavailable milestone list from an empty list and retries only milestones", async () => {
   const original = must(sdk.mini.portal.request.getMockImplementation());
   let unavailable = true;
