@@ -28822,3 +28822,21 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When removing a Design Pick part, preserve focus in any note or preview control that remains. If the focused removed part actually disappears, use the existing remaining-note fallback. Opening and adding keep their current focus behavior.
 
 **Verification:** Two old-source focus steals reproduced; 129 offline checks and Browser TypeScript passed. No actual capture, send or native run.
+
+## Prompt 3405: Show last confirmed Team Board state after automatic refresh failures
+
+**Status:** Verified on main (546b76518abc0c2c2e15bc351df327a8eff8fca6). Not deployed.
+
+**Prompt:** If the latest teammate-triggered refresh of a previously loaded shared Board fails, keep the confirmed cards or empty state and show Last confirmed with the prior successful time. The next current success clears it; an earlier delayed failure must not. Leave initial and personal behavior unchanged.
+
+**Verification:** Two old-source false Live cases. Candidate passed 114 offline collaboration tests and Team Board TypeScript, two opt-ins skipped. No new requests or live room.
+
+## Prompt 3406: Keep Reader preference saves in order across frame discard
+
+**Status:** Proposed; not implemented. Builds on #2060.
+
+**Why:** Reader can dispatch another preference delta while an older save is unresolved. A frame-local queue alone can lose a newer zoom or appearance edit when the host discards the frame. The worker uses a separate runtime per invocation, so a worker-local queue does not solve ordering.
+
+**Task:** Choose a scoped host-owned ordering path or atomically versioned preference write that remains valid after the originating frame closes. Bind writes to the originating preference scope, keep disjoint keys and avoid silently replaying rejected writes. Preserve normal visual feedback and #2060’s lifecycle flush. Do not widen scope, make the entire frame persistent, or assume historical saves can be cancelled. Inspect Reader App and worker, Shell frame discard, and the host action/store boundary before choosing.
+
+**Acceptance:** In a disposable synthetic run, hold an older save beyond the frame discard grace, change the same key plus one distinct preference, discard and reopen, then release the older reply. Read back the newest values from durable storage after reopen, not just the rendered state. A second scope must get no old edits. An explicit failed attempt must not be replayed or reported as saved. Show the old failure and the corrected result, and separately label any native validation.
