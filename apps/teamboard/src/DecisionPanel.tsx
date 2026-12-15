@@ -459,12 +459,13 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
   useEffect(() => { void load(); }, []);
 
   const decisions = tasks.filter((t) => t.id !== task.id && isDecision(t));
+  const canRecord = canEdit && decisions.length > 0;
   const availablePick = decisions.some(d => d.id === pick) ? pick : "";
   useLayoutEffect(() => {
     // A previously removed decision should not come back as an already chosen option.
     if (pick && !availablePick && selected.current === pick) setPick("");
   }, [pick, availablePick]);
-  if ((items?.length ?? 0) === 0 && !(canEdit && decisions.length > 0) && !recordedReview && !error && !loadError) return null;
+  if ((items?.length ?? 0) === 0 && !canRecord && !recordedReview && !error && !loadError) return null;
 
   const record = async () => {
     const exact = selected.current;
@@ -500,14 +501,15 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
   };
 
   const historyCurrent = !reading && !loadError;
+  const hasHistoryToCheck = items !== null && (items.length > 0 || canRecord);
   return (
     <section class="dr" aria-label="Decisions this work follows">
       <div class="cap">Decisions</div>
-      {!!items?.length && !loadError && historyAccount() && <Button size="sm" disabled={busy || reading}
+      {hasHistoryToCheck && !loadError && historyAccount() && <Button size="sm" disabled={busy || reading}
         onClick={() => { if (!active.current && verifiedRead.current) void load(true); }}>Check review history</Button>}
       {recordedReview && <div class="muted" role="status">Review {recordedReview.added ? "recorded" : "already recorded"} under decision “{recordedReview.title}”, version {recordedReview.version}.</div>}
-      {reading && !loadError && !!items?.length && (
-        <div class="muted" role="status">Checking review history. Showing the last confirmed reviews.</div>
+      {reading && !loadError && hasHistoryToCheck && (
+        <div class="muted" role="status">{items?.length ? "Checking review history. Showing the last confirmed reviews." : "Checking review history…"}</div>
       )}
       {items && items.length > 0 && (
         <ul class="dr-work">
@@ -527,7 +529,7 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
           })}
         </ul>
       )}
-      {canEdit && decisions.length > 0 && (
+      {canRecord && (
         <div class="t-labels">
           <select class="inp" aria-label="Decision this work was reviewed under" value={availablePick} disabled={busy} onChange={(e) => { if (!active.current) setPick(e.currentTarget.value); }}>
             <option value="">Reviewed under a decision…</option>

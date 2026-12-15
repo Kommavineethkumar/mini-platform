@@ -657,6 +657,80 @@ describe("decisions on ordinary work", () => {
     },
   );
 
+  it.each(["first review", "temporary failure"] as const)(
+    "checks a confirmed empty history for a teammate's first review: %s", async scenario => {
+      impactHost.context = { account:"acct", org:"acct/org1", workspace:"acct/ws1", project:"acct/p1" };
+      const initial = vi.fn(async (): Promise<WorkDecision[]> => []);
+      const a = api({ taskDecisions:initial });
+      const decoy = mkTask("decoy-decision", decision.title, ["Decision"]);
+      const recordedByTeammate: WorkDecision = {
+        decision:record().decision, reviewedUnder:v2, current:v2, stillApplies:true, reviewedAt:2,
+      };
+      const exactRead = ["GET", "/api/v1/portal/acct/tasks/wa/decisions", undefined, { cache:"no-store" }];
+      let observed!: (result: { decisions: WorkDecision[] }) => void;
+      let failed!: (error: Error) => void;
+      const held = new Promise<{ decisions: WorkDecision[] }>((resolve, reject) => { observed = resolve; failed = reject; });
+      impactHost.request.mockReturnValueOnce(held).mockResolvedValue({ decisions:[recordedByTeammate] });
+      try {
+        await act(() => render(h(WorkDecisionsPanel, { task:workA, api:a as never, tasks:[workA, decision, decoy], canEdit:true }), host));
+        await flush();
+        expect(initial).toHaveBeenCalledExactlyOnceWith(workA.id);
+        const pick = must(host.querySelector<HTMLSelectElement>('select[aria-label="Decision this work was reviewed under"]'));
+        await act(() => { pick.value = decoy.id; pick.dispatchEvent(new Event("change", { bubbles:true })); });
+        expect(btn("Record review")?.disabled).toBe(false);
+        expect(impactHost.request).not.toHaveBeenCalled();
+        expect(text()).not.toContain("Still applies (version 2)");
+        const check = must(btn("Check review history"), "visible Check after the confirmed empty editable history");
+        await act(() => { check.click(); check.click(); });
+        expect(impactHost.request.mock.calls).toEqual([exactRead]);
+        expect(text()).toContain("Checking review history…");
+        expect(text()).not.toContain("Showing the last confirmed reviews.");
+        expect(btn("Record review")?.disabled).toBe(true);
+        expect(pick.value).toBe(decoy.id);
+
+        if (scenario === "temporary failure") {
+          await act(() => failed(new Error("Synthetic first review unavailable")));
+          await vi.waitFor(() => expect(text()).toContain("Synthetic first review unavailable"));
+          expect(btn("Record review")?.disabled).toBe(true);
+          expect(pick.value).toBe(decoy.id);
+          const retry = must(btn("Retry review history"));
+          await act(() => { retry.click(); retry.click(); });
+        } else {
+          await act(() => observed({ decisions:[recordedByTeammate] }));
+        }
+        await vi.waitFor(() => expect(text()).toContain("Still applies (version 2)"));
+        expect(pick.value).toBe(decoy.id);
+        expect(btn("Record review")?.disabled).toBe(false);
+        expect(impactHost.request.mock.calls).toEqual(scenario === "temporary failure" ? [exactRead, exactRead] : [exactRead]);
+        expect(initial).toHaveBeenCalledExactlyOnceWith(workA.id);
+        expect(a.recordDecisionReview).not.toHaveBeenCalled();
+        expect(a.decideDecision).not.toHaveBeenCalled();
+      } finally {
+        observed({ decisions:[recordedByTeammate] });
+      }
+    },
+  );
+
+  it.each(["read-only", "no eligible decision", "initial read pending"] as const)(
+    "does not expose a first-review history check for an empty %s work view", async scenario => {
+      impactHost.context = { account:"acct", org:"acct/org1", workspace:"acct/ws1", project:"acct/p1" };
+      let observed!: (items: WorkDecision[]) => void;
+      const held = new Promise<WorkDecision[]>(resolve => { observed = resolve; });
+      const a = api({ taskDecisions:vi.fn(async () => scenario === "initial read pending" ? held : []) });
+      const tasks = scenario === "no eligible decision" ? [workA] : [workA, decision];
+      try {
+        await act(() => render(h(WorkDecisionsPanel, { task:workA, api:a as never, tasks, canEdit:scenario !== "read-only" }), host));
+        await flush();
+        expect(btn("Check review history")).toBeUndefined();
+        expect(host.querySelector('[aria-label="Decisions this work follows"]') !== null).toBe(scenario === "initial read pending");
+        expect(impactHost.request).not.toHaveBeenCalled();
+        expect(a.recordDecisionReview).not.toHaveBeenCalled();
+      } finally {
+        await act(() => observed([]));
+      }
+    },
+  );
+
   it("shows work decision history without claiming it is current during a held or failed refresh", async () => {
     const applying: WorkDecision = { decision: record().decision, reviewedUnder: v2, current: v2, stillApplies: true, reviewedAt: 1 };
     const changed: WorkDecision = {
