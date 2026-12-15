@@ -21,30 +21,31 @@ export function frameDraftPrefix(room: FeedbackRoom, author: string): string {
 
 export interface RemovedFrameDrafts {
   drafts: { frame: ShapeId; text: string; pending: boolean }[];
-  nextOffset?: number;
+  nextAfter?: string;
 }
 
 /** Copy-only: enumerate frame drafts within this exact owner scope, never thread replies or another board. */
 export async function readRemovedFrameDrafts(
-  kv: Kv, workspace: string, prefix: string, frameExists: (id: ShapeId) => boolean, offset = 0,
+  kv: Kv, workspace: string, prefix: string, frameExists: (id: ShapeId) => boolean, after: string | null = null,
 ): Promise<RemovedFrameDrafts> {
   const keys = (await kv.list(prefix, workspace)).sort();
   const missing = keys.flatMap(key => {
-    if (!key.startsWith(prefix)) return [];
+    if (!key.startsWith(prefix) || (after !== null && key <= after)) return [];
     const encoded = key.slice(prefix.length);
     let parts: unknown;
     try { parts = JSON.parse("[" + encoded) as unknown; } catch { return []; }
     if (!Array.isArray(parts) || parts.length !== 1 || !isShapeId(parts[0]) || frameExists(parts[0])) return [];
     return [{ frame: parts[0], key }];
   });
-  const page = missing.slice(offset, offset + removedDraftPageSize);
+  // A previously scanned frame can return or its draft can be discarded while the list is open.
+  const page = missing.slice(0, removedDraftPageSize);
   const values = await Promise.all(page.map(async ({ frame, key }) => {
     const value = await kv.get<Draft>(key, workspace);
     if (!value || typeof value.text !== "string" || !value.text.trim() || value.text.length > MAX_COMMENT || frameExists(frame)) return [];
     return [{ frame, text: value.text, pending: typeof value.sending === "string" }];
   }));
-  const nextOffset = offset + page.length;
-  return { drafts: values.flat(), ...(nextOffset < missing.length ? { nextOffset } : {}) };
+  const nextAfter = page.length < missing.length ? page.at(-1)?.key : undefined;
+  return { drafts: values.flat(), ...(nextAfter !== undefined ? { nextAfter } : {}) };
 }
 
 /** The component using this hook is keyed by the exact draft target. In-flight storage work stays with that key. */

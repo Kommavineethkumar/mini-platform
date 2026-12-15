@@ -117,20 +117,20 @@ export function FeedbackPanel(p: FeedbackProps) {
     liveRoom.current === room && liveFocus.current === focus && liveAuthor.current === me.id;
   const canSend = () => canReadCurrent() && liveWritable.current && !!room && !room.readOnly;
   const canAddThread = () => canSend() && !!room && roomHas(room.entries().length);
-  const [removalDrafts, setRemovalDrafts] = useState<{ scope: string; room: FeedbackRoom; offset: number; page?: RemovedFrameDrafts; failedOffset?: number }>();
+  const [removalDrafts, setRemovalDrafts] = useState<{ scope: string; room: FeedbackRoom; after: string | null; page?: RemovedFrameDrafts; failed?: true }>();
   const removal = removalDrafts?.scope === scope && removalDrafts?.room === room ? removalDrafts : undefined;
   useEffect(() => () => { request.current++; }, [scope, room]);
-  async function showRemovedDrafts(reviewed: number, offset = 0) {
+  async function showRemovedDrafts(reviewed: number, after: string | null = null) {
     if (reviewed !== draftAction.current || closed.current || liveFocus.current || liveScope.current !== scope ||
         liveRoom.current !== room || !prefix || !scope || !room || !draftStorage) return;
     draftAction.current++;
     const id = ++request.current;
-    setRemovalDrafts({ scope, room, offset });
+    setRemovalDrafts({ scope, room, after });
     try {
-      const page = await readRemovedFrameDrafts(draftStorage.kv, draftStorage.workspace, prefix, p.frameExists, offset);
-      if (request.current === id && liveScope.current === scope && liveRoom.current === room) setRemovalDrafts({ scope, room, offset, page });
+      const page = await readRemovedFrameDrafts(draftStorage.kv, draftStorage.workspace, prefix, p.frameExists, after);
+      if (request.current === id && liveScope.current === scope && liveRoom.current === room) setRemovalDrafts({ scope, room, after, page });
     } catch {
-      if (request.current === id && liveScope.current === scope && liveRoom.current === room) setRemovalDrafts({ scope, room, offset, failedOffset: offset });
+      if (request.current === id && liveScope.current === scope && liveRoom.current === room) setRemovalDrafts({ scope, room, after, failed: true });
     }
   }
   // Frame navigation can unmount a composer or a thread row. Keep fallback drafts and sends in the mounted room.
@@ -533,18 +533,18 @@ export function FeedbackPanel(p: FeedbackProps) {
         {removal
           ? <Button size="sm" kind="ghost" class="flush" onClick={() => { if (reviewedDrafts === draftAction.current) { draftAction.current++; request.current++; setRemovalDrafts(undefined); } }}>Hide drafts for removed frames</Button>
           : <Button size="sm" kind="ghost" class="flush" onClick={() => void showRemovedDrafts(reviewedDrafts)}>View drafts for removed frames</Button>}
-        {removal?.failedOffset !== undefined && <>
+        {removal?.failed && <>
           <ErrorNote error="Mini could not read your saved drafts." />
-          <Button size="sm" kind="ghost" class="flush" onClick={() => void showRemovedDrafts(reviewedDrafts, removal.failedOffset)}>Retry reading removed-frame drafts</Button>
+          <Button size="sm" kind="ghost" class="flush" onClick={() => void showRemovedDrafts(reviewedDrafts, removal.after)}>Retry reading removed-frame drafts</Button>
         </>}
-        {removal && !removal.page && removal.failedOffset === undefined && <p role="status">Reading drafts on this device…</p>}
+        {removal && !removal.page && !removal.failed && <p role="status">Reading drafts on this device…</p>}
         {copyable && <div>
-          {copyable.length === 0 && <p role="status">{removal?.offset || removal?.page?.nextOffset !== undefined ? "No saved drafts on this page." : "No saved drafts for removed frames."}</p>}
+          {copyable.length === 0 && <p role="status">{removal?.after || removal?.page?.nextAfter !== undefined ? "No saved drafts on this page." : "No saved drafts for removed frames."}</p>}
           {copyable.map(({ frame, text, pending }) => <label key={frame} class="chat-input">
             {pending ? "Delivery not confirmed" : "Only on this device"}
             <textarea class="inp" rows={2} aria-label="Saved comment for a removed frame" readOnly value={text} />
           </label>)}
-          {removal?.page?.nextOffset !== undefined && <Button size="sm" kind="ghost" onClick={() => void showRemovedDrafts(reviewedDrafts, removal.page?.nextOffset)}>More removed-frame drafts</Button>}
+          {removal?.page?.nextAfter !== undefined && <Button size="sm" kind="ghost" onClick={() => void showRemovedDrafts(reviewedDrafts, removal.page?.nextAfter)}>More removed-frame drafts</Button>}
         </div>}
       </section>}
     </aside>

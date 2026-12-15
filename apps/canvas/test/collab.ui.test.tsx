@@ -3066,6 +3066,48 @@ describe("Comments on frames", () => {
     expect(notes.entries()).toEqual([]);
   });
 
+  it.each(["earliest restored", "boundary restored", "boundary discarded"] as const)("finds the next private Canvas draft after the previous page changes (%s)", async change => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const local = fakeKv(), self = teamScope("member");
+    mocks.kv = local;
+    const frame = (i: number) => `old:${1000 + i}`;
+    const key = (i: number) => "canvas-feedback-draft:" + JSON.stringify([self.key, "usr_me", FEEDBACK_ROOM, frame(i)]);
+    for (let i = 1; i <= 25; i++) await local.set(key(i), { text: `Private removed draft ${i}` });
+    const values = () => [...host.querySelectorAll<HTMLTextAreaElement>('textarea[aria-label="Saved comment for a removed frame"]')].map(field => field.value);
+    const read = vi.spyOn(local, "get");
+    await mount(self);
+    await click(button("Comments"));
+    await waitFor(() => expect(button("View drafts for removed frames")).toBeTruthy());
+    await click(button("View drafts for removed frames"));
+    await waitFor(() => expect(button("More removed-frame drafts")).toBeTruthy());
+    expect(values()).toHaveLength(24);
+    expect(values()).not.toContain("Private removed draft 25");
+
+    if (change === "boundary discarded") await local.delete(key(24));
+    else {
+      const restored = change === "earliest restored" ? 1 : 24;
+      await act(async () => { await asha.update(frame(restored), rect({ kind: "frame" }), { ifSeq: 0 }); });
+      await waitFor(() => expect(values()).toHaveLength(23));
+      expect(values()).not.toContain(`Private removed draft ${restored}`);
+    }
+    const before = [...local.store.entries()], shared = [net.log.length, net.room(FEEDBACK_ROOM).log.length];
+    read.mockClear();
+    await click(button("More removed-frame drafts"));
+    await waitFor(() => expect(values(), "the previously unseen saved draft must not be skipped after earlier rows disappear")
+      .toEqual(["Private removed draft 25"]));
+    expect(read.mock.calls.map(([name]) => name).filter(name => name.startsWith("canvas-feedback-draft:"))).toEqual([key(25)]);
+    expect(button("More removed-frame drafts")).toBeNull();
+
+    await click(button("Hide drafts for removed frames"));
+    await click(button("View drafts for removed frames"));
+    await waitFor(() => expect(values()).toHaveLength(24));
+    expect(values()).toContain("Private removed draft 25");
+    expect(values()).not.toContain(change === "earliest restored" ? "Private removed draft 1" : "Private removed draft 24");
+    expect([...local.store.entries()]).toEqual(before);
+    expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual(shared);
+  });
+
   it("retries the failed second page of private removed-frame drafts without changing them", async () => {
     const local = fakeKv();
     const self = teamScope("member");
