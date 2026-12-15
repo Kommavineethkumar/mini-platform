@@ -928,6 +928,7 @@ export class LiveSession {
   }
   get shown(): boolean { return this.visible; }
   hide(): void {
+    this.hideDropCue();
     if (!this.visible && this.el.classList.contains("hidden")) return;
     this.visible = false;
     this.refreshCopilot();
