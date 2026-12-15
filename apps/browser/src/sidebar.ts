@@ -119,7 +119,7 @@ export const closedReopenCount = (now = Date.now()) => (closedTabsOn.value ? ses
 /** The group "Reopen group" offers: the one whose tab this view closed last, with 2 or more closed tabs; none while the lab is off. */
 const reopenGroupOffer = (now: number): ReopenGroupOffer | null => {
   const g = closedTabsOn.value ? closedGroups(sessionClosed(now))[0] : undefined;
-  return g ? { id: g.id, name: g.name, count: g.ids.length } : null;
+  return g ? { id: g.id, name: tabs.value.groups.find(open => open.id === g.id)?.name ?? g.name, count: g.ids.length } : null;
 };
 
 /**
@@ -307,10 +307,19 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
     case "reopenGroup": {
       // As "Reopen closed tabs": the Labs switch and the ring are read again now, so a stale row reopens only what is left.
       const enabled = () => closedTabsOn.peek();
+      const { account, org, workspace, project } = mini.context ?? {};
+      const hadGroup = tabs.peek().groups.some(g => g.id === e.groupId);
       try {
         const back = enabled() ? await reopenSessionGroup(e.groupId, sessionStart, enabled) : [];
         if (!back.length) { mini.ui.toast("This group has no closed tabs to bring back."); break; }
-        const name = groupNameLine(back[0]?.entry.group?.name ?? "");
+        const current = mini.context;
+        const sameScope = current?.account === account && current?.org === org && current?.workspace === workspace && current?.project === project;
+        // Only use an existing group's name when a reopened tab actually joined that group in this scope.
+        const state = tabs.peek();
+        const first = back[0];
+        const joined = sameScope && hadGroup && first && state.tabs.some(t => t.id === first.id && t.group === e.groupId);
+        const live = joined ? state.groups.find(g => g.id === e.groupId)?.name : undefined;
+        const name = groupNameLine(sameScope ? live ?? first?.entry.group?.name ?? "" : "");
         mini.ui.toast(`Reopened group${name ? ` “${name}”` : ""} (${back.length} ${back.length === 1 ? "tab" : "tabs"}).`);
       } catch {
         mini.ui.toastError("Couldn’t confirm which closed tabs this group has. Check your open tabs before trying again.");

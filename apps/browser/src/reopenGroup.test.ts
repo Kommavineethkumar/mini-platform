@@ -348,6 +348,31 @@ describe("pressing the row", () => {
     expect(S.tabs.value.tabs.filter((t) => t.group === "g1").map((t) => t.id).sort()).toEqual(["t0", "t1", "t2", "t3"]);
   });
 
+  it.each(["Bookings", ""] as const)("names the exact existing group in the reopen menu and confirmation (%j)", async name => {
+    await many("t", 4, "g1");
+    await many("other", 1, "unrelated");
+    for (const id of ["t0", "t1", "t2"]) await TA.closeTab(id);
+    if (name) {
+      await S.dispatch({ type: "renameGroup", id: "g1", name });
+    } else {
+      // Older saved groups can have an empty name even though today's Rename won't set one.
+      const saved = store.get(KV.tabs) as TabsState;
+      store.set(KV.tabs, { ...saved, groups: saved.groups.map(g => g.id === "g1" ? { ...g, name } : g) });
+      await S.refreshTabs();
+    }
+    expect(S.tabs.value.groups.find(g => g.id === "g1")?.name).toBe(name);
+    const expectedLabel = name ? "Reopen group “" + name + "” (3 tabs)" : "Reopen group (3 tabs)";
+    const actualLabel = menuRow()?.label;
+    toast.mockClear();
+    await reopenGroup("front", "g1");
+    const expectedToast = name ? "Reopened group “" + name + "” (3 tabs)." : "Reopened group (3 tabs).";
+    // Check both labels in one assertion so the old code demonstrates both misleading strings.
+    expect([actualLabel, ...said()]).toEqual([expectedLabel, expectedToast]);
+    expect(S.tabs.value.groups.map(g => [g.id, g.name])).toEqual([["g1", name], ["unrelated", "Trip"]]);
+    expect(S.tabs.value.tabs.filter(t => t.group === "g1").map(t => t.id).sort()).toEqual(["t0", "t1", "t2", "t3"]);
+    expect(S.tabs.value.tabs.filter(t => t.group === "unrelated").map(t => t.id)).toEqual(["other0"]);
+  });
+
   it("when the lab is turned off between drawing the menu and pressing, nothing reopens and the ring is not written", async () => {
     await many("t", 3, "g1");
     await closeGroup("t0");
