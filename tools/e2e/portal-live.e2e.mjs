@@ -20,6 +20,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { portalNav } from "./portal-nav.mjs";
 
 const LIVE_MS = 3000; // the brief's bound for a live change
 const NAV_MS = 10000; // after a navigation, or after the tab or the network returns
@@ -156,12 +157,7 @@ const quiet = () => until(`${QUIET_MS} ms without a Portal GET`, async () => Dat
 /** Opens a section from the Portal's nav (clicks until it is the current page). Admin and operator pages sit in the
  * folded "Admin" row, so that row is opened first when the page's button is not visible. */
 async function go(f, section) {
-  const nav = f.getByRole("button", { name: section, exact: true }).first();
-  if (!(await nav.isVisible().catch(() => false))) {
-    const admin = f.getByRole("button", { name: /^Admin\b/ }).first();
-    if ((await admin.getAttribute("aria-expanded", { timeout: 30000 }).catch(() => null)) === "false") await admin.click({ timeout: 15000 });
-    await nav.waitFor({ state: "visible", timeout: 15000 });
-  }
+  const nav = await portalNav(f, section);
   for (let i = 0; (await nav.getAttribute("aria-current", { timeout: 30000 })) !== "page"; i++) {
     must(i < 5, `Portal's ${section} section did not open after 5 clicks`);
     if (i) await sleep(300 * i);

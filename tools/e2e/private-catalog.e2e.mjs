@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { check, done, setup } from "./lib.mjs";
+import { portalNav } from "./portal-nav.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const { zipSync } = createRequire(join(root, "sdk/js/package.json"))("fflate");
@@ -163,7 +164,7 @@ try {
 
   const openCatalog = async () => {
     const { page, frame } = await session.open("dev.mini.portal", { w: 1100, h: 700, context: portalCtx });
-    await frame.getByRole("button", { name: /^Apps/ }).first().click({ timeout: 15000 }); // Catalog is the first tab of the Apps nav item
+    await (await portalNav(frame, /^Apps\b/)).click({ timeout: 15000 }); // Catalog is the first tab of the Apps nav item
     await frame.getByRole("heading", { name: "Catalog" }).first().waitFor({ timeout: 15000 });
     return { page, frame };
   };
