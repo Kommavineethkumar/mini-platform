@@ -702,6 +702,51 @@ it("requires an explicit second confirmation to forget a missing receipt, withou
   expect(posts()).toHaveLength(1);
 });
 
+it.each(["Check Portal", "Forget local check"] as const)("retires the still-painted %s after closing the saved check", async label => {
+  versioned = true;
+  const onClose = vi.fn();
+  const mount = async () => {
+    await act(() => { render(null, root); });
+    await act(() => { render(h(PacketDialog, { excerptOf: () => excerpt, onClose }), root); });
+  };
+  await mount();
+  await act(() => need(root.querySelector<HTMLInputElement>('[aria-label="Pages to include"] input[type="checkbox"]'), "fixture page").click());
+  failAction(new Error("Lost fixture reply"));
+  await send();
+  const action = (text: string) => need([...root.querySelectorAll("button")].find(b => b.textContent === text), text);
+  await vi.waitFor(() => action("Check Portal"));
+  if (label === "Forget local check") {
+    failAction(Object.assign(new Error("Fixture receipt absent"), { status: 404 }));
+    await click("Check Portal");
+    await click("Forget this check…");
+  }
+  const old = action(label), close = action("Close");
+  const saved = [...stored], reads = request.mock.calls.length;
+  const localWrites = compareExchange.mock.calls.length + compareMany.mock.calls.length;
+  expect(saved).toHaveLength(1);
+  expect(posts()).toHaveLength(1);
+
+  // The parent has accepted Close, but the old footer and confirmation still exist for this turn.
+  await act(async () => { close.click(); old.click(); await new Promise(resolve => setTimeout(resolve, 0)); });
+  expect(request.mock.calls).toHaveLength(reads);
+  expect(compareExchange.mock.calls.length + compareMany.mock.calls.length).toBe(localWrites);
+  expect([...stored]).toEqual(saved);
+  expect(onClose).toHaveBeenCalledTimes(1);
+
+  await mount();
+  await vi.waitFor(() => action("Check Portal"));
+  expect([...stored]).toEqual(saved);
+  if (label === "Forget local check") {
+    failAction(Object.assign(new Error("Fixture receipt absent again"), { status: 404 }));
+    await click("Check Portal");
+    await click("Forget this check…");
+    await click("Forget local check");
+    await vi.waitFor(() => expect(stored.size).toBe(0));
+    expect(onClose).toHaveBeenCalledTimes(2);
+  }
+  expect(posts()).toHaveLength(1);
+});
+
 it("does not post if the app closes before the reservation returns", async () => {
   versioned = true;
   await openDialog();

@@ -696,9 +696,16 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
       expectedAddress={checking} onClose={onClose} />
   );
 
+  const dismissSendCheck = () => {
+    if (!mounted.current || submitting.current) return;
+    // Close can be accepted before the parent has unmounted this recovery dialog.
+    mounted.current = false;
+    activeForget.current = undefined;
+    onClose();
+  };
   if (checking) return (
     <Dialog title="Check packet send" sub={checkedProject ? `Check what Portal saved for “${checkedProject}”.` : "Check what Portal saved for the previous send."}
-      width={480} footer={<><Button onClick={onClose} disabled={busy}>Close</Button><Button kind="primary" disabled={busy} onClick={() => void checkSend()}>{busy ? "Checking…" : "Check Portal"}</Button></>}>
+      width={480} footer={<><Button onClick={dismissSendCheck} disabled={busy}>Close</Button><Button kind="primary" disabled={busy} onClick={() => void checkSend()}>{busy ? "Checking…" : "Check Portal"}</Button></>}>
       <div style={{ fontSize: "var(--fs-sm)" }}>Checking never sends the packet again. You can close this and check again in this workspace later.</div>
       {error && <div role="alert" style={{ fontSize: "var(--fs-sm)", color: "var(--danger-ink)", marginTop: "var(--sp-15)" }}>{error}</div>}
       {notFound && <div style={{ marginTop: "var(--sp-2)" }}>
