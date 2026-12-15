@@ -169,6 +169,8 @@ function PlanDecisionCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardP
           {onApprovePlan && <Button size="sm" disabled={busy || checking} onClick={() => approve("full")}>Approve (Full auto)</Button>}
           {onRevisePlan && <Button size="sm" kind="ghost" icon="edit" disabled={busy || checking} expanded={revising} onClick={(e) => {
             const open = !revisionOpen.current;
+            // A click can arrive before the decision has disabled this button.
+            if (!open && decided.current) return;
             if (open && e.currentTarget instanceof HTMLButtonElement) revisionTrigger.current = e.currentTarget;
             setRevising(open);
           }}>Revise…</Button>}
@@ -196,6 +198,7 @@ function PlanDecisionCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardP
               if (e.key === "Enter" && e.repeat) e.preventDefault();
               if (e.key === "Escape") {
                 e.stopPropagation();
+                if (decided.current) return;
                 const trigger = revisionTrigger.current;
                 const returnFocus = document.activeElement === e.currentTarget && trigger?.isConnected && !trigger.disabled;
                 setRevising(false);

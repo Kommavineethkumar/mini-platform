@@ -175,6 +175,47 @@ it.each(["approval", "revision request"] as const)("reports unconfirmed %s only 
   } finally { finish(false); finishOld(false); await act(() => render(null, root)); root.remove(); }
 });
 
+it.each(["Revise toggle", "Escape"] as const)("keeps submitted feedback open across a pending %s dismissal", async method => {
+  const root = document.body.appendChild(document.createElement("div"));
+  let finish!: (accepted: boolean) => void;
+  const held = new Promise<boolean>(resolve => { finish = resolve; });
+  const revise = vi.fn(() => held);
+  const field = () => root.querySelector<HTMLInputElement>(".plan-revise input");
+  const wording = "Keep my exact feedback until the check finishes.";
+  try {
+    await act(() => render(<PlanCard plan={{ id: "plan_1", title: "Synthetic plan", summary: "", steps: [], status: "draft", createdAt: 1 }} onRevisePlan={revise} />, root));
+    const toggle = root.querySelector<HTMLButtonElement>(".plan-acts button")!;
+    const dismiss = () => method === "Revise toggle" ? toggle.click()
+      : field()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await act(() => toggle.click());
+    await act(() => { dismiss(); });
+    expect(field()).toBeNull();
+    expect(revise).not.toHaveBeenCalled();
+    await act(() => toggle.click());
+    const input = field()!;
+    await act(() => {
+      input.value = wording;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(() => {
+      input.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      dismiss();
+    });
+    expect(revise).toHaveBeenCalledExactlyOnceWith(wording);
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("Checking the plan…");
+    expect(field()?.value).toBe(wording);
+    await act(async () => { finish(false); await held; });
+    expect(root.querySelector('[role="status"]')?.textContent).toContain("Mini couldn’t confirm this revision request.");
+    expect(field()?.value).toBe(wording);
+    expect(field()?.disabled).toBe(false);
+    await act(() => { dismiss(); });
+    expect(field()).toBeNull();
+    await act(() => toggle.click());
+    expect(field()?.value).toBe(wording);
+    expect(revise).toHaveBeenCalledTimes(1);
+  } finally { finish(false); await act(() => render(null, root)); root.remove(); }
+});
+
 it("preserves the dispatch warning when an approval was already saved on that same plan", async () => {
   const root = document.createElement("div");
   let finish!: (accepted: boolean) => void;
