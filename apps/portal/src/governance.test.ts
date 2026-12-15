@@ -1,6 +1,11 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ToastHost } from "./kitx";
+import { SsoSection } from "./sections/Governance";
 import { canCloseReview, decisionError, reviewProgress, reviewScopeLabel, reviewScopes, secureUrl, ssoBody, ssoDirty, ssoDraft, ssoErrors, webhookUrlError, mappingErrors, parseSnapshot, planSummary } from "./governance";
-import { normReview, normSso } from "./portal";
+import { normReview, normSso, setAccount } from "./portal";
 import type { AccessReviewItem, MeOrg } from "./types";
 
 describe("single sign-on", () => {
@@ -97,5 +102,87 @@ describe("identity-provider group mappings", () => {
   it("summarises a plan including removals", () => {
     const p = { applied: false, gain: [{}], change: [], lose: [{}, {}], removeFromOrganization: ["u"], removalEffects: null, protected: [], protectedNotes: [], pendingSignIn: [], skippedGroups: [] } as never;
     expect(planSummary(p)).toBe("1 gain, 0 change role, 2 lose access, 1 leave the organization");
+  });
+});
+
+const ssoWire = vi.hoisted(() => vi.fn());
+vi.mock("./session", () => ({ useSession: () => ({ org: { id: "sso-fixture-org" } }) }));
+vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<typeof import("@mini/sdk")>()),
+  mini: { portal: { request: ssoWire } },
+}));
+
+const ssoRoot = document.createElement("div");
+const ssoRoute = "/orgs/sso-fixture-org/sso";
+const callback = "https://portal.test/portal/v1/auth/oidc/fixture/callback";
+const savedSso = { enabled: true, issuer: "https://login.example.test", clientId: "mini", clientSecretSet: true, jitProvisioning: false, redirectUri: callback };
+const renderedButtons = () => [...ssoRoot.querySelectorAll("button")];
+const saveButton = () => renderedButtons().find(b => /^Save single sign-on(?: settings)?$/.test(b.textContent ?? ""));
+const paintSso = async (editable = true) => {
+  setAccount("sso-fixture");
+  await act(async () => { render(h("div", null, h(SsoSection, { editable }), h(ToastHost, null)), ssoRoot); });
+};
+const expectNoCallback = () => {
+  expect(ssoRoot.textContent).not.toContain(callback);
+  expect(ssoRoot.querySelector(`a[href="${callback}"]`)).toBeNull();
+  expect(renderedButtons().some(b => /copy/i.test(b.getAttribute("aria-label") ?? b.textContent ?? ""))).toBe(false);
+};
+afterEach(() => { render(null, ssoRoot); setAccount(""); ssoWire.mockReset(); });
+
+describe("P3837 mounted company sign-in settings", () => {
+  it.each([
+    ["enabled", savedSso, "Settings saved"],
+    ["configured but off", { ...savedSso, enabled: false }, "Settings saved"],
+    ["no saved settings", { enabled: false, redirectUri: callback }, "Not configured"],
+  ] as const)("does not present a ready sign-in or actionable callback for %s metadata", async (_label, sso, status) => {
+    ssoWire.mockResolvedValueOnce({ sso });
+    await paintSso();
+    await vi.waitFor(() => expect(saveButton()).toBeDefined());
+    expect(ssoRoot.textContent).not.toMatch(/People sign in with your identity provider|Members see Sign in with your organisation/);
+    expectNoCallback();
+    expect(ssoRoot.textContent).toContain(status);
+    expect(ssoRoot.textContent).toContain("does not verify that company sign-in works");
+    expect(saveButton()?.disabled).toBe(true);
+    expect(ssoWire.mock.calls.map(([account, method, path]) => [account, method, path])).toEqual([["sso-fixture", "GET", ssoRoute]]);
+  });
+
+  it("confirms that the existing deliberate enabled-settings save was saved, not activated", async () => {
+    ssoWire.mockResolvedValueOnce({ sso: savedSso }).mockResolvedValueOnce({ sso: { ...savedSso, clientId: "mini-edited" } });
+    await paintSso();
+    const field = () => [...ssoRoot.querySelectorAll("input")].find(i => i.value === "mini");
+    await vi.waitFor(() => expect(field()).toBeDefined());
+    await act(async () => {
+      const input = field()!;
+      input.value = "mini-edited";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(saveButton()?.disabled).toBe(false);
+    await act(async () => { saveButton()?.click(); });
+    await vi.waitFor(() => expect(saveButton()?.disabled).toBe(true));
+    expect(ssoWire.mock.calls.filter(([, method]) => method === "PUT")).toEqual([
+      ["sso-fixture", "PUT", ssoRoute, { enabled: true, issuer: savedSso.issuer, authorizationEndpoint: "",
+        tokenEndpoint: "", clientId: "mini-edited", defaultRole: "member", jitProvisioning: false }],
+    ]);
+    expect(ssoRoot.textContent).not.toContain("Single sign-on is on");
+    await vi.waitFor(() => expect(ssoRoot.textContent).toContain("Single sign-on settings saved"));
+    expectNoCallback();
+    expect(ssoWire.mock.calls).toHaveLength(2);
+  });
+
+  it("keeps unavailable and read-only settings non-actionable", async () => {
+    ssoWire.mockRejectedValueOnce({ code: "not_found", status: 404, message: "No such endpoint." });
+    await paintSso();
+    await vi.waitFor(() => expect(ssoRoot.textContent).toContain("Not available"));
+    expect(saveButton()).toBeUndefined();
+    expectNoCallback();
+    expect(ssoWire.mock.calls).toHaveLength(1);
+    await act(async () => { render(null, ssoRoot); });
+    setAccount("");
+    ssoWire.mockResolvedValueOnce({ sso: savedSso });
+    await paintSso(false);
+    await vi.waitFor(() => expect(ssoRoot.textContent).toContain("Only owners and admins"));
+    expect(saveButton()).toBeUndefined();
+    expect([...ssoRoot.querySelectorAll("input")].every(i => i.disabled)).toBe(true);
+    expectNoCallback();
+    expect(ssoWire.mock.calls.map(([, method]) => method)).toEqual(["GET", "GET"]);
   });
 });

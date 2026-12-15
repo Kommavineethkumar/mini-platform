@@ -21,54 +21,51 @@ export function SsoSection({ editable, onInUse }: { editable: boolean; onInUse?:
   const [show, setShow] = useState(false);
   const [busy, wrap] = useBusy();
   useEffect(() => { setD(ssoDraft(cfg)); setShow(false); }, [cfg]);
-  // The Organisation page keeps this under Advanced, and opens that fold by itself once single sign-on is set up.
+  // The Organisation page keeps this under Advanced, and opens that fold by itself once single sign-on settings are saved.
   const inUse = !!cfg && (cfg.enabled || !!cfg.issuer);
   useEffect(() => { onInUse?.(inUse); }, [inUse]);
   const set = <K extends keyof SsoDraft>(k: K, v: SsoDraft[K]) => setD((x) => ({ ...x, [k]: v }));
   const errors = ssoErrors(d, !!cfg?.clientSecretSet);
   const dirty = ssoDirty(d, cfg);
-  const status = !cfg ? null : cfg.enabled ? <Pill kind="ok" dot>On</Pill> : cfg.issuer ? <Pill kind="neutral">Set up, off</Pill> : <Pill>Not configured</Pill>;
+  const status = !cfg ? null : cfg.enabled || cfg.issuer || cfg.updatedAt ? <Pill kind="neutral">Settings saved</Pill> : <Pill>Not configured</Pill>;
 
   const save = () => wrap(async () => {
     setShow(true);
     if (Object.keys(errors).length) return;
-    await run({ done: d.enabled ? "Single sign-on is on" : "Single sign-on saved" }, async () => res.set(await api.putSso(org, ssoBody(d))));
+    await run({ done: "Single sign-on settings saved" }, async () => res.set(await api.putSso(org, ssoBody(d))));
   });
 
-  if (res.data === undefined && !res.error) return <Section title="Sign in with your company account" sub="Single sign-on (OIDC)"><LoadingRows rows={2} /></Section>;
+  if (res.data === undefined && !res.error) return <Section title="Company sign-in settings" sub="Single sign-on (OIDC)"><LoadingRows rows={2} /></Section>;
   if (res.data === null) {
     return (
-      <Section title="Sign in with your company account" sub="Single sign-on (OIDC)" right={<Pill>Not available</Pill>}>
-        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>This portal signs people in with an email address and password. Single sign-on arrives with a newer portal version; ask your operator to update it.</div>
+      <Section title="Company sign-in settings" sub="Single sign-on (OIDC)" right={<Pill>Not available</Pill>}>
+        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>This Portal doesn’t offer company sign-in settings here.</div>
       </Section>
     );
   }
-  if (res.error) return <Section title="Sign in with your company account" sub="Single sign-on (OIDC)"><ErrorState error={res.error} onRetry={res.reload} /></Section>;
+  if (res.error) return <Section title="Company sign-in settings" sub="Single sign-on (OIDC)"><ErrorState error={res.error} onRetry={res.reload} /></Section>;
 
   return (
-    <Section title="Sign in with your company account" sub="Single sign-on (OIDC)" right={status}>
-      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>People sign in with your identity provider, such as Okta, Entra ID or Google Workspace.</div>
+    <Section title="Company sign-in settings" sub="Single sign-on (OIDC)" right={status}>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Saving these settings does not verify that company sign-in works or change how teammates join. Keep using your current sign-in and invitation process.</div>
       {!editable && <Note icon="lock">Only owners and admins can change single sign-on.</Note>}
-      {cfg?.redirectUri && (
-        <KV keyWidth={130} rows={[["Redirect URL", <span style={{ display: "inline-flex", gap: "var(--sp-15)", alignItems: "center", minWidth: 0, flexWrap: "wrap" }}><span class="mono ell" style={{ fontSize: "var(--fs-sm)" }}>{cfg.redirectUri}</span><CopyButton text={cfg.redirectUri} /></span>]]} />
-      )}
       <div class="portal-formgrid">
         <Field label="Issuer URL" value={d.issuer} disabled={!editable} onInput={(v) => set("issuer", v)} placeholder="https://login.example.com" error={show ? errors.issuer : undefined} />
         <Field label="Client ID" mono value={d.clientId} disabled={!editable} onInput={(v) => set("clientId", v)} error={show ? errors.clientId : undefined} />
-        <Field label="Authorization endpoint" value={d.authorizationEndpoint} disabled={!editable} onInput={(v) => set("authorizationEndpoint", v)} placeholder="Read from the issuer" error={show ? errors.authorizationEndpoint : undefined} />
-        <Field label="Token endpoint" value={d.tokenEndpoint} disabled={!editable} onInput={(v) => set("tokenEndpoint", v)} placeholder="Read from the issuer" error={show ? errors.tokenEndpoint : undefined} />
+        <Field label="Authorization endpoint" value={d.authorizationEndpoint} disabled={!editable} onInput={(v) => set("authorizationEndpoint", v)} placeholder="URL from your identity provider" error={show ? errors.authorizationEndpoint : undefined} />
+        <Field label="Token endpoint" value={d.tokenEndpoint} disabled={!editable} onInput={(v) => set("tokenEndpoint", v)} placeholder="URL from your identity provider" error={show ? errors.tokenEndpoint : undefined} />
         <Field label="Client secret" type="password" value={d.clientSecret} disabled={!editable} onInput={(v) => set("clientSecret", v)}
           placeholder={cfg?.clientSecretSet ? "Saved. Type to replace it." : ""} hint={cfg?.clientSecretSet ? "Stored encrypted on the portal and never shown again." : undefined} error={show ? errors.clientSecret : undefined} />
         <Select label="Role for new people" value={d.defaultRole} disabled={!editable} onChange={(v) => set("defaultRole", v)}
-          options={SSO_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r as OrgRole] }))} hint="Used when someone signs in for the first time." />
+          options={SSO_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r as OrgRole] }))} hint="Saved default for a compatible company sign-in setup." />
       </div>
       <div>
-        <SettingRow first title="Add people on first sign-in" sub="Anyone your identity provider lets in joins with the role above. Off: only people with an invitation." control={<Toggle on={d.jitProvisioning} disabled={!editable} onChange={(v) => set("jitProvisioning", v)} label="Add people on first sign-in" />} />
-        <SettingRow title="Use single sign-on" sub="Members see Sign in with your organisation on the portal." control={<Toggle on={d.enabled} disabled={!editable} onChange={(v) => set("enabled", v)} label="Use single sign-on" />} />
+        <SettingRow first title="First sign-in provisioning preference" sub="Saving this preference does not add anyone to the organisation." control={<Toggle on={d.jitProvisioning} disabled={!editable} onChange={(v) => set("jitProvisioning", v)} label="First sign-in provisioning preference" />} />
+        <SettingRow title="Single sign-on preference" sub="This setting does not show whether company sign-in is available." control={<Toggle on={d.enabled} disabled={!editable} onChange={(v) => set("enabled", v)} label="Single sign-on preference" />} />
       </div>
       {editable && (
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
-          <Button kind="primary" disabled={busy || !dirty} onClick={save}>Save single sign-on</Button>
+          <Button kind="primary" disabled={busy || !dirty} onClick={save}>Save single sign-on settings</Button>
           {dirty && <Button kind="ghost" onClick={() => { setD(ssoDraft(cfg)); setShow(false); }}>Discard changes</Button>}
           {cfg?.updatedAt ? <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>Changed {ago(cfg.updatedAt)}</span> : null}
         </div>
