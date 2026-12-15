@@ -40,18 +40,28 @@ function VersionBody({ v }: { v: DecisionVersion }) {
   );
 }
 
-function exactCheckedDecision(record: DecisionRecord | null, scope: DecisionImpactScope): record is DecisionRecord {
-  if (record?.decision?.taskId !== scope.task || record.decision.workspaceId !== scope.workspace ||
-      record.decision.projectId !== scope.project || typeof record.canSuggest !== "boolean" ||
-      !Array.isArray(record.versions) || !Array.isArray(record.reviewedWork)) return false;
-  const isVersion = (v: DecisionVersion) => !!v && v.taskId === scope.task && Number.isSafeInteger(v.version) && v.version > 0 &&
+type DecisionRecordTarget = { task: string; workspace: string; project: string | null };
+
+function isDecisionVersion(v: DecisionVersion | null | undefined, task: string): v is DecisionVersion {
+  return !!v && v.taskId === task && Number.isSafeInteger(v.version) && v.version > 0 &&
     typeof v.owner?.name === "string" && typeof v.createdBy?.name === "string" && typeof v.outcome === "string" &&
     Array.isArray(v.evidence) && v.evidence.every(e => !!e);
-  if (!record.versions.every(isVersion) || !record.reviewedWork.every(w => !!w)) return false;
+}
+
+function exactDecisionEnvelope(record: DecisionRecord | null, target: DecisionRecordTarget): record is DecisionRecord {
+  return !!record && record.decision?.taskId === target.task && record.decision.workspaceId === target.workspace &&
+    record.decision.projectId === target.project && typeof record.canSuggest === "boolean" &&
+    Array.isArray(record.versions) && record.versions.every(v => isDecisionVersion(v, target.task)) &&
+    Array.isArray(record.reviewedWork) && record.reviewedWork.every(w => !!w) &&
+    (record.current === null ? !record.versions.some(v => v.current) : isDecisionVersion(record.current, target.task));
+}
+
+function exactCheckedDecision(record: DecisionRecord | null, scope: DecisionImpactScope): record is DecisionRecord {
+  if (!exactDecisionEnvelope(record, scope)) return false;
   const current = record.current;
   const active = record.versions.filter(v => v.current);
-  return current === null ? active.length === 0 :
-    isVersion(current) && current.status === "approved" && current.current === true && current.superseded === false &&
+  return current === null ||
+    current.status === "approved" && current.current === true && current.superseded === false &&
       active.length === 1 && active[0]?.version === current.version && active[0].status === "approved" &&
       record.versions.filter(v => v.version === current.version).length === 1;
 }
@@ -163,7 +173,9 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
         ? await mini.request<DecisionRecord>("GET", `/api/v1/portal/${encodeURIComponent(scope.account)}/tasks/${encodeURIComponent(scope.task)}/decision`, undefined, { cache: "no-store" })
         : await api.decision(task.id);
       if (!active()) return;
-      if (check && scope && !exactCheckedDecision(value, scope)) throw new Error("Mini could not confirm the current version for this decision.");
+      const exact = check && scope ? exactCheckedDecision(value, scope) :
+        exactDecisionEnvelope(value, { task: task.id, workspace: task.workspaceId, project: task.projectId });
+      if (!exact) throw new Error("Mini could not confirm the current version for this decision.");
       if (scope && visit === scopeVisit.current && scopeNow()?.key === scope.key) recordForImpact.current = { scope, value };
       confirmedVersion.current = value.current?.version ?? null;
       setRec(value); setRead({ status: "ready" });

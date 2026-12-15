@@ -1073,6 +1073,75 @@ it("blocks decisions from a last-confirmed record until the exact read recovers"
   expect(a.decideDecision).toHaveBeenCalledTimes(1);
 });
 
+it.each(["missing current", "contradictory current", "incomplete versions", "incomplete reviewed work", "wrong task", "wrong workspace", "wrong project"] as const)(
+  "does not trust an unconfirmed ordinary decision record: %s", async issue => {
+    const valid = record();
+    const reply = issue === "missing current" ? { ...valid, current: undefined }
+      : issue === "contradictory current" ? { ...valid, current: null }
+      : issue === "incomplete versions" ? { ...valid, versions: { length: 0 } }
+      : issue === "incomplete reviewed work" ? { ...valid, reviewedWork: { length: 0 } }
+      : { ...valid, decision: { ...valid.decision,
+        ...(issue === "wrong task" ? { taskId: "other" } :
+          issue === "wrong workspace" ? { workspaceId: "other" } : { projectId: "other" }) } };
+    const a = api({ decision: vi.fn(async () => reply) });
+    await showRecord(a);
+    expect.soft(text(), "incomplete ordinary decision record must never become ready")
+      .toContain("Mini could not confirm the current version for this decision.");
+    expect.soft(text()).not.toContain("No version has been approved yet.");
+    expect.soft(text()).not.toContain("Applies now");
+    expect.soft(btn("Retry decision record")).toBeDefined();
+    expect.soft(btn("Suggest a change") ?? btn("Suggest the decision")).toBeUndefined();
+    expect(a.decideDecision).not.toHaveBeenCalled();
+    expect(a.suggestDecision).not.toHaveBeenCalled();
+    expect(impactHost.request).not.toHaveBeenCalled();
+  },
+);
+
+it("keeps an ordinary decision record last confirmed after an incomplete post-action read", async () => {
+  const proposal = ver(3, { status: "suggested", canDecide: true });
+  const first = record({ versions: [proposal, v2, v1] });
+  const get = vi.fn().mockResolvedValueOnce(first)
+    .mockResolvedValueOnce({ ...first, current: undefined }).mockResolvedValue(nextDecision());
+  const a = api({ decision: get });
+  await showRecord(a);
+  await click(btn("Approve"));
+  expect.soft(text(), "the incomplete ordinary post-action read keeps the last confirmed decision record")
+    .toContain("Last confirmed · version 2");
+  expect.soft(text()).toContain("Ship sync v1 · version 1 · Last confirmed: superseded");
+  expect.soft(text()).not.toContain("No version has been approved yet.");
+  expect.soft(btn("Approve")?.disabled).toBe(true);
+  expect.soft(btn("Decline")?.disabled).toBe(true);
+  expect.soft(btn("Suggest a change")?.disabled).toBe(true);
+  expect(get.mock.calls).toEqual([["dec"], ["dec"]]);
+  expect(a.decideDecision).toHaveBeenCalledExactlyOnceWith("dec", 3, "approve");
+  const retry = btn("Retry decision record");
+  expect.soft(retry).toBeDefined();
+  if (!retry) return;
+  await act(() => { btn("Approve")?.click(); btn("Decline")?.click(); retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(text()).toContain("Applies now · version 3"));
+  expect(text()).toContain("Priya’s newly approved version");
+  expect(text()).not.toContain("Last confirmed decision record");
+  expect(get.mock.calls).toEqual([["dec"], ["dec"], ["dec"]]);
+  expect(a.decideDecision).toHaveBeenCalledExactlyOnceWith("dec", 3, "approve");
+  expect(a.suggestDecision).not.toHaveBeenCalled();
+  expect(a.recordDecisionReview).not.toHaveBeenCalled();
+  expect(impactHost.request).not.toHaveBeenCalled();
+});
+
+it("admits an explicit empty ordinary decision record on a task without a project", async () => {
+  const task = { ...decision, projectId: null };
+  const a = api({ decision: vi.fn(async () => record({
+    decision: { ...record().decision, projectId: null }, current: null, versions: [], reviewedWork: [],
+  })) });
+  await act(() => render(h(DecisionRecordPanel, { task, api: a as never, meId: "rahul", people: people as never, tasks: [task] }), host));
+  await vi.waitFor(() => expect(text()).toContain("No version has been approved yet."));
+  expect(btn("Retry decision record")).toBeUndefined();
+  expect(btn("Suggest the decision")?.disabled).toBe(false);
+  expect(a.decision).toHaveBeenCalledExactlyOnceWith("dec");
+  expect(a.suggestDecision).not.toHaveBeenCalled();
+  expect(impactHost.request).not.toHaveBeenCalled();
+});
+
 it("checks Team Board work review history before accepting a record action", async () => {
   const get = vi.fn<(id: string) => Promise<WorkDecision[]>>()
     .mockRejectedValueOnce(new Error("Synthetic work review unavailable"))
