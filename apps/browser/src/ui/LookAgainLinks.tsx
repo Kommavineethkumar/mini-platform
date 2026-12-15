@@ -8,13 +8,14 @@
 // Nothing renders with the switch off, in a private or Agent tab, or when no linked page changed. Nothing is drawn in the page.
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { Chip, Icon, IconButton } from "@mini/kit";
+import { normalisePageUrl } from "../core/lookAgain";
 import { barChipText } from "../core/lookAgainBar";
 import { linkName, linkOpenHow, linkRowLabel, linksChipText, linksChipTitle, type LinkChange, type LinkOpen } from "../core/lookAgainLinks";
 import { closeLinks, linkChangesFor, linkOpened, linksPanel, openLinks } from "../lookAgainLinks";
 import type { Tab } from "../core/types";
 import { tabs } from "../state";
 
-type LinksTab = Pick<Tab, "id" | "url" | "private" | "agent" | "profile"> | null | undefined;
+type LinksTab = Pick<Tab, "id" | "url" | "private" | "agent" | "profile" | "openedAt"> | null | undefined;
 
 const linksChipId = (tabId: string) => `lal-tab-${tabId}`;
 
@@ -32,8 +33,8 @@ export function LookAgainLinksChip({ tab }: { tab: LinksTab }) {
 
 export function LookAgainLinksPanel({ tab, onOpen, now = Date.now }: {
   tab: LinksTab;
-  /** Open a linked page: at the change in this tab, at the change in a new tab, or as it is now. */
-  onOpen: (url: string, how: LinkOpen) => void;
+  /** For a new tab only, return its id while the originating workspace/project still applies. */
+  onOpen: (url: string, how: LinkOpen) => void | Promise<string | undefined>;
   now?: () => number;
 }) {
   const l = linkChangesFor(tab);
@@ -41,6 +42,11 @@ export function LookAgainLinksPanel({ tab, onOpen, now = Date.now }: {
   const ref = useRef<HTMLElement>(null);
   const scope = open && l ? JSON.stringify([l.tabId, l.url, l.profile]) : null;
   const shownScope = useRef<string | null>(null);
+  const pending = useRef(new Set<LinkChange>());
+  useLayoutEffect(() => {
+    const opened = pending.current;
+    return () => opened.clear();
+  }, []);
   const doc = ref.current?.ownerDocument;
   const focusedRow = doc?.activeElement;
   const lostIndex = open && scope === shownScope.current && focusedRow?.matches(".lal-row")
@@ -74,11 +80,33 @@ export function LookAgainLinksPanel({ tab, onOpen, now = Date.now }: {
     }, 0);
   };
   const go = (r: LinkChange, how: LinkOpen) => {
-    if (linksPanel.value !== tab.id || tabs.value.activeId !== tab.id ||
-        !linkChangesFor(tabs.value.tabs.find(current => current.id === tab.id))?.rows.includes(r)) return;
+    const before = tabs.peek();
+    const origin = before.tabs.find(current => current.id === tab.id);
+    if (linksPanel.peek() !== tab.id || before.activeId !== tab.id || !origin ||
+        origin.openedAt !== tab.openedAt || !linkChangesFor(origin)?.rows.includes(r)) return;
+    if (how !== "newTab") {
+      closeLinks();
+      void onOpen(r.url, how);
+      return;
+    }
+    const opened = pending.current;
+    if (opened.has(r)) return;
+    opened.add(r);
     closeLinks();
-    if (how === "newTab") linkOpened(tab.id, r.url);
-    onOpen(r.url, how);
+    void (async () => {
+      try {
+        const id = await onOpen(r.url, how);
+        if (!id || !opened.has(r) || before.tabs.some(t => t.id === id)) return;
+        const after = tabs.peek().tabs;
+        const target = after.find(t => t.id === id);
+        const source = after.find(t => t.id === origin.id);
+        if (!target || target.private || target.agent || target.peek || target.profile !== origin.profile ||
+            normalisePageUrl(target.url) !== r.url || !source || source.openedAt !== origin.openedAt ||
+            !linkChangesFor(source)?.rows.includes(r)) return;
+        linkOpened(origin.id, r.url);
+      } catch { /* No confirmed new tab: retain the exact row so a later deliberate action can open it. */ }
+      finally { opened.delete(r); }
+    })();
   };
   const move = (from: HTMLElement, d: number | "first" | "last") => {
     const rows = [...(ref.current?.querySelectorAll<HTMLElement>(".lal-row") ?? [])];

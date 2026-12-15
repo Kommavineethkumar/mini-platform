@@ -355,10 +355,10 @@ export function Main() {
   const tab = activeTab.value;
   const startEntry = ownsStartDraft(tab, owners.peek()) ? startDrafts.current.get(tab.id) : undefined;
   const savedStart = startEntry && startEntry.profile === tab?.profile && startEntry.openedAt === tab?.openedAt ? startEntry : undefined;
-  const startScopeAtRender = bookmarkReviewScope();
-  const startVisitAtRender = contextVisit.current;
+  const contextAtRender = bookmarkReviewScope();
+  const contextVisitAtRender = contextVisit.current;
   const keepStartDraft = (patch: Partial<StartSearchDraft>) => {
-    if (!tab || bookmarkReviewScope() !== startScopeAtRender || contextVisit.current !== startVisitAtRender) return;
+    if (!tab || bookmarkReviewScope() !== contextAtRender || contextVisit.current !== contextVisitAtRender) return;
     const current = activeTab.peek();
     if (!ownsStartDraft(current, owners.peek()) || current.id !== tab.id ||
         current.profile !== tab.profile || current.openedAt !== tab.openedAt) return;
@@ -1395,7 +1395,13 @@ export function Main() {
       {/* Look again (Labs): the linked pages that changed, from the chip beside it. Nothing with the switch off. */}
       {tab && <LookAgainLinksPanel tab={tab} onOpen={(u, how) => {
         if (how === "plain") void navigate(tab.id, u);
-        else if (how === "newTab") void openNewTabAtChange(u, tab.profile, () => openTab(u, { after: tab.id, profile: tab.profile ?? null })).catch(toastErr);
+        else if (how === "newTab") {
+          const currentScope = () => bookmarkReviewScope() === contextAtRender && contextVisit.current === contextVisitAtRender;
+          if (!currentScope()) return;
+          return openNewTabAtChange(u, tab.profile, () => openTab(u, { after: tab.id, profile: tab.profile ?? null }))
+            .then(id => currentScope() ? id : undefined)
+            .catch(error => { if (currentScope()) toastErr(error); return undefined; });
+        }
         else void openAtChange(tab.id, u, () => navigate(tab.id, u)).catch(toastErr);
       }} />}
 

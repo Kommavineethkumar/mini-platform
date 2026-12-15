@@ -113,7 +113,7 @@ beforeEach(() => {
   settings.value = { ...DEFAULT_SETTINGS, labsLookAgain: true };
   tabs.value = { tabs: [], groups: [], activeId: "t1", rev: 1 };
   pageHtml = ""; pageLinks = []; scripts.length = 0;
-  onOpen.mockClear();
+  onOpen.mockReset();
 });
 afterEach(() => { render(null, root); root.remove(); vi.restoreAllMocks(); });
 
@@ -172,6 +172,7 @@ describe("linked pages that changed", () => {
     await history();
     await front();
     await show();
+    onOpen.mockImplementationOnce(async () => { setTab("new-story-tab", { url: STORY }); return "new-story-tab"; });
     await click(must(chip()));
     await click((rows()[0] as HTMLElement), { metaKey: true });
     expect(onOpen).toHaveBeenLastCalledWith(STORY, "newTab");
@@ -179,6 +180,81 @@ describe("linked pages that changed", () => {
     await click(must(chip()));
     await click((rows()[0] as HTMLElement), { altKey: true });
     expect(onOpen).toHaveBeenLastCalledWith(FERN, "plain");
+  });
+
+  const seedLinkedRows = () => {
+    t = Date.now();
+    const entries = [
+      { url: STORY, text: "Story", change: { since: t - DAY, added: 1, removed: 0, changed: 0 } },
+      { url: FERN, text: "Fern", change: { since: t - DAY, added: 1, removed: 0, changed: 0 } },
+    ];
+    setTab("t1", { url: FRONT, openedAt: 1 });
+    K.linkChanges.value = { t1: { tabId: "t1", url: FRONT, rows: entries } };
+    return entries;
+  };
+
+  it("does not consume a changed-link row while a new tab is pending, and accepts only the exact resulting tab", async () => {
+    seedLinkedRows();
+    await show();
+    let accept!: (id: string) => void;
+    onOpen.mockReturnValueOnce(new Promise<string>(resolve => { accept = resolve; }));
+    try {
+      const primary = must(chip());
+      await click(primary);
+      await key(must(rows()[0]), "Enter", { ctrlKey: true });
+      expect(onOpen).toHaveBeenCalledExactlyOnceWith(STORY, "newTab");
+      expect(rows()).toEqual([]);
+      expect(primary.textContent).toBe("2 linked pages changed");
+      await click(primary);
+      await click(must(rows()[0]), { ctrlKey: true });
+      expect(onOpen).toHaveBeenCalledTimes(1);
+      await act(async () => { setTab("receipt-story", { url: STORY }); accept("receipt-story"); });
+      expect(must(chip()).textContent).toBe("1 linked page changed");
+      expect(rows().map(row => row.querySelector(".lal-name")?.textContent)).toEqual(["Fern"]);
+    } finally { accept("unconfirmed"); }
+  });
+
+  it.each(["no id", "closed destination", "different address", "different profile", "private", "Agent", "already open", "open rejected"] as const)(
+    "does not consume a changed-link row with an unconfirmed destination (%s)", async verdict => {
+      const original = seedLinkedRows();
+      if (verdict === "already open") setTab("receipt-story", { url: STORY });
+      await show();
+      if (verdict === "open rejected") {
+        const refused = Promise.reject(new Error("synthetic open refusal"));
+        void refused.catch(() => {});
+        onOpen.mockReturnValueOnce(refused);
+      } else onOpen.mockImplementationOnce(async () => {
+        if (verdict === "no id") return undefined;
+        if (verdict !== "closed destination" && verdict !== "already open") setTab("receipt-story", {
+          url: verdict === "different address" ? FERN : STORY,
+          profile: verdict === "different profile" ? "project-mismatch" : undefined,
+          private: verdict === "private", agent: verdict === "Agent",
+        });
+        return "receipt-story";
+      });
+      await click(must(chip()));
+      await click(must(rows()[0]), { metaKey: true });
+      expect(onOpen).toHaveBeenCalledExactlyOnceWith(STORY, "newTab");
+      expect(K.linkChanges.peek().t1?.rows).toEqual(original);
+      expect(must(chip()).textContent).toBe("2 linked pages changed");
+    },
+  );
+
+  it("keeps the newer change at the same address when an older open later confirms", async () => {
+    const [older, other] = seedLinkedRows();
+    await show();
+    let accept!: (id: string) => void;
+    onOpen.mockReturnValueOnce(new Promise<string>(resolve => { accept = resolve; }));
+    try {
+      await click(must(chip()));
+      await click(must(rows()[0]), { metaKey: true });
+      const latest = { ...older, text: "New Story change", change: { ...older.change, added: 2 } };
+      await act(() => { K.linkChanges.value = { t1: { tabId: "t1", url: FRONT, rows: [latest, other] } }; });
+      await act(async () => { setTab("old-result-story", { url: STORY }); accept("old-result-story"); });
+      await click(must(chip()));
+      expect(rows().map(row => row.querySelector(".lal-name")?.textContent)).toEqual(["New Story change", "Fern"]);
+      expect(onOpen).toHaveBeenCalledTimes(1);
+    } finally { accept("unconfirmed"); }
   });
 
   it("does not navigate from an obsolete linked-page row after dismissal", async () => {
