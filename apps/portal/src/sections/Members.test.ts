@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asTab, failureLine, plainReason } from "./Members";
+import { asTab, failureLine, inviteDates, personSub, plainReason } from "./Members";
 
 describe("plainReason", () => {
   it("turns a transport failure into a next step", () => {
@@ -24,5 +24,23 @@ describe("failureLine", () => {
   it("does not say the address twice", () => {
     expect(failureLine({ email: "una@x.test", reason: "una@x.test is already a member." })).toBe("una@x.test is already a member.");
     expect(failureLine({ email: "una@x.test", reason: "Mini cannot reach the portal." })).toBe("una@x.test: Mini cannot reach the portal.");
+  });
+});
+
+describe("personSub", () => {
+  it("puts the dated fact after the email, and leaves a missing or zeroed date out", () => {
+    const at = Date.UTC(2026, 2, 3, 12);
+    expect(personSub("una@x.test", "Joined", at)).toMatch(/^una@x\.test · Joined \S/);
+    expect(personSub("una@x.test", "Joined", undefined)).toBe("una@x.test");
+    expect(personSub("una@x.test", "Removed", 0)).toBe("una@x.test");
+  });
+});
+
+describe("inviteDates", () => {
+  it("says when an invitation was sent and when it expires on one line", () => {
+    const now = Date.UTC(2026, 2, 10, 12);
+    const line = inviteDates({ id: "i", email: "a@x.test", role: "member", workspaceIds: [], state: "pending", createdAt: now - 2 * 86_400_000, expiresAt: now + 5 * 86_400_000 }, now);
+    expect(line).toMatch(/^Sent .+ · Expires \S/);
+    expect(inviteDates({ id: "i", email: "a@x.test", role: "member", workspaceIds: [], state: "expired", expiresAt: 1 }, now)).toBe("Expired");
   });
 });

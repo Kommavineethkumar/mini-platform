@@ -530,3 +530,20 @@ it("does not repeat old No invitations after a refresh fails", async () => {
   expect(state.requests.filter(r => r.path === "/orgs/alpha/invites")).toHaveLength(3);
   expect(state.requests.every(r => r.method === "GET")).toBe(true);
 });
+
+it("keeps every Members control and fact reachable after the simpler layout", async () => {
+  await findText("Open members");
+  await click("Open members");
+  await findText("alpha-first@example.test");
+  // One primary action, the four views, search and the role filter labelled plainly.
+  expect(button("Invite")).toBeDefined();
+  for (const view of ["Members", "Removed", "Access reviews"]) expect(button(view), view).toBeDefined();
+  expect(root.querySelector("[placeholder='Search by name or email']")).not.toBeNull();
+  expect(root.querySelector("select[aria-label='Role']")).not.toBeNull();
+  expect(root.querySelector("button[aria-label='What each role can do']")).not.toBeNull();
+  // The table has four columns; the date that had its own column now rides on the person's second line.
+  expect([...root.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual(["Person", "Role", "Status", ""]);
+  await act(() => need([...root.querySelectorAll("button")].find((b) => (b.textContent ?? "").startsWith("Invited")), "Invited tab").click());
+  await findText("guest@example.test");
+  expect([...root.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual(["Email", "Role", "Status", "Dates", ""]);
+});
