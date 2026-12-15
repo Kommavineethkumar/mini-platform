@@ -147,6 +147,8 @@ describe("AGT-30 · the / list", () => {
     expect(skillSource("month-end", skills)).toBe("from your team (halden)");
     expect(skillSource("summarise", skills)).toBe("from your skills folder");
     expect(skillSource("note-check", skills)).toBe("from the app dev.mini.notes");
+    const starter: SkillInfo = { id: "app:dev.mini.agent:draft-reply", name: "draft-reply", description: "Draft a reply", source: "app:dev.mini.agent" };
+    expect(skillSource("draft-reply", [...skills, starter])).toBe("from Mini's starter skills");
   });
 
   it("shows All / Mine / Team only when team skills exist, and each row's source", async () => {
