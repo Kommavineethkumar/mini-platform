@@ -192,6 +192,7 @@ function completeDocumentLoad(tabId: string) {
 export const frameRef = (tabId: string) => (el: HTMLIFrameElement | null) => { if (el) frames.set(tabId, el); else frames.delete(tabId); };
 /** Each frame tab's own back/forward list (see core/trail). Kept across snooze and restore while the tab is still at its address; gone when the tab is. */
 const trails = new Map<string, Trail>();
+const frameReloads = new Map<string, symbol>();
 const trailOf = (tab: Tab): Trail => trailAt(trails.get(tab.id), tab.url);
 const trailState = (t: Trail) => ({ canBack: canBack(t), canForward: canForward(t) });
 const held = (tabId: string) => !!pages.value[tabId]?.wvId || !!iframeSrc.value[tabId];
@@ -2348,9 +2349,29 @@ export async function control(tabId: string, op: "back" | "forward" | "reload" |
     setPage(tabId, { loading: true, loadStart: Date.now(), ...trailState(to) });
     return;
   }
+  // A repeated Reload while our cross-site frame is blank must not queue a restore of about:blank.
+  if (op === "reload" && iframeSrc.peek()[tabId] === "about:blank") return;
   const w = sameOrigin(tabId);
   if (op === "reload") {
-    if (w) { w.location.reload(); } else { const src = iframeSrc.value[tabId]; if (src) { iframeSrc.value = { ...iframeSrc.value, [tabId]: "about:blank" }; setTimeout(() => { iframeSrc.value = { ...iframeSrc.value, [tabId]: src }; }, 30); } }
+    if (w) w.location.reload();
+    else {
+      const src = iframeSrc.peek()[tabId], original = frame(tabId);
+      if (!src || !original || !tab) return; // No mounted frame yet; its first load is already pending.
+      const epoch = pageEpoch.get(tabId), trail = trails.get(tabId);
+      const reload = Symbol();
+      frameReloads.set(tabId, reload);
+      iframeSrc.value = { ...iframeSrc.value, [tabId]: "about:blank" };
+      setTimeout(() => {
+        if (frameReloads.get(tabId) !== reload) return;
+        frameReloads.delete(tabId);
+        const now = tabs.peek().tabs.find(t => t.id === tabId);
+        if (frame(tabId) !== original || iframeSrc.peek()[tabId] !== "about:blank" ||
+            pageEpoch.get(tabId) !== epoch || trails.get(tabId) !== trail || pages.peek()[tabId]?.wvId ||
+            !now || now.url !== tab.url || now.openedAt !== tab.openedAt || now.profile !== tab.profile ||
+            now.private !== tab.private || now.agent !== tab.agent) return;
+        iframeSrc.value = { ...iframeSrc.value, [tabId]: src };
+      }, 30);
+    }
     setPage(tabId, { loading: true, loadStart: Date.now() });
   } else if (op === "stop") { try { w?.stop(); } catch { /* ignore */ } setPage(tabId, { loading: false }); }
   else if (w) { if (op === "back") w.history.back(); else w.history.forward(); }

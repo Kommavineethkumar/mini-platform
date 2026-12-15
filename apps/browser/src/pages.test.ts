@@ -799,6 +799,58 @@ describe("controls, find, eval, reader", () => {
 });
 
 describe("iframe fallback", () => {
+  const mountCrossSiteFrame = (id: string) => {
+    const ref = P.frameRef(id);
+    const iframe = document.createElement("iframe");
+    Object.defineProperty(iframe, "contentDocument", { value: null }); // No cross-site document access or actual page load.
+    ref(iframe);
+    return () => ref(null);
+  };
+
+  it.each(["navigation", "closed tab", "replacement frame", "ordinary reload", "repeated reload"] as const)(
+    "restores a cross-site reload only to its original frame and visit (%s)", async outcome => {
+      roleNow = "server";
+      const original = "https://a.example/";
+      const destination = "https://b.example/next";
+      await open("a", original);
+      await vi.waitFor(() => expect(P.iframeSrc.peek().a).toBe(original));
+      expect(P.mode.peek()).toBe("iframe");
+      const detach = mountCrossSiteFrame("a");
+      let detachOther: (() => void) | undefined;
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      try {
+        await P.control("a", "reload");
+        expect(P.iframeSrc.peek().a).toBe("about:blank");
+        const firstStart = P.pages.peek().a?.loadStart;
+        await vi.advanceTimersByTimeAsync(10);
+        if (outcome === "navigation") {
+          const opening = P.navigate("a", destination);
+          await S.flushTabs();
+          await opening;
+          expect(P.iframeSrc.peek().a).toBe(destination);
+          expect(S.tabs.peek().tabs.find(t => t.id === "a")?.url).toBe(destination);
+        } else if (outcome === "closed tab") {
+          const closing = S.dispatch({ type: "close", id: "a" });
+          await S.flushTabs();
+          await closing;
+          await P.closePage("a");
+          expect(P.iframeSrc.peek().a).toBeUndefined();
+        } else if (outcome === "replacement frame") {
+          detach();
+          detachOther = mountCrossSiteFrame("a");
+        } else if (outcome === "repeated reload") {
+          await P.control("a", "reload");
+        }
+        await vi.advanceTimersByTimeAsync(30);
+        expect(P.iframeSrc.peek().a).toBe(outcome === "navigation" ? destination
+          : outcome === "closed tab" ? undefined : outcome === "replacement frame" ? "about:blank" : original);
+        if (outcome === "repeated reload") expect(P.pages.peek().a?.loadStart).toBe(firstStart);
+        expect(wv.create).not.toHaveBeenCalled();
+        expect(wv.reload).not.toHaveBeenCalled();
+      } finally { vi.useRealTimers(); detachOther?.(); detach(); }
+    },
+  );
+
   it.each([{ private: true }, { agent: true }])("does not open isolated tabs in a server iframe: %o", async (flags) => {
     roleNow = "server";
     const id = flags.private ? "private-tab" : "agent-tab";
