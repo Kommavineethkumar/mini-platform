@@ -14,7 +14,7 @@ import { columns, type ShellLayout } from "../state/layout";
 import { emptyHistory } from "../state/layoutHistory";
 import { applyProactiveSettings, dnd } from "../state/proactive";
 import { emptyRooms, type Room } from "../state/rooms";
-import { __resetRoomsForTests, currentRoomId, roomsState } from "../state/roomsStore";
+import { SAVE_DELAY, __resetRoomsForTests, currentRoomId, roomsState } from "../state/roomsStore";
 import { DAY_MIN, SEASONS_KEY, emptySeasons, makeSeason, placedOf, type SeasonsState } from "../state/seasons";
 import { __resetSeasonsForTests, activeSeason, goBackSeason, seasonOffer, seasonPlan, seasonsClock, seasonsState, turnOnSeason, wireSeasons } from "../state/seasonsStore";
 import { apps, layout, layoutHistory, route, toasts, winW } from "../state/store";
@@ -239,6 +239,8 @@ describe("with the lab on", () => {
     // Chosen by hand while Work's time runs: Work is not offered until the schedule's next change.
     expect(seasonPlan.value.kind).toBe("stay");
     expect(seasonsPaletteCommands().map((r) => r.name)).toEqual(["season:s_work", SEASON_BACK, SEASON_EDIT]);
+    // This test's successful Go back is after the named Room has opened.
+    await act(async () => { await vi.advanceTimersByTimeAsync(SAVE_DELAY + 50); });
     expect(runCommand(SEASON_BACK)).toBe(true);
     await settle();
     expect(seasonsState.value.on).toBeNull();
@@ -252,8 +254,10 @@ describe("with the lab on", () => {
     expect(await turnOnSeason("s_work")).toBe(true);
     expect(core["general.startPage"]).toBe("library");
     expect(toasts.value.at(-1)!.text).toContain("Mini opens Library when it starts");
+    await act(async () => { await vi.advanceTimersByTimeAsync(SAVE_DELAY + 50); });
     expect(await goBackSeason()).toBe(true);
     expect(core["general.startPage"]).toBe("restore");
+    await act(async () => { await vi.advanceTimersByTimeAsync(SAVE_DELAY + 50); });
 
     core = { "general.startPage": "restore", "general.startPageLocked": true };
     expect(await turnOnSeason("s_work")).toBe(true);
