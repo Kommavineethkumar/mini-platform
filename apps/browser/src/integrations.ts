@@ -90,11 +90,13 @@ export async function sharePageAction(tabId: string, action: PageAction, selecte
       mini.ui.openView({ app: "dev.mini.notes", view: "capture", slot: "pane", params: { capture, ...(kinFrom ? { kinFrom } : {}), ...(kinPage ? { kinPage } : {}) } });
       return;
     }
-    const result = await mini.intents.send({ intent: "ask.agent", data: { prompt: action === "askPage" ? `Help me understand ${title}` : `Explain this selection from ${title}`, attachments: [{ kind: "page", title, url: tab.url, text }] } });
-    if (!result.ok) {
+    try {
+      const result = await mini.intents.send({ intent: "ask.agent", data: { prompt: action === "askPage" ? `Help me understand ${title}` : `Explain this selection from ${title}`, attachments: [{ kind: "page", title, url: tab.url, text }] } });
+      // An already dispatched handoff is unchanged. Its failure is only useful on the original page.
+      if (result.ok || !isCurrentPageActionSource(source)) return;
       if (result.status === "none") quietToast("No Agent app is available for this action.");
       else if (result.status === "denied") quietToast(result.error?.message ?? "Browser wasn’t allowed to hand this to Agent.");
       else if (result.status === "error") quietToast(result.error?.message ?? "No app is available for this action.");
-    }
+    } catch (e) { if (isCurrentPageActionSource(source)) quietToast((e as Error).message); }
   } catch (e) { quietToast((e as Error).message); }
 }

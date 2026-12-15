@@ -15,6 +15,7 @@ beforeEach(() => {
   tabs.value = { tabs: [{ id: "a", url: "https://source.example/", title: "Source" }] };
   pages.value = { a: { wvId: "view-a", loading: false, loadStart: 1, loadCompletion: 1 } };
   scope.workspace = "fixture/engineering";
+  scope.project = "fixture/project";
   send.mockResolvedValue({ ok: true }); evalIn.mockResolvedValue("Page text");
 });
 
@@ -40,6 +41,53 @@ it("keeps the page-change notice if the original page read fails after a same-ad
   await asking;
   expect(send).not.toHaveBeenCalled();
   expect(quietToast).toHaveBeenCalledExactlyOnceWith("The page or workspace changed. Select the content again.");
+});
+
+it.each([
+  ["askPage", "reload", "denied"],
+  ["askSelection", "workspace", "reject"],
+  ["askSelection", "project", "error"],
+] as const)("keeps already sent Ask feedback off a retired source (%s, %s, %s)", async (action, change, status) => {
+  type Reply = { ok: false; status: "denied" | "error"; handler: null; error: { code: string; message: string } };
+  let reply!: (value: Reply) => void;
+  let reject!: (reason: Error) => void;
+  const pending = new Promise<Reply>((yes, no) => { reply = yes; reject = no; });
+  send.mockReturnValueOnce(pending);
+  const old = sharePageAction("a", action, action === "askSelection" ? "Reviewed selection" : undefined);
+  try {
+    await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+    expect(send.mock.calls[0]?.[0]).toEqual({ intent: "ask.agent", data: {
+      prompt: action === "askPage" ? "Help me understand Source" : "Explain this selection from Source",
+      attachments: [{ kind: "page", title: "Source", url: "https://source.example/", text: action === "askPage" ? "Page text" : "Reviewed selection" }],
+    } });
+    if (change === "reload") pages.value = { a: { ...pages.value.a, loadCompletion: 2 } };
+    else if (change === "workspace") scope.workspace = "fixture/operations";
+    else scope.project = "fixture/new-project";
+
+    if (status === "reject") reject(new Error("Old fixture transport failure"));
+    else reply({ ok: false, status, handler: null, error: { code: "fixture", message: "Old fixture refusal" } });
+    await old;
+    expect(quietToast).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(1);
+
+    await sharePageAction("a", "askSelection", "New reviewed selection");
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1]?.[0].data.attachments[0].text).toBe("New reviewed selection");
+    expect(quietToast).not.toHaveBeenCalled();
+  } finally { reject(new Error("Fixture closed")); await old; }
+});
+
+it.each([
+  ["none", "No Agent app is available for this action."],
+  ["denied", "Browser wasn’t allowed to hand this to Agent."],
+  ["error", "No app is available for this action."],
+  ["reject", "Current fixture transport failure"],
+] as const)("keeps feedback for an Ask failure on the same source (%s)", async (status, message) => {
+  if (status === "reject") send.mockRejectedValueOnce(new Error(message));
+  else send.mockResolvedValueOnce({ ok: false, status, handler: null });
+  await sharePageAction("a", "askSelection", "Reviewed selection");
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(quietToast).toHaveBeenCalledExactlyOnceWith(message);
 });
 
 /** The params "Save page to Notes" and "Save selection to Notes" open Notes' capture sheet with. */
