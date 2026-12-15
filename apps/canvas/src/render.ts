@@ -172,6 +172,8 @@ function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" 
   g.restore();
 }
 
+const FRAME_TITLE_ZOOM = 0.15;
+
 /** Draw `s` placed by its world transform `m`. An unturned shape is drawn straight at its world position. */
 function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean) {
   const plain = isTranslation(m);
@@ -202,7 +204,7 @@ function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palett
     layout(g, s.text, s.w).forEach((line, i) => g.fillText(line, box.x, box.y + i * TEXT_SIZE * LINE));
     g.restore();
   }
-  if (s.kind === "frame" && zoom >= 0.15) {
+  if (s.kind === "frame" && zoom >= FRAME_TITLE_ZOOM) {
     g.fillStyle = pal.muted;
     g.font = `${FRAME_LABEL.size / zoom}px ${pal.font}`;
     g.textBaseline = "bottom";
@@ -273,16 +275,56 @@ function grip(g: CanvasRenderingContext2D, p: Pt, pal: Palette, zoom: number) {
   g.lineWidth = 1.5 / zoom; g.strokeStyle = pal.accent; g.stroke();
 }
 
-function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, color: string, pal: Palette, zoom: number) {
+/** Frame tags share one row above the title, or below the frame if the top of the stage cuts the row off. */
+function tags(g: CanvasRenderingContext2D, box: Rect, peers: readonly PeerMarks[], pal: Palette, zoom: number, frameView?: Rect) {
   g.save();
   g.font = `600 ${11 / zoom}px ${pal.font}`;
-  const w = g.measureText(text).width + 10 / zoom, h = 16 / zoom;
-  g.fillStyle = color;
-  g.fillRect(x, y - h - 4 / zoom, w, h);
-  g.fillStyle = pal.ground;
+  const h = 16 / zoom, slot = frameView ? frameView.w / peers.length : Infinity;
+  const gap = Math.min(2 / zoom, slot / 2), pad = Math.min(5 / zoom, slot / 8);
+  const maxText = slot - gap - 2 * pad;
+  const widths = peers.map(p => Math.min(g.measureText(p.name).width, maxText) + 2 * pad);
+  let x = box.x - 4 / zoom, y = box.y - h - 8 / zoom;
+  if (frameView) {
+    const width = widths.reduce((sum, w) => sum + w + gap, -gap);
+    x = Math.max(frameView.x, Math.min(x, frameView.x + frameView.w - width));
+    if (zoom >= FRAME_TITLE_ZOOM) y -= (FRAME_LABEL.size + FRAME_LABEL.gap) / zoom;
+    if (y < frameView.y) y = Math.min(box.y + box.h + 8 / zoom, frameView.y + frameView.h - h);
+  }
   g.textBaseline = "middle";
-  g.fillText(text, x + 5 / zoom, y - h / 2 - 4 / zoom);
+  peers.forEach((p, i) => {
+    const w = widths[i];
+    g.fillStyle = pal.peers[p.hue % 8]!;
+    g.fillRect(x, y, w, h);
+    g.fillStyle = pal.ground;
+    if (frameView) g.fillText(p.name, x + pad, y + h / 2, maxText);
+    else g.fillText(p.name, x + pad, y + h / 2);
+    x += w + gap;
+  });
   g.restore();
+}
+
+/** Outline every visible selection, but label only the first shape per peer. Co-selected frames share one row. */
+function drawPeers(g: CanvasRenderingContext2D, scene: Scene, pal: Palette, zoom: number, view: Rect) {
+  const frames = new Map<ShapeId, { box: Rect; peers: PeerMarks[] }>();
+  for (const peer of scene.peers) {
+    let first = true;
+    for (const id of peer.selection) {
+      // A teammate's stale selection must not outline the parts a frame hides from this view.
+      const moved = scene.moved.get(id), b = moved ? placedBounds(moved) : scene.layout.visible(id);
+      if (!b || scene.layout.hidden.has(id)) continue;
+      outline(g, b, pal.peers[peer.hue % 8]!, zoom, true);
+      if (!first) continue;
+      first = false;
+      const shape = moved?.shape ?? scene.layout.doc.get(id);
+      if (shape?.kind !== "frame") tags(g, b, [peer], pal, zoom);
+      else if (intersects(b, view)) {
+        const group = frames.get(id);
+        if (group) group.peers.push(peer);
+        else frames.set(id, { box: b, peers: [peer] });
+      }
+    }
+  }
+  for (const { box, peers } of frames.values()) tags(g, box, peers, pal, zoom, view);
 }
 
 /** Draw a frame. Returns how many shapes were drawn (what culling let through). */
@@ -356,17 +398,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   }
   cutTo(NO_CLIP);
 
-  for (const p of scene.peers) {
-    const color = pal.peers[p.hue % 8]!;
-    let first = true;
-    for (const id of p.selection) {
-      // A teammate's stale selection must not outline the parts a frame hides from this view.
-      const b = moved.has(id) ? boundsOf(id) : layout.visible(id);
-      if (!b || layout.hidden.has(id)) continue;
-      outline(g, b, color, zoom, true);
-      if (first) { tag(g, b.x - 4 / zoom, b.y - 4 / zoom, p.name, color, pal, zoom); first = false; }
-    }
-  }
+  if (scene.peers.length) drawPeers(g, scene, pal, zoom, view);
   for (const id of scene.selection) {
     const b = boundsOf(id), line = lineOf(id);
     if (!b || layout.hidden.has(id)) continue;
