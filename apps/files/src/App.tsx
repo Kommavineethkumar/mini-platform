@@ -174,7 +174,13 @@ export function App() {
   const openedWorkspace = useRef<string>();
   const draftRevision = useRef(0);
   const editOpening = useRef<{ startRevision: number }>();
+  type CopyRecovery = {
+    source: string; workspace?: string; visit: number; preview: number; opening: NonNullable<typeof editOpening.current>;
+    uncertain: Map<string, { text: string; bytes: number }>;
+  };
+  const copyRecovery = useRef<CopyRecovery>();
   const setEdit = useCallback((next: boolean) => {
+    copyRecovery.current = undefined;
     editOpening.current = next ? { startRevision: draftRevision.current } : undefined;
     if (!next) { composingFile.current = null; setComposingInEditor(false); }
     paintEdit(next);
@@ -245,14 +251,12 @@ export function App() {
     currentPendingNav.current = review;
     paintPendingNav(review);
   }, []);
-  const [nameDialog, showNameDialog] = useState<{ mode: NameMode; target: string; workspace?: string; sourcePreview?: number } | null>(null);
+  const [nameDialog, showNameDialog] = useState<{ mode: NameMode; target: string; workspace?: string; copy?: CopyRecovery } | null>(null);
   const activeNameDialog = useRef<typeof nameDialog>(null);
   const workspaceVisit = useRef(0);
-  const uncertainCopies = useRef(new Map<string, { text: string; bytes: number; opening: typeof editOpening.current }>());
   const [copyMatched, setCopyMatched] = useState(false);
   const composingName = useRef(false);
   const setNameDialog = (next: typeof nameDialog) => {
-    uncertainCopies.current.clear();
     setCopyMatched(false);
     composingName.current = false;
     activeNameDialog.current = next;
@@ -517,6 +521,7 @@ export function App() {
       if (workspace === mini.context?.workspace) return;
       workspace = mini.context?.workspace;
       workspaceVisit.current++;
+      copyRecovery.current = undefined;
       setTaken([]);
     });
     return () => { offAccess(); offContext(); };
@@ -828,18 +833,29 @@ export function App() {
     discardEditor();
     pendingNav.run();
   };
+  const currentCopyRecovery = (copy: CopyRecovery | undefined): copy is CopyRecovery =>
+    !!copy && mounted.current && copy === copyRecovery.current && copy.opening === editOpening.current &&
+    copy.visit === workspaceVisit.current && copy.workspace === mini.context?.workspace &&
+    copy.workspace === openedWorkspace.current && copy.preview === previewRequest.current && copy.source === selectionRef.current;
   const openNameDialog = (mode: NameMode, target: string) => {
     if (mode === "rename" && (writingFile.current || renamingFile.current)) return;
     const workspace = mini.context?.workspace;
+    let copy: CopyRecovery | undefined;
     if (mode === "copy") {
-      if (!mounted.current || !edit || selection !== target || renderedEditEpoch !== editActionEpoch.current) return;
+      const opening = editOpening.current;
+      if (!mounted.current || !edit || !opening || selection !== target || renderedEditEpoch !== editActionEpoch.current) return;
       if (openedWorkspace.current !== workspace) {
         setSaveFail(null);
         setSaveError("The workspace changed. Return to the original workspace to save a copy of this draft.");
         return;
       }
+      const previous = copyRecovery.current;
+      copy = currentCopyRecovery(previous) && previous.source === target ? previous : {
+        source: target, workspace, visit: workspaceVisit.current, preview: previewRequest.current, opening, uncertain: new Map(),
+      };
+      copyRecovery.current = copy;
     }
-    setNameDialog({ mode, target, workspace, ...(mode === "copy" ? { sourcePreview: previewRequest.current } : {}) });
+    setNameDialog({ mode, target, workspace, copy });
     setNameValue(mode === "rename" ? target.split("/").at(-1) ?? "" : "");
     setNameError("");
   };
@@ -983,23 +999,18 @@ export function App() {
         }
       } else if (nameDialog.mode === "copy") {
         const original = nameDialog.target;
-        const workspace = nameDialog.workspace, originalView = previewRequest.current;
-        if (workspace !== mini.context?.workspace || workspace !== openedWorkspace.current ||
-            originalView !== nameDialog.sourcePreview || !edit || selection !== original) {
+        const workspace = nameDialog.workspace, originalView = previewRequest.current, copy = nameDialog.copy;
+        if (!currentCopyRecovery(copy) || !edit || selection !== original) {
           throw new Error("The file or workspace changed. Reopen Save a copy from the file you are editing.");
         }
         const folder = parent(original);
         const destination = joinPath(folder, name);
         if (destination === original) throw new Error("Choose a different name for the copy.");
-        const opening = editOpening.current, visit = workspaceVisit.current;
-        const current = () => mounted.current && activeNameDialog.current === nameDialog && workspaceVisit.current === visit &&
-          originalView === previewRequest.current && workspace === mini.context?.workspace &&
-          workspace === openedWorkspace.current && editOpening.current === opening && selectionRef.current === original;
-        const prior = uncertainCopies.current.get(destination);
+        const current = () => activeNameDialog.current === nameDialog && currentCopyRecovery(copy);
+        const prior = copy.uncertain.get(destination);
         // An old Check button cannot create a newly typed name, nor can an old Create repeat an uncertain write.
         if (checkOnly !== !!prior || (checkOnly && name !== nameValue.trim())) return;
         if (prior) {
-          if (prior.opening !== opening) throw new Error("The original edit changed. Check the folder before creating another copy.");
           const unknown = "Files still could not verify the copy.";
           try {
             const result = await api.read(destination, { trackRecent: false });
@@ -1016,7 +1027,7 @@ export function App() {
         const bytes = new TextEncoder().encode(text).byteLength;
         const unconfirmed = () => {
           if (current()) {
-            uncertainCopies.current.set(destination, { text, bytes, opening });
+            copy.uncertain.set(destination, { text, bytes });
             setNameError("Files could not confirm this copy. Your draft is still open. Check the destination before trying again.");
           } else if (mounted.current && activeNameDialog.current === nameDialog) setNameDialog(null);
         };
@@ -1110,8 +1121,8 @@ export function App() {
     } catch (e) { setNameError(explain(e)); }
     finally { renamingFile.current = false; submittingName.current = false; setNamePending(false); }
   };
-  const checkingCopy = nameDialog?.mode === "copy" &&
-    uncertainCopies.current.has(joinPath(parent(nameDialog.target), nameValue.trim()));
+  const checkingCopy = nameDialog?.mode === "copy" && currentCopyRecovery(nameDialog.copy) &&
+    nameDialog.copy.uncertain.has(joinPath(parent(nameDialog.target), nameValue.trim()));
   const updateFileText = (text: string) => {
     draftRevision.current++;
     dirtyRef.current = draftIsDirty(text);

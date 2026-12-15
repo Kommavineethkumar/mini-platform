@@ -409,6 +409,67 @@ describe("a failed save in Files", () => {
     }
   );
 
+  it.each(["same editor", "new editor", "disk matches only the newer draft"] as const)(
+    "scopes Files copy recovery to the attempted draft across closing the dialog (%s)", async route => {
+      act(() => premended.setPremended(true));
+      apiMocks.create.mockClear();
+      apiMocks.write.mockRejectedValueOnce(coded("worker_error", "This file is too large to checkpoint."));
+      const attempted = "# Original copy bytes", latest = "# New editor words";
+      await editAndSave(attempted);
+      const editor = must(root.querySelector("textarea"), "the original editor");
+      await press("Save a copy");
+      const name = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Name"]'), "the Name box");
+      const choose = async (value: string) => {
+        const field = name();
+        await act(() => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); });
+      };
+      await choose("draft.md");
+      apiMocks.create.mockRejectedValueOnce(coded("timeout", "Fixture copy reply lost"));
+      await press("Create copy");
+      expect(button("Check copy")).toBeTruthy();
+      const cancelCopy = must(name().closest('[role="dialog"]')?.querySelector<HTMLButtonElement>('button[aria-label="Close"]'), "copy close");
+      await act(() => cancelCopy.click());
+      if (route === "new editor") {
+        await press("Cancel");
+        await press("Discard changes");
+        apiMocks.write.mockRejectedValueOnce(coded("worker_error", "This file is too large to checkpoint."));
+        await editAndSave(latest);
+        expect(root.querySelector("textarea")).not.toBe(editor);
+      } else {
+        await act(() => { editor.value = latest; editor.dispatchEvent(new Event("input", { bubbles: true })); });
+      }
+      const reads = apiMocks.read.mock.calls.length, writes = apiMocks.write.mock.calls.length, lists = apiMocks.list.mock.calls.length;
+      await press("Save a copy");
+      await choose("other.md");
+      expect(button("Create copy")).toBeTruthy();
+      await choose("draft.md");
+      expect(apiMocks.read.mock.calls).toHaveLength(reads);
+      if (route === "new editor") {
+        expect(button("Create copy")).toBeTruthy();
+        expect(button("Check copy")).toBeNull();
+      } else {
+        expect(button("Create copy")).toBeNull();
+        const disk = route === "same editor" ? attempted : latest;
+        const size = new TextEncoder().encode(disk).byteLength;
+        const reply = { path: "draft.md", size, preview: { kind: "markdown", content: disk, size }, revision: contentHash(disk) };
+        apiMocks.read.mockResolvedValueOnce(reply);
+        await press("Check copy");
+        expect(apiMocks.read.mock.calls.slice(reads)).toEqual([["draft.md", { trackRecent: false }]]);
+        const match = "The checked copy matches the text you submitted.";
+        if (route === "same editor") expect(root.textContent).toContain(match);
+        else {
+          expect(root.textContent).toContain("The destination contains different text.");
+          expect(root.textContent).not.toContain(match);
+        }
+      }
+      expect(apiMocks.create).toHaveBeenCalledExactlyOnceWith("draft.md", attempted);
+      expect(apiMocks.write).toHaveBeenCalledTimes(writes);
+      expect(apiMocks.list).toHaveBeenCalledTimes(lists);
+      expect(root.querySelector("textarea")?.value).toBe(latest);
+      expect(sdk.toast).not.toHaveBeenCalled();
+    },
+  );
+
   it("retries the current folder after creating a draft copy without interrupting the original editor", async () => {
     act(() => premended.setPremended(true));
     apiMocks.create.mockClear();
