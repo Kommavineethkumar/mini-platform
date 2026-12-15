@@ -463,6 +463,7 @@ export function packTokens(pack: ThemePack, mode: PackMode, opts: { liquid: bool
     ...radii(pack),
     ...(opts.liquid && pack.material === "any" ? {} : { ...surfaces(p), ...floating(p, mode) }),
     ink: p.ink, ink2: p.ink2, ...accentBound(p, mode), ...overlays(p, mode), ...(opts.contrastMore ? {} : hairlines(p, mode)),
+    ...(p.hair && !opts.contrastMore ? { hair: p.hair } : {}),
     ...(opts.contrastMore ? ownStrongerGreys(p, mode) : { muted: p.muted, faint: p.faint }),
     ...p.x,
   };
