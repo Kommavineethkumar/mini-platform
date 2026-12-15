@@ -197,7 +197,23 @@ let nextTasksOpening = 0;
 export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void }) {
   const s = useCtl(c);
   const scope = taskChatScope(c);
-  const navigation = useMemo(() => ({ active: false, id: ++nextTasksOpening, target: undefined as TaskChatTarget | undefined }), [c, scope]);
+  const navigation = useMemo(() => ({ active: false, id: ++nextTasksOpening, target: undefined as TaskChatTarget | undefined, refreshing: false }), [c, scope]);
+  const [refreshOrigin, setRefreshOrigin] = useState<typeof navigation>();
+  const refreshing = refreshOrigin === navigation;
+  async function retryTasks(kind: "tasks" | "queue") {
+    if (!navigation.active || taskChatScope(c) !== scope || navigation.refreshing) return;
+    const current = c.state.tasks;
+    if (kind === "tasks" ? !current.readError : current.readError || !current.queueReadError) return;
+    // A deliberate retry is one request; the controller still queues a follow-up for real background events.
+    navigation.refreshing = true;
+    setRefreshOrigin(navigation);
+    try {
+      await c.refreshTasks();
+    } finally {
+      navigation.refreshing = false;
+      if (navigation.active) setRefreshOrigin(owner => owner === navigation ? undefined : owner);
+    }
+  }
   const [chatOpen, setChatOpen] = useState<{ owner: typeof navigation; target: TaskChatTarget; status: TaskChatStatus }>();
   useLayoutEffect(() => {
     navigation.active = true;
@@ -244,7 +260,8 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
   // Loaded when it opens, then kept in step by events (no timer of its own while nothing changes).
   useEffect(() => c.watchTasks(), [c]);
   const t = s.tasks;
-  const totalsStatus = t.readError ? "Current task totals unavailable" : !t.loaded ? "Checking task totals…" : undefined;
+  const totalsStatus = t.readError && !refreshing ? "Current task totals unavailable" : !t.loaded || t.readError ? "Checking task totals…" : undefined;
+  const queueChecking = refreshing && t.queueReadError && !t.readError;
   const going = t.runs.filter(live);
   const interrupted = t.runs.filter((r) => r.status === "interrupted");
   const recent = t.runs.filter((r) => !live(r) && r.status !== "interrupted").slice(0, 20);
@@ -263,21 +280,21 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
           {!hosted && <Icon name="list" size={18} color="var(--agent)" />}
           <h1 class={hosted ? "visually-hidden" : "t-head"} style={{ margin: 0 }}>Tasks</h1>
           <span class="muted" style={{ fontSize: 12.5 }} title={totalsStatus ? undefined : `Up to ${limit} runs at once. 7-day use: the last seven days' bars against the busiest day.`}>
-            {totalsStatus ?? <>Running {going.length} · queued {t.queueReadError ? `${queued} here, shared count unavailable` : waiting} · 7-day use {sevenDayUse(t.days)}%</>}
+            {totalsStatus ?? <>Running {going.length} · queued {t.queueReadError ? queueChecking ? `${queued} here, checking shared count…` : `${queued} here, shared count unavailable` : waiting} · 7-day use {sevenDayUse(t.days)}%</>}
           </span>
           <span style={{ flex: 1 }} />
           <Button size="sm" icon="plus" onClick={() => { c.newChat(); onOpenChat(); }}>New chat</Button>
         </div>
         {t.readError && (
           <div class="trow">
-            <span role="status">Couldn’t load tasks.{t.loaded ? " Showing the last loaded list." : ""}</span>
-            <Button size="sm" onClick={() => void c.refreshTasks()}>Retry</Button>
+            <span role="status">{refreshing ? "Checking task totals…" : "Couldn’t load tasks."}{t.loaded ? " Showing the last loaded list." : ""}</span>
+            <Button size="sm" disabled={refreshing} onClick={() => void retryTasks("tasks")}>Retry</Button>
           </div>
         )}
         {t.queueReadError && !t.readError && (
           <div class="trow">
-            <span role="status">Couldn’t read the shared queue.{shownQueued.some(q => !c.ownsWaiting(q)) ? " Showing its last loaded entries." : ""}</span>
-            <Button size="sm" onClick={() => void c.refreshTasks()}>Retry shared queue</Button>
+            <span role="status">{queueChecking ? "Checking the shared queue…" : "Couldn’t read the shared queue."}{shownQueued.some(q => !c.ownsWaiting(q)) ? " Showing its last loaded entries." : ""}</span>
+            <Button size="sm" disabled={refreshing} onClick={() => void retryTasks("queue")}>Retry shared queue</Button>
           </div>
         )}
         {!t.loaded ? (
@@ -286,7 +303,7 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
           <>
             <Group title="In progress" label="tasks-in-progress" sub={`up to ${limit} at once`}>
               {!t.readError && going.length === 0 && shownQueued.length === 0 && (
-                t.queueReadError ? <p class="muted">No active runs are listed. The shared queue couldn’t be checked.</p>
+                t.queueReadError ? <p class="muted">No active runs are listed. {queueChecking ? "Checking the shared queue…" : "The shared queue couldn’t be checked."}</p>
                   : <Empty icon="agent" title="Nothing is running" sub="Start a task in a chat; several can run side by side, each in its own tabs." />
               )}
               {going.map(runRow)}

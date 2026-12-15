@@ -238,14 +238,25 @@ describe("Tasks count read evidence", () => {
   it("does not show cold failed task totals until the existing Retry confirms them", async () => {
     const { c, mini, streams } = await setup();
     const invoked = vi.spyOn(mini, "invoke");
-    const read = vi.spyOn(c.store, "listRuns").mockRejectedValueOnce(new Error("Fixture read unavailable")).mockResolvedValueOnce([]);
+    let finish!: (rows: Awaited<ReturnType<typeof c.store.listRuns>>) => void;
+    const pending = new Promise<Awaited<ReturnType<typeof c.store.listRuns>>>(resolve => { finish = resolve; });
+    const read = vi.spyOn(c.store, "listRuns").mockRejectedValueOnce(new Error("Fixture read unavailable")).mockReturnValueOnce(pending);
     await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
     await until(() => expect(c.state.tasks.readError).toBe(true));
     expect(head()).toContain("Current task totals unavailable");
     expectNoCurrentTotals();
     expect(usage()).toBeNull();
 
-    await click(btn("Retry", root));
+    const retry = need(btn("Retry", root), "task retry");
+    const refresh = vi.spyOn(c, "refreshTasks");
+    try {
+      await act(() => { retry.click(); retry.click(); });
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(retry.disabled).toBe(true);
+      expect(head()).toContain("Checking task totals");
+      expect(root.textContent).not.toContain("Couldn’t load tasks");
+      expectNoCurrentTotals();
+    } finally { await act(async () => { finish([]); await pending; }); }
     await until(() => expect(c.state.tasks.loaded).toBe(true));
     expect(head()).toContain("Running 0 · queued 0 · 7-day use 0%");
     expect(root.textContent).toContain("Nothing is running");
@@ -357,7 +368,25 @@ describe("reading the shared Tasks queue", () => {
     expect(root.querySelector(".tasks-head")?.textContent).toContain("shared count unavailable");
 
     unavailable = false;
-    await click(btn("Retry shared queue", root));
+    const retry = need(btn("Retry shared queue", root), "shared queue retry");
+    const refresh = vi.spyOn(c, "refreshTasks");
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    vi.mocked(mini.kv.get).mockImplementationOnce(async key => {
+      if (key === K.queued) await pending;
+      return get(key);
+    });
+    try {
+      await act(() => { retry.click(); retry.click(); });
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(retry.disabled).toBe(true);
+      expect(root.textContent).toContain("Checking the shared queue");
+      expect(root.textContent).not.toContain("Couldn’t read the shared queue");
+      expect(root.textContent).toContain("Last confirmed peer run");
+      expect(root.textContent).toContain("Showing its last loaded entries.");
+      expect(root.textContent).not.toContain("Nothing is running");
+      expect(root.querySelector(".tasks-head")?.textContent).not.toContain("queued 0 ·");
+    } finally { await act(async () => { finish(); await pending; }); }
     await until(() => expect(root.textContent).not.toContain("Last confirmed peer run"));
     expect(root.querySelector(".tasks-head")?.textContent).toContain("queued 0 ·");
     expect(root.textContent).not.toContain("Couldn’t read the shared queue.");
