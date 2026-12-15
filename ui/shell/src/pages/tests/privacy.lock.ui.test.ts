@@ -125,7 +125,8 @@ describe("Privacy and data: backup and restore", () => {
     await click(button("Make a backup"));
     await click(button("My recovery key"));
     await type(field("Recovery key"), KEY);
-    await click(document.querySelector('input[type="checkbox"]') ?? undefined);
+    // By its words, not "the first box on the page": Delete browsing data has a box of its own too.
+    await click([...document.querySelectorAll("label")].find((l) => l.textContent?.includes("Include my vault"))?.querySelector("input") ?? undefined);
     await click(button("Make backup"));
     await settle();
     expect(backup).toHaveBeenCalledWith({ recoveryKey: KEY, includeVault: false });

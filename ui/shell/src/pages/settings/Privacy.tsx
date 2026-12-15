@@ -23,7 +23,7 @@ import { JournalSection } from "./PrivacyJournal";
 import { ClipboardSection } from "./PrivacyClipboard";
 import { ReceiptSection } from "./PrivacyReceipt";
 import { TouchSection } from "./PrivacyTouch";
-import { CLEAR_KINDS, CLEAR_NOT_COVERED, CLEAR_RANGES, CLEAR_WHO, type ClearRange, type ClearWho, clearBody, clearQuestion, clearWarning, clearedLine, levelNote, unlockText } from "./privacyModel";
+import { CLEAR_AGENT_STORAGE, CLEAR_KINDS, CLEAR_NOT_COVERED, CLEAR_RANGES, CLEAR_WHO, type ClearRange, type ClearWho, agentStorageOffered, clearBody, clearQuestion, clearWarning, clearedLine, levelNote, unlockText } from "./privacyModel";
 
 type Release = "ask" | "allow" | "deny";
 const RELEASE: { key: "cli" | "mcp" | "integration"; title: string; sub: string }[] = [
@@ -233,12 +233,16 @@ function RetentionSection() {
  */
 export function ClearHistory() {
   const [open, setOpen] = useState(false);
-  const [done, setDone] = useState<number | undefined>();
+  const [done, setDone] = useState<{ visits: number; sites?: number } | undefined>();
   // Half-remembered (labs.recall): how many pages the same clear took out of the layout history, said only while the lab is on.
   const [pages, setPages] = useState(0);
   const recall = labRecall.value;
   const [range, setRange] = useState<ClearRange>("all");
   const [who, setWho] = useState<ClearWho>("everyone");
+  // Agent storage is deleted only when asked for, and the host takes that only for everyone's visits over all time.
+  const [withStorage, setWithStorage] = useState(false);
+  const offerStorage = agentStorageOffered(range, who);
+  const dropStorage = offerStorage && withStorage;
   const act = useAction();
   return (
     <>
@@ -250,11 +254,15 @@ export function ClearHistory() {
           control={<Segmented label="Time range" items={CLEAR_RANGES.map(({ value, label }) => ({ value, label }))} value={range} onChange={setRange} />} />
       )}
       <Setting id="delete-history-kinds" title="What is deleted" sub={CLEAR_KINDS} help={recall && who === "everyone" ? `${CLEAR_NOT_COVERED} ${BROWSED_CLEAR_NOTE}` : CLEAR_NOT_COVERED} />
+      {offerStorage && (
+        <Setting id="delete-history-agent-storage" title={CLEAR_AGENT_STORAGE.title} sub={CLEAR_AGENT_STORAGE.sub}
+          control={<Checkbox checked={withStorage} onChange={setWithStorage} label={CLEAR_AGENT_STORAGE.label} />} />
+      )}
       <Setting id="delete-history" title="Delete browsing data" sub="Clears your browsing history everywhere Mini keeps it. Passwords and bookmarks are never part of this."
         control={<Button kind="danger" onClick={() => setOpen(true)}>Delete history</Button>} />
-      {done !== undefined && <div role="status" data-cleared="" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-2)" }}>{clearedLine(done)}{recall && pages > 0 ? ` ${browsedClearedLine(pages)}` : ""}</div>}
-      {open && <ConfirmDialog title={clearQuestion(range, who)} sub={clearWarning(who)} confirm="Delete history" danger busy={act.busy} error={act.error}
-        onConfirm={async () => { const r = await act.run(() => clearBrowsingHistory(clearBody(range, who, Date.now()))); if (r) { setDone(r.cleared); setPages(r.layoutPages ?? 0); setOpen(false); } }} onClose={() => setOpen(false)} />}
+      {done !== undefined && <div role="status" data-cleared="" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-2)" }}>{clearedLine(done.visits, done.sites)}{recall && pages > 0 ? ` ${browsedClearedLine(pages)}` : ""}</div>}
+      {open && <ConfirmDialog title={clearQuestion(range, who, dropStorage)} sub={clearWarning(who, dropStorage)} confirm="Delete history" danger busy={act.busy} error={act.error}
+        onConfirm={async () => { const r = await act.run(() => clearBrowsingHistory(clearBody(range, who, Date.now(), dropStorage))); if (r) { setDone({ visits: r.cleared, sites: r.agentStorage }); setPages(r.layoutPages ?? 0); setOpen(false); } }} onClose={() => setOpen(false)} />}
     </>
   );
 }
