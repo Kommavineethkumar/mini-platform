@@ -448,7 +448,7 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
               <div>
                 <b>Prepared next step</b>
                 <p style={{ whiteSpace: "pre-wrap" }}>{preparation.instruction}</p>
-                {preparation.state === "prepared" && instruction.trim() && instruction.trim() !== preparation.instruction.trim() && viewIsCurrent.current() && (
+                {instruction.trim() && instruction.trim() !== preparation.instruction.trim() && viewIsCurrent.current() && (
                   <div>
                     <p>Your wording is different from the saved step above. You can copy it without changing that step.</p>
                     <textarea class="inp" rows={3} aria-label="Your instruction (different from the saved step)" readOnly value={instruction} />
