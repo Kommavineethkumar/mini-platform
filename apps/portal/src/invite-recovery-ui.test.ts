@@ -111,6 +111,53 @@ it("checks live identity on Retry after a cached invitation-pane role refusal", 
   expect(posts()).toEqual([]);
 });
 
+it.each([
+  "missing exact role",
+  "duplicate exact org",
+  "missing organisation list",
+  "invalid organisation ID",
+  "missing issuer ID",
+])("P3721 treats %s as unverified before retrying invitation checks", async (scenario) => {
+  const valid = me();
+  const partial = scenario === "missing exact role" ? { ...valid, orgs: [{ id: fx.org }] }
+    : scenario === "duplicate exact org" ? { ...valid, orgs: [{ id: fx.org, role: "member" }, ...valid.orgs] }
+    : scenario === "missing organisation list" ? { user: valid.user }
+    : scenario === "invalid organisation ID" ? { ...valid, orgs: [{ id: 42, role: "owner" }] }
+    : { ...valid, user: {} };
+  const get = vi.fn(async () => undefined);
+  const compareExchange = vi.fn(async () => false);
+  fx.device.kv = { get, compareExchange };
+  fx.request.mockResolvedValueOnce(partial).mockResolvedValueOnce(valid);
+
+  await act(async () => render(h(InviteChecks, {}), root));
+  await vi.waitFor(() => {
+    expect(root.textContent, "An incomplete identity is not a confirmed permission refusal or a valid issuer")
+      .toContain("Portal could not verify this account for invitation checks.");
+  });
+  expect(root.textContent).not.toContain("You need permission to manage members");
+  expect(button("Open saved batch")).toBeUndefined();
+  const retry = need(button("Try again"), "invitation pane retry");
+  await act(async () => { retry.click(); retry.click(); });
+  await text("Open saved batch");
+  await act(async () => retry.click());
+  expect(fx.request.mock.calls).toEqual([
+    [fx.account, "GET", "/me", undefined], [fx.account, "GET", "/me", undefined],
+  ]);
+  expect(root.querySelector("#invite-emails")).toBeNull();
+  expect(codes()).toEqual([]);
+  expect(get).not.toHaveBeenCalled();
+  expect(compareExchange).not.toHaveBeenCalled();
+});
+
+it("P3721 keeps a verified empty organisation list distinct from an incomplete identity", async () => {
+  fx.request.mockResolvedValueOnce({ user: { id: fx.user }, orgs: [] });
+  await act(async () => render(h(InviteChecks, {}), root));
+  await text("You need permission to manage members in this organisation.");
+  expect(root.textContent).not.toContain("Portal could not verify this account");
+  expect(button("Open saved batch")).toBeUndefined();
+  expect(fx.request.mock.calls).toEqual([[fx.account, "GET", "/me", undefined]]);
+});
+
 it("retries an unreadable invitation workspace list without clearing the recipient or sending", async () => {
   let reads = 0;
   fx.request.mockImplementation(async (_account: string, _method: string, route: string) => {

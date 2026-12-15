@@ -40,8 +40,17 @@ function ChecksForWorkspace({ account, org }: { account: string; org: string }) 
     const readIdentity = attempt === 0 ? me(account) : withFreshPortalReads(() => me(account));
     readIdentity.then(person => {
       if (!current) return;
-      const exact = person.orgs.find(entry => bare(entry.id) === org && can(entry.role, "members.manage"));
-      if (exact) setIdentity({ me: person, org: exact });
+      const validId = (id: unknown) => typeof id === "string" && bare(id).trim().length > 0;
+      const unverified = () => failed("Portal could not verify this account for invitation checks.");
+      if (!validId(person?.user?.id) || !Array.isArray(person?.orgs) ||
+          person.orgs.some(entry => !validId(entry?.id))) {
+        unverified();
+        return;
+      }
+      const matching = person.orgs.filter(entry => bare(entry.id) === org);
+      const exact = matching[0];
+      if (matching.length > 1 || (exact && (typeof exact.role !== "string" || !exact.role.trim()))) unverified();
+      else if (exact && can(exact.role, "members.manage")) setIdentity({ me: person, org: exact });
       else failed("You need permission to manage members in this organisation.");
     }, e => failed(plainError(e)));
     return () => { current = false; retryFor.current = undefined; };
