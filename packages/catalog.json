@@ -5069,8 +5069,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.9.0",
-    "sha256": "e09b7d9d1e06dd659ddc9097b715b959a927d9ff265e012113f61028e3ea87d6",
-    "size": 632191,
+    "sha256": "a5c81808539a685e682a98d26229a9ebdcf9c93055897e5f07d9e677cd3b587b",
+    "size": 650274,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -6871,7 +6871,7 @@
         {
           "id": "browser.tabs.list.v1",
           "title": "List tabs",
-          "description": "Lists open tabs. Private tabs are never included.",
+          "description": "Lists open tabs, each with the name of its tab group. Private tabs are never included.",
           "input": {
             "type": "object",
             "properties": {}
@@ -6882,7 +6882,39 @@
               "tabs": {
                 "type": "array",
                 "items": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "pinned": {
+                      "type": "boolean"
+                    },
+                    "agent": {
+                      "type": "boolean"
+                    },
+                    "group": {
+                      "description": "The group's name, or null when the tab is in none"
+                    },
+                    "sleeping": {
+                      "type": "boolean"
+                    },
+                    "active": {
+                      "type": "boolean"
+                    },
+                    "lastActive": {
+                      "type": "number"
+                    },
+                    "snoozedUntil": {
+                      "description": "When a snoozed tab wakes, in epoch milliseconds; null when it is not snoozed"
+                    }
+                  }
                 }
               }
             }
@@ -8271,6 +8303,13 @@
           "type": "boolean",
           "title": "Open new tabs at the top",
           "description": "New tabs you open go above your other tabs, under any pinned ones, instead of at the end. Links opened from a page, copies and reopened tabs keep their place.",
+          "default": false
+        },
+        {
+          "key": "newTabsInGroup",
+          "type": "boolean",
+          "title": "Open new tabs in the current group",
+          "description": "A tab you open while you are in a group joins that group.",
           "default": false
         },
         {
