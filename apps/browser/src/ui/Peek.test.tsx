@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { activeTab, boot, dispatch, flushTabs, history, tabs } from "../state";
+import * as browserState from "../state";
 import { buildEntries } from "../core/sidebar";
 import { owners, pages, visible } from "../pages";
 import { wv, type WebviewEvent } from "../webview";
@@ -147,6 +148,29 @@ it.each(["another tab selected", "preview navigated"] as const)("does not open a
     expect(kept?.url).toBe(change === "preview navigated" ? replacement : url);
   } finally { act(() => render(null, root)); }
 });
+
+it.each(["unchanged", "navigated", "round trip", "new document"] as const)(
+  "records only the reviewed Keep Preview visit while promotion saves (%s)", async (next) => {
+    const visits = vi.spyOn(browserState, "noteVisit").mockImplementation(() => {});
+    await peekLink(source, url);
+    const preview = current();
+    pages.value = { ...pages.value, [preview.id]: { wvId: "fixture-peek", loading: false, loadStart: 1, loadCompletion: 1 } };
+    const keeping = keepPeek(preview, false);
+    const changed = [];
+    const replacement = "https://replacement.fixture.invalid/after";
+    if (next === "navigated" || next === "round trip") {
+      changed.push(dispatch({ type: "update", id: preview.id, patch: { url: replacement } }));
+    }
+    if (next === "round trip") changed.push(dispatch({ type: "update", id: preview.id, patch: { url } }));
+    if (next === "new document") pages.value = { ...pages.value, [preview.id]: { ...pages.peek()[preview.id]!, loadStart: 2, loadCompletion: 2 } };
+    await flushTabs();
+    await Promise.all([keeping, ...changed]);
+    expect(current()).toMatchObject({ id: preview.id, url: next === "navigated" ? replacement : url });
+    expect(current().peek).toBeUndefined();
+    if (next === "unchanged") expect(visits).toHaveBeenCalledExactlyOnceWith(current(), url, current().title);
+    else expect(visits).not.toHaveBeenCalled();
+  },
+);
 
 it("keeps the preview when its source closes before a stale split click", async () => {
   const split = vi.spyOn(actions, "splitTab").mockResolvedValue();

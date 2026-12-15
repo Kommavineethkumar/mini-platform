@@ -7,7 +7,7 @@ import { closeActions, splitTab } from "../tabActions";
 import { peekLink } from "../peekLink";
 import { hostOf } from "../core/url";
 import { canPlace, type Owners } from "../core/ownership";
-import { viewInstance } from "../mini";
+import { mini, viewInstance } from "../mini";
 import type { Tab } from "../core/types";
 import { quietToast } from "../live";
 import { wv } from "../webview";
@@ -27,12 +27,32 @@ export async function keepPeek(tab: Tab, split: boolean) {
   if (!current?.peek || current.id !== tab.id || current.url !== tab.url) return;
   const landing = split ? tabs.peek().tabs.find(t => t.id === current.parentId) : undefined;
   if (split && (!canSplitFrom(landing, owners.peek()) || current.parentId !== tab.parentId)) return;
-  await dispatch({ type: "update", id: tab.id, patch: { peek: undefined } },
-    { type: "activate", id: landing ? landing.id : tab.id, now: Date.now() });
+  // Promotion records the preview visit; a navigation after it has its own History path.
+  const { account, org, workspace, project } = mini.context ?? {};
+  const sameScope = () => {
+    const scope = mini.context;
+    return scope?.account === account && scope?.org === org && scope?.workspace === workspace && scope?.project === project;
+  };
+  const originalPage = pages.peek()[current.id];
+  let sameVisit = true;
+  const observePage = effect(() => {
+    const row = tabs.value.tabs.find(t => t.id === current.id);
+    const page = pages.value[current.id];
+    if (!row || row.url !== current.url || row.profile !== current.profile || !!row.private !== !!current.private ||
+        !!row.agent !== !!current.agent ||
+        (originalPage?.wvId !== undefined && page?.wvId !== originalPage.wvId) ||
+        (originalPage?.loadStart !== undefined && page?.loadStart !== originalPage.loadStart) ||
+        (originalPage && !originalPage.loading && page?.loadCompletion !== originalPage.loadCompletion)) sameVisit = false;
+  });
+  const observeScope = mini.on?.("context", () => { if (!sameScope()) sameVisit = false; });
+  try {
+    await dispatch({ type: "update", id: tab.id, patch: { peek: undefined } },
+      { type: "activate", id: landing ? landing.id : tab.id, now: Date.now() });
+  } finally { observeScope?.(); observePage(); }
   const latest = tabs.peek();
   const kept = latest.tabs.find(t => t.id === tab.id);
   if (!kept) return;
-  noteVisit(kept, kept.url, kept.title);
+  if (!kept.peek && sameVisit && sameScope()) noteVisit(kept, kept.url, kept.title);
   if (!landing) return;
   // The preview is kept, but saving it may have waited while the person moved elsewhere.
   if (latest.activeId !== landing.id || kept.url !== tab.url ||
