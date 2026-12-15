@@ -1,6 +1,31 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyActivities } from "@mini/sdk/activities";
 import { activityState, buildPresented, parseActivityEvent, receiveActivity, routeAct, sweepNow, type RouteEnv } from "./islandActivities";
+import { appCommand } from "../frame/appCommand";
+
+// The open frames and installed apps the real appCommand sees, for an action press that must reach its app.
+const host = vi.hoisted(() => ({
+  frames: [] as { itemId: string; appId: string; ready: boolean }[],
+  apps: new Map<string, unknown>(),
+  openView: vi.fn(),
+  toast: vi.fn(),
+  callFrame: vi.fn(),
+}));
+vi.mock("../frame/bridge", () => ({
+  callFrame: host.callFrame,
+  frameById: (id: string) => host.frames.find((f) => f.itemId === id),
+  framesOf: (appId: string) => host.frames.filter((f) => f.appId === appId),
+  post: vi.fn(),
+  waitReady: async () => true,
+}));
+vi.mock("./store", () => ({
+  appById: { get value() { return host.apps; } },
+  focused: { value: null },
+  hiddenFrames: { value: [] },
+  layout: { get value() { return { items: host.frames.map((f) => ({ id: f.itemId, viewId: "main", slot: "pane" })) }; } },
+  openView: host.openView,
+  toast: host.toast,
+}));
 
 const start = (id: string, extra: Record<string, unknown> = {}, appId = "a.one") => ({ v: 1, appId, op: "start", id, activity: { id, kind: "timer", title: id, priority: "normal", ...extra } });
 const names = (id: string) => id;
@@ -47,7 +72,7 @@ describe("routing what the person does", () => {
     expect(routeAct(e, "action", "a.one/t1", "stop")).toBe("ok");
     expect(routeAct(e, "action", "a.one/t1", "format-disk")).toBe("ignored");
     expect(routeAct(e, "action", "a.one/nope", "stop")).toBe("ignored");
-    expect(e.calls).toEqual([["a.one", "activity.action", { id: "t1", action: "stop" }, { open: false }]]);
+    expect(e.calls).toEqual([["a.one", "activity.action", { id: "t1", action: "stop" }, { open: true, sayIfUnheard: true }]]);
   });
   it("tells the owner about a dismissal and hides it", () => {
     const e = env();
@@ -67,5 +92,32 @@ describe("routing what the person does", () => {
     expect(e.openRequest).toHaveBeenCalledWith("r9");
     expect(e.openApp).toHaveBeenCalledWith("a.two");
     expect(e.dropLegacy).toHaveBeenCalledWith("a.two");
+  });
+});
+
+describe("an action press when the owning app has no open view", () => {
+  const install = (ui: boolean) => host.apps.set("a.one", { enabled: true, manifest: { name: "Downloads", views: [{ id: "main" }], entry: ui ? { ui: "index.html" } : {} } });
+  const press = async () => {
+    let sent: Promise<unknown> = Promise.resolve();
+    const e: RouteEnv = { ...env(), command: (...a: Parameters<RouteEnv["command"]>) => (sent = appCommand(...a)) };
+    receiveActivity(start("t1", { actions: [{ id: "stop", label: "Stop" }] }), 1000);
+    expect(routeAct(e, "action", "a.one/t1", "stop")).toBe("ok");
+    await sent;
+  };
+  beforeEach(() => { host.frames.length = 0; host.apps.clear(); host.openView.mockReset(); host.toast.mockReset(); host.callFrame.mockReset(); });
+  it("opens the app's main view and hands the press to it", async () => {
+    install(true);
+    host.openView.mockImplementation(() => { host.frames.push({ itemId: "v1", appId: "a.one", ready: true }); return "v1"; });
+    host.callFrame.mockResolvedValue({ output: null });
+    await press();
+    expect(host.openView).toHaveBeenCalledWith({ appId: "a.one", viewId: "main" });
+    expect(host.callFrame).toHaveBeenCalledWith(expect.objectContaining({ itemId: "v1" }), "activity.action", { id: "t1", action: "stop" }, 2500);
+    expect(host.toast).not.toHaveBeenCalled();
+  });
+  it("tells the person when the app has no view to take it", async () => {
+    install(false);
+    await press();
+    expect(host.openView).not.toHaveBeenCalled();
+    expect(host.toast).toHaveBeenCalledWith("Downloads did not answer. Try again.", { icon: "warn" });
   });
 });

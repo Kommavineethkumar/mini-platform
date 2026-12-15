@@ -66,7 +66,7 @@ export function buildPresented(
 // ------------------------------------------------------------ routing what the person does
 
 export interface RouteEnv {
-  command(appId: string, name: string, args: unknown, opts?: { open?: boolean }): Promise<unknown>;
+  command(appId: string, name: string, args: unknown, opts?: { open?: boolean; sayIfUnheard?: boolean }): Promise<unknown>;
   openRequest(id: string): void;
   openRequests(): void;
   openApp(appId: string): void;
@@ -98,7 +98,9 @@ export function routeAct(env: RouteEnv, op: string, key: string, action?: string
       // The manifest named an action of the app: it runs as the person, so the usual approvals and rules apply.
       if (def.action && env.invoke) { void env.invoke(a.appId, def.action, def.input); return "ok"; }
     }
-    void env.command(a.appId, "activity.action", { id: a.id, action }, { open: false });
+    // The press must reach the app even when it has no open view (a worker-started Cancel): open its main view, as `open` does,
+    // and say so when nothing took it, since the island has already closed.
+    void env.command(a.appId, "activity.action", { id: a.id, action }, { open: true, sayIfUnheard: true });
     return "ok";
   }
   if (op === "open") { void env.command(a.appId, "activity.open", { id: a.id }, { open: true }); return "ok"; }
