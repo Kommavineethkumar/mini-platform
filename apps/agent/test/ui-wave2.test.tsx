@@ -1793,6 +1793,25 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     expect((root.querySelector(".halted-card") as HTMLElement).textContent).toContain("Reached the step limit");
     expect(btn("Continue")).toBeUndefined();
   });
+
+  it("a run the person stopped offers Continue, which carries on in the same chat and keeps what it did", async () => {
+    const { c, data } = await setup();
+    const stopped = run("r1", { status: "stopped", reason: "stopped", prompt: "Clean up the board" });
+    const partial = assistant("Half an answ");
+    await seed(c, chat([user("m1", "Clean up the board"), runItem("i1", "r1")], [{ role: "user", content: "Clean up the board" }, partial], { lastRunId: "r1", lastStatus: "stopped" }), [stopped]);
+    await show(c);
+    expect(btn("Continue")).toBeDefined();
+    expect(btn("Retry")).toBeDefined();
+    await act(async () => { btn("Continue")!.click(); });
+    await idle(c);
+    const saved = data.get("conv:conv_1") as Conversation;
+    expect(saved.items.filter((i) => i.kind === "user").map((i) => (i as { text: string }).text)).toEqual(["Clean up the board", "Continue from where you left off."]);
+    // Unlike Retry, nothing is cut: the stopped attempt stays in the thread, ahead of the new message.
+    const at = (pred: (i: ConvItem) => boolean) => saved.items.findIndex(pred);
+    expect(at((i) => i.kind === "run" && i.runId === "r1")).toBeGreaterThanOrEqual(0);
+    expect(at((i) => i.kind === "run" && i.runId === "r1")).toBeLessThan(at((i) => i.kind === "user" && i.text === "Continue from where you left off."));
+    expect(saved.history.slice(0, 3)).toEqual([{ role: "user", content: "Clean up the board" }, partial, { role: "user", content: "Continue from where you left off." }]);
+  });
 });
 
 // ===========================================================================================================================

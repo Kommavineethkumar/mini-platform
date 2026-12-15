@@ -177,6 +177,90 @@ describe("AGT-09 · the Halted safely card in the thread", () => {
     expect(root.querySelector(".halted-card")).toBeNull();
   });
 
+  describe("Continue after a Stop", () => {
+    const openChat = (c: Controller, lastRunId = "r_halt") => c.set({ conv: { id: "conv_x", title: "Notes", createdAt: 1, updatedAt: 1, items: [], history: [], lastRunId, lastStatus: "stopped" } as never });
+    const labels = (within: ParentNode) => [...within.querySelectorAll("button")].map((b) => b.textContent?.trim());
+
+    it("offers Continue and Retry on the latest run the person stopped", async () => {
+      const { c } = await setup();
+      openChat(c);
+      await act(() => render(<RunBody run={run()} c={c} />, root));
+      const card = one(".halted-card");
+      expect(labels(card)).toEqual(["Continue", "Retry", "Look at where it stopped"]);
+      expect(need(btn("Continue", card), "Continue").classList.contains("primary")).toBe(true);
+      expect(need(btn("Retry", card), "Retry").classList.contains("ghost")).toBe(true);
+    });
+
+    it("calls continueRun once with the run id when Continue is pressed on a stopped run", async () => {
+      const { c } = await setup();
+      openChat(c);
+      const cont = vi.spyOn(c, "continueRun").mockResolvedValue(true);
+      const retry = vi.spyOn(c, "retryRun").mockResolvedValue(true);
+      await act(() => render(<RunBody run={run()} c={c} />, root));
+      await click(btn("Continue", one(".halted-card")));
+      expect(cont).toHaveBeenCalledExactlyOnceWith("r_halt");
+      expect(retry).not.toHaveBeenCalled();
+    });
+
+    it("keeps Retry on a stopped run", async () => {
+      const { c } = await setup();
+      openChat(c);
+      const cont = vi.spyOn(c, "continueRun").mockResolvedValue(true);
+      const retry = vi.spyOn(c, "retryRun").mockResolvedValue(true);
+      await act(() => render(<RunBody run={run()} c={c} />, root));
+      await click(btn("Retry", one(".halted-card")));
+      expect(retry).toHaveBeenCalledWith("r_halt");
+      expect(cont).not.toHaveBeenCalled();
+    });
+
+    it("offers no Continue on a stopped run that is not the chat's latest", async () => {
+      const { c } = await setup();
+      openChat(c, "r_other");
+      await act(() => render(<RunBody run={run()} c={c} />, root));
+      const card = one(".halted-card");
+      expect(btn("Continue", card)).toBeUndefined();
+      expect(btn("Look at where it stopped", card)).toBeTruthy();
+      expect(btn("Retry", card)).toBeTruthy();
+    });
+
+    it("offers no Continue or Retry while the chat is busy", async () => {
+      const { c } = await setup();
+      openChat(c);
+      c.set({ sessions: { conv_x: { conversationId: "conv_x", running: true, queue: [] } } as never });
+      await act(() => render(<RunBody run={run()} c={c} />, root));
+      const card = one(".halted-card");
+      expect(btn("Continue", card)).toBeUndefined();
+      expect(btn("Retry", card)).toBeUndefined();
+      expect(btn("Look at where it stopped", card)).toBeTruthy();
+    });
+
+    it("does not offer Continue for budget, cost or no-progress stops", async () => {
+      const { c } = await setup();
+      openChat(c);
+      for (const reason of ["budget", "max_cost", "no_progress"]) {
+        await act(() => render(<RunBody run={run({ reason: reason as never })} c={c} />, root));
+        expect(root.querySelector(".halted-card"), reason).not.toBeNull();
+        expect(btn("Continue", root), reason).toBeUndefined();
+      }
+    });
+
+    it("keeps the step-limit card as it was", async () => {
+      const { c } = await setup();
+      openChat(c);
+      await act(() => render(<RunBody run={run({ reason: "max_steps", maxSteps: 3 })} c={c} />, root));
+      expect(labels(one(".halted-card"))).toEqual(["Continue", "Look at where it stopped"]);
+    });
+
+    it("does not offer Continue on a stopped sub-agent run", async () => {
+      const { c } = await setup();
+      openChat(c);
+      await act(() => render(<RunBody run={run({ parentRunId: "r_parent" })} c={c} />, root));
+      const card = one(".halted-card");
+      expect(btn("Continue", card)).toBeUndefined();
+      expect(btn("Retry", card)).toBeUndefined();
+    });
+  });
+
   it("shows on the run page too, in place of the old one-line limit note", async () => {
     const { c } = await setup();
     await c.store.saveRun(run({ reason: "budget", budget: 5000 }));

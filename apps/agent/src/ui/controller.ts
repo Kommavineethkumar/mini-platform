@@ -3840,8 +3840,8 @@ export class Controller {
     return undefined;
   }
 
-  /** A run stopped at its step limit: carry on in the same chat. */
-  async continueAfterMaxSteps(runId: string): Promise<boolean> {
+  /** A run that stopped (at its step limit or because the person pressed Stop): carry on in the same chat, keeping what it finished. */
+  async continueRun(runId: string): Promise<boolean> {
     const run = this.state.runs[runId] ?? (await this.loadRun(runId));
     if (!run) return false;
     if (this.state.conv?.id !== run.conversationId) await this.open(run.conversationId);
