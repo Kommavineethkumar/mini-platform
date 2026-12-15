@@ -1,5 +1,5 @@
 // Shared UI plumbing on top of @mini/kit: async data, toasts, confirm dialogs, small widgets.
-import { ComponentChildren, Fragment } from "preact";
+import { Fragment, type ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { Badge, Button, Dialog, Empty, ErrorNote, Icon, IconButton, MenuItem, MenuSep, PageHead as KitPageHead, Pill, Popover, Skeleton, Toast, inShell, textPx } from "@mini/kit";
 import { mini } from "@mini/sdk";
