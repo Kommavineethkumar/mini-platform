@@ -23,7 +23,8 @@ import { rapidOn } from "../core/rapid";
 import { setupTalkOn } from "../core/setupTalk";
 import { sentenceAppOn } from "../core/sentenceApp";
 import type { FsApi, FsState } from "./Ship";
-import type { HostModel } from "../core/app/model";
+import type { HostModel, ModelStatus } from "../core/app/model";
+import { StartScreen, hasRecentWork } from "./StartScreen";
 import { FOLDER_CAP, cameBack, libraryTarget, nextTaken, type AccessWord } from "../core/accessTaken";
 
 /** The Builder's tools, in the order of the side nav. */
@@ -116,8 +117,8 @@ export interface Host {
   probeFs?: () => Promise<FsState>;
   /** Called when Builder's view is shown again after being hidden. Returns a way to stop listening. */
   onShown?: (f: () => void) => () => void;
-  /** Open a view in Mini (Builder's page in the Library, from "Open in Library"). */
-  openView?: (target: ReturnType<typeof libraryTarget>) => void;
+  /** Open a view in Mini: Builder's page in the Library ("Open in Library", "Open permissions") or Settings › Models ("Choose a model"). */
+  openView?: (target: { app: string; view: string; params?: Record<string, unknown> }) => void;
   /** The person's model (`mini.model`), for the html app engine. Absent outside Mini. */
   model?: HostModel | null;
 }
@@ -127,6 +128,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [draft, setDraft] = useState<Draft>(initial);
   // A deep link opens its pane; the Workshop only when this copy has one.
   const [pane, setPane] = useState<Pane>(() => (forceOpen && (forceOpen !== "workshop" || host.loadWorkshop) ? forceOpen : "compose"));
+  // Start (plan §2): the html app engine's first screen, inside Mini (where there is a model to ask) for a draft that is
+  // not an app or a visual project yet. A deep link skips it. Outside Mini the studio opens as before.
+  const [atStart, setAtStart] = useState(() => Boolean(host.model) && !forceOpen && !initial.app && !initial.visual);
+  const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null);
+  // What was asked on Start. Until the engine is wired into the working screen (plan U3), it waits in the describe box.
+  const [startAsk, setStartAsk] = useState<string | undefined>(undefined);
   const [lens, setLens] = useState<Lens>("build");
   const [file, setFile] = useState<FileKey>("view");
   const [theme, setTheme] = useState<"light" | "dark">(host.theme());
@@ -362,6 +369,26 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const sideRef = useRef<HTMLElement>(null);
   useEdgeCue(sideRef, pane);
 
+  useEffect(() => {
+    if (!atStart || !host.model) return;
+    let live = true;
+    host.model.catalog().then((st) => { if (live) setModelStatus(st); }, () => { if (live) setModelStatus({ access: "none" }); });
+    return () => { live = false; };
+  }, [atStart, host.model]);
+
+  if (atStart) {
+    const view = host.openView;
+    return (
+      <div class={`bd bd-at-start${embedded ? " embedded" : ""}`}>
+        <StartScreen initial={host.prefill} recent={hasRecentWork(draft) ? activeTitle : undefined} model={modelStatus}
+          onSend={(ask) => { setStartAsk(ask); setPane("compose"); setAtStart(false); }}
+          onContinue={() => setAtStart(false)}
+          onChooseModel={view && (() => view({ app: "core", view: "settings", params: { section: "models" } }))}
+          onOpenPermissions={openLibrary} />
+      </div>
+    );
+  }
+
   return (
     <div class={`bd${embedded ? " embedded" : ""}`}>
       <nav class="bd-side" ref={sideRef} aria-label="Builder tools">
@@ -416,7 +443,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               ? <talkMod.SetupTalk draft={draft} ask={host.ask ?? null} onCreate={createTalked} onClose={() => setTalking(false)}
                   preview={previewMod ? (d) => <previewMod.PreviewPane draft={d} theme={theme} onTheme={setTheme} active /> : undefined} />
               : <p class="muted pad" role="status">Loading…</p>)
-            : <DraftBar draft={draft} ask={host.ask ?? null} initial={host.prefill} onApply={applyDrafted}
+            : <DraftBar draft={draft} ask={host.ask ?? null} initial={startAsk ?? host.prefill} onApply={applyDrafted}
                 extra={talkLab || sentenceLab || rapidLab ? (
                   <>
                     {rapidLab && <button type="button" class="btn" onClick={() => { setPicked(""); setTalking(false); setSentencing(false); setRapiding(true); }}>Rapid</button>}
