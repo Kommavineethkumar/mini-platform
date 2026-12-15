@@ -1001,6 +1001,78 @@ pub(crate) fn preview_follow_up_task(
     }))
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ShiftMarkerPreviewQuery {
+    producing_workspace_id: String,
+}
+
+/// Shared facts about the current retained delivery, not a marker or permission to save one.
+/// Neither the raw report nor any other timeline source belongs in this projection.
+pub(crate) fn preview_shift_marker(
+    tx: &mut dyn Tx,
+    user: &User,
+    org: &str,
+    order: &str,
+    query: &ShiftMarkerPreviewQuery,
+) -> MiniResult<Value> {
+    let unavailable = || MiniError::not_found("The shift milestone preview is unavailable.");
+    let stored = tx.work_order_by_id(order)?.ok_or_else(unavailable)?;
+    if stored.org_id != org || stored.to_workspace_id != query.producing_workspace_id
+        || stored.to_workspace_id == stored.from_workspace_id
+        || !matches!(stored.status, WorkOrderStatus::Accepted | WorkOrderStatus::Delivered)
+    {
+        return Err(unavailable());
+    }
+    let provider = perm::resolve(tx, user, &Target::Workspace(stored.to_workspace_id.clone()))?;
+    if provider.org.is_none() || provider.workspace.is_none()
+        || !perm::allowed(&provider, Perm::ViewWorkspace) || !perm::allowed(&provider, Perm::ManageWorkspace)
+    {
+        return Err(unavailable());
+    }
+    // Same source access as the existing delivery revision, not possession of the order id.
+    let scene = order_scene(tx, user, order)?;
+    if scene.producing.org_id != org || scene.consuming.org_id != org {
+        return Err(unavailable());
+    }
+    let (delivery, row) = load(tx, &scene)?.ok_or_else(unavailable)?;
+    let latest = delivery.revisions.last().ok_or_else(unavailable)?;
+    if row.org_id != org || row.work_order_id != order || delivery.work_order_id != order
+        || row.id != delivery.id || row.state != delivery.state.as_str()
+        || latest.number == 0 || latest.submitted_at <= 0 || !delivery.stands(latest)
+        || delivery.revisions[..delivery.revisions.len() - 1].iter().any(|prior| prior.number >= latest.number)
+    {
+        return Err(unavailable());
+    }
+    // Submission and verdict are distinct identities even when the timestamps coincide. A
+    // revision binding alone cannot tell us whether the current revision has been reviewed.
+    let verdict = match (&latest.verdict, delivery.state, stored.status) {
+        (None, State::Submitted, WorkOrderStatus::Accepted) => None,
+        (Some(v), State::Rejected, WorkOrderStatus::Accepted) if v.decision == Decision::Rejected && v.at > 0 => Some(v),
+        (Some(v), State::RevisionRequested, WorkOrderStatus::Accepted) if v.decision == Decision::RevisionRequested && v.at > 0 => Some(v),
+        (Some(v), State::Accepted, WorkOrderStatus::Delivered) if v.decision == Decision::Accepted && v.at > 0
+            && stored.result.as_ref().is_some_and(|result| {
+                result.delivered_at == v.at && result.delivered_by == latest.submitted_by
+            }) => Some(v),
+        _ => return Err(unavailable()),
+    };
+    Ok(json!({
+        "v": 1,
+        "orgId": org,
+        "producingWorkspaceId": scene.producing.id,
+        "requestingWorkspaceId": scene.consuming.id,
+        "workOrderId": order,
+        "revision": latest.number,
+        "submitted": {
+            "deliverableId": delivery.id, "revision": latest.number, "step": "delivery_submitted", "at": latest.submitted_at
+        },
+        "verdict": verdict.map(|v| json!({
+            "deliverableId": delivery.id, "revision": latest.number, "step": "delivery_reviewed",
+            "at": v.at, "decision": v.decision.as_str()
+        })),
+    }))
+}
+
 fn verification_target(d: &Deliverable, expected: &str) -> MiniResult<(u32, String)> {
     accepted_verification_target(d).filter(|(_, binding)| binding == expected)
         .ok_or_else(|| conflict("Review the exact accepted revision before recording a separate verification.")

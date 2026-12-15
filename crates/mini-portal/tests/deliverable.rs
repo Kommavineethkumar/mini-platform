@@ -1801,3 +1801,134 @@ fn follow_up_preview_hardening_rejects_an_orphan_or_disjoint_board_and_sanitizes
     set_columns(&columns);
     assert_eq!(p.ok(p.get(&preview, &t.c.priya)), expected);
 }
+
+fn shift_preview_path(org: &str, order: &str, producing: &str) -> String {
+    format!("/orgs/{org}/work-orders/{order}/shift-marker-preview?producingWorkspaceId={producing}")
+}
+
+#[test]
+fn outgoing_shift_preview_is_exact_and_read_only_for_the_current_producer_manager() {
+    let p = start();
+    let t = teams(&p);
+    let w = &t.c.w;
+    let id = agreed(&p, &t);
+    let decoy = agreed(&p, &t);
+    assert_ne!(id, decoy); // same objective and report title
+    let (inherited, inherited_id) = p.join(&w.op, &w.org, "fixture-shift-org-admin@acme.test", "admin", &[]);
+    let operator_id = p.ok(p.get("/me", &w.op))["user"]["id"].as_str().unwrap().to_string();
+    let roster = format!("/workspaces/{}/members", w.support);
+    assert_eq!(p.delete(&format!("{roster}/{operator_id}"), &w.op).0, 200);
+    let first = send(&p, &t, &id, delivery());
+    let quote = binding(&first);
+    let path = shift_preview_path(&w.org, &id, &w.support);
+    let session_hash = mini_portal::service::hash_token(&t.sam);
+    let db = rusqlite::Connection::open(p._dir.as_ref().unwrap().path().join("portal.db")).unwrap();
+    db.busy_timeout(std::time::Duration::from_secs(2)).unwrap();
+    db.execute("UPDATE tokens SET last_used_at = 1 WHERE token_hash = ?1", [&session_hash]).unwrap();
+    let session = || db.query_row("SELECT last_used_at, expires_at FROM tokens WHERE token_hash = ?1", [&session_hash], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+    }).unwrap();
+    let token_before = session();
+    let store = p.portal.as_ref().unwrap().state().store.clone();
+    let snapshot = || {
+        let (org, order) = (w.org.clone(), id.clone());
+        p.rt.block_on(store.read(move |tx| {
+            let d = tx.deliverable_for_work_order(&order)?.unwrap();
+            let o = tx.work_order_by_id(&order)?.unwrap();
+            let audit = tx.audit(&mini_portal::model::AuditQuery { org_id: Some(org), limit: 1000, ..Default::default() })?;
+            Ok((d.body, d.updated_at, o.status, o.updated_at, o.history.len(),
+                audit.into_iter().map(|row| row.id).collect::<Vec<_>>()))
+        })).unwrap()
+    };
+    let before = snapshot();
+    let (status, headers, body) = p.get_with_headers(&path, Some(&t.sam), &[]);
+    assert_eq!(status, 200, "the producer manager must read only the exact shift milestones: {body}");
+    assert!(headers.iter().any(|(k,v)| k == "cache-control" && v == "no-store"));
+    assert_eq!(body, json!({
+        "v":1, "orgId":w.org, "producingWorkspaceId":w.support, "requestingWorkspaceId":w.eng,
+        "workOrderId":id, "revision":1,
+        "submitted":{"deliverableId":first["id"],"revision":1,"step":"delivery_submitted","at":first["revisions"][0]["submittedAt"]},
+        "verdict":null,
+    }));
+    assert_eq!(snapshot(), before);
+    assert_eq!(session(), token_before);
+    assert_eq!(token_before.0, 1);
+
+    let denied = p.get(&path, &t.nadia);
+    assert_eq!(denied, (404, mini_contract::MiniError::not_found("The shift milestone preview is unavailable.").to_body()));
+    for token in [&t.c.priya, &t.tara, &t.omar, &w.op, &inherited] {
+        assert_eq!(p.get(&format!("/work-orders/{id}/timeline"), token).0, 200);
+        assert_eq!(p.get(&path, token), denied);
+    }
+    assert_eq!(p.get(&shift_preview_path(&w.org, &id, &w.eng), &t.sam), denied);
+    assert_eq!(p.get(&shift_preview_path("fixture-other-org", &id, &w.support), &t.sam), denied);
+    let sibling = shift_preview_path(&w.org, &decoy, &w.support);
+    assert_eq!(p.get(&sibling, &t.sam), denied);
+    let decoy_delivery = send(&p, &t, &decoy, delivery());
+    let sibling_result = p.ok(p.get(&sibling, &t.sam));
+    assert_eq!(sibling_result["workOrderId"], decoy);
+    assert_eq!(sibling_result["submitted"]["deliverableId"], decoy_delivery["id"]);
+    assert_ne!(sibling_result["submitted"]["deliverableId"], body["submitted"]["deliverableId"]);
+    p.ok(p.post(&roster, &w.op, json!({"userId":inherited_id,"role":"member"})));
+    assert_eq!(p.ok(p.get(&path, &inherited)), body); // actual member plus inherited Manage is eligible
+    assert_eq!(p.get_with_headers(&path, None, &[]).0, 401);
+    assert_eq!(p.get_with_headers(&path, Some(&t.nadia), &[]).1.iter().find(|(k,_)| k == "cache-control").unwrap().1, "no-store");
+
+    p.ok(p.post(&step(&id, "revise"), &t.c.priya, with_reasons(&first, &["Synthetic reason not in preview"])));
+    let revised = p.ok(p.get(&path, &t.sam));
+    assert_eq!(revised["submitted"], body["submitted"]);
+    assert_eq!(revised["verdict"]["decision"], "revision_requested");
+    assert!(!revised.to_string().contains("Synthetic reason"));
+    let second = send(&p, &t, &id, titled("New report, never included in preview"));
+    let second_submitted = p.ok(p.get(&path, &t.sam));
+    assert_eq!(second_submitted["revision"], 2);
+    assert_eq!(second_submitted["verdict"], Value::Null);
+    assert_ne!(second_submitted["submitted"], body["submitted"]);
+    assert_ne!(binding(&second), quote);
+    let accepted = p.ok(p.post(&step(&id, "accept"), &t.c.priya, binding(&second)));
+    let at = accepted["deliverable"]["revisions"][1]["verdict"]["at"].as_i64().unwrap();
+
+    // Tied timestamps can occur; the canonical step plus record/revision must decide identity.
+    let stored_order = id.clone();
+    let original = p.rt.block_on(store.read(move |tx| Ok(tx.deliverable_for_work_order(&stored_order)?.unwrap()))).unwrap();
+    let mut tied = original.clone();
+    let mut raw: Value = serde_json::from_str(&tied.body).unwrap();
+    raw["revisions"][1]["submittedAt"] = json!(at);
+    tied.body = raw.to_string();
+    p.rt.block_on(store.write(move |tx| tx.put_deliverable(&tied))).unwrap();
+    let before_tied = snapshot();
+    let tied_result = p.ok(p.get(&path, &t.sam));
+    assert_eq!(tied_result["submitted"], json!({
+        "deliverableId":first["id"], "revision":2,"step":"delivery_submitted","at":at,
+    }));
+    assert_eq!(tied_result["verdict"], json!({
+        "deliverableId":first["id"], "revision":2,"step":"delivery_reviewed","at":at,"decision":"accepted",
+    }));
+    assert_eq!(snapshot(), before_tied);
+    assert_eq!(session(), token_before);
+
+    p.ok(p.post(&format!("/workspaces/{}/members", w.support), &w.op, json!({"userId":t.sam_id,"role":"member"})));
+    assert_eq!(p.get(&path, &t.sam), denied);
+    assert_eq!(p.get(&format!("/work-orders/{id}/timeline"), &t.sam).0, 200);
+    assert_eq!(p.delete(&format!("{roster}/{}", t.sam_id), &w.op).0, 200);
+    assert_eq!(p.get(&path, &t.sam), denied);
+}
+
+#[test]
+fn outgoing_shift_preview_reports_unreadable_source_without_storage_details() {
+    let p = start();
+    let t = teams(&p);
+    let w = &t.c.w;
+    let id = agreed(&p, &t);
+    send(&p, &t, &id, delivery());
+    let store = p.portal.as_ref().unwrap().state().store.clone();
+    let subject = id.clone();
+    let original = p.rt.block_on(store.read(move |tx| Ok(tx.deliverable_for_work_order(&subject)?.unwrap()))).unwrap();
+    let mut corrupted = original;
+    corrupted.body = "SYNTHETIC INTERNAL DATA".into();
+    p.rt.block_on(store.write(move |tx| tx.put_deliverable(&corrupted))).unwrap();
+    let (status,headers,body) = p.get_with_headers(&shift_preview_path(&w.org, &id, &w.support), Some(&t.sam), &[]);
+    assert_eq!(status, 500);
+    assert!(headers.iter().any(|(k,v)| k == "cache-control" && v == "no-store"));
+    assert_eq!(body, mini_contract::MiniError::internal("The shift milestone preview could not be checked.").to_body());
+}
