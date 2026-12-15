@@ -145,6 +145,8 @@ describe("Replay: rewind to here through the apps", () => {
     await show(c);
     await open();
     await pickStep(0, "Edit a.ts");
+    // click() in this fixture does not move focus from Replay’s slider, and the check only hands focus on from its own button.
+    inPanel("Rewind files to here")?.focus();
     await click(inPanel("Rewind files to here"));
     await settleUntil(() => !!inPanel("Rewind 1 file, take back 1 step"));
     const text = panel()?.textContent ?? "";

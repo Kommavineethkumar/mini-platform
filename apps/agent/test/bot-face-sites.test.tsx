@@ -18,6 +18,7 @@ import { Chat } from "../src/ui/Chat";
 import { CrewCard } from "../src/ui/CrewCard";
 import { PanelSwitcher } from "../src/ui/Panel";
 import { AgentFaceStack } from "../src/ui/agents/AgentFace";
+import { BotFaceOf } from "../src/ui/BotFace";
 
 type Listener = (v: unknown) => void;
 type CasArg = { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown } };
@@ -150,12 +151,20 @@ describe("a bot's avatar where the app names it", () => {
     expect(body?.querySelector(".mini-bot")?.getAttribute("data-state")).toBe("idle");
   });
 
+  // Mail and Work now list only the current roster, so an unknown bot never reaches their headers; the fallback lives
+  // in BotFaceOf, which every site uses, so it is checked there.
   it("falls back to the icon for a bot this view does not know", async () => {
+    const { c } = await workspace();
+    await act(() => render(<h3><BotFaceOf s={c.state} id="gone" size="sm" otherwise={<svg data-fallback="" />} /> Gone</h3>, root));
+    expect(root.querySelector(".mini-bot")).toBeNull();
+    expect(root.querySelector("svg[data-fallback]")).not.toBeNull();
+  });
+
+  it("leaves a bot that is no longer on the roster out of Mail", async () => {
     const { c } = await workspace();
     const s = { ...c.state, mail: { loading: false, bots: [{ id: "gone", title: "Gone", records: [], unread: 0 }] } };
     await act(() => render(<MailView c={c} s={s} />, root));
-    expect(root.querySelector(".ag-mail-bot header .mini-bot")).toBeNull();
-    expect(root.querySelector(".ag-mail-bot header svg")).not.toBeNull();
+    expect(root.querySelector('[aria-label="Gone: mail"]')).toBeNull();
   });
 });
 

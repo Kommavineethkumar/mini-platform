@@ -392,7 +392,10 @@ describe("1 · Tasks: loaded when it opens, refreshed by events, no timer while 
     expect(root.textContent).toContain(old.title);
     read.mockImplementation(async id => id === old.id ? undefined : getRun(id));
     await act(() => { need(btn("Retry"), "retry Tasks read").click(); });
-    await vi.waitFor(() => expect(root.textContent).not.toContain("Couldn’t load tasks"));
+    // While the retry reads, the status says "Checking task totals…" instead, so wait for the read itself to land.
+    await vi.waitFor(() => expect(c.state.tasks.readError).toBeFalsy());
+    expect(root.textContent).not.toContain("Couldn’t load tasks");
+    expect(root.textContent).not.toContain("Checking task totals");
     expect(root.textContent).not.toContain(old.title);
   });
 
