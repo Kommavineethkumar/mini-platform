@@ -40,7 +40,7 @@ function Today({ state }: { state: WState }) {
   if (!input) return null;
   const veil = (s: AppSource): AppSource => (s?.installed && s.data && redact(s.data, s.privacy).level !== "full" ? { ...s, hidden: true } : s);
   const guarded = redact({ kind: "list", items: [] }, "private").level !== "full";
-  const b = buildBriefing({ ...input, bots: veil(input.bots), focus: veil(input.focus), due: veil(input.due), recipes: veil(input.recipes) });
+  const b = buildBriefing({ ...input, bots: veil(input.bots), focus: veil(input.focus), due: veil(input.due), recipes: veil(input.recipes), meetings: veil(input.meetings) });
   return (
     <div class="wv td" aria-label="Today briefing">
       <p class={`td-head${b.attention ? " is-attn" : ""}`} role="status">{b.headline}</p>
