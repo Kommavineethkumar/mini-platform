@@ -58,7 +58,8 @@ function Bar({ a }: { a: PresentedActivity }) {
 const tint = (t?: string) => (t === "ok" ? "var(--ok-ink)" : t === "warn" ? "var(--warn-ink, var(--agent-ink))" : t === "danger" ? "var(--danger-ink)" : "var(--agent-ink)");
 
 function Face({ a, now }: { a: PresentedActivity | null; now: number }) {
-  if (!a) return <><Icon name="agent" size={13} /><span class="isl-idle-t">Mini</span></>;
+  // Idle, the island is a quiet dot (SIMPLE_FIRST): the word "Mini" stays for screen readers and tests, not for the eye.
+  if (!a) return <><Icon name="agent" size={13} /><span class="isl-idle-t sr-only">Mini</span></>;
   const ls = legacyState(a);
   if (ls === "needs") return <><NeedsRing><Breath still size={7} /></NeedsRing><span class="tx">{a.title}</span><span style={{ color: "var(--agent-ink)", fontWeight: "var(--fw-medium)" }}>Review</span></>;
   if (ls === "listening") return <><span aria-hidden="true" style={{ width: 12, height: 12, borderRadius: "var(--r-round)", background: "radial-gradient(circle at 35% 35%,#ffd2a8,var(--agent))", flex: "none" }} /><span class="tx">{a.title || "Listening…"}</span></>;
@@ -295,7 +296,7 @@ export function IslandView() {
   const onIsland = () => { if (swallow.current) { swallow.current = false; return; } islandOpen.value = !open; };
   return (
     <>
-      <div class="island-wrap" role="group" aria-label="Activity island" data-presenter={byApp ? "app" : "builtin"} data-tail={tail || undefined} data-cc={ccUp || undefined} data-cc-press={press !== "idle" ? press : undefined} style={bare ? { background: "transparent", boxShadow: "none" } : undefined}
+      <div class="island-wrap" role="group" aria-label="Activity island" data-rest-scope="" data-presenter={byApp ? "app" : "builtin"} data-tail={tail || undefined} data-cc={ccUp || undefined} data-cc-press={press !== "idle" ? press : undefined} style={bare ? { background: "transparent", boxShadow: "none" } : undefined}
         data-glass={bare ? undefined : ""} data-glass-id={bare ? undefined : "island"} data-glass-depth={bare ? undefined : "1"}>
         {ccUp
           // The control centre takes the island's own place in the band, at its height: it never covers a pane header.
@@ -317,7 +318,7 @@ export function IslandView() {
           )
           : (
             <>
-              {!tail && <button type="button" class="island" aria-haspopup="dialog" aria-expanded={open} aria-label={`${text}. ${open ? "Close" : "Open"} activity`} aria-describedby={cc ? "isl-cc-hint" : undefined}
+              {!tail && <button type="button" class="island" data-idle={e ? undefined : ""} aria-haspopup="dialog" aria-expanded={open} aria-label={`${text}. ${open ? "Close" : "Open"} activity`} aria-describedby={cc ? "isl-cc-hint" : undefined}
                 title={cc ? `Click for every entry. ${CC_HINT}.` : undefined} {...holdProps} onClick={onIsland}>
                 <Face a={e} now={now} />
                 {shown.length > 1 && (
@@ -328,7 +329,8 @@ export function IslandView() {
                 )}
               </button>}
               {cc && !tail && <span id="isl-cc-hint" class="isl-cc-hint">{CC_HINT}</span>}
-              {voice && <button type="button" class="voice" aria-label="Start voice" title="Start voice" onClick={() => startVoice("button")}><Icon name="mic" size={13} />{!e && <span>Voice</span>}</button>}
+              {/* Voice rests hidden until hover or focus reaches the island; while the mic is live it stays shown. */}
+              {voice && <button type="button" class="voice" data-rest={mic ? undefined : "hover"} aria-label="Start voice" title="Start voice" onClick={() => startVoice("button")}><Icon name="mic" size={13} />{!e && <span>Voice</span>}</button>}
             </>
           )}
         {mic && (

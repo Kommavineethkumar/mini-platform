@@ -65,7 +65,7 @@ export function TopbarWidgets({ visible }: { visible: boolean }) {
   return (
     <div ref={bar} class="tb-wgs nodrag" role="toolbar" aria-label="Widgets" data-testid="topbar-widgets" onKeyDown={onKeyDown as never}>
       {chips.map(({ w, def, chip, state, note }, i) => (
-        <button key={w.id} type="button" class="tb-st tb-wg" data-tbwg={w.id} data-widget={`${w.app}/${w.widget}`} data-tint={chip.tint} data-state={state === "ok" ? undefined : state}
+        <button key={w.id} type="button" class="tb-st tb-wg tb-chip" data-tbwg={w.id} data-widget={`${w.app}/${w.widget}`} data-tint={chip.tint} data-state={state === "ok" ? undefined : state}
           aria-label={`${chip.label}${note}`} title={`${chip.label}${note || (state === "stale" ? " (out of date)" : state === "paused" ? " (paused)" : state === "error" ? " (could not refresh)" : "")}`}
           aria-haspopup="menu" tabIndex={i === at ? 0 : -1} onFocus={() => setCur(i)}
           onClick={() => go(w, def.detail)}
