@@ -186,6 +186,8 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   }, [dir.people, extraNames, me, id.self.name]);
   const learn = useCallback((more: Names | undefined) => { if (more && Object.keys(more).length) setExtraNames((n) => ({ ...n, ...more })); }, []);
 
+  // Only an accepted full list, not a preview or a live message patch, can corroborate channel membership.
+  const confirmedChannels = useRef<Conversation[]>([]);
   const listRead = useRef(0);
   useLayoutEffect(() => () => { listRead.current++; }, [msgs]);
   const load = useCallback(async () => {
@@ -196,6 +198,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
         e => ({ rows: null, error: `Could not load mail previews: ${say(e)}` }),
       )]);
       if (listRead.current !== ticket) return;
+      if (!id.personal) confirmedChannels.current = list;
       setConvs(previous => {
         const last = new Map((mail.rows ?? previous).filter(c => c.kind === "mail").map(c => [c.id, c.last]));
         const alreadyShown = new Map(previous.map(c => [c.id, c]));
@@ -232,7 +235,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
       if (listRead.current !== ticket) return;
       setError({ source: "conversations", message: say(e) }); setState((x) => (x === "ready" ? x : "error"));
     }
-  }, [msgs, me]);
+  }, [msgs, me, id.personal]);
   useEffect(() => { setState("loading"); void load(); }, [load]);
   const refreshRetry = useRef(false);
   const [retryingRefresh, setRetryingRefresh] = useState(false);
@@ -456,6 +459,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
 
   const thread = openId ? (
     <Thread key={openId} cid={openId} drafts={drafts} summary={open} msgs={msgs} me={me} names={names} learn={learn} directory={dir}
+      confirmedChannels={id.personal ? undefined : confirmedChannels}
       onRead={markedRead} onBack={narrow ? keyboard => backToList(openId, keyboard) : undefined} onDm={dm}
       onLeft={() => {
         if (!navigation.open) return;
@@ -480,8 +484,9 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
 
 type Msgs = typeof mini.messages;
 
-function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRead, onBack, onDm, onLeft, onChanged }: {
+function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, confirmedChannels, onRead, onBack, onDm, onLeft, onChanged }: {
   cid: string; drafts: Drafts; summary?: MailItem; msgs: Msgs; me: Address; names: Names; learn: (n?: Names) => void; directory: Directory;
+  confirmedChannels?: { current: Conversation[] };
   onRead: (conversation: Conversation, seq: number) => void; onBack?: (keyboard: boolean) => void; onDm: (a: Address) => void; onLeft: () => void; onChanged: () => void;
 }) {
   const [conv, setConv] = useState<Conversation | null>(summary ?? null);
@@ -579,7 +584,20 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
     }
   }, [items.length, status]);
 
-  const member = !!conv && canWrite(conv, me);
+  const lastListedChannel = useRef<Conversation>();
+  const listedChannel = (conversation: Conversation) => {
+    if (conversation.kind !== "channel" || !confirmedChannels) return;
+    const matches = confirmedChannels.current.filter(row => sameInboxConversation(row, conversation));
+    if (matches.length === 1) lastListedChannel.current = matches[0];
+    const listed = lastListedChannel.current;
+    // A missing or mismatched row does not restore the human address to a previously confirmed bot-only channel.
+    if (listed && sameInboxConversation(listed, conversation)) return listed;
+  };
+  const canWriteNow = (conversation: Conversation) => {
+    const listed = listedChannel(conversation);
+    return canWrite(conversation, me) && (!listed || canWrite(listed, me));
+  };
+  const member = !!conv && canWriteNow(conv);
   // A visible message is not yet a confirmed read mark.
   const latest = latestSeq(items);
   const readMark = useRef<{ handle: ConversationHandle; confirmed: number; busy: boolean; refused: boolean }>();
@@ -587,7 +605,7 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
   const mark = async (retry = false, focusFrom?: HTMLButtonElement) => {
     const h = handle.current;
     const el = log.current;
-    if (!h || !el || !stick.current || !nearLatest(el) || !conv || !member || status !== "ready" ||
+    if (!h || !el || !stick.current || !nearLatest(el) || !conv || !canWriteNow(conv) || status !== "ready" ||
         latest <= readSeq || document.visibilityState === "hidden") return;
     let scope = readMark.current;
     if (scope?.handle !== h) {
@@ -628,7 +646,7 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
 
   const send = async (body: string, subject?: string) => {
     const h = handle.current;
-    if (!h) return false;
+    if (!h || !conv || !canWriteNow(conv)) return false;
     stick.current = true;
     try {
       const m = await h.send({ body, ...(subject ? { subject } : {}) });
@@ -640,7 +658,8 @@ function Thread({ cid, drafts, summary, msgs, me, names, learn, directory, onRea
   const title = conv ? conversationTitle(conv as MailItem, names, me) : "";
   const kind = conv?.kind;
   const people = useMemo(() => mentionPeople(conv?.members ?? [], names, directory.people, me), [conv?.members, names, directory.people, me]);
-  const bots = conv ? conv.mine.filter((x) => x.address !== me).map((x) => whoText(x.address, names)) : [];
+  const membership = conv && (listedChannel(conv) ?? conv);
+  const bots = membership?.mine.filter((x) => x.address !== me).map((x) => whoText(x.address, names)) ?? [];
 
   return (
     <section class="tb-in-thread" aria-label={title ? `${conv ? KIND_LABEL[conv.kind] : ""}: ${title}` : "Conversation"}>

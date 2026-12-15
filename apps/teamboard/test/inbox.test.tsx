@@ -1690,6 +1690,85 @@ it.each(["finished edits before repaint", "subject composition", "message compos
   },
 );
 
+it.each(["a missing list row", "a same-ID row in another scope"] as const)(
+  "keeps an open Team Board channel read-only after human membership is removed despite %s", async gap => {
+    seedTeam();
+    const channel = need(fake.convs[0]);
+    const bot = "bot:usr_me/scout";
+    const botMember = { address: bot, readSeq: 3, unread: 0 };
+    const human = { address: ME, readSeq: 3, unread: 0 };
+    const others = fake.convs.slice(1);
+    fake.convs = [{ ...channel, members: [ME, PRIYA, bot], mine: [human, botMember] }, ...others];
+    const revoked = { ...channel, title: "Design: human membership removed", members: [PRIYA, bot], mine: [botMember] };
+    const restored = { ...channel, title: "Design: human membership restored", members: [ME, PRIYA, bot], mine: [human, botMember] };
+    const different = { ...restored, title: "A neighboring scope", scope: { kind: "workspace", id: "ws1" } };
+    let finish!: (value: typeof fake.convs) => void;
+    const pending = new Promise<typeof fake.convs>(resolve => { finish = resolve; });
+    const list = vi.spyOn(sdk.mini.messages, "conversations");
+    const get = vi.spyOn(sdk.mini.messages, "get");
+    const hidden = vi.spyOn(document, "visibilityState", "get");
+    const thread = () => need(host.querySelector(".tb-in-thread"));
+    const editor = () => thread().querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]');
+    const complete = "Keep my unsent review notes";
+    try {
+      await mount(TEAM);
+      await click(need(rows().find(button => button.dataset.conversation === "c1")));
+      const original = need(editor());
+      await type(original, complete);
+      const send = need(btn("Send"));
+      expect(send.disabled).toBe(false);
+      expect(get).toHaveBeenCalledExactlyOnceWith("c1");
+      list.mockReturnValueOnce(pending);
+      await emitHost("visibility", true);
+      expect(list).toHaveBeenCalledTimes(2);
+      expect(editor()).toBe(original);
+      const reads = [...fake.read];
+      await act(async () => {
+        finish([revoked, ...others]);
+        await pending;
+        for (let turn = 0; turn < 4; turn++) await Promise.resolve();
+        expect(original.isConnected, "the captured Send tests the reply before the composer repaints").toBe(true);
+        send.click();
+      });
+      await vi.waitFor(() => expect(rowTitles()).toContain("# Design: human membership removed"));
+      expect.soft(fake.sent, "a captured Send must not use a revoked human address").toEqual([]);
+      expect.soft(editor(), "the already-open bot-readable channel must lose its human composer").toBeNull();
+      expect.soft(thread().textContent).toContain("You are not a member, so you cannot write here.");
+      expect(thread().textContent).toContain("Mockups are up");
+      expect(thread().textContent).not.toContain(complete);
+      if (editor() || fake.sent.length) return;
+
+      const next = msg("c1", 4, PRIYA, "Still readable through the existing bot");
+      fake.hist.c1 = [...need(fake.hist.c1), next];
+      await act(() => { sdk.emitMsg("c1", next); });
+      await vi.waitFor(() => expect(thread().textContent).toContain(next.body));
+      expect(fake.read).toEqual(reads);
+      list.mockResolvedValueOnce(gap === "a missing list row" ? others : [different, ...others]);
+      await emitHost("visibility", true);
+      await flush();
+      expect(editor()).toBeNull();
+      expect(thread().textContent).not.toContain(complete);
+      expect(fake.sent).toEqual([]);
+      expect(fake.read).toEqual(reads);
+
+      hidden.mockReturnValue("hidden");
+      list.mockResolvedValueOnce([restored, ...others]);
+      await emitHost("visibility", true);
+      await vi.waitFor(() => expect(editor()?.value).toBe(complete));
+      expect(thread().textContent).not.toContain("You are not a member");
+      expect(fake.sent).toEqual([]);
+      expect(get).toHaveBeenCalledExactlyOnceWith("c1");
+      expect(list).toHaveBeenCalledTimes(4);
+      expect(fake.read).toEqual(reads);
+      await click(btn("Send"));
+      expect(fake.sent).toEqual([{ conversation: "c1", body: complete }]);
+    } finally {
+      finish([revoked, ...others]);
+      list.mockRestore(); get.mockRestore(); hidden.mockRestore();
+    }
+  },
+);
+
 it.each([
   { state:"lagging cursor", cursor:1, unread:1 },
   { state:"newer cursor", cursor:4, unread:0 },
