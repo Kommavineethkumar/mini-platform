@@ -15,7 +15,7 @@ const env = (name: string) => need(process.env[name], name);
 
 const fx = vi.hoisted(() => {
   const receipts = new Map<string,unknown>();
-  return {request:vi.fn(),receipts,kv:{
+  return {request:vi.fn(), fresh:vi.fn(), host:{account:"fixture-host-account",org:"fixture-host-org",workspace:"fixture-host",project:undefined as string | undefined},receipts,kv:{
     get:vi.fn(async (key:string)=>receipts.get(key)),
     compareExchange:vi.fn(async (key:string,expected:unknown,next:unknown)=>{
       if (JSON.stringify(receipts.get(key))!==JSON.stringify(expected)) return false;
@@ -24,9 +24,9 @@ const fx = vi.hoisted(() => {
     }),
   }};
 });
-vi.mock("@mini/sdk", async orig => ({...(await orig<object>()),mini:{context:{workspace:"fixture-host"},kv:fx.kv,portal:{request:async (...args: unknown[]) => fx.request(...args)}}}));
+vi.mock("@mini/sdk", async orig => ({...(await orig<object>()),mini:{context:fx.host,request:fx.fresh,kv:fx.kv,portal:{request:async (...args: unknown[]) => fx.request(...args)}}}));
 const root = document.body.appendChild(document.createElement("div"));
-afterEach(() => { render(null,root); clearPortalGetCache(); setAccount(""); fx.request.mockReset(); fx.receipts.clear(); });
+afterEach(() => { render(null,root); clearPortalGetCache(); setAccount(""); fx.request.mockReset(); fx.fresh.mockReset(); fx.host.workspace="fixture-host"; fx.receipts.clear(); });
 const show = async (account:string, workspace:string, person?:string) => {
   setAccount(account);
   await act(async () => { render(h(WorkOrderHistory,{key:[account,workspace,person].join("/"),account,workspace,person,workspaceName:"Team",onClose:vi.fn()}),root); });
@@ -834,3 +834,158 @@ it.each(["unavailable", "forbidden-503", "network-403", "mismatch", "initial", "
     expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
     expect(fx.kv.compareExchange.mock.calls).toHaveLength(writes);
   });
+
+const followUpAt = Date.UTC(2026, 11, 15, 10);
+const followUpScope = { org: "org-fixture", actor: "manager", workspace: "eng", origin: "https://portal.test" };
+const taskA = "tsk_" + "a".repeat(32);
+const taskB = "tsk_" + "b".repeat(32);
+const followUpResponse = (id = taskA, title = "Follow-up notes review") => ({
+  v: 1, orgId: followUpScope.org, requesterWorkspaceId: "eng", workOrderId: "order", revision: 2,
+  acceptedAt: followUpAt, task: { id, title }, project: { id: "prj_fixture", name: "Roadmap project" },
+});
+const followUpUri = (id = taskA) => `/api/v1/portal/requester/orgs/org-fixture/work-orders/order/deliverable/revisions/2/follow-up-task-preview?taskId=${id}&expectedBinding=${"b".repeat(64)}`;
+const followUpSection = () => report()?.querySelector('section[aria-label="Follow-up task preview"]');
+const followUpText = () => followUpSection()?.textContent ?? "";
+const taskField = () => followUpSection()?.querySelector("input");
+const editTask = async (v: string) => {
+  await vi.waitFor(() => expect(taskField(), "Missing exact Mini task ID field").toBeDefined(), { timeout: 400 });
+  await act(async () => {
+    const input = need(taskField(), "exact task ID");
+    input.value = v;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
+const holdFollowUp = () => {
+  let release!: (data: unknown) => void;
+  const read = new Promise<unknown>(resolve => { release = resolve; });
+  return { read, release };
+};
+const paintFollowUp = async (account = "requester", actor = "manager", scope: typeof followUpScope | null = followUpScope, workspace = "eng") => {
+  setAccount(account);
+  await act(async () => { render(h(WorkOrderHistory, { key: [account,workspace,actor].join("/"),
+    account, workspace, person: actor, workspaceName: "Fixture", followUp: scope ?? undefined, onClose: vi.fn() }), root); });
+};
+const followUpFixture = (opt: { workspace?: string; orderStatus?: string; accepted?: boolean; superseded?: boolean } = {}) => {
+  const selected = { ...fakeOrder, status: opt.orderStatus ?? "delivered" };
+  const receiving = opt.workspace === "support";
+  fx.request.mockImplementation(async (_account, method, path) => {
+    if (method !== "GET") throw new Error("A follow-up preview must never write.");
+    if (path === "/workspaces/eng/work-orders" || path === "/workspaces/support/work-orders") return {
+      sent: receiving ? [] : [selected], received: receiving ? [selected] : [],
+    };
+    if (path === "/work-orders/order/timeline") return fakeTimeline;
+    if (path === "/work-orders/order/deliverable/revisions/2" || path === "/work-orders/order/deliverable/revisions/1") {
+      const number = Number(path.at(-1));
+      const fake = fakeRevision(number, "Already opened accepted report");
+      return { ...fake, revision: { ...fake.revision,
+        checks: { ...fake.revision.checks, superseded: opt.superseded ?? number === 1 },
+        verdict: opt.accepted === false ? null : { decision: "accepted", by: {name: "Reviewer"}, reasons: [], at: followUpAt },
+      }};
+    }
+    throw new Error("Unexpected ordinary fixture read " + path);
+  });
+};
+const openFollowUpFixture = async (opt: Parameters<typeof followUpFixture>[0] = {}, scope: typeof followUpScope | null = followUpScope, rev = 2) => {
+  followUpFixture(opt);
+  await paintFollowUp("requester", "manager", scope, opt.workspace);
+  await click("View timeline for Fixture work (order)");
+  await choose(rev);
+  await vi.waitFor(() => expect(text()).toContain("Already opened accepted report"));
+};
+
+it("#3425 previews one deliberately entered task ID after the exact accepted report, without linking it", async () => {
+  fx.fresh.mockResolvedValueOnce(followUpResponse());
+  await openFollowUpFixture();
+  expect(fx.fresh).not.toHaveBeenCalled();
+  await editTask("https://portal.test/tasks/" + taskA);
+  const button = () => [...(followUpSection()?.querySelectorAll("button") ?? [])].find(b => b.textContent === "Check follow-up task");
+  expect(button()?.disabled).toBe(true);
+  await editTask("Follow-up notes review");
+  expect(button()?.disabled).toBe(true);
+  expect(fx.fresh).not.toHaveBeenCalled();
+  await editTask(taskA);
+  const before = fx.request.mock.calls.length;
+  await act(async () => { button()?.click(); button()?.click(); });
+  expect(fx.fresh.mock.calls).toEqual([["GET", followUpUri(), undefined, { cache: "no-store", signal: expect.any(AbortSignal) }]]);
+  await vi.waitFor(() => expect(followUpText()).toContain("Follow-up notes review · Roadmap project"));
+  expect(followUpText()).toContain("Accepted report revision 2");
+  expect(followUpSection()?.querySelector("time")?.dateTime).toBe(new Date(followUpAt).toISOString());
+  expect(followUpText()).toContain("No link was created.");
+  expect(followUpText()).not.toContain("b".repeat(64));
+  expect(followUpText()).not.toContain("a".repeat(64));
+  expect(followUpSection()?.querySelector("a")).toBeNull();
+  expect(fx.request.mock.calls).toHaveLength(before);
+  expect(fx.receipts.size).toBe(0);
+});
+
+it("#3425 drops a delayed old task result after a deliberate edit and permits the newly entered exact task", async () => {
+  const old = holdFollowUp();
+  fx.fresh.mockReturnValueOnce(old.read).mockResolvedValueOnce(followUpResponse(taskB, "Current follow-up task"));
+  await openFollowUpFixture();
+  await editTask(taskA);
+  await click("Check follow-up task");
+  const oldSignal = fx.fresh.mock.calls[0]?.[3].signal;
+  await editTask(taskB);
+  expect(oldSignal.aborted).toBe(true);
+  await click("Check follow-up task");
+  await vi.waitFor(() => expect(followUpText()).toContain("Current follow-up task"));
+  await act(async () => { old.release(followUpResponse(taskA, "Old private label")); });
+  expect(followUpText()).toContain("Current follow-up task");
+  expect(followUpText()).not.toContain("Old private label");
+  expect(fx.fresh.mock.calls.map(([, path]) => path)).toEqual([followUpUri(), followUpUri(taskB)]);
+});
+
+it("#3425 removes prior success when further replies are malformed, unavailable, or denied", async () => {
+  fx.fresh.mockResolvedValueOnce(followUpResponse())
+    .mockResolvedValueOnce(followUpResponse(taskB, "Wrong task"))
+    .mockResolvedValueOnce({ ...followUpResponse(), acceptedAt: followUpAt - 1, task: { id: taskA, title: "Wrong time" } })
+    .mockResolvedValueOnce({ ...followUpResponse(), body: "Private fixture text" })
+    .mockRejectedValueOnce({ status: 404, code: "not_found", message: "No such endpoint." })
+    .mockRejectedValueOnce({ status: 403, code: "forbidden", message: "Fixture internal detail" });
+  await openFollowUpFixture();
+  await editTask(taskA);
+  await click("Check follow-up task");
+  await vi.waitFor(() => expect(followUpText()).toContain("Roadmap project"));
+  for (const message of [
+    "Portal could not verify this preview.", "Portal could not verify this preview.", "Portal could not verify this preview.",
+    "The exact accepted report or task preview is unavailable.", "Portal did not allow this preview.",
+  ]) {
+    await click("Check follow-up task");
+    await vi.waitFor(() => expect(followUpText()).toContain(message));
+    expect(followUpText()).not.toMatch(/Roadmap project|Wrong task|Wrong time|Private fixture text|Fixture internal detail/);
+  }
+  expect(fx.fresh.mock.calls).toHaveLength(6);
+  expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+});
+
+it.each(["account", "actor", "membership", "org", "host workspace", "report revision"] as const)("#3425 retires a held preview across a %s change", async change => {
+  const old = holdFollowUp();
+  fx.fresh.mockReturnValueOnce(old.read);
+  await openFollowUpFixture();
+  await editTask(taskA);
+  await click("Check follow-up task");
+  if (change === "account") await paintFollowUp("other");
+  if (change === "actor") await paintFollowUp("requester","other");
+  if (change === "membership") await paintFollowUp("requester","manager",null);
+  if (change === "org") await paintFollowUp("requester","manager",{ ...followUpScope, org: "other-org" });
+  if (change === "host workspace") { fx.host.workspace = "other-space"; await paintFollowUp(); }
+  if (change === "report revision") await choose(1);
+  await act(async () => { old.release(followUpResponse(taskA, "Old held label")); });
+  expect(followUpText()).not.toContain("Old held label");
+  expect(taskField()?.value ?? "").toBe("");
+  expect(fx.fresh.mock.calls).toHaveLength(1);
+  if (change !== "org") expect(followUpSection() ?? null).toBeNull();
+});
+
+it.each([
+  ["no requesting manager", {}, null, 2],
+  ["provider workspace", { workspace:"support" }, { ...followUpScope, workspace:"support" }, 2],
+  ["not delivered", { orderStatus:"accepted" }, followUpScope, 2],
+  ["not accepted", { accepted:false }, followUpScope, 2],
+  ["historical report", {}, followUpScope, 1],
+  ["superseded checks", { superseded:true }, followUpScope, 2],
+] as const)("#3425 has no preview action for %s", async (_name, opt, scope, rev) => {
+  await openFollowUpFixture(opt, scope, rev);
+  expect(followUpSection()).toBeNull();
+  expect(fx.fresh).not.toHaveBeenCalled();
+});

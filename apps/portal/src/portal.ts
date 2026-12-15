@@ -428,6 +428,31 @@ export async function checkAssignmentOffer(accountId: string, offer: AssignmentO
   return checked;
 }
 
+export type AcceptedFollowUpIdentity = {
+  orgId: string; requesterWorkspaceId: string; workOrderId: string; revision: number; binding: string; acceptedAt: number;
+};
+export type AcceptedFollowUpPreview = { acceptedAt: number; revision: number; taskTitle: string; projectName: string };
+export const isExactFollowUpTaskId = (value: string) => /^tsk_[a-f0-9]{32}$/.test(value);
+
+export async function readAcceptedFollowUpPreview(account: string, exact: AcceptedFollowUpIdentity, taskId: string, signal: AbortSignal): Promise<AcceptedFollowUpPreview> {
+  if (account !== getAccount() || !isExactFollowUpTaskId(taskId)) throw new Error("This preview is unavailable.");
+  const { orgId, requesterWorkspaceId, workOrderId, revision, binding, acceptedAt } = exact;
+  const path = `/orgs/${enc(orgId)}/work-orders/${enc(workOrderId)}/deliverable/revisions/${revision}/follow-up-task-preview` +
+    qs({ taskId, expectedBinding: binding });
+  const object = (v: unknown) => v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {};
+  const row = object(await readPortalReviewFresh<unknown>(account, path, signal));
+  const task = object(row.task);
+  const project = object(row.project);
+  const label = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
+  if (Object.keys(row).length !== 8 || row.v !== 1 || row.orgId !== orgId || row.requesterWorkspaceId !== requesterWorkspaceId ||
+      row.workOrderId !== workOrderId || row.revision !== revision || row.acceptedAt !== acceptedAt ||
+      Object.keys(task).length !== 2 || task.id !== taskId || !label(task.title) ||
+      Object.keys(project).length !== 2 || !label(project.id) || !label(project.name)) {
+    throw new Error("Portal did not confirm this exact follow-up preview.");
+  }
+  return { revision, acceptedAt, taskTitle: task.title, projectName: project.name };
+}
+
 export const workOrderHistory = {
   async savedDelivery(account: string, order: string) {
     type Section = { heading: string; body: string };

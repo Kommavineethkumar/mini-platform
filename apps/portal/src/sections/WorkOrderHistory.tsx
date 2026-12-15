@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Pill } from "@mini/kit";
 import { mini, toPortalError } from "../host";
 import { getAccount, withFreshPortalReads, compareRecommendations, checkRecommendationEvidence, previewRecommendationSummary, publishRecommendationSummary, readPublishedRecommendationSummary, saveRecommendationDecision, fixtureDispatchControls, workOrderHistory, type RecommendationChoice,
-  type ProviderSummaryPreview, type RecommendationComparison, type RecommendationDecision, type RecommendationRef, type WorkOrderSummary, type WorkOrderTimelineEvent, type WorkOrderFixtureDispatch, type WorkOrderDeliveryRevision, type DeliveryDecision } from "../portal";
+  readAcceptedFollowUpPreview, isExactFollowUpTaskId, type AcceptedFollowUpPreview, type AcceptedFollowUpIdentity, type ProviderSummaryPreview, type RecommendationComparison, type RecommendationDecision, type RecommendationRef, type WorkOrderSummary, type WorkOrderTimelineEvent, type WorkOrderFixtureDispatch, type WorkOrderDeliveryRevision, type DeliveryDecision } from "../portal";
 import { fmtTime } from "../util";
 import { AssignmentIncoming } from "./AssignmentIncoming";
 import { AssignmentOffer } from "./AssignmentOffer";
@@ -69,8 +69,11 @@ function useScopedRead<T>(account: string, record: string, read: () => Promise<T
     } };
 }
 
-export function WorkOrderHistory({ account, workspace, workspaceName, person, onClose }: {
-  account: string; workspace: string; workspaceName: string; person?: string; onClose: () => void;
+type FollowUpScope = { org: string; workspace: string; actor: string; origin?: string };
+type FollowUpOpening = FollowUpScope & { isCurrent: () => boolean; opening?: number };
+
+export function WorkOrderHistory({ account, workspace, workspaceName, person, onClose, followUp }: {
+  account: string; workspace: string; workspaceName: string; person?: string; onClose: () => void; followUp?: FollowUpScope;
 }) {
   const [selected, select] = useState<WorkOrderSummary>();
   const [comparing, setComparing] = useState(false);
@@ -111,7 +114,9 @@ export function WorkOrderHistory({ account, workspace, workspaceName, person, on
       <CompareOrders key={JSON.stringify([account, workspace])} account={account} orders={list.result.data.sent} />
     </> : selected ? <>
       <span ref={detailBack}><Button size="sm" onClick={() => select(undefined)}>Back to work orders</Button></span>
-      <Timeline key={selected.id} account={account} viewer={person} order={selected} receiving={selected.to.id === workspace} />
+      <Timeline key={selected.id} account={account} viewer={person} order={selected} receiving={selected.to.id === workspace}
+        followUp={selected.status === "delivered" && selected.from.id === workspace &&
+          followUp?.workspace === workspace && !!person && followUp.actor === person ? followUp : undefined} />
     </> : <div ref={listBody}>
       <h3 tabIndex={-1} ref={listHeading}>Work order list</h3>
       {!list.result && <p role="status">Loading work orders…</p>}
@@ -527,7 +532,9 @@ function TestDispatch({ account, order, receiving, viewer, dispatch, onRecorded 
   </section>;
 }
 
-function Timeline({ account, order, receiving, viewer }: { account: string; order: WorkOrderSummary; receiving: boolean; viewer?: string }) {
+function Timeline({ account, order, receiving, viewer, followUp }: {
+  account: string; order: WorkOrderSummary; receiving: boolean; viewer?: string; followUp?: FollowUpScope;
+}) {
   const [verifying, setVerifying] = useState(false);
   const [savedDeliveryOpen, openSavedDelivery] = useState(false);
   const [evidenceOpen, setEvidenceOpen] = useState(false);
@@ -607,7 +614,8 @@ function Timeline({ account, order, receiving, viewer }: { account: string; orde
       {timeline.fixtureDispatch && <TestDispatch account={account} order={order} receiving={receiving}
         viewer={viewer} dispatch={timeline.fixtureDispatch} onRecorded={message => { setDispatchNotice(message); reload(); }} />}
       <p>This history shows shared milestones. It does not include private Agent plans or tool activity.</p>
-      <DeliveryRevisionChooser account={account} orderId={order.id} revisions={revisions} chosen={reportRevision} choose={revision => { if (isCurrent()) chooseReportRevision(revision); }} />
+      <DeliveryRevisionChooser account={account} orderId={order.id} revisions={revisions} chosen={reportRevision}
+        followUp={followUp && { ...followUp, isCurrent }} choose={revision => { if (isCurrent()) chooseReportRevision(revision); }} />
       {receiving && <ReceivedSummaryChooser account={account} orderId={order.id} revisions={revisions} />}
       {timeline.coverage.approvalReleases === "none_recorded" && <p class="muted">No release approvals were recorded for this order.</p>}
       {timeline.coverage.approvalReleases === "not_included" && <p class="muted">This Portal does not include release approvals in the timeline.</p>}
@@ -636,25 +644,28 @@ function Timeline({ account, order, receiving, viewer }: { account: string; orde
   </section>;
 }
 
-function DeliveryRevisionChooser({ account, orderId, revisions, chosen, choose }: { account: string; orderId: string;
-  revisions: number[]; chosen?: number; choose: (revision: number | undefined) => void;
+function DeliveryRevisionChooser({ account, orderId, revisions, chosen, choose, followUp }: { account: string; orderId: string;
+  revisions: number[]; chosen?: number; choose: (revision: number | undefined) => void; followUp?: FollowUpOpening;
 }) {
   const [opened, open] = useState<number>();
+  const visit = useRef(0);
+  const opening = visit.current;
   if (!revisions.length) return null;
   const active = chosen !== undefined && revisions.includes(chosen);
   return <section aria-label="Shared delivery reports">
     <h4>Shared delivery reports</h4>
     <label>Report revision{" "}
       <select value={active ? String(chosen) : ""} onChange={e => {
-        choose(Number(e.currentTarget.value) || undefined); open(undefined);
+        visit.current++; choose(Number(e.currentTarget.value) || undefined); open(undefined);
       }}>
         <option value="">Choose an exact revision</option>
         {revisions.map(r => <option key={r} value={r}>Revision {r}</option>)}
       </select>
     </label>{" "}
-    <Button size="sm" disabled={!active || chosen === opened} onClick={() => open(chosen)}>Open exact report</Button>
+    <Button size="sm" disabled={!active || chosen === opened} onClick={() => { visit.current++; open(chosen); }}>Open exact report</Button>
     {active && opened === chosen && opened !== undefined && <ExactDeliveryRevision
-      key={JSON.stringify([account,orderId,opened])} account={account} orderId={orderId} number={opened} />}
+      key={JSON.stringify([account,orderId,opened])} account={account} orderId={orderId} number={opened}
+      followUp={followUp && { ...followUp, opening, isCurrent: () => visit.current === opening && followUp.isCurrent() }} />}
   </section>;
 }
 const DELIVERY_VERDICTS = {accepted:"Accepted", rejected:"Rejected", revision_requested:"Revision requested"} as const;
@@ -675,8 +686,10 @@ function SavedDelivery({ account, orderId }: { account: string; orderId: string 
     </>}
   </section>;
 }
-function ExactDeliveryRevision({ account, orderId, number }: { account: string; orderId: string; number: number }) {
-  const {result, reload} = useScopedRead(account, JSON.stringify([orderId, number]), () => withFreshPortalReads(() => workOrderHistory.deliveryRevision(account, orderId, number)),
+function ExactDeliveryRevision({ account, orderId, number, followUp }: {
+  account: string; orderId: string; number: number; followUp?: FollowUpOpening;
+}) {
+  const {result, reload, isCurrent} = useScopedRead(account, JSON.stringify([orderId, number]), () => withFreshPortalReads(() => workOrderHistory.deliveryRevision(account, orderId, number)),
     "This delivery revision is unavailable. Check the selected work order and your access.");
   const data = result?.data;
   const r = data?.revision;
@@ -695,6 +708,13 @@ function ExactDeliveryRevision({ account, orderId, number }: { account: string; 
       ? "Portal shows the recorded decision for this exact revision."
       : "Portal has not recorded a decision for this exact revision. Nothing was sent again.");
   }, [checking, result, data]);
+  const acceptedAt = r?.verdict?.decision === "accepted" ? r.verdict.at : undefined;
+  const source = followUp && r && data && r.number === data.currentRevision && !data.canReview &&
+    r.checks.passed && !r.checks.superseded && acceptedAt !== undefined && Number.isSafeInteger(acceptedAt) &&
+    acceptedAt > 0 && acceptedAt >= r.submittedAt && acceptedAt <= 8_640_000_000_000_000 ? {
+      orgId: followUp.org, requesterWorkspaceId: followUp.workspace, workOrderId: orderId,
+      revision: r.number, binding: r.binding, acceptedAt,
+    } : undefined;
   return <section aria-label="Opened delivery report">
     {!result && <p role="status">Opening delivery revision…</p>}
     {result?.error && <><p role="alert">{result.error}</p><Button size="sm" onClick={refresh}>Retry report</Button></>}
@@ -742,8 +762,107 @@ function ExactDeliveryRevision({ account, orderId, number }: { account: string; 
         <ExactDeliveryDecision key={r.binding} account={account} opened={data} onBlocked={message => {
           setConfirmation("unconfirmed"); setNotice(message);
         }} onSaved={() => { setConfirmation("recorded"); setNotice("Decision recorded. Loading this exact revision."); reload(); }} />}
+      {source && followUp && <ExactFollowUpPreview
+        key={JSON.stringify([account, followUp.actor, followUp.origin, followUp.opening, source])}
+        account={account} source={source} isCurrent={() => isCurrent() && followUp.isCurrent()} />}
       <Button size="sm" onClick={refresh}>Refresh this revision</Button>
     </>}
+  </section>;
+}
+
+type FollowUpResult = { kind: "checking" | "unknown" | "denied" | "unavailable" } |
+  { kind: "confirmed"; preview: AcceptedFollowUpPreview };
+
+const previewHostScope = () => JSON.stringify([mini.context?.account, mini.context?.org, mini.context?.workspace, mini.context?.project]);
+
+function ExactFollowUpPreview({ account, source, isCurrent }: {
+  account: string; source: AcceptedFollowUpIdentity; isCurrent: () => boolean;
+}) {
+  const [taskId, showTaskId] = useState("");
+  const draft = useRef("");
+  const pending = useRef<AbortController>();
+  const live = useRef(false);
+  const [retired, setRetired] = useState(false);
+  const [result, setResult] = useState<FollowUpResult>();
+  const [composing, setComposing] = useState(false);
+  const inComposition = useRef(false);
+  const hostScope = useRef(previewHostScope()).current;
+  const clear = () => {
+    pending.current?.abort();
+    pending.current = undefined;
+  };
+  useLayoutEffect(() => {
+    live.current = true;
+    const stop = mini.on?.("context", () => {
+      if (previewHostScope() === hostScope && getAccount() === account) return;
+      live.current = false;
+      clear();
+      draft.current = "";
+      showTaskId("");
+      setResult(undefined);
+      setRetired(true);
+    });
+    return () => { live.current = false; clear(); stop?.(); };
+  }, []);
+  const current = () => live.current && getAccount() === account && previewHostScope() === hostScope && isCurrent();
+  const edit = (value: string) => {
+    if (!current() || value === draft.current) return;
+    clear();
+    draft.current = value;
+    showTaskId(value);
+    setResult(undefined);
+  };
+  const check = async () => {
+    const exactTask = draft.current.trim();
+    if (!current() || inComposition.current || !isExactFollowUpTaskId(exactTask) || pending.current) return;
+    const call = new AbortController();
+    pending.current = call;
+    const stillHere = () => current() && pending.current === call;
+    setResult({ kind: "checking" });
+    try {
+      const preview = await readAcceptedFollowUpPreview(account, source, exactTask, call.signal);
+      if (stillHere()) setResult({ kind: "confirmed", preview });
+    } catch (error) {
+      if (!stillHere()) return;
+      const e = toPortalError(error);
+      const denied = [401, 403].includes(e.status) || ["unauthenticated", "forbidden"].includes(e.code);
+      const unavailable = [404, 405].includes(e.status) || e.code === "not_found";
+      setResult({ kind: denied ? "denied" : unavailable ? "unavailable" : "unknown" });
+    } finally {
+      if (pending.current === call) pending.current = undefined;
+    }
+  };
+  if (retired || getAccount() !== account || previewHostScope() !== hostScope || !isCurrent()) return null;
+  const preview = result?.kind === "confirmed" ? result.preview : undefined;
+  return <section aria-label="Follow-up task preview">
+    <h5>Preview a follow-up task</h5>
+    <p>Enter the exact Mini task ID (starts with tsk_), not its title or a link. This preview does not create a link or change the task.</p>
+    <label>Task ID{" "}<input value={taskId} maxLength={128} autoComplete="off" spellcheck={false}
+      onInput={e => edit(e.currentTarget.value)}
+      onCompositionStart={() => {
+        if (!current()) return;
+        inComposition.current = true;
+        setComposing(true);
+        clear();
+        setResult(undefined);
+      }}
+      onCompositionEnd={e => {
+        if (!current() || !inComposition.current) return;
+        inComposition.current = false;
+        setComposing(false);
+        edit(e.currentTarget.value);
+      }} /></label>{" "}
+    <Button size="sm" disabled={composing || result?.kind === "checking" || !isExactFollowUpTaskId(taskId.trim())} onClick={() => void check()}>
+      {result?.kind === "checking" ? "Checking follow-up task…" : "Check follow-up task"}
+    </Button>
+    {preview ? <p role="status">
+      <b>{preview.taskTitle}</b> · {preview.projectName}. Accepted report revision {preview.revision},{" "}
+      <time dateTime={new Date(preview.acceptedAt).toISOString()}>{new Date(preview.acceptedAt).toLocaleString()}</time>. No link was created.
+    </p> : result && result.kind !== "checking" && <p role="status">
+      {result.kind === "denied" ? "Portal did not allow this preview." : result.kind === "unavailable"
+        ? "The exact accepted report or task preview is unavailable." : "Portal could not verify this preview. Check the task ID or try again."}
+      {" No link was created."}
+    </p>}
   </section>;
 }
 

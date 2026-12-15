@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, IconButton, MenuItem, MenuSep, Popover, Section, Select, Sheet, TextArea, Tile, Who } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Page, confirmDialog, run, useResource, PageHead } from "../kitx";
-import { can } from "../perms";
+import { can, isOrgRole } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
 import { NameDialog } from "./dialogs";
@@ -86,6 +86,10 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
   // The agent-operations screens for this workspace sit behind one "Agent tools" menu. Each keeps the permission it had as a button.
   const view = (): WorkspaceView => ({ account: s.account, person: s.me.user.id, org, workspace: bare(ws?.id ?? "") });
   const inWs = !!ws && (s.isAdmin || !!myRole(ws.id));
+  const previewMemberships = ws ? s.org.workspaces.filter(w => bare(w.id) === bare(ws.id)) : [];
+  const previewRole = previewMemberships.length === 1 ? previewMemberships[0]?.role : null;
+  const canPreviewFollowUp = isOrgRole(s.role) && ["admin", "member", "viewer"].some(role => previewRole === role) &&
+    (s.isOperator || (s.role !== "guest" && (s.isAdmin || previewRole === "admin")));
   const agentTools: { label: string; sub: string; icon?: string; open: () => void }[] = !ws ? [] : [
     ...(s.isAdmin || (s.role !== "guest" && (myRole(ws.id) === "admin" || myRole(ws.id) === "member"))
       ? [{ label: "Agent services", sub: "Services other teams offer to this workspace", icon: "agent", open: () => setDirectory(view()) }] : []),
@@ -198,6 +202,7 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
 
       {ws && (s.isAdmin || myRole(ws.id)) && orders?.account === s.account && orders.person === s.me.user.id && orders.org === org && orders.workspace === bare(ws.id) &&
         <WorkOrderHistory key={JSON.stringify(orders)} account={orders.account} workspace={orders.workspace} workspaceName={ws.name} person={orders.person}
+          followUp={canPreviewFollowUp ? { org, workspace: orders.workspace, actor: orders.person, origin: s.portalOrigin ?? s.portalHost } : undefined}
           onClose={() => setOrders(undefined)} />}
 
       {ws && pilotChecks?.account === s.account && pilotChecks.person === s.me.user.id && pilotChecks.org === org
