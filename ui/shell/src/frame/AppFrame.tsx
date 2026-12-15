@@ -827,7 +827,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           break;
         case "contextMenu": {
           const r = ref.current?.getBoundingClientRect();
-          if (hid) break;
+          if (hid) { if (msg.id) post(reg.ctx, { type: "commandResult", re: msg.id, output: { selected: null } }); break; }
           showAppMenu({ items: msg.items, x: (r?.left ?? 0) + (msg.x ?? 24), y: (r?.top ?? 0) + (msg.y ?? 24), answer: (selected) => { if (msg.id) post(reg.ctx, { type: "commandResult", re: msg.id, output: { selected } }); } });
           break;
         }

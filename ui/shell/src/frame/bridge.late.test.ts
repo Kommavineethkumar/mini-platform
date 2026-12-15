@@ -142,3 +142,39 @@ describe("hello before registration", () => {
     expect(handler).not.toHaveBeenCalled(); // the oldest was dropped to keep the table small
   });
 });
+
+describe("a request the shell cannot use", () => {
+  const big = "x".repeat(3 * 1024 * 1024 + 1);
+  const sent = (win: ReturnType<typeof fakeWin>) => win.postMessage.mock.calls.map((c) => c[0]);
+
+  it("answers each refused request with its own reply type, so the app's promise settles at once", () => {
+    const win = fakeWin();
+    register(win);
+    say(win, { mini: 1, type: "intent.send", id: "r1", intent: "share.url", data: { big } });
+    say(win, { mini: 1, type: "contextMenu", id: "r2", items: Array.from({ length: 31 }, (_, i) => ({ id: `i${i}`, label: "x" })) });
+    say(win, { mini: 1, type: "ui/engineAction", id: "r3" });
+    say(win, { mini: 1, type: "room.ask", id: "r4", text: "hi" });
+    const message = "The shell could not use this request.";
+    const error = { code: "invalid_input", message };
+    expect(sent(win)).toEqual([
+      { mini: 1, type: "intent.result", re: "r1", ok: false, handler: null, error },
+      { mini: 1, type: "commandResult", re: "r2", error },
+      { mini: 1, type: "ui/engineAction.result", re: "r3", ok: false, error: message },
+      { mini: 1, type: "room.ask.result", re: "r4", ok: false, reason: "refused" },
+    ]);
+  });
+
+  it("stays silent for another window, another origin, an unlisted type or a missing or long id", () => {
+    const win = fakeWin();
+    register(win);
+    const other = fakeWin();
+    const bad = { mini: 1, type: "intent.send", id: "r1", intent: "share.url", data: { big } };
+    say(other, bad);
+    say(win, bad, "https://evil.example");
+    say(win, { mini: 1, type: "announce", id: "r2", text: 5 });
+    say(win, { ...bad, id: undefined });
+    say(win, { ...bad, id: "x".repeat(201) });
+    expect(sent(win)).toEqual([]);
+    expect(sent(other)).toEqual([]);
+  });
+});

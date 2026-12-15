@@ -232,6 +232,11 @@ export const movedPath = (v: unknown): v is string => typeof v === "string" && v
 
 export interface RawEvent { data: unknown; source: unknown; origin: string }
 
+/** The `id` of a request the shell could not parse, when it is one the shell may still answer (the same length limit as a parsed `id`). */
+export function rejectedId(d: unknown): string | null {
+  return isObj(d) && typeof d.id === "string" && d.id.length > 0 && d.id.length <= LIMITS.id ? d.id : null;
+}
+
 /**
  * The `context` of an `openView` (CONTRACT § 5): an object with a non-empty string `workspace` and optional non-empty
  * `account`, `org` and `project` strings. `undefined` when absent, `null` when malformed (the message is dropped).

@@ -5,10 +5,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import type { ApprovalRequest } from "@mini/types";
+import type { ApprovalRequest, InstalledApp } from "@mini/types";
 import { api } from "../api/client";
-import { layout, pendingRequests, reviewRequestId, route } from "../state/store";
-import { registerFrame } from "./bridge";
+import * as client from "../api/client";
+import { appMenu } from "../state/appMenu";
+import { layout, pendingRequests, reviewRequestId, route, winW } from "../state/store";
+import { AppFrame } from "./AppFrame";
+import { frameById, registerFrame } from "./bridge";
 import "./commands";
 import { RequestReview, Toasts } from "./Overlays";
 
@@ -210,5 +213,35 @@ describe("RequestReview for a question", () => {
     act(() => { render(h(Toasts, {}), root); });
     expect(button("Answer")).toBeTruthy();
     expect(button("Approve")).toBeUndefined();
+  });
+});
+
+describe("contextMenu from a hidden frame", () => {
+  const item = { id: "m1", appId: "dev.test.menu", viewId: "main", slot: "pane" as const };
+  const app = { id: item.appId, version: "1.0.0", enabled: true, manifest: { name: "Menu", entry: { ui: "ui/index.html" }, views: [{ id: "main", slots: ["pane"] }], capabilities: [], actions: [] } } as unknown as InstalledApp;
+  let root: HTMLElement;
+  beforeEach(() => {
+    root = document.createElement("div"); document.body.append(root);
+    vi.spyOn(HTMLIFrameElement.prototype, "contentWindow", "get").mockReturnValue({ postMessage: vi.fn() } as unknown as Window);
+    vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+    vi.spyOn(client, "hostUrl").mockReturnValue("http://localhost");
+    vi.spyOn(api, "appToken").mockResolvedValue({ token: "token_0123456789" } as never);
+    vi.spyOn(api, "settings").mockResolvedValue({});
+    vi.spyOn(api, "started").mockResolvedValue({} as never);
+    layout.value = { mode: 1, items: [item] }; winW.value = 1600;
+  });
+  afterEach(() => { act(() => { render(null, root); }); root.remove(); vi.unstubAllGlobals(); });
+
+  it("answers at once with nothing chosen, and shows no menu", async () => {
+    await act(async () => { render(h(AppFrame, { item, app, hidden: true }), root); });
+    const frame = frameById(item.id);
+    expect(frame).toBeDefined();
+    if (!frame) return;
+    const win = frame.win as unknown as { postMessage: ReturnType<typeof vi.fn> };
+    win.postMessage.mockClear();
+    await frame.handler({ type: "contextMenu", id: "c1", items: [{ id: "open", label: "Open" }] });
+    expect(appMenu.value).toBeNull();
+    expect(win.postMessage.mock.calls.map((c) => c[0]).filter((m) => m?.type === "commandResult"))
+      .toEqual([{ mini: 1, type: "commandResult", re: "c1", output: { selected: null } }]);
   });
 });
