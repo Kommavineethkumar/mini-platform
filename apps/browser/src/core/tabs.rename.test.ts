@@ -313,6 +313,25 @@ describe("Rename group…", () => {
     expect(tab(after).name).toBeUndefined();
   });
 
+  it("refuses the reviewed group's rename if the refreshed tab moved to another group with the same name", () => {
+    const s = apply(grouped(), { type: "setGroup", id: "b", group: "g1" }, { type: "createGroup", id: "g2", name: "Trip", tabId: "a" });
+    expect(tab(s).group).toBe("g2");
+    expect(tab(s, "b").group).toBe("g1");
+    expect(s.groups.map(g => g.name)).toEqual(["Trip", "Trip"]);
+    const args = { id: "a", action: RENAME_GROUP_ACTION, name: "New" };
+    expect(() => planCommand(s, "sidebar.action", { ...args, expectedGroupId: "g1" }, env)).toThrowError(expect.objectContaining({ code: "conflict" }));
+    const fresh = planCommand(s, "sidebar.action", { ...args, expectedGroupId: "g2" }, env);
+    expect(fresh).toEqual({ actions: [{ type: "renameGroup", id: "g2", name: "New" }], effects: [] });
+    expect(groupName(apply(s, ...fresh.actions))).toBe("Trip");
+  });
+
+  it("refuses when the tab is ungrouped after the group was reviewed", () => {
+    const s = apply(grouped(), { type: "setGroup", id: "a", group: null });
+    expect(() => planCommand(s, "sidebar.action", {
+      id: "a", action: RENAME_GROUP_ACTION, name: "New", expectedGroupId: "g1",
+    }, env)).toThrowError(expect.objectContaining({ code: "conflict" }));
+  });
+
   it("cuts a long name at the group limit by whole characters", () => {
     const p = planGroup(grouped(), "a", "\u{1F600}".repeat(MAX_GROUP_NAME + 5));
     expect(p.actions).toEqual([{ type: "renameGroup", id: "g1", name: "\u{1F600}".repeat(MAX_GROUP_NAME) }]);

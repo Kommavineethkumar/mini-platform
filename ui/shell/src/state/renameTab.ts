@@ -2,7 +2,7 @@
 // plain-text name cross to the Browser, as one action. The Browser offers `rename` on a tab that may be renamed, and `renameReset`
 // only on a tab that already has a custom name (the host drops unknown entry fields, so an action id is what carries that).
 // "Rename group…" reuses the same dialog for the group of the tab whose menu it came from: the Browser offers `renameGroup` on a
-// grouped tab, and the new name crosses as that tab's action, so the shell never needs a group id of its own.
+// grouped tab, and the new name crosses as that tab's action with the id of the group the person reviewed.
 // Pure, apart from the one signal the sidebar menu and the dialog share.
 import { signal } from "@preact/signals";
 import { BROWSER_APP } from "./labs";
@@ -13,18 +13,15 @@ import { keyOf, type SbEntry } from "./sidebarModel";
 /** The Browser's actions: set a tab's name (with the `name`), and clear it. */
 export const TAB_RENAME_ACTION = "rename";
 export const TAB_RENAME_RESET_ACTION = "renameReset";
-/** The Browser's action that renames the group of the tab it is sent for (with the `name`). */
+/** The Browser's group rename action (with the name and reviewed group id). */
 export const GROUP_RENAME_ACTION = "renameGroup";
 /** The longest name kept, in characters. */
 export const TAB_NAME_MAX = 60;
 /** The longest group name kept, in characters (the Browser's own limit). */
 export const GROUP_NAME_MAX = 40;
 
-/**
- * What is being renamed: the row key of the tab, the name it had when the dialog opened, and whether it is that tab's group.
- * Nothing else is held, so the live row decides.
- */
-export interface RenameTabAsk { key: string; current: string; group?: boolean }
+/** The tab row and name under review, plus the exact group if the dialog opened for a group. */
+export interface RenameTabAsk { key: string; current: string; groupId?: string }
 export const renameTabAsk = signal<RenameTabAsk | null>(null);
 
 /** The name as it is kept: spaces, tabs and new lines folded into one space, trimmed, cut at the limit (by whole characters, so an emoji is never split). Empty when nothing is left. Plain text only. */
@@ -39,7 +36,7 @@ export function canRenameTab(e: SbEntry | null | undefined): e is SbEntry {
 }
 
 /** A grouped open Browser tab whose group the Browser offers to rename; never a private, redacted or agent-owned one. */
-export function canRenameGroup(e: SbEntry | null | undefined): e is SbEntry {
+export function canRenameGroup(e: SbEntry | null | undefined): e is SbEntry & { group: NonNullable<SbEntry["group"]> } {
   return !!e && e.kind === "tab" && e.appId === BROWSER_APP && !isPrivate(e) && !e.state?.agent && !!e.group
     && !!e.actions?.some((a) => a.id === GROUP_RENAME_ACTION);
 }
@@ -61,5 +58,5 @@ export function askToRename(e: SbEntry): void {
 
 /** Open the dialog for the group of `e`, when that group may be renamed. */
 export function askToRenameGroup(e: SbEntry): void {
-  if (canRenameGroup(e)) renameTabAsk.value = { key: keyOf(e), current: e.group?.title ?? "", group: true };
+  if (canRenameGroup(e)) renameTabAsk.value = { key: keyOf(e), current: e.group.title, groupId: e.group.id };
 }

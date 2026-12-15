@@ -162,7 +162,7 @@ export function reopenGroupRow(offer: ReopenGroupOffer | null | undefined): Side
 export const RENAME_ACTION = "rename";
 /**
  * The tab-menu row "Rename group…" on a tab in a group: `sidebar.action {id, action: "renameGroup", name}` renames the tab's
- * group (cut at `MAX_GROUP_NAME`). Not "group:…", which moves the tab into a group.
+ * group. Callers that reviewed a group pass its exact id as expectedGroupId. Not "group:…", which moves the tab into a group.
  */
 export const RENAME_GROUP_ACTION = "renameGroup";
 /**
@@ -1222,8 +1222,11 @@ function renamePlan(t: Tab, raw: unknown): Plan {
  * A new name for the tab's group (`sidebar.action renameGroup`): cleaned as `tabName` does, then cut at `MAX_GROUP_NAME`. A group
  * always has a name, so an empty one is refused; an unchanged one plans nothing.
  */
-function renameGroupPlan(s: TabsState, t: Tab, raw: unknown): Plan {
+function renameGroupPlan(s: TabsState, t: Tab, raw: unknown, expectedGroupId: unknown): Plan {
   if (t.private) throw new CommandError("conflict", "Private tabs stay out of groups.");
+  if (expectedGroupId !== undefined && t.group !== expectedGroupId) {
+    throw new CommandError("conflict", "This tab is no longer in the group you opened. Open Rename group again for the group you want.");
+  }
   const g = t.group ? s.groups.find((x) => x.id === t.group) : undefined;
   if (!g) throw new CommandError("not_found", "That tab is no longer in a group.");
   if (typeof raw !== "string" || raw.length > 200) throw new CommandError("invalid_input", `Give the group a name of up to ${MAX_GROUP_NAME} characters.`);
@@ -1239,7 +1242,7 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
   const one = (x: TabAction): Plan => ({ actions: [x], effects: [] });
   if (action === RENAME_ACTION) return renamePlan(t, args.name);
   if (action === RENAME_RESET_ACTION) return renamePlan(t, "");
-  if (action === RENAME_GROUP_ACTION) return renameGroupPlan(s, t, args.name);
+  if (action === RENAME_GROUP_ACTION) return renameGroupPlan(s, t, args.name, args.expectedGroupId);
   if (action === KIN_STACK_ACTION) return kinStackPlan(s, t, args.with, env);
   if (action === MAKE_STACK_ACTION) return makeStackPlan(s, t, args.with, args.name, env);
   if (action.startsWith(KIN_UNSTACK_ACTION)) return kinUnstackPlan(s, action.slice(KIN_UNSTACK_ACTION.length), args.expect);

@@ -325,7 +325,7 @@ describe("Rename group…", () => {
     cmd.mockResolvedValueOnce({} as never);
     type("  Summer \n trip ");
     await press("Save");
-    expect(cmd).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }), "action", { action: "renameGroup", name: "Summer trip" });
+    expect(cmd).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }), "action", { action: "renameGroup", name: "Summer trip", expectedGroupId: "g1" });
     expect(runAct).not.toHaveBeenCalled();
     expect(dialog()).toBeNull();
     expect(politeText.value).toContain("Group renamed to");
@@ -349,7 +349,42 @@ describe("Rename group…", () => {
     cmd.mockResolvedValueOnce({} as never);
     type("y".repeat(GROUP_NAME_MAX + 10));
     await press("Save");
-    expect(cmd).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }), "action", { action: "renameGroup", name: "y".repeat(GROUP_NAME_MAX) });
+    expect(cmd).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }), "action", { action: "renameGroup", name: "y".repeat(GROUP_NAME_MAX), expectedGroupId: "g1" });
+  });
+
+  it("does not save under another group with the same name and leaves the draft available", async () => {
+    const moved = inGroup("a", { group: { id: "g2", title: "Trip" } });
+    mountRows([inGroup("a"), inGroup("b")]);
+    openGroupFor("Tab a");
+    type("Reviewed name");
+    mountRows([moved, inGroup("b")]);
+    await press("Save");
+    expect(cmd).not.toHaveBeenCalled();
+    expect(input().value).toBe("Reviewed name");
+    expect(button("Save")?.disabled).toBe(true);
+    expect(dialog()?.textContent).toContain("Open Rename group again");
+    await press("Cancel");
+    expect(dialog()).toBeNull();
+    openGroupFor("Tab a");
+    cmd.mockResolvedValueOnce({} as never);
+    type("Second group");
+    await press("Save");
+    expect(cmd).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "a", group: moved.group }), "action", { action: "renameGroup", name: "Second group", expectedGroupId: "g2" });
+  });
+
+  it("rechecks the exact group even when Save lands before the moved row redraws", async () => {
+    mountRows([inGroup("a"), inGroup("b")]);
+    openGroupFor("Tab a");
+    type("Reviewed name");
+    const save = must(button("Save"), "Save button");
+    act(() => {
+      sidebarEntries.value = [inGroup("a", { group: { id: "g2", title: "Trip" } }), inGroup("b")];
+      expect(save.disabled).toBe(false);
+      save.click();
+    });
+    await flush();
+    expect(cmd).not.toHaveBeenCalled();
+    expect(input().value).toBe("Reviewed name");
   });
 
   it("closes when the tab leaves its group, and the row is hidden when the group may not be renamed", () => {
