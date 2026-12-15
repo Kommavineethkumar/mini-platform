@@ -13,8 +13,14 @@ import type { AccessReview, AccessReviewItem, ReviewDecision } from "../types";
 export function AccessReviews({ org }: { org: string }) {
   const s = useSession();
   const res = useResource(() => api.accessReviews(org), [org]);
-  const [starting, setStarting] = useState(false);
+  const scope = JSON.stringify([s.account, s.me.user.id, org]);
+  const currentScope = useRef(scope);
+  currentScope.current = scope;
+  const selection = useRef(0);
+  const [starting, setStarting] = useState<{ scope: string; selection: number }>();
+  const startReview = () => setStarting({ scope, selection: selection.current });
   const [openId, setOpenId] = useState<string | null>(null);
+  const openReview = (id: string | null) => { selection.current++; setOpenId(id); };
   const scopes = reviewScopes(s.org);
 
   if (res.data === null) return <Note icon="info">This portal version does not run access reviews yet. Ask your operator to update it.</Note>;
@@ -23,17 +29,17 @@ export function AccessReviews({ org }: { org: string }) {
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)", minWidth: 200 }}>Confirm, at least every quarter, that everyone who can reach your data still needs to. Each decision needs a reason for the activity log.</span>
-        {scopes.length > 0 && <Button kind="primary" icon="shield" onClick={() => setStarting(true)}>Start access review</Button>}
+        {scopes.length > 0 && <Button kind="primary" icon="shield" onClick={startReview}>Start access review</Button>}
       </div>
       <Async res={res} rows={3} isEmpty={(d) => !d || d.length === 0}
-        empty={<EmptyState icon="shield" title="No access reviews yet" sub="Start one to go through who has access, person by person." action={scopes.length ? <Button kind="primary" onClick={() => setStarting(true)}>Start access review</Button> : undefined} />}>
+        empty={<EmptyState icon="shield" title="No access reviews yet" sub="Start one to go through who has access, person by person." action={scopes.length ? <Button kind="primary" onClick={startReview}>Start access review</Button> : undefined} />}>
         {() => (
           <ul class="portal-list" aria-label="Access reviews">
             {list.map((r) => {
               const p = reviewProgress(r.items, r);
               return (
                 <li key={r.id} class="portal-row">
-                  <button type="button" class="portal-rowbtn" onClick={() => setOpenId(r.id)}>
+                  <button type="button" class="portal-rowbtn" onClick={() => openReview(r.id)}>
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <span class="ell" style={{ display: "block", fontWeight: "var(--fw-semibold)" }}>{r.title || reviewScopeLabel(r, s.org)}</span>
                       <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>
@@ -49,13 +55,22 @@ export function AccessReviews({ org }: { org: string }) {
           </ul>
         )}
       </Async>
-      {starting && <StartReview org={org} scopes={scopes} onClose={() => setStarting(false)} onStarted={async (r) => { setStarting(false); await res.reload(); setOpenId(r.id); }} />}
-      {openId && <ReviewSheet key={JSON.stringify([s.account, s.me.user.id, org, openId])} org={org} id={openId} onClose={() => setOpenId(null)} onChanged={res.reload} />}
+      {starting?.scope === scope && <StartReview key={scope} org={org} scopes={scopes}
+        onClose={() => setStarting(undefined)} onStarted={async review => {
+          if (currentScope.current !== scope || api.getAccount() !== s.account) return;
+          setStarting(undefined);
+          if (review) {
+            if (selection.current === starting.selection) openReview(review.id);
+            toast("Access review started");
+          } else toast("Portal did not confirm this new access review. Check the list before trying again.", "error");
+          await res.reload();
+        }} />}
+      {openId && <ReviewSheet key={JSON.stringify([s.account, s.me.user.id, org, openId])} org={org} id={openId} onClose={() => openReview(null)} onChanged={res.reload} />}
     </div>
   );
 }
 
-function StartReview({ org, scopes, onClose, onStarted }: { org: string; scopes: { value: string; label: string }[]; onClose: () => void; onStarted: (r: AccessReview) => Promise<void> }) {
+function StartReview({ org, scopes, onClose, onStarted }: { org: string; scopes: { value: string; label: string }[]; onClose: () => void; onStarted: (r: AccessReview | null) => Promise<void> }) {
   const [scope, setScope] = useState(scopes[0]?.value ?? "org");
   const [title, setTitle] = useState("");
   const [due, setDue] = useState("");
@@ -73,13 +88,16 @@ function StartReview({ org, scopes, onClose, onStarted }: { org: string; scopes:
     starting.current = true;
     return wrap(async () => {
       try {
+        const workspace = scope.startsWith("ws:") ? scope.slice(3) : undefined;
+        const scopeKind = workspace ? "workspace" : "org";
         const r = await api.startAccessReview(org, {
-          scopeKind: scope === "org" ? "org" : "workspace", ...(scope.startsWith("ws:") ? { scopeId: scope.slice(3) } : {}),
+          scopeKind, ...(workspace ? { scopeId: workspace } : {}),
           ...(title.trim() ? { title: title.trim() } : {}), ...(due ? { dueAt: Date.parse(`${due}T23:59:59`) } : {}),
         });
         if (closed.current) return;
-        toast("Access review started");
-        await onStarted(r);
+        const exact = !!r.id.trim() && bare(r.orgId) === bare(org) && r.scopeKind === scopeKind && r.status === "open" &&
+          (workspace ? bare(r.scopeId) === bare(workspace) : r.scopeId == null || bare(r.scopeId) === bare(org));
+        await onStarted(exact ? r : null);
       } catch (e) {
         if (!closed.current) toast((e as Error).message, "error");
       } finally { starting.current = false; }
