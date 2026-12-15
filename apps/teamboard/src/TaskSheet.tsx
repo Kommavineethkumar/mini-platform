@@ -16,6 +16,8 @@ import { AssigneeMark, BlockedPill, RiskPills, focusOnMount } from "./parts";
 import { blockedByServer } from "./triage";
 import { FieldControl, FieldReadout } from "./fields";
 import { BlockedMoveDialog, DependencyPicker } from "./Blocked";
+import { VisibleBlockerMap } from "./VisibleBlockerMap";
+import type { BlockerMapRequest } from "./blockerMapApi";
 import { DecisionRecordPanel, WorkDecisionsPanel } from "./DecisionPanel";
 import { ReviewedTaskEdits } from "./ReviewedTaskEdits";
 import { ReviewCoverage } from "./ReviewCoverage";
@@ -32,7 +34,7 @@ const NEW_AGENT = "agent:+new";
 export type OpenTaskDraft = { comment?: string; notes?: string };
 export type ReadOpenTaskDraft = { api: BoardApi; boardId: string; taskId: string; read: () => OpenTaskDraft | undefined };
 
-export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, blockFollowing, openTaskDraft, confirmedBlockerColumns, confirmedTaskId }: {
+export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, blockFollowing, openTaskDraft, confirmedBlockerColumns, confirmedTaskId, blockerMapScope }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   /** One surface (labs): where else this card lives, with its open buttons and "Make a separate copy". */
   linked?: ComponentChildren;
@@ -62,6 +64,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   openTaskDraft?: { current?: ReadOpenTaskDraft };
   confirmedBlockerColumns?: BoardData["board"]["columns"];
   confirmedTaskId?: string;
+  blockerMapScope?: BlockerMapRequest;
 }) {
   // what the portal last said, for the patch and its conflict check
   const base = useRef(task);
@@ -814,6 +817,10 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
           <span class="k">Task ID</span>
           <input class="inp" readOnly value={confirmedTaskId} spellcheck={false} />
         </label>}
+        {blockerMapScope && <VisibleBlockerMap
+          key={JSON.stringify([blockerMapScope.account, blockerMapScope.org, blockerMapScope.workspace, blockerMapScope.project,
+            meId, blockerMapScope.boardId, blockerMapScope.taskId])}
+          scope={blockerMapScope} sheetOpen={() => sheet.open} />}
         <div class="sheet-body" onFocusCapture={e => { const el=e.target; if(el instanceof HTMLElement)presenceRoom?.setPresence({editing:`${task.id}:${el.getAttribute("aria-label")??el.id}`,selection:[task.id]}); }} onBlurCapture={()=>presenceRoom?.setPresence({editing:null})}>
           {linked}
           {unsavedCompletionEdits && <p class="gate-p" role="status">Save your edits in Review before marking this task done. Select the review status to save without closing the task.</p>}

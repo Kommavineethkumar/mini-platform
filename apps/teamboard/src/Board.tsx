@@ -743,6 +743,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
     taskIdMatches && taskIdMatches.length === 1 && taskIdMatches[0].boardId === board.id &&
     taskIdMatches[0].workspaceId === board.workspaceId && taskIdMatches[0].projectId === board.projectId
       ? open.id : undefined;
+  const blockerMapScope = confirmedTaskId && ctx.account && ctx.org && ctx.project && board ? {
+    account: ctx.account, org: ctx.org, workspace: ctx.workspace, project: ctx.project,
+    boardId: board.id, taskId: confirmedTaskId,
+  } : undefined;
 
   const openMention = async (id: string, active: () => boolean): Promise<boolean | "routed"> => {
     if (!active() || liveBoardApi.current !== api) return false;
@@ -1594,6 +1598,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
       {data && open && (
         <TaskSheet presenceRoom={presenceRoom} blockFollowing={blockFollowing} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data} confirmedTaskId={confirmedTaskId}
+          blockerMapScope={blockerMapScope}
           confirmedBlockerColumns={inspectionRead && inspectionRead.scope === inspectionScope && inspectionRead.epoch === openEpoch.current &&
             inspectionRead.data === data && activeInspectionScope(inspectionRead.scope.ctx) && open.boardId === data.board.id &&
             open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} linked={surface.strip(open.id)} deleteNote={surface.deleteNote(open.id)} meId={meId} api={api} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}
