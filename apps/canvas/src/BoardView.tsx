@@ -1,7 +1,7 @@
 // The board view: everything Canvas puts on screen, laid out from what `App` hands it. Nothing here
-// holds state or talks to the room; it is the markup and the few helpers only the markup uses.
+// holds board state or talks to the room; it is the markup and the few helpers only the markup uses.
 import type { JSX, RefObject } from "preact";
-import { useLayoutEffect, useRef, type Dispatch, type MutableRef, type StateUpdater } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type MutableRef, type StateUpdater } from "preact/hooks";
 import type { SurfaceState, SurfaceView } from "@mini/types/oneSurface";
 import type { BoardBotsView } from "./useBoardBots";
 import type { BoardHistory } from "./useBoardHistory";
@@ -196,6 +196,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
   } = p;
   const unavailable = rs.status === "closed" || rs.status === "access-removed";
+  // A pane the shell has parked keeps a visible document: chat must not mark messages read that nobody can see.
+  const [shown, setShown] = useState(true);
+  useEffect(() => mini.onActive?.(setShown), []);
   const composingText = useRef<HTMLTextAreaElement | null>(null);
   const chatCloseRequest = useRef<() => void>();
   const toggleChat = () => {
@@ -433,7 +436,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         {!unavailable && layersOpen && (
           <LayersList boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} layersRef={layersRef} order={order} selection={selection} store={store} selectLayer={p.selectLayer} />
         )}
-        {chatOpen && chat.status !== "off" && chatMod && <chatMod.ChatPanel key={JSON.stringify([chat.identity, chatDraftKey, draftWorkspace])} chat={chat} peers={rs.peers} readingVisible={!nav.presenting && !past.open}
+        {chatOpen && chat.status !== "off" && chatMod && <chatMod.ChatPanel key={JSON.stringify([chat.identity, chatDraftKey, draftWorkspace])} chat={chat} peers={rs.peers} readingVisible={!nav.presenting && !past.open && shown}
           draftStorage={kv?.compareExchange && draftWorkspace && chatDraftKey ? { kv, workspace: draftWorkspace, key: chatDraftKey } : undefined}
           closeRequest={chatCloseRequest} onClose={() => setChatOpen(false)} />}
         {feedbackOpen && room && feedbackMod && (

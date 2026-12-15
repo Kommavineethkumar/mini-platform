@@ -327,7 +327,10 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
     if (!runId) return;
     let alive = true, reading = false, failed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const hidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
+    // A pane the shell has parked keeps a visible document, so the shell's word decides too. Only the onActive
+    // subscription below sets `shown`: it must not wait for the controller to hear the same change first.
+    let shown = c.isViewVisible();
+    const hidden = () => !shown;
     const load = async () => {
       if (!alive || reading) return;
       reading = true;
@@ -373,13 +376,24 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
     retryRead.current = retry;
     void load();
     const back = () => { if (alive && !failed && !hidden() && !timer) void load(); };
-    document.addEventListener("visibilitychange", back);
+    // Parked or hidden: drop the 1 s timer. Shown again: one catch-up read, which re-arms it while the run is live.
+    const onActive = (active: boolean) => {
+      shown = active;
+      if (active) back();
+      else { clearTimeout(timer); timer = undefined; }
+    };
+    // Test fakes of the SDK may lack onActive: the controller's view, re-read on `visibilitychange`, stands in.
+    const offActive = typeof c.mini.onActive === "function" ? c.mini.onActive(onActive) : (() => {
+      const vis = () => onActive(c.isViewVisible());
+      document.addEventListener("visibilitychange", vis);
+      return () => document.removeEventListener("visibilitychange", vis);
+    })();
     window.addEventListener("focus", back);
     return () => {
       alive = false;
       if (retryRead.current === retry) retryRead.current = () => {};
       clearTimeout(timer);
-      document.removeEventListener("visibilitychange", back);
+      offActive();
       window.removeEventListener("focus", back);
     };
   }, [c, runId, runId ? s.runs[runId]?.status : undefined]);

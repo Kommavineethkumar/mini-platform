@@ -54,6 +54,35 @@ it("keeps earlier Canvas chat reading position and does not mark an unseen teamm
   expect(chat.send).not.toHaveBeenCalled();
 });
 
+// BoardView folds the shell's parked state into readingVisible: a parked pane keeps a visible document.
+it("does not mark Canvas chat read while the reading view is not shown, and marks it once when shown again", async () => {
+  const messages = (n: number): ChatMessage[] => Array.from({ length: n }, (_, i) => ({
+    id: `message-${i + 1}`, seq: i + 1, conversation: "fixture", from: "user:usr_reviewer",
+    body: `Teammate message ${i + 1}`, mentions: [], hops: 0, at: i + 1,
+  }));
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: false,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => false, names: {}, me: "user:usr_me",
+    unread: 0, send: vi.fn(async () => undefined), async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  const markRead = vi.fn<(seq: number) => void>();
+  const paint = (n: number, readingVisible: boolean) => render(
+    <ChatPanel chat={{ ...chat, items: messages(n), markRead: () => markRead(n) }} peers={[]} readingVisible={readingVisible} onClose={() => {}} />,
+    root,
+  );
+  document.body.append(root);
+  await act(() => paint(5, true));
+  expect(markRead.mock.calls).toEqual([[5]]);
+
+  await act(() => paint(6, false));
+  expect(root.textContent).toContain("Teammate message 6");
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(markRead.mock.calls, "a message that arrives while the pane is parked stays unread").toEqual([[5]]);
+
+  await act(() => paint(6, true));
+  expect(markRead.mock.calls, "shown again while following the latest message: read once").toEqual([[5], [6]]);
+});
+
 it.each(["typing", "choosing a teammate"])("sends exactly what is in the Canvas composer after %s before repaint", async (edit) => {
   const send = vi.fn(async () => undefined);
   const chat: CanvasChat = {
