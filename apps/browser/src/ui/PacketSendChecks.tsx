@@ -144,10 +144,10 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
     const { account, workspace, org } = context;
     if (!account || !workspace || !preparation || !current() || checking.current) return;
     checking.current = true;
-    setBusy(true); setStatus(""); setPrepared(false);
+    setBusy(true); setStatus("Checking preparation…"); setPrepared(false);
     try {
       await checkOwnedPreparation(mini, { account, workspace, project, org }, preparation, current);
-      if (current()) setPrepared(true);
+      if (current()) { setStatus(""); setPrepared(true); }
     } catch {
       if (current()) setStatus("Portal couldn’t confirm this preparation. Nothing was sent.");
     } finally { checking.current = false; if (current()) setBusy(false); }
@@ -176,7 +176,7 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
     {revision !== undefined && <p ref={confirmed} tabIndex={-1} role="status">Portal confirmed packet revision {revision}. Nothing was sent again.</p>}
     {closed && <p ref={confirmed} tabIndex={-1} role="status">Portal closed this send without publishing it. Your saved draft was kept.</p>}
     {reviewClosure && <p role="status">Portal can close only this send, and only after its confirmation window ends. An already published packet stays shared. Your private draft stays on this device.</p>}
-    {status && <p role="status">{status}</p>}
+    <div role="status">{status && <p>{status}</p>}</div>
     {loadFailed && <button ref={retryDiscovery} type="button" class="btn sm" onClick={e => retry.current?.(e.currentTarget)}>Retry packet send checks</button>}
   </>;
   if (!onClose) return <section aria-label="Browser packet send checks" style={{ padding: "var(--sp-4)", overflow: "auto" }}>

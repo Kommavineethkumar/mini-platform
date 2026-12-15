@@ -1660,19 +1660,29 @@ it("P168 checks a lost preparation outside the composer without changing a newer
   const receipt = { ...marker.request, submissionId: "r1.exact-managed-receipt", expiresAt: 900 };
   let late!: (value: unknown) => void;
   nextAction = () => new Promise(resolve => { late = resolve; });
-  await click("Check preparation");
+  const check = need([...root.querySelectorAll("button")].find(button => button.textContent === "Check preparation"), "preparation check");
+  await act(() => { check.click(); check.click(); });
   await vi.waitFor(() => expect(lookups()).toHaveLength(1));
-  await setProject("p-2");
-  await act(async () => late(receipt));
+  try {
+    expect([...root.querySelectorAll('[role="status"]')].map(status => status.textContent)).toContain("Checking preparation…");
+    expect(check.disabled).toBe(true);
+    expect(root.textContent).not.toContain("Portal confirmed");
+  } finally {
+    await setProject("p-2");
+    await act(async () => late(receipt));
+  }
+  expect(root.textContent).not.toContain("Checking preparation…");
   expect(root.textContent).not.toContain("Portal confirmed");
   await setProject("p-1");
   await open();
   nextAction = () => ({ ...receipt, prepareKey: "some_other_prepare_key" });
   await click("Check preparation");
   await vi.waitFor(() => expect(root.textContent).toContain("couldn’t confirm this preparation"));
+  expect(root.textContent).not.toContain("Checking preparation…");
   nextAction = () => receipt;
   await click("Check preparation");
   await vi.waitFor(() => expect(root.textContent).toContain("Portal confirmed the preparation. Nothing was sent."));
+  expect(root.textContent).not.toContain("Checking preparation…");
   expect(lookups()).toEqual(Array(3).fill(["fixture", "GET", `/projects/p-1/research-packets/${marker.request.packetId}/reservations/${marker.request.prepareKey}`]));
   expect(posts()).toHaveLength(1);
   expect(await readPacketDraft(client.kv, scope)).toEqual(newer);
