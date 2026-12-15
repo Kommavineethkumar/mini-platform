@@ -9,6 +9,10 @@ type TextFields = Pick<Task, Field>;
 type Draft = Partial<TextFields>;
 type Decisions = Partial<Record<Field, "latest" | "mine">>;
 
+const storedText = (field: Field, value: string) => field === "title"
+  ? value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "")
+  : value.replace(/\p{White_Space}+$/gu, "");
+
 export function ReviewedTaskEdits({ api, base, draft, onClose, onFinishWithoutEdits, onSaved }: {
   api: BoardApi; base: Task; draft: Draft; onClose: () => void; onFinishWithoutEdits: () => void; onSaved: (task: Task) => void;
 }) {
@@ -71,8 +75,10 @@ export function ReviewedTaskEdits({ api, base, draft, onClose, onFinishWithoutEd
   const rows = latest ? fields.map(field => {
     const current = latest.task[field] ?? "";
     const original = base[field] ?? "";
-    const proposed = draft[field];
-    const conflict = proposed !== undefined && current !== original && current !== proposed;
+    const staged = draft[field];
+    // Portal may already show this wording after an unconfirmed save or another teammate's edit.
+    const proposed = staged !== undefined && storedText(field, staged) !== current ? staged : undefined;
+    const conflict = proposed !== undefined && current !== original;
     return { field, original, current, proposed, conflict, pick: decisions[field] };
   }) : [];
   const resolve = (choices: Decisions) => {
@@ -81,7 +87,7 @@ export function ReviewedTaskEdits({ api, base, draft, onClose, onFinishWithoutEd
     for (const r of rows) {
       const pick = choices[r.field];
       if (r.conflict && !pick) unresolved = true;
-      if (r.proposed !== undefined && r.proposed !== r.current && (!r.conflict || pick === "mine")) patch[r.field] = r.proposed;
+      if (r.proposed !== undefined && (!r.conflict || pick === "mine")) patch[r.field] = r.proposed;
     }
     return { patch, unresolved };
   };
@@ -107,8 +113,8 @@ export function ReviewedTaskEdits({ api, base, draft, onClose, onFinishWithoutEd
       const task = await api.updateTask(base.id, { ...patch, reviewedRevision: latest.reviewedRevision });
       if (!active.current) return;
       // Reviewed writes are not merged: Portal trims title and trailing note whitespace before returning the saved task.
-      const title = patch.title?.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
-      const notes = patch.notes?.replace(/\p{White_Space}+$/gu, "");
+      const title = patch.title === undefined ? undefined : storedText("title", patch.title);
+      const notes = patch.notes === undefined ? undefined : storedText("notes", patch.notes);
       if (task?.id !== base.id || task.boardId !== latest.task.boardId ||
           (title !== undefined && task.title !== title) || (notes !== undefined && task.notes !== notes)) {
         throw new Error("Team Board could not confirm these edits. Your draft is still here.");
@@ -148,7 +154,7 @@ export function ReviewedTaskEdits({ api, base, draft, onClose, onFinishWithoutEd
       return <fieldset key={r.field} style={{ minWidth: 0, margin: "0 0 var(--sp-3)", borderColor: "var(--hair)" }}>
         <legend>{label}</legend>
         <Text label="Latest saved" value={r.current} />
-        {r.proposed !== undefined && r.proposed !== r.current && <Text label="Your draft" value={r.proposed} />}
+        {r.proposed !== undefined && <Text label="Your draft" value={r.proposed} />}
         {r.conflict ? <>
           <Text label="When you opened the task" value={r.original} />
           <p>Both versions changed. Choose which to keep.</p>
@@ -157,7 +163,7 @@ export function ReviewedTaskEdits({ api, base, draft, onClose, onFinishWithoutEd
           {" "}
           <label><input type="radio" name={`review-${base.id}-${r.field}`} checked={r.pick === "mine"} disabled={saving}
             onChange={() => choose(r.field, "mine")} /> Use my {label.toLowerCase()}</label>
-        </> : r.proposed === undefined && r.current !== r.original ? <p>Teammate edit stays.</p> : null}
+        </> : draft[r.field] === undefined && r.current !== r.original ? <p>Teammate edit stays.</p> : null}
       </fieldset>;
     })}
     {canFinishWithoutEdits && <p role="status">There are no remaining edits to apply.</p>}

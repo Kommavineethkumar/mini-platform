@@ -513,6 +513,88 @@ it.each(["stale title", "stale notes", "missing task", "exact"] as const)(
   },
 );
 
+it.each([
+  { field:"notes", saved:" Keep the  review notes", draft:" Keep the  review notes \n" },
+  { field:"title", saved:"Current checklist", draft:"\u0085Current checklist\u0085" },
+] as const)("recognizes canonical Portal $field after an unconfirmed reviewed save without a resend", async ({ field, saved: words, draft }) => {
+  const f = fixture();
+  const initial = { ...task, title:f.live().title };
+  let wrote = false;
+  let latest = { ...initial };
+  const request = vi.fn(async (method: string, path: string, body?: Record<string, unknown>) => {
+    if (path === "/tasks/t1" && method === "PATCH") {
+      wrote = true;
+      latest = { ...latest, [field]:words };
+      return {}; // Portal kept the canonical text, but this response does not confirm the save.
+    }
+    if (path === "/tasks/t1" && method === "GET") return { task:latest, reviewedRevision:wrote ? second : first };
+    return f.request(method, path, body);
+  });
+  const close = vi.fn();
+  const saved = await show(request as PortalClient["request"], { initial, onClose:close });
+  if (field === "notes") await notes(draft);
+  else {
+    await act(() => {
+      const input = must(root.querySelector<HTMLInputElement>('input[aria-label="Task title"]'));
+      input.value = draft;
+      input.dispatchEvent(new Event("input", { bubbles:true }));
+    });
+  }
+  const reads = () => request.mock.calls.filter(([method, path]) => method === "GET" && path === "/tasks/t1");
+  const writes = () => request.mock.calls.filter(([method]) => method !== "GET");
+  await click("Review edits");
+  await vi.waitFor(() => expect(button("Apply reviewed edits")?.disabled).toBe(false));
+  await click("Apply reviewed edits");
+  await vi.waitFor(() => expect(root.textContent).toContain("could not confirm these edits"));
+  expect(reads()).toHaveLength(1);
+  expect(writes()).toEqual([["PATCH", "/tasks/t1", { [field]:draft, reviewedRevision:first }]]);
+  expect(close).not.toHaveBeenCalled();
+  expect(saved).not.toHaveBeenCalled();
+
+  await click("Load latest task");
+  await vi.waitFor(() => expect(root.textContent).toContain(words));
+  expect.soft(root.textContent, "canonical saved wording must not require resolving a conflict").not.toContain("Both versions changed");
+  expect.soft(root.textContent).toContain("There are no remaining edits to apply.");
+  expect.soft(root.textContent).not.toContain("Teammate edit stays.");
+  await click("Apply reviewed edits");
+  expect(reads()).toHaveLength(2);
+  expect(writes()).toHaveLength(1);
+  expect(latest[field]).toBe(words);
+  const finish = button("Keep saved task and close");
+  expect.soft(finish).toBeDefined();
+  if (finish) {
+    await act(() => finish.click());
+    expect(close).toHaveBeenCalledOnce();
+  }
+  expect(saved).not.toHaveBeenCalled();
+  expect(writes()).toHaveLength(1);
+});
+
+it.each([
+  ["leading", " Review the release", "Review the release"],
+  ["internal", "Review the release", "Review the release"],
+] as const)("preserves meaningful Unicode $0 Notes spaces during reviewed edits", async (_where, distinct, teammate) => {
+  const f = fixture();
+  f.set(teammate, first);
+  const initial = { ...task, title:f.live().title };
+  const draft = distinct + " \n";
+  const echoed = { ...initial, notes:distinct };
+  const request = vi.fn(async (method: string, path: string, body?: Record<string, unknown>) => {
+    if (method === "PATCH" && path === "/tasks/t1") return { task:echoed };
+    return f.request(method, path, body);
+  });
+  const saved = await show(request as PortalClient["request"], { initial });
+  await notes(draft);
+  await click("Review edits");
+  await vi.waitFor(() => expect(root.textContent).toContain("Both versions changed."));
+  expect(button("Keep saved task and close")).toBeUndefined();
+  const useMine = must([...root.querySelectorAll("label")].find(label => label.textContent?.trim() === "Use my notes")?.querySelector("input"));
+  await act(() => useMine.click());
+  await click("Apply reviewed edits");
+  expect(request.mock.calls.filter(([method]) => method === "PATCH")).toEqual([["PATCH", "/tasks/t1", { notes:draft, reviewedRevision:first }]]);
+  expect(saved).toHaveBeenCalledExactlyOnceWith(echoed);
+});
+
 it("uses the current conflict choice and retires the reviewed edit when going back", async () => {
   const f = fixture();
   f.set("Teammate notes", first);
