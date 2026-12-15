@@ -322,6 +322,74 @@ describe("review panel", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["comment", "submit"], ["reply", "submit"], ["comment", "keep"], ["reply", "keep"],
+  ] as const)("keeps an unfinished Reader %s private when %s follows blur", async (kind, action) => {
+    const { c, request } = client();
+    const hash = "a".repeat(64);
+    const note: Note = { id:"note-composition", revision:1, contentHash:hash, body:"Original question",
+      author:meta.createdBy, createdAt:1, anchor:{ kind:"page", page:2, quote:null, prefix:null, suffix:null },
+      outdated:false, onLatest:{ revision:2, state:"same_page", pages:[2] },
+      cites:{ revision:1, contentHash:hash, page:2, quote:null, text:"Revision 1, page 2" },
+      reference:{ reviewId:"drv_1", revision:1, page:2 }, replies:[] };
+    const workspace = "test-workspace", kv = draftDevice();
+    const writes = vi.spyOn(kv, "compareExchange");
+    await act(() => render(<ReviewPanel {...base} client={c} draftKv={kv} draftWorkspace={workspace}
+      active={active({ view:{ ...view, revisions:[{ ...meta, sha256:hash }, must(view.revisions[1])], comments:[note] } })}
+      selection={() => "two percent"} />, host));
+    const field = must(host.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+      kind === "comment" ? "#note-body" : '[name="reply"]'));
+    await vi.waitFor(() => expect(field.readOnly).toBe(false));
+    await type(field, "Earlier draft");
+    const form = must(field.form);
+    const keep = must(control(kind === "comment" ? "Keep draft on device" : "Keep reply draft"));
+    const nextFocus = action === "submit" && kind === "comment" ? must(control("Add comment")) : keep;
+    expect(nextFocus.disabled).toBe(false);
+    const posts = () => request.mock.calls.filter(([, method]) => method === "POST");
+    const activate = () => action === "keep" ? keep.click()
+      : form.dispatchEvent(new Event("submit", { bubbles:true, cancelable:true }));
+    const interim = "まだ入力中", complete = "確認済み";
+    await act(() => {
+      field.focus();
+      expect(document.activeElement).toBe(field);
+      field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles:true }));
+      field.value = interim;
+      field.dispatchEvent(new Event("input", { bubbles:true }));
+      nextFocus.focus();
+      expect(document.activeElement).toBe(nextFocus);
+      activate();
+    });
+    expect(posts(), "an unfinished blurred field must not post").toHaveLength(0);
+    expect(writes, "an unfinished blurred field must not be kept").not.toHaveBeenCalled();
+    expect(field.value).toBe(interim);
+    expect(field.readOnly).toBe(false);
+
+    await act(() => {
+      field.value = complete;
+      field.dispatchEvent(new CompositionEvent("compositionend", { bubbles:true }));
+      field.dispatchEvent(new Event("input", { bubbles:true }));
+    });
+    expect(posts()).toHaveLength(0);
+    expect(writes).not.toHaveBeenCalled();
+    expect(field.value).toBe(complete);
+    await act(() => { activate(); activate(); });
+    if (action === "submit") {
+      expect(posts()).toHaveLength(1);
+      expect(posts()[0]?.[3]).toMatchObject({ body:complete });
+      if (kind === "comment") expect(posts()[0]?.[3]).toMatchObject({ revision:1, page:2, contentHash:hash, quote:"two percent" });
+      else expect(posts()[0]?.[2]).toBe("/document-reviews/drv_1/comments/note-composition/replies");
+      expect(writes).not.toHaveBeenCalled();
+    } else {
+      await vi.waitFor(() => expect(writes).toHaveBeenCalledTimes(1));
+      if (kind === "comment") {
+        expect(await reviewDraftStore(kv, c.account, workspace).list()).toMatchObject([{ state:"saved", draft:{ body:complete, passage:{ quote:"two percent" } } }]);
+      } else {
+        expect(await savedReplyStore(kv, c.account, workspace).list()).toMatchObject([{ commentId:note.id, revision:1, contentHash:hash, page:2, body:complete }]);
+      }
+      expect(request).not.toHaveBeenCalled();
+    }
+  });
+
   it.each(["comment", "reply"])("keeps an unfinished review %s private until explicit submit", async (kind) => {
     const { c, request } = client();
     const note: Note = { id:"note-1", revision:1, contentHash:meta.sha256, body:"Original question",

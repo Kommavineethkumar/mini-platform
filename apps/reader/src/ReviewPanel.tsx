@@ -88,7 +88,7 @@ function ReviewPane(p: ReviewPanelProps) {
   const historyDraftVisit = useRef(0);
   const hasOpenDraft = useRef(false);
   const compositionIn = (container: Element | null) =>
-    composing.current instanceof Node && !!container?.contains(composing.current);
+    historyComposition.current instanceof Node && !!container?.contains(historyComposition.current);
   const [drafts, setDrafts] = useState<Record<string, OpenDraft>>({});
   const [replies, setReplies] = useState<Map<string, string>>(() => new Map());
   const active = p.active;
