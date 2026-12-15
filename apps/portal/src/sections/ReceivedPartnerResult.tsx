@@ -27,7 +27,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
   const [canDismiss, setCanDismiss] = useState(false);
   const [revisionPending, setRevisionPending] = useState<PendingRevisionApproval | "loading" | "unavailable" | undefined>("loading");
   const [dismissibleRevision, setDismissibleRevision] = useState<string>();
-  const [confirmedRevision, setConfirmedRevision] = useState<{ digest: string; at: number }>();
+  const [confirmedRevision, setConfirmedRevision] = useState<{ digest: string; at: number; localCheck?: Pick<PendingRevisionApproval, "nonce" | "publishedAt"> }>();
   const actionLock = useRef(false);
   const [decision, setDecision] = useState<api.PartnerResultDecision>();
   const [deciding, setDeciding] = useState(false);
@@ -301,7 +301,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
         return;
       }
       const digest = marker.resultDigest;
-      setConfirmedRevision({ digest, at: saved.acceptedAt });
+      setConfirmedRevision({ digest, at: saved.acceptedAt, localCheck: { nonce: marker.nonce, publishedAt: marker.publishedAt } });
       setRevised(previous => previous?.resultDigest === digest ? { ...previous, reviewState: "approved" } : previous);
       if (await revisionReceipt.clear(marker).catch(() => false) && here()) setRevisionPending(undefined);
     } catch {
@@ -587,6 +587,9 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
   }
   // A verified receipt outlives a lagging summary, but only for the exact displayed publication.
   const openingWorkspace = inOpeningWorkspace();
+  const confirmedDeviceCheck = openingWorkspace && typeof revisionPending === "object" &&
+    confirmedRevision?.digest === revisionPending.resultDigest && confirmedRevision.localCheck?.nonce === revisionPending.nonce &&
+    confirmedRevision.localCheck.publishedAt === revisionPending.publishedAt;
   const revisedApprovalShown = revised && (revised.reviewState === "approved" ||
     (openingWorkspace && confirmedRevision?.digest === revised.resultDigest && confirmedRevision.at >= revised.attachedAt));
   const shownFeedback = originalFeedback ?? changes;
@@ -615,7 +618,9 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       <Button size="sm" disabled={busy || opening || deciding || !sameWorkspace()} onClick={() => retryRevision.current?.()}>Retry saved revised approval check</Button>
     </div>}
     {typeof revisionPending === "object" && <>
-      <p role="status">A previous approval for version 2 is unconfirmed.</p>
+      <p role="status">{confirmedDeviceCheck
+        ? "The approval is recorded. Mini hasn’t confirmed clearing the saved check on this device."
+        : "A previous approval for version 2 is unconfirmed."}</p>
       <Button size="sm" disabled={deciding || busy || opening} onClick={() => void decideRevision(reviewed)}>Check revised result approval</Button>
       {dismissibleRevision === revisionPending.nonce && <Button size="sm" disabled={deciding || busy || opening}
         onClick={() => void decideRevision(reviewed, undefined, true)}>Dismiss local revision approval check</Button>}

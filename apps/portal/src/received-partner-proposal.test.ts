@@ -815,6 +815,88 @@ it.each([
   expect(button("Review revised result approval")).toBeUndefined();
 });
 
+it.each(["direct", "lost reply"] as const)(
+  "P3752 distinguishes verified revised approval from an uncleared device check (%s)", async mode => {
+    const v = verified(); v.proposal.accepted = true;
+    const agreement = { revision: 1, digest: v.proposal.reviewDigest };
+    const resultDigest = "d".repeat(64);
+    const artifact = { title: "Synthetic revised result", kind: "report", expiresAt: Date.now() + 60_000 };
+    const body = { conversationId, messageId, version: 2, resultDigest };
+    const approval = { messageId, version: 2, agreement, resultDigest, approval: { acceptedAt: 10, workStarted: false } };
+    const savedCheck = "The approval is recorded. Mini hasn’t confirmed clearing the saved check on this device.";
+    let clears = 0;
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const workspace = context.workspace;
+    device.kv = {
+      get: async (key, scope) => {
+        expect(scope).toBe(workspace);
+        return store.get(key);
+      },
+      compareExchange: async (key, before, after, scope) => {
+        expect(scope).toBe(workspace);
+        if (JSON.stringify(store.get(key)) !== JSON.stringify(before)) return false;
+        if (after === undefined) {
+          if (++clears === 1) { await held; throw new Error("Local cleanup fixture is unavailable"); }
+          store.delete(key);
+        } else store.set(key, after);
+        return true;
+      },
+    };
+    request.mockImplementation(async (account, method, path, sent) => {
+      expect(account).toBe("recipient");
+      expect(method).toBe("POST");
+      if (path.endsWith("/review")) return v;
+      if (path.endsWith("/counter-status")) return { messageId, counter: null };
+      if (path.endsWith("/result-status")) return { messageId, result: { state: "unavailable" } };
+      if (path.endsWith("/result-versions")) return { messageId, protocolVersion: 2, current: {
+        version: 2, agreement, resultDigest, attachedAt: 4, reviewState: "awaitingReview", available: true, artifact,
+      }};
+      if (path.endsWith("/result-version-open")) return { messageId, version: 2, agreement, resultDigest, readOnly: true,
+        resultAccepted: false, workStarted: false, artifact: { ...artifact, content: "Synthetic revised bytes" } };
+      if (path.endsWith("/result-version-approve")) {
+        expect(sent).toEqual(body);
+        if (mode === "lost reply") throw new Error("Fixture lost the original approval reply");
+        return approval;
+      }
+      if (path.endsWith("/result-version-approval")) { expect(sent).toEqual(body); return approval; }
+      throw new Error("Unexpected fixture request");
+    });
+
+    await show();
+    await click("Check for partner proposal"); await click("Check attached result"); await click("Open revised artifact");
+    await click("Review revised result approval"); await click("Confirm revised result approval");
+    const unconfirmed = "A previous approval for version 2 is unconfirmed.";
+    if (mode === "lost reply") {
+      await vi.waitFor(() => expect(mustButton("Check revised result approval").disabled).toBe(false));
+      expect(topic()).toContain(unconfirmed);
+      expect(topic()).not.toContain(savedCheck);
+      await click("Check revised result approval");
+    }
+    try {
+      await vi.waitFor(() => expect(clears).toBe(1));
+      expect(store.size).toBe(1);
+      expect(topic()).toContain("Version 2 approval recorded");
+      expect(topic(), "A verified portal approval must not be labeled unconfirmed during device cleanup").not.toContain(unconfirmed);
+      expect(topic()).toContain(savedCheck);
+    } finally { await act(async () => { release(); }); }
+
+    await vi.waitFor(() => expect(mustButton("Check revised result approval").disabled).toBe(false));
+    expect(topic()).toContain(savedCheck);
+    expect(store.size).toBe(1);
+    expect(button("Review revised result approval")).toBeUndefined();
+    await click("Check revised result approval");
+    await vi.waitFor(() => expect(store.size).toBe(0));
+    expect(topic()).toContain("Version 2 approval recorded");
+    expect(topic()).not.toContain(savedCheck);
+    expect(clears).toBe(2);
+    const calls = (suffix: string) => request.mock.calls.filter(([, , path]) => path.endsWith(suffix));
+    expect(calls("/result-version-open")).toHaveLength(1);
+    expect(calls("/result-version-approve")).toHaveLength(1);
+    expect(calls("/result-version-approval")).toHaveLength(mode === "lost reply" ? 2 : 1);
+  },
+);
+
 it("cannot approve a revised partner result from a closed review", async () => {
   const v = verified(); v.proposal.accepted = true;
   const agreement = { revision: 1, digest: v.proposal.reviewDigest };
