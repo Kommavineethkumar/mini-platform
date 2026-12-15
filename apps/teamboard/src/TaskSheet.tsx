@@ -452,6 +452,20 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
           throw new Error("Team Board could not confirm this title change. Your edit is still here. Check the task before trying again.");
         }
       }
+      if (sharedBase && patch.labels !== undefined) {
+        // Portal trims Unicode whitespace and preserves the first occurrence under ASCII case folding.
+        const labels = new Map<string, string>();
+        for (const raw of patch.labels) {
+          const value = raw.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+          const key = value.replace(/[A-Z]/g, letter => letter.toLowerCase());
+          if (!labels.has(key)) labels.set(key, value);
+        }
+        if (t?.id !== task.id || t.boardId !== task.boardId || t.workspaceId !== task.workspaceId || t.projectId !== task.projectId ||
+            !Array.isArray(t.labels) || t.labels.length !== labels.size ||
+            ![...labels.values()].every((label, index) => label && label === t.labels[index])) {
+          throw new Error("Team Board could not confirm these labels. Your edits are still here. Check the task before trying again.");
+        }
+      }
       if (sharedBase && patch.notes !== undefined) {
         const storedNotes = (value: string) => value.replace(/\p{White_Space}+$/u, "");
         // Portal merges disjoint edits before trimming. Confirm only the exact merge of notes already seen on this task.

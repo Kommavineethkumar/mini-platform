@@ -1103,6 +1103,38 @@ it("keeps edited shared Notes and the last shown base when the teammate updates 
   expect(root.textContent).toContain("A teammate changed notes.");
 });
 
+it.each(["stale labels", "missing labels", "reordered labels", "confirmed labels", "confirmed clear"] as const)(
+  "retains the shared labels draft until the exact label receipt: %s", async mode => {
+    const fx = await sharedTitleFixture();
+    const first = { ...fx.first, labels: ["Old team tag"] };
+    const clear = mode === "confirmed clear";
+    // Portal trims this Unicode whitespace and keeps the first ASCII case-equivalent label.
+    const ws = String.fromCodePoint(0x85);
+    const raw = clear ? "" : `  Docs, ${ws}DOCS, ${ws}Review${ws}  `;
+    const expected = clear ? [] : ["Docs", "Review"];
+    const reply = { ...first, updatedAt: 11,
+      labels: mode === "stale labels" ? first.labels : mode === "missing labels" ? undefined :
+        mode === "reordered labels" ? [...expected].reverse() : expected };
+    fx.updateTask.mockResolvedValueOnce(reply as Task);
+    await fx.show(first);
+    const input = must(root.querySelector<HTMLInputElement>("#ts-labels"));
+    await act(() => editTaskText(input, raw));
+    await act(async () => must(button("Save")).click());
+    expect(fx.updateTask).toHaveBeenCalledExactlyOnceWith(first.id, {
+      labels: clear ? [] : ["Docs", `${ws}DOCS`, `${ws}Review${ws}`], base: first,
+    });
+    if (!mode.startsWith("confirmed")) {
+      expect(root.textContent).toContain("Team Board could not confirm these labels.");
+      expect(input.value).toBe(raw);
+      expect(fx.saved).not.toHaveBeenCalled();
+      expect(fx.closed).not.toHaveBeenCalled();
+    } else {
+      expect(fx.saved).toHaveBeenCalledExactlyOnceWith(reply);
+      expect(fx.closed).toHaveBeenCalledTimes(1);
+    }
+  },
+);
+
 it.each([false, true])("preserves the latest shared labels when toggling the Decision label before repaint: %s", async marked => {
   const fx = await sharedTitleFixture();
   const first = { ...fx.first, labels: marked ? ["Docs", "Decision"] : ["Docs"] };
