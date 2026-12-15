@@ -1588,6 +1588,65 @@ describe("a facilitated workshop", () => {
     expect((workshop.entries.get(id)?.value as { ideas: string[] }).ideas).toHaveLength(2);
   });
 
+  it.each(["restore editor", "remove access", "change account", "stay editor"] as const)(
+    "keeps an unfinished workshop idea copyable only for its original readable author (%s)", async next => {
+      const net = relay();
+      const { a, b } = await startWorkshop(net);
+      const text = "  Keep this private idea\n  with exact spacing  ";
+      const editor = 'textarea[name="idea"]';
+      const copy = () => b.host.querySelector<HTMLTextAreaElement>('[aria-label="Unsaved idea text"]');
+      const workshop = net.room(WORKSHOP_ROOM);
+      const round = must(sessionIn(net), "collecting workshop");
+      const updates = vi.spyOn(b.room, "update");
+      const saves = vi.spyOn(b.kv, "set");
+      const exchanges = vi.spyOn(b.kv, "compareExchange");
+      const writes = workshop.log.length;
+      await b.type(editor, text);
+      if (next === "stay editor") {
+        expect(copy()).toBeNull();
+      } else {
+        await act(() => { b.setScope(teamScope("viewer", ben)); });
+        await vi.waitFor(() => expect(b.text()).toContain("your role here is view-only"));
+        expect(copy()?.value, "copy exact unsent text after view-only transition").toBe(text);
+        expect(copy()?.readOnly).toBe(true);
+        expect(b.host.querySelector(editor)).toBeNull();
+        expect(b.button("Add idea")).toBeNull();
+        expect(a.host.querySelector('[aria-label="Unsaved idea text"]')).toBeNull();
+        expect(a.text()).not.toContain("Keep this private idea");
+        await b.click("Close workshop");
+        expect(b.button("Discard idea and close")).not.toBeNull();
+        expect(b.onClose).not.toHaveBeenCalled();
+        await b.click("Keep workshop open");
+        expect(copy()?.value).toBe(text);
+        if (next === "remove access") {
+          await act(() => { workshop.status("access-removed"); });
+          await vi.waitFor(() => expect(b.text()).toContain("Workshop is no longer available here."));
+        } else if (next === "change account") {
+          const accountScope = { ...teamScope("viewer", ben), account: "another-account" };
+          await act(() => { b.setScope({ ...accountScope, key: collabScopeKey("workspace", accountScope) }); });
+          await vi.waitFor(() => expect(copy()).toBeNull());
+        } else {
+          await act(() => { b.setScope(teamScope("member", ben)); });
+          await vi.waitFor(() => expect(b.host.querySelector<HTMLTextAreaElement>(editor)?.value).toBe(text));
+        }
+      }
+      if (next === "remove access" || next === "change account") {
+        expect(copy()).toBeNull();
+        expect(b.host.querySelector(editor)).toBeNull();
+      } else {
+        const restored = b.host.querySelector<HTMLTextAreaElement>(editor);
+        expect(restored?.value).toBe(text);
+        expect(restored?.readOnly).toBe(false);
+      }
+      expect(await b.kv.get(draftKey(round.id, b.room.scope.key, ben.id))).toBeUndefined();
+      expect(workshop.log).toHaveLength(writes);
+      expect(ideasIn(net)).toEqual([]);
+      expect(updates).not.toHaveBeenCalled();
+      expect(saves).not.toHaveBeenCalled();
+      expect(exchanges).not.toHaveBeenCalled();
+    },
+  );
+
   it.each(["still voting", "voting closed"] as const)("scopes a late vote failure to the voting stage (%s)", async stage => {
     const net = relay();
     const { a, b } = await startWorkshop(net);

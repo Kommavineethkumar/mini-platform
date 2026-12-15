@@ -529,8 +529,15 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
   const mine = s.stage === "decide" || s.stage === "published"
     ? drafts.filter(d => !s.results?.some(r => r.idea === ideaId(s.id, d.id) && r.text === d.text && r.author.id === p.me.id))
     : drafts;
+  // The collection editor is gone, but its unsubmitted text is still on this pane.
+  const unfinished = !saving && text.trim() ? (
+    <section class="wk-section" aria-label="Your unsaved idea">
+      <p class="chat-note" role="note">This text was not saved or shared. Copy it before closing Workshop.</p>
+      <textarea ref={ideaField} class="inp" aria-label="Unsaved idea text" value={text} readOnly rows={2} />
+    </section>
+  ) : null;
   if (s.stage === "collect") {
-    if (p.readOnly) return null;
+    if (p.readOnly) return unfinished;
     const full = mine.length >= LIMITS.ideasEach;
     const textProblem = text ? ideaProblem(text) : null;
     return (
@@ -570,13 +577,6 @@ function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; r
       </section>
     );
   }
-  // The collection editor is gone, but its unsubmitted text is still on this pane.
-  const unfinished = !saving && text.trim() ? (
-    <section class="wk-section" aria-label="Your unsaved idea">
-      <p class="chat-note" role="note">This text was not saved or shared. Copy it before closing Workshop.</p>
-      <textarea ref={ideaField} class="inp" aria-label="Unsaved idea text" value={text} readOnly rows={2} />
-    </section>
-  ) : null;
   if (!mine.length) return s.stage === "vote" ? unfinished : <>{unfinished}<ErrorNote error={problem} /></>;
   if (s.stage === "vote") {
     return (<>
