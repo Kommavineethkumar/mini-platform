@@ -29,7 +29,7 @@ const taskGraphs = () => import("../core/task-graph");
 // The state's types live in uiState.ts; the bot actions (Bot Studio, responsibilities, Save as recipe) in
 // controllerBots.ts; images, rewinding a turn and bot schedules have pure helpers of their own.
 import { indexedSearchKeys, isMiniError, type InitInfo, type Mini } from "@mini/sdk";
-import { clearSelection, readSelection, writeSelection } from "./restore";
+import { readSelection, writeSelection } from "./restore";
 import { estimateTokens, shouldCompact } from "../core/compact";
 import { RunSlots, remoteSteers, type RemoteCommand } from "../core/control";
 import { createGoal } from "../core/goal";
@@ -1125,9 +1125,9 @@ export class Controller {
   private readonly storageWorkspace: string | undefined;
 
   /**
-   * The chat that was in front in this workspace, if it is still listed. A saved one that is gone (deleted meanwhile)
-   * opens nothing and is forgotten, so the list shows with no error. Only call with a successfully read list:
-   * an unreadable list is not evidence that the chosen chat is gone. Open the newest only after a confirmed absence.
+   * The chat that was in front in this workspace, if it is still listed. If it is missing, show the list without
+   * changing the saved choice: the list can predate a chat or another window's selection. Only a confirmed absence
+   * of the saved choice allows opening the newest chat.
    * Only ever opens it for reading: nothing is sent and no run is resumed (an unfinished run shows as interrupted).
    */
   private async restoredConv(convs: ConversationSummary[]): Promise<string | undefined> {
@@ -1136,9 +1136,7 @@ export class Controller {
     const saved = await readSelection(this.mini.kv, workspace);
     if (!here() || workspace !== this.selWorkspace || nav !== this.navSeq || saved.state === "unavailable") return undefined;
     if (saved.state === "absent") return convs[0]?.id;
-    if (convs.some((c) => c.id === saved.id)) return saved.id;
-    void clearSelection(this.mini.kv, workspace);
-    return undefined;
+    return convs.some((c) => c.id === saved.id) ? saved.id : undefined;
   }
 
   private rememberConv(id: string) {

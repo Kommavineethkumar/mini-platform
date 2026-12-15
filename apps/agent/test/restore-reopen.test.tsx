@@ -305,6 +305,74 @@ describe("reopening from a verified chat list", () => {
       expect(w.requests).toEqual([]);
     } finally { release(); await loading; await c.dispose(); read.mockRestore(); }
   });
+
+  it.each(["workspace", "legacy"] as const)("P3851 keeps another pane’s newer selection after a stale %s read", async (source) => {
+    const w = world();
+    await seed(w);
+    const key = selectionKey(w.mini.context.workspace), stale = "missing-chat";
+    const staleKey = source === "workspace" ? key : LEGACY_LAST_CONV;
+    const legacy = source === "workspace" ? selected : stale;
+    if (source === "legacy") w.ns().delete(key);
+    w.ns().set(LEGACY_LAST_CONV, legacy);
+    w.ns().set(staleKey, stale);
+
+    const other = mk(w);
+    await other.load({ openLast: false });
+    const get = w.mini.kv.get.bind(w.mini.kv);
+    let started!: () => void, release!: () => void;
+    const observed = new Promise<void>((r) => { started = r; });
+    const pending = new Promise<void>((r) => { release = r; });
+    let first = true;
+    const reads = vi.spyOn(w.mini.kv, "get").mockImplementation(async (k) => {
+      const saved = await get(k);
+      if (k === staleKey && first) { first = false; started(); await pending; }
+      return saved;
+    });
+    const deletes = vi.spyOn(w.mini.kv, "delete");
+    const old = mk(w), reopening = old.load({ openLast: true });
+    let fresh: Controller | undefined;
+    try {
+      await observed;
+      expect(await other.open(latest)).toBe(true);
+      expect(other.state.conv?.id).toBe(latest);
+      expect(w.ns().get(key)).toBe(latest);
+      release();
+      await reopening;
+      expect(old.state.ready).toBe(true);
+      expect(old.state.conv?.id).toBeUndefined();
+      expect(w.ns().get(key), "startup must not erase a chat chosen by another pane").toBe(latest);
+      expect(w.ns().get(LEGACY_LAST_CONV), "startup must not delete the legacy key either").toBe(legacy);
+      expect(deletes.mock.calls.some(([k]) => k === key || k === LEGACY_LAST_CONV)).toBe(false);
+      fresh = mk(w);
+      await fresh.load({ openLast: true });
+      expect(fresh.state.conv?.id).toBe(latest);
+      expect(w.requests).toEqual([]);
+    } finally {
+      release();
+      await reopening;
+      await Promise.all([old.dispose(), other.dispose(), fresh?.dispose()]);
+      reads.mockRestore();
+      deletes.mockRestore();
+    }
+  });
+
+  it("P3851 still restores a known legacy chat and its draft without sending", async () => {
+    const w = world();
+    await seed(w);
+    const key = selectionKey(w.mini.context.workspace);
+    w.ns().delete(key);
+    w.ns().set(LEGACY_LAST_CONV, selected);
+    const c = mk(w);
+    try {
+      await c.load({ openLast: true });
+      expect(c.state.conv?.id).toBe(selected);
+      expect(await c.draftOf(selected)).toBe(draft);
+      expect(w.ns().get(key)).toBe(selected);
+      expect(w.ns().get(LEGACY_LAST_CONV)).toBe(selected);
+      expect(w.requests).toEqual([]);
+    } finally { await c.dispose(); }
+  });
+
 });
 
 // Render current source against a pinned Agent install for capability identity, not the package's UI bundle.
