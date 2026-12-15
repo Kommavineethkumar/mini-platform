@@ -738,8 +738,10 @@ function Vote(p: { isOpen(): boolean; room: WorkshopRoom; state: WorkshopState; 
     p.onProblem(null);
     try { await p.room.update(ballotId(s.id, me.id), { kind: "ballot", session: s.id, ideas: next }); }
     catch (e) {
-      // The panel can stay open while the facilitator starts a different workshop.
-      if (!p.isOpen() || readSession(p.room.entries())?.id !== s.id) return;
+      // Results have their own ballot receipts, even when voting closed in this same round.
+      if (!p.isOpen()) return;
+      const current = readSession(p.room.entries());
+      if (current?.id !== s.id || current.stage !== "vote") return;
       p.onProblem(isCollabPermissionError(e) ? "Your role here is view-only, so you cannot vote." : `Your vote was not saved: ${explain(e)}`);
     }
   };

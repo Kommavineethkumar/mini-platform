@@ -1588,6 +1588,53 @@ describe("a facilitated workshop", () => {
     expect((workshop.entries.get(id)?.value as { ideas: string[] }).ideas).toHaveLength(2);
   });
 
+  it.each(["still voting", "voting closed"] as const)("scopes a late vote failure to the voting stage (%s)", async stage => {
+    const net = relay();
+    const { a, b } = await startWorkshop(net);
+    const idea = "Keep the final vote readable";
+    await a.addIdea(idea);
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(b.button("Vote for: " + idea)?.disabled).toBe(false));
+    const workshop = net.room(WORKSHOP_ROOM);
+    const round = must(sessionIn(net));
+    const id = ballotId(round.id, ben.id);
+    let refuse!: (error: Error) => void;
+    const held = new Promise<Awaited<ReturnType<typeof b.room.update>>>((_, reject) => { refuse = reject; });
+    const update = vi.spyOn(b.room, "update").mockReturnValueOnce(held);
+    try {
+      await b.click("Vote for: " + idea);
+      expect(update).toHaveBeenCalledExactlyOnceWith(id, expect.objectContaining({ kind: "ballot", session: round.id }));
+      if (stage === "voting closed") {
+        await a.click("Close voting");
+        await vi.waitFor(() => expect(b.host.querySelector('[aria-label="Results"]')).not.toBeNull());
+        expect(sessionIn(net)).toMatchObject({ id: round.id, stage: "decide" });
+      }
+      const result = b.host.querySelector('[aria-label="Results"]')?.textContent;
+      const writes = workshop.log.length;
+      await act(async () => {
+        refuse(new Error("Synthetic ballot refusal"));
+        await held.catch(() => undefined);
+      });
+
+      if (stage === "voting closed") {
+        expect(b.text()).not.toContain("Your vote was not saved");
+        expect(b.host.querySelector('[aria-label="Results"]')?.textContent).toBe(result);
+        expect(b.button("Vote for: " + idea)).toBeNull();
+        expect(workshop.log).toHaveLength(writes);
+        expect(workshop.entries.has(id)).toBe(false);
+        expect(update).toHaveBeenCalledTimes(1);
+      } else {
+        expect(b.text()).toContain("Your vote was not saved: Synthetic ballot refusal");
+        expect(workshop.log).toHaveLength(writes);
+        expect(workshop.entries.has(id)).toBe(false);
+        await b.click("Vote for: " + idea);
+        await vi.waitFor(() => expect(workshop.entries.get(id)?.value).toMatchObject({ kind: "ballot", session: round.id }));
+        expect(workshop.log).toHaveLength(writes + 1);
+        expect(update).toHaveBeenCalledTimes(2);
+      }
+    } finally { refuse(new Error("Fixture finished")); }
+  });
+
   it("does not cast a Canvas Workshop vote for an optimistic idea awaiting sharing confirmation", async () => {
     const net = relay();
     const workshop = net.room(WORKSHOP_ROOM), open = workshop.driver;
