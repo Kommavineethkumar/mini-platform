@@ -5,7 +5,7 @@ import { mini, publishPackage, toPortalError, type PortalError, type PublishResu
 import { Async, EmptyState, ErrorState, Note, Page, StatusPill, confirmDialog, toast, useResource, PageHead } from "../kitx";
 import { can, mayTry } from "../perms";
 import { useSession } from "../session";
-import { bare, fmtDate, plural } from "../util";
+import { bare, fmtDate, fmtTime, plural } from "../util";
 import { scopeLabel, usePackageNames } from "./common";
 import { StagedRollouts } from "./StagedRollouts";
 import { CapabilitiesCard, ScanCard } from "./ListingFacts";
@@ -393,8 +393,15 @@ function Templates() {
   const tpls = useResource(() => api.templates(org), [org]);
   const wsRes = useResource(() => api.workspaces(org), [org]);
   const cat = useResource(() => api.catalog({ org }), [org]);
-  const [target, setTarget] = useState("org");
-  const selectedTarget = useRef(target);
+  const [selection, setSelection] = useState({ target: "org", opening: 0 });
+  const target = selection.target;
+  const selectedTarget = useRef(selection);
+  const selectTarget = (next: string) => {
+    const chosen = { target: next, opening: selectedTarget.current.opening + 1 };
+    selectedTarget.current = chosen;
+    setOpened(undefined);
+    setSelection(chosen);
+  };
   const account = api.getAccount(), actor = bare(s.me?.user.id);
   const exactWorkspace = target !== "org" && !wsRes.loading && !wsRes.error &&
     wsRes.data?.filter(w => bare(w.id) === target).length === 1;
@@ -404,21 +411,73 @@ function Templates() {
   const existing = tpls.data?.find(t =>
     (target === "org" ? t.scopeKind === "org" : t.scopeKind === "workspace" && bare(t.scopeId) === target) && (!preferred || t.id === preferred));
   const targetName = targets.find((t) => t.value === target)?.label ?? "";
+  const revision = existing?.updatedAt;
+  const previewKey = exactWorkspace && s.isAdmin && account && account === s.account && actor && !tpls.loading && !tpls.error &&
+    existing?.orgId === org && existing.scopeId === target && existing.id && typeof revision === "number" && Number.isSafeInteger(revision) && revision > 0
+    ? JSON.stringify([account, s.portalOrigin ?? s.portalHost, actor, s.role, org, target, selection.opening, existing.id, revision])
+    : undefined;
+  const activePreview = useRef(previewKey);
+  activePreview.current = previewKey;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
       <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "flex-end", flexWrap: "wrap" }}>
-        <Select label="Template for" width={260} value={target} options={targets} onChange={next => { selectedTarget.current = next; setOpened(undefined); setTarget(next); }} />
+        <Select label="Template for" width={260} value={target} options={targets} onChange={selectTarget} />
         <div class="muted" style={{ fontSize: 12.5, flex: 1, minWidth: 220 }}>Choose the required and suggested apps for people joining an organisation or workspace. A template does not confirm which apps a teammate can receive or has installed.</div>
       </div>
       <Async res={tpls} rows={3}>
         {() => <Async res={cat} rows={1}>{(items) => <TemplateEditor target={target} targetName={targetName} existing={existing} catalog={items.map((c) => ({ id: c.packageId, name: c.name }))} onSaved={tpls.reload} onCreated={id => setOpened({ target, id })} />}</Async>}
       </Async>
+      {previewKey && existing && revision !== undefined &&
+        <TemplateRemovalCheck key={previewKey} account={account} org={org} workspace={target} template={existing} revision={revision}
+          current={() => activePreview.current === previewKey && selectedTarget.current === selection && api.getAccount() === account} />}
       {exactWorkspace && s.isAdmin && account && account === s.account && actor &&
         <PublishedOnboardingSettings key={JSON.stringify([account, actor, org, target])}
-          account={account} org={org} workspace={target} current={() => selectedTarget.current === target && api.getAccount() === account} />}
+          account={account} org={org} workspace={target} current={() => selectedTarget.current === selection && api.getAccount() === account} />}
     </div>
   );
+}
+
+function removalSettingText(setting: api.TemplateRemovalSetting): string {
+  if (setting.state !== "set") return setting.state === "none" ? "No remaining template setting" : "Ambiguous template precedence";
+  const source = setting.source === "selected" ? "This template" : setting.source === "workspace" ? "Another workspace template" : "Organisation template";
+  return `${source} · ${setting.required ? "Required" : "Suggested"} · ${templateVersionLabel(setting.pin ?? undefined)}`;
+}
+
+function TemplateRemovalCheck({ account, org, workspace, template, revision, current }: {
+  account: string; org: string; workspace: string; template: Template; revision: number; current: () => boolean;
+}) {
+  const [state, setState] = useState<"idle" | "checking" | "unavailable" | api.TemplateRemovalPreview>("idle");
+  const mounted = useRef(false);
+  const reading = useRef(false);
+  useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const check = async () => {
+    if (!mounted.current || !current() || reading.current) return;
+    reading.current = true;
+    setState("checking");
+    try {
+      const result = await api.previewTemplateRemoval(account, org, workspace, template.id, revision, template.items.map(item => item.packageId));
+      if (mounted.current && current()) setState(result);
+    } catch {
+      if (mounted.current && current()) setState("unavailable");
+    } finally { reading.current = false; }
+  };
+  const checkedAt = typeof state === "object" ? fmtTime(state.checkedAt) : "";
+  return <section aria-label="Workspace template removal preview">
+    <h3>Preview template removal</h3>
+    <p>Compare the saved template, not your unsaved edits. Separate catalog listing requirements are not checked.</p>
+    <Button size="sm" disabled={state === "checking"} onClick={() => void check()}>Check what would change</Button>
+    {state === "checking" && <p role="status">Checking saved template settings…</p>}
+    {state === "unavailable" && <p role="alert">Portal could not confirm what would change. Check again.</p>}
+    {typeof state === "object" && <>
+      <p role="status">As checked{checkedAt ? ` at ${checkedAt}` : ""}</p>
+      {state.changes.length === 0 ? <p>No change to saved template settings.</p> : <Table rows={state.changes} columns={[
+        { key: "package", title: "App ID", render: ({ packageId }) => packageId },
+        { key: "before", title: "Saved setting", render: ({ before }) => removalSettingText(before) },
+        { key: "after", title: "Without this template", render: ({ after }) => removalSettingText(after) },
+      ]} />}
+    </>}
+  </section>;
 }
 
 const onboardingSourceWords = { org: "Organisation template", workspace: "Workspace override", listing: "Required listing only" } as const;
@@ -715,7 +774,7 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
         {existing && <Button kind="danger" disabled={busy || creationBlocks || needsReview || revision === undefined} onClick={() => {
           if (creationBlocks || needsReview || revision === undefined) return;
           return mutate("Template deleted", exact(() => api.deleteReviewedTemplate(account, existing.id, revision)), {
-            title: "Delete this template?", body: `${targetName} will have no default apps. Apps people already installed stay.`, confirmLabel: "Delete template",
+            title: "Delete this template?", body: `This removes the template for ${targetName}. Other templates and required listings can still apply. Apps already installed stay.`, confirmLabel: "Delete template",
           }, () => setCleanItems(items), onWriteError);
         }}>Delete</Button>}
         <Button kind="primary" disabled={busy || creationBlocks || needsReview || !dirty || (existing ? revision === undefined : creation.kind !== "empty")} onClick={() => {

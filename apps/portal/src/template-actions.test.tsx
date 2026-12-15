@@ -97,6 +97,24 @@ it("drops a queued Delete confirmation after switching Catalog template targets"
   } finally { answer(false); }
 });
 
+it("#3423 describes template removal without promising the workspace will have no defaults", async () => {
+  let answer!: (ok: boolean) => void;
+  const review = new Promise<boolean>(resolve => { answer = resolve; });
+  world.confirm.mockReturnValueOnce(review);
+  try {
+    await paint("ws-pilot");
+    await act(() => button("Delete").click());
+    expect(world.confirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      body: "This removes the template for Pilot. Other templates and required listings can still apply. Apps already installed stay.",
+    }));
+    expect(world.guardedRemove).not.toHaveBeenCalled();
+    expect(world.remove).not.toHaveBeenCalled();
+    await act(async () => { answer(true); await review; });
+    expect(world.guardedRemove).toHaveBeenCalledExactlyOnceWith("fixture", "template-ws-pilot", 17);
+    expect(world.remove).not.toHaveBeenCalled();
+  } finally { answer(false); }
+});
+
 it("uses the reviewed revision for a Catalog template Delete", async () => {
   world.confirm.mockResolvedValue(true);
   await paint();

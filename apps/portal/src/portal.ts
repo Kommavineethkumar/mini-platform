@@ -1497,6 +1497,44 @@ export const putReviewedTemplate = (account: string, id: string, stamp: number, 
   reviewedTemplateRequest(account, "PUT", id, stamp, body);
 export const deleteReviewedTemplate = (account: string, id: string, stamp: number) =>
   reviewedTemplateRequest(account, "DELETE", id, stamp);
+export type TemplateRemovalSetting = { state: "none" | "ambiguous" } | {
+  state: "set"; source: "selected" | "workspace" | "org"; required: boolean; pin: string | null;
+};
+export type TemplateRemovalPreview = {
+  checkedAt: number; changes: { packageId: string; before: TemplateRemovalSetting; after: TemplateRemovalSetting }[];
+};
+
+export async function previewTemplateRemoval(account: string, org: string, workspace: string, id: string, revision: number, packageIds: readonly string[]): Promise<TemplateRemovalPreview> {
+  const unconfirmed = () => new Error("Portal did not confirm the exact template comparison.");
+  const object = (value: unknown): Record<string, unknown> => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw unconfirmed();
+    return value as Record<string, unknown>;
+  };
+  const setting = (value: unknown, before: boolean): TemplateRemovalSetting => {
+    const row = object(value);
+    const { state, source, required, pin } = row;
+    const keys = Object.keys(row).length;
+    if (keys === 1 && (state === "ambiguous" || (!before && state === "none"))) return { state };
+    if (keys !== 4 || state !== "set" || typeof required !== "boolean" ||
+      (source !== "selected" && source !== "workspace" && source !== "org") || before !== (source === "selected") ||
+      (pin !== null && (typeof pin !== "string" || !pin || pin.trim() !== pin))) throw unconfirmed();
+    return { state, source, required, pin };
+  };
+  const expectedPackages = new Set(packageIds);
+  if (!Number.isSafeInteger(revision) || revision <= 0 || expectedPackages.size !== packageIds.length ||
+    packageIds.length > 200 || packageIds.some(value => typeof value !== "string" || !value.trim())) throw unconfirmed();
+  const route = `/orgs/${enc(org)}/workspaces/${enc(workspace)}/templates/${enc(id)}/removal-preview${qs({ expectedUpdatedAt: revision })}`;
+  const r = object(await readPortalReviewFresh<unknown>(account, route));
+  if (r.v !== 1 || r.orgId !== org || r.workspaceId !== workspace || r.templateId !== id || r.updatedAt !== revision ||
+    typeof r.checkedAt !== "number" || !Number.isSafeInteger(r.checkedAt) || r.checkedAt <= 0 ||
+    !Array.isArray(r.changes) || r.changes.length > expectedPackages.size) throw unconfirmed();
+  return { checkedAt: r.checkedAt, changes: r.changes.map(value => {
+    const { packageId, before, after } = object(value);
+    if (typeof packageId !== "string" || !expectedPackages.delete(packageId)) throw unconfirmed();
+    return { packageId, before: setting(before, true), after: setting(after, false) };
+  }) };
+}
+
 export async function effectiveTemplate(o: string, workspace?: string): Promise<EffectiveItem[]> {
   const r = await req("GET", `/orgs/${enc(o)}/templates/effective${qs({ workspace })}`);
   const envelope = r !== null && typeof r === "object" ? r as Record<string, unknown> : undefined;

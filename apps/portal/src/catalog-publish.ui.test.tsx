@@ -5,7 +5,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { Catalog } from "./sections/Catalog";
 import { setAccount } from "./portal";
 
-const fixture = vi.hoisted(() => ({ publish: vi.fn(), upload: vi.fn(), refreshBadges: vi.fn(), isAdmin: false, listings: vi.fn(), actor: "user-a", publishedSettings: vi.fn(), saveTemplate: vi.fn(), go: vi.fn() }));
+const fixture = vi.hoisted(() => ({ publish: vi.fn(), upload: vi.fn(), refreshBadges: vi.fn(), isAdmin: false, listings: vi.fn(), actor: "user-a", publishedSettings: vi.fn(), saveTemplate: vi.fn(), deleteTemplate: vi.fn(), templates: vi.fn(), catalog: vi.fn(), go: vi.fn() }));
 vi.mock("./session", () => ({ useSession: () => ({
   account: "fixture", me: { user: { id: fixture.actor } }, org: { id: "fixture-org", name: "Fixture", workspaces: [
     { id: "w1", slug: "design", name: "Team", projects: [{ id: "p1", slug: "release", name: "Release" }] },
@@ -29,13 +29,19 @@ vi.mock("./portal", async original => ({
   pendingListings: async () => [],
   orgListings: fixture.listings,
   catalogBundle: async () => ({ origins: {} }),
-  templates: async () => [{ id: "t1", orgId: "fixture-org", scopeKind: "workspace", scopeId: "w1", updatedAt: 31,
-    name: "Team defaults", items: [{ packageId: "example.draft", required: false, version: "1.0.0" }] }],
-  catalog: async () => [{ packageId: "example.draft", name: "Draft app" }],
-  putReviewedTemplate: fixture.saveTemplate,
+  templates: fixture.templates,
+  catalog: fixture.catalog,
+  putReviewedTemplate: fixture.saveTemplate, deleteReviewedTemplate: fixture.deleteTemplate,
 }));
 
-beforeEach(() => { fixture.publish.mockReset(); fixture.upload.mockReset(); fixture.isAdmin = false; fixture.actor = "user-a"; fixture.listings.mockReset(); fixture.publishedSettings.mockReset(); fixture.saveTemplate.mockReset(); fixture.go.mockReset(); fixture.refreshBadges.mockReset(); });
+const savedTemplate = (target = "w1", updatedAt = 31, items = [{ packageId: "example.draft", required: false, version: "1.0.0" }]) =>
+  ({ id: target === "w1" ? "t1" : "t2", orgId: "fixture-org", scopeKind: "workspace", scopeId: target, updatedAt,
+    name: "Team defaults", items });
+beforeEach(() => {
+  fixture.templates.mockReset().mockResolvedValue([savedTemplate()]);
+  fixture.catalog.mockReset().mockResolvedValue([{ packageId: "example.draft", name: "Draft app" }]);
+  fixture.deleteTemplate.mockReset();
+  fixture.publish.mockReset(); fixture.upload.mockReset(); fixture.isAdmin = false; fixture.actor = "user-a"; fixture.listings.mockReset(); fixture.publishedSettings.mockReset(); fixture.saveTemplate.mockReset(); fixture.go.mockReset(); fixture.refreshBadges.mockReset(); });
 
 it("cancels the old Catalog publish action and only submits a fresh review once", async () => {
   const root = document.createElement("div");
@@ -383,4 +389,109 @@ it("retires a pending published check on target and actor changes and separates 
     releaseFirst(null); releaseActor(null);
     await act(() => render(null, root)); root.remove(); setAccount("");
   }
+});
+
+const removalPanel = (root: HTMLElement) => root.querySelector<HTMLElement>('section[aria-label="Workspace template removal preview"]');
+const comparison = (workspaceId: string, templateId: string, updatedAt: number, changes: unknown[]) =>
+  ({ v: 1, orgId: "fixture-org", workspaceId, templateId, updatedAt, checkedAt: Date.now(), changes });
+const setting = (source: string, required: boolean, pin: string | null) => ({ state: "set", source, required, pin });
+const change = (packageId: string, before: unknown, after: unknown) => ({ packageId, before, after });
+const removalRoute = (workspace: string, id: string, revision: number) =>
+  `/api/v1/portal/fixture/orgs/fixture-org/workspaces/${workspace}/templates/${id}/removal-preview?expectedUpdatedAt=${revision}`;
+
+it("#3423 compares exact saved settings with no catalog or write action when checked", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  fixture.isAdmin = true;
+  setAccount("fixture");
+  fixture.templates.mockResolvedValue([savedTemplate("w1", 31, [
+    { packageId: "example.draft", version: "2.0.0", required: true },
+    { packageId: "example.listing", version: "1.0.0", required: true },
+    { packageId: "example.tie", version: "3.0.0", required: false },
+  ])]);
+  fixture.publishedSettings.mockResolvedValueOnce(comparison("w1", "t1", 31, [
+    change("example.draft", setting("selected", true, "2.0.0"), setting("org", false, "1.0.0")),
+    change("example.listing", setting("selected", true, null), { state: "none" }),
+    change("example.tie", { state: "ambiguous" }, setting("workspace", true, null)),
+  ])).mockResolvedValueOnce(comparison("w1", "t1", 31, []));
+  const check = () => namedButton(root, "Check what would change");
+  try {
+    await act(() => render(<Catalog />, root));
+    await act(() => namedButton(root, "Templates").click());
+    await vi.waitFor(() => expect(root.querySelector('option[value="w1"]')).not.toBeNull());
+    expect(removalPanel(root)).toBeNull();
+    await selectTemplate(root, "w1");
+    await vi.waitFor(() => expect(root.textContent).toContain("Draft app"));
+    expect(fixture.publishedSettings).not.toHaveBeenCalled();
+    const catalogReads = fixture.catalog.mock.calls.length;
+    await act(() => { const button = check(); button.click(); button.click(); });
+    await vi.waitFor(() => expect(removalPanel(root)?.textContent).toContain("As checked"));
+    const rows = [...removalPanel(root)!.querySelectorAll("tbody tr")].map(row => row.textContent);
+    expect(rows).toEqual([
+      expect.stringMatching(/example.draft.*This template · Required · Pinned to 2.0.0.*Organisation template · Suggested · Pinned to 1.0.0/),
+      expect.stringMatching(/example.listing.*No remaining template setting/),
+      expect.stringMatching(/example.tie.*Ambiguous template precedence.*Another workspace template · Required · Not pinned/),
+    ]);
+    expect(removalPanel(root)?.textContent).toContain("Separate catalog listing requirements are not checked.");
+    expect(fixture.publishedSettings.mock.calls).toEqual([["GET", removalRoute("w1", "t1", 31), undefined, { cache: "no-store" }]]);
+    await act(() => check().click());
+    await vi.waitFor(() => expect(removalPanel(root)?.textContent).toContain("No change to saved template settings."));
+    expect(removalPanel(root)?.textContent).not.toContain("example.draft");
+    expect(fixture.catalog).toHaveBeenCalledTimes(catalogReads);
+    expect(fixture.publishedSettings).toHaveBeenCalledTimes(2);
+    expect(fixture.saveTemplate).not.toHaveBeenCalled();
+    expect(fixture.deleteTemplate).not.toHaveBeenCalled();
+  } finally { await act(() => render(null, root)); root.remove(); setAccount(""); }
+});
+
+it("#3423 retires old workspace and authority results and never converts a failed check into empty", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const draw = () => act(() => render(<Catalog />, root));
+  fixture.isAdmin = true;
+  setAccount("fixture");
+  fixture.templates.mockResolvedValue([savedTemplate(), savedTemplate("w2", 32)]);
+  let releaseFirst!: (reply: unknown) => void, releaseRole!: (reply: unknown) => void;
+  const first = new Promise(resolve => { releaseFirst = resolve; });
+  const role = new Promise(resolve => { releaseRole = resolve; });
+  const valid = comparison("w2", "t2", 32, []);
+  const malformed = comparison("w2", "t2", 32, [change("unrelated.app", setting("selected", true, null), { state: "none" })]);
+  fixture.publishedSettings.mockReturnValueOnce(first)
+    .mockResolvedValueOnce(valid)
+    .mockRejectedValueOnce({ status: 404, code: "not_found", message: "No such endpoint." })
+    .mockResolvedValueOnce(comparison("w2", "t2", 30, []))
+    .mockResolvedValueOnce(malformed)
+    .mockReturnValueOnce(role);
+  const check = () => act(() => namedButton(root, "Check what would change").click());
+  const forText = (value: string) => vi.waitFor(() => expect(removalPanel(root)?.textContent).toContain(value));
+  const changed = [change("example.draft", setting("selected", true, null), { state: "none" })];
+  try {
+    await draw();
+    await act(() => namedButton(root, "Templates").click());
+    await vi.waitFor(() => expect(root.querySelector('option[value="w1"]')).not.toBeNull());
+    await selectTemplate(root, "w1");
+    await check();
+    await forText("Checking saved template settings");
+    await selectTemplate(root, "w2");
+    await check();
+    await forText("No change to saved template settings.");
+    await act(async () => { releaseFirst(comparison("w1", "t1", 31, changed)); await first; });
+    expect(removalPanel(root)?.textContent).not.toContain("example.draft");
+    for (let i = 0; i < 3; i++) {
+      await check();
+      await forText("Portal could not confirm what would change.");
+      expect(removalPanel(root)?.textContent).not.toContain("No change to saved template settings.");
+    }
+    await check();
+    await forText("Checking saved template settings");
+    fixture.isAdmin = false;
+    await draw();
+    await act(async () => { releaseRole(comparison("w2", "t2", 32, changed)); await role; });
+    expect(removalPanel(root)).toBeNull();
+    expect(root.textContent).not.toContain("No remaining template setting");
+    expect(fixture.publishedSettings.mock.calls).toEqual([
+      ["GET", removalRoute("w1", "t1", 31), undefined, { cache: "no-store" }],
+      ...Array.from({ length: 5 }, () => ["GET", removalRoute("w2", "t2", 32), undefined, { cache: "no-store" }]),
+    ]);
+    expect(fixture.deleteTemplate).not.toHaveBeenCalled();
+    expect(fixture.saveTemplate).not.toHaveBeenCalled();
+  } finally { releaseFirst(null); releaseRole(null); await act(() => render(null, root)); root.remove(); setAccount(""); }
 });
