@@ -176,6 +176,57 @@ describe("Portal app settings form", () => {
     expect(root.textContent).not.toContain("Save or discard your changes before switching settings scopes.");
   });
 
+  it.each(["Discard", "Save"] as const)("P3819 preserves the current app draft until explicit %s", async (resolveDraft) => {
+    const original = "dev.example.original", other = "dev.example.other";
+    const schema = [def({ key: "message", title: "Notice", type: "text" })];
+    ui.apps.mockResolvedValue([[original, "Original app"], [other, "Other app"]].map(([appId, name]) => ({
+      appId, name, version: "1", schema, configured: { org: 0, workspaces: 0, projects: 0 },
+    })));
+    let confirmed = "Confirmed original";
+    ui.config.mockImplementation(async (orgId: string, appId: string) => cfg({
+      appId, orgId, workspaceId: null, level: "org", schema, values: { message: appId === original ? confirmed : "Confirmed other" },
+      can: { org: true, workspace: false, project: null },
+    }));
+    ui.put.mockImplementation(async (_level, _scope, _app, values) => { confirmed = values.message; });
+    const appRow = (name: string) => [...root.querySelectorAll<HTMLButtonElement>('nav[aria-label="Apps with settings"] button')]
+      .find(row => row.firstElementChild?.textContent === name)!;
+    const warning = "Save or discard your changes before switching apps.";
+    await draw();
+    await vi.waitFor(() => expect(field(3)?.value).toBe("Confirmed original"));
+
+    await act(() => {
+      field(3).value = "Unsent original";
+      field(3).dispatchEvent(new Event("input", { bubbles: true }));
+      appRow("Other app").click();
+    });
+    expect(field(3)?.value, "Clicking another app must keep the staged text in the original editor").toBe("Unsent original");
+    expect(appRow("Original app").getAttribute("aria-current")).toBe("true");
+    expect(root.querySelector('[role="status"]')?.textContent).toBe(warning);
+    expect(ui.config.mock.calls).toEqual([["org_fixture", original, {}]]);
+    expect(ui.put).not.toHaveBeenCalled();
+    await act(() => appRow("Original app").click());
+    expect(root.querySelector('[role="status"]')?.textContent).toBe(warning);
+    expect(ui.config).toHaveBeenCalledTimes(1);
+
+    if (resolveDraft === "Save") {
+      await act(() => button("Save for Fixture org").click());
+      await vi.waitFor(() => expect(root.textContent).not.toContain(warning));
+      expect(ui.put.mock.calls).toEqual([["org", "org_fixture", original, { message: "Unsent original" }]]);
+    } else {
+      await act(() => button("Discard changes").click());
+      expect(root.textContent).not.toContain(warning);
+      expect(ui.put).not.toHaveBeenCalled();
+    }
+    expect(appRow("Original app").getAttribute("aria-current")).toBe("true");
+    expect(ui.config.mock.calls.some(([, appId]) => appId === other)).toBe(false);
+
+    await act(() => appRow("Other app").click());
+    await vi.waitFor(() => expect(field(3)?.value).toBe("Confirmed other"));
+    expect(appRow("Other app").getAttribute("aria-current")).toBe("true");
+    await act(() => appRow("Original app").click());
+    await vi.waitFor(() => expect(field(3)?.value).toBe(confirmed));
+  });
+
   it("closes a removed project’s settings without switching to a different project", async () => {
     const appId = "dev.example.app";
     const schema = [def({ key: "message", title: "Notice", type: "text" })];

@@ -15,6 +15,13 @@ export function AppSettings() {
   const org = bare(s.org.id);
   const res = useResource(() => api.orgApps(org), [org]);
   const [appId, setAppId] = useState<string | null>(s.nav.params.app ?? null);
+  const appSwitch = useRef<(next: () => void) => void>();
+  const pickApp = (next: string, current: string) => {
+    if (next === current) return;
+    const select = () => setAppId(next);
+    if (appSwitch.current) appSwitch.current(select);
+    else select();
+  };
 
   return (
     <Page>
@@ -27,9 +34,9 @@ export function AppSettings() {
           return (
             <div style={{ display: "grid", gridTemplateColumns: "230px minmax(0,1fr)", gap: 26, alignItems: "start" }}>
               <nav aria-label="Apps with settings" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
-                {apps.map((a) => <AppRow key={a.appId} app={a} selected={a.appId === current.appId} onPick={() => setAppId(a.appId)} />)}
+                {apps.map((a) => <AppRow key={a.appId} app={a} selected={a.appId === current.appId} onPick={() => pickApp(a.appId, current.appId)} />)}
               </nav>
-              <AppEditor key={current.appId} app={current} onChanged={() => res.reload()} />
+              <AppEditor key={current.appId} app={current} appSwitch={appSwitch} onChanged={() => res.reload()} />
             </div>
           );
         }}
@@ -51,7 +58,9 @@ function AppRow({ app, selected, onPick }: { app: AppWithSettings; selected: boo
 
 // ---------------------------------------------------------------- one app
 
-function AppEditor({ app, onChanged }: { app: AppWithSettings; onChanged: () => void }) {
+function AppEditor({ app, appSwitch, onChanged }: {
+  app: AppWithSettings; appSwitch: { current: ((next: () => void) => void) | undefined }; onChanged: () => void;
+}) {
   const s = useSession();
   const org = bare(s.org.id);
   const [level, setLevel] = useState<ConfigLevel>("org");
@@ -67,15 +76,20 @@ function AppEditor({ app, onChanged }: { app: AppWithSettings; onChanged: () => 
   const targetId = level === "org" ? org : level === "workspace" ? wsId : projectId;
   const scopeKey = JSON.stringify([s.account, org, app.appId, level, targetId, level === "project" ? wsId : null]);
   const draftGuard = useRef<() => boolean>();
-  const [warning, setWarning] = useState<{ scope: string }>();
-  const selectScope = (next: () => void) => {
+  const [warning, setWarning] = useState<{ scope: string; kind: "app" | "scope" }>();
+  const selectScope = (next: () => void, kind: "app" | "scope" = "scope") => {
     if (draftGuard.current?.()) {
-      setWarning({ scope: scopeKey });
+      setWarning({ scope: scopeKey, kind });
       return;
     }
     setWarning(undefined);
     next();
   };
+  useLayoutEffect(() => {
+    const switchApp = (next: () => void) => selectScope(next, "app");
+    appSwitch.current = switchApp;
+    return () => { if (appSwitch.current === switchApp) appSwitch.current = undefined; };
+  });
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18, minWidth: 0 }}>
@@ -99,7 +113,7 @@ function AppEditor({ app, onChanged }: { app: AppWithSettings; onChanged: () => 
           )}
         </div>
       )}
-      {ready && warning?.scope === scopeKey && <p role="status">Save or discard your changes before switching settings scopes.</p>}
+      {ready && warning?.scope === scopeKey && <p role="status">Save or discard your changes before switching {warning.kind === "app" ? "apps" : "settings scopes"}.</p>}
       {!ready ? <Note>{!ws ? "Choose a workspace to see its settings."
         : projectId ? "That project is no longer available. Choose a project to see its settings." : "Choose a project to see its settings."}</Note> : (
         // keyed by scope, so a scope never shows another scope's values while it loads
