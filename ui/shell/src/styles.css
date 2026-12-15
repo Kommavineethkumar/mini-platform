@@ -689,6 +689,10 @@ body { overscroll-behavior: none; }
   .fl-host[data-plane] > iframe { background: transparent; color-scheme: inherit; }
   :root .shell .panes:has(> .pane[data-plane]) > .pane[data-plane-edge] { border-top-right-radius: var(--pane-r); border-bottom-right-radius: var(--pane-r); }
   .shell .panes:has(> .pane[data-plane]) > .grip.v[data-plane-grip]:not(:hover, :focus-visible, .on)::before { background: transparent; }
+  /* The top bar runs over both the card and the panel, so with the panel on the plane the card starts under the bar: no page-
+     coloured strip behind only part of it. The bar keeps the plane's own ink (the page's strip ink is for a strip that is gone). */
+  .shell:has(> .main .panes > .pane[data-plane])::before { top: calc(var(--safe-top) + var(--band-h)); background: var(--ground); }
+  .shell:has(> .main .panes > .pane[data-plane]) > .topband { --card-strip: initial; --card-ink: initial; --card-ink-muted: initial; }
 }
 .shell[data-stage="full-skin"] .panes { border-radius: 0; background: none; }
 /* One view on the stage (store soloPane): the band names it and carries its controls while keeping the continuous shell
