@@ -3,7 +3,7 @@ import { identityOf, labelOf } from "../core/identity";
 import { profiles } from "../profileState";
 import { signal, useSignal } from "@preact/signals";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Badge, Button, Chip, Dialog, Empty, Field, Icon, IconButton, PageHead, Pill, Segmented, Select, inShell } from "@mini/kit";
+import { Button, Chip, Dialog, Empty, Field, Icon, IconButton, PageHead, Pill, Segmented, Select, inShell } from "@mini/kit";
 import { occlude } from "../shell";
 import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkHtml, type BookmarkImport } from "../core/bookmarkImport";
 import { ImportPreviewDialog } from "./ImportPreview";
@@ -1144,4 +1144,3 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
   );
 }
 
-void Badge;
