@@ -404,7 +404,7 @@ describe("the inspector's Agents tab", () => {
     await act(() => render(<Host />, root));
     await settle();
     // The tab counts the rows the list shows.
-    expect(text('[role="tab"]').slice(0, 3)).toEqual(["Run", `Agents · ${all(".ag-inspector-body .ag-agent-row").length}`, "Plan"]);
+    expect(text('[role="tab"]').slice(0, 3)).toEqual(["Run", `Agents · ${all(".ag-inspector-body .ag-agent-row").length}`, "Changes"]);
     expect(the('[role="tab"][aria-selected="true"]').textContent).toBe("Agents · 4");
     expect(text(".ag-inspector-body .ag-agents-list > li > .ag-agent-row .ag-agent-name")).toContain("Relay");
     // The Run tab no longer lists helpers as raw job ids.
