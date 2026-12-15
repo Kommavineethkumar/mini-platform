@@ -1069,3 +1069,83 @@ it.each(["Not shared", "Awaiting response"] as const)(
     }
   },
 );
+
+it.each(["before repaint", "detached", "explicit removal"] as const)("keeps only the valid goal work-order selection across paging: %s", async when => {
+  const recipient = { id: "peer", name: "Peer team" };
+  const order = (workOrderId: string, label: string) => ({ workOrderId, label, status: "queued", recipient });
+  const first = order("earlier-order", "First checked order");
+  const fresh = order("fresh-order", "Current page order");
+  const rootPath = "portfolios/first";
+  const readPath = rootPath + "/goal-change-options?requestingWorkspaceId=requester";
+  const previewPath = rootPath + "/goal-change-preview";
+  const reply = (orders: ReturnType<typeof order>[], next: string | null) => ({
+    portfolioId: "first", requestingWorkspaceId: "requester", orders, next,
+  });
+  let finish!: () => void;
+  const held = new Promise<ReturnType<typeof reply>>(resolve => { finish = () => resolve(reply([fresh], null)); });
+  fx.readCheck.mockClear();
+  fx.saveCheck.mockClear();
+  fx.request.mockReset().mockImplementation(async (_account, method, path, body) => {
+    if (method === "GET" && path === readPath) return reply([first], "page2");
+    if (method === "GET" && path === readPath + "&after=page2") return held;
+    if (method === "POST" && path === previewPath) return {
+      portfolioId: "first", requestingWorkspaceId: "requester", proposedGoal: body.proposedGoal,
+      latestProposalRevision: 1, reviewBinding: "b".repeat(64), changesApplied: false, approvalsCarriedForward: false,
+      impact: body.workOrderIds.map((workOrderId: string) => ({ workOrderId, recipient, status: "queued",
+        disposition: "review_before_dispatch", reusableUnderProposedGoal: false })),
+    };
+    throw new Error("Preview must not record a proposal.");
+  });
+  const root = document.body.appendChild(document.createElement("div"));
+  const picker = () => root.querySelector<HTMLInputElement>('[aria-label="Work orders available to review"] input');
+  const btn = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === name);
+  const previous = () => root.querySelector<HTMLElement>('[aria-label="Selected from other pages"]');
+  const wording = "  Keep the next release goal  ";
+  const uncheck = (input: HTMLInputElement) => {
+    input.checked = false;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  try {
+    await act(() => render(<GoalChangeProposal ctx={{ account: "fixture", workspace: "fixture/requester" }}
+      portfolio="first" owner="lead" onClose={() => {}} />, root));
+    await vi.waitFor(() => expect(picker()).not.toBeNull());
+    const old = must(picker(), "initial work order");
+    const text = must(root.querySelector("textarea"), "goal draft");
+    await act(() => { text.value = wording; text.dispatchEvent(new Event("input", { bubbles: true })); old.click(); });
+    expect(old.checked).toBe(true);
+    const more = must(btn("More work orders"), "more button");
+    await act(() => {
+      more.click();
+      if (when === "before repaint") uncheck(old);
+    });
+    expect(fx.request.mock.calls).toEqual([
+      ["fixture", "GET", readPath, undefined],
+      ["fixture", "GET", readPath + "&after=page2", undefined],
+    ]);
+
+    await act(async () => { finish(); await held; });
+    await vi.waitFor(() => expect(root.textContent).toContain(fresh.label));
+    expect(old.isConnected).toBe(false);
+    if (when === "detached") await act(() => uncheck(old));
+    const earlier = previous();
+    expect(earlier?.textContent, "the last confirmed selection carries forward").toContain(first.label);
+    expect(text.value).toBe(wording);
+    if (when === "explicit removal") {
+      await act(() => must([...must(earlier).querySelectorAll("button")].find(b => b.textContent === "Remove")).click());
+      expect(previous()).toBeNull();
+    }
+    await act(() => must(picker(), "current work order").click());
+    await act(() => must(btn("Preview goal impact"), "preview").click());
+    await vi.waitFor(() => expect(root.querySelector("h4")?.textContent).toBe(wording.trim()));
+    expect(fx.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([
+      ["fixture", "POST", previewPath, {
+        proposedGoal: wording.trim(), requestingWorkspaceId: "requester",
+        workOrderIds: when === "explicit removal" ? [fresh.workOrderId] : [first.workOrderId, fresh.workOrderId],
+      }],
+    ]);
+    expect(fx.saveCheck).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => { finish(); await held; render(null, root); });
+    root.remove();
+  }
+});

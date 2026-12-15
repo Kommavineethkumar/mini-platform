@@ -27,6 +27,7 @@ const hash = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9]{64
 export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ctx; portfolio: string; owner: string; onClose: () => void }) {
   const [options, setOptions] = useState<Options>();
   const currentPage = useRef<Options>();
+  const readingOptions = useRef(false);
   const [discard, paintDiscard] = useState<symbol>();
   const discardReview = useRef<symbol>();
   const setDiscard = (review?: symbol) => { discardReview.current = review; paintDiscard(review); };
@@ -85,13 +86,18 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
   };
   const showOptions = async (after?: string) => {
     checkScope();
-    const page = await client.request<Options>("GET", `${root}/goal-change-options?requestingWorkspaceId=${encodeURIComponent(workspace)}${after ? `&after=${encodeURIComponent(after)}` : ""}`);
-    checkScope();
-    if (page?.portfolioId !== portfolio || page.requestingWorkspaceId !== workspace || !Array.isArray(page.orders)) {
-      throw new Error("Portal did not return work orders for this portfolio and workspace.");
+    readingOptions.current = true;
+    try {
+      const page = await client.request<Options>("GET", `${root}/goal-change-options?requestingWorkspaceId=${encodeURIComponent(workspace)}${after ? `&after=${encodeURIComponent(after)}` : ""}`);
+      checkScope();
+      if (page?.portfolioId !== portfolio || page.requestingWorkspaceId !== workspace || !Array.isArray(page.orders)) {
+        throw new Error("Portal did not return work orders for this portfolio and workspace.");
+      }
+      currentPage.current = page;
+      setOptions(page);
+    } finally {
+      readingOptions.current = false;
     }
-    currentPage.current = page;
-    setOptions(page);
   };
   const run = async (operation: () => Promise<void>) => {
     if (lock.current || discardReview.current || !current()) return;
@@ -286,7 +292,10 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
         {options && <ul aria-label="Work orders available to review">{options.orders.map(row => <li key={row.workOrderId}>
           <Checkbox label={`${row.label} · ${row.recipient.name} · ${row.status} · ${row.workOrderId.slice(-8)}`}
             checked={selected.some(r => r.workOrderId === row.workOrderId)} disabled={busy || !!discard}
-            onChange={on => changeSelection(row, on)} />
+            onChange={on => {
+              if (!current() || readingOptions.current || discardReview.current || activeReview.current || currentPage.current !== options) return;
+              changeSelection(row, on);
+            }} />
         </li>)}</ul>}
         {options?.next && <Button disabled={busy} onClick={() => void run(() => showOptions(options.next ?? undefined))}>More work orders</Button>}
         <Button disabled={busy} onClick={() => void run(() => showOptions())}>First work-order page</Button>
