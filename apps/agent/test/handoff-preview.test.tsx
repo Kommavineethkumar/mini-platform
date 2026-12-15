@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
+import { createMini } from "@mini/sdk";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HandoffPreview, loadHandoffPreview, runHandoffText } from "../src/ui/HandoffPreview";
@@ -12,12 +13,25 @@ const receipt = { preview: {
   completedSteps: [{ id: "read", title: "Read the release checklist" }],
   nextStep: "Draft the note", evidenceCount: 1,
 } };
+
+// Keep one request ledger in the unit fixtures while matching the Host transport boundary.
+function previewTransport(handler: (account: string, method: string, path: string) => unknown) {
+  return { request: <T,>(method: string, hostPath: string, body?: unknown, init?: RequestInit): Promise<T> => {
+    const prefix = `/api/v1/portal/${context.account}`;
+    expect(hostPath.startsWith(`${prefix}/orgs/${context.org}/handoffs/`)).toBe(true);
+    expect(method).toBe("GET");
+    expect(body).toBeUndefined();
+    expect(init).toEqual({ cache: "no-store" });
+    return handler(context.account, method, hostPath.slice(prefix.length)) as Promise<T>;
+  } };
+}
+
 const root = document.createElement("div");
 afterEach(() => render(null, root));
 it("shows only the recipient preview and hides it immediately when the project changes", async () => {
   const request = vi.fn(async () => receipt);
   let change: (() => void) | undefined;
-  const mini = { context: { ...context }, on: (_: string, fn: () => void) => { change = fn; return () => {}; }, portal: { request: request as never } };
+  const mini = { context: { ...context }, on: (_: string, fn: () => void) => { change = fn; return () => {}; }, ...previewTransport(request), portal: { request: request as never } };
   await act(async () => { render(<HandoffPreview mini={mini as never} params={id} />, root); });
   await vi.waitFor(() => expect(root.textContent).toContain("Read the release checklist"));
   expect(root.textContent).toContain("Keep it plain.");
@@ -29,12 +43,56 @@ it("shows only the recipient preview and hides it immediately when the project c
   expect(root.textContent).toContain("active project changed");
   expect(request.mock.calls).toHaveLength(1);
 });
+it("reads the exact accepted handoff over authenticated HTTPS without using or storing a cached response", async () => {
+  const origin = "https://mini.fixture.invalid";
+  const agentHost = vi.fn(async (url: string, init?: RequestInit) => {
+    const isAuthor = new Headers(init?.headers).get("Authorization") === "Bearer author-token";
+    expect(url).toBe(`${origin}/api/v1/portal/${isAuthor ? "author" : "recipient"}/orgs/org/handoffs/accepted/continuation`);
+    return isAuthor ? Response.json({ error: { code: "not_found", message: "Not the recipient" } }, { status: 404 })
+      : accessRevoked ? Response.json({ error: { code: "forbidden", message: "Shared evidence is unavailable" } }, { status: 403 })
+        : Response.json(receipt);
+  });
+  let accessRevoked = false;
+  vi.stubGlobal("WebSocket", undefined);
+  const show = async (account: string) => {
+    const client = createMini({ fetch: agentHost, bridge: { parent: null, isTop: true, listen: () => () => {} } });
+    await client.ready({ standalone: {
+      hostUrl: origin, token: `${account}-token`,
+      context: { ...context, account, workspace: `${account}/workspace` },
+      view: { id: "handoff-preview", instance: `${account}-view`, slot: "pane" },
+    } });
+    await act(() => render(<HandoffPreview mini={client} params={{ ...id, account }} />, root));
+  };
+  try {
+    await show("recipient");
+    await vi.waitFor(() => expect(root.textContent).toContain("Keep it plain."));
+    expect(root.textContent).toContain("Nothing is running.");
+    expect(root.textContent).not.toContain("Start text-only step");
+    await show("author");
+    await vi.waitFor(() => expect(root.textContent).toContain("Not the recipient"));
+    expect(root.textContent).not.toContain("Keep it plain.");
+
+    accessRevoked = true;
+    await show("recipient");
+    await vi.waitFor(() => expect(root.textContent).toContain("Shared evidence is unavailable"));
+    expect(root.textContent).toContain("Handoff preview unavailable");
+    expect(root.textContent).not.toContain("Keep it plain.");
+    expect(root.querySelector("textarea")).toBeNull();
+    expect(agentHost.mock.calls).toEqual(["recipient", "author", "recipient"].map(account => [
+      `${origin}/api/v1/portal/${account}/orgs/org/handoffs/accepted/continuation`,
+      { method: "GET", cache: "no-store", headers: { Authorization: `Bearer ${account}-token`, "X-Mini-Instance": `${account}-view` }, body: undefined },
+    ]));
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it.each([true, false])("keeps handoff Retry focus local only when it was focused (%s)", async ownsFocus => {
   let finish!: (value: typeof receipt) => void;
   const held = new Promise<typeof receipt>(resolve => { finish = resolve; });
   const request = vi.fn().mockRejectedValueOnce(new Error("Saved preview read unavailable")).mockReturnValueOnce(held);
   const catalog = vi.fn();
-  const mini = { context, on: () => () => {}, portal: { request }, model: { catalog } };
+  const mini = { context, on: () => () => {}, ...previewTransport(request), portal: { request }, model: { catalog } };
   const outside = document.body.appendChild(document.createElement("button"));
   document.body.append(root);
   try {
@@ -66,7 +124,7 @@ it.each([true, false])("keeps handoff Retry focus local only when it was focused
 
 it("will not ask Portal for a handoff from another account or accept a different receipt", async () => {
   const request = vi.fn(async () => ({ preview: { ...receipt.preview, handoffId: "another" } }));
-  const mini = { context, portal: { request: request as never } };
+  const mini = { context, ...previewTransport(request), portal: { request: request as never } };
   await expect(loadHandoffPreview(mini, { ...id, account: "sender" })).rejects.toThrow(/original project/);
   expect(request).not.toHaveBeenCalled();
   await expect(loadHandoffPreview(mini, id)).rejects.toThrow(/selected handoff/);
@@ -76,7 +134,7 @@ it("does not prepare a handoff step until its composed instruction is finished",
   const request = vi.fn(async (_account: string, method: string, _path: string, body?: { instruction: string }) =>
     method === "GET" ? receipt : { preparation: { successorId:"fixture-step", preparedAt:1, instruction:body?.instruction, state:"prepared" } });
   const run = vi.fn();
-  const mini = { context, on: () => () => {}, portal: { request: request as never }, model: { once: run } };
+  const mini = { context, on: () => () => {}, ...previewTransport(request), portal: { request: request as never }, model: { once: run } };
   await act(async () => { render(<HandoffPreview mini={mini as never} params={id} />, root); });
   await vi.waitFor(() => expect(root.querySelector("textarea")).not.toBeNull());
   const field = need(root.querySelector("textarea"), "instruction");
@@ -116,7 +174,7 @@ it.each(["confirmed", "lost"] as const)("does not resurrect a discarded saved ha
     throw new Error("Unexpected write");
   });
   const complete = vi.fn();
-  const mini = { context, on: () => () => {}, portal: { request: request as never }, model: { complete } };
+  const mini = { context, on: () => () => {}, ...previewTransport(request), portal: { request: request as never }, model: { complete } };
   const push = async (label: string) => {
     const button = [...root.querySelectorAll("button")].find((b) => b.textContent === label);
     expect(button, label).toBeDefined();
@@ -167,7 +225,7 @@ it.each(["different", "same"] as const)("keeps the private handoff draft separat
     throw Error("Unexpected write");
   });
   const complete = vi.fn();
-  const mini = { context, on: () => () => {}, portal: { request }, model: { complete } };
+  const mini = { context, on: () => () => {}, ...previewTransport(request), portal: { request }, model: { complete } };
   const button = (label: string) => need([...root.querySelectorAll("button")].find(b => b.textContent === label), label);
   await act(() => render(<HandoffPreview mini={mini as never} params={id} />, root));
   const field = await vi.waitFor(() => need(root.querySelector("textarea"), "instruction"));
@@ -206,7 +264,7 @@ it("does not repeat an unconfirmed handoff preparation before the recovery contr
     return { preparation: { ...preparation, instruction } };
   });
   const complete = vi.fn();
-  const mini = { context, on: () => () => {}, portal: { request }, model: { complete } };
+  const mini = { context, on: () => () => {}, ...previewTransport(request), portal: { request }, model: { complete } };
   const button = (label: string) => need([...root.querySelectorAll("button")].find(b => b.textContent === label), label);
   await act(() => render(<HandoffPreview mini={mini as never} params={id} />, root));
   await vi.waitFor(() => expect(root.querySelector("textarea")).not.toBeNull());
@@ -240,7 +298,7 @@ it("calls exactly one named model with no tools after the start receipt and show
     yield { type: "text", text: "A drafted paragraph." };
     yield { type: "done", stopReason: "stop" };
   });
-  const mini = { context, on: () => () => {}, portal: { request: request as never },
+  const mini = { context, on: () => () => {}, ...previewTransport(request), portal: { request: request as never },
     model: { catalog: async () => ({ textOnlyOnce: true, models: [{ id: "text-model", provider: "local", name: "Text model", kind: "openai_compatible" }, { id: "text-model", provider: "selected", name: "Text model", kind: "ollama" }, { id: "coding", provider: "agent", kind: "local_agent" }] }), complete } };
   await act(async () => { render(<HandoffPreview mini={mini as never} params={id} />, root); });
   const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label);
@@ -288,7 +346,7 @@ it.each(["start", "finish"] as const)("does not claim a handoff step never start
     yield { type: "text", text: "Fixture result" };
     yield { type: "done", stopReason: "stop" };
   });
-  const mini = { context, on: () => () => {}, portal: { request }, model: { complete, catalog: async () => ({
+  const mini = { context, on: () => () => {}, ...previewTransport(request), portal: { request }, model: { complete, catalog: async () => ({
     textOnlyOnce: true, models: [{ id: "fixture", provider: "fixture", kind: "openai_compatible" }],
   }) } };
   const click = async (label: string) => {
@@ -353,7 +411,7 @@ it.each(["start acknowledgment", "model result"] as const)(
   });
   let contextChanged: (() => void) | undefined;
   const mini = { context: { ...context }, on: (_: string, fn: () => void) => { contextChanged = fn; return () => {}; },
-    portal: { request: request as never },
+    ...previewTransport(request), portal: { request: request as never },
     model: { catalog: async () => ({ textOnlyOnce: true, models: [{ id: "local-model", provider: "local", kind: "openai_compatible" }] }), complete } };
   const push = async (label: string) => {
     const button = [...root.querySelectorAll("button")].find(b => b.textContent === label);
@@ -395,7 +453,7 @@ it("checks for either a saved result or an unconfirmed start on an older Portal 
     expect(method).toBe("GET");
     return { ...receipt, preparation: { ...preparation, state: result ? "completed" : "unconfirmed", output: result } };
   });
-  const mini = { context, on: () => () => {}, portal: { request: request as never } };
+  const mini = { context, on: () => () => {}, ...previewTransport(request), portal: { request: request as never } };
   const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent === label);
   await act(async () => { render(<HandoffPreview mini={mini as never} params={id} />, root); });
   await vi.waitFor(() => expect(button("Check for saved result")).toBeDefined());
@@ -422,7 +480,7 @@ it("keeps an unconfirmed handoff open when Keep checking beats a stale Close", a
     isClosed = true;
     return { closedAttempt };
   });
-  const mini = { context, on: () => () => {}, portal: { request } };
+  const mini = { context, on: () => () => {}, ...previewTransport(request), portal: { request } };
   const button = (label: string) => need([...root.querySelectorAll("button")].find(b => b.textContent === label), label);
   await act(() => render(<HandoffPreview mini={mini as never} params={id} />, root));
   await vi.waitFor(() => expect(root.textContent).toContain("Review closing this attempt"));
@@ -453,7 +511,7 @@ it("requires a fresh model choice after discarding and preparing a different han
   });
   const catalog = vi.fn(async () => ({ textOnlyOnce: true, models: [{ id: "text", provider: "scripted", kind: "ollama" }] }));
   const complete = vi.fn();
-  const mini = { context, on: () => () => {}, portal: { request }, model: { catalog, complete } };
+  const mini = { context, on: () => () => {}, ...previewTransport(request), portal: { request }, model: { catalog, complete } };
   const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label);
   await act(async () => { render(<HandoffPreview mini={mini as never} params={id} />, root); });
   await vi.waitFor(() => expect(button("Choose model for this step")).toBeDefined());
@@ -486,7 +544,7 @@ it("does not reuse the model choice when another accepted handoff opens in the s
   });
   const catalog = vi.fn(async () => ({ textOnlyOnce: true, models: [{ id: "text", provider: "scripted", kind: "ollama" }] }));
   const complete = vi.fn();
-  const mini = { context, on: () => () => {}, portal: { request }, model: { catalog, complete } };
+  const mini = { context, on: () => () => {}, ...previewTransport(request), portal: { request }, model: { catalog, complete } };
   const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label);
   await act(async () => { render(<HandoffPreview mini={mini as never} params={id} />, root); });
   await vi.waitFor(() => expect(button("Choose model for this step")).toBeDefined());
@@ -510,7 +568,7 @@ it("keeps unsaved instructions when checking an unconfirmed preparation finds no
     throw new Error("Preparation was not confirmed");
   });
   const complete = vi.fn();
-  const mini = { context, on: () => () => {}, portal: { request }, model: { complete } };
+  const mini = { context, on: () => () => {}, ...previewTransport(request), portal: { request }, model: { complete } };
   const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label);
   await act(async () => { render(<HandoffPreview mini={mini as never} params={id} />, root); });
   await vi.waitFor(() => expect(root.querySelector("textarea")).not.toBeNull());
@@ -539,7 +597,7 @@ it.each(["retry", "leave project"] as const)("keeps the exact private handoff in
   const mini = { context: { ...context }, on: (_: string, listener: () => void) => {
     contextChanged = listener;
     return () => {};
-  }, portal: { request }, model: { complete } };
+  }, ...previewTransport(request), portal: { request }, model: { complete } };
   const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent === label);
   const exact = "  Keep my exact words.\nIncluding the next line.  ";
   const recoverable = () => root.querySelector<HTMLTextAreaElement>('[aria-label="Your instruction (preparation unconfirmed)"]');
@@ -575,7 +633,7 @@ it("does not reload or lose the selected model when the same handoff reference i
   const request = vi.fn(async () => ({ ...receipt, preparation }));
   const catalog = vi.fn(async () => ({ textOnlyOnce: true, models: [{ id: "text", provider: "scripted", kind: "ollama" }] }));
   const complete = vi.fn();
-  const mini = { context, on: () => () => {}, portal: { request }, model: { catalog, complete } };
+  const mini = { context, on: () => () => {}, ...previewTransport(request), portal: { request }, model: { catalog, complete } };
   const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label);
   const show = (params: typeof id) => act(async () => { render(<HandoffPreview mini={mini as never} params={params} />, root); });
   await show(id);
@@ -604,7 +662,7 @@ it("lets a new handoff choose a model while the previous handoff is still loadin
   const first = new Promise<ReturnType<typeof choices>>((resolve) => { finishFirst = resolve; });
   const catalog = vi.fn().mockReturnValueOnce(first).mockResolvedValueOnce(choices("current-provider"));
   const complete = vi.fn();
-  const mini = { context, on: () => () => {}, portal: { request }, model: { catalog, complete } };
+  const mini = { context, on: () => () => {}, ...previewTransport(request), portal: { request }, model: { catalog, complete } };
   const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label);
   const show = (params: typeof id) => act(async () => { render(<HandoffPreview mini={mini as never} params={params} />, root); });
   await show(id);
@@ -628,7 +686,7 @@ it("can check again for models after an empty handoff catalogue without starting
   const catalog = vi.fn().mockResolvedValueOnce({ textOnlyOnce: true, models: [] })
     .mockResolvedValueOnce({ textOnlyOnce: true, models: [{ id: "text", provider: "ready", kind: "ollama" }] });
   const complete = vi.fn();
-  const mini = { context, on: () => () => {}, portal: { request }, model: { catalog, complete } };
+  const mini = { context, on: () => () => {}, ...previewTransport(request), portal: { request }, model: { catalog, complete } };
   const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label);
   await act(async () => { render(<HandoffPreview mini={mini as never} params={id} />, root); });
   await vi.waitFor(() => expect(button("Choose model for this step")).toBeDefined());
@@ -661,7 +719,7 @@ describe("the saved Portal record", () => {
     });
     const catalog = vi.fn(), complete = vi.fn();
     let changed: (() => void) | undefined;
-    const mini = { context: { ...context }, portal: { request }, model: { catalog, complete },
+    const mini = { context: { ...context }, ...previewTransport(request), portal: { request }, model: { catalog, complete },
       on: (_event: string, fn: () => void) => { changed = fn; return () => { if (changed === fn) changed = undefined; }; } };
     const show = async (params = id, wait = true) => {
       await act(async () => { render(<HandoffPreview mini={mini as never} params={params} />, root); });
@@ -785,7 +843,7 @@ describe("checking the selected handoff result", () => {
     });
     const catalog = vi.fn(), complete = vi.fn();
     let contextChange: (() => void) | undefined;
-    const mini = { context: { ...context }, portal: { request }, model: { catalog, complete },
+    const mini = { context: { ...context }, ...previewTransport(request), portal: { request }, model: { catalog, complete },
       on: (_event: string, fn: () => void) => { contextChange = fn; return () => { if (contextChange === fn) contextChange = undefined; }; } };
     const show = (params = id) => act(async () => { render(<HandoffPreview mini={mini as never} params={params} />, root); });
     return { request, catalog, complete, mini, show, changed: () => contextChange?.() };

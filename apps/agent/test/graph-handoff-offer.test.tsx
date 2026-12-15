@@ -600,7 +600,15 @@ it.skipIf(!binary)("recovers the real teammate offer after losing its response",
     const ready = await f.read();
     const parked = await parkGraphForHandoff(f.kv, ready, "review", "fixture-draft-live", 3, activeHandoffScope(context));
     let sent = 0;
-    const author = { context, portal: { request: async <T,>(_account: string, method: string, route: string, body?: unknown): Promise<T> => {
+    const previewRead = (account: string, request: (account: string, method: string, path: string) => Promise<unknown>) =>
+      async <T,>(method: string, hostPath: string, body?: unknown, init?: RequestInit): Promise<T> => {
+        const prefix = `/api/v1/portal/${account}`;
+        expect(hostPath.startsWith(`${prefix}/orgs/${org}/handoffs/`)).toBe(true);
+        expect(init?.cache).toBe("no-store");
+        expect(body).toBeUndefined();
+        return await request(account, method, hostPath.slice(prefix.length)) as T;
+      };
+    const author = { context, request: previewRead(context.account, (_account, method, path) => call(method, path, a.token)), portal: { request: async <T,>(_account: string, method: string, route: string, body?: unknown): Promise<T> => {
       const result = await call(method, route, a.token, body);
       if (method === "POST") { sent++; throw new Error("Lost offer response after Portal commit"); }
       return result;
@@ -641,7 +649,7 @@ it.skipIf(!binary)("recovers the real teammate offer after losing its response",
       yield { type: "text", text: "One separate checklist." };
       yield { type: "done", stopReason: "stop" };
     });
-    const recipient = { context: recipientContext, on: () => () => {}, portal: { request: request as never },
+    const recipient = { context: recipientContext, on: () => () => {}, request: previewRead(recipientContext.account, request), portal: { request: request as never },
       model: { catalog: async () => ({ textOnlyOnce: true, models: [{ id: "fixture-text", provider: "fixture-local", kind: "openai_compatible" }] }),
         complete: localModel } };
     await act(async () => { render(<HandoffPreview mini={recipient as never} params={{ ...sourceRef, account: recipientContext.account }} />, panel); });

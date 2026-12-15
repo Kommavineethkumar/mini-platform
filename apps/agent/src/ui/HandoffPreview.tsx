@@ -62,10 +62,11 @@ function closed(value: ClosedAttempt | null | undefined, expected?: string): Clo
   return { successorId: value.successorId, state: value.state, startedAt: value.startedAt, closedAt: value.closedAt };
 }
 
-export async function loadHandoffPreview(mini: Pick<Mini, "context" | "portal">, params: unknown): Promise<Received> {
+export async function loadHandoffPreview(mini: Pick<Mini, "context" | "request">, params: unknown): Promise<Received> {
   const ref = scopedRef(mini, params);
-  const r = await mini.portal.request<{ preview: Preview; preparation?: Preparation; supportsCloseUnconfirmed?: boolean; closedAttempt?: ClosedAttempt }>(
-    ref.account, "GET", path(ref));
+  // Reopening must ask Portal to recheck the recipient's current access, even through the local Host proxy.
+  const r = await mini.request<{ preview: Preview; preparation?: Preparation; supportsCloseUnconfirmed?: boolean; closedAttempt?: ClosedAttempt }>(
+    "GET", `/api/v1/portal/${encodeURIComponent(ref.account)}${path(ref)}`, undefined, { cache: "no-store" });
   scopedRef(mini, params);
   const v = r?.preview;
   if (v?.handoffId !== ref.handoffId || v.orgId !== ref.org || v.projectId !== ref.project || typeof v.task !== "string"
@@ -192,7 +193,7 @@ function PortalRecord({ step, previous, current }: {
   </div>;
 }
 
-type HandoffMini = Pick<Mini, "context" | "portal" | "on" | "model">;
+type HandoffMini = Pick<Mini, "context" | "request" | "portal" | "on" | "model">;
 
 export function HandoffPreview({ mini, params: rawParams }: { mini: HandoffMini; params: unknown }) {
   const { account, org, project, handoffId } = readRef(rawParams) ?? {};
