@@ -537,6 +537,9 @@ async fn ask_for_capability(
     req.capability = Some(cap.to_string());
     let hash = dispatch::input_hash(args);
     let req = dispatch::create_request_bound(state, req, Some(&hash))?;
+    // The card lives only as long as the call waiting on it: when the wait runs out, or the caller goes away, it is
+    // withdrawn (Expired, announced), so no live Allow card is left for a call that already failed. A no-op once answered.
+    let _withdraw = dispatch::WithdrawOnDrop::new(state, &req.id);
     let decided = dispatch::wait_request(state, &req.id, CAP_WAIT_MS).await?;
     match decided.status {
         RequestStatus::Allowed => dispatch::use_decided(state, &decided),
@@ -1625,5 +1628,38 @@ mod tests {
         }
         // `status` still says what is missing.
         assert!(call(&h.state, Actor::User, "test.desk".into(), Some(here()), desktop_gate::CAPABILITY, "status", json!({})).await.is_ok());
+    }
+
+    /// A per-use vault card lives only as long as the call waiting on it: once the caller gives up, the card is
+    /// withdrawn (Expired and announced) rather than left live for minutes after the call already failed.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_vault_ask_whose_caller_gives_up_leaves_no_live_card() {
+        let (_d, h) = host();
+        let app = InstalledApp {
+            id: "dev.test.keys".into(),
+            version: "1.0.0".into(),
+            manifest: dispatch::blank_manifest(),
+            scope: Scope { kind: mini_contract::ScopeKind::User, id: None },
+            enabled: true,
+            required: false,
+            source: "local".into(),
+            sha256: String::new(),
+            installed_at: 0,
+            dir: Default::default(),
+        };
+        h.state.store.app_upsert(&app).unwrap();
+        let mut events = h.state.events.subscribe();
+        let args = json!({ "site": "github.com" });
+        let ask = ask_for_capability(&h.state, &Actor::User, &app, "vault", "list", &args, RequestKind::Credential);
+        assert!(tokio::time::timeout(Duration::from_millis(300), ask).await.is_err(), "nobody answered, so the call still waits");
+        assert_eq!(h.state.store.request_count_pending().unwrap(), 0, "the card went with its caller");
+        let rows = h.state.store.request_list(Some(RequestStatus::Expired), 10).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].kind, RequestKind::Credential);
+        let mut announced = false;
+        while let Ok(ev) = events.try_recv() {
+            announced |= ev.kind == "request.decided" && ev.payload["request"]["id"] == rows[0].id.as_str();
+        }
+        assert!(announced, "the withdrawn card is announced so the inbox drops it");
     }
 }

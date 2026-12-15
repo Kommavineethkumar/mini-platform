@@ -2563,6 +2563,37 @@ impl Store {
         Ok(ids)
     }
 
+    /// Expire the pending capability and credential requests `app_id` itself raised (it was stopped, turned off or
+    /// removed, so the call that asked is gone); returns their ids. Install, update, agent and action requests name
+    /// the app they are about, not the one asking, so they are left alone, as is Mini's own MCP consent.
+    pub fn requests_expire_for_app(&self, app_id: &str) -> MiniResult<Vec<String>> {
+        let raw: Vec<(String, String)> = {
+            let conn = self.reader();
+            let mut st = conn
+                .prepare_cached(
+                    "SELECT id, json FROM requests WHERE status = 'pending' AND kind IN ('capability', 'credential')",
+                )
+                .map_err(db_err)?;
+            let r = st
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                .map_err(db_err)?;
+            r.collect::<Result<_, _>>().map_err(db_err)?
+        };
+        let mut ids = Vec::new();
+        for (id, json) in raw {
+            // The payload is sealed, so the asker is only known once it is opened.
+            let mut r: ApprovalRequest = self.request_value(&id, &json)?;
+            if r.app_id.as_deref() != Some(app_id) || r.capability.as_deref() == Some("mcp") {
+                continue;
+            }
+            r.status = RequestStatus::Expired;
+            if self.request_finish(&r)? {
+                ids.push(r.id);
+            }
+        }
+        Ok(ids)
+    }
+
     /// A task ended: every pending request naming it (any kind, questions included) and every allowed
     /// `allow_task` / `allow_task_site` approval for it become `expired`, in one IMMEDIATE transaction that also
     /// does the read, so no row can be decided in between. The store then refuses those approvals by itself,

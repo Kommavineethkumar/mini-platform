@@ -663,12 +663,17 @@ pub fn withdraw_request(state: &HostState, id: &str) {
 
 /// Withdraws a request when its asker goes away, answered or not (see [`withdraw_request`]).
 /// [`WithdrawOnDrop::keep`] lets a wait that ended on its own leave the request as it is.
-struct WithdrawOnDrop {
+pub(crate) struct WithdrawOnDrop {
     state: S,
     id: String,
 }
 
 impl WithdrawOnDrop {
+    /// Withdraw request `id` when this guard is dropped, unless it was answered first.
+    pub(crate) fn new(state: &S, id: &str) -> Self {
+        Self { state: state.clone(), id: id.into() }
+    }
+
     /// The asker finished waiting without going away: leave the request open for a later answer.
     fn keep(mut self) {
         self.id.clear();
@@ -1021,7 +1026,7 @@ pub fn decide_from_seen(state: &HostState, id: &str, decision: Decision, limits:
                     state.store.rule_insert(&rule)?;
                     trust::created(state, &format!("rule:{}", rule.id), &rule.action_pattern, &r);
                     state.emit(Event::new("rules.changed", json!({ "rule": rule.id })));
-                } else if let (Some(cap), Some(app)) = (&r.capability, &r.app_id) {
+                } else if let (Some(cap), Some(app), true) = (&r.capability, &r.app_id, is_installed(state, r.app_id.as_deref())) {
                     let grant = Grant {
                         id: new_id("gr"),
                         app_id: app.clone(),
@@ -1539,6 +1544,22 @@ pub fn expire_questions(state: &HostState, task: Option<&str>, app_id: Option<&s
     if let Ok(ids) = state.store.questions_expire_for(task, app_id) {
         announce_decided(state, ids);
     }
+}
+
+/// Expire the capability and credential requests an app raised itself once it is stopped, turned off or removed: the
+/// call that asked was cancelled with it, so an Allow given later would only leave a grant or ledger line nobody
+/// asked for. Waiters wake with "expired".
+pub fn expire_app_requests(state: &HostState, app_id: &str) {
+    if let Ok(ids) = state.store.requests_expire_for_app(app_id) {
+        announce_decided(state, ids);
+    }
+}
+
+/// Whether `app_id` names an installed app. An Always on a card for an app removed while the card waited writes no
+/// grant: the row would be an orphan that a later install into another scope picks up without the person seeing it in
+/// a review. Grants are only ever read for installed apps, so the pseudo ids some host parts ask under lose nothing.
+fn is_installed(state: &HostState, app_id: Option<&str>) -> bool {
+    app_id.is_some_and(|a| state.store.apps_by_id(a).is_ok_and(|v| !v.is_empty()))
 }
 
 /// An agent connection request that lapsed or was withdrawn can never be answered, so the agent row it
@@ -3224,5 +3245,67 @@ mod tests {
         let (withdrawn, withdrawn_agent) = connect_request(state, "Withdrawn");
         withdraw_request(state, &withdrawn.id);
         assert!(state.store.agent_get(&withdrawn_agent).unwrap().is_none());
+    }
+
+    fn app_cap_request(state: &HostState, app_id: &str) -> ApprovalRequest {
+        let asker = Actor::App { app_id: app_id.into() };
+        let mut r = new_request(
+            RequestKind::Capability,
+            &asker,
+            Some(app_id),
+            Some("cap:host.fs.write"),
+            Some("host.fs"),
+            "Write a file".into(),
+            json!({ "op": "write" }),
+            Risk::Medium,
+            None,
+        );
+        r.capability = Some("host.fs".into());
+        state.store.request_insert(&r).unwrap();
+        r
+    }
+
+    fn app_grants(state: &HostState, app_id: &str) -> usize {
+        state.store.grant_list(None).unwrap().iter().filter(|g| g.app_id == app_id && g.granted_by == GRANTED_BY_REQUEST).count()
+    }
+
+    #[test]
+    fn an_always_for_an_installed_app_writes_its_grant() {
+        let (_d, h) = host();
+        let st = &h.state;
+        st.store.app_upsert(&app("com.acme.files", &[], user(), "file", true)).unwrap();
+        let r = app_cap_request(st, "com.acme.files");
+        decide(st, &r.id, Decision::AllowAlways, None, None).unwrap();
+        assert_eq!(app_grants(st, "com.acme.files"), 1);
+    }
+
+    #[test]
+    fn an_always_for_an_app_removed_while_its_card_waited_writes_no_grant() {
+        // The card outlived its app (a request raised just before uninstall). Its Always is still an answer, but the
+        // grant would be an orphan that a later install in another scope inherits without a review.
+        let (_d, h) = host();
+        let st = &h.state;
+        let r = app_cap_request(st, "com.acme.gone");
+        decide(st, &r.id, Decision::AllowAlways, None, None).unwrap();
+        assert_eq!(app_grants(st, "com.acme.gone"), 0);
+        assert_eq!(st.store.request_get(&r.id).unwrap().unwrap().status, RequestStatus::Allowed);
+        assert!(st.store.rule_list().unwrap().is_empty(), "an app's Always never turns into a rule");
+    }
+
+    #[test]
+    fn expiring_an_apps_requests_closes_and_announces_its_cards_only() {
+        let (_d, h) = host();
+        let st = &h.state;
+        let mine = app_cap_request(st, "com.acme.stop");
+        let other = app_cap_request(st, "com.acme.keep");
+        let mut events = st.events.subscribe();
+        expire_app_requests(st, "com.acme.stop");
+        assert_eq!(st.store.request_get(&mine.id).unwrap().unwrap().status, RequestStatus::Expired);
+        assert_eq!(st.store.request_get(&other.id).unwrap().unwrap().status, RequestStatus::Pending);
+        let mut announced = false;
+        while let Ok(ev) = events.try_recv() {
+            announced |= ev.kind == "request.decided" && ev.payload["request"]["id"] == mine.id.as_str();
+        }
+        assert!(announced, "the inbox is told the card is gone");
     }
 }

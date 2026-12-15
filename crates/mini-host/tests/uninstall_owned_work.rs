@@ -1074,3 +1074,79 @@ async fn uninstall_with_purge_forgets_schedules_and_keeping_data_keeps_them() {
     }
     host.stop().await.unwrap();
 }
+
+// ---------------------------------------------------------------- the app's own pending asks
+
+const ASKER: &str = "dev.test.asker";
+
+/// An app that declares the per-use `vault`, so each use raises a credential card.
+fn asker_pkg(dir: &Path) -> PathBuf {
+    let manifest = json!({
+        "schema": "mini.app/v1", "id": ASKER, "name": ASKER, "version": "0.1.0",
+        "publisher": {"id": "test", "name": "Test"},
+        "entry": {"ui": "ui/index.html", "worker": "worker.js"},
+        "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+        "capabilities": [{"id": "storage.kv"}, {"id": "vault", "reason": "Fill logins"}]
+    });
+    build_pkg(dir, "asker", &[("manifest.json", manifest.to_string()), ("ui/index.html", "<p>t</p>".into()), ("worker.js", "export default {}".into())])
+}
+
+/// Starts a vault call for the app (it waits on a card) and returns the call and the card's id.
+async fn raise_card(base: &str, shell: &str) -> (tokio::task::JoinHandle<(u16, Value)>, String) {
+    let (_, r) = call("POST", format!("{base}/api/v1/apps/{ASKER}/token"), shell.into(), json!({ "instance": "i1" })).await;
+    let tk = r["token"].as_str().unwrap_or_else(|| panic!("no token: {r}")).to_string();
+    let waiting = tokio::spawn(call("POST", format!("{base}/api/v1/cap/vault/list"), tk, json!({ "site": "github.com" })));
+    for _ in 0..100 {
+        let (_, list) = call("GET", format!("{base}/api/v1/requests?status=pending"), shell.into(), json!({})).await;
+        let card = list.as_array().into_iter().flatten().find(|r| r["appId"] == ASKER && r["kind"] == "credential");
+        if let Some(card) = card {
+            return (waiting, card["id"].as_str().unwrap().to_string());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the vault call raised no card");
+}
+
+async fn assert_card_expired(base: &str, shell: &str, waiting: tokio::task::JoinHandle<(u16, Value)>, card: &str, how: &str) {
+    let (st, r) = tokio::time::timeout(Duration::from_secs(10), waiting).await.unwrap_or_else(|_| panic!("{how}: the call still waits")).unwrap();
+    assert_ne!(st, 200, "{how}: {r}");
+    let (_, row) = call("GET", format!("{base}/api/v1/requests/{card}"), shell.into(), json!({})).await;
+    assert_eq!(row["status"], "expired", "{how}: {row}");
+    // A late Always on the closed card changes nothing and leaves no grant for the app.
+    let (st, _) = call("POST", format!("{base}/api/v1/requests/{card}/decide"), shell.into(), json!({ "decision": "allow_always" })).await;
+    assert_ne!(st, 200, "{how}: a closed card takes no answer");
+    let (_, grants) = call("GET", format!("{base}/api/v1/grants"), shell.into(), json!({})).await;
+    let leftover = grants.as_array().into_iter().flatten().any(|g| g["appId"] == ASKER && g["grantedBy"] == "request");
+    assert!(!leftover, "{how}: {grants}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stop_disable_and_uninstall_expire_the_apps_pending_cards() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, base, shell) = start_host(dir.path()).await;
+    let pkg = asker_pkg(&dir.path().join("pkgs"));
+    let (st, r) = call("POST", format!("{base}/api/v1/apps/install"), shell.clone(), json!({ "source": { "kind": "file", "path": pkg }, "scope": {"kind": "user"} })).await;
+    assert_eq!(st, 200, "{r}");
+    if r["status"] == "review" {
+        let (st, r) = call("POST", format!("{base}/api/v1/apps/install/confirm"), shell.clone(), json!({ "reviewId": r["review"]["id"], "grants": ["vault"] })).await;
+        assert_eq!(st, 200, "{r}");
+    }
+
+    let (waiting, card) = raise_card(&base, &shell).await;
+    let (st, r) = call("POST", format!("{base}/api/v1/apps/{ASKER}/stop"), shell.clone(), json!({})).await;
+    assert_eq!(st, 200, "{r}");
+    assert_card_expired(&base, &shell, waiting, &card, "stop").await;
+
+    let (waiting, card) = raise_card(&base, &shell).await;
+    let (st, r) = call("POST", format!("{base}/api/v1/apps/{ASKER}/disable"), shell.clone(), json!({})).await;
+    assert_eq!(st, 200, "{r}");
+    assert_card_expired(&base, &shell, waiting, &card, "disable").await;
+    let (st, r) = call("POST", format!("{base}/api/v1/apps/{ASKER}/enable"), shell.clone(), json!({})).await;
+    assert_eq!(st, 200, "{r}");
+
+    let (waiting, card) = raise_card(&base, &shell).await;
+    let (st, r) = call("DELETE", format!("{base}/api/v1/apps/{ASKER}"), shell.clone(), json!({})).await;
+    assert_eq!(st, 200, "{r}");
+    assert_card_expired(&base, &shell, waiting, &card, "uninstall").await;
+    host.stop().await.unwrap();
+}

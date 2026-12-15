@@ -1865,6 +1865,8 @@ pub(crate) fn stop_owned_work(state: &HostState, id: &str, name: &str, mode: Swe
     forget_sessions(state, id);
     // Questions its runs asked can no longer be answered into a run that is gone.
     crate::dispatch::expire_questions(state, None, Some(id));
+    // Its own capability and credential asks belonged to calls that were just cancelled: nobody waits for them now.
+    crate::dispatch::expire_app_requests(state, id);
     state.emit(Event::new("island", json!({ "appId": id, "state": "rest", "text": "", "progress": null })).for_app(id));
     state.emit(Event::new("apps.changed", json!({ "appId": id, "change": "stopped" })));
     state.log(
