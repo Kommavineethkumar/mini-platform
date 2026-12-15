@@ -409,3 +409,4 @@ body {
 @media not ((forced-colors: active) or (prefers-contrast: more)) {
   :where(:root[data-look]:not([data-contrast="more"])) .sec-btn:hover { background: var(--sel-strong); }
 }
+.boot-error { margin: var(--sp-6); color: var(--muted); max-width: 420px; }
