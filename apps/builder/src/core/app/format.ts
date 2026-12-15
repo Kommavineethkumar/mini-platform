@@ -105,6 +105,19 @@ export function parseBlocks(text: string): { blocks: EditBlock[] } | { code: For
   return { blocks };
 }
 
+/** The reply with every SEARCH/REPLACE block (markers included) removed; CRLF becomes LF. */
+export function withoutBlocks(text: string): string {
+  const kept: string[] = [];
+  let inBlock = false;
+  for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
+    const marker = line.trim();
+    if (!inBlock && SEARCH_LINE.test(marker)) inBlock = true;
+    else if (inBlock && REPLACE_LINE.test(marker)) inBlock = false;
+    else if (!inBlock) kept.push(line);
+  }
+  return kept.join("\n");
+}
+
 function afterThinking(text: string): string {
   const close = text.lastIndexOf("</think>");
   return close < 0 ? text : text.slice(close + "</think>".length);
