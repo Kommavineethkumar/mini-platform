@@ -273,12 +273,17 @@ export function panesCustomsNote(stop: Pick<CustomsStop, "room" | "roomName" | "
 // page opened with no tab named opens one of the run's own, and any other call that names no tab is not sent while some
 // Room this run is walled from holds a Browser tab (or the record cannot be read). Nothing here widens what a call reaches.
 
-/** The Browser's actions that pick "the agent's latest tab" when the call names none. */
+/**
+ * The Browser's actions that pick "the agent's latest tab" when the call names none: every Browser action whose `tabId` is
+ * optional (a test reads the Browser's manifest to keep this list whole). Agent storage is the site of that tab, so its four
+ * actions belong here: left out, a run walled from a Room could read or write the storage of the site a tab in another Room is on.
+ */
 export const LATEST_TAB_ACTIONS: ReadonlySet<string> = new Set([
   "browser.navigate.v1", "browser.read.v1", "browser.page.compare.v1", "browser.click.v1", "browser.type.v1",
   "browser.screenshot.v1", "browser.check_url.v1", "browser.snapshot.v1", "browser.fill.v1", "browser.press.v1",
   "browser.select.v1", "browser.hover.v1", "browser.scroll.v1", "browser.wait_for.v1", "browser.console.v1",
   "browser.network.v1",
+  "browser.agent_storage.get.v1", "browser.agent_storage.set.v1", "browser.agent_storage.remove.v1", "browser.agent_storage.list.v1",
 ]);
 /** Of those, the ones that can open a tab of their own instead (`newTab: true`). */
 const OPENS_TAB: ReadonlySet<string> = new Set(["browser.navigate.v1", "browser.check_url.v1"]);

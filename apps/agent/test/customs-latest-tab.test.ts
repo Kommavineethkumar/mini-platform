@@ -3,6 +3,7 @@
 // result does not say which tab it was, so walling the output came too late. Now, in a Room or the hallway, a call that
 // names no tab opens the run's own (navigate, check_url) or is not sent, and the run's own tab is checked again once the
 // guard fills it in, so a tab the person moved into Client Atlas is not reached from Client Birch.
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { LATEST_TAB_ACTIONS, PANES_BROWSER, PANES_KEY, UNKNOWN_PANES_ROOM, notePanes, readPaneRooms, scopedTabCheck, walledTabsFor } from "../src/core/customs-panes";
 import { runTurn } from "../src/core/loop";
@@ -34,6 +35,8 @@ function platform() {
     actions: [
       browserAction("browser.navigate.v1", "external", true), browserAction("browser.read.v1"), browserAction("browser.screenshot.v1"),
       browserAction("browser.click.v1", "external"), browserAction("browser.check_url.v1", "none", true),
+      browserAction("browser.agent_storage.get.v1"), browserAction("browser.agent_storage.set.v1", "local"),
+      browserAction("browser.agent_storage.remove.v1", "local"), browserAction("browser.agent_storage.list.v1"),
     ],
     invoke: async (a, input) => {
       const i = (input ?? {}) as { tabId?: string; newTab?: boolean; url?: string };
@@ -52,6 +55,24 @@ function platform() {
   });
   return { p, tabs };
 }
+
+/** The Browser's own manifest: which of its actions take an optional `tabId`, so the list cannot fall behind it. */
+const BROWSER_MANIFEST = JSON.parse(readFileSync(new URL("../../browser/manifest.json", import.meta.url), "utf8")) as {
+  actions: { id: string; input?: { properties?: Record<string, unknown>; required?: string[] } }[];
+};
+const optionalTabActions = BROWSER_MANIFEST.actions.filter((a) => a.input?.properties && "tabId" in a.input.properties && !a.input.required?.includes("tabId")).map((a) => a.id);
+
+describe("the list of actions that reach the agent's latest tab", () => {
+  it("holds every Browser action whose tabId is optional, and nothing the Browser does not have", () => {
+    expect(optionalTabActions.length).toBeGreaterThan(16);
+    expect(optionalTabActions.filter((id) => !LATEST_TAB_ACTIONS.has(id))).toEqual([]);
+    expect([...LATEST_TAB_ACTIONS].filter((id) => !optionalTabActions.includes(id))).toEqual([]);
+  });
+
+  it("includes the four agent storage actions, which act on the site of that tab", () => {
+    for (const id of ["get", "set", "remove", "list"]) expect(LATEST_TAB_ACTIONS.has(`browser.agent_storage.${id}.v1`), id).toBe(true);
+  });
+});
 
 describe("the tab a call reaches without naming one (pure)", () => {
   it("opens the run's own tab, refuses a call naming none, and stops the run's tab once it is in another Room", async () => {
@@ -108,6 +129,28 @@ describe("the tab a call reaches without naming one, in a run", () => {
     // No Room is known for a call that named no tab, so no chip offers to ask anywhere, and nothing of the call is kept.
     expect(kept.every((s) => !s.customs && JSON.stringify(s.input) === "{}")).toBe(true);
     expect(JSON.stringify(r.run.steps)).not.toContain("#renew");
+  });
+
+  it("never reads or writes agent storage through the Atlas portal's tab from a Birch run, and uses the run's own tab once it has one", async () => {
+    const { p } = platform();
+    await notePanes(p.store, SHELL_ROOM);
+    p.script.push(
+      [tool("g1", "browser__agent_storage__get__v1", { key: "plan" }), done("tool_use")],
+      [tool("s1", "browser__agent_storage__set__v1", { key: "plan", value: { renews: "1 June" } }), done("tool_use")],
+      [tool("r1", "browser__agent_storage__remove__v1", { all: true }), done("tool_use")],
+      [tool("l1", "browser__agent_storage__list__v1", {}), done("tool_use")],
+      [tool("n1", "browser__navigate__v1", { url: "https://birch.example/quotes" }), done("tool_use")],
+      [tool("l2", "browser__agent_storage__list__v1", {}), done("tool_use")],
+      [text("Listed."), done()],
+    );
+    const r = await runTurn(p, { text: "Keep a note of Birch's quote", options: opts(inBirch) });
+    // The four calls that named no tab were never sent; the page opened in the run's own tab, and the next list went to it.
+    expect(p.invocations.map((x) => x.action)).toEqual(["browser.navigate.v1", "browser.agent_storage.list.v1"]);
+    expect(p.invocations[0].input).toMatchObject({ newTab: true });
+    expect(p.invocations[1].input).toMatchObject({ tabId: "t_new1" });
+    expect(sent(p)).toContain("This call names no tab, and tabs the person put in another room are walled from this run");
+    expect(r.run.steps.filter((s) => s.summary === "Kept at the border")).toHaveLength(4);
+    expect(JSON.stringify(r.run.steps)).not.toContain("1 June");
   });
 
   it("stops the run's own tab once the person moves it into Atlas, with the chip for Atlas", async () => {
