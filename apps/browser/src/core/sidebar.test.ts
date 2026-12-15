@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkEntryKin } from "@mini/types";
 import { buildEntries, CommandError, diffEntries, fitActions, planAction, planCommand, tabActions, tabToEntry, wakeEntries, CLOSE_GROUP_ACTION, MAX_ACTIONS, MAX_ENTRIES, TIDY_ACTION } from "./sidebar";
+import { MAX_GROUP_NAME } from "./groupName";
 import { markdownLink } from "./tabsMarkdown";
 import { COPY_LINKS_GROUP, COPY_LINKS_WINDOW } from "./tabLinks";
 import { emptyTabs, restoreTabs, tabsReducer as r } from "./tabs";
@@ -194,6 +195,18 @@ describe("sidebar commands", () => {
     expect(() => planCommand(base(), "sidebar.move", { id: "p", groupId: "g1" }, env)).toThrowError(expect.objectContaining({ code: "conflict" }));
   });
 
+  it("Add to new group names the group after the tab site", () => {
+    expect(planCommand(base(), "sidebar.action", { id: "a", action: "group:new" }, env).actions[0]).toMatchObject({ type: "createGroup", name: "A", tabId: "a" });
+  });
+  it("Add to new group avoids an existing name", () => {
+    const s = apply(base(), { type: "createGroup", id: "g1", name: "A", tabId: "a" }, { type: "open", id: "c", url: "https://a.example/more", now: 4 });
+    expect(planCommand(s, "sidebar.action", { id: "c", action: "group:new" }, env).actions[0]).toMatchObject({ type: "createGroup", name: "A 2", tabId: "c" });
+  });
+  it("Add to new group on an agent tab falls back to Group N", () => {
+    const s = apply(base(), { type: "open", id: "ag", url: "https://agent.example/", agent: true, now: 4, activate: false } as TabAction);
+    expect(planCommand(s, "sidebar.action", { id: "ag", action: "group:new" }, env).actions[0]).toMatchObject({ type: "createGroup", name: "Group 1", tabId: "ag" });
+  });
+
   describe("move (groups and order)", () => {
     const run = (s: TabsState, args: unknown) => apply(s, ...planCommand(s, "sidebar.move", args, env).actions);
     it("into an existing group", () => {
@@ -204,8 +217,32 @@ describe("sidebar commands", () => {
     });
     it("into a group that does not exist yet makes the group (Stacks drops a tab on a new pile)", () => {
       const s = run(base(), { id: "b", groupId: "pile_9" });
-      expect(s.groups).toEqual([expect.objectContaining({ id: "pile_9", name: "Group", collapsed: false })]);
+      expect(s.groups).toEqual([expect.objectContaining({ id: "pile_9", name: "B", collapsed: false })]);
       expect(s.tabs.find((t) => t.id === "b")!.group).toBe("pile_9");
+    });
+    it("moving into a missing group names it from the tab", () => {
+      expect(planCommand(base(), "sidebar.move", { id: "b", groupId: "pile_9" }, env).actions[0]).toMatchObject({ type: "moveTo", groupId: "pile_9", name: "B" });
+    });
+    it("moving into an existing group adds no name", () => {
+      const s = apply(base(), { type: "createGroup", id: "g1", name: "Research", tabId: "a" });
+      expect(planCommand(s, "sidebar.move", { id: "b", groupId: "g1" }, env).actions[0]).not.toHaveProperty("name");
+    });
+    it("the same moveTo action replayed on two bases gives the same group name", () => {
+      const [action] = planCommand(base(), "sidebar.move", { id: "b", groupId: "pile_9" }, env).actions;
+      if (!action) throw new Error("expected a planned action");
+      const other = apply(base(), { type: "createGroup", id: "g1", name: "B", tabId: "a" });
+      expect(apply(base(), action).groups.map((g) => g.name)).toEqual(["B"]);
+      expect(apply(other, action).groups.map((g) => g.name)).toEqual(["B", "B"]);
+    });
+    it("a moveTo into a missing group with a blank name makes a group called Group", () => {
+      const s = apply(base(), { type: "moveTo", id: "b", groupId: "pile_9", name: "   " });
+      expect(s.groups.map((g) => g.name)).toEqual(["Group"]);
+    });
+    it("a moveTo into a missing group cuts an over-long name to the limit, with no trailing space", () => {
+      const long = apply(base(), { type: "moveTo", id: "b", groupId: "pile_9", name: "x".repeat(100) });
+      expect(long.groups.map((g) => g.name)).toEqual(["x".repeat(MAX_GROUP_NAME)]);
+      const spaced = apply(base(), { type: "moveTo", id: "b", groupId: "pile_9", name: `${"x".repeat(MAX_GROUP_NAME - 1)} tail` });
+      expect(spaced.groups.map((g) => g.name)).toEqual(["x".repeat(MAX_GROUP_NAME - 1)]);
     });
     it("groupId null takes the tab out; a pinned tab joining a group is unpinned", () => {
       let s = apply(base(), { type: "createGroup", id: "g1", name: "R", tabId: "a" });

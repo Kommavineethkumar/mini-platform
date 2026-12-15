@@ -7,6 +7,7 @@ import { getSingleReplace, MAX_TAB_NAME, tabName, tabSummary, type TabAction } f
 import type { Group, Tab, TabsState } from "./types";
 import { engineActions, shortName, type EngineMenuCtx } from "../engines/model";
 import { hostOf, isWebUrl, pageTitle } from "./url";
+import { suggestGroupName } from "./groupName";
 import { canMarkdownLink } from "./tabsMarkdown";
 import { COPY_LINKS_GROUP, COPY_LINKS_WINDOW, copyLinkFlags, copyRowsOf, linksOf, linksText, type CopyLinkFlags, type CopyLinkRows } from "./tabLinks";
 import { UNDO_PLACE, atPlace, canAddPlace, canRestorePlace, canTakeBackPlace, hasSpot, isAway, isMoved, morePlaceNames, morePlaces, placeName, type Spot } from "./place";
@@ -1065,6 +1066,7 @@ export function planCommand(s: TabsState, name: string, args: unknown, env: Plan
         else {
           act.groupId = str(a.groupId, "groupId", 120);
           if (t.private) throw new CommandError("conflict", "Private tabs stay out of groups.");
+          if (!s.groups.some((g) => g.id === act.groupId)) act.name = suggestGroupName(t, s.groups.map((g) => g.name));
         }
       }
       if (a.order !== undefined) {
@@ -1228,7 +1230,7 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
   if (action.startsWith("group:")) {
     if (t.private) throw new CommandError("conflict", "Private tabs stay out of groups.");
     const g = action.slice(6);
-    if (g === "new") { const id = env.uid("g"); return one({ type: "createGroup", id, name: `Group ${s.groups.length + 1}`, tabId: t.id }); }
+    if (g === "new") { const id = env.uid("g"); return one({ type: "createGroup", id, name: suggestGroupName(t, s.groups.map((g) => g.name)), tabId: t.id }); }
     if (g === "none") return one({ type: "moveTo", id: t.id, groupId: null });
     if (!s.groups.some((x) => x.id === g)) throw new CommandError("not_found", "That group no longer exists.");
     return one({ type: "setGroup", id: t.id, group: g });

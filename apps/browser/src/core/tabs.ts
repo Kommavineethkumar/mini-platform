@@ -4,6 +4,7 @@
 import { addPlace, dropStaleGiven, forgetPlace, forgetSpot, givePlace, isGivenPlace, isGonePlace, isMorePlaces, isSpot, keepSpot, markMoved, markPlaceMoved, matchesPrimarySpot, rehome, restorePlace, settleHome, settleHomes, takeBackPlace, type PrimarySpotReview, type Spot } from "./place";
 import { GROUP_COLORS, type Group, type Tab, type TabsState } from "./types";
 import { historyTitle } from "./history";
+import { MAX_GROUP_NAME } from "./groupName";
 import { isFoundBy } from "./kinFound";
 import { isOpenedBy } from "./kinOpened";
 
@@ -386,7 +387,7 @@ export type TabAction =
   | { type: "unsnooze"; id: string; now: number; expected?: SnoozeReview }
   | { type: "wakeDue"; now: number }
   /** Sidebar drag: `groupId` string = into that group (made when missing), null = out of any group, undefined = unchanged; `order` = index in the tab list. */
-  | { type: "moveTo"; id: string; groupId?: string | null; order?: number; now?: number }
+  | { type: "moveTo"; id: string; groupId?: string | null; order?: number; name?: string; now?: number }
   | { type: "closePrivate" }
   | { type: "openMany"; items: readonly { id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; sleeping?: boolean; now: number }[]; activateLast?: boolean }
   | { type: "replace"; state: TabsState };
@@ -912,7 +913,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       if (a.groupId !== undefined) {
         if (a.groupId === null) moved = { ...t, group: null };
         else {
-          if (!groups.some((g) => g.id === a.groupId)) groups = [...groups, { id: a.groupId, name: "Group", color: nth(GROUP_COLORS, groups.length % GROUP_COLORS.length), collapsed: false }];
+          if (!groups.some((g) => g.id === a.groupId)) groups = [...groups, { id: a.groupId, name: a.name?.trim().slice(0, MAX_GROUP_NAME).trimEnd() || "Group", color: nth(GROUP_COLORS, groups.length % GROUP_COLORS.length), collapsed: false }];
           moved = { ...t, group: a.groupId, pinned: false };
         }
       }
