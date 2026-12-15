@@ -530,7 +530,8 @@ describe("controller review steps (Prompt 35)", () => {
     expect(h.state.contextReview).toBeUndefined();
   });
 
-  it.each(["same context", "changed context"] as const)("retries a failed saved Agent context check without writing or launching: %s", async outcome => {
+  it.each(["same context", "changed context", "changed scope"] as const)(
+    "P3833 retries a failed saved Agent context check without writing or launching: %s", async outcome => {
     const body = { current: "ALPHA-RULES" };
     const p = agentsHost(body);
     const { h, sent } = fakeHost(p, conv, [brief]);
@@ -551,6 +552,9 @@ describe("controller review steps (Prompt 35)", () => {
     expect(failed.error).toContain("Fixture context check unavailable");
     await act(show);
     const retry = control("Retry saved context check");
+    const region = need(root.querySelector<HTMLElement>('[aria-label="Context review: what this run will read"]'), "context review region");
+    const ownsFocus = outcome !== "changed context";
+    const outside = document.body.appendChild(document.createElement("button"));
     expect(control("Launch").disabled).toBe(true);
     expect(root.querySelector('[aria-label="Items"]')).toBeNull();
     const save = vi.spyOn(p.store, "set");
@@ -559,16 +563,20 @@ describe("controller review steps (Prompt 35)", () => {
     const held = new Promise<void>(resolve => { release = resolve; });
     const tools = vi.spyOn(p, "listTools").mockImplementationOnce(async () => { await held; return p.actions; });
     if (outcome === "changed context") body.current = "NEW-RULES";
+    if (outcome === "changed scope") h.set({ conv: { ...conv, projectId: "beta" } });
     try {
-      await act(() => { retry.click(); retry.click(); });
+      await act(() => { (ownsFocus ? retry : outside).focus(); retry.click(); retry.click(); });
+      expect(document.activeElement, "the saved context check must keep the focus owner in the review").toBe(ownsFocus ? region : outside);
       await vi.waitFor(() => expect(tools).toHaveBeenCalledTimes(1));
       expect(root.textContent).toContain("Checking saved context…");
       expect(control("Launch").disabled).toBe(true);
       expect(h.state.contextReview).toBe(failed);
       expect(sent).toEqual([]);
-    } finally { release(); }
-    await vi.waitFor(() => expect(h.state.contextReview?.recheck?.clean).toBe(outcome === "same context"));
-    await act(show);
+      await act(async () => { release(); await held; });
+      await vi.waitFor(() => expect(h.state.contextReview?.recheck?.clean).toBe(outcome === "same context"));
+      await act(show);
+      expect(document.activeElement).toBe(ownsFocus ? region : outside);
+    } finally { release(); outside.remove(); }
     const recovered = need(h.state.contextReview, "recovered review");
     expect(recovered.text).toBe(original.text);
     expect(recovered.attachments).toEqual([brief]);
@@ -577,11 +585,50 @@ describe("controller review steps (Prompt 35)", () => {
     expect(save).not.toHaveBeenCalled();
     expect(swap).not.toHaveBeenCalled();
     expect(sent).toEqual([]);
-    expect(control("Launch").disabled).toBe(outcome === "changed context");
+    expect(control("Launch").disabled).toBe(outcome !== "same context");
+    expect(recovered.recheck?.scopeChanged).toBe(outcome === "changed scope");
+    if (outcome === "changed scope") expect(root.textContent).toContain("different project than when you reviewed it");
     if (outcome === "changed context") {
       expect(root.textContent).toContain("Changed since review");
       expect(control("Review again").disabled).toBe(false);
     }
+  });
+
+  it("P3833 keeps a failed Retry in its saved context review without pulling focus back on a later error", async () => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h, sent } = fakeHost(p, conv, [brief]);
+    let pending: Promise<void> | undefined;
+    const c = { refreshReview: (expected?: ContextReviewState) => (pending = reviews.refreshReview(h, expected)) };
+    const show = () => render(<ContextReviewPanel c={c as never} s={h.state} />, root);
+    const control = (label: string) => need([...root.querySelectorAll("button")].find(b => b.textContent === label), label);
+    const options = vi.spyOn(h, "runOptions");
+    await reviews.openReview(h, "A saved private request");
+    h.set({ contextReview: undefined });
+    options.mockImplementationOnce(() => { throw Error("Initial fixture read unavailable"); });
+    await reviews.restoreReview(h, conv.id);
+    await act(show);
+
+    const region = need(root.querySelector<HTMLElement>('[aria-label="Context review: what this run will read"]'), "context review region");
+    const retry = control("Retry saved context check");
+    const outside = document.body.appendChild(document.createElement("button"));
+    const save = vi.spyOn(p.store, "set"), swap = vi.spyOn(p.store, "compareExchange");
+    options.mockImplementationOnce(() => { throw Error("Retry fixture read unavailable"); });
+    try {
+      await act(() => {
+        retry.focus();
+        retry.click();
+        expect(document.activeElement, "the saved context check must keep the focus owner in the review").toBe(region);
+        outside.focus();
+      });
+      await act(async () => { await pending; show(); });
+      expect(root.textContent).toContain("Retry fixture read unavailable");
+      expect(document.activeElement).toBe(outside);
+      expect(control("Retry saved context check").disabled).toBe(false);
+      expect(control("Launch").disabled).toBe(true);
+      expect(save).not.toHaveBeenCalled();
+      expect(swap).not.toHaveBeenCalled();
+      expect(sent).toEqual([]);
+    } finally { await pending; outside.remove(); }
   });
 
   it.each(["edit", "refresh"] as const)("does not start another launch by trying to %s the same context review while Launch is pending", async (action) => {

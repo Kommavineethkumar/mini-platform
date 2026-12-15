@@ -142,10 +142,13 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
   const [sending, setSending] = useState<UiState["contextReview"]>();
   const refreshing = useRef<UiState["contextReview"]>();
   const [checking, setChecking] = useState<UiState["contextReview"]>();
+  const reviewRegion = useRef<HTMLElement>(null);
   if (!r) return null;
-  const refresh = async () => {
+  const refresh = async (from?: EventTarget | null) => {
     if (refreshing.current === r) return;
     refreshing.current = r;
+    const region = reviewRegion.current;
+    if (from instanceof HTMLButtonElement && region?.contains(from) && from.ownerDocument.activeElement === from) region.focus({ preventScroll: true });
     setChecking(r);
     try { await c.refreshReview(r); }
     finally {
@@ -172,7 +175,7 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
   const sum = runSummary(r);
   const { kept, stale } = sum;
   return (
-    <section id={REVIEW_REGION_ID} tabIndex={-1} role="region" aria-label="Context review: what this run will read" class="ag-context-review"
+    <section ref={reviewRegion} id={REVIEW_REGION_ID} tabIndex={-1} role="region" aria-label="Context review: what this run will read" class="ag-context-review"
       style={{ border: "1px solid var(--line)", borderRadius: "var(--r-xl)", padding: "var(--sp-25) var(--sp-3)", margin: "0 0 var(--sp-2)", background: "var(--raised)" }}>
       <header style={{ display: "flex", gap: "var(--sp-2)", alignItems: "baseline", flexWrap: "wrap" }}>
         <strong>{r.savedCheckFailed ? "Saved context review" : "What this run will read"}</strong>
@@ -204,7 +207,7 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
       <footer style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)", flexWrap: "wrap" }}>
         <Button size="sm" kind="primary" disabled={!!r.error || stale || launching || uncertain} title={stale ? "Things changed since the review. Review again first." : undefined} onClick={() => void launch()}>Launch</Button>
         {r.savedCheckFailed
-          ? <Button size="sm" disabled={checking === r} onClick={() => void refresh()}>Retry saved context check</Button>
+          ? <Button size="sm" disabled={checking === r} onClick={e => void refresh(e.currentTarget)}>Retry saved context check</Button>
           : stale && <Button size="sm" disabled={checking === r || launching || uncertain} onClick={() => void refresh()}>Review again</Button>}
         <Button size="sm" kind="ghost" disabled={launching} title={launching ? "Wait for Mini to confirm whether the run started." : undefined}
           onClick={() => { if (pending.current !== r) void c.discardReview(r); }}>Cancel review</Button>
