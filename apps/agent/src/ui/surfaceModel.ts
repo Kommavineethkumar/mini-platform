@@ -3,7 +3,7 @@
 // (askBridge.ts): it approves nothing. A question is a host request because the host must know the person, not the app,
 // answered it. A surface's action is only what the person says next, as a message typed in the box is, and whatever the
 // model then does with it still goes through the host's own approvals.
-import { drawnSurfaceSteps, type SurfaceOutcome } from "../core/surface";
+import { drawnSurfaceSteps, hasReachableSurfaceButton, type SurfaceOutcome } from "../core/surface";
 import type { Run, Step } from "../core/types";
 
 export interface SurfaceWaits {
@@ -67,7 +67,7 @@ export function surfaceMode(step: Pick<Step, "id" | "status" | "surface">, run: 
   if (!shown || shown.replaced || drawnSurfaceSteps(scene.runs).get(shown.surfaceId) !== step.id) return "hidden";
   const live = run.status === "running" || run.status === "waiting";
   if (shown.wait) return live && step.status === "running" && scene.waiting ? "waiting" : "closed";
-  return !shown.acted && step.status === "ok" && !live && scene.last && shown.components.some((c) => c.component === "Button") ? "open" : "closed";
+  return !shown.acted && step.status === "ok" && !live && scene.last && hasReachableSurfaceButton(shown.components) ? "open" : "closed";
 }
 
 /** The line under a surface's title: what it is waiting for, or how it ended. */
@@ -79,5 +79,5 @@ export function surfaceNote(step: Pick<Step, "status" | "surface">, mode: Surfac
   if (shown.acted) return `You pressed “${shown.acted.label ?? shown.acted.name}”.`;
   if (step.status === "stopped") return "Stopped before you chose.";
   if (step.status === "denied") return "You closed it without choosing.";
-  return shown.components.some((c) => c.component === "Button") ? "No longer waiting for an answer." : "";
+  return hasReachableSurfaceButton(shown.components) ? "No longer waiting for an answer." : "";
 }

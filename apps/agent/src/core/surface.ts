@@ -2,7 +2,7 @@
 // surface in the chat (a form, a choice, a table the person acts on) and learns what the person did with it. Only a view
 // can draw one, so the tool is offered where the platform can wait for an action (`AgentPlatform.surfaceAction`) and
 // never to a bot, a sub-agent or a run nobody started by hand. Nothing here touches the DOM: the worker loads it too.
-import { catalogPrompt, createSurfaceStore, isObject, resolve, type ComponentDef, type JsonObject } from "@mini/genui/core";
+import { basicCatalog, catalogPrompt, createSurfaceStore, isObject, resolve, type ComponentDef, type JsonObject } from "@mini/genui/core";
 import type { ToolSpec } from "./types";
 import { SHOW_UI_TOOL } from "./virtual-names";
 
@@ -88,6 +88,31 @@ export function parseShowUi(input: unknown): ShowUiInput | { error: string } {
   };
 }
 
+/** Whether the drawn layout includes a Button. Retained parts outside the root and disabled state are separate concerns. */
+export function hasReachableSurfaceButton(components: readonly ComponentDef[]): boolean {
+  const byId = new Map(components.map((component) => [component.id, component]));
+  const pending = ["root"];
+  const visited = new Set<string>();
+  while (pending.length) {
+    const id = pending.pop();
+    if (!id || visited.has(id)) continue;
+    visited.add(id);
+    const component = byId.get(id);
+    if (!component) continue;
+    if (component.component === "Button") return true;
+    const spec = Object.hasOwn(basicCatalog.components, component.component) ? basicCatalog.components[component.component] : undefined;
+    if (!spec) continue;
+    for (const [name, { kind }] of Object.entries(spec.props)) {
+      const value = component[name];
+      if (kind === "child" && typeof value === "string") pending.push(value);
+      if (kind === "children" && Array.isArray(value)) {
+        for (const child of value) if (typeof child === "string") pending.push(child);
+      }
+    }
+  }
+  return false;
+}
+
 /**
  * The surface a call leads to, or every reason it cannot be shown. `prior` is the surface the call changes: its
  * components stay unless the call sends the same id again, and its data stays unless the call sends new data.
@@ -103,7 +128,7 @@ export function buildSurface(input: ShowUiInput, surfaceId: string, prior?: Surf
   const state = store.get(surfaceId);
   if (!applied.ok || !state) return { errors: applied.ok ? ["The surface could not be read."] : applied.errors };
   const components = [...state.components.values()];
-  if (input.wait && !components.some((c) => c.component === "Button")) return { errors: ['With "wait": true the surface needs a Button, or the person has nothing to press.'] };
+  if (input.wait && !hasReachableSurfaceButton(components)) return { errors: ['With "wait": true the surface needs a Button, or the person has nothing to press.'] };
   return { shown: { surfaceId, title, components, dataModel: state.dataModel, wait: input.wait } };
 }
 
