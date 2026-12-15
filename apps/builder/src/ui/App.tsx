@@ -26,7 +26,8 @@ import type { FsApi, FsState } from "./Ship";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { StartScreen, hasRecentWork } from "./StartScreen";
 import { Thread, type ThreadRun } from "./Thread";
-import { undo, withApp } from "../core/app/history";
+import { canRedo, canUndo, redo, undo, withApp } from "../core/app/history";
+import { Header, type MoreTarget } from "./Header";
 import type { SmokeResult } from "../core/app/smoke";
 import type { StageData, StageWidth } from "./PreviewPane";
 import { FOLDER_CAP, cameBack, libraryTarget, nextTaken, type AccessWord } from "../core/accessTaken";
@@ -507,11 +508,18 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     ctl?.abort();
     setRunning(undefined);
   };
-  const undoTurn = () => {
+  const moveTurn = (dir: "undo" | "redo") => {
     const d = currentDraft.current;
     if (!d?.app) return;
-    update(withApp(d, undo(d.app)));
+    update(withApp(d, (dir === "undo" ? undo : redo)(d.app)));
     setProblem(undefined);
+  };
+  const undoTurn = () => moveTurn("undo");
+  // A More row (or Publish, until it has its own menu) leaves the working screen for the studio at that pane; "Back to chat" returns.
+  const openMore = (to: MoreTarget) => {
+    setWorking(false);
+    if (to === "start") setAtStart(true);
+    else setPane(to);
   };
   const fixAsk = problem ? `Fix this: ${problem}` : "Fix what is still wrong with the app.";
   useEffect(() => () => runCtl.current?.abort(), []);
@@ -565,7 +573,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const style = { "--bd-thread-w": `${threadWidth}px` };
     return (
       <div class={`bd bd-working${embedded ? " embedded" : ""}${narrow ? " bd-narrow" : ""}`} style={style}>
-        <header class="bd-work-head"><h1 class="bd-work-name ell">{activeTitle}</h1></header>
+        <Header name={activeTitle} onRename={(name) => { const d = currentDraft.current; if (d) update({ ...d, name }); }}
+          canUndo={!running && Boolean(draft.app && canUndo(draft.app))} canRedo={!running && Boolean(draft.app && canRedo(draft.app))}
+          onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")}
+          scope={{ visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop }}
+          onOpen={openMore} onPublish={() => openMore("ship")} />
         {/* One banner at a time: model access first, then an ask that came to nothing. */}
         {access === "none" ? (
           <Banner tone="info" role="status" title="Builder needs a model to write apps."
@@ -628,6 +640,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             <h2 class="bd-title">{PANE_LABEL[pane]}</h2>
           </div>
           <div class="bd-act">
+            {draft.app && <button type="button" class="btn" onClick={() => setWorking(true)}>Back to chat</button>}
             {pane === "code" && lens === "build" && (
               <>
                 {saved === draft && <span role="status"><Chip tone="ok" size="sm">Saved{saveReload?.saves === saves ? ` · Reloaded in ${saveReload.ms} ms` : ""} <Kbd>⌘S</Kbd></Chip></span>}
@@ -751,6 +764,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                       <pre class="code mono ro" tabIndex={0} aria-label="manifest.json, read only">{manifestText}</pre>
                     </div>
                   )}
+                {draft.app?.lastReply !== undefined && (
+                  <details class="bd-last">
+                    <summary>Last reply</summary>
+                    <pre class="code mono ro">{draft.app.lastReply}</pre>
+                  </details>
+                )}
               </section>
               <div class="panel">
                 {previewMod
