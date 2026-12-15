@@ -225,6 +225,47 @@ describe("broken hooks config", () => {
   });
 });
 
+it.each([
+  ["personal", "Mini couldn’t load personal hooks. This turn stays read-only. Check Agent settings > Hooks, then start a new turn."],
+  ["project", "Mini couldn’t load project hooks. This turn stays read-only. Check .mini/hooks.json, then start a new turn."],
+  ["unknown", "Mini couldn’t confirm the hooks configuration. This turn stays read-only. Check the hooks configuration before starting a new turn."],
+  ["valid", undefined], ["absent", undefined], ["worker", undefined],
+] as const)("reports hooks remediation before a reply only for a current UI run (%s)", async (source, expected) => {
+  const marker = "fixture-private-hook-repair-marker";
+  const answer = "An ordinary fixture answer.";
+  const scoped = source === "project" || source === "unknown";
+  const p = new FakePlatform({
+    actions: [action("files.read.v1")],
+    invoke: () => ({ status: "denied", invocation: "fixture-hook-read", error: { code: "forbidden", message: marker } }),
+    script: [[text(answer), done()]],
+  });
+  const settings = vi.fn(async () => source === "valid" ? { version: 1, events: {} }
+    : source === "personal" || source === "worker" ? "{ invalid " + marker : undefined);
+  Object.assign(p, { hookSettings: settings });
+  if (source === "unknown") vi.spyOn(p, "listTools").mockRejectedValueOnce(new Error(marker));
+  const result = await runTurn(p, { text: "A fixture question", options: opts({
+    origin: source === "worker" ? "worker" : "ui",
+    ...(scoped ? { context: { workspace: "local:fixture" } } : {}),
+  }) });
+  const segments = result.run.segments;
+  const repairs = segments.filter(seg => seg.type === "notice" && seg.text.includes("hooks"));
+  if (expected) {
+    expect(repairs).toEqual([{ type: "notice", kind: "info", text: expected }]);
+    expect(segments.indexOf(repairs[0])).toBeLessThan(segments.findIndex(seg => seg.type === "text" && seg.text === answer));
+  } else expect(repairs).toEqual([]);
+  expect(segments.some(seg => seg.type === "text" && seg.text === answer)).toBe(true);
+  expect(JSON.stringify(segments)).not.toContain(marker);
+  const modelInput = JSON.stringify(p.requests);
+  expect(modelInput).not.toContain(marker);
+  if (expected) expect(modelInput).not.toContain(expected);
+  expect(p.requests).toHaveLength(1);
+  expect(settings).toHaveBeenCalledTimes(1);
+  const expectedReads = [...(source === "project" ? [".mini/hooks.json"] : []),
+    ...(scoped ? ["AGENTS.md", ".mini/AGENT.md", "CLAUDE.md"] : [])];
+  expect(p.invocations.map(call => [call.action, call.input])).toEqual(expectedReads.map(path => ["files.read.v1", { path }]));
+  expect(p.waits).toEqual([]);
+});
+
 it("reloads repaired personal hooks only on the next turn", async () => {
   const p = new FakePlatform({
     actions: [action("notes.create.v1", "local"), action("notes.edit.v1", "local")],

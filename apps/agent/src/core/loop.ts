@@ -1066,7 +1066,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const resumeSkills = input.resume ? await verifiedResumeSkills(p, input.resume, chatScope(conv, opts)) : undefined;
   // Configured hook commands run on the host, outside the sandbox’s simulated writes.
   if (!isSub && !(dryRun && ephemeral)) {
-    opts.hooks = await loadHooksForRun(p, { mode: guard.mode, rules: opts.permissionRules ?? conv.permissionRules, task: runId, scope: chatScope(conv, opts) ?? opts.context, signal }, opts.hooks);
+    const showHooksNotice = !input.resume && !dryRun && !ephemeral && !workRun && !conv.bot && run.origin === "ui";
+    opts.hooks = await loadHooksForRun(p, { mode: guard.mode, rules: opts.permissionRules ?? conv.permissionRules, task: runId, scope: chatScope(conv, opts) ?? opts.context, signal }, opts.hooks,
+      showHooksNotice ? (text) => { run.segments.push({ type: "notice", kind: "info", text }); } : undefined);
   }
   // Lifecycle events observe and steer; a hook that fails or times out never breaks the run.
   const eventHook = async (event: import("./types").HookEvent, payload: Record<string, unknown>) => {

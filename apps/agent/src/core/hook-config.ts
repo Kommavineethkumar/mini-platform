@@ -25,12 +25,20 @@ export function parseHookConfig(raw: unknown): HookConfig {
   }
   return { version: 1, events };
 }
-function parseHooksAt(raw: unknown, source: string): HookConfig {
+type HookRepairLocation = "personal" | "project";
+class HookLocationError extends Error {
+  constructor(readonly location: HookRepairLocation, message: string) {
+    super(message);
+  }
+}
+
+function parseHooksAt(raw: unknown, location: HookRepairLocation): HookConfig {
+  const source = location === "personal" ? "Personal hooks (Agent settings > Hooks)" : "Project hooks (.mini/hooks.json)";
   try {
     return parseHookConfig(raw);
   } catch (error) {
     const reason = error instanceof SyntaxError ? "Invalid JSON" : (error instanceof Error ? error.message : "Invalid configuration");
-    throw new Error(`${source}: ${reason}`);
+    throw new HookLocationError(location, `${source}: ${reason}`);
   }
 }
 export type SourcedHook = { event: HookEvent; spec: HookSpec; source: "user" | "project" };
@@ -104,7 +112,7 @@ function unboundWorkspace(error: unknown, workspace: string): boolean {
 }
 
 class ProjectHooksReadOnly extends Error {
-  constructor(readonly personalHooks: AgentHooks | undefined, reason: string) {
+  constructor(readonly personalHooks: AgentHooks | undefined, reason: string, readonly location?: HookRepairLocation) {
     super(reason);
   }
 }
@@ -117,11 +125,11 @@ export async function loadHooks(p: AgentPlatform, context: Parameters<typeof con
 ): Promise<AgentHooks | undefined> {
   let userRaw: unknown;
   try { userRaw = await p.hookSettings?.(); }
-  catch { throw new Error("Could not read personal hooks (Agent settings > Hooks)."); }
-  const user = userRaw === undefined || userRaw === null || userRaw === "" ? undefined : parseHooksAt(userRaw, "Personal hooks (Agent settings > Hooks)");
-  const personalOnly = (reason: string) => {
+  catch { throw new HookLocationError("personal", "Could not read personal hooks (Agent settings > Hooks)."); }
+  const user = userRaw === undefined || userRaw === null || userRaw === "" ? undefined : parseHooksAt(userRaw, "personal");
+  const personalOnly = (reason: string, location?: HookRepairLocation) => {
     const personal = mergeHookConfigs(user);
-    return new ProjectHooksReadOnly(personal.length ? configuredHooks(personal, p, context, existing) : existing, reason);
+    return new ProjectHooksReadOnly(personal.length ? configuredHooks(personal, p, context, existing) : existing, reason, location);
   };
   let project: HookConfig | undefined;
   try {
@@ -129,7 +137,7 @@ export async function loadHooks(p: AgentPlatform, context: Parameters<typeof con
       personalOnly(`${reason} This turn stays read-only.`));
   } catch (error) {
     if (error instanceof ProjectHooksReadOnly || !waitForProjectApproval) throw error;
-    throw personalOnly(configurationError(error));
+    throw personalOnly(configurationError(error), error instanceof HookLocationError ? error.location : undefined);
   }
   const entries = mergeHookConfigs(user, project);
   return entries.length ? configuredHooks(entries, p, context, existing) : existing;
@@ -155,7 +163,7 @@ async function loadProjectHooks(p: AgentPlatform, context: Parameters<typeof con
         return /not found|does not exist|no such file/i.test(String((e as { message?: unknown } | undefined)?.message ?? ""));
       };
       const path = ".mini/hooks.json";
-      const readProblem = () => new Error(`Could not read ${path}. Check that the project hooks file is available to Mini.`);
+      const readProblem = () => new HookLocationError("project", `Could not read ${path}. Check that the project hooks file is available to Mini.`);
       const scope = { ...context.scope };
       const mode = decision === "ask" && context.mode === "full" ? "ask" : context.mode;
       const read = () => p.invoke(reader.id, { path }, context.task, mode, scope);
@@ -213,9 +221,9 @@ async function loadProjectHooks(p: AgentPlatform, context: Parameters<typeof con
           }
           if (text === undefined) {
             if (deferred) throw personalOnly("Mini did not receive a valid project hooks file result.");
-            throw new Error("Mini did not receive readable text from .mini/hooks.json.");
+            throw new HookLocationError("project", "Mini did not receive readable text from .mini/hooks.json.");
           }
-          if (text?.trim()) project = parseHooksAt(text, "Project hooks (.mini/hooks.json)");
+          if (text?.trim()) project = parseHooksAt(text, "project");
         } else if (res?.status === "denied" && !missing(res.error)) {
           if (deferred) throw personalOnly("Mini could not finish the approved project hooks read.");
           throw readProblem();
@@ -234,13 +242,24 @@ async function loadProjectHooks(p: AgentPlatform, context: Parameters<typeof con
  * `loadHooks` for a run: a configuration that cannot be loaded fails closed for anything that is not a read, and says
  * why, rather than breaking the chat.
  */
-export async function loadHooksForRun(p: AgentPlatform, context: Parameters<typeof configuredHooks>[2], existing?: AgentHooks): Promise<AgentHooks | undefined> {
+const HOOK_REPAIR_NOTICE = {
+  personal: "Mini couldn’t load personal hooks. This turn stays read-only. Check Agent settings > Hooks, then start a new turn.",
+  project: "Mini couldn’t load project hooks. This turn stays read-only. Check .mini/hooks.json, then start a new turn.",
+  unknown: "Mini couldn’t confirm the hooks configuration. This turn stays read-only. Check the hooks configuration before starting a new turn.",
+};
+
+export async function loadHooksForRun(p: AgentPlatform, context: Parameters<typeof configuredHooks>[2], existing?: AgentHooks,
+  onReadOnly?: (notice: string) => void,
+): Promise<AgentHooks | undefined> {
   try {
     return await loadHooks(p, context, existing, true);
   } catch (e) {
     const projectUnavailable = e instanceof ProjectHooksReadOnly;
     const hooks = projectUnavailable ? e.personalHooks : existing;
     const why = projectUnavailable ? e.message : configurationError(e);
+    // A run notice is visible even without a tool denial. Never reuse a raw configuration or transport error here.
+    const location = projectUnavailable || e instanceof HookLocationError ? e.location : undefined;
+    onReadOnly?.(HOOK_REPAIR_NOTICE[location ?? "unknown"]);
     return { ...hooks, beforeToolCall: async (ctx) => (ctx.risk === "read" ? hooks?.beforeToolCall?.(ctx) : { decision: "deny" as const, reason: why }) };
   }
 }
