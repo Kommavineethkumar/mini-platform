@@ -5501,14 +5501,14 @@ describe("Comments on frames", () => {
     await click(must(pin()));
     await waitFor(() => expect(button("Reply in Comments")).toBeTruthy());
     await act(async () => { await asha.update(id, { ...original, parent: { id: to, pos: "V" } }); });
-    await waitFor(() => expect(host.querySelector(".review")?.textContent).toContain("top-left corner of Frame 2"));
+    await waitFor(() => expect(host.querySelector(".review")?.textContent).toContain("Frame 2's top-left corner"));
     if (change === "mixed threads") {
       await act(async () => { await notes.update(noteId("t"), newThread(to, ASHA, "A separate thread on the new frame", 2, id), { ifSeq: 0 }); });
       await waitFor(() => expect(host.querySelector(".review")?.textContent).toContain("A separate thread on the new frame"));
     }
     if (change === "original frame removed") {
       await act(async () => { await asha.remove(from); });
-      await waitFor(() => expect(host.querySelector(".review")?.textContent).toContain("top-left corner of Frame 1"));
+      await waitFor(() => expect(host.querySelector(".review")?.textContent).toContain("Frame 1's top-left corner"));
     }
     const writes = net.room(FEEDBACK_ROOM).log.length, boardWrites = net.log.length;
     const route = must(button(change === "mixed threads" ? "Reply in Comments on Frame 1" : "Reply in Comments"));

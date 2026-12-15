@@ -175,7 +175,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
         {lines.length > 0 && <LineEdit lines={lines} disabled={p.readOnly} onWrite={write} />}
         {known && oneId && isBox(known) && (
           <Section title="Position and size">
-            <div class="review-grid">
+            <div class="review-grid" title={known.kind !== "frame" ? `X and Y are measured from the top-left corner of ${p.frame ? p.frameName(p.frame) : "the canvas"}.` : undefined}>
               {NUMBER_FIELDS.map(({ field, label, unit }) => (
                 <NumberEdit key={`${oneId}:${field}`} field={field} label={label} unit={unit} value={fieldValue(known, field)} disabled={p.readOnly}
                   onCancel={() => setProblem(null)} onCommit={(raw) => {
@@ -193,14 +193,15 @@ export function ReviewPanel(p: ReviewPanelProps) {
                   }} />
               ))}
             </div>
-            {known.kind !== "frame" && <p class="review-hint">X and Y are measured from the top-left corner of {p.frame ? p.frameName(p.frame) : "the canvas"}.</p>}
+            {known.kind !== "frame" && p.frame && <p class="review-hint">X and Y start at {p.frameName(p.frame)}'s top-left corner.</p>}
           </Section>
         )}
         {clips !== undefined && !p.readOnly && (
           <Section title="Frame">
-            <Segmented label={clips === "mixed" ? "Contents, mixed" : "Contents"} items={CLIP_CHOICES} value={clips}
-              onChange={(choice) => { if (canCommit() && choice !== "mixed") { setProblem(null); p.onWrite(clipOps(p.doc, p.selection, choice === "on")); } }} />
-            <p class="review-hint">Clipped, what reaches past the frame's edge is not drawn and cannot be clicked on the board. It is still listed in Layers.</p>
+            <div class="review-clip" title="Clipped, what reaches past the frame's edge is not drawn and cannot be clicked on the board. It is still listed in Layers.">
+              <Segmented label={clips === "mixed" ? "Contents, mixed" : "Contents"} items={CLIP_CHOICES} value={clips}
+                onChange={(choice) => { if (canCommit() && choice !== "mixed") { setProblem(null); p.onWrite(clipOps(p.doc, p.selection, choice === "on")); } }} />
+            </div>
           </Section>
         )}
         {shapes.length > 0 && (
@@ -583,7 +584,7 @@ function PinnedComments(p: ReviewPanelProps & {
                 if (!e.repeat) void submit();
               }} />
           </label>
-          <Button size="sm" kind="primary" disabled={!!busy || !text.trim()} onClick={() => void submit()}>Comment</Button>
+          <Button size="sm" kind={text.trim() ? "primary" : undefined} disabled={!!busy || !text.trim()} onClick={() => void submit()}>Comment</Button>
         </div>
       )}
     </Section>
@@ -664,7 +665,7 @@ export function NextVersion(p: NextVersionProps) {
               <Button size="sm" kind="ghost" onClick={p.onDiscardRemovedDraft}>Discard local draft for removed frame</Button>
             </> : p.busyElsewhere && <p class="review-hint" role="note">Mini is already drafting another frame's next version.</p>}
             <div class="review-actions">
-              <Button size="sm" kind="primary" icon="agent" disabled={!p.open || !!p.blocked || p.busyElsewhere} onClick={p.onDraft}>
+              <Button size="sm" icon="agent" disabled={!p.open || !!p.blocked || p.busyElsewhere} onClick={p.onDraft}>
                 {p.draft?.status === "problem" ? "Try again" : "Draft next version"}
               </Button>
             </div>

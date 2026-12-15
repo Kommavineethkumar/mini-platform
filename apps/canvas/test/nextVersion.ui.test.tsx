@@ -40,6 +40,7 @@ describe("NextVersion", () => {
   it("offers a draft when the frame has open comments, and not without them or on a view-only board", () => {
     const { el, props } = mount();
     expect(el.textContent).toContain("2 open comments on Sign up");
+    expect(button(el, "Draft next version")?.classList.contains("primary")).toBe(false);
     act(() => must(button(el, "Draft next version")).click());
     expect(props.onDraft).toHaveBeenCalled();
     unmount();

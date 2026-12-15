@@ -171,6 +171,20 @@ describe("Inspect", () => {
     expect(writes).toEqual([[{ op: "update", id: F, patch: { fill: "danger" } }], [{ op: "update", id: F, patch: { clip: true } }]]);
   });
 
+  it("keeps the position and clip hints quiet: tooltips, and a short line only inside a frame", () => {
+    const inFrame = mount();
+    expect(inFrame.el.querySelector(".review-grid")?.getAttribute("title")).toBe("X and Y are measured from the top-left corner of Frame 1.");
+    expect(inFrame.el.textContent).toContain("X and Y start at Frame 1's top-left corner.");
+    render(null, inFrame.el); inFrame.el.remove();
+    const loose = mount({ selection: [LOOSE], frame: null });
+    expect(loose.el.querySelector(".review-grid")?.getAttribute("title")).toBe("X and Y are measured from the top-left corner of the canvas.");
+    expect(loose.el.querySelector(".review-hint")).toBeNull();
+    render(null, loose.el); loose.el.remove();
+    const frame = mount({ selection: [F] });
+    expect(frame.el.querySelector(".review-clip")?.getAttribute("title")).toContain("Clipped, what reaches past the frame's edge");
+    expect(frame.el.textContent).not.toContain("Clipped, what reaches");
+  });
+
   it("writes a typed width once on Enter, not again on the blur that follows", async () => {
     const { el, writes } = mount();
     const w = input(el, "Width in pixels") as HTMLInputElement;
@@ -306,7 +320,10 @@ describe("comments pinned in Inspect", () => {
   it("pins a new comment to the shape, filed under its frame", async () => {
     const { el, room } = mount();
     const box = input(el, "Comment on this rectangle");
+    const send = () => must([...el.querySelectorAll("button")].find(b => b.textContent?.trim() === "Comment"));
+    expect(send().classList.contains("primary")).toBe(false);   // primary only once there is something to send
     await typeIn(box, "Make this the primary button");
+    expect(send().classList.contains("primary")).toBe(true);
     await key(box, "Enter");
     const update = room.update as unknown as ReturnType<typeof vi.fn>;
     expect(update).toHaveBeenCalledTimes(1);
