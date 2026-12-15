@@ -410,6 +410,67 @@ describe("a team workspace", () => {
     },
   );
 
+  it.each(["keyboard", "keyboard then move away", "pointer", "programmatic with focus elsewhere"] as const)(
+    "keeps focus usable when retrying a refused Inbox read mark: %s", async mode => {
+      seedTeam();
+      let confirm!: () => void;
+      const receipt = new Promise<void>(resolve => { confirm = resolve; });
+      const read = vi.fn<(arg: { seq?: number }) => Promise<void>>()
+        .mockRejectedValueOnce(new Error("Fixture read mark refused"))
+        .mockReturnValueOnce(receipt);
+      const open = sdk.mini.messages.open;
+      const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => {
+        const handle = open(id);
+        return id === "c1" ? { ...handle, markRead: read } : handle;
+      });
+
+      try {
+        await mount(TEAM);
+        const row = need(host.querySelector<HTMLButtonElement>('[data-conversation="c1"]'));
+        await click(row);
+        expect(read).toHaveBeenCalledExactlyOnceWith({ seq: 3 });
+        expect(row.getAttribute("aria-label")).toContain("2 unread");
+        const log = need(host.querySelector<HTMLDivElement>('[role="log"]'));
+        const search = need(host.querySelector<HTMLInputElement>('input[type="search"]'));
+        Object.defineProperties(log, { scrollHeight: { value: 1000 }, clientHeight: { value: 200 } });
+        await act(() => { log.scrollTop = 800; log.dispatchEvent(new Event("scroll")); });
+        const button = need(btn("Retry read mark"));
+        const logFocus = vi.spyOn(log, "focus");
+        const keyboard = mode === "keyboard" || mode === "keyboard then move away";
+        await act(() => {
+          (mode === "programmatic with focus elsewhere" ? search : button).focus();
+          const retry = () => button.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: mode === "pointer" ? 1 : 0 }));
+          retry();
+          retry();
+        });
+        expect(btn("Retry read mark")).toBeUndefined();
+        expect(read.mock.calls).toEqual([[{ seq: 3 }], [{ seq: 3 }]]);
+        expect(row.getAttribute("aria-label")).toContain("2 unread");
+        expect(log.scrollTop).toBe(800);
+        if (keyboard) {
+          expect.soft(document.activeElement === log, "keyboard Retry must move focus to the exact log before its button disappears").toBe(true);
+          expect.soft(logFocus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+        } else {
+          expect(logFocus).not.toHaveBeenCalled();
+          if (mode === "programmatic with focus elsewhere") expect(document.activeElement).toBe(search);
+        }
+        if (mode === "keyboard then move away") await act(() => search.focus());
+        const newerFocus = document.activeElement;
+
+        await act(async () => { confirm(); await receipt; });
+        await vi.waitFor(() => expect(row.getAttribute("data-unread")).toBeNull());
+        expect(document.activeElement).toBe(newerFocus);
+        expect(log.scrollTop).toBe(800);
+        expect(read).toHaveBeenCalledTimes(2);
+        expect(fake.read).toEqual([]);
+        expect(fake.sent).toEqual([]);
+      } finally {
+        confirm();
+        spy.mockRestore();
+      }
+    },
+  );
+
   it("pages older messages on demand and shows a queued send in place", async () => {
     seedTeam();
     fake.convs[0] = conv({ id: "c1", kind: "channel", title: "design", head: 60, lastAt: 3_000 });
