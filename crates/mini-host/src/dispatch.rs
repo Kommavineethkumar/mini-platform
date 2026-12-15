@@ -662,14 +662,24 @@ pub fn withdraw_request(state: &HostState, id: &str) {
 }
 
 /// Withdraws a request when its asker goes away, answered or not (see [`withdraw_request`]).
+/// [`WithdrawOnDrop::keep`] lets a wait that ended on its own leave the request as it is.
 struct WithdrawOnDrop {
     state: S,
     id: String,
 }
 
+impl WithdrawOnDrop {
+    /// The asker finished waiting without going away: leave the request open for a later answer.
+    fn keep(mut self) {
+        self.id.clear();
+    }
+}
+
 impl Drop for WithdrawOnDrop {
     fn drop(&mut self) {
-        withdraw_request(&self.state, &self.id);
+        if !self.id.is_empty() {
+            withdraw_request(&self.state, &self.id);
+        }
     }
 }
 
@@ -2065,7 +2075,13 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 if req.wait_ms == 0 {
                     return Ok(InvokeResponse::Pending { request: request.id, expires_at: request.expires_at, invocation });
                 }
-                let decided = wait_request(state, &request.id, req.wait_ms).await?;
+                // A caller that goes away mid-wait (an MCP `notifications/cancelled`, a dropped HTTP request) drops this
+                // future here; the guard then withdraws the card so it does not stay open for nobody. A wait that ends
+                // on its own keeps the request, so a caller told "pending" can still be answered later.
+                let held = WithdrawOnDrop { state: state.clone(), id: request.id.clone() };
+                let decided = wait_request(state, &request.id, req.wait_ms).await;
+                held.keep();
+                let decided = decided?;
                 match decided.status {
                     // Stain: the person swapped a page's address on the card while this call was held, so the input it was
                     // asked with is no longer the one they allowed. The call goes through the whole path again with the
@@ -3127,6 +3143,46 @@ mod tests {
         let ledger = state.store.activity_query(&mini_store::ActivityQuery { q: Some("its own tool".into()), limit: 20, ..Default::default() }).unwrap();
         let kinds: Vec<&str> = ledger.iter().map(|e| e.kind.as_str()).collect();
         assert!(kinds.contains(&"request.created") && kinds.contains(&"request.decided"), "{kinds:?}");
+    }
+
+    // ---------------------------------------------------------------- a caller that stops waiting
+
+    /// EXTERNAL_AGENTS.md ("Cancelling a call"): an MCP client that cancels a call held for approval drops the invoke
+    /// future, and the approval card it raised is withdrawn instead of staying open for nobody. A wait that runs out on its
+    /// own still leaves the request pending, so the caller told "pending" can be answered later.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_dropped_invoke_withdraws_its_approval_and_a_wait_that_runs_out_keeps_it() {
+        let (_dir, host) = host();
+        let state = host.state.clone();
+        state.store.app_upsert(&app("com.acme.notes", &["notes.make.v1"], user(), "file", true)).unwrap();
+        let ext = Actor::External { agent_id: "ag-cancel".into(), name: "Some agent".into() };
+        let req = |wait_ms| InvokeRequest { action: "notes.make.v1".into(), input: json!({ "title": "t" }), task: None, context: None, wait_ms, stain: None, claim: None, idempotency_key: None };
+        let pending = |state: &S| state.store.request_list(Some(RequestStatus::Pending), 10).unwrap();
+
+        let call = tokio::spawn({
+            let (state, ext, req) = (state.clone(), ext.clone(), req(60_000));
+            async move { invoke(&state, ext, req).await }
+        });
+        let held = loop {
+            if let Some(r) = pending(&state).into_iter().next() {
+                break r;
+            }
+            assert!(!call.is_finished(), "the call should be held for approval: {:?}", call.await);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        };
+        call.abort();
+        assert!(call.await.unwrap_err().is_cancelled());
+        let row = state.store.request_get(&held.id).unwrap().unwrap();
+        assert_eq!(row.status, RequestStatus::Expired, "the cancelled call's card is withdrawn");
+        assert!(pending(&state).is_empty());
+
+        // A short wait that ends unanswered answers "pending" and keeps the card open.
+        match invoke(&state, ext, req(50)).await.unwrap() {
+            InvokeResponse::Pending { request, .. } => {
+                assert_eq!(state.store.request_get(&request).unwrap().unwrap().status, RequestStatus::Pending);
+            }
+            other => panic!("expected pending, got {other:?}"),
+        }
     }
 
     use mini_store::ExternalAgent;

@@ -22,13 +22,14 @@ pub use http::{http_router, http_router_with, AuthFn};
 pub use mini_contract;
 pub use stdio::{run_stdio, serve_io};
 
+use futures_util::future::{AbortHandle, Abortable};
 use mini_contract::{
     ActionGateway, ActionInfo, Actor, BoxFuture, ErrorCode, InvokeRequest, InvokeResponse, MiniError, MiniResult,
     SideEffect,
 };
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -197,6 +198,47 @@ pub struct McpServer {
     pending: Mutex<HashMap<String, PendingCall>>,
     initialized: AtomicBool,
     changed: tokio::sync::Notify,
+    /// Requests still being answered, so `notifications/cancelled` can stop one (see [`InFlight`]).
+    in_flight: Mutex<HashMap<CallKey, InFlight>>,
+    next_call: AtomicU64,
+}
+
+/// Who sent a request and under which id: a cancel only reaches a request from the same actor and session.
+/// The id is kept as its JSON text, so `7` and `"7"` stay two different ids, as JSON-RPC says.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct CallKey {
+    actor: Actor,
+    session: Option<String>,
+    id: String,
+}
+
+impl CallKey {
+    fn new(actor: &Actor, session: Option<&str>, id: &Value) -> Self {
+        Self { actor: actor.clone(), session: session.map(str::to_string), id: id.to_string() }
+    }
+}
+
+/// One request being answered. `seq` tells a reused id's later call from the earlier one, so the earlier call
+/// finishing does not unregister the later one.
+struct InFlight {
+    seq: u64,
+    abort: AbortHandle,
+}
+
+/// Unregisters a request when its handling ends, however it ends (answered, cancelled, or the transport dropped it).
+struct InFlightGuard<'a> {
+    server: &'a McpServer,
+    key: CallKey,
+    seq: u64,
+}
+
+impl Drop for InFlightGuard<'_> {
+    fn drop(&mut self) {
+        let mut map = self.server.in_flight.lock().unwrap_or_else(|e| e.into_inner());
+        if map.get(&self.key).is_some_and(|f| f.seq == self.seq) {
+            map.remove(&self.key);
+        }
+    }
 }
 
 /// A JSON-RPC error.
@@ -468,7 +510,14 @@ impl McpServer {
             pending: Mutex::new(HashMap::new()),
             initialized: AtomicBool::new(false),
             changed: tokio::sync::Notify::new(),
+            in_flight: Mutex::new(HashMap::new()),
+            next_call: AtomicU64::new(0),
         }
+    }
+
+    /// How many requests are still being answered (for tests and diagnostics).
+    pub fn in_flight(&self) -> usize {
+        self.in_flight.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
 
     /// Tell connected stdio clients that the tool list changed (`notifications/tools/list_changed`).
@@ -568,20 +617,40 @@ impl McpServer {
             return Some(rpc_error(id.unwrap_or(Value::Null), RpcError::new(INVALID_REQUEST, "Invalid request: missing method")));
         };
         let Some(id) = id else {
-            self.notification(method, &params);
+            self.notification(actor, session, method, &params);
             return None;
         };
-        Some(match self.request(actor, session, method, params).await {
-            Ok(result) => rpc_result(id, result),
-            Err(e) => rpc_error(id, e),
-        })
+        // Register the request so `notifications/cancelled` can stop it. Dropping the request future drops the
+        // gateway's invoke with it, which withdraws an approval it was waiting on (the host does that on drop).
+        let (abort, registration) = AbortHandle::new_pair();
+        let key = CallKey::new(actor, session, &id);
+        let seq = self.next_call.fetch_add(1, Ordering::Relaxed);
+        self.in_flight.lock().unwrap_or_else(|e| e.into_inner()).insert(key.clone(), InFlight { seq, abort });
+        let _registered = InFlightGuard { server: self, key, seq };
+        match Abortable::new(self.request(actor, session, method, params), registration).await {
+            Ok(Ok(result)) => Some(rpc_result(id, result)),
+            Ok(Err(e)) => Some(rpc_error(id, e)),
+            // A cancelled request gets no response (MCP "Cancellation").
+            Err(_aborted) => None,
+        }
     }
 
-    fn notification(&self, method: &str, _params: &Value) {
+    fn notification(&self, actor: &Actor, session: Option<&str>, method: &str, params: &Value) {
         match method {
             "notifications/initialized" => self.initialized.store(true, Ordering::Relaxed),
-            "notifications/cancelled" | "notifications/roots/list_changed" => {}
+            "notifications/cancelled" => self.cancel(actor, session, params),
+            "notifications/roots/list_changed" => {}
             other => tracing::debug!("ignoring MCP notification {other}"),
+        }
+    }
+
+    /// Stop the request `params.requestId` if this actor and session still has it in flight. An unknown or
+    /// finished id, or one sent by someone else, is ignored, as the MCP spec asks.
+    fn cancel(&self, actor: &Actor, session: Option<&str>, params: &Value) {
+        let Some(id) = params.get("requestId").filter(|i| i.is_string() || i.is_number()) else { return };
+        let key = CallKey::new(actor, session, id);
+        if let Some(call) = self.in_flight.lock().unwrap_or_else(|e| e.into_inner()).remove(&key) {
+            call.abort.abort();
         }
     }
 
