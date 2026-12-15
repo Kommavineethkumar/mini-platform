@@ -485,8 +485,8 @@ export function MentionMenu({ s, items, active, onPick }: { s: UiState; items: M
   return (
     <div class="slash ag-mention-menu" role="listbox" aria-label="Mentions" style={{ maxHeight: 260, overflowY: "auto" }}>
       {items.map((it, i) => (
-        <button type="button" role="option" aria-selected={i === active} class="mrow" onMouseDown={(e) => { e.preventDefault(); onPick(it); }}>
-          <span class="l"><BotFaceOf s={s} id={it.kind === "bot" ? it.id : undefined} otherwise={<Icon name={it.icon} size={12} />} />@{it.label}</span>
+        <button type="button" role="option" aria-selected={i === active} class="mrow" title={it.sub ? `@${it.label}\n${it.sub}` : `@${it.label}`} onMouseDown={(e) => { e.preventDefault(); onPick(it); }}>
+          <span class="l"><BotFaceOf s={s} id={it.kind === "bot" ? it.id : undefined} otherwise={<Icon name={it.icon} size={12} />} /><span class="t">@{it.label}</span></span>
           {it.sub && <span class="s">{it.sub}</span>}
         </button>
       ))}
