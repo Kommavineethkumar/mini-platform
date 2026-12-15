@@ -479,7 +479,7 @@ describe("StartPage", () => {
     expect(root.querySelector('section[aria-label="Suggested sites"]')).toBeTruthy();
     expect(byLabel("Open Wikipedia")).toBeTruthy();
     expect(byLabel("Add GitHub to bookmarks")).toBeTruthy();
-    expect(btn("Bring your bookmarks from another browser")).toBeTruthy();
+    expect(btn("Import bookmarks…")).toBeTruthy();
     expect(q('[role="status"][aria-live="polite"]')).toBeTruthy();
     await act(() => { byLabel("Open Wikipedia")!.click(); });
     expect(onOpen).toHaveBeenCalledWith("https://en.wikipedia.org/");
@@ -762,7 +762,7 @@ describe("StartPage", () => {
     await mount();
     expect(root.querySelector('section[aria-label="Recently visited"]')!.textContent).toContain("A site");
     expect(root.querySelector('section[aria-label="Suggested sites"]')).toBeNull();
-    expect(btn("Bring your bookmarks from another browser")).toBeUndefined();
+    expect(btn("Import bookmarks…")).toBeUndefined();
   });
 
   it("does not retarget a Start recent tile when a newer visit reorders the list", async () => {
@@ -945,7 +945,7 @@ describe("StartPage", () => {
     expect(shield.textContent).toContain("Kept from the agent");
     expect(q("form.start-search.private")).toBeTruthy();
     expect(root.querySelector('section[aria-label="Suggested sites"]')).toBeNull();
-    expect(btn("Bring your bookmarks from another browser")).toBeUndefined();
+    expect(btn("Import bookmarks…")).toBeUndefined();
     await type("example.org");
     expect(onOpen).toHaveBeenCalledWith("https://example.org/");
   });
@@ -1341,7 +1341,7 @@ it("finishes the selected bookmarks import before accepting another file", async
     await act(() => { pick(first); pick(second); });
     expect(readFirst).toHaveBeenCalledTimes(1);
     expect(readSecond).not.toHaveBeenCalled();
-    expect(btn("Bring your bookmarks from another browser")?.disabled).toBe(true);
+    expect(btn("Import bookmarks…")?.disabled).toBe(true);
     expect(q(".imp-status")?.textContent).toBe("Reading the file…");
     expect(S.bookmarks.value.items).toEqual([]);
   } finally { await act(async () => { finish(CHROME); await held; }); }
@@ -1428,7 +1428,7 @@ it("does not overwrite saved bookmarks from the cached list when storage cannot 
     await vi.waitFor(() => expect(preview()?.querySelector('[role="alert"]')?.textContent).toContain("Couldn’t confirm the bookmark import"));
     expect(store.get(key)).toEqual(saved);
     expect(recipes.checked).toBe(false);
-    expect(btn("Bring your bookmarks from another browser")?.disabled).toBe(true);
+    expect(btn("Import bookmarks…")?.disabled).toBe(true);
     spy.mockRestore();
     await importNow();
     expect(preview()).toBeNull();
@@ -1776,6 +1776,31 @@ describe("BRW-17: rename and search in the Bookmarks manager", () => {
   const key_ = async (el: HTMLElement, k: string) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
   const statusText = () => [...root.querySelectorAll('[role="status"]')].map((e) => e.textContent).join(" | ");
   const typeIn = async (el: HTMLInputElement, text: string) => act(() => { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); });
+
+  it("keeps every row control in the hover-or-focus fold, focusable, and working", async () => {
+    await seed();
+    const row = must(byLabel("Rename bookmark Ferry timetable")?.closest<HTMLElement>(".hist-row"), "bookmark row");
+    const acts = must(row.querySelector<HTMLElement>(".row-acts"), "bookmark row controls");
+    const rename = must(byLabel("Rename bookmark Ferry timetable"), "rename");
+    const folder = must(q<HTMLSelectElement>('select[aria-label="Folder for Ferry timetable"]'), "folder");
+    const remove = must(byLabel("Remove bookmark Ferry timetable"), "remove");
+    for (const el of [rename, folder, remove]) expect(acts.contains(el)).toBe(true);
+    // Focus inside the row is what reveals the controls (:focus-within in styles.css); happy-dom has no :hover,
+    // :focus-within or computed opacity, so this proves the control takes focus and styles.targets.test.ts pins the rule.
+    await act(() => rename.focus());
+    expect(document.activeElement).toBe(rename);
+    expect(row.contains(document.activeElement)).toBe(true);
+    await act(async () => { folder.value = "f2"; folder.dispatchEvent(new Event("change", { bubbles: true })); });
+    await vi.waitFor(() => expect(S.bookmarks.value.items.find(x => x.id === "b1")?.folder).toBe("f2"));
+    await act(() => remove.click());
+    await vi.waitFor(() => expect(S.bookmarks.value.items.map(x => x.id)).toEqual(["b2"]));
+    await act(() => must(byLabel("Rename bookmark Team docs"), "rename docs").click());
+    expect(q('input[aria-label="New name for bookmark Team docs"]')).not.toBeNull();
+    const folderRow = must(byLabel("Delete folder Travel")?.closest<HTMLElement>(".bm-folder"), "folder row");
+    expect(folderRow.querySelector(".row-acts")?.contains(byLabel("Rename folder Travel"))).toBe(true);
+    await act(() => must(byLabel("Delete folder Travel"), "delete folder").click());
+    await vi.waitFor(() => expect(S.bookmarks.value.folders.map(f => f.name)).toEqual(["Work"]));
+  });
 
   it("names each folder picker for its own bookmark", async () => {
     await seed();
@@ -2332,7 +2357,7 @@ it.each([false, true])("distinguishes an unavailable History read from an empty 
       expect(whileLoading).toContain("Earlier local visit");
       expect(root.textContent).toContain("Earlier local visit");
     }
-    expect([loadingSubtitle, historySubtitle()]).toEqual(["mini://history", "mini://history"]);
+    expect([loadingSubtitle, historySubtitle()]).toEqual([undefined, undefined]);
     const retry = must(btn("Retry history"), "Retry history");
     act(() => { retry.click(); retry.click(); });
     expect(request).toHaveBeenCalledTimes(2);
@@ -2340,7 +2365,7 @@ it.each([false, true])("distinguishes an unavailable History read from an empty 
     await vi.waitFor(() => expect(root.textContent).toContain(row.title));
     expect(root.querySelector('[role="alert"]')).toBeNull();
     expect(btn("Retry history")).toBeUndefined();
-    expect(historySubtitle()).toBe(`mini://history · ${cached ? 2 : 1} pages`);
+    expect(historySubtitle()).toBe(cached ? "2 pages" : "1 page");
     expect(onOpen).not.toHaveBeenCalled();
   } finally {
     // Resolve any fixture work even when an assertion fails on the unpatched Browser.
@@ -2408,7 +2433,7 @@ it.each([
     expect(root.textContent).toContain(HISTORY_VISIT.title);
     expect(root.textContent).not.toContain("No history yet");
     expect(root.textContent).not.toContain("Do not present a partial reply");
-    expect(historySubtitle()).toBe("mini://history");
+    expect(historySubtitle()).toBeUndefined();
     const retry = must(btn("Retry history"));
     await act(() => { retry.click(); retry.click(); });
     await vi.waitFor(() => expect(root.textContent).toContain(next.title));
@@ -2417,7 +2442,7 @@ it.each([
     await act(async () => { await S.loadHostHistory(); });
     expect(root.textContent).toContain("No history yet");
     expect(btn("Retry history")).toBeUndefined();
-    expect(historySubtitle()).toBe("mini://history · 0 pages");
+    expect(historySubtitle()).toBe("0 pages");
     expect(request.mock.calls).toEqual(Array.from({ length: 4 }, () => ["GET", readHistoryRoute, undefined, { cache: "no-store" }]));
     expect(onOpen).not.toHaveBeenCalled();
   } finally {

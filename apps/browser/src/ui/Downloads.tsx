@@ -220,13 +220,16 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
               <span style={percent === undefined ? undefined : { width: `${percent}%` }} />
             </div>}
           </div>
+          {d.state === "started" && <Button size="sm" kind="ghost" class="dl-cancel" disabled={cancelling.includes(d.id)} onClick={(e) => cancelFrom(d.id, e)}>{cancelling.includes(d.id) ? "Cancelling…" : "Cancel"}</Button>}
+          {/* Copy and Remove rest hidden and show on hover or keyboard focus (styles.css .row-acts). */}
+          <span class="row-acts">
           {d.path && d.state === "completed" && <IconButton icon="copy" label={`Copy the location of ${d.name}`} size={14} onClick={() => {
             if (!live.current) return;
             const path = reviewedDownload(d)?.path;
             if (path) void copyAndToast(path, "Location copied", "Couldn't copy the location", () => live.current && reviewedDownload(d)?.path === path);
           }} />}
-          {d.state === "started" && <Button size="sm" kind="ghost" class="dl-cancel" disabled={cancelling.includes(d.id)} onClick={(e) => cancelFrom(d.id, e)}>{cancelling.includes(d.id) ? "Cancelling…" : "Cancel"}</Button>}
           <IconButton icon="x" disabled={cancelling.includes(d.id)} label={`${d.state === "started" ? "Cancel and remove" : "Remove"} ${d.name} from the list`} size={13} onClick={(e) => removeFrom(d, e)} />
+          </span>
         </fieldset>
         );
       })}

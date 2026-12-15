@@ -20,7 +20,7 @@ export function ExtensionsPage() {
   const rows = insteadRows();
   return (
     <div class="int"><div class="int-in" data-testid="extensions-page">
-      <PageHead icon="puzzle" title="Extensions" sub="mini://extensions" />
+      <PageHead icon="puzzle" title="Extensions" />
       <div class="xh-alt">
         <b class="xh-alt-t" data-testid="extensions-one">Mini doesn't run browser extensions.</b>
         <span class="xh-alt-s">
@@ -28,9 +28,9 @@ export function ExtensionsPage() {
           already does the job. Nothing on a listing installs here.
         </span>
         {on
-          ? <span class="xh-alt-s xh-off" data-testid="extensions-lab">The extension-shaped hole is on: on a listing, press the dashed Extension piece in the bar.</span>
+          ? <span class="xh-alt-s xh-off" data-testid="extensions-lab">Extensions are on. On a listing, press the dashed Extension piece in the bar.</span>
           : <>
-              <span class="xh-alt-s xh-off" data-testid="extensions-lab">That answer is a Labs idea, The extension-shaped hole, and it is off.</span>
+              <span class="xh-alt-s xh-off" data-testid="extensions-lab">Extensions are off. Turn them on in Settings › Labs.</span>
               <div class="xh-row"><Button size="sm" onClick={openLabs}>Open Settings › Labs</Button></div>
             </>}
       </div>
