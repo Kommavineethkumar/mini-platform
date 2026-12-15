@@ -1073,6 +1073,7 @@ function PresenterBar({ s }: { s: PresenterSession }) {
   const changingGuests = useRef(new Set<string>());
   const [ending, setEnding] = useState(false);
   const endFeedbackRevision = useRef(0);
+  const reviewedEndRevision = endFeedbackRevision.current;
   const sharing = useRef(false);
   const remembering = useRef(false);
   const ownBinding = currentWalkthroughBinding(true);
@@ -1119,15 +1120,16 @@ function PresenterBar({ s }: { s: PresenterSession }) {
   }
 
   async function share() {
-    if (!tab || sharing.current || !isCurrent()) return;
+    if (!tab || sharing.current || ending || queuedEnd || endRefused ||
+        endFeedbackRevision.current !== reviewedEndRevision || !isCurrent()) return;
     sharing.current = true;
     const selected = tab; // The tab visible when the presenter confirmed Share, not whatever comes next.
     const page = pages.value[selected.id];
     const context = walkthroughContext();
-    const endRevision = endFeedbackRevision.current;
+    const currentShare = () => isCurrent() && endFeedbackRevision.current === reviewedEndRevision;
     // A newer End outcome owns the status, even if this Share operation already reached the room.
     const reportShare = (message: string) => {
-      if (isCurrent() && endFeedbackRevision.current === endRevision) setNote(message);
+      if (currentShare()) setNote(message);
     };
     try {
       if (!selected.private && page?.loading) {
@@ -1136,7 +1138,8 @@ function PresenterBar({ s }: { s: PresenterSession }) {
       }
       const selection = selected.private ? undefined :
         await evalIn<SharedSelection>(selected.id, SELECTION_SCRIPT).catch(() => undefined);
-      if (!isCurrent()) return;
+      // An explicit End retires any unsent Share, even if End has already failed.
+      if (!currentShare()) return;
       const now = activeTab.value;
       const livePage = pages.value[selected.id];
       if (context !== walkthroughContext() || now?.id !== selected.id || now.url !== selected.url || now.private !== selected.private

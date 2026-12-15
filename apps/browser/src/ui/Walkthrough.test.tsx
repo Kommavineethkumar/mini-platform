@@ -1189,6 +1189,44 @@ describe("presenter", () => {
     expect(walkthroughOn()).toBe(false);
   });
 
+  it("retires unsent Share when the selected text arrives after End fails", async () => {
+    await start();
+    let finish!: (result: SharedSelection) => void;
+    const reading = new Promise<SharedSelection>(resolve => { finish = resolve; });
+    evalIn.mockReturnValueOnce(reading);
+    try {
+      await act(async () => { press("Share this page"); });
+      expect(evalIn).toHaveBeenCalledTimes(1);
+      expect(presenter.share).not.toHaveBeenCalled();
+      vi.mocked(presenter.end).mockRejectedValueOnce(new Error("Temporary fixture refusal"));
+      await act(async () => { press("End"); });
+      const feedback = "Could not end the walkthrough. Try End again.";
+      await vi.waitFor(() => expect(root.textContent).toContain(feedback));
+      expect(walkthroughOn()).toBe(true);
+
+      await act(async () => { finish({ url: "https://docs.example/guide", highlight: "Prepared before End" }); await reading; });
+      expect(presenter.share).not.toHaveBeenCalled();
+      expect(root.textContent).toContain(feedback);
+
+      evalIn.mockResolvedValueOnce({ url: "https://docs.example/guide", highlight: "Explicit new share" });
+      await act(async () => { press("Share this page"); });
+      expect(presenter.share).toHaveBeenCalledExactlyOnceWith({ url: "https://docs.example/guide", title: "Guide", private: false }, "Explicit new share");
+      await vi.waitFor(() => expect(root.textContent).toContain("Shared docs.example and the selected text."));
+      expect(presenter.end).toHaveBeenCalledTimes(1);
+    } finally { finish({ url: "https://docs.example/guide", highlight: "" }); }
+  });
+
+  it("retires the still-painted Share action when End starts in the same turn", async () => {
+    await start();
+    const oldShare = need(button("Share this page"), "Share this page");
+    vi.mocked(presenter.end).mockRejectedValueOnce(new Error("Temporary fixture refusal"));
+    await act(async () => { press("End"); oldShare.click(); });
+    expect(evalIn).not.toHaveBeenCalled();
+    expect(presenter.share).not.toHaveBeenCalled();
+    expect(presenter.end).toHaveBeenCalledTimes(1);
+    expect(root.textContent).toContain("Could not end the walkthrough. Try End again.");
+  });
+
   it.each(["queued", "failed"] as const)("keeps newer %s End feedback after an earlier Share reply", async (outcome) => {
     await start();
     let finishShare!: (result: null) => void;
