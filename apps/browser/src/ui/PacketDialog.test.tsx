@@ -255,10 +255,89 @@ it.each(["header Close", "Cancel", "Escape"] as const)("keeps exact packet text 
   expect(input.value).toBe("調査ノート");
   expect(root.textContent).not.toContain("Finish typing before closing the packet.");
   expect(onClose).not.toHaveBeenCalled();
-  await act(() => { attemptClose(); });
+  await click("Cancel");
   expect(onClose).toHaveBeenCalledOnce();
   expect(request.mock.calls).toHaveLength(before);
   expect(posts()).toEqual([]);
+  expect(stored.size).toBe(0);
+});
+
+const passivePacketClose = (action: "header Close" | "backdrop" | "Escape", field: HTMLInputElement) => {
+  if (action === "Escape") {
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  } else {
+    const selector = action === "backdrop" ? ".mini-scrim" : 'button[aria-label="Close"]';
+    need(root.querySelector<HTMLElement>(selector), action).click();
+  }
+};
+
+it.each(["header Close", "backdrop", "Escape"] as const)("retains completed packet edits after %s, then honors Cancel", async (action) => {
+  const onClose = vi.fn(() => render(null, root));
+  await act(async () => { render(null, root); });
+  await act(async () => { render(h(PacketDialog, { excerptOf: () => excerpt, onClose }), root); });
+  const field = (name: string) => need(root.querySelector<HTMLInputElement>(name), name);
+  const label = need([...root.querySelectorAll("label")].find(l => l.textContent === "Title"), "title label");
+  const title = field(`#${CSS.escape(label.htmlFor)}`);
+  const selected = field('[aria-label="Pages to include"] input[type="checkbox"]');
+  await act(() => selected.click());
+  const note = field('input[aria-label="Note for Fixture A"]');
+  await vi.waitFor(() => expect(preview()).not.toBeNull());
+  const retiredSend = need([...root.querySelectorAll("button")].find(b => b.textContent === "Send"), "Send");
+  const before = request.mock.calls.length;
+  note.focus();
+  await act(() => {
+    title.value = "A selected packet";
+    title.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    note.value = "Keep my exact note";
+    note.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    passivePacketClose(action, note);
+  });
+
+  expect(onClose).not.toHaveBeenCalled();
+  expect(field('input[aria-label="Note for Fixture A"]')).toBe(note);
+  expect(note.value).toBe("Keep my exact note");
+  expect(title.value).toBe("A selected packet");
+  expect(selected.checked).toBe(true);
+  expect(root.textContent).toContain("Your packet edits are still here. Use Cancel to close without sending.");
+  await click("Cancel");
+  await act(() => retiredSend.click());
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(request.mock.calls).toHaveLength(before);
+  expect(stored.size).toBe(0);
+  expect(compareExchange).not.toHaveBeenCalled();
+  expect(compareMany).not.toHaveBeenCalled();
+  expect(copyText).not.toHaveBeenCalled();
+});
+
+it("retains a first completed packet edit before repaint", async () => {
+  const onClose = vi.fn(() => render(null, root));
+  await act(async () => { render(null, root); });
+  await act(async () => { render(h(PacketDialog, { excerptOf: () => excerpt, onClose }), root); });
+  const label = need([...root.querySelectorAll("label")].find(l => l.textContent === "Title"), "title label");
+  const title = need(root.querySelector<HTMLInputElement>(`#${CSS.escape(label.htmlFor)}`), "title");
+  const before = request.mock.calls.length;
+  await act(() => {
+    title.value = "First title edit";
+    title.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    passivePacketClose("header Close", title);
+  });
+  expect(onClose).not.toHaveBeenCalled();
+  expect(title.isConnected && title.value === "First title edit").toBe(true);
+  expect(request.mock.calls).toHaveLength(before);
+  expect(stored.size).toBe(0);
+});
+
+it.each(["header Close", "backdrop", "Escape"] as const)("still closes an untouched packet on %s", async (action) => {
+  const onClose = vi.fn(() => render(null, root));
+  await act(async () => { render(null, root); });
+  await act(async () => { render(h(PacketDialog, { excerptOf: () => excerpt, onClose }), root); });
+  const label = need([...root.querySelectorAll("label")].find(l => l.textContent === "Title"), "title label");
+  const title = need(root.querySelector<HTMLInputElement>(`#${CSS.escape(label.htmlFor)}`), "title");
+  const before = request.mock.calls.length;
+  title.focus();
+  await act(() => passivePacketClose(action, title));
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(request.mock.calls).toHaveLength(before);
   expect(stored.size).toBe(0);
 });
 
