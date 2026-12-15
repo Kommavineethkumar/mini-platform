@@ -1,8 +1,9 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, KV, Pill, Radio, Section, TextArea } from "@mini/kit";
 import * as api from "../portal";
-import { Async, Note, run, useBusy, useResource } from "../kitx";
+import { Async, Note, toast, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
+import { toPortalError } from "../host";
 import { bare, fmtTime } from "../util";
 import { JOIN_MODES, accessBody, accessDirty, draftFromAccess, joinModeLabel, validateAccess, type AccessDraft } from "../access";
 import type { OrgAccess } from "../types";
@@ -13,11 +14,16 @@ type Loaded = { access: OrgAccess; canEdit: boolean };
 export function AccessSettings() {
   const s = useSession();
   const org = bare(s.org.id);
+  const scope = JSON.stringify([s.account, s.me.user.id, org, s.portalOrigin ?? s.portalHost]);
+  return <ScopedAccessSettings key={scope} org={org} account={s.account} />;
+}
+
+function ScopedAccessSettings({ org, account }: { org: string; account: string }) {
   const res = useResource(() => api.orgAccess(org), [org]);
   return (
     <Async res={res} rows={3}>
       {({ access, canEdit }) => (canEdit
-        ? <AccessForm key={`${access.updatedAt ?? 0}`} access={access} onSaved={(v) => res.set(v)} />
+        ? <AccessForm key={`${access.updatedAt ?? 0}`} access={access} org={org} account={account} onSaved={(v) => res.set(v)} />
         : <ReadOnly access={access} />)}
     </Async>
   );
@@ -25,19 +31,26 @@ export function AccessSettings() {
 
 const Problem = ({ text }: { text?: string }) => (text ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{text}</span> : undefined);
 
-function AccessForm({ access, onSaved }: { access: OrgAccess; onSaved: (v: Loaded) => void }) {
+function AccessForm({ access, org, account, onSaved }: { access: OrgAccess; org: string; account: string; onSaved: (v: Loaded) => void }) {
   const s = useSession();
-  const org = bare(s.org.id);
   const [d, setD] = useState<AccessDraft>(() => draftFromAccess(access));
   const [show, setShow] = useState(false);
   const [busy, wrap] = useBusy();
   const draft = useRef(d);
   const saving = useRef(false);
+  const live = useRef(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  useLayoutEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+  const currentForm = () => live.current && !!account && api.getAccount() === account;
   const savedFields = JSON.stringify(draftFromAccess(access));
   const previousSavedFields = useRef(savedFields);
   useLayoutEffect(() => {
     if (previousSavedFields.current === savedFields) return;
     previousSavedFields.current = savedFields;
+    setUnconfirmed(false);
     draft.current = draftFromAccess(access);
     setD(draft.current);
   }, [access, savedFields]);
@@ -45,27 +58,39 @@ function AccessForm({ access, onSaved }: { access: OrgAccess; onSaved: (v: Loade
   const dirty = accessDirty(d, access);
   const set = <K extends keyof AccessDraft>(k: K, v: AccessDraft[K]) => {
     if (saving.current) return;
+    setUnconfirmed(false);
     draft.current = { ...draft.current, [k]: v };
     setD(draft.current);
   };
 
   const save = async () => {
-    if (saving.current) return;
+    if (saving.current || !currentForm()) return;
     setShow(true);
     const current = draft.current;
     if (Object.keys(validateAccess(current)).length || !accessDirty(current, access)) return;
     saving.current = true;
+    setUnconfirmed(false);
     try {
       await wrap(async () => {
-        let next: Loaded | undefined;
-        await run({ done: "Access settings saved" }, async () => (next = await api.putOrgAccess(org, accessBody(current))));
-        if (next) onSaved(next);
+        try {
+          const next = await api.putOrgAccess(org, accessBody(current), account);
+          if (!currentForm()) return;
+          if (!next) { setUnconfirmed(true); return; }
+          toast("Access settings saved", "ok");
+          onSaved(next);
+        } catch (error) {
+          if (!currentForm()) return;
+          const failure = toPortalError(error);
+          if (failure.status === 0 || failure.status === 408 || failure.status >= 500) setUnconfirmed(true);
+          else toast(failure.message, "error");
+        }
       });
     } finally { saving.current = false; }
   };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
+      {unconfirmed && <p role="status">Portal couldn’t confirm these access settings were saved. Your draft is still here.</p>}
       <Section title="Joining" sub="who can become a member" right={<Button kind="primary" disabled={busy || !dirty} onClick={save}>Save access settings</Button>}>
         <fieldset disabled={busy} aria-label="How people join" style={{ border: 0, padding: 0, margin: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
           {JOIN_MODES.map((m) => <Radio key={m.value} name="join-mode" checked={d.joinMode === m.value} onChange={() => set("joinMode", m.value)} label={m.label} sub={m.sub} />)}

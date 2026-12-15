@@ -3,13 +3,15 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { AccessSettings } from "./sections/AccessSettings";
+import { setAccount } from "./portal";
 
 const { read, write } = vi.hoisted(() => ({ read: vi.fn(), write: vi.fn() }));
-vi.mock("./session", () => ({ useSession: () => ({ org: { id: "org" }, go: () => {} }) }));
+vi.mock("./session", () => ({ useSession: () => ({ account: "refresh-fixture", me: { user: { id: "u1" } }, org: { id: "org" }, go: () => {} }) }));
 vi.mock("./portal", async original => ({ ...await original<typeof import("./portal")>(), orgAccess: read, putOrgAccess: write }));
 
 it("keeps an unsaved domain when the saved access policy is unchanged on refresh", async () => {
   const root = document.body.appendChild(document.createElement("div"));
+  setAccount("refresh-fixture");
   let stored = ["initial.fixture.test"];
   read.mockImplementation(async () => ({
     canEdit: true, access: { joinMode: "domain_request", allowedDomains: [...stored], ssoProvider: null, updatedAt: 1 },
@@ -40,6 +42,6 @@ it("keeps an unsaved domain when the saved access policy is unchanged on refresh
   } finally {
     await act(() => render(null, root));
     root.remove();
-    read.mockReset(); write.mockReset();
+    read.mockReset(); write.mockReset(); setAccount("");
   }
 });

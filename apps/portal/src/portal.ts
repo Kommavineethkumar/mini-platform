@@ -2347,7 +2347,26 @@ export async function orgAccess(o: string): Promise<{ access: OrgAccess; canEdit
   const r: any = await req("GET", `/orgs/${enc(o)}/access`);
   return normAccess(r);
 }
-export const putOrgAccess = async (o: string, body: { joinMode: string; allowedDomains: string[]; ssoProvider: unknown }) => normAccess(await req("PUT", `/orgs/${enc(o)}/access`, body));
+type OrgAccessWrite = Pick<OrgAccess, "joinMode" | "allowedDomains" | "ssoProvider">;
+
+/** A successful HTTP response is not itself a receipt for these exact settings. */
+export async function putOrgAccess(o: string, body: OrgAccessWrite, targetAccount = account): Promise<{ access: OrgAccess; canEdit: boolean } | undefined> {
+  const raw = await req<unknown>("PUT", `/orgs/${enc(o)}/access`, body, targetAccount);
+  const object = (v: unknown): Record<string, unknown> =>
+    v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {};
+  const receipt = object(raw);
+  const saved = object(receipt.access);
+  const { allowedDomains, ssoProvider } = body;
+  const domains = saved.allowedDomains;
+  if (receipt.canEdit !== true || saved.joinMode !== body.joinMode ||
+      !Array.isArray(domains) || domains.length !== allowedDomains.length ||
+      !domains.every((item, index) => item === allowedDomains[index])) return undefined;
+  const savedProvider = object(saved.ssoProvider);
+  if (ssoProvider === null ? saved.ssoProvider !== null :
+    savedProvider.kind !== ssoProvider.kind || savedProvider.issuerUrl !== ssoProvider.issuerUrl ||
+    savedProvider.clientId !== ssoProvider.clientId || savedProvider.enforceSso !== ssoProvider.enforceSso) return undefined;
+  return normAccess(raw);
+}
 function normAccess(r: any): { access: OrgAccess; canEdit: boolean } {
   const a = r?.access ?? {};
   return { canEdit: !!r?.canEdit, access: { joinMode: ["domain_auto_join", "domain_request"].includes(a.joinMode) ? a.joinMode : "invite_only", allowedDomains: Array.isArray(a.allowedDomains) ? a.allowedDomains : [], ssoProvider: a.ssoProvider ?? null, updatedAt: a.updatedAt ?? null, updatedBy: a.updatedBy ?? null } };
