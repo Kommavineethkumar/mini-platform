@@ -141,6 +141,54 @@ it.each(["initial read", "after checking a receipt", "before changing project"] 
   },
 );
 
+it.each(["on deliberate retry", "after changing project", "on first read"] as const)(
+  "shows local-empty progress recovery only %s when the retry still owns the project", async scenario => {
+    const root = document.createElement("div");
+    const status = () => root.querySelector('[role="status"]')?.textContent;
+    const expected = "No pending progress check was found on this device. This doesn’t confirm delivery.";
+    const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent === label);
+    let changeContext!: () => void, finishRetry!: (value: boolean) => void;
+    const pending = vi.fn<() => Promise<boolean>>().mockResolvedValue(false);
+    const check = vi.fn(), terminal = vi.fn(), send = vi.fn(), recipients = vi.fn();
+    const mini = { context: { account: "test", org: "test-org", workspace: "test-space", project: "current-project" },
+      on: (_event: string, fn: () => void) => { changeContext = fn; return () => {}; } };
+    const move = () => { mini.context.project = "different-project"; changeContext(); };
+    if (scenario !== "on first read") {
+      pending.mockRejectedValueOnce(new Error("Fixture local read unavailable"))
+        .mockImplementationOnce(() => new Promise(resolve => { finishRetry = resolve; }));
+    }
+    const c = { canPreviewTaskGraphProgress: () => true, mini,
+      hasPendingAgentProgressSend: pending, checkAgentProgressSend: check, checkAgentProgressTerminal: terminal,
+      sendAgentProgress: send, progressRecipients: recipients } as unknown as Controller;
+    try {
+      await act(async () => { render(<GraphProgressSenderReview c={c} />, root); });
+      if (scenario === "on first read") {
+        expect(status()).toBeUndefined();
+        expect(pending).toHaveBeenCalledTimes(1);
+      } else {
+        await vi.waitFor(() => expect(button("Retry send status")).toBeDefined());
+        const retry = button("Retry send status");
+        await act(() => { retry?.click(); retry?.click(); });
+        expect(button("Checking send status…")?.disabled).toBe(true);
+        expect(status()).toBeUndefined();
+        if (scenario === "after changing project") await act(async () => { move(); });
+        await act(async () => { finishRetry(false); });
+        if (scenario === "on deliberate retry") {
+          expect(status()).toBe(expected);
+          expect(pending).toHaveBeenCalledTimes(2);
+          await act(async () => { move(); });
+        }
+        expect(status()).toBeUndefined();
+        expect(pending).toHaveBeenCalledTimes(3);
+      }
+      expect(button("Check sent progress")).toBeUndefined();
+      expect(button("Check if progress share ended")).toBeUndefined();
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+      for (const action of [check, terminal, send, recipients]) expect(action).not.toHaveBeenCalled();
+    } finally { await act(() => render(null, root)); }
+  },
+);
+
 it.each(["empty", "populated"] as const)("retires an old %s progress recipient list while rechecking", async (previous) => {
   const root = document.createElement("div");
   const snapshot = { status: "running", observedAt: 1 } as const;

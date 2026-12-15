@@ -39,15 +39,16 @@ export function GraphProgressSenderReview({ c, snapshot, onReceipt }: {
   const [pendingCheck, setPendingCheck] = useState<"receipt" | "ended">();
   const [error, setError] = useState("");
   const [unconfirmed, setUnconfirmed] = useState<boolean>();
+  const [checkedEmpty, setCheckedEmpty] = useState(false);
   const [receipt, setReceipt] = useState<string>();
   const [ended, setEnded] = useState<"revoked" | "expired">();
   const sequence = useRef(0);
   const pending = useRef(false);
-  const readPending = async (seq: number) => {
+  const readPending = async (seq: number, retried = false) => {
     try {
       const active = await c.hasPendingAgentProgressSend();
       if (sequence.current === seq && c.canPreviewTaskGraphProgress()) {
-        setUnconfirmed(active); setError("");
+        setUnconfirmed(active); setCheckedEmpty(retried && !active); setError("");
       }
     } catch {
       if (sequence.current === seq && c.canPreviewTaskGraphProgress()) setError("Mini could not check for an earlier send. Nothing new was sent.");
@@ -58,7 +59,7 @@ export function GraphProgressSenderReview({ c, snapshot, onReceipt }: {
     const seq = ++sequence.current;
     pending.current = true;
     setBusy(true);
-    await readPending(seq);
+    await readPending(seq, true);
     if (sequence.current === seq) { pending.current = false; setBusy(false); }
   };
   useLayoutEffect(() => {
@@ -66,7 +67,7 @@ export function GraphProgressSenderReview({ c, snapshot, onReceipt }: {
       const seq = ++sequence.current;
       pending.current = false;
       setPeople(undefined); setTo(""); setReviewed(undefined); setBusy(false); setError("");
-      setReceipt(undefined); setEnded(undefined); setUnconfirmed(undefined); setPendingCheck(undefined);
+      setReceipt(undefined); setEnded(undefined); setUnconfirmed(undefined); setPendingCheck(undefined); setCheckedEmpty(false);
       if (!c.canPreviewTaskGraphProgress()) return;
       void readPending(seq);
     };
@@ -80,7 +81,7 @@ export function GraphProgressSenderReview({ c, snapshot, onReceipt }: {
     if (pending.current) return;
     pending.current = true;
     const seq = ++sequence.current;
-    setBusy(true); setError(""); setPendingCheck(check);
+    setBusy(true); setError(""); setPendingCheck(check); setCheckedEmpty(false);
     try {
       const result = await read(() => sequence.current === seq);
       if (sequence.current === seq && c.canPreviewTaskGraphProgress()) apply(result);
@@ -129,8 +130,10 @@ export function GraphProgressSenderReview({ c, snapshot, onReceipt }: {
     <p role="alert">{error}</p>
     <Button size="sm" disabled={busy} onClick={() => void retryPending(receiptSequence)}>{busy ? "Checking send status…" : "Retry send status"}</Button>
   </> : null;
-  if (!snapshot) return error ? <p role="alert">{error}</p> : null;
+  const emptyNotice = checkedEmpty ? <p role="status">No pending progress check was found on this device. This doesn’t confirm delivery.</p> : null;
+  if (!snapshot) return error ? <p role="alert">{error}</p> : emptyNotice;
   return <div>
+    {emptyNotice}
     {reviewed ? <section aria-label="Reviewed progress recipient">
       <p>Review for {reviewed.recipient.name} ({reviewed.recipient.email}).</p>
       <p role="status">{busy ? "Checking the review and waiting for Portal confirmation…" : "This review is local. No progress was sent."}</p>
