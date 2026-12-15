@@ -6,7 +6,8 @@
 //   node tools/e2e/labs-app-browser.e2e.mjs --binary target/debug/mini --packages-dir packages/.local
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { chromePath } from "../chrome-path.mjs";
@@ -64,6 +65,11 @@ await new Promise((ok) => srv.listen(0, "127.0.0.1", ok));
 PORT = srv.address().port;
 const site = `http://localhost:${PORT}`;
 
+// The real Chromium engine saves attachments outside the disposable profile. Keep this fixture
+// out of the person's Downloads folder, even on hosts where a default folder is writable.
+const downloads = mkdtempSync(resolve(tmpdir(), "mini-labs-downloads-"));
+process.env.XDG_DOWNLOAD_DIR = downloads;
+process.once("exit", () => rmSync(downloads, { recursive: true, force: true }));
 const t = await setup({ packageDir: resolve(argOf("packages-dir", "packages/.local")) });
 const call = async (method, path, body, token = t.host.shellToken) => {
   const r = await fetch(t.host.url + path, { method, headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
@@ -290,6 +296,7 @@ try {
     await strip.waitFor({ timeout: 10000 });
     assert.match(await strip.textContent(), /report\.txt/);
     assert.equal(await frame.getByRole("button", { name: "Copy the location of report.txt" }).count(), 1);
+    assert.equal(readFileSync(resolve(downloads, "report.txt"), "utf8"), "tide report");
     await shot("downloads");
     await set("labsDownloads", false);
     assert.equal(await strip.count(), 0);

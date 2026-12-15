@@ -8,6 +8,9 @@ import { effect, signal } from "@preact/signals";
 import { columnSlots, findItem, type Mode, type ShellLayout, type ViewItem } from "./layout";
 import { appById, deliverParams, focused, focusView, layout, newItemId, replaceLayout, withPane } from "./store";
 import { announce } from "./announce";
+import { BROWSER_APP } from "./intentTile";
+import type { SbEntry } from "./sidebarModel";
+import { toolbarStates } from "./toolbar";
 
 /** The remembered pair: left and right item ids, in the order the split showed them. */
 export interface Pair { left: string; right: string }
@@ -147,13 +150,18 @@ export function tapPair(appId: string): boolean {
  * pane, a tab of the member out of sight brings that member back to the front ("shown": the tab is still to be activated there).
  * Null leaves the tap to today's activate.
  */
-export function tapPairTab(e: { appId: string; ownerInstance?: string; state?: { active?: boolean }; redacted?: boolean }): "handled" | "shown" | null {
+export function tapPairTab(e: SbEntry): "handled" | "shown" | null {
   const p = live();
   if (!p || e.redacted || !e.ownerInstance) return null;
   const { front, other } = p;
   const l = layout.value;
   if (p.shape === "split") {
-    if (!e.state?.active || e.ownerInstance !== front.id || focused.value?.id !== front.id || e.appId !== front.appId) return null;
+    if (e.ownerInstance !== front.id || focused.value?.id !== front.id || e.appId !== front.appId) return null;
+    // Each Browser view publishes the whole sidebar. The last publisher may clear the other pane's
+    // active bit. Only the focused pane's own toolbar knows its current tab (null means no tab).
+    const bar = e.appId === BROWSER_APP && e.kind === "tab" && !e.private ? toolbarStates.peek()[front.id] : undefined;
+    const active = bar && !bar.private && bar.tabId !== undefined ? bar.tabId === e.id : e.state?.active;
+    if (!active) return null;
     replaceLayout(soloLayout(l, front, other), [], front.id);
     announce(`${nameOf(front)} fills the window. Restore Pair split brings ${nameOf(other)} back.`);
     return "handled";

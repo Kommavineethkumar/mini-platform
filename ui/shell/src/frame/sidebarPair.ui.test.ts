@@ -5,6 +5,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { parseToolbarState } from "@mini/types/toolbar";
+import { toolbarStates } from "../state/toolbar";
 import { Panes } from "./Panes";
 import { Sidebar } from "./Sidebar";
 import { ArcList } from "./sidebar/Arc";
@@ -12,7 +14,7 @@ import { columns, type ShellLayout, type ViewItem } from "../state/layout";
 import { apps, closeView, dragging, focusedId, layout, openView, sidebarCollapsed, winW } from "../state/store";
 import { openApp } from "../state/launcher";
 import { labPair, resetLabsForTest } from "../state/labs";
-import { pair, pairTarget, pairViews, resetPairForTest } from "../state/pair";
+import { pair, pairTarget, pairViews, resetPairForTest, tapPairTab } from "../state/pair";
 import { labTalkpoint } from "../state/labSignals";
 import { talkTarget } from "../state/talkPointLive";
 import { AppSurfaceMenu } from "./AppSurfaceMenu";
@@ -57,7 +59,7 @@ afterEach(() => {
   for (const i of [...layout.value.items]) closeView(i.id);
   apps.value = []; layout.value = { mode: 1, items: [] }; focusedId.value = null; dragging.value = null;
   externalPaneDrag.value = null; externalPaneHover.value = null;
-  sidebarEntries.value = [];
+  sidebarEntries.value = []; toolbarStates.value = {};
   resetLabsForTest(); resetPairForTest(); labTalkpoint.value = false;
   vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.clearAllMocks();
 });
@@ -390,6 +392,36 @@ describe("tap the tab in front", () => {
     expect(pair.value).toEqual({ left: "br1", right: "br2" });
   });
 
+  it("uses the focused pane's toolbar when the other Browser view published the sidebar last", async () => {
+    await pairedTabs();
+    // br2 shows C, but the snapshot from the other view still says B is active.
+    toolbarStates.value = { br2: parseToolbarState({ v: 1, tabId: "C" })! };
+    act(() => { rowBtn("B").click(); });
+    expect(layout.value.mode).toBe(2);
+    expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "B" }), "activate");
+    act(() => { rowBtn("C").click(); });
+    expect(layout.value.mode).toBe(1);
+    expect(columns(layout.value)[0]?.id).toBe("br2");
+    expect(sidebarCommand).not.toHaveBeenCalledWith(expect.objectContaining({ id: "C" }), "activate");
+  });
+
+  it("does not use a matching toolbar id for another pane, a redacted row or a private row", async () => {
+    await pairedTabs();
+    toolbarStates.value = { br2: parseToolbarState({ v: 1, tabId: "C" })! };
+    expect(tapPairTab(tabRow("C", "br1", false))).toBeNull();
+    expect(tapPairTab({ ...tabRow("C", "br2", false), redacted: true })).toBeNull();
+    expect(tapPairTab({ ...tabRow("C", "br2", false), private: true })).toBeNull();
+    expect(layout.value.mode).toBe(2);
+  });
+
+  it("does not infer a private tab's activity from its toolbar", async () => {
+    await pairedTabs();
+    toolbarStates.value = { br2: parseToolbarState({ v: 1, tabId: "C", private: true })! };
+    act(() => { rowBtn("C").click(); });
+    expect(layout.value.mode).toBe(2);
+    expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "C" }), "activate");
+  });
+
   it("another tab of the focused pane, or the other pane's tab in the split, is today's activate", async () => {
     await pairedTabs();
     act(() => { rowBtn("C").click(); });
@@ -402,6 +434,7 @@ describe("tap the tab in front", () => {
   it("with the lab off, the tab in front is only activated", async () => {
     await pairedTabs();
     labPair.value = false;
+    toolbarStates.value = { br2: parseToolbarState({ v: 1, tabId: "B" })! };
     act(() => { rowBtn("B").click(); });
     expect(layout.value.mode).toBe(2);
     expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "B" }), "activate");
