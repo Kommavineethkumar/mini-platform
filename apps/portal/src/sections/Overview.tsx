@@ -146,7 +146,7 @@ function OverviewNumbers() {
         </Note>}
         <Async res={agent} rows={2} isEmpty={(d) => known && d.length === 0 && listings.data!.length === 0} empty={<EmptyState icon="check" title="Nothing waiting" sub="Agent requests routed to admins and catalog reviews show up here." />}>
           {(rows) => (
-            <div class="portal-list" aria-label="Waiting for an admin" data-testid="overview-waiting">
+            <div class="portal-list" data-testid="overview-waiting">
               <ShowMore items={[
                 ...rows.map((r) => {
                   const who = r.user?.name ?? s.nameOf(r.userId);

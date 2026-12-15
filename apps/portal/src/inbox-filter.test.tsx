@@ -104,7 +104,7 @@ describe("the inbox", () => {
     console.log(JSON.stringify(buttons().map((b) => b.textContent)));
     const more = buttons().find((b) => b.textContent === "Show all (7)");
     expect(more?.getAttribute("aria-expanded")).toBe("false");
-    act(() => more!.click());
+    act(() => more?.click());
     expect(rows()).toHaveLength(7);
     expect(buttons().find((b) => b.textContent === "Show fewer")?.getAttribute("aria-expanded")).toBe("true");
   });

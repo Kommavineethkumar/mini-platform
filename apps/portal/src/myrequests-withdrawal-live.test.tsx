@@ -50,7 +50,7 @@ it.skipIf(!env.base)("renders only the signed-in requester's restart history, wi
   document.body.append(root);
   await act(async () => { render(h(Harness, { account: "requester" }), root); });
   await vi.waitFor(() => expect(root.textContent).toContain("Withdrawn"), { timeout: 5000 });
-  const rows = [...root.querySelectorAll<HTMLLIElement>('ul[aria-label="My requests"] > li')];
+  const rows = [...root.querySelectorAll<HTMLLIElement>('[aria-label="My requests"] li')];
   const same = rows.filter(row => row.textContent?.includes("Access to Engineering"));
   expect(same).toHaveLength(2);
   expect(same.filter(row => row.textContent?.includes("Withdrawn"))).toHaveLength(1);

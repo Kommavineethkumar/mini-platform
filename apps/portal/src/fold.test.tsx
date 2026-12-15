@@ -80,7 +80,7 @@ it("lets a person close a fold that opened because something needs them", async 
 it("shows a closed auto-open fold again when the reset key changes (a link to another page in it)", async () => {
   function Probe({ at }: { at: string }) {
     const [open, toggle] = useFold("admin", true, at);
-    return <button class="probe" aria-expanded={open} onClick={toggle}>Admin</button>;
+    return <button type="button" class="probe" aria-expanded={open} onClick={toggle}>Admin</button>;
   }
   const probe = () => root.querySelector(".probe") as HTMLButtonElement;
   await show(<Probe at="members" />);
@@ -100,10 +100,10 @@ it("shows the first few rows, then Show all (N) and Show fewer", async () => {
   expect(root.querySelectorAll(".row-item").length).toBe(8);
   expect(rest.hidden).toBe(true);
   expect(rest.querySelectorAll(".row-item").length).toBe(3);
-  await act(async () => { button("Show all (8)")!.click(); });
+  await act(async () => { button("Show all (8)")?.click(); });
   expect(rest.hidden).toBe(false);
   expect(button("Show fewer")?.getAttribute("aria-expanded")).toBe("true");
-  await act(async () => { button("Show fewer")!.click(); });
+  await act(async () => { button("Show fewer")?.click(); });
   expect(rest.hidden).toBe(true);
 });
 

@@ -58,7 +58,7 @@ it("keeps Preview impact, Restore published and Discard behind More actions, and
   for (const gone of ["Preview impact…", "Discard changes", "Restore published to draft"]) expect(labels("button"), gone).not.toContain(gone);
   const more = root.querySelector<HTMLElement>('button[aria-label="More actions"]');
   expect(more).toBeTruthy();
-  await act(async () => { more!.click(); });
+  await act(async () => { more?.click(); });
   expect(labels('[role="menuitem"]', document)).toContain("Preview impact…");
   expect(root.textContent).toContain("How this is enforced");
   expect(root.querySelector("[data-enforcement]")).toBeTruthy();

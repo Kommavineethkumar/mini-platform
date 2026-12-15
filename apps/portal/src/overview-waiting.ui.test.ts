@@ -71,7 +71,8 @@ it("shows only counts with something in them, one waiting list of five with Show
     expect(root.querySelector('[aria-label="Devices"]')).toBeNull();
     expect(root.querySelector('[aria-label="Catalog"]')).toBeNull();
     // One list: seven agent requests and the catalog row, five in view and the rest one click away.
-    const list = root.querySelector('[data-testid="overview-waiting"]')!;
+    const list = root.querySelector('[data-testid="overview-waiting"]');
+    if (!list) throw new Error("Missing the waiting list");
     const rows = [...list.querySelectorAll<HTMLButtonElement>("button.mini-lr")];
     expect(rows).toHaveLength(8);
     expect(rows.filter(b => !b.closest("[hidden]"))).toHaveLength(5);

@@ -164,12 +164,12 @@ function AllRequests({ rows, account, org, withdrawalChecks, rememberWithdrawal,
     </li>
   );
   return (<>
-    <div role="group" aria-label="My requests">
-      {waiting.length > 0 && <ul class="portal-list gap" role="list">{waiting.map(line)}</ul>}
+    <section aria-label="My requests">
+      {waiting.length > 0 && <ul class="portal-list gap">{waiting.map(line)}</ul>}
       {closed.length > 0 && <Fold id="requests-closed" title="Closed requests" sub={String(closed.length)} autoOpen={waiting.length === 0 || closed.some((e) => e.r.key === open)}>
-        <ul class="portal-list gap" role="list">{closed.map(line)}</ul>
+        <ul class="portal-list gap">{closed.map(line)}</ul>
       </Fold>}
-    </div>
+    </section>
     {chosen && <RequestDetail key={JSON.stringify([chosen.key, chosen.state, chosen.title, chosen.withdraw])} r={chosen} account={account} org={org} uncertain={withdrawalChecks[checkKey] ?? ""} setUncertain={notice => rememberWithdrawal(checkKey, notice)} onChanged={async () => { setOpen(null); await onChanged(); }} />}
   </>);
 }

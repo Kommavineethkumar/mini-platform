@@ -1,6 +1,6 @@
 // Calm-layout blocks for Portal pages: a Fold that keeps a less used part of a page closed until someone opens it (or
 // something in it needs them), and ShowMore that shows the first few rows of a long list with "Show all (N)".
-import { ComponentChildren } from "preact";
+import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useState } from "preact/hooks";
 import { Disclosure, LinkButton } from "@mini/kit";
 import { mini } from "@mini/sdk";
