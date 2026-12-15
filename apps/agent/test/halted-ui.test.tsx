@@ -91,6 +91,79 @@ const run = (o: Partial<Run> = {}): Run => ({ id: "r_halt", conversationId: "con
   todo: [{ text: "Move invoice-0911.pdf", status: "done" }, { text: "Move invoice-0912.pdf", status: "done" }, { text: "Move photo.jpg", status: "pending" }], ...o } as Run);
 
 describe("AGT-09 · the Halted safely card in the thread", () => {
+  function pausedControlReply() {
+    let reject!: (reason: Error) => void;
+    const reply = new Promise<void>((_, no) => { reject = no; });
+    // The old click handler does not await the command. Catch the fixture's raw rejection for the baseline.
+    const settled = reply.catch(() => {});
+    return { reply, settled, fail: () => reject(new Error("private transport detail")) };
+  }
+
+  it.each([
+    { takenOver: false, label: "Resume", pending: "Resuming…", notice: "Could not confirm that the run resumed." },
+    { takenOver: true, label: "Hand back", pending: "Handing back…", notice: "Could not confirm that the run was handed back." },
+  ])("P3793 reports unconfirmed $label on the same live paused run", async ({ takenOver, label, pending, notice }) => {
+    const s = await setup();
+    const { c } = s;
+    const original = run({ status: "running", paused: true, takenOver });
+    const { reply, settled, fail } = pausedControlReply();
+    const resume = vi.spyOn(c, takenOver ? "handBack" : "requestResume").mockReturnValueOnce(reply).mockResolvedValue();
+    const stop = vi.spyOn(c, "requestStop").mockResolvedValue();
+    c.set({ runs: { [original.id]: original } });
+    try {
+      await act(() => render(<RunBody run={original} c={c} />, root));
+      const card = one(".halted-card");
+      const control = need(btn(label, card), label);
+      await act(() => { control.click(); control.click(); });
+      expect.soft(resume, "one manual command even with two same-tick clicks").toHaveBeenCalledExactlyOnceWith(original.id);
+      expect.soft(btn(pending, card)?.getAttribute("aria-busy"), "announce the pending command").toBe("true");
+      expect(need(btn("Stop", card), "Stop").disabled).toBe(false);
+      expect(document.querySelector(".halted-card [role='alert']")).toBeNull();
+      await act(async () => { fail(); await settled; });
+      expect.soft(card.querySelector('[role="alert"]')?.textContent, "show the unconfirmed command in the paused run").toBe(notice);
+      expect(card.textContent).not.toContain("private transport detail");
+      expect(card.textContent).toContain("is holding before the next step");
+      expect.soft(resume).toHaveBeenCalledTimes(1);
+      expect(stop).not.toHaveBeenCalled();
+      await click(btn(label, card));
+      expect(resume.mock.calls).toEqual([[original.id], [original.id]]);
+      expect(card.querySelector('[role="alert"]')).toBeNull();
+      expect(card.textContent).toContain("is holding before the next step");
+      expect(s.streams()).toBe(0);
+    } finally { fail(); }
+  });
+
+  it("P3793 ignores late paused-control failures after replacing the mode or workspace", async () => {
+    const s = await setup();
+    const { c } = s;
+    const original = run({ status: "running", paused: true });
+    const manual = { ...original, takenOver: true };
+    const first = pausedControlReply(), second = pausedControlReply();
+    const resume = vi.spyOn(c, "requestResume").mockReturnValue(first.reply);
+    const handBack = vi.spyOn(c, "handBack").mockReturnValueOnce(second.reply).mockResolvedValue();
+    const show = (r: Run) => act(() => {
+      c.set({ runs: { [r.id]: r } });
+      render(<RunBody run={r} c={c} />, root);
+    });
+    try {
+      await show(original);
+      await click(btn("Resume", root));
+      await show(manual);
+      await act(async () => { first.fail(); await first.settled; });
+      expect(root.textContent).not.toContain("Could not confirm");
+      await click(btn("Hand back", root));
+      s.mini.context.workspace = "workspace_two";
+      await show(manual);
+      await act(async () => { second.fail(); await second.settled; });
+      expect(root.textContent).not.toContain("Could not confirm");
+      expect(resume).toHaveBeenCalledExactlyOnceWith(original.id);
+      expect(handBack).toHaveBeenCalledExactlyOnceWith(original.id);
+      await click(btn("Hand back", root));
+      expect(handBack.mock.calls).toEqual([[original.id], [original.id]]);
+      expect(s.streams()).toBe(0);
+    } finally { first.fail(); second.fail(); }
+  });
+
   it("keeps Resume and Discard from racing in the exact interrupted transcript card", async () => {
     const s = await setup();
     const { c } = s;

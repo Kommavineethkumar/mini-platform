@@ -1062,14 +1062,46 @@ function RunFooter({ run, c, menu }: { run: Run; c: Controller; menu?: Component
 
 /** What a paused run's card offers (AGT-09): carry on (Resume, or Hand back after a take over), or Stop. Each is the
  *  controller's existing control; a stand-in controller without them shows none. */
-function PausedActions({ run, c }: { run: Run; c: Controller }) {
+function PausedActions({ run, c, ordinary }: { run: Run; c: Controller; ordinary: boolean }) {
+  const scope = () => {
+    const context = c.mini?.context;
+    return JSON.stringify([c.state?.conv?.id, context?.account, context?.org, context?.workspace, context?.project]);
+  };
+  const identity = (r: Run) => JSON.stringify([r.id, r.conversationId, !!r.takenOver, r.resume?.ownerId, r.resume?.generation]);
+  const at = scope(), runKey = identity(run);
+  const opening = useMemo(() => ({ live: true, pending: false }), [c, at, runKey, ordinary]);
+  const [outcome, setOutcome] = useState<{ opening: typeof opening; phase: "pending" | "unconfirmed" }>();
+  useLayoutEffect(() => () => { opening.live = false; }, [opening]);
+  const hadRecord = !!c.state?.runs?.[run.id];
+  const current = () => {
+    if (!opening.live || at !== scope()) return false;
+    const latest = c.state?.runs?.[run.id];
+    return latest ? isLiveRun(latest) && latest.paused && identity(latest) === runKey : !hadRecord;
+  };
   if (typeof c.requestStop !== "function") return null;
+  const phase = outcome?.opening === opening ? outcome.phase : undefined;
+  const resume = () => run.takenOver ? c.handBack(run.id) : c.requestResume(run.id);
+  const ask = async () => {
+    if (!current() || opening.pending) return;
+    opening.pending = true;
+    setOutcome({ opening, phase: "pending" });
+    let unconfirmed = false;
+    try { await resume(); }
+    catch { unconfirmed = true; }
+    finally {
+      opening.pending = false;
+      if (opening.live) setOutcome(unconfirmed && current() ? { opening, phase: "unconfirmed" } : undefined);
+    }
+  };
+  const pending = phase === "pending";
+  const label = run.takenOver ? (pending ? "Handing back…" : "Hand back") : (pending ? "Resuming…" : "Resume");
   return (
     <>
-      {run.takenOver
-        ? <Button size="sm" kind="primary" icon="play" onClick={() => void c.handBack(run.id)}>Hand back</Button>
-        : <Button size="sm" kind="primary" icon="play" onClick={() => void c.requestResume(run.id)}>Resume</Button>}
+      <Button size="sm" kind="primary" icon="play" busy={pending}
+        onClick={() => void (ordinary ? ask() : resume())}>{label}</Button>
       <Button size="sm" icon="stop" onClick={() => void c.requestStop(run.id)}>Stop</Button>
+      {phase === "unconfirmed" && <div class="muted" role="alert">{run.takenOver
+        ? "Could not confirm that the run was handed back." : "Could not confirm that the run resumed."}</div>}
     </>
   );
 }
@@ -1283,7 +1315,8 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
           <Button size="sm" kind="ghost" onClick={() => openRun(c, run.id)}>Look at where it stopped</Button>
         </>} />
       )}
-      {live && run.paused && <HaltedCard run={run} masked actions={<PausedActions run={run} c={c} />} />}
+      {live && run.paused && <HaltedCard run={run} masked actions={<PausedActions run={run} c={c}
+        ordinary={!compact && !by && !view?.conv?.mailOf && !view?.conv?.workOf} />} />}
       {(reply || (acts.latest && run.status === "done")) && (
         <div class="msg-actions">
           {shareAnswer && !compact && !live && <ChatAnswerShare run={run} c={c} />}
