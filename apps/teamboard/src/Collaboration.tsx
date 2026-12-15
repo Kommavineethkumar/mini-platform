@@ -162,11 +162,15 @@ function ScopedBoardCollaboration({ room, onOpen }: { room: BoardRoom; onOpen: O
         onChange={(e) => {
           if (activeRoom.current !== room) return;
           const id = e.currentTarget.value;
+          const peer = id ? room.presence().find((p) => p.session === id) : undefined;
+          if (id && !peer) {
+            e.currentTarget.value = currentFollow.current;
+            return;
+          }
           currentFollow.current = id;
           handledSelection.current = undefined;
           follow(id);
           setFollowEnded(false);
-          const peer = state.peers.find((p) => p.session === id);
           followSelection(peer?.selection?.[0]);
         }}
       >

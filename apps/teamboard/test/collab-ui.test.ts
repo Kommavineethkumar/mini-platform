@@ -331,6 +331,81 @@ describe("organisation board", () => {
     expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
   });
 
+  it.each(["departed first choice", "changed current task", "departed replacement choice", "fresh choice"] as const)(
+    "uses only current presence to start following: %s", async scenario => {
+      const listeners = new Set<(event: unknown) => void>();
+      const picked = { session: "fixture-peer", name: "Teammate", hue: 0, selection: ["t1"] };
+      const other = { ...picked, session: "other-window", selection: ["t3"] };
+      let peers = [picked, other];
+      const room = {
+        scope: {
+          kind: "project", key: "j:acct/org_1/ws_1/prj_1", account: "acct", orgId: "org_1",
+          workspaceId: "ws_1", projectId: "prj_1", role: "member",
+          label: { workspace: "Engineering", project: "Mini 1.4" },
+          capabilities: { canRead: true, canWrite: true, canArrange: false, isPersonal: false },
+        },
+        readOnly: false, status: "live", entries: () => [], arrangement: () => ({}), presence: () => peers,
+        subscribe: (kind: string, fn: (event: unknown) => void) => {
+          if (kind === "presence") listeners.add(fn);
+          return () => { listeners.delete(fn); };
+        },
+        setPresence: () => {}, close: () => {},
+      };
+      const publish = (current: typeof peers, joined: typeof peers = [], left: typeof peers = []) => {
+        peers = current;
+        for (const notify of [...listeners]) notify({ peers, joined, left });
+      };
+      Object.assign(sdk.mini, { collab: { room: async () => room, onScope: () => () => {} } });
+      try {
+        await mount();
+        const select = () => must(host.querySelector<HTMLSelectElement>('[aria-label="Follow teammate"]'));
+        const choose = (id: string) => {
+          const el = select();
+          expect([...el.options].some(option => option.value === id)).toBe(true);
+          el.value = id;
+          el.dispatchEvent(new Event("change", { bubbles: true }));
+        };
+        const title = () => host.querySelector<HTMLInputElement>('[aria-label="Task title"]')?.value;
+        const boardReads = boardCalls;
+        if (scenario === "departed replacement choice") {
+          await act(() => choose(other.session));
+          await vi.waitFor(() => expect(title()).toBe("Ship pricing page"));
+        }
+        const updated = { ...picked, selection: ["t2"] };
+        await act(() => {
+          if (scenario === "departed first choice" || scenario === "departed replacement choice") {
+            publish([other], [], [picked]);
+          } else if (scenario === "changed current task") {
+            publish([updated, other]);
+          }
+          choose(picked.session);
+        });
+        await flush();
+
+        if (scenario === "departed first choice" || scenario === "departed replacement choice") {
+          const stillFollowing = scenario === "departed replacement choice";
+          expect(title(), "a stale dropdown choice must not open the departed task").toBe(stillFollowing ? "Ship pricing page" : undefined);
+          await act(() => publish([updated, other], [updated]));
+          await flush();
+          expect(title(), "rejoining must not arm the earlier Follow attempt").toBe(stillFollowing ? "Ship pricing page" : undefined);
+          expect(select().value).toBe(stillFollowing ? other.session : "");
+          await act(() => choose(updated.session));
+          await vi.waitFor(() => expect(title()).toBe("Write release notes"));
+        } else {
+          expect(title(), "the selected teammate’s current task").toBe(scenario === "fresh choice" ? "Fix login redirect" : "Write release notes");
+        }
+        expect(select().value).toBe(picked.session);
+        expect(boardCalls).toBe(boardReads);
+        expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
+        expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
+        expect(sdk.mini.request.mock.calls.filter(([method]) => method !== "GET")).toEqual([]);
+      } finally {
+        await act(() => render(null, host));
+        Reflect.deleteProperty(sdk.mini, "collab");
+      }
+    },
+  );
+
   it("stops following a teammate before a pending presence event can open another task", async () => {
     const listeners = new Set<(event: unknown) => void>();
     let peer = { session: "fixture-peer", name: "Teammate", hue: 0, selection: ["t1"] };
