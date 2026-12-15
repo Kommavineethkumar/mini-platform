@@ -6,6 +6,11 @@ import type { Bridge } from "../src/bridge";
 import { createMini } from "../src/mini";
 import { RelayRpc } from "../src/relayRpc";
 
+function must<T>(v: T | null | undefined, what = "value"): T {
+  if (v == null) throw new Error(`expected ${what}`);
+  return v;
+}
+
 function makeMockBridge() {
   const posted: Array<{ type: string; payload: unknown }> = [];
   const handlers = new Map<string, Set<(msg: Record<string, unknown>) => void>>();
@@ -16,8 +21,9 @@ function makeMockBridge() {
     on(type: string, fn: (msg: Record<string, unknown>) => void) {
       let s = handlers.get(type);
       if (!s) { s = new Set(); handlers.set(type, s); }
-      s.add(fn);
-      return () => { s!.delete(fn); };
+      const set = s;
+      set.add(fn);
+      return () => { set.delete(fn); };
     },
     emit(type: string, msg: Record<string, unknown>) {
       const s = handlers.get(type);
@@ -83,7 +89,7 @@ describe("Wave 8 external-browser URL rendering & SDK hot-path benchmarks", () =
     await Promise.all([kv.get("a"), kv.get("b"), kv.get("c"), kv.get("d")]);
     const callsAfterWarm = capCalls;
     // Call getMany on already-warm unguarded keys (should hit local cache with 0 RPCs)
-    const manyRes = await kv.getMany!(["a", "b", "c", "d"]);
+    const manyRes = await must(kv.getMany, "kv.getMany")(["a", "b", "c", "d"]);
     const getManyExtraCalls = capCalls - callsAfterWarm;
     expect(manyRes.a).toBe("v_a");
 
