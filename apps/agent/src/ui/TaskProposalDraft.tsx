@@ -85,6 +85,9 @@ function TaskProposalView({ mini, params }: TaskProposalProps) {
   const [review, setReview] = useState<Review>();
   const [readFailed, setReadFailed] = useState(false);
   const retryRead = useRef<() => void>();
+  const readArea = useRef<HTMLDivElement>(null);
+  const taskHeading = useRef<HTMLHeadingElement>(null);
+  const retryFocus = useRef<number>();
   const [draft, paintDraft] = useState<Draft>();
   const currentDraft = useRef<Draft>();
   const composing = useRef<Partial<Record<keyof Draft, HTMLInputElement | HTMLTextAreaElement>>>({});
@@ -116,6 +119,24 @@ function TaskProposalView({ mini, params }: TaskProposalProps) {
     paintModelChoice(choice);
   };
   const [error, setError] = useState("");
+  useLayoutEffect(() => {
+    if (!review && !error) return;
+    const owned = retryFocus.current;
+    retryFocus.current = undefined;
+    const area = readArea.current;
+    if (owned !== issue.current || !area || area.ownerDocument.activeElement !== area) return;
+    const target = review ? taskHeading.current : readFailed ? area.querySelector<HTMLButtonElement>("button") : null;
+    target?.focus({ preventScroll: true });
+  }, [review, readFailed, error]);
+  function retryFrom(trigger: EventTarget | null) {
+    const read = retryRead.current;
+    if (!read) return;
+    if (trigger instanceof HTMLButtonElement && trigger.ownerDocument.activeElement === trigger) {
+      retryFocus.current = issue.current;
+      readArea.current?.focus({ preventScroll: true });
+    }
+    read();
+  }
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [reviewRetired, paintReviewRetired] = useState(false);
@@ -132,6 +153,7 @@ function TaskProposalView({ mini, params }: TaskProposalProps) {
 
   useLayoutEffect(() => {
     const token = ++issue.current;
+    retryFocus.current = undefined;
     setReview(undefined); setDraft(undefined); setAlternative(undefined); setModels([]); setModelChoice(""); setStatus(""); setBusy(false); setPublicationAttempted(); setReviewRetired(false);
     const read = () => {
       if (issue.current !== token) return;
@@ -148,6 +170,7 @@ function TaskProposalView({ mini, params }: TaskProposalProps) {
     };
     const off = mini.on("context", () => {
       issue.current++; retryRead.current = undefined; setReadFailed(false);
+      retryFocus.current = undefined;
       setPublicationAttempted(); setStatus("");
       setReview(undefined); setDraft(undefined); setAlternative(undefined); setModels([]);
       setError("The active project changed. Reopen this task from Team Board.");
@@ -229,12 +252,14 @@ function TaskProposalView({ mini, params }: TaskProposalProps) {
     ? "Waiting for Portal to confirm proposal sharing…" : "");
   return <main style={{ padding: "var(--sp-5)", overflow: "auto" }}>
     <Section title="Draft a task proposal" sub="Nothing runs or gets shared automatically." gap={10}>
-      {!review && !error && <p role="status">Loading the reviewed task…</p>}
-      {error && <p role="alert">{publicationAttempted && !publicationRefused && <strong>Share not confirmed. </strong>}{error}</p>}
-      {readFailed && <Button size="sm" onClick={() => retryRead.current?.()}>Retry task read</Button>}
-      {sharingStatus && <p role="status">{sharingStatus}</p>}
+      <div ref={readArea} role="group" aria-label="Reviewed task read" tabIndex={-1}>
+        {!review && !error && <p role="status">Loading the reviewed task…</p>}
+        {error && <p role="alert">{publicationAttempted && !publicationRefused && <strong>Share not confirmed. </strong>}{error}</p>}
+        {readFailed && <Button size="sm" onClick={event => retryFrom(event.currentTarget)}>Retry task read</Button>}
+        {sharingStatus && <p role="status">{sharingStatus}</p>}
+        {review && <h3 ref={taskHeading} tabIndex={-1}>{review.task.title}</h3>}
+      </div>
       {review && <>
-        <h3>{review.task.title}</h3>
         <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{review.task.notes}</p>
         {!publicationAttempted && <>
           {models.length === 0 ? <Button disabled={reviewing} onClick={() => void choose()}>Choose a text model</Button> :

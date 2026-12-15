@@ -383,6 +383,38 @@ it("retries an unreadable proposal task without running or sharing anything", as
   expect(f.complete).not.toHaveBeenCalled();
 });
 
+it.each(["success", "failure", "moved focus"] as const)("keeps owned keyboard focus through task read retry: %s", async outcome => {
+  const f = fixture();
+  f.request.mockRejectedValueOnce(new Error("Fixture Portal offline"));
+  let resolve!: (value: { task: typeof task; reviewedRevision: string }) => void;
+  let reject!: (error: Error) => void;
+  f.request.mockImplementationOnce(() => new Promise((yes, no) => { resolve = yes; reject = no; }));
+  await show(f.mini);
+  const retry = need(button("Retry task read"), "task retry");
+  const outside = document.createElement("button");
+  document.body.append(outside);
+  try {
+    retry.focus();
+    await act(() => { retry.click(); retry.click(); });
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Reviewed task read");
+    const reading = need(root.querySelector<HTMLElement>('[aria-label="Reviewed task read"]'), "focused read area");
+    expect(document.activeElement).toBe(reading);
+    expect(reading.textContent).toContain("Loading the reviewed task");
+    if (outcome === "moved focus") outside.focus();
+    await act(async () => {
+      if (outcome === "failure") reject(new Error("Fixture still offline"));
+      else resolve({ task, reviewedRevision: rev });
+      for (let i = 0; i < 8; i++) await Promise.resolve();
+    });
+    if (outcome === "moved focus") expect(document.activeElement).toBe(outside);
+    else if (outcome === "failure") expect(document.activeElement).toBe(button("Retry task read"));
+    else expect(document.activeElement).toBe(reading.querySelector("h3"));
+    expect(f.request.mock.calls).toEqual([["fixture", "GET", "/tasks/t1"], ["fixture", "GET", "/tasks/t1"]]);
+    expect(f.catalog).not.toHaveBeenCalled();
+    expect(f.complete).not.toHaveBeenCalled();
+  } finally { outside.remove(); }
+});
+
 it("ignores an in-flight proposal task retry after the original project changes", async () => {
   const f = fixture();
   f.request.mockRejectedValueOnce(new Error("Fixture Portal offline"));
