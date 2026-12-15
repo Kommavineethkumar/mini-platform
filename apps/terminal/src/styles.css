@@ -120,7 +120,6 @@ body { overflow: hidden; }
   color: var(--muted);
   flex: none;
 }
-.term .side .head .ib { width: 26px; height: 26px; min-width: 26px; min-height: 26px; border-radius: var(--c-btn-r, var(--r-sm)); }
 .term .side .head .count {
   min-width: 18px;
   height: 18px;
@@ -155,7 +154,6 @@ body { overflow: hidden; }
 .term .srow .t { flex: 1; min-width: 0; }
 .term .srow .t b { display: block; font-weight: var(--fw-medium); font-size: calc(12.5px * var(--text-scale)); font-family: var(--mono); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .term .srow .t span { display: block; font-size: calc(11.5px * var(--text-scale)); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.term .srow-state { flex: none; font-size: var(--fs-meta); color: var(--faint); }
 
 .term .overlay {
   position: absolute;
@@ -272,6 +270,7 @@ body { overflow: hidden; }
 .term .snippick .sniprow .cmd { grid-area: cmd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .term .snippick .snipedit { grid-area: edit; display: inline-flex; gap: var(--sp-15); opacity: 0; }
 .term .snippick .sniprow:hover .snipedit, .term .snippick .sniprow[aria-selected="true"] .snipedit { opacity: 1; }
+.term .snippick .sniprow:focus-within .snipedit { opacity: 1; }
 .term .snipform { display: flex; flex-direction: column; gap: var(--sp-2); }
 .term :is(.snipfield, .pfield) { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
 .term .snipcheck { font-size: calc(12.5px * var(--text-scale)); color: var(--ink2); display: inline-flex; gap: var(--sp-15); align-items: center; }

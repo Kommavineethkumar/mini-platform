@@ -3,7 +3,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { checkWidgetData } from "@mini/sdk";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
-import { agentPrompt, basename, lastLines, orderSessions, shortCwd, subline, titleFor, toView } from "../src/sessions";
+import { agentPrompt, basename, lastLines, orderSessions, rowTip, shortCwd, subline, titleFor, toView } from "../src/sessions";
 
 describe("session helpers", () => {
   it("titles come from the host, else shell · folder", () => {
@@ -25,7 +25,8 @@ describe("session helpers", () => {
     expect(titleFor({ id: "p1", shell: "/bin/zsh", cwd: "/w", foreground: { name: "  " } })).toBe("zsh · w");
     const v = toView({ id: "p1", status: "running", pid: 7, foreground: fg });
     expect(v).toMatchObject({ title: "vim", fg: "vim" });
-    expect(subline(v, false)).toBe("Running vim · pid 7");
+    expect(subline(v, false)).toBe("Running vim");
+    expect(rowTip(v)).toBe("vim · process 7");
     expect(toView({ id: "p1", status: "running" }).fg).toBeUndefined();
   });
   it("understands running/exited states", () => {
@@ -39,9 +40,18 @@ describe("session helpers", () => {
     expect(o.map((s) => s.id)).toEqual(["a", "b", "c"]);
   });
   it("sub lines", () => {
-    expect(subline({ id: "a", title: "t", cwd: "", pid: 4121, ended: false, exitCode: null }, true)).toBe("In view · pid 4121");
+    expect(subline({ id: "a", title: "t", cwd: "", pid: 4121, ended: false, exitCode: null }, true)).toBe("In view");
     expect(subline({ id: "a", title: "t", cwd: "", ended: false, exitCode: null }, false)).toBe("Background");
-    expect(subline({ id: "a", title: "t", cwd: "", ended: true, exitCode: 0 }, false)).toBe("Ended · exit 0");
+    expect(subline({ id: "a", title: "t", cwd: "", ended: false, exitCode: null, lastExit: 2 }, false)).toBe("Last command failed");
+    expect(subline({ id: "a", title: "t", cwd: "", ended: false, exitCode: null, running: true }, false)).toBe("Running a command");
+    expect(subline({ id: "a", title: "t", cwd: "", ended: true, exitCode: 0 }, false)).toBe("Ended");
+    expect(subline({ id: "a", title: "t", cwd: "", ended: true, exitCode: null }, false)).toBe("Ended");
+    expect(subline({ id: "a", title: "t", cwd: "", ended: true, exitCode: 3 }, false)).toBe("Ended with an error");
+  });
+  it("row tooltips carry the process id and exit code the sub line leaves out", () => {
+    expect(rowTip({ id: "a", title: "zsh · w", cwd: "", pid: 4121, ended: true, exitCode: 3 })).toBe("zsh · w · process 4121 · exit code 3");
+    expect(rowTip({ id: "a", title: "zsh · w", cwd: "", ended: false, exitCode: null, lastExit: 1 })).toBe("zsh · w · exit code 1");
+    expect(rowTip({ id: "a", title: "t", cwd: "", ended: false, exitCode: null })).toBe("t");
   });
   it("lastLines trims trailing blanks and keeps the tail", () => {
     expect(lastLines("a\nb\nc\n\n\n", 2)).toBe("b\nc");

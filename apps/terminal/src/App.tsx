@@ -1,7 +1,7 @@
 import type { ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PtySession, mini } from "@mini/sdk";
-import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, Kbd, IconButton, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
+import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
 import { PTY_CAP, cameBack, libraryTarget, nextTaken, ptyTakenBanner, wentAway, type AccessWord, type Held } from "./accessTaken";
 import type { FindState } from "./FindBar";
 import { CommandHistory, HISTORY_KEY } from "./history";
@@ -23,7 +23,7 @@ import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { useBarFill } from "./barFill";
 import { textLines } from "./barPreview";
 import { KIN_STARTED_KEY, dropStarted, isStartedChange, keepStartedListed, readStarted, sameStarted, startedLinkOf, starterOf, updateStarted, withStarted, type StartedBy } from "./kinStarted";
-import { type SessionView, applyAgent, dotState, endedAlert, explainIntent, linkData, orderSessions, promptJumpHint, sameAgent, sidebarEntries, subline, watched, withAgent } from "./sessions";
+import { type SessionView, applyAgent, dotState, endedAlert, explainIntent, linkData, orderSessions, promptJumpHint, rowTip, sameAgent, sidebarEntries, subline, watched, withAgent } from "./sessions";
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
 import { syncKeepShells } from "./keepShells";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
@@ -111,16 +111,14 @@ export function App() {
   /** The last press that did nothing while the shells are taken, said in the banner instead of a raw refusal. */
   const [held, setHeld] = useState<Held | null>(null);
   // Keep raw selection text in a ref so dragging a selection never re-renders App on every character;
-  // only flip `hasSelection` when empty <-> non-empty changes.
+  // the right-click menu reads it when it opens.
   const selectionRef = useRef("");
-  const [hasSelection, setHasSelection] = useState(false);
   // Copy as call (callOpen.ts): a selection that is one `mini call` line can be opened in Mini's bar, shown and not run.
   const [selCall, setSelCall] = useState<OpenLine | null>(null);
   const copyCall = useCopyCall();
   const updateSelection = useCallback((text: string) => {
     selectionRef.current = text;
     const nonEmpty = text.trim().length > 0;
-    setHasSelection((prev) => (prev === nonEmpty ? prev : nonEmpty));
     const call = nonEmpty ? callLineIn(text) : null;
     setSelCall((prev) => (prev?.line === call?.line ? prev : call));
   }, []);
@@ -128,6 +126,7 @@ export function App() {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [tabMenu, setTabMenu] = useState<{ x: number; y: number; key: string } | null>(null);
   const [newMenu, setNewMenu] = useState<{ x: number; y: number } | null>(null);
+  const [moreMenu, setMoreMenu] = useState<{ x: number; y: number } | null>(null);
   type TabRename = { key: string; value: string };
   const [renaming, renderRename] = useState<TabRename | null>(null);
   const renameDraft = useRef<TabRename | null>(null);
@@ -1306,12 +1305,11 @@ export function App() {
   const actions = (
     <>
       {tab?.broadcast && <span class="bcast" title="Typing goes to every pane of this tab">Broadcast</span>}
-      <IconButton icon="agent" label="Ask the agent about the selection" onClick={askAgent} disabled={!hasSelection} color={hasSelection ? "var(--agent)" : undefined} />
-      {copyCall && selCall && <IconButton icon="term" label="Open the selected mini call line in Mini's bar. Nothing runs until you confirm there." onClick={openSelectedCall} />}
-      <IconButton icon="search" label={`Find in this session (${sk("find")})`} onClick={openFind} disabled={!activeId} />
-      <IconButton icon="history" label="Command history (Ctrl+Alt+R)" onClick={() => (histOpen ? closeHistory() : openHistory())} disabled={!activeId} />
-      <IconButton icon="zap" label={`Snippets (${sk("snippets")})`} onClick={() => (snipOpen ? setSnipOpen(null) : openSnippets())} disabled={!activeId} />
-      <IconButton icon="columns" label={`Split right (${sk("splitRight")})`} onClick={() => void newSession({ split: "row" })} disabled={noStart || !activeId} />
+      {copyCall && selCall && <IconButton icon="term" label="Open in Mini's bar" title="Nothing runs until you confirm there" onClick={openSelectedCall} />}
+      {activeId && <IconButton icon="search" label={`Find in this session (${sk("find")})`} onClick={openFind} />}
+      {/* ⋯ is the last control: splits, history, snippets, export and the settings dialogs live behind it. */}
+      <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreMenu}
+        onClick={(e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMoreMenu({ x: Math.max(8, r.right - 260), y: r.bottom + 4 }); }} />
     </>
   );
 
@@ -1383,7 +1381,7 @@ export function App() {
       })}
       </div>
       <IconButton icon="plus" label={`New tab (${sk("newTab")})`} onClick={() => void newSession()} disabled={noStart} />
-      <IconButton icon="down" label="New tab from a profile" onClick={(e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setNewMenu({ x: r.left, y: r.bottom + 4 }); }} disabled={busy} />
+      {profiles.length > 1 && <IconButton icon="down" label="New tab from a profile" onClick={(e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setNewMenu({ x: r.left, y: r.bottom + 4 }); }} disabled={busy} />}
       {busy && <Spinner />}
       <span style={{ flex: 1 }} />
       <span class="acts" data-mini-region="tab-bar/actions" data-mini-region-label="Tab bar actions">{actions}</span>
@@ -1391,6 +1389,9 @@ export function App() {
   );
 
   const menuTab = tabMenu ? tabs.find((t) => t.key === tabMenu.key) : undefined;
+  const broadcastable = !!tab && (panes(tab.layout).length > 1 || tab.broadcast);
+  // One primary New session among the ended cards: the focused pane's if it ended, else the first ended pane.
+  const leadEnded = tab ? (ended.has(tab.focus) ? tab.focus : panes(tab.layout).find((id) => ended.has(id))) : undefined;
 
   return (
     <div ref={rootRef} class="term mini-root" style={{ gap: 0 }}>
@@ -1428,7 +1429,7 @@ export function App() {
                     ? `This shell stopped when Mini quit or while Terminal was closed. A new session opens in ${places.current[id].cwd}.`
                     : "This shell stopped when Mini quit or while Terminal was closed. Nothing was restarted."}
                   actions={<>
-                    <Button kind="primary" icon="plus" disabled={noStart} onClick={() => void newSession({ into: id, cwd: places.current[id]?.cwd, name: places.current[id]?.name })}>New session</Button>
+                    <Button kind={id === leadEnded ? "primary" : undefined} icon="plus" disabled={noStart} onClick={() => void newSession({ into: id, cwd: places.current[id]?.cwd, name: places.current[id]?.name })}>New session</Button>
                     <Button disabled={busy} onClick={() => void close(id)}>Close pane</Button>
                   </>} />
               </section>
@@ -1436,10 +1437,8 @@ export function App() {
             {(empty || (sessions !== null && !activeId && !busy)) && !(tab && panes(tab.layout).some((id) => ended.has(id))) && (
               <div class="overlay" style={{ zIndex: 2 }}>
                 <EmptyPanel icon="term" level={2} title={error ? "Terminal can't start" : "No terminal sessions"}
-                  body={error ? undefined : "Start a shell in your workspace folder. It keeps running if you close this view."}
-                  actions={<Button kind="primary" icon="plus" disabled={noStart} onClick={() => void newSession()}>New session</Button>}>
-                  {!error && <><Kbd>{sk("newTab")}</Kbd> tab <Kbd>{sk("splitRight")}</Kbd> split <Kbd>{MOD}F</Kbd> find <Kbd>{sk("snippets")}</Kbd> snippets <Kbd>{sk("askAgent")}</Kbd> ask the agent</>}
-                </EmptyPanel>
+                  body={error ? undefined : "Start a shell in your workspace folder; it keeps running when you close this view."}
+                  actions={<Button kind="primary" icon="plus" disabled={noStart} onClick={() => void newSession()}>New session</Button>} />
               </div>
             )}
           </div>
@@ -1448,13 +1447,12 @@ export function App() {
 
       {!compact && (
         <aside class="side" aria-label="Sessions" data-mini-region="sessions" data-mini-region-label="Sessions">
-          <div class="head" data-mini-region="sessions/header" data-mini-region-label="Sessions header"><span>Sessions</span>{!!sessions?.length && <span class="count">{sessions.length}</span>}<span style={{ flex: 1 }} /><IconButton icon="plus" label="New terminal session" onClick={() => void newSession()} disabled={noStart} /></div>
+          <div class="head" data-mini-region="sessions/header" data-mini-region-label="Sessions header"><span>Sessions</span>{!!sessions?.length && <span class="count">{sessions.length}</span>}</div>
           <div class="list" data-mini-region="sessions/list" data-mini-region-label="Session list">
             {(sessions ?? []).map((s) => (
-              <button type="button" key={s.id} class={`srow ${dotState(s)}`} aria-current={s.id === activeId} onClick={() => select(s.id)}>
+              <button type="button" key={s.id} class={`srow ${dotState(s)}`} title={rowTip(s)} aria-current={s.id === activeId} onClick={() => select(s.id)}>
                 <span class="dot" aria-hidden="true" />
                 <span class="t"><b>{s.title}</b><span>{subline(s, s.id === activeId)}</span></span>
-                {s.ended && <span class="srow-state">Ended</span>}
               </button>
             ))}
             {empty && <div style={{ padding: "var(--sp-3) var(--sp-2)", fontSize: "12.5px" }} class="muted">Sessions you start appear here.</div>}
@@ -1497,13 +1495,24 @@ export function App() {
           </Dialog>)}
 
       {newMenu && (
-        <Popover x={newMenu.x} y={newMenu.y} width={260} onClose={() => setNewMenu(null)} label="New tab from a profile">
-          {profiles.map((p) => <MenuItem key={p.id} icon="term" onClick={() => { setNewMenu(null); void newSession({ profile: p.id }); }}>{p.name}</MenuItem>)}
-          {profiles.length > 1 && <MenuSep />}
-          {profiles.map((p) => p.id !== DEFAULT_PROFILE.id && <MenuItem key={`s-${p.id}`} icon="columns" onClick={() => { setNewMenu(null); void newSession({ profile: p.id, split: "row" }); }}>Split right: {p.name}</MenuItem>)}
-          <MenuSep />
-          <MenuItem icon="gear" onClick={() => { setNewMenu(null); setProfilesOpen(true); }}>Manage profiles…</MenuItem>
-          <MenuItem icon="zap" onClick={() => { setNewMenu(null); setAgentsOpen(true); }}>Agent commands…</MenuItem>
+        <ProfileMenu x={newMenu.x} y={newMenu.y} profiles={profiles} onClose={() => setNewMenu(null)}
+          open={(profile, split) => { setNewMenu(null); void newSession({ profile, split }); }}
+          manage={() => { setNewMenu(null); setProfilesOpen(true); }} />
+      )}
+
+      {moreMenu && (
+        <Popover x={moreMenu.x} y={moreMenu.y} width={260} onClose={() => setMoreMenu(null)} label="More">
+          {activeId && <>
+            <MenuItem icon="columns" disabled={noStart} onClick={() => { setMoreMenu(null); void newSession({ split: "row" }); }} shortcut={sk("splitRight")}>Split right</MenuItem>
+            <MenuItem icon="split" disabled={noStart} onClick={() => { setMoreMenu(null); void newSession({ split: "col" }); }} shortcut={sk("splitDown")}>Split down</MenuItem>
+            <MenuItem icon="history" onClick={() => { setMoreMenu(null); openHistory(); }} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
+            <MenuItem icon="zap" onClick={() => { setMoreMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem>
+            <MenuItem icon="download" onClick={() => { setMoreMenu(null); void exportSession(); }} shortcut={sk("export")}>Export output…</MenuItem>
+          </>}
+          {broadcastable && tab && <MenuItem icon="speaker" onClick={() => { setMoreMenu(null); toggleBroadcast(tab.key); }} shortcut={sk("broadcast")}>{tab.broadcast ? "Stop broadcasting input" : "Broadcast input to all panes"}</MenuItem>}
+          {(activeId || broadcastable) && <MenuSep />}
+          <MenuItem icon="gear" onClick={() => { setMoreMenu(null); setProfilesOpen(true); }}>Terminal profiles…</MenuItem>
+          <MenuItem icon="agent" onClick={() => { setMoreMenu(null); setAgentsOpen(true); }}>Agent commands…</MenuItem>
         </Popover>
       )}
 
@@ -1513,7 +1522,7 @@ export function App() {
           <MenuItem icon="columns" onClick={() => { setTabMenu(null); setTabs(tabsRef.current, menuTab.key); void newSession({ split: "row" }); }} shortcut={sk("splitRight")}>Split right</MenuItem>
           <MenuItem icon="split" onClick={() => { setTabMenu(null); setTabs(tabsRef.current, menuTab.key); void newSession({ split: "col" }); }} shortcut={sk("splitDown")}>Split down</MenuItem>
           {panes(menuTab.layout).length > 1 && <MenuItem icon="grid" onClick={() => { setTabMenu(null); setTabs(tabsRef.current.map((x) => (x.key === menuTab.key ? { ...x, layout: equalize(x.layout) } : x))); }}>Even out panes</MenuItem>}
-          <MenuItem icon="speaker" onClick={() => { setTabMenu(null); toggleBroadcast(menuTab.key); }} shortcut={sk("broadcast")}>{menuTab.broadcast ? "Stop broadcasting input" : "Broadcast input to all panes"}</MenuItem>
+          {(panes(menuTab.layout).length > 1 || menuTab.broadcast) && <MenuItem icon="speaker" onClick={() => { setTabMenu(null); toggleBroadcast(menuTab.key); }} shortcut={sk("broadcast")}>{menuTab.broadcast ? "Stop broadcasting input" : "Broadcast input to all panes"}</MenuItem>}
           <MenuItem icon="download" onClick={() => { setTabMenu(null); void exportSession(menuTab.focus); }} shortcut={sk("export")}>Export output…</MenuItem>
           <MenuSep />
           <MenuItem icon="x" onClick={() => { setTabMenu(null); void closeTab(menuTab.key); }}>{panes(menuTab.layout).length > 1 ? `Close tab (${panes(menuTab.layout).length} sessions)` : "Close tab"}</MenuItem>
@@ -1521,23 +1530,92 @@ export function App() {
       )}
 
       {menu && (
-        <Popover x={menu.x} y={menu.y} width={Math.min(300, Math.max(0, window.innerWidth - 16))} onClose={() => setMenu(null)} label="Terminal menu">
-          <MenuItem icon="copy" onClick={doCopy} shortcut={OS === "mac" ? "⌘C" : "Ctrl+Shift+C"}>{selectionRef.current ? "Copy" : "Copy (nothing selected)"}</MenuItem>
-          <MenuItem icon="doc" onClick={doPaste} shortcut={OS === "mac" ? "⌘V" : "Ctrl+Shift+V"}>Paste</MenuItem>
-          <MenuItem icon="search" onClick={() => { setMenu(null); openFind(); }} shortcut={`${MOD}F`}>Find…</MenuItem>
-          <MenuItem icon="history" onClick={() => { setMenu(null); openHistory(); }} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
-          <MenuItem icon="zap" onClick={() => { setMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem>
-          {selectionRef.current.trim() && <MenuItem icon="plus" onClick={() => { setMenu(null); openSnippets(selectionRef.current.trim()); }}>Save selection as snippet…</MenuItem>}
-          {copyCall && selCall && <MenuItem icon="term" onClick={openSelectedCall} sub="Nothing runs until you confirm there">Open in Mini's bar</MenuItem>}
-          <MenuSep />
-          <MenuItem icon="columns" onClick={() => { setMenu(null); void newSession({ split: "row" }); }} shortcut={sk("splitRight")}>Split right</MenuItem>
-          <MenuItem icon="split" onClick={() => { setMenu(null); void newSession({ split: "col" }); }} shortcut={sk("splitDown")}>Split down</MenuItem>
-          <MenuItem icon="download" onClick={() => { setMenu(null); void exportSession(); }} shortcut={sk("export")}>Export output…</MenuItem>
-          <MenuItem icon="x" onClick={() => { setMenu(null); activeLive()?.clear(); activeLive()?.focus(); }} shortcut={`${MOD}K`}>Clear scrollback</MenuItem>
-          <MenuItem icon="agent" agent onClick={() => { setMenu(null); askAgent(); }} shortcut={sk("askAgent")} sub={agent === false ? "not installed" : undefined}>Explain this error</MenuItem>
-          {activeId && <><MenuSep /><MenuItem icon="x" onClick={() => { setMenu(null); void close(activeId); }} shortcut={sk("closePane")}>Close this pane</MenuItem></>}
-        </Popover>
+        <TerminalMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} selected={!!selectionRef.current.trim()} agentMissing={agent === false} sk={sk}
+          copy={doCopy} paste={doPaste} openCall={copyCall && selCall ? openSelectedCall : undefined}
+          find={() => { setMenu(null); openFind(); }}
+          ask={() => { setMenu(null); askAgent(); }}
+          saveSnippet={() => { setMenu(null); openSnippets(selectionRef.current.trim()); }}
+          clear={() => { setMenu(null); activeLive()?.clear(); activeLive()?.focus(); }}
+          history={() => { setMenu(null); openHistory(); }}
+          snippets={() => { setMenu(null); openSnippets(); }}
+          splitRight={() => { setMenu(null); void newSession({ split: "row" }); }}
+          splitDown={() => { setMenu(null); void newSession({ split: "col" }); }}
+          exportOutput={() => { setMenu(null); void exportSession(); }}
+          closePane={activeId ? () => { setMenu(null); void close(activeId); } : undefined} />
       )}
     </div>
+  );
+}
+
+/** After More…, the keyboard lands on the first row it showed, never on the page (the More… row itself is gone). */
+function useLandAfterMore(more: boolean) {
+  const mark = useRef<HTMLSpanElement>(null);
+  const landed = useRef(false);
+  useLayoutEffect(() => {
+    if (!more || landed.current) return;
+    landed.current = true;
+    for (let e = mark.current?.nextElementSibling; e; e = e.nextElementSibling) {
+      if (e instanceof HTMLElement && e.getAttribute("role") === "menuitem" && !e.hasAttribute("disabled")) { e.focus({ preventScroll: true }); return; }
+    }
+  }, [more]);
+  return mark;
+}
+
+/** Profiles shown before More…; the rest and the Split right rows wait behind it. */
+const PROFILES_AT_REST = 7;
+
+/** New tab from a profile. It mounts on every open, so More… starts folded each time. */
+function ProfileMenu({ x, y, profiles, onClose, open, manage }: {
+  x: number; y: number; profiles: readonly Profile[]; onClose: () => void; open: (profile: string, split?: "row") => void; manage: () => void;
+}) {
+  const [more, setMore] = useState(false);
+  const mark = useLandAfterMore(more);
+  const splittable = profiles.filter((p) => p.id !== DEFAULT_PROFILE.id);
+  return (
+    <Popover x={x} y={y} width={260} onClose={onClose} label="New tab from a profile">
+      {profiles.slice(0, PROFILES_AT_REST).map((p) => <MenuItem key={p.id} icon="term" onClick={() => open(p.id)}>{p.name}</MenuItem>)}
+      {!more ? profiles.length > 1 && <MenuItem icon="more" onClick={() => setMore(true)}>More…</MenuItem> : <>
+        <span ref={mark} hidden />
+        {profiles.slice(PROFILES_AT_REST).map((p) => <MenuItem key={p.id} icon="term" onClick={() => open(p.id)}>{p.name}</MenuItem>)}
+        {splittable.length > 0 && <MenuSep />}
+        {splittable.map((p) => <MenuItem key={`s-${p.id}`} icon="columns" onClick={() => open(p.id, "row")}>Split right: {p.name}</MenuItem>)}
+      </>}
+      <MenuSep />
+      <MenuItem icon="gear" onClick={manage}>Terminal profiles…</MenuItem>
+    </Popover>
+  );
+}
+
+/** The right-click menu over a pane: the everyday rows first, the rest behind More… (which starts folded on every open). */
+function TerminalMenu(p: {
+  x: number; y: number; onClose: () => void; selected: boolean; agentMissing: boolean; sk: (sc: Shortcut) => string;
+  copy: () => void; paste: () => void; find: () => void; ask: () => void; saveSnippet: () => void; openCall?: () => void;
+  clear: () => void; history: () => void; snippets: () => void; splitRight: () => void; splitDown: () => void; exportOutput: () => void;
+  closePane?: () => void;
+}) {
+  const [more, setMore] = useState(false);
+  const mark = useLandAfterMore(more);
+  const { sk } = p;
+  return (
+    <Popover x={p.x} y={p.y} width={Math.min(300, Math.max(0, window.innerWidth - 16))} onClose={p.onClose} label="Terminal menu">
+      {p.selected && <MenuItem icon="copy" onClick={p.copy} shortcut={OS === "mac" ? "⌘C" : "Ctrl+Shift+C"}>Copy</MenuItem>}
+      <MenuItem icon="doc" onClick={p.paste} shortcut={OS === "mac" ? "⌘V" : "Ctrl+Shift+V"}>Paste</MenuItem>
+      <MenuItem icon="search" onClick={p.find} shortcut={`${MOD}F`}>Find…</MenuItem>
+      {p.selected && <>
+        <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentMissing ? "Agent app not installed" : undefined}>Ask the agent</MenuItem>
+        <MenuItem icon="plus" onClick={p.saveSnippet}>Save selection as snippet…</MenuItem>
+      </>}
+      {p.openCall && <MenuItem icon="term" onClick={p.openCall} sub="Nothing runs until you confirm there">Open in Mini's bar</MenuItem>}
+      {!more ? <MenuItem icon="more" onClick={() => setMore(true)}>More…</MenuItem> : <>
+        <span ref={mark} hidden />
+        <MenuItem icon="x" onClick={p.clear} shortcut={`${MOD}K`}>Clear output</MenuItem>
+        <MenuItem icon="history" onClick={p.history} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
+        <MenuItem icon="zap" onClick={p.snippets} shortcut={sk("snippets")}>Snippets…</MenuItem>
+        <MenuItem icon="columns" onClick={p.splitRight} shortcut={sk("splitRight")}>Split right</MenuItem>
+        <MenuItem icon="split" onClick={p.splitDown} shortcut={sk("splitDown")}>Split down</MenuItem>
+        <MenuItem icon="download" onClick={p.exportOutput} shortcut={sk("export")}>Export output…</MenuItem>
+      </>}
+      {p.closePane && <><MenuSep /><MenuItem icon="x" onClick={p.closePane} shortcut={sk("closePane")}>Close this pane</MenuItem></>}
+    </Popover>
   );
 }
