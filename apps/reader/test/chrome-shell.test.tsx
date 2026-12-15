@@ -4,7 +4,7 @@ import { render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { Empty, readerTitle } from "../src/App";
-import { Bar, Menu, type BarProps } from "../src/Chrome";
+import { Appearance, Bar, Menu, type BarProps } from "../src/Chrome";
 import { DEFAULT_PREFS } from "../src/core";
 import { ariaKeys, type CommandId } from "../src/keys";
 import { stepPage } from "../src/view/layout";
@@ -75,13 +75,21 @@ const barProps = (over: Partial<BarProps> = {}): BarProps => {
   const page = over.page ?? 2, pages = over.pages ?? 5;
   return {
     hidden: false, page, pages, view: "page", prefs: DEFAULT_PREFS, sidebar: false, findOpen: false,
-    appearanceOpen: false, moreOpen: false, zoomOpen: false, viewOpen: false, shownZoom: 1, canReflow: true, onPage: noop, onSidebar: noop,
-    onFind: noop, onAppearance: noop, onMore: noop, onZoomMenu: noop, onViewMenu: noop, onView: noop, onSizeStep: noop, onHdr: noop,
-    onChange: noop, onRotate: noop, pageInput: { current: null },
+    appearanceOpen: false, moreOpen: false, zoomOpen: false, shownZoom: 1, canReflow: true, onPage: noop, onSidebar: noop,
+    onFind: noop, onAppearance: noop, onMore: noop, onZoomMenu: noop, onView: noop, onSizeStep: noop,
+    onChange: noop, pageInput: { current: null },
     stepTo: (d) => stepPage(page, d, pages, DEFAULT_PREFS.scroll, DEFAULT_PREFS.spread), ...over,
   };
 };
 const mountBar = async (over?: Partial<BarProps>) => { await act(async () => { render(<Bar {...barProps(over)} />, host); }); };
+type AppearanceProps = Parameters<typeof Appearance>[0];
+const mountAppearance = async (over: Partial<AppearanceProps> = {}) => {
+  await act(async () => { render(<Appearance prefs={DEFAULT_PREFS} view="page" spreadsAllowed onChange={vi.fn()} onRotate={vi.fn()} onClose={vi.fn()} {...over} />, host); });
+};
+/** The element, or a test failure naming what was missing. */
+const must = <T,>(el: T | null | undefined, what: string): T => { if (el == null) throw new Error(`no ${what}`); return el; };
+const radio = (text: string) => must([...host.querySelectorAll<HTMLButtonElement>('.appearance [role="radio"]')].find((b) => b.textContent === text), `"${text}" radio`);
+const toggle = (label: string) => must(host.querySelector<HTMLButtonElement>(`.appearance [role="switch"][aria-label="${label}"]`), `${label} switch`);
 const tool = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 const click = async (el: HTMLElement) => { await act(async () => { el.click(); }); };
 
@@ -102,8 +110,6 @@ describe("toolbar shortcut hints come from the key table", () => {
     ["Smaller zoom", "sizeDown", "Smaller zoom (-)"],
     ["Larger zoom", "sizeUp", "Larger zoom (+)"],
     ["Reading view (reflow)", "toggleView", "Reading view (reflow) (R)"],
-    ["Appearance", "cycleMode", "Appearance (T)"],
-    ["HDR contrast", "toggleHdr", "HDR contrast (H)"],
   ];
 
   for (const [name, nav, find] of [["an Apple", APPLE, findTitle.apple], ["a non-Apple", WINDOWS, findTitle.other]] as const) {
@@ -121,18 +127,25 @@ describe("toolbar shortcut hints come from the key table", () => {
   it("leaves tools without a shortcut without the attribute", async () => {
     await mountBar();
     expect(tool("More").hasAttribute("aria-keyshortcuts")).toBe(false);
+    // Appearance opens a popover; T still cycles the colours, and the shortcuts sheet lists it.
+    expect(tool("Appearance").hasAttribute("aria-keyshortcuts")).toBe(false);
   });
 
-  it("gives the View menu's items with a shortcut the same attribute", async () => {
-    await mountBar({ viewOpen: true });
-    const item = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find((b) => b.textContent === text)!;
-    expect(item("Rotate right").getAttribute("aria-keyshortcuts")).toBe(ariaKeys("rotateRight"));
-    expect(item("Hand tool").getAttribute("aria-keyshortcuts")).toBe(ariaKeys("toggleHand"));
+  it("the bar has no View or HDR button: their settings live in the Appearance popover", async () => {
+    await mountBar();
+    expect(tool("View")).toBeNull();
+    expect(tool("HDR contrast")).toBeNull();
+    expect(tool("Extra contrast")).toBeNull();
+  });
+
+  it("gives the Appearance popover's Rotate right the same attribute", async () => {
+    await mountAppearance();
+    expect(tool("Rotate right").getAttribute("aria-keyshortcuts")).toBe(ariaKeys("rotateRight"));
     expect(ariaKeys("toggleHand")).toBe("Shift+H");
   });
 });
 
-describe("zoom menu and View popover", () => {
+describe("zoom menu and the Appearance popover's page settings", () => {
   const item = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find((b) => b.textContent === text)!;
   const zoomTool = () => host.querySelector<HTMLButtonElement>('button[aria-label^="Zoom "]')!;
 
@@ -154,30 +167,85 @@ describe("zoom menu and View popover", () => {
   it("choosing 200% calls onChange with fit: \"actual\", zoom: 2", async () => {
     const onChange = vi.fn();
     await mountBar({ zoomOpen: true, onChange });
+    await click(item("Other sizes…"));
     await click(item("200%"));
     expect(onChange).toHaveBeenCalledWith({ fit: "actual", zoom: 2 });
   });
 
-  it("offers the fits and the brief's percent list, in order", async () => {
+  it("offers the fits, then the brief's percent list behind Other sizes…, in order", async () => {
     await mountBar({ zoomOpen: true });
-    const texts = [...host.querySelectorAll('[role="menu"] button')].map((b) => b.textContent);
-    expect(texts).toEqual(["Fit width", "Fit page", "Actual size", "50%", "75%", "100%", "125%", "150%", "200%", "300%", "400%"]);
+    const texts = () => [...host.querySelectorAll('[role="menu"] button')].map((b) => b.textContent);
+    expect(texts()).toEqual(["Fit width", "Fit page", "Actual size", "Other sizes…"]);
+    expect(item("Other sizes…").getAttribute("aria-expanded")).toBe("false");
+    await click(item("Other sizes…"));
+    expect(texts()).toEqual(["Fit width", "Fit page", "Actual size", "50%", "75%", "100%", "125%", "150%", "200%", "300%", "400%"]);
+    expect(document.activeElement).toBe(item("50%"));
   });
 
-  it("disables the zoom control and the View popover in the reading view", async () => {
-    await mountBar({ view: "reflow", zoomOpen: true, viewOpen: true });
-    expect(zoomTool().disabled).toBe(true);
-    expect(tool("View").disabled).toBe(true);
+  it("opens with the sizes shown when a fixed size is in use", async () => {
+    await mountBar({ zoomOpen: true, prefs: { ...DEFAULT_PREFS, fit: "actual", zoom: 1.5 } });
+    expect(item("Other sizes…")).toBeUndefined();
+    expect(item("150%")).toBeTruthy();
+  });
+
+  it("draws no zoom control in the reading view, and no zoom menu", async () => {
+    await mountBar({ view: "reflow", zoomOpen: true });
+    expect(zoomTool()).toBeNull();
     expect(host.querySelector('[role="menu"]')).toBeNull();
   });
 
-  it("Rotate right calls onRotate(1) and Rotate left onRotate(-1)", async () => {
+  it("Rotate right calls onRotate(1) and Rotate left onRotate(-1), and the popover stays", async () => {
     const onRotate = vi.fn();
-    await mountBar({ viewOpen: true, onRotate });
-    await click(item("Rotate right"));
+    await mountAppearance({ onRotate });
+    await click(tool("Rotate right"));
     expect(onRotate).toHaveBeenLastCalledWith(1);
-    await click(item("Rotate left"));
+    await click(tool("Rotate left"));
     expect(onRotate).toHaveBeenLastCalledWith(-1);
+    expect(host.querySelector(".appearance")).toBeTruthy();
+  });
+
+  it("shows scroll, side by side and rotation in the page view, and text size and spacing in the reading view", async () => {
+    await mountAppearance();
+    const groups = () => [...host.querySelectorAll('.appearance [role="radiogroup"]')].map((g) => g.getAttribute("aria-label"));
+    expect(groups()).toEqual(["Reading mode", "Scroll", "Side by side", "Show as"]);
+    expect(tool("Smaller text")).toBeNull();
+    await mountAppearance({ view: "reflow" });
+    expect(groups()).toEqual(["Reading mode", "Line spacing", "Show as"]);
+    expect(tool("Rotate right")).toBeNull();
+  });
+
+  it("a scroll or side-by-side pick saves the pref", async () => {
+    const onChange = vi.fn();
+    await mountAppearance({ onChange });
+    await click(radio("Horizontal"));
+    expect(onChange).toHaveBeenLastCalledWith({ scroll: "horizontal" });
+    await click(radio("Cover first"));
+    expect(onChange).toHaveBeenLastCalledWith({ spread: "cover" });
+  });
+
+  it("keeps Extra contrast, Hand tool and Show as behind More options, open from the start when one is on", async () => {
+    await mountAppearance();
+    const fold = () => must(host.querySelector<HTMLDetailsElement>(".appearance details.more-opts"), "More options fold");
+    expect(fold().open).toBe(false);
+    expect(fold().querySelector("summary")?.textContent).toBe("More options");
+    for (const label of ["Extra contrast", "Hand tool"]) expect(fold().querySelector(`[role="switch"][aria-label="${label}"]`), label).toBeTruthy();
+    expect(fold().querySelector('[role="radiogroup"][aria-label="Show as"]')).toBeTruthy();
+    // The fold reads the prefs when the popover opens, so each case is a fresh popover.
+    render(null, host);
+    await mountAppearance({ prefs: { ...DEFAULT_PREFS, hdr: true } });
+    expect(fold().open).toBe(true);
+    render(null, host);
+    await mountAppearance({ prefs: { ...DEFAULT_PREFS, tool: "hand" } });
+    expect(fold().open).toBe(true);
+  });
+
+  it("the Hand tool switch flips the tool and Extra contrast flips hdr", async () => {
+    const onChange = vi.fn();
+    await mountAppearance({ onChange });
+    await click(toggle("Hand tool"));
+    expect(onChange).toHaveBeenLastCalledWith({ tool: "hand" });
+    await click(toggle("Extra contrast"));
+    expect(onChange).toHaveBeenLastCalledWith({ hdr: true });
   });
 });
 
@@ -189,28 +257,28 @@ describe("arrow keys in the bar's menus", () => {
     return e;
   };
   const walk = async (k: string, n: number) => { const seen: string[] = []; for (let i = 0; i < n; i++) { await press(k); seen.push(focused()); } return seen; };
-  const VIEW_ITEMS = ["Rotate right", "Vertical", "Horizontal", "One page", "Off", "Two pages", "Two pages, cover alone", "Hand tool", "Rotate left"];
+  const SIZED = ["Fit page", "Actual size", "50%", "75%", "100%", "125%", "150%", "200%", "300%", "400%", "Fit width"];
 
-  it("Arrow Down runs through the View menu in document order, across the groups, and wraps", async () => {
-    await mountBar({ viewOpen: true });
-    expect(focused()).toBe("Rotate left");
-    expect(await walk("ArrowDown", 9)).toEqual(VIEW_ITEMS);
+  it("Arrow Down runs through the zoom menu in document order, across the separator, and wraps", async () => {
+    await mountBar({ zoomOpen: true, prefs: { ...DEFAULT_PREFS, fit: "actual", zoom: 1.5 } });
+    expect(focused()).toBe("Fit width");
+    expect(await walk("ArrowDown", 11)).toEqual(SIZED);
   });
 
   it("Arrow Up from the first item wraps to the last; Home and End go to the ends", async () => {
-    await mountBar({ viewOpen: true });
-    expect(await walk("ArrowUp", 2)).toEqual(["Hand tool", "Two pages, cover alone"]);
+    await mountBar({ zoomOpen: true });
+    expect(await walk("ArrowUp", 2)).toEqual(["Other sizes…", "Actual size"]);
     await press("Home");
-    expect(focused()).toBe("Rotate left");
+    expect(focused()).toBe("Fit width");
     await press("End");
-    expect(focused()).toBe("Hand tool");
+    expect(focused()).toBe("Other sizes…");
   });
 
   it("moves through the zoom menu from its checked item", async () => {
     await mountBar({ zoomOpen: true });
     expect(focused()).toBe("Fit width");
     await press("End");
-    expect(focused()).toBe("400%");
+    expect(focused()).toBe("Other sizes…");
     await press("ArrowDown");
     expect(focused()).toBe("Fit width");
   });
@@ -242,7 +310,7 @@ describe("arrow keys in the bar's menus", () => {
   });
 
   it("a key the menu handles is default-prevented and never reaches the window's key handler", async () => {
-    await mountBar({ viewOpen: true });
+    await mountBar({ zoomOpen: true });
     const seen = vi.fn();
     window.addEventListener("keydown", seen);
     try {
@@ -252,13 +320,13 @@ describe("arrow keys in the bar's menus", () => {
   });
 
   it("a key the menu does not handle reaches the window untouched", async () => {
-    await mountBar({ viewOpen: true });
+    await mountBar({ zoomOpen: true });
     const seen = vi.fn();
     window.addEventListener("keydown", seen);
     try {
       for (const k of ["n", "Escape", "ArrowRight"]) expect((await press(k)).defaultPrevented, k).toBe(false);
       expect(seen.mock.calls.map(([e]) => (e as KeyboardEvent).key)).toEqual(["n", "Escape", "ArrowRight"]);
-      expect(focused()).toBe("Rotate left");
+      expect(focused()).toBe("Fit width");
     } finally { window.removeEventListener("keydown", seen); }
   });
 
@@ -268,7 +336,7 @@ describe("arrow keys in the bar's menus", () => {
     const toggle = (name: string) => () => setOpen((o) => (o === name ? "" : name));
     return (
       <>
-        <Bar {...barProps({ zoomOpen: open === "zoom", onZoomMenu: toggle("zoom"), viewOpen: open === "view", onViewMenu: toggle("view"), moreOpen: open === "more", onMore: toggle("more"), onChange })} />
+        <Bar {...barProps({ zoomOpen: open === "zoom", onZoomMenu: toggle("zoom"), moreOpen: open === "more", onMore: toggle("more"), onChange })} />
         {open === "more" && (
           <Menu name="more" label="More" opener='button[aria-label="More"]'>
             <button type="button" role="menuitem" onClick={() => setOpen("")}>Open file…</button>
@@ -289,7 +357,7 @@ describe("arrow keys in the bar's menus", () => {
     expect(host.querySelector('[role="menu"]')).toBeNull();
   };
 
-  for (const [name, pick, opener] of [["zoom", "Fit page", () => zoomTool()], ["View", "Horizontal", () => tool("View")], ["More", "Open file…", () => tool("More")]] as const) {
+  for (const [name, pick, opener] of [["zoom", "Fit page", () => zoomTool()], ["More", "Open file…", () => tool("More")]] as const) {
     it(`a pick returns focus to the ${name} button though focus was on <body> when it opened`, async () => {
       await act(async () => { render(<Live />, host); });
       await pickFrom(opener(), pick, null);
@@ -344,47 +412,35 @@ describe("arrow keys in the bar's menus", () => {
   });
 });
 
-describe("Spreads in a window too narrow for them", () => {
-  // The View menu's second group, after Scroll.
-  const group = () => host.querySelectorAll<HTMLElement>('.view-menu [role="group"]')[1]!;
-  const spreadItems = () => [...group().querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
-  const focused = () => document.activeElement?.textContent ?? "";
-  const press = async (k: string) => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); };
-  const narrow = (over: Partial<BarProps> = {}) => mountBar({ viewOpen: true, prefs: { ...DEFAULT_PREFS, spread: "two" }, spreadsAllowed: false, ...over });
+describe("Side by side in a window too narrow for it", () => {
+  // The Appearance popover's Side by side row, after Scroll.
+  const group = () => host.querySelector<HTMLElement>('.appearance [role="radiogroup"][aria-label="Side by side"]')!;
+  const spreadItems = () => [...group().querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+  const hint = () => [...host.querySelectorAll(".appearance .hint")].map((e) => e.textContent);
+  const narrow = (over: Partial<AppearanceProps> = {}) => mountAppearance({ prefs: { ...DEFAULT_PREFS, spread: "two" }, spreadsAllowed: false, ...over });
 
-  it("offers the Spreads items as today when the flag is absent", async () => {
-    await mountBar({ viewOpen: true, prefs: { ...DEFAULT_PREFS, spread: "two" } });
-    expect(group().getAttribute("aria-label")).toBe("Spreads");
-    expect(group().querySelector(".menu-label")?.textContent).toBe("Spreads");
+  it("offers the choices when the window is wide enough", async () => {
+    await mountAppearance({ prefs: { ...DEFAULT_PREFS, spread: "two" } });
     expect(spreadItems().map((b) => b.disabled)).toEqual([false, false, false]);
+    expect(hint()).not.toContain("Needs a wider window");
   });
 
-  it("disables the three items, keeps the tick on the saved choice and says why", async () => {
+  it("disables the three choices, keeps the mark on the saved one and says why", async () => {
     await narrow();
-    expect(spreadItems().map((b) => b.textContent)).toEqual(["Off", "Two pages", "Two pages, cover alone"]);
+    expect(spreadItems().map((b) => b.textContent)).toEqual(["Off", "Two pages", "Cover first"]);
     expect(spreadItems().map((b) => b.disabled)).toEqual([true, true, true]);
     expect(spreadItems().map((b) => b.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
-    expect(spreadItems()[1].querySelector(".tick")).toBeTruthy();
-    expect(group().getAttribute("aria-label")).toBe("Spreads (needs a wider window)");
-    expect(group().querySelector(".menu-label")?.textContent).toBe("Spreads (needs a wider window)");
+    expect(spreadItems()[1].classList.contains("on")).toBe(true);
+    expect(hint()).toContain("Needs a wider window");
   });
 
-  it("the arrow keys skip the unavailable Spreads items", async () => {
-    await narrow();
-    await press("End");
-    expect(focused()).toBe("Hand tool");
-    await press("ArrowUp");
-    expect(focused()).toBe("One page");
-    await press("ArrowDown");
-    expect(focused()).toBe("Hand tool");
-  });
-
-  it("a click on an unavailable item saves nothing and keeps the menu open", async () => {
-    const onChange = vi.fn(), onViewMenu = vi.fn();
-    await narrow({ onChange, onViewMenu });
+  it("a click on an unavailable choice saves nothing and keeps the popover open", async () => {
+    const onChange = vi.fn(), onClose = vi.fn();
+    await narrow({ onChange, onClose });
     for (const b of spreadItems()) await click(b);
     expect(onChange).not.toHaveBeenCalled();
-    expect(onViewMenu).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(host.querySelector(".appearance")).toBeTruthy();
   });
 });
 it.each(["composing", "IME key code", "held"] as const)("leaves the Reader page field focused during %s Enter", async mode => {

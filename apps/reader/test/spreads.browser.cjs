@@ -13,16 +13,20 @@ run('spreads', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, se
     const pa = await edgeOf(a), pb = await edgeOf(b);
     return !!pa && !!pb && Math.abs(pa.y - pb.y) <= 1 && pb.x > pa.x + pa.w;
   };
-  /** The Spreads group of the open View menu: its label and each item's text, disabled and checked state. */
+  /** The Side by side row of the open Appearance popover: whether it says it needs a wider window, and each choice's
+   *  text, disabled and checked state. */
   const spreadsGroup = async () => {
-    await page.evaluate(() => { if (!document.querySelector('.pop.view-menu')) document.querySelector('button[aria-label="View"]').click(); });
-    await until('the View menu to open', () => !!document.querySelector('.pop.view-menu'));
+    await page.evaluate(() => { if (!document.querySelector('.appearance')) document.querySelector('button[aria-label="Appearance"]').click(); });
+    await until('the Appearance popover to open', () => !!document.querySelector('.appearance'));
     const g = await page.evaluate(() => {
-      const group = [...document.querySelectorAll('.pop.view-menu [role="group"]')].find((e) => e.getAttribute('aria-label').startsWith('Spreads'));
-      return { label: group.getAttribute('aria-label'), items: [...group.querySelectorAll('[role="menuitemradio"]')].map((b) => ({ text: b.textContent.trim(), disabled: b.disabled, checked: b.getAttribute('aria-checked') === 'true' })) };
+      const group = document.querySelector('.appearance [role="radiogroup"][aria-label="Side by side"]');
+      return {
+        why: [...document.querySelectorAll('.appearance .hint')].some((e) => e.textContent.trim() === 'Needs a wider window'),
+        items: [...group.querySelectorAll('[role="radio"]')].map((b) => ({ text: b.textContent.trim(), disabled: b.disabled, checked: b.getAttribute('aria-checked') === 'true' })),
+      };
     });
     await page.keyboard.press('Escape');
-    await until('the View menu to close on Escape', () => !document.querySelector('.pop.view-menu'));
+    await until('the Appearance popover to close on Escape', () => !document.querySelector('.appearance'));
     return g;
   };
   const shows = (what, n) => until(`${what}, page ${n} to be shown and drawn`, (k) => !!window.__v.pageEl(k) && window.__v.sharp(k), n);
@@ -44,7 +48,7 @@ run('spreads', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, se
     assert.ok(await pair(1, 2), `B1: "Two pages" puts 1 and 2 in a row ${JSON.stringify([await edgeOf(1), await edgeOf(2)])}`);
     assert.ok(await pair(3, 4), `B1: "Two pages" puts 3 and 4 in a row ${JSON.stringify([await edgeOf(3), await edgeOf(4)])}`);
     assert.ok((await edgeOf(3)).y > (await edgeOf(1)).y + (await edgeOf(1)).h, 'B1: the row of 3 and 4 is below the row of 1 and 2');
-    await viewMenu('Two pages, cover alone');
+    await viewMenu('Cover first');
     await until('B1: with the cover alone, pages 2 and 3 to share a row', () => {
       const a = window.__v.pageEl(2)?.getBoundingClientRect(), b = window.__v.pageEl(3)?.getBoundingClientRect();
       return !!a && !!b && Math.abs(a.top - b.top) <= 1 && b.left > a.right;
@@ -68,8 +72,8 @@ run('spreads', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, se
     });
     assert.equal(await pair(1, 2), false, 'B2: in 600 px pages 1 and 2 do not share a row');
     const narrow = await spreadsGroup();
-    assert.equal(narrow.label, 'Spreads (needs a wider window)', `B2: the group's label in 600 px ${JSON.stringify(narrow)}`);
-    assert.deepEqual(narrow.items.map((i) => i.disabled), [true, true, true], `B2: the three Spreads items are disabled ${JSON.stringify(narrow)}`);
+    assert.equal(narrow.why, true, `B2: the row says it needs a wider window in 600 px ${JSON.stringify(narrow)}`);
+    assert.deepEqual(narrow.items.map((i) => i.disabled), [true, true, true], `B2: the three Side by side choices are disabled ${JSON.stringify(narrow)}`);
     assert.deepEqual(narrow.items.filter((i) => i.checked).map((i) => i.text), ['Two pages'], `B2: the tick stays on "Two pages" ${JSON.stringify(narrow)}`);
     await page.setViewportSize(WIDE);
     await until('B2: back at 1300 px, pages 1 and 2 to share a row again', () => {
@@ -77,8 +81,8 @@ run('spreads', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, se
       return !!a && !!b && Math.abs(a.top - b.top) <= 1 && b.left > a.right;
     });
     const wide = await spreadsGroup();
-    assert.equal(wide.label, 'Spreads', `B2: the group's label in 1300 px ${JSON.stringify(wide)}`);
-    assert.deepEqual(wide.items.map((i) => i.disabled), [false, false, false], `B2: the three Spreads items are enabled ${JSON.stringify(wide)}`);
+    assert.equal(wide.why, false, `B2: the row says nothing about the window in 1300 px ${JSON.stringify(wide)}`);
+    assert.deepEqual(wide.items.map((i) => i.disabled), [false, false, false], `B2: the three Side by side choices are enabled ${JSON.stringify(wide)}`);
 
     // ---- B3. one page mode steps by what is shown -----------------------------------------------------
     await viewMenu('One page');
@@ -112,7 +116,7 @@ run('spreads', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, se
     await steps('1300 px, "Two pages"', 3);
 
     // ---- B4. the cover's last row, and the ends in one page mode -------------------------------------
-    await viewMenu('Two pages, cover alone');
+    await viewMenu('Cover first');
     await until('B4: with the cover alone in one page mode, page 1 to be shown alone', () => [...document.querySelectorAll('.page[data-page]')].map((p) => p.dataset.page).join() === '1');
     assert.equal(await button('Previous page'), true, 'B4: on the first row, Previous is disabled');
     await goto(LAST);
@@ -154,7 +158,7 @@ run('spreads', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, se
     await goto(DEEP);
     await topOf(DEEP);
     await reports(`B5: after a jump to page ${DEEP}`, DEEP);
-    for (const item of ['Off', 'Two pages', 'Two pages, cover alone', 'Off']) {
+    for (const item of ['Off', 'Two pages', 'Cover first', 'Off']) {
       await viewMenu(item);
       await keeps(`B5: after "${item}"`, DEEP);
     }
@@ -165,7 +169,7 @@ run('spreads', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, se
       await goto(DEEP);
       await until(`B5: horizontal, page ${DEEP} at the pane's leading edge`, (k) => window.__v.lead('x') === k && window.__v.sharp(k), DEEP);
       await reports(`B5: horizontal, after a jump to page ${DEEP}`, DEEP);
-      for (const item of ['Two pages', 'Two pages, cover alone', 'Off']) {
+      for (const item of ['Two pages', 'Cover first', 'Off']) {
         await viewMenu(item);
         await until(`B5: horizontal, after "${item}", page ${DEEP} to be at the pane's leading edge along x and drawn`,
           (k) => window.__v.lead('x') === k && window.__v.inView(window.__v.pageEl(k)) && window.__v.sharp(k), DEEP)

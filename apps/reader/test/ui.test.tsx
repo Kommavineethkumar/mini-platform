@@ -128,7 +128,7 @@ describe("chrome", () => {
 
   it("appearance exposes modes as a radiogroup and reports changes", async () => {
     const onChange = vi.fn();
-    await act(async () => { render(<Appearance prefs={{ ...DEFAULT_PREFS, mode: "dark" }} view="reflow" onChange={onChange} onClose={noop} />, host); });
+    await act(async () => { render(<Appearance prefs={{ ...DEFAULT_PREFS, mode: "dark" }} view="reflow" spreadsAllowed onChange={onChange} onRotate={noop} onClose={noop} />, host); });
     const group = host.querySelector("[role=radiogroup][aria-label='Reading mode']")!;
     expect([...group.querySelectorAll("[role=radio]")].map((r) => [r.textContent!.replace("Aa", ""), r.getAttribute("aria-checked")])).toEqual([["Auto", "false"], ["Light", "false"], ["Dark", "true"], ["Sepia", "false"]]);
     await act(async () => { ([...group.querySelectorAll("button")].find((b) => b.textContent!.includes("Sepia")) as HTMLButtonElement).click(); });
@@ -136,8 +136,8 @@ describe("chrome", () => {
     await act(async () => { (host.querySelector("[aria-label='Larger text']") as HTMLButtonElement).click(); });
     const patch = onChange.mock.calls.at(-1)![0] as (p: typeof DEFAULT_PREFS) => unknown;
     expect(patch(DEFAULT_PREFS)).toEqual({ fontPx: 21 });
-    // HDR is the kit's switch, and the Auto swatch carries a light and a dark ink so its letters read on both halves.
-    expect(host.querySelector("button.mini-switch[role=switch][aria-label='HDR contrast']")).toBeTruthy();
+    // Extra contrast is the kit's switch, and the Auto swatch carries a light and a dark ink so its letters read on both halves.
+    expect(host.querySelector("button.mini-switch[role=switch][aria-label='Extra contrast']")).toBeTruthy();
     expect(host.querySelector(".mode.auto .swatch .aa")).toBeTruthy();
   });
 

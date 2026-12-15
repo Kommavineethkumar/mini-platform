@@ -123,7 +123,7 @@ export function App() {
   const [presented, setPresented] = useState<{ generation: number; visit: number } | null>(null);
   const presentVisit = useRef(0);
   const [settledFind, setQuery] = useState("");
-  const [popover, renderPopover] = useState<"" | "appearance" | "more" | "zoom" | "view">("");
+  const [popover, renderPopover] = useState<"" | "appearance" | "more" | "zoom">("");
   const menuVisit = useRef(0);
   const reviewedMenuVisit = menuVisit.current;
   const setPopover = (next: typeof popover) => { menuVisit.current++; renderPopover(next); };
@@ -997,9 +997,9 @@ export function App() {
       return;
     }
     change({ view: to });
-    // The zoom and View menus belong to the page view; leaving it closes them rather than keeping the bar up with nothing open.
+    // The zoom menu belongs to the page view; leaving it closes it rather than keeping the bar up with nothing open.
     const L = layers.current;
-    if (L.popover === "zoom" || L.popover === "view") { L.popover = ""; setPopover(""); }
+    if (L.popover === "zoom") { L.popover = ""; setPopover(""); }
     say(to === "page" ? "Page view" : "Reading view");
   };
   // Rotation is per document, so it lives in the session (saved with the reading position), not in prefs.
@@ -1160,13 +1160,13 @@ export function App() {
     gotoPage: () => { reveal(true); pageInput.current?.focus(); },
     toggleView,
     cycleMode,
-    toggleHdr: () => { change((p) => ({ hdr: !p.hdr })); say(prefsRef.current.hdr ? "HDR on" : "HDR off"); },
+    toggleHdr: () => { change((p) => ({ hdr: !p.hdr })); say(prefsRef.current.hdr ? "Extra contrast on" : "Extra contrast off"); },
     sizeUp: () => sizeStep(1),
     sizeDown: () => sizeStep(-1),
     zoomReset: () => { change({ zoom: 1 }); say("Zoom reset"); },
     rotateRight: () => rotate(1),
     rotateLeft: () => rotate(-1),
-    // The same flip as the View menu's item, announced as HDR's is.
+    // The same flip as the Appearance popover's Hand tool switch, announced as Extra contrast's is.
     toggleHand: () => { change((p) => ({ tool: p.tool === "hand" ? "select" : "hand" })); say(prefsRef.current.tool === "hand" ? "Hand tool on" : "Hand tool off"); },
     lineHeight: () => change((p) => ({ lineHeight: nextLineHeight(p.lineHeight) })),
     toggleSidebar: () => { const L = layers.current; L.sidebar = !L.sidebar; setSidebar(L.sidebar); },
@@ -1330,10 +1330,10 @@ export function App() {
       {ready && !presenting && <div class="reveal" onPointerEnter={() => reveal()} aria-hidden="true" />}
       {ready && !presenting && (
         <Bar hidden={barHidden} onReveal={() => reveal()} page={s.page} pages={s.pages} view={view} prefs={prefs} sidebar={sidebar} findOpen={findOpen} appearanceOpen={popover === "appearance"} moreOpen={popover === "more"}
-          zoomOpen={popover === "zoom"} viewOpen={popover === "view"} shownZoom={shownZoom} spreadsAllowed={spreadsAllowed({ w: width, h: height }, false)} onZoomMenu={() => setPopover(popover === "zoom" ? "" : "zoom")}
-          onViewMenu={() => setPopover(popover === "view" ? "" : "view")} onChange={change} onRotate={rotate} canReflow={!s.textless} onPage={go} stepTo={stepTo} onSidebar={() => setSidebar((v) => !v)} onFind={() => (findOpen ? closeFind() : ui.current.focusFind())}
+          zoomOpen={popover === "zoom"} shownZoom={shownZoom} onZoomMenu={() => setPopover(popover === "zoom" ? "" : "zoom")}
+          onChange={change} canReflow={!s.textless} onPage={go} stepTo={stepTo} onSidebar={() => setSidebar((v) => !v)} onFind={() => (findOpen ? closeFind() : ui.current.focusFind())}
           onAppearance={() => setPopover(popover === "appearance" ? "" : "appearance")} onMore={() => setPopover(popover === "more" ? "" : "more")} onView={toggleView}
-          onSizeStep={sizeStep} onHdr={() => change((p) => ({ hdr: !p.hdr }))} pageInput={pageInput}
+          onSizeStep={sizeStep} pageInput={pageInput}
           onLeavePageField={() => scroller.current?.focus({ preventScroll: true })} />
       )}
       {ready && !presenting && findOpen && (
@@ -1374,7 +1374,7 @@ export function App() {
           </div>
         </div>
       )}
-      {ready && !presenting && popover === "appearance" && <Appearance prefs={prefs} view={view} onChange={change} onClose={() => setPopover("")} />}
+      {ready && !presenting && popover === "appearance" && <Appearance prefs={prefs} view={view} spreadsAllowed={spreadsAllowed({ w: width, h: height }, false)} onChange={change} onRotate={rotate} onClose={() => setPopover("")} />}
       {ready && !presenting && popover === "more" && (
         <Menu name="more" label="More" opener='button[aria-label="More"]'>
           <button type="button" role="menuitem" onClick={() => { setPopover(""); fileInput.current?.click(); }}><Icon name="folder" size={14} />Open file…</button>

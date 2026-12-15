@@ -42,15 +42,11 @@ export interface BarProps {
   findOpen: boolean;
   appearanceOpen: boolean;
   moreOpen: boolean;
-  // The page view's zoom and View controls (zoomOpen … onRotate) are optional: the existing chrome fixture in
+  // The page view's zoom controls (zoomOpen, shownZoom, onZoomMenu, onChange) are optional: the existing chrome fixture in
   // test/ui.test.tsx predates them and was outside this change. Absent means closed, no percent yet, and no-op handlers.
   zoomOpen?: boolean;
-  viewOpen?: boolean;
   /** The current page's size against actual size (`box.scale / CSS_PER_PT`) as the page view lays it out; null before it has. */
   shownZoom?: number | null;
-  /** Whether the saved spread can show now (`spreadsAllowed` in view/viewState.ts). When false the View menu's Spreads
-   *  items are disabled, keep their tick on the saved choice, and the group says it needs a wider window. Absent: allowed. */
-  spreadsAllowed?: boolean;
   canReflow: boolean;
   onPage: (n: number) => void;
   /** The page Previous (`-1`) or Next (`1`) goes to from the page now, as the keys go: App's one rule, by the rows on
@@ -61,20 +57,15 @@ export interface BarProps {
   onAppearance: () => void;
   onMore: () => void;
   onZoomMenu?: () => void;
-  onViewMenu?: () => void;
   onView: () => void;
   onSizeStep: (dir: 1 | -1) => void;
-  onHdr: () => void;
   onChange?: (patch: Partial<Prefs>) => void;
-  onRotate?: (dir: 1 | -1) => void;
   pageInput: { current: HTMLInputElement | null };
   onLeavePageField?: () => void;
 }
 
 const FITS: { fit: Fit; label: string }[] = [{ fit: "width", label: "Fit width" }, { fit: "page", label: "Fit page" }, { fit: "actual", label: "Actual size" }];
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
-const SCROLLS: { scroll: ScrollMode; label: string }[] = [{ scroll: "vertical", label: "Vertical" }, { scroll: "horizontal", label: "Horizontal" }, { scroll: "page", label: "One page" }];
-const SPREADS: { spread: SpreadMode; label: string }[] = [{ spread: "none", label: "Off" }, { spread: "two", label: "Two pages" }, { spread: "cover", label: "Two pages, cover alone" }];
 
 /** A checked menu item's mark, the kit's check icon as its `MenuItem` draws one. Decorative: `aria-checked` carries the state. */
 function Tick({ on }: { on: boolean }) {
@@ -144,9 +135,6 @@ export function Bar(p: BarProps) {
   const pageOnly = p.view === "page";
   const percent = p.shownZoom == null ? "—" : `${Math.round(p.shownZoom * 100)}%`;
   const pickZoom = (patch: Partial<Prefs>) => { p.onChange?.(patch); p.onZoomMenu?.(); };
-  const pickView = (patch: Partial<Prefs>) => { p.onChange?.(patch); p.onViewMenu?.(); };
-  const spreadsOn = p.spreadsAllowed !== false;
-  const spreadsLabel = spreadsOn ? "Spreads" : "Spreads (needs a wider window)";
   // Asked again on click, not taken from this render: the step reads the page as it is when pressed, as the keys do.
   const step = (dir: 1 | -1) => () => p.onPage(p.stepTo(dir));
   return (
@@ -190,83 +178,100 @@ export function Bar(p: BarProps) {
       </div>
       <div class="grp">
         <Tool icon="minus" label={`Smaller ${sizeLabel}`} onClick={() => p.onSizeStep(-1)} command="sizeDown" disabled={p.view === "reflow" ? p.prefs.fontPx <= FONT_MIN : p.prefs.zoom <= ZOOM_MIN} text={p.view === "reflow" ? "A" : undefined} />
-        <Tool label={`Zoom ${percent}`} text={percent} pressed={pageOnly && p.zoomOpen} onClick={p.onZoomMenu} disabled={!pageOnly} />
+        {pageOnly && <Tool label={`Zoom ${percent}`} text={percent} pressed={p.zoomOpen} onClick={p.onZoomMenu} />}
         <Tool icon="plus" label={`Larger ${sizeLabel}`} onClick={() => p.onSizeStep(1)} command="sizeUp" disabled={p.view === "reflow" ? p.prefs.fontPx >= FONT_MAX : p.prefs.zoom >= ZOOM_MAX} text={p.view === "reflow" ? "A" : undefined} />
-        <Tool label="View" text="View" pressed={pageOnly && p.viewOpen} onClick={p.onViewMenu} disabled={!pageOnly} />
         <Tool icon="reader" label="Reading view (reflow)" pressed={p.view === "reflow"} onClick={p.onView} disabled={!p.canReflow && p.view !== "reflow"} command="toggleView" />
-        <Tool icon="eye" label="Appearance" pressed={p.appearanceOpen} onClick={p.onAppearance} command="cycleMode" />
-        <Tool icon="zap" label="HDR contrast" pressed={p.prefs.hdr} onClick={p.onHdr} command="toggleHdr" />
+        <Tool icon="eye" label="Appearance" pressed={p.appearanceOpen} onClick={p.onAppearance} />
         <Tool icon="more" label="More" pressed={p.moreOpen} onClick={p.onMore} />
       </div>
     </Glass>
-    {pageOnly && p.zoomOpen && (
-      <Menu name="zoom" label="Zoom" opener='button[aria-label^="Zoom "]'>
-        {FITS.map(({ fit, label }) => (
-          <button type="button" role="menuitemradio" key={fit} aria-checked={p.prefs.fit === fit && p.prefs.zoom === 1} onClick={() => pickZoom({ fit, zoom: 1 })}>{label}<Tick on={p.prefs.fit === fit && p.prefs.zoom === 1} /></button>
-        ))}
-        {ZOOM_STEPS.map((zoom) => (
-          // Plain items, not radios: 100% is the same state as "Actual size", and a radio group holds one checked item.
-          <button type="button" role="menuitem" key={zoom} onClick={() => pickZoom({ fit: "actual", zoom })}>{`${zoom * 100}%`}</button>
-        ))}
-      </Menu>
-    )}
-    {pageOnly && p.viewOpen && (
-      <Menu name="view-menu" label="View" opener='button[aria-label="View"]' focusFirst>
-        {/* The kit has no rotate icons yet (docs/CHANGE_REQUESTS.md RV9-1): text only until it does. */}
-        <button type="button" role="menuitem" onClick={() => p.onRotate?.(-1)}>Rotate left</button>
-        <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("rotateRight")} onClick={() => p.onRotate?.(1)}>Rotate right</button>
-        {/* Settings below the actions, as the zoom menu's fit items: a pick saves the pref and closes the menu. */}
-        <div role="separator" />
-        <div class="menu-group" role="group" aria-label="Scroll">
-          <span class="menu-label" aria-hidden="true">Scroll</span>
-          {SCROLLS.map(({ scroll, label }) => (
-            <button type="button" role="menuitemradio" key={scroll} aria-checked={p.prefs.scroll === scroll} onClick={() => pickView({ scroll })}>{label}<Tick on={p.prefs.scroll === scroll} /></button>
-          ))}
-        </div>
-        <div role="separator" />
-        <div class="menu-group" role="group" aria-label={spreadsLabel}>
-          <span class="menu-label" aria-hidden="true">{spreadsLabel}</span>
-          {SPREADS.map(({ spread, label }) => (
-            <button type="button" role="menuitemradio" key={spread} aria-checked={p.prefs.spread === spread} disabled={!spreadsOn} onClick={() => pickView({ spread })}>{label}<Tick on={p.prefs.spread === spread} /></button>
-          ))}
-        </div>
-        <div role="separator" />
-        <button type="button" role="menuitemcheckbox" aria-checked={p.prefs.tool === "hand"} aria-keyshortcuts={ariaKeys("toggleHand")} onClick={() => pickView({ tool: p.prefs.tool === "hand" ? "select" : "hand" })}>Hand tool<Tick on={p.prefs.tool === "hand"} /></button>
-      </Menu>
-    )}
+    {pageOnly && p.zoomOpen && <ZoomMenu prefs={p.prefs} pick={pickZoom} />}
     </>
   );
 }
 
+/** The zoom menu: the three fits, then the fixed sizes behind "Other sizes…". The sizes show from the start when one of
+ *  them is in use (no fit is checked); otherwise "Other sizes…" puts them in its place and moves focus to the first. */
+function ZoomMenu({ prefs, pick }: { prefs: Prefs; pick: (patch: Partial<Prefs>) => void }) {
+  const [sizes, setSizes] = useState(() => !FITS.some(({ fit }) => prefs.fit === fit && prefs.zoom === 1));
+  const asked = useRef(false);
+  const first = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (sizes && asked.current) first.current?.focus(); }, [sizes]);
+  return (
+    <Menu name="zoom" label="Zoom" opener='button[aria-label^="Zoom "]'>
+      {FITS.map(({ fit, label }) => (
+        <button type="button" role="menuitemradio" key={fit} aria-checked={prefs.fit === fit && prefs.zoom === 1} onClick={() => pick({ fit, zoom: 1 })}>{label}<Tick on={prefs.fit === fit && prefs.zoom === 1} /></button>
+      ))}
+      <div role="separator" />
+      {sizes ? ZOOM_STEPS.map((zoom, i) => (
+        // Plain items, not radios: 100% is the same state as "Actual size", and a radio group holds one checked item.
+        <button type="button" role="menuitem" key={zoom} ref={i === 0 ? first : undefined} onClick={() => pick({ fit: "actual", zoom })}>{`${zoom * 100}%`}</button>
+      )) : <button type="button" role="menuitem" aria-expanded={false} onClick={() => { asked.current = true; setSizes(true); }}>Other sizes…</button>}
+    </Menu>
+  );
+}
+
+const SCROLLS: { scroll: ScrollMode; label: string }[] = [{ scroll: "vertical", label: "Vertical" }, { scroll: "horizontal", label: "Horizontal" }, { scroll: "page", label: "One page" }];
+const SPREADS: { spread: SpreadMode; label: string }[] = [{ spread: "none", label: "Off" }, { spread: "two", label: "Two pages" }, { spread: "cover", label: "Cover first" }];
 const MODES: { id: ReadingMode; label: string; swatch: string }[] = [
   { id: "auto", label: "Auto", swatch: "auto" }, { id: "light", label: "Light", swatch: "light" }, { id: "dark", label: "Dark", swatch: "dark" }, { id: "sepia", label: "Sepia", swatch: "sepia" },
 ];
 
-export function Appearance({ prefs, view, onChange, onClose }: { prefs: Prefs; view: "page" | "reflow"; onChange: (patch: Partial<Prefs> | ((p: Prefs) => Partial<Prefs>)) => void; onClose: () => void }) {
+/** The Appearance popover: the colours, then the settings of the view on screen (scroll, side by side and rotation for the
+ *  page view; text size and spacing for the reading view), and the rest behind "More options". The fold starts open when
+ *  one of its settings is on, and keeps its own open state after that, so turning one off does not shut it under the pointer. */
+export function Appearance({ prefs, view, spreadsAllowed, onChange, onRotate, onClose }: {
+  prefs: Prefs; view: "page" | "reflow"; spreadsAllowed: boolean;
+  onChange: (patch: Partial<Prefs> | ((p: Prefs) => Partial<Prefs>)) => void; onRotate: (dir: 1 | -1) => void; onClose: () => void;
+}) {
   // Move focus into the dialog (Glass is a function component, so it takes no ref: find the node by its class).
   useEffect(() => { document.querySelector<HTMLElement>(".appearance [aria-checked='true']")?.focus(); }, []);
+  const [moreAtOpen] = useState(() => prefs.hdr || (view === "page" && prefs.tool === "hand"));
   const lineIndex = LINE_STEPS.findIndex((s) => Math.abs(s - prefs.lineHeight) < 0.02);
   return (
     <Glass class="pop appearance" role="dialog" aria-label="Appearance" onKeyDown={(e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
-      <div class="pop-sec" role="radiogroup" aria-label="Reading mode">
-        {MODES.map((m) => (
-          <button type="button" key={m.id} role="radio" aria-checked={prefs.mode === m.id} class={`mode ${m.swatch}${prefs.mode === m.id ? " on" : ""}`} onClick={() => onChange({ mode: m.id })}>
-            <span class="swatch" aria-hidden="true">{m.id === "auto" ? <span class="aa">Aa</span> : "Aa"}</span>{m.label}
-          </button>
-        ))}
-      </div>
-      <label class="pop-row"><span>HDR contrast</span><Toggle on={prefs.hdr} onChange={(v) => onChange({ hdr: v })} label="HDR contrast" /></label>
       <div class="pop-sec col">
-        <div class="pop-row"><span>Text size</span>
-          <span class="stepper"><button type="button" aria-label="Smaller text" disabled={prefs.fontPx <= FONT_MIN} onClick={() => onChange((p) => ({ fontPx: p.fontPx - FONT_STEP }))}>A−</button><output aria-live="polite">{prefs.fontPx}</output><button type="button" aria-label="Larger text" disabled={prefs.fontPx >= FONT_MAX} onClick={() => onChange((p) => ({ fontPx: p.fontPx + FONT_STEP }))}>A+</button></span></div>
-        <div class="pop-row"><span>Line spacing</span>
-          <span class="segs" role="radiogroup" aria-label="Line spacing">{LINE_STEPS.map((s, i) => <button type="button" role="radio" aria-checked={i === lineIndex} class={i === lineIndex ? "on" : ""} key={s} onClick={() => onChange({ lineHeight: s })}>{["Tight", "Cosy", "Airy"][i]}</button>)}</span></div>
-        {view === "page" && <p class="hint">Text size and spacing apply to the reading view. In page view use + and − to zoom.</p>}
+        <span class="pop-head" aria-hidden="true">Colours</span>
+        <div class="pop-sec" role="radiogroup" aria-label="Reading mode">
+          {MODES.map((m) => (
+            <button type="button" key={m.id} role="radio" aria-checked={prefs.mode === m.id} class={`mode ${m.swatch}${prefs.mode === m.id ? " on" : ""}`} onClick={() => onChange({ mode: m.id })}>
+              <span class="swatch" aria-hidden="true">{m.id === "auto" ? <span class="aa">Aa</span> : "Aa"}</span>{m.label}
+            </button>
+          ))}
+        </div>
       </div>
-      <div class="pop-sec col">
-        <div class="pop-row"><span>View</span>
-          <span class="segs" role="radiogroup" aria-label="View">{(["auto", "page", "reflow"] as const).map((v) => <button type="button" role="radio" aria-checked={prefs.view === v} class={prefs.view === v ? "on" : ""} key={v} onClick={() => onChange({ view: v })}>{{ auto: "Auto", page: "Pages", reflow: "Reflow" }[v]}</button>)}</span></div>
-      </div>
+      {view === "page" ? (
+        <div class="pop-sec col">
+          <div class="pop-row"><span>Scroll</span>
+            <span class="segs" role="radiogroup" aria-label="Scroll">{SCROLLS.map(({ scroll, label }) => <button type="button" role="radio" aria-checked={prefs.scroll === scroll} class={prefs.scroll === scroll ? "on" : ""} key={scroll} onClick={() => onChange({ scroll })}>{label}</button>)}</span></div>
+          {/* When the window is too narrow the choices are off but the saved one keeps its mark, and the row says why. */}
+          <div class="pop-row"><span>Side by side</span>
+            <span class={spreadsAllowed ? "segs" : "segs off"} role="radiogroup" aria-label="Side by side">{SPREADS.map(({ spread, label }) => <button type="button" role="radio" aria-checked={prefs.spread === spread} class={prefs.spread === spread ? "on" : ""} key={spread} disabled={!spreadsAllowed} onClick={() => onChange({ spread })}>{label}</button>)}</span></div>
+          {!spreadsAllowed && <p class="hint">Needs a wider window</p>}
+          {/* The kit has no rotate icons yet (docs/CHANGE_REQUESTS.md RV9-1): arrows as text until it does. The popover stays open. */}
+          <div class="pop-row"><span>Rotate</span>
+            <span class="segs"><button type="button" aria-label="Rotate left" onClick={() => onRotate(-1)}>⟲</button><button type="button" aria-label="Rotate right" aria-keyshortcuts={ariaKeys("rotateRight")} onClick={() => onRotate(1)}>⟳</button></span></div>
+        </div>
+      ) : (
+        <div class="pop-sec col">
+          <div class="pop-row"><span>Text size</span>
+            <span class="stepper"><button type="button" aria-label="Smaller text" disabled={prefs.fontPx <= FONT_MIN} onClick={() => onChange((p) => ({ fontPx: p.fontPx - FONT_STEP }))}>A−</button><output aria-live="polite">{prefs.fontPx}</output><button type="button" aria-label="Larger text" disabled={prefs.fontPx >= FONT_MAX} onClick={() => onChange((p) => ({ fontPx: p.fontPx + FONT_STEP }))}>A+</button></span></div>
+          <div class="pop-row"><span>Line spacing</span>
+            <span class="segs" role="radiogroup" aria-label="Line spacing">{LINE_STEPS.map((s, i) => <button type="button" role="radio" aria-checked={i === lineIndex} class={i === lineIndex ? "on" : ""} key={s} onClick={() => onChange({ lineHeight: s })}>{["Tight", "Cosy", "Airy"][i]}</button>)}</span></div>
+        </div>
+      )}
+      <details class="more-opts" open={moreAtOpen || undefined}>
+        <summary>More options</summary>
+        <div class="pop-sec col">
+          <label class="pop-row"><span>Extra contrast</span><Toggle on={prefs.hdr} onChange={(v) => onChange({ hdr: v })} label="Extra contrast" /></label>
+          {view === "page" && (
+            // biome-ignore lint/a11y/noLabelWithoutControl: the control is the kit's Toggle, a button inside the label.
+            <label class="pop-row"><span class="pop-two">Hand tool<span class="hint">Drag to move the page</span></span><Toggle on={prefs.tool === "hand"} onChange={(on) => onChange({ tool: on ? "hand" : "select" })} label="Hand tool" /></label>
+          )}
+          <div class="pop-row"><span>Show as</span>
+            <span class="segs" role="radiogroup" aria-label="Show as">{(["auto", "page", "reflow"] as const).map((v) => <button type="button" role="radio" aria-checked={prefs.view === v} class={prefs.view === v ? "on" : ""} key={v} onClick={() => onChange({ view: v })}>{{ auto: "Auto", page: "Pages", reflow: "Reading view" }[v]}</button>)}</span></div>
+        </div>
+      </details>
     </Glass>
   );
 }

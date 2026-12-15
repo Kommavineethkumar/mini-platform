@@ -108,7 +108,9 @@ run('shell', async ({ page, shot }) => {
   await shot('03-reflow-sepia-appearance');
   await dialog.getByRole('radio', { name: 'Dark' }).click();
   s = await read(); assert.equal(s.mode, 'dark'); assert.equal(s.bg, 'rgb(26, 26, 26)'); assert.equal(s.ink, 'rgb(230, 230, 230)');
-  await dialog.getByRole('switch', { name: 'HDR contrast' }).click();
+  // Extra contrast sits behind the popover's More options fold.
+  await dialog.getByText('More options').click();
+  await dialog.getByRole('switch', { name: 'Extra contrast' }).click();
   assert.equal((await read()).hdr, 'on');
   await page.waitForTimeout(250); // let the switch finish sliding
   await shot('04-reflow-dark-hdr');
@@ -135,7 +137,10 @@ run('shell', async ({ page, shot }) => {
 
   // ---- narrow pane auto-reflows (an explicit Pages/Reflow choice would win, so go back to Auto) -----------------
   await page.getByRole('button', { name: 'Appearance' }).click();
-  await page.getByRole('radiogroup', { name: 'View' }).getByRole('radio', { name: 'Auto' }).click();
+  // Show as sits behind the popover's More options fold, open already when a setting in it is on.
+  const fold = page.locator('.appearance details.more-opts');
+  if (!(await fold.evaluate((d) => d.open))) await fold.locator('summary').click();
+  await page.getByRole('radiogroup', { name: 'Show as' }).getByRole('radio', { name: 'Auto' }).click();
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 390, height: 760 });
   await page.waitForSelector('article.reflow');

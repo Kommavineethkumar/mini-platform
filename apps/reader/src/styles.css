@@ -131,11 +131,9 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .pageno .of { opacity: .7; white-space: nowrap; font: 12px var(--mono); }
 @container (max-width: 560px) { .lg-body .nav .of { display: none; } .tool[aria-label^="Previous page"], .tool[aria-label^="Next page"] { min-width: 28px; } .tool { min-width: 28px; padding: 0 var(--sp-1); } }
 /* Below 400 px the bar drops the controls that have another route, so it fits without shrinking a target or clipping:
-   Previous and Next (the page field, N and P) and HDR (the Appearance popover's switch, and H). The reading view's size
-   buttons are wider (they carry an "A"), so there the Zoom read-out goes too: it is disabled in that view and shows "—". */
+   Previous and Next (the page field, N and P). The Zoom read-out is not drawn in the reading view at all. */
 @container (max-width: 400px) {
-  .lg-body .nav .tool, .lg-body .tool[aria-label="HDR contrast"] { display: none; }
-  .reader[data-view="reflow"] .lg-body .tool[aria-label^="Zoom "] { display: none; }
+  .lg-body .nav .tool { display: none; }
 }
 
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
@@ -149,11 +147,9 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .pop.more button { display: flex; align-items: center; gap: var(--sp-2); height: 32px; padding: 0 9px; border: 0; border-radius: var(--c-row-r, 7px); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .pop.more button:hover:not(:disabled) { background: var(--lg-hover); }
 .pop.more button:disabled { opacity: .4; }
-/* A menu's checked items (the zoom menu's fit, the View menu's settings) carry the kit's check icon at the end of the row. */
+/* A menu's checked items (the zoom menu's fit) carry the kit's check icon at the end of the row. */
 .pop.more .tick { display: inline-flex; margin-left: auto; }
-/* Settings grouped inside a menu: a small heading over the items, separators between the groups. */
-.pop.more .menu-group { display: flex; flex-direction: column; gap: 1px; }
-.pop.more .menu-label { padding: var(--sp-1) 9px var(--sp-05); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+/* Separators between a menu's groups (the zoom menu's fits and its sizes). */
 .pop.more [role="separator"] { height: 1px; margin: var(--sp-1) var(--sp-15); background: var(--hair); }
 .pop-sec { display: flex; gap: var(--sp-15); }
 .pop-sec.col { flex-direction: column; }
@@ -175,6 +171,20 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .stepper button:disabled { opacity: .35; }
 .segs button.on { background: var(--lg-ink); color: var(--stage); }
 .hint { margin: 0; font-size: 11.5px; color: var(--muted); }
+/* The Appearance popover: a small heading over the colours, rows that wrap when their choices are wide, and the rarely
+   used settings behind a quiet "More options" fold. Off choices (side by side in a narrow window) keep their mark. */
+.appearance .pop-head { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.appearance .pop-row { flex-wrap: wrap; row-gap: var(--sp-1); }
+.appearance .pop-two { display: flex; flex-direction: column; }
+/* A group whose choices are all off (side by side in a narrow window): dimmed and inert, the saved choice still marked. */
+.segs.off { opacity: .45; pointer-events: none; }
+.more-opts > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); min-height: 24px; color: var(--muted); font-size: 12.5px; cursor: default; border-radius: var(--r-sm); }
+.more-opts > summary::-webkit-details-marker { display: none; }
+.more-opts > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
+.more-opts[open] > summary::before { transform: rotate(45deg); }
+.more-opts > summary:hover { color: var(--lg-ink); }
+.more-opts > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.appearance .more-opts > .pop-sec { margin-top: var(--sp-1); }
 
 .findbar { top: calc(54px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(calc(100% - 20px), 400px); border-radius: 9px; }
 .findbar > .lg-body { flex-wrap: wrap; gap: var(--sp-15); padding: var(--sp-1) var(--sp-2); }

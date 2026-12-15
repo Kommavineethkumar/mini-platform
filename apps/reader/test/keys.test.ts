@@ -62,7 +62,7 @@ describe("key table", () => {
     expect(matchKey(k("H", { shiftKey: true, ctrlKey: true }), ctx)).toBeNull();
     expect(matchKey(k("H", { shiftKey: true, metaKey: true }), ctx)).toBeNull();
     expect(matchKey(k("H", { shiftKey: true, altKey: true }), ctx)).toBeNull();
-    // Plain h stays HDR contrast; H without Shift (Caps Lock) is neither.
+    // Plain h stays Extra contrast; H without Shift (Caps Lock) is neither.
     expect(matchKey(k("h"), ctx)).toBe("toggleHdr");
     expect(matchKey(k("H"), ctx)).toBeNull();
     expect(ariaKeys("toggleHand")).toBe("Shift+H");

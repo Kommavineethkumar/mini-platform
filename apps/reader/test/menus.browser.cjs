@@ -5,11 +5,13 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { run } = require('./browser-kit.cjs');
 
-run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, viewMenu, K, LETTER }) => {
+run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, viewMenu, zoomMenu, K, LETTER }) => {
   const START = 5;
-  const VIEW = ['Rotate left', 'Rotate right', 'Vertical', 'Horizontal', 'One page', 'Off', 'Two pages', 'Two pages, cover alone', 'Hand tool'];
-  const ZOOM = ['Fit width', 'Fit page', 'Actual size', '50%', '75%', '100%', '125%', '150%', '200%', '300%', '400%'];
-  const OPENER = { View: 'button[aria-label="View"]', Zoom: 'button[aria-label^="Zoom "]', More: 'button[aria-label="More"]' };
+  const FITS = ['Fit width', 'Fit page', 'Actual size'];
+  const ZOOM = [...FITS, 'Other sizes…'];
+  const SIZES = [...FITS, '50%', '75%', '100%', '125%', '150%', '200%', '300%', '400%'];
+  const OPENER = { Zoom: 'button[aria-label^="Zoom "]', More: 'button[aria-label="More"]' };
+  const APPEARANCE = '[role="dialog"][aria-label="Appearance"]';
   /** What has focus: a menu item's text, or a bar button's label, or the tag. */
   const focused = () => page.evaluate(() => {
     const a = document.activeElement;
@@ -88,16 +90,36 @@ run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, v
   await topOf(START);
   await reports(`after a jump to page ${START}`, START);
 
-  // ---- D1. the View menu -------------------------------------------------------------------------------
-  await open('View');
-  assert.deepEqual(await stops('View'), VIEW, 'D1: the View menu\'s stops');
-  await walks('D1', 'View', VIEW, VIEW[0]);
-  await close('View');
+  // ---- D1. the Appearance popover: the page view's settings, focus on the checked colour, Escape closes it ----------
+  await page.click('button[aria-label="Appearance"]');
+  await until('D1: the Appearance popover to open with focus on the checked colour', (d) => {
+    const a = document.activeElement;
+    return !!document.querySelector(d)?.contains(a) && a.getAttribute('role') === 'radio' && a.getAttribute('aria-checked') === 'true' && !!a.closest('[aria-label="Reading mode"]');
+  }, APPEARANCE);
+  const groups = await page.evaluate((d) => [...document.querySelectorAll(`${d} [role="radiogroup"]`)].map((g) => g.getAttribute('aria-label')), APPEARANCE);
+  assert.deepEqual(groups, ['Reading mode', 'Scroll', 'Side by side', 'Show as'], 'D1: the Appearance popover\'s choices in the page view');
+  assert.equal(await page.locator(`${APPEARANCE} button[aria-label="Rotate right"]`).count(), 1, 'D1: Rotate right is in the popover');
+  assert.equal(await page.locator(`${APPEARANCE} details.more-opts[open]`).count(), 0, 'D1: More options is folded at rest');
+  // The page view's rows and their choices fit the popover's width: none runs past its edge.
+  const spill = await page.evaluate((d) => {
+    const box = document.querySelector(d).getBoundingClientRect();
+    return [...document.querySelectorAll(`${d} .pop-row, ${d} .pop-row > *, ${d} .segs > button`)].filter((r) => r.getClientRects().length > 0)
+      .map((r) => r.getBoundingClientRect()).filter((r) => r.right > box.right + 0.5 || r.left < box.left - 0.5).length;
+  }, APPEARANCE);
+  assert.equal(spill, 0, 'D1: every row of the Appearance popover lies inside it');
+  await page.keyboard.press('Escape');
+  await until('D1: the Appearance popover to close on Escape', (d) => !document.querySelector(d), APPEARANCE);
+  await reports('D1: opening and closing the Appearance popover keeps the reported page', START);
 
-  // ---- D2. the zoom menu and the More menu ---------------------------------------------------------------
+  // ---- D2. the zoom menu (its sizes behind "Other sizes…") and the More menu ---------------------------------
   await open('Zoom');
-  assert.deepEqual(await stops('Zoom'), ZOOM, 'D2: the zoom menu\'s stops');
+  assert.deepEqual(await stops('Zoom'), ZOOM, 'D2: the zoom menu\'s stops at rest');
   await walks('D2', 'Zoom', ZOOM, 'Fit width');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await until('D2: "Other sizes…" to show the sizes in its place and focus the first', () => document.activeElement?.textContent.trim() === '50%');
+  assert.deepEqual(await stops('Zoom'), SIZES, 'D2: the zoom menu\'s stops after "Other sizes…"');
+  await walks('D2', 'Zoom', SIZES, '50%');
   await close('Zoom');
   await open('More');
   const more = await stops('More');
@@ -106,33 +128,28 @@ run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, v
   await close('More');
 
   // ---- D3. a key the menu has no use for reaches the app: N turns the page ------------------------------
-  await open('View');
+  await open('Zoom');
   await page.keyboard.press('n');
-  await reports('D3: N with focus in the View menu', START + 1);
+  await reports('D3: N with focus in the zoom menu', START + 1);
   await page.keyboard.press('p');
-  await reports('D3: P with focus in the View menu', START);
-  if (await isOpen('View')) await close('View');
+  await reports('D3: P with focus in the zoom menu', START);
+  if (await isOpen('Zoom')) await close('Zoom');
 
-  // ---- D4. a pick, and Escape, hand focus back --------------------------------------------------------------
-  await open('View');
-  await page.click('[role="menu"][aria-label="View"] [role="menuitemradio"]:text-is("Two pages")');
-  await until('D4: the View menu to close after "Two pages"', () => !document.querySelector('[role="menu"][aria-label="View"]'));
-  assert.equal(await focused(), 'View', 'D4: after "Two pages" focus is on the View button');
+  // ---- D4. a setting in the popover, and Escape, hand focus back ---------------------------------------------
+  await viewMenu('Two pages');
   await until(`D4: "Two pages" to put pages ${START} and ${START + 1} in one row`, (k) => {
     const a = window.__v.pageEl(k)?.getBoundingClientRect(), b = window.__v.pageEl(k + 1)?.getBoundingClientRect();
     return !!a && !!b && Math.abs(a.top - b.top) <= 1 && b.left > a.right;
   }, START);
-  await open('View');
-  await page.click('[role="menu"][aria-label="View"] [role="menuitemradio"]:text-is("Off")');
-  await until('D4: the View menu to close after "Off"', () => !document.querySelector('[role="menu"][aria-label="View"]'));
+  await viewMenu('Off');
   await until(`D4: "Off" to put page ${START + 1} below page ${START}`, (k) => {
     const a = window.__v.pageEl(k)?.getBoundingClientRect(), b = window.__v.pageEl(k + 1)?.getBoundingClientRect();
     return !!a && !!b && b.top >= a.bottom;
   }, START);
-  await open('View');
+  await open('Zoom');
   await page.keyboard.press('ArrowDown');
-  await close('View');
-  assert.equal(await focused(), 'View', 'D4: Escape with focus inside the View menu puts focus on the View button');
+  await close('Zoom');
+  assert.ok((await focused()).startsWith('Zoom '), 'D4: Escape with focus inside the zoom menu puts focus on the zoom button');
   await open('Zoom');
   await page.focus('button[aria-label="More"]');
   assert.equal(await focused(), 'More', 'D4: focus is moved out of the open zoom menu, to the More button');
@@ -148,32 +165,35 @@ run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, v
     document.activeElement?.blur();
   });
   try {
-    await page.click(OPENER.View);
-    await until('D5: the View menu to open with focus inside it', () => !!document.querySelector('[role="menu"][aria-label="View"]')?.contains(document.activeElement));
-    await page.click('[role="menu"][aria-label="View"] [role="menuitemradio"]:text-is("Horizontal")');
-    await until('D5: the View menu to close after "Horizontal"', () => !document.querySelector('[role="menu"][aria-label="View"]'));
-    assert.equal(await focused(), 'View', 'D5: after a pick by a click that moves no focus, focus is on the View button');
+    await page.click(OPENER.Zoom);
+    await until('D5: the zoom menu to open with focus inside it', () => !!document.querySelector('[role="menu"][aria-label="Zoom"]')?.contains(document.activeElement));
+    await page.click('[role="menu"][aria-label="Zoom"] [role="menuitemradio"]:text-is("Fit page")');
+    await until('D5: the zoom menu to close after "Fit page"', () => !document.querySelector('[role="menu"][aria-label="Zoom"]'));
+    assert.ok((await focused()).startsWith('Zoom '), 'D5: after a pick by a click that moves no focus, focus is on the zoom button');
   } finally {
     await page.evaluate(() => document.removeEventListener('mousedown', window.__noFocus, true));
   }
-  await until(`D5: page ${START} to lead the horizontal layout`, (k) => window.__v.lead('x') === k && window.__v.sharp(k), START);
   await page.keyboard.press('n');
   await reports('D5: N after the pick', START + 1);
   await page.keyboard.press('p');
   await reports('D5: P after the pick', START);
-  await viewMenu('Vertical'); // back to the mode the later cases expect
+  await zoomMenu('Fit width'); // back to the fit the later cases expect
 
-  // ---- D6. a narrow window: the arrows skip the disabled Spreads items -------------------------------------
+  // ---- D6. a narrow window: the Side by side choices are off, keep their mark and say why ---------------------
   await pinPageView();
   const size = page.viewportSize();
   try {
     await page.setViewportSize({ width: 600, height: 760 });
-    await until('D6: the View button to be usable in the 600 px window', () => !document.querySelector('button[aria-label="View"]')?.disabled && !document.querySelector('article.reflow'));
-    await open('View');
-    const narrow = VIEW.filter((t) => !['Off', 'Two pages', 'Two pages, cover alone'].includes(t));
-    assert.deepEqual(await stops('View'), narrow, 'D6: in 600 px the View menu\'s stops leave out the three Spreads items');
-    await walks('D6', 'View', narrow, narrow[0]);
-    await close('View');
+    await until('D6: the page view in the 600 px window', () => !document.querySelector('article.reflow'));
+    await page.click('button[aria-label="Appearance"]');
+    await until('D6: the Appearance popover to open', (d) => !!document.querySelector(d), APPEARANCE);
+    const row = await page.evaluate((d) => ({
+      off: [...document.querySelectorAll(`${d} [aria-label="Side by side"] [role="radio"]`)].map((b) => b.disabled),
+      why: [...document.querySelectorAll(`${d} .hint`)].some((e) => e.textContent.trim() === 'Needs a wider window'),
+    }), APPEARANCE);
+    assert.deepEqual(row, { off: [true, true, true], why: true }, 'D6: in 600 px the three Side by side choices are off and the row says why');
+    await page.keyboard.press('Escape');
+    await until('D6: the Appearance popover to close on Escape', (d) => !document.querySelector(d), APPEARANCE);
   } finally {
     await page.setViewportSize(size);
   }
@@ -443,7 +463,6 @@ run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, v
   }
 
   // ---- D8. A 360 px window: every bar control lies inside it and nothing scrolls sideways (ruling 17a-j) ----------------
-  const HDR = '[role="toolbar"][aria-label="Reader controls"] button[aria-label="HDR contrast"]';
   const hdrOn = () => page.evaluate(() => document.querySelector('.reader').dataset.hdr === 'on');
   /** The bar's visible controls, each with its box; the bar's and .reader's widths. */
   const barBoxes = () => page.evaluate(() => {
@@ -464,8 +483,8 @@ run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, v
   };
   const inWindow = (sel) => page.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { left: r.left, right: r.right, innerWidth, scrollLeft: document.querySelector('.reader').scrollLeft }; }, sel);
 
-  // At the default width the HDR tool stays in the bar: the narrow rule must not hide it everywhere.
-  assert.ok(await page.evaluate((s) => document.querySelector(s)?.getClientRects().length > 0, HDR), 'D8: at the default width the HDR tool is in the bar');
+  // Extra contrast (once HDR) has no bar button at any width: it lives in the Appearance popover, and on h.
+  assert.equal(await page.locator('[role="toolbar"][aria-label="Reader controls"] button[aria-label="HDR contrast"], [role="toolbar"][aria-label="Reader controls"] button[aria-label="Extra contrast"]').count(), 0, 'D8: the bar has no contrast button');
   await barBoxes().then((b) => console.log(`measure D8, default width: window ${b.innerWidth}, bar content ${b.barContent}`));
 
   try {
@@ -495,17 +514,18 @@ run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, v
     await page.keyboard.press('Escape');
     await until('D8: the Properties sheet to close on Escape (360 px)', (s) => !document.querySelector(s), SHEET);
 
-    // HDR is still switchable at 360 px: through Appearance, and through h.
+    // Extra contrast is still switchable at 360 px: through Appearance's More options, and through h.
     const hdr0 = await hdrOn();
     await page.click('button[aria-label="Appearance"]');
     await until('D8: the Appearance popover to open', () => !!document.querySelector('[role="dialog"][aria-label="Appearance"]'));
-    await page.click('[role="dialog"][aria-label="Appearance"] button[role="switch"]');
-    await until('D8: the Appearance switch to flip HDR', (was) => (document.querySelector('.reader').dataset.hdr === 'on') !== was, hdr0);
+    if (!hdr0) await page.click('[role="dialog"][aria-label="Appearance"] details.more-opts > summary');
+    await page.click('[role="dialog"][aria-label="Appearance"] button[role="switch"][aria-label="Extra contrast"]');
+    await until('D8: the Appearance switch to flip Extra contrast', (was) => (document.querySelector('.reader').dataset.hdr === 'on') !== was, hdr0);
     await page.keyboard.press('Escape');
     await until('D8: the Appearance popover to close on Escape', () => !document.querySelector('[role="dialog"][aria-label="Appearance"]'));
     await page.evaluate(() => document.activeElement?.blur());
     await page.keyboard.press('h');
-    await until('D8: h to flip HDR back', (was) => (document.querySelector('.reader').dataset.hdr === 'on') === was, hdr0);
+    await until('D8: h to flip Extra contrast back', (was) => (document.querySelector('.reader').dataset.hdr === 'on') === was, hdr0);
 
     // The reading view at 360 px (viewer.pdf has none: its broken page stops the reading model, so long.pdf).
     await openDoc('docs/long.pdf', 1);

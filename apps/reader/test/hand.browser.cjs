@@ -80,7 +80,7 @@ run('hand', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, settl
   await until('C2: the next plain click to be heard on the page', () => window.__clicks.page === 2 && window.__clicks.doc === 2);
 
   // ---- C3. a drag released over the bar ends ------------------------------------------------------------
-  const bar = await page.evaluate(() => { const r = document.querySelector('button[aria-label="View"]').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; });
+  const bar = await page.evaluate(() => { const r = document.querySelector('button[aria-label="Appearance"]').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; });
   await goto(3);
   await topOf(3);
   p0 = await pos();
