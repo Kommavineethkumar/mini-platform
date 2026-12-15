@@ -331,7 +331,16 @@ export function importSummary(added: number, folders: number, duplicates: number
   return s;
 }
 
-function StarterTile({ s, onOpen }: { s: (typeof STARTERS)[number]; onOpen(url: string): void }) {
+/** Middle-click props for a page button: button 1 opens the page in a background tab rather than starting autoscroll. */
+function middleOpens(open: ((url: string) => void) | undefined, url: string) {
+  if (!open) return {};
+  return {
+    onMouseDown: (e: MouseEvent) => { if (e.button === 1) e.preventDefault(); },
+    onAuxClick: (e: MouseEvent) => { if (e.button === 1) { e.preventDefault(); open(url); } },
+  };
+}
+
+function StarterTile({ s, onOpen, onOpenBackground }: { s: (typeof STARTERS)[number]; onOpen(url: string): void; onOpenBackground?(url: string): void }) {
   const saved = findBookmark(bookmarks.value, s.url);
   const workspace = mini.context?.workspace;
   type Change = { workspace: string | undefined; removeId?: string };
@@ -390,7 +399,7 @@ function StarterTile({ s, onOpen }: { s: (typeof STARTERS)[number]; onOpen(url: 
   return (
     <div>
       <div class="qtile start-tile starter">
-        <button type="button" class="starter-open" onClick={(e) => { if (!previewClick(e, s.url)) onOpen(s.url); }} title={`${s.url} · Shift-click to preview`} aria-label={`Open ${s.title}`}>
+        <button type="button" class="starter-open" {...middleOpens(onOpenBackground, s.url)} onClick={(e) => { if (!previewClick(e, s.url)) onOpen(s.url); }} title={`${s.url} · Shift-click to preview`} aria-label={`Open ${s.title}`}>
           <SiteBadge url={s.url} title={s.title} /><span class="tx"><span class="n">{s.title}</span><span class="d">{hostOf(s.url)}</span></span>
         </button>
         <button type="button" class={`starter-pin${saved && !check ? " on" : ""}`} aria-pressed={check ? undefined : !!saved}
@@ -427,10 +436,10 @@ function openPage(url: string, change: ReturnType<typeof tileChangeFor>, e: Mous
 }
 
 /** A start page tile. With Look again on, a page holding changes not looked at yet wears "2 changes since Tue" in place of its host. */
-function PageTile({ url, title, viewer, onOpen, onOpenAtChange }: { url: string; title: string; viewer: TileViewer; onOpen(url: string): void; onOpenAtChange?(url: string): void }) {
+function PageTile({ url, title, viewer, onOpen, onOpenAtChange, onOpenBackground }: { url: string; title: string; viewer: TileViewer; onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string): void }) {
   const ch = onOpenAtChange ? tileChangeFor(url, viewer) : undefined;
   return (
-    <button type="button" class="qtile start-tile" onClick={(e) => openPage(url, ch, e, onOpen, onOpenAtChange)} title={historyRowTitle(url, ch, Date.now())}>
+    <button type="button" class="qtile start-tile" {...middleOpens(onOpenBackground, url)} onClick={(e) => openPage(url, ch, e, onOpen, onOpenAtChange)} title={historyRowTitle(url, ch, Date.now())}>
       <SiteBadge url={url} title={title} />
       <span class="tx"><span class="n">{title || hostOf(url)}</span>{ch ? <Chip class="qtile-changes" size="sm" icon="eye">{historyChipText(ch, Date.now())}</Chip> : <span class="d">{hostOf(url) || url}</span>}</span>
     </button>
@@ -442,8 +451,8 @@ function PageTile({ url, title, viewer, onOpen, onOpenAtChange }: { url: string;
  * changes not looked at yet in that tab's profile wears the count, and a plain click opens it there at the change (`onOpenAtChange`);
  * Option-click opens it as it is now. A private or Agent tab shows no counts.
  */
-export function StartPage({ onOpen, onOpenAtChange, privateTab, viewer, searchDraft, onSearchDraftChange }: {
-  onOpen(url: string): void; onOpenAtChange?(url: string): void; privateTab: boolean; viewer?: ListViewer;
+export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, privateTab, viewer, searchDraft, onSearchDraftChange }: {
+  onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string): void; privateTab: boolean; viewer?: ListViewer;
   searchDraft?: StartSearchDraft; onSearchDraftChange?(patch: Partial<StartSearchDraft>): void;
 }) {
   useEffect(() => { void loadStartersHidden(); void loadStartPick(); }, []);
@@ -503,7 +512,7 @@ export function StartPage({ onOpen, onOpenAtChange, privateTab, viewer, searchDr
             <button type="button" class="start-link" aria-label={pick === "recent" ? "See all history" : "See all bookmarks"} onClick={() => onOpen(pick === "recent" ? "mini://history" : "mini://bookmarks")}>See all<Icon name="right" size={12} /></button>
           </div>
           <div class="start-tiles" role={both ? "tabpanel" : undefined}>
-            {tiles.map((t) => <PageTile key={pick === "recent" ? t.url : `bookmark:${t.id}:${t.url}`} url={t.url} title={t.title} viewer={viewer} onOpen={onOpen} onOpenAtChange={onOpenAtChange} />)}
+            {tiles.map((t) => <PageTile key={pick === "recent" ? t.url : `bookmark:${t.id}:${t.url}`} url={t.url} title={t.title} viewer={viewer} onOpen={onOpen} onOpenAtChange={onOpenAtChange} onOpenBackground={onOpenBackground} />)}
           </div>
         </section>
       )}
@@ -513,7 +522,7 @@ export function StartPage({ onOpen, onOpenAtChange, privateTab, viewer, searchDr
             <span />
             <button ref={hideSuggestions} type="button" class="start-link" onClick={e => toggleSuggestions(true, e)}>Hide suggestions</button>
           </div>
-          <div class="start-tiles">{STARTERS.slice(0, START_TILES).map((s) => <StarterTile key={s.url} s={s} onOpen={onOpen} />)}</div>
+          <div class="start-tiles">{STARTERS.slice(0, START_TILES).map((s) => <StarterTile key={s.url} s={s} onOpen={onOpen} onOpenBackground={onOpenBackground} />)}</div>
         </section>
       )}
       {fresh && (
@@ -540,7 +549,7 @@ const sameVisit = (a: HistoryEntry, b: HistoryEntry) => a.id && b.id ? a.id === 
  * page holds changes not looked at yet wears "2 changes since Tue", and a plain click opens it at the change (`onOpenAtChange`);
  * Option-click opens it as it is now. `viewer` is the tab History is shown in: a private or Agent tab shows no counts.
  */
-export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: string, profile?: string): void; onOpenAtChange?(url: string, profile?: string): void; viewer?: HistoryViewer }) {
+export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer }: { onOpen(url: string, profile?: string): void; onOpenAtChange?(url: string, profile?: string): void; onOpenBackground?(url: string, profile?: string): void; viewer?: HistoryViewer }) {
   const [q, setQ] = useState("");
   const [by, setBy] = useState<"all" | "you" | "agent">("all");
   // BRW-18: Clear history asks which range (the last hour, today, everything), then a confirm that names the count.
@@ -788,7 +797,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
             <div class="hist-row">
               <span class="time num">{time(h.visitedAt)}</span>
               <SiteTile url={h.url} title={h.title} />
-              <button type="button" class="lnk" onKeyDown={rowKey} onClick={(e) => { if (!previewClick(e, h.url, (h.by === "you" ? h.profile : undefined) ?? null)) openRow(h, ch, e); }} title={historyRowTitle(h.url, ch, now)}><span class="ti">{h.title || hostOf(h.url)}</span><span class="ho">{hostOf(h.url)}</span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
+              <button type="button" class="lnk" onKeyDown={rowKey} {...middleOpens(onOpenBackground && ((u) => onOpenBackground(u, h.by === "you" ? h.profile : undefined)), h.url)} onClick={(e) => { if (!previewClick(e, h.url, (h.by === "you" ? h.profile : undefined) ?? null)) openRow(h, ch, e); }} title={historyRowTitle(h.url, ch, now)}><span class="ti">{h.title || hostOf(h.url)}</span><span class="ho">{hostOf(h.url)}</span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
               {h.profile && h.by === "you" && <Pill><span title="Visited in this project profile; opens there again">{labelOf(identityOf({ private: false, agent: false, profile: h.profile }), profiles.value).label}</span></Pill>}
               {h.by === "agent" && <Pill kind="agent"><span title={h.run ? `Run ${h.run}` : undefined}>{agentMarker(h)}</span></Pill>}
               {lookOn && <LookAgainRowForget row={h} rowKey={h.id ?? h.url + h.visitedAt} viewer={viewer} title={h.title || hostOf(h.url)} disabled={busy} />}

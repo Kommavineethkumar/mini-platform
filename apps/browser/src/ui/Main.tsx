@@ -1382,8 +1382,10 @@ export function Main() {
           {tab?.agent && offscreenTab && info?.wvId && !covered && !info.failed && !info.askEngine && !blockedInfo && <HandsLayer tab={tab} wvId={info.wvId} />}
           {internal === "newtab" && <StartPage key={JSON.stringify([startEpoch, tab?.id, tab?.openedAt, tab?.profile, tab?.private, tab?.agent])}
             privateTab={!!tab?.private} viewer={tab} searchDraft={savedStart?.draft} onSearchDraftChange={keepStartDraft}
-            onOpen={(u) => goFromStart(tab, u)} onOpenAtChange={(u) => goFromStart(tab, u, true)} />}
+            onOpen={(u) => goFromStart(tab, u)} onOpenAtChange={(u) => goFromStart(tab, u, true)}
+            onOpenBackground={tab?.private ? undefined : (u) => void openTab(u, { after: tab?.id, activate: false, profile: tab?.profile ?? null }).catch(toastErr)} />}
           {internal === "history" && <HistoryPage viewer={tab} onOpen={(u, profile) => void openTab(u, { after: tab?.id, profile: profile ?? null })}
+            onOpenBackground={(u, profile) => void openTab(u, { after: tab?.id, activate: false, profile: profile ?? null }).catch(toastErr)}
             onOpenAtChange={(u, profile) => void openNewTabAtChange(u, profile, () => openTab(u, { after: tab?.id, profile: profile ?? null })).catch(toastErr)} />}
           {internal === "bookmarks" && <BookmarksPage viewer={tab} onOpen={(u) => void openTab(u, { after: tab?.id })}
             onOpenBackground={(u, after) => openTab(u, { after: after ?? tab?.id, activate: false })}

@@ -2908,3 +2908,57 @@ it("keeps bookmarks to different sections of the same page as separate entries",
   expect(scanned.items.map(row => row.url)).toEqual([second]);
   expect(scanned.skipped.duplicate).toBe(1);
 });
+
+describe("Middle-click on history rows and start tiles", () => {
+  const middle = async (el: HTMLElement) => {
+    const down = new MouseEvent("mousedown", { button: 1, bubbles: true, cancelable: true });
+    const aux = new MouseEvent("auxclick", { button: 1, bubbles: true, cancelable: true });
+    await act(async () => { el.dispatchEvent(down); el.dispatchEvent(aux); });
+    return { down, aux };
+  };
+  afterEach(() => { S.history.value = []; });
+
+  it("opens a history row in the background in the profile it was visited in", async () => {
+    S.history.value = [{ url: "https://example.com/project", title: "Example project page", visitedAt: Date.now(), by: "you", profile: "proj" }];
+    S.hostHistory.value = [];
+    const bg = vi.fn();
+    await act(() => { render(<P.HistoryPage onOpen={onOpen} onOpenBackground={bg} />, root); });
+    const { down, aux } = await middle(must(q<HTMLButtonElement>(".hist-row .lnk")));
+    expect(bg).toHaveBeenCalledExactlyOnceWith("https://example.com/project", "proj");
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(down.defaultPrevented && aux.defaultPrevented).toBe(true);
+  });
+
+  it("opens a recent start tile in the background and leaves the tab alone", async () => {
+    S.history.value = [{ url: "https://a.fixture.invalid/", title: "Fixture A", visitedAt: 1, by: "you" }];
+    P.startersHidden.value = false;
+    P.startPick.value = "recent";
+    const bg = vi.fn();
+    await act(() => { render(<P.StartPage onOpen={onOpen} onOpenBackground={bg} privateTab={false} />, root); });
+    await flush();
+    await middle(must(q<HTMLButtonElement>('[aria-label="Recently visited"] .start-tile')));
+    expect(bg).toHaveBeenCalledExactlyOnceWith("https://a.fixture.invalid/");
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("opens a suggested site in the background", async () => {
+    P.startersHidden.value = false;
+    const bg = vi.fn();
+    await act(() => { render(<P.StartPage onOpen={onOpen} onOpenBackground={bg} privateTab={false} />, root); });
+    await flush();
+    await middle(must(q<HTMLButtonElement>(".starter-open")));
+    expect(bg).toHaveBeenCalledOnce();
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("leaves a primary click and a page without the prop as they were", async () => {
+    S.history.value = [{ url: "https://a.fixture.invalid/", title: "Fixture A", visitedAt: 1, by: "you" }];
+    S.hostHistory.value = [];
+    await act(() => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+    const row = must(q<HTMLButtonElement>(".hist-row .lnk"));
+    const { down } = await middle(row);
+    expect(down.defaultPrevented).toBe(false);
+    await act(() => row.click());
+    expect(onOpen).toHaveBeenCalledOnce();
+  });
+});
