@@ -249,6 +249,19 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
     setState({});
     setAttempt(n => n + 1);
   };
+  const readPreview = (current: () => boolean) => {
+    setModels(null); setChoice(""); setModelError("");
+    setComposing(false);
+    setState({}); setMutationError(null); setCloseReview(null); setUncertainClose(null); setStartPhase(undefined);
+    void loadHandoffPreview(mini, params).then((data) => { if (current()) setState({ data }); },
+      (e) => { if (current()) setState({ error: e instanceof Error ? e.message : "Could not open the accepted handoff." }); });
+  };
+  const checkPreparation = () => {
+    const current = viewIsCurrent.current;
+    if (!current() || !actionable() || operating.current || !mutationError) return;
+    // Keep this read in the visit that offered it, not in a new visit established on repaint.
+    readPreview(current);
+  };
   useLayoutEffect(() => {
     let live = true;
     const originalScope = scopeKey(mini);
@@ -261,11 +274,7 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
       setCloseReview(null); setUncertainClose(null); setStartPhase(undefined);
       setState({ error: "The active project changed. Reopen the handoff from Portal." });
     });
-    setModels(null); setChoice(""); setModelError("");
-    setComposing(false);
-    setState({}); setMutationError(null); setCloseReview(null); setUncertainClose(null); setStartPhase(undefined);
-    void loadHandoffPreview(mini, params).then((data) => { if (current()) setState({ data }); },
-      (e) => { if (current()) setState({ error: e instanceof Error ? e.message : "Could not open the accepted handoff." }); });
+    readPreview(current);
     return () => { live = false; off(); };
   }, [mini, params, attempt]);
 
@@ -501,7 +510,7 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
               </>
             )}
             {!resultCheck && mutationError && <div role="alert">{mutationError} <Button disabled={working} onClick={() => uncertainClose || preparation?.state === "unconfirmed"
-              ? void resolveAttempt("check") : setAttempt((n) => n + 1)}>Check Portal</Button></div>}
+              ? void resolveAttempt("check") : checkPreparation()}>Check Portal</Button></div>}
           </Section>
         )}
     </main>

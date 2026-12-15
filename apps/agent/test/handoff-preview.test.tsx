@@ -638,6 +638,111 @@ it("keeps unsaved instructions when checking an unconfirmed preparation finds no
   expect(complete).not.toHaveBeenCalled();
 });
 
+it.each(["prepare", "discard"] as const)("P3812 ignores a queued Check Portal after leaving a lost %s reply", async (action) => {
+  const data = action === "prepare" ? receipt : { ...receipt, preparation };
+  const request = vi.fn(async (_account: string, method: string) => {
+    if (method === "POST") throw new Error("The mutation reply was lost");
+    return data;
+  });
+  const catalog = vi.fn(), complete = vi.fn();
+  let changed: (() => void) | undefined;
+  const mini = { context: { ...context }, on: (_: string, listener: () => void) => { changed = listener; return () => {}; },
+    portal: { request }, model: { catalog, complete } };
+  const button = (label: string) => [...root.querySelectorAll("button")].find(el => el.textContent === label);
+  const show = () => render(<HandoffPreview mini={mini as never} params={id} />, root);
+  const privateDraft = "Only this original reviewer’s wording";
+  await act(async () => { show(); });
+  if (action === "prepare") {
+    const field = await vi.waitFor(() => need(root.querySelector("textarea"), "original instruction"));
+    await act(() => { field.value = privateDraft; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  }
+  const mutation = await vi.waitFor(() => need(button(action === "prepare" ? "Prepare next step" : "Discard preparation"), "original mutation"));
+  await act(async () => { mutation.click(); });
+  const stale = await vi.waitFor(() => need(button("Check Portal"), "original Check Portal"));
+  await act(async () => {
+    mini.context.workspace = "recipient/another-workspace";
+    if (action === "discard") changed?.();
+    stale.click();
+    if (action === "prepare") changed?.();
+  });
+  expect(request.mock.calls.map((c) => c[1]), "stale Check Portal must not start a replacement read").toEqual(["GET", "POST"]);
+  expect(root.textContent).toContain("Reopen the handoff from Portal.");
+  expect(root.textContent).not.toContain("Read the release checklist");
+  expect(root.querySelector("textarea")).toBeNull();
+  expect(button("Check Portal")).toBeUndefined();
+
+  await act(() => { mini.context.workspace = context.workspace; changed?.(); });
+  expect(request.mock.calls.map((c) => c[1])).toEqual(["GET", "POST"]);
+  await act(() => render(null, root));
+  await act(async () => { show(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Read the release checklist"));
+  expect(request.mock.calls.map((c) => c[1])).toEqual(["GET", "POST", "GET"]);
+  expect((root.querySelector("textarea")?.value ?? "")).not.toContain(privateDraft);
+  expect(catalog).not.toHaveBeenCalled();
+  expect(complete).not.toHaveBeenCalled();
+});
+
+it("P3812 checks one lost preparation reply in the original opening without replaying", async () => {
+  let completeCheck!: (received: typeof receipt) => void;
+  const held = new Promise<typeof receipt>(resolve => { completeCheck = resolve; });
+  const request = vi.fn().mockResolvedValueOnce(receipt).mockRejectedValueOnce(new Error("Lost confirmation")).mockReturnValueOnce(held);
+  const model = vi.fn();
+  const mini = { context: { ...context }, on: () => () => {}, portal: { request }, model: { complete: model } };
+  const button = (label: string) => need([...root.querySelectorAll("button")].find(el => el.textContent === label), label);
+  const wording = "  Private wording to keep.\nThe next line stays. ";
+  try {
+    await act(async () => { render(<HandoffPreview mini={mini as never} params={id} />, root); });
+    const field = await vi.waitFor(() => need(root.querySelector("textarea"), "current wording"));
+    await act(() => { field.value = wording; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { button("Prepare next step").click(); });
+    const recovery = await vi.waitFor(() => button("Check Portal"));
+    await act(() => { recovery.click(); recovery.click(); });
+    expect(request.mock.calls.map((c) => c[1])).toEqual(["GET", "POST", "GET"]);
+    const copy = need(root.querySelector("textarea"), "private wording during check");
+    expect(copy.readOnly).toBe(true);
+    expect(copy.value).toBe(wording);
+    await act(async () => { completeCheck(receipt); await held; });
+    await vi.waitFor(() => expect(root.querySelector<HTMLTextAreaElement>("textarea:not([readonly])")?.value).toBe(wording));
+    expect(request.mock.calls.map((c) => c[1])).toEqual(["GET", "POST", "GET"]);
+    expect(model).not.toHaveBeenCalled();
+  } finally { completeCheck(receipt); }
+});
+
+it("P3812 a legitimate Check Portal remains in the original opening if the workspace moves before repaint", async () => {
+  let changed: (() => void) | undefined;
+  let confirm!: (received: typeof receipt) => void;
+  const held = new Promise<typeof receipt>(resolve => { confirm = resolve; });
+  const readScopes: string[] = [];
+  const request = vi.fn(async (_account: string, method: string) => {
+    if (method === "POST") throw new Error("Lost preparation reply");
+    readScopes.push(mini.context.workspace);
+    return readScopes.length === 1 ? receipt : held;
+  });
+  const complete = vi.fn();
+  const mini = { context: { ...context }, on: (_: string, listener: () => void) => { changed = listener; return () => {}; },
+    portal: { request }, model: { complete } };
+  const button = (label: string) => need([...root.querySelectorAll("button")].find(el => el.textContent === label), label);
+  try {
+    await act(async () => { render(<HandoffPreview mini={mini as never} params={id} />, root); });
+    const field = await vi.waitFor(() => need(root.querySelector("textarea"), "original instruction"));
+    await act(() => { field.value = "Original review only"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { button("Prepare next step").click(); });
+    const recovery = await vi.waitFor(() => button("Check Portal"));
+    await act(() => {
+      recovery.click();
+      mini.context.workspace = "recipient/another-workspace";
+      changed?.();
+    });
+    expect(readScopes, "the admitted read must use only its original workspace").toEqual([context.workspace, context.workspace]);
+    await act(async () => { confirm(receipt); await held; });
+    await vi.waitFor(() => expect(root.textContent).toContain("Reopen the handoff from Portal."));
+    expect(root.textContent).not.toContain("Read the release checklist");
+    expect(root.querySelector("textarea")).toBeNull();
+    expect(request.mock.calls.map((c) => c[1])).toEqual(["GET", "POST", "GET"]);
+    expect(complete).not.toHaveBeenCalled();
+  } finally { confirm(receipt); }
+});
+
 it.each(["retry", "leave project"] as const)("keeps the exact private handoff instruction copyable during a failed check (%s)", async (next) => {
   let reads = 0;
   let failRead!: (reason: Error) => void;
