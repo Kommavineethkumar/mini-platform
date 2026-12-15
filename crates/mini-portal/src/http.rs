@@ -859,6 +859,7 @@ pub fn router(state: PortalState) -> Router {
         .route("/work-orders/{id}/deliverable/submit-reviewed", post(submit_reviewed_delivery).layer(DefaultBodyLimit::max(96 * 1024)))
         .route("/work-orders/{id}/deliverable/submissions/{binding}", get(deliverable_submission_receipt))
         .route("/work-orders/{id}/deliverable/revisions/{revision}", get(get_deliverable_revision))
+        .route("/orgs/{org}/work-orders/{id}/deliverable/revisions/{revision}/follow-up-task-preview", get(preview_accepted_follow_up_task))
         .route("/work-orders/{id}/deliverable/revisions/{revision}/decision", post(review_deliverable_revision).layer(DefaultBodyLimit::max(16 * 1024)))
         .route("/work-orders/{id}/verification-checkpoints", get(list_verification_checkpoints).post(propose_verification_checkpoint))
         .route("/work-orders/{id}/verification-checkpoints/requests/{request}", get(read_verification_proposal_receipt))
@@ -5737,6 +5738,34 @@ async fn get_deliverable_revision(
     State(s): State<PortalState>, Auth(c): Auth, Path((id, revision)): Path<(String, u32)>,
 ) -> Response {
     private_json_response(s.store.read(move |tx| service::deliverable::get_revision(tx, &c.user, &id, revision)).await)
+}
+
+async fn preview_accepted_follow_up_task(
+    State(s): State<PortalState>,
+    Path((org, id, revision)): Path<(String, String, u32)>,
+    query: Result<Q<service::deliverable::FollowUpPreviewQuery>, ApiError>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(token) = bearer_token(&headers) else {
+        return private_json_response(Err(MiniError::new(ErrorCode::Unauthenticated, "Sign in to continue.")));
+    };
+    let Ok(Q(query)) = query else {
+        return private_json_response(Err(MiniError::invalid("An exact accepted result and destination task are required.")));
+    };
+    // Resolve the caller, source acceptance and destination permissions in one read without renewing the session.
+    let checked = s.store.read(move |tx| {
+        let (caller, _) = service::authenticate(tx, &token)?;
+        if caller.device_pending() {
+            return Err(caller.pending_error());
+        }
+        service::deliverable::preview_follow_up_task(tx, &caller.user, &org, &id, revision, &query)
+    }).await;
+    private_json_response(checked.map_err(|err| match err.code {
+        ErrorCode::NotFound | ErrorCode::Forbidden if err.detail.is_none() =>
+            MiniError::not_found("The accepted result or destination task is unavailable."),
+        ErrorCode::Internal => MiniError::internal("The accepted result preview could not be checked."),
+        _ => err,
+    }))
 }
 
 async fn get_deliverable(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {

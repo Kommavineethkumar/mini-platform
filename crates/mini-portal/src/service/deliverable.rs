@@ -24,7 +24,7 @@ use super::boundary_release::{order_scene, Scene, Side};
 use super::work_orders::{in_ws, person};
 use super::{audit, conflict, evidence_grant, hash_token, p107_fixture_dispatch::result as fixture_result};
 use crate::model::*;
-use crate::perm::Perm;
+use crate::perm::{self, Perm, Target};
 use crate::redact;
 use crate::store::Tx;
 use mini_contract::{new_id, now_ms, MiniError, MiniResult};
@@ -916,6 +916,89 @@ fn accepted_verification_target(d: &Deliverable) -> Option<(u32, String)> {
         return None;
     }
     Some((r.number, d.binding(r)))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct FollowUpPreviewQuery {
+    task_id: String,
+    expected_binding: String,
+}
+
+/// Preview one existing project task for the latest accepted report. Neither this preview nor its
+/// returned labels authorize a link, change a task, or open anything the report cites.
+pub(crate) fn preview_follow_up_task(
+    tx: &mut dyn Tx,
+    user: &User,
+    org: &str,
+    order: &str,
+    revision: u32,
+    query: &FollowUpPreviewQuery,
+) -> MiniResult<Value> {
+    let unavailable = || MiniError::not_found("The accepted result or destination task is unavailable.");
+    let stored = tx.work_order_by_id(order)?.ok_or_else(unavailable)?;
+    if stored.org_id != org || stored.status != WorkOrderStatus::Delivered {
+        return Err(unavailable());
+    }
+    // Inherited management is not membership of the requesting team. Resolve actual workspace
+    // membership and the active org role, then apply the ordinary view/management rules.
+    let requester = perm::resolve(tx, user, &Target::Workspace(stored.from_workspace_id.clone()))?;
+    if requester.org.is_none() || requester.workspace.is_none()
+        || !perm::allowed(&requester, Perm::ViewWorkspace) || !perm::allowed(&requester, Perm::ManageWorkspace)
+    {
+        return Err(unavailable());
+    }
+    // Use the same source-report access and loader as get_revision, not team lead, ownership, or task access alone.
+    let scene = order_scene(tx, user, order)?;
+    if scene.consuming.org_id != org || scene.producing.org_id != org {
+        return Err(unavailable());
+    }
+    let (delivery, row) = load(tx, &scene)?.ok_or_else(unavailable)?;
+    let latest = delivery.revisions.last().ok_or_else(unavailable)?;
+    let verdict = latest.verdict.as_ref().filter(|v| v.decision == Decision::Accepted).ok_or_else(unavailable)?;
+    if row.org_id != org || row.work_order_id != order || delivery.work_order_id != order
+        || row.id != delivery.id || row.state != State::Accepted.as_str()
+        || delivery.state != State::Accepted || delivery.contract.output_type != "report"
+        || !delivery.stands(latest) || !latest.failed().is_empty()
+        || revision == 0 || revision != latest.number || query.expected_binding != delivery.binding(latest)
+        || verdict.at <= 0 || !stored.result.as_ref().is_some_and(|result| {
+            result.delivered_at == verdict.at && result.delivered_by == latest.submitted_by
+        })
+    {
+        return Err(unavailable());
+    }
+    if hash_token(&encode(&latest.artifact)?) != latest.hash {
+        return Err(MiniError::internal("The accepted result preview could not be checked."));
+    }
+
+    let task = tx.task_by_id(&query.task_id)?.ok_or_else(unavailable)?;
+    let project_id = task.project_id.as_deref().ok_or_else(unavailable)?;
+    if task.org_id != org || task.workspace_id != scene.consuming.id {
+        return Err(unavailable());
+    }
+    let project = tx.project_by_id(project_id)?.filter(|project| project.org_id == org
+        && project.workspace_id == scene.consuming.id).ok_or_else(unavailable)?;
+    let destination = Target::Project(project.id.clone());
+    if !perm::can(tx, user, Perm::ReadTasks, &destination)? || !perm::can(tx, user, Perm::WriteTasks, &destination)? {
+        return Err(unavailable());
+    }
+    // Use the actual project board, not a synthesized empty board or the task's denormalized scope alone.
+    let board = tx.board_by_key(&project.id)?.ok_or_else(unavailable)?;
+    if board.id != task.board_id || board.key != project.id || board.org_id != org
+        || board.workspace_id != project.workspace_id || board.project_id.as_deref() != Some(project.id.as_str())
+    {
+        return Err(unavailable());
+    }
+    Ok(json!({
+        "v": 1,
+        "orgId": org,
+        "requesterWorkspaceId": scene.consuming.id,
+        "workOrderId": order,
+        "revision": latest.number,
+        "acceptedAt": verdict.at,
+        "task": {"id": task.id, "title": task.title},
+        "project": {"id": project.id, "name": project.name},
+    }))
 }
 
 fn verification_target(d: &Deliverable, expected: &str) -> MiniResult<(u32, String)> {

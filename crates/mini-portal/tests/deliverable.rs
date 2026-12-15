@@ -1520,3 +1520,235 @@ fn rendered_provider_draft_submits_exact_report_and_recovers_once() {
     let audit=p.ok(p.get(&format!("/orgs/{}/audit?action=deliverable.submit&limit=30",t.c.w.org),&t.c.w.op));
     assert_eq!(audit["audit"].as_array().unwrap().len(),2);
 }
+
+#[test]
+fn accepted_follow_up_task_preview_is_exact_and_read_only_for_the_requesting_manager() {
+    let p = start();
+    let t = teams(&p);
+    let w = &t.c.w;
+    let id = agreed(&p, &t);
+    let first = send(&p, &t, &id, delivery());
+    p.ok(p.post(&step(&id, "revise"), &t.c.priya, with_reasons(&first, &["Add the current week"])));
+    let mut revised = delivery();
+    revised["sections"][0]["body"] = json!("Current refund findings, kept private in preview");
+    let latest = send(&p, &t, &id, revised);
+    let result = p.ok(p.post(&step(&id, "accept"), &t.c.priya, binding(&latest)));
+    let accepted = &result["deliverable"]["revisions"][1];
+    let current = accepted["binding"].as_str().unwrap();
+    let prev = first["revisions"][0]["binding"].as_str().unwrap();
+    let accepted_at = accepted["verdict"]["at"].as_i64().unwrap();
+    assert_eq!(accepted["number"], 2);
+    assert_eq!(order_status(&p, &id, &t.c.priya), "delivered");
+
+    let task_title = "Follow up receipts";
+    let project_name = "Mini 1.4";
+    let task_in = |project: &str| {
+        p.ok(p.post(&format!("/projects/{project}/tasks"), &w.op, json!({
+            "title": task_title, "notes": "Private follow-up notes",
+        })))["task"]["id"].as_str().unwrap().to_string()
+    };
+    let destination = task_in(&w.project);
+    let other_project = p.ok(p.post(&format!("/workspaces/{}/projects", w.support), &w.op,
+        json!({"name": project_name})))["project"]["id"].as_str().unwrap().to_string();
+    let provider_task = task_in(&other_project);
+    let in_same_project = task_in(&w.project);
+    let path = |org: &str, order: &str, revision: u32, task: &str, quote: &str| {
+        format!("/orgs/{org}/work-orders/{order}/deliverable/revisions/{revision}/follow-up-task-preview?taskId={task}&expectedBinding={quote}")
+    };
+    let preview = path(&w.org, &id, 2, &destination, current);
+
+    let db = rusqlite::Connection::open(p._dir.as_ref().unwrap().path().join("portal.db")).unwrap();
+    db.busy_timeout(std::time::Duration::from_secs(2)).unwrap();
+    let manager = mini_portal::service::hash_token(&t.c.priya);
+    db.execute("UPDATE tokens SET last_used_at = 1 WHERE token_hash = ?1", [&manager]).unwrap();
+    let token_state = || db.query_row("SELECT last_used_at, expires_at FROM tokens WHERE token_hash = ?1", [&manager], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+    }).unwrap();
+    let session = token_state();
+    let snapshot = || {
+        let (org, order, task) = (w.org.clone(), id.clone(), destination.clone());
+        p.rt.block_on(p.portal.as_ref().unwrap().state().store.read(move |tx| {
+            let source = tx.deliverable_for_work_order(&order)?.unwrap();
+            let o = tx.work_order_by_id(&order)?.unwrap();
+            let d = tx.task_by_id(&task)?.unwrap();
+            let audit = tx.audit(&mini_portal::model::AuditQuery { org_id: Some(org), limit: 1000, ..Default::default() })?;
+            Ok((source.body, source.updated_at, o.updated_at, d.title, d.notes, d.updated_at,
+                audit.into_iter().map(|row| row.id).collect::<Vec<_>>()))
+        })).unwrap()
+    };
+
+    let before = snapshot();
+    let (status, headers, body) = p.get_with_headers(&preview, Some(&t.c.priya), &[]);
+    assert_eq!(status, 200, "requesting manager should get one exact read-only accepted-result task preview: {body}");
+    assert!(headers.iter().any(|(k, v)| k == "cache-control" && v == "no-store"));
+    assert_eq!(body, json!({
+        "v": 1, "orgId": w.org, "requesterWorkspaceId": w.eng, "workOrderId": id,
+        "revision": 2, "acceptedAt": accepted_at, "task": {"id": destination, "title": task_title},
+        "project": {"id": w.project, "name": project_name},
+    }));
+    assert_eq!(p.ok(p.get(&path(&w.org, &id, 2, &in_same_project, current), &t.c.priya))["task"]["id"], in_same_project);
+    assert_eq!(snapshot(), before);
+    assert_eq!(token_state(), session);
+    assert_eq!(session.0, 1);
+
+    let denied = p.get(&preview, &t.nadia);
+    assert_eq!(denied.0, 404);
+    let nadia = p.ok(p.get("/me", &t.nadia))["user"]["id"].as_str().unwrap().to_string();
+    p.ok(p.post(&format!("/projects/{}/members", w.project), &w.op, json!({"userId": nadia, "role": "manager"})));
+    assert_eq!(p.get(&format!("/tasks/{destination}"), &t.nadia).0, 200);
+    assert_eq!(p.get(&dlv(&id), &t.nadia).0, 404);
+    assert_eq!(p.get(&preview, &t.nadia), denied); // exact destination grant alone is not source read or team management
+
+    assert_eq!(p.get(&preview, &t.sam), denied); // can read the report as provider, not manage the requesting team
+    assert_eq!(p.get(&preview, &t.c.rahul), denied); // can read the report and edit the task, not manage the team
+    assert_eq!(p.get(&preview, &t.c.lena), denied); // asking workspace guest is read-only
+    assert_eq!(p.get_with_headers(&preview, None, &[]).0, 401);
+    assert_eq!(p.get(&preview, "invalid_synthetic_token").0, 401);
+
+    let decoy = agreed(&p, &t);
+    assert_ne!(decoy, id);
+    let original = send(&p, &t, &decoy, delivery());
+    let unaccepted = original["revisions"][0]["binding"].as_str().unwrap();
+    for off_scope in [
+        path(&w.org, &id, 1, &destination, prev), // older same-title result
+        path(&w.org, &id, 2, &destination, prev),
+        path(&w.org, &decoy, 1, &destination, unaccepted), // same-title order without a verdict
+        path("different-fixture-org", &id, 2, &destination, current),
+        path(&w.org, &id, 2, &provider_task, current), // same task and project names, wrong team
+        path(&w.org, &id, 2, "missing-fixture-task", current),
+    ] {
+        assert_eq!(p.get(&off_scope, &w.op), denied, "{off_scope}");
+    }
+    let ordinary = submit_order(&p, &t);
+    p.ok(p.post(&order_step(&ordinary, "accept"), &t.sam, json!({"owner": t.omar_id})));
+    p.ok(p.post(&order_step(&ordinary, "deliver"), &t.omar, json!({"summary": "A plain delivered work order"})));
+    assert_eq!(p.get(&path(&w.org, &ordinary, 2, &destination, current), &w.op), denied);
+
+    let members = format!("/workspaces/{}/members", w.eng);
+    let change_role = |role| p.ok(p.post(&members, &w.op, json!({"userId": t.priya_id, "role": role})));
+    change_role("member");
+    assert_eq!(p.get(&preview, &t.c.priya), denied);
+    change_role("admin");
+
+    // Only the task's approved fixture label is readable. A failure to read the typed source remains unknown,
+    // not an empty/replaced preview, and the internal storage diagnosis stays private.
+    let store = p.portal.as_ref().unwrap().state().store.clone();
+    let order_id = id.clone();
+    let original = p.rt.block_on(store.read(move |tx| Ok(tx.deliverable_for_work_order(&order_id)?.unwrap()))).unwrap();
+    let mut corrupted = original.clone();
+    let mut artifact: Value = serde_json::from_str(&corrupted.body).unwrap();
+    artifact["revisions"][1]["artifact"]["title"] = json!("Corrupted accepted title (fixture only)");
+    corrupted.body = serde_json::to_string(&artifact).unwrap();
+    p.rt.block_on(store.write(move |tx| tx.put_deliverable(&corrupted))).unwrap();
+    let (status, headers, error) = p.get_with_headers(&preview, Some(&t.c.priya), &[]);
+    assert_eq!(status, 500);
+    assert!(headers.iter().any(|(k, v)| k == "cache-control" && v == "no-store"));
+    assert_eq!(error, mini_contract::MiniError::internal("The accepted result preview could not be checked.").to_body());
+    p.rt.block_on(store.write(move |tx| tx.put_deliverable(&original))).unwrap();
+    assert_eq!(p.ok(p.get(&preview, &t.c.priya)), body);
+    assert_eq!(token_state(), session);
+}
+
+fn accepted_preview_subject(p: &TestPortal, t: &Teams) -> (String, String, String) {
+    let order = agreed(p, t);
+    let draft = send(p, t, &order, delivery());
+    let current = binding(&draft)["binding"].as_str().unwrap().to_string();
+    p.ok(p.post(&step(&order, "accept"), &t.c.priya, binding(&draft)));
+    let task = p.ok(p.post(&format!("/projects/{}/tasks", t.c.w.project), &t.c.w.op,
+        json!({"title": "Prepare follow-up", "notes": "Private fixture notes"})))["task"]["id"].as_str().unwrap().to_string();
+    let uri = format!("/orgs/{}/work-orders/{order}/deliverable/revisions/1/follow-up-task-preview?taskId={task}&expectedBinding={current}", t.c.w.org);
+    (order, task, uri)
+}
+
+#[test]
+fn follow_up_preview_hardening_requires_actual_requesting_membership_even_with_inherited_manage() {
+    let p = start();
+    let t = teams(&p);
+    let w = &t.c.w;
+    let (source, task, preview) = accepted_preview_subject(&p, &t);
+    let (admin, admin_id) = p.join(&w.op, &w.org, "fixture-nonmember-admin@acme.test", "admin", &[]);
+    let op_id = p.ok(p.get("/me", &w.op))["user"]["id"].as_str().unwrap().to_string();
+    let members = format!("/workspaces/{}/members", w.eng);
+    assert_eq!(p.delete(&format!("{members}/{op_id}"), &w.op).0, 200);
+    let denied = p.get(&preview, &t.nadia);
+    assert_eq!(denied.0, 404);
+
+    let proves_inheritance_not_membership = |id: &str| {
+        let (id, eng) = (id.to_string(), w.eng.clone());
+        p.rt.block_on(p.portal.as_ref().unwrap().state().store.read(move |tx| {
+            use mini_portal::perm::{self, Perm, Target};
+            let user = tx.user_by_id(&id)?.unwrap();
+            let exact = Target::Workspace(eng);
+            let roles = perm::resolve(tx, &user, &exact)?;
+            Ok((roles.org.is_some(), roles.workspace.is_none(), perm::can(tx, &user, Perm::ManageWorkspace, &exact)?))
+        })).unwrap()
+    };
+    assert_eq!(proves_inheritance_not_membership(&admin_id), (true, true, true));
+    assert_eq!(proves_inheritance_not_membership(&op_id), (true, true, true));
+    for token in [&admin, &w.op] {
+        assert_eq!(p.get(&dlv(&source), token).0, 200); // ordinary historical read unaffected
+        assert_eq!(p.get(&format!("/tasks/{task}"), token).0, 200);
+        assert_eq!(p.get(&preview, token), denied, "inherited manager without requesting membership must not see a preview");
+    }
+
+    let expected = p.ok(p.get(&preview, &t.c.priya)); // original legitimate manager still works
+    assert_eq!(expected["task"]["id"], task);
+    p.ok(p.post(&members, &w.op, json!({"userId": admin_id, "role": "member"})));
+    assert_eq!(p.ok(p.get(&preview, &admin)), expected); // actual member plus ordinary inherited Manage
+}
+
+#[test]
+fn follow_up_preview_hardening_rejects_an_orphan_or_disjoint_board_and_sanitizes_storage_failure() {
+    let p = start();
+    let t = teams(&p);
+    let w = &t.c.w;
+    let (_source, task, preview) = accepted_preview_subject(&p, &t);
+    let expected = p.ok(p.get(&preview, &t.c.priya));
+    let denied = p.get(&preview, &t.nadia);
+    let sibling = p.ok(p.post(&format!("/workspaces/{}/projects", w.support), &w.op,
+        json!({"name": "Mini 1.4"})))["project"]["id"].as_str().unwrap().to_string();
+    p.ok(p.post(&format!("/projects/{sibling}/tasks"), &w.op, json!({"title": "Prepare follow-up"})));
+    // Only this owned ephemeral TestPortal has these fixture rows.
+    let db = rusqlite::Connection::open(p._dir.as_ref().unwrap().path().join("portal.db")).unwrap();
+    db.busy_timeout(std::time::Duration::from_secs(2)).unwrap();
+    let board_at = |project: &str| {
+        db.query_row("SELECT id, columns_json FROM task_boards WHERE scope_key = ?1", [project],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))).unwrap()
+    };
+    let (board, columns) = board_at(&w.project);
+    let (other_board, _) = board_at(&sibling);
+
+    let set_task_board = |id: &str| {
+        assert_eq!(db.execute("UPDATE tasks SET board_id = ?1 WHERE id = ?2", [id, task.as_str()]).unwrap(), 1);
+    };
+    set_task_board(&other_board); // task's own org/workspace/project are unchanged
+    assert_eq!(p.get(&preview, &t.c.priya), denied, "the exact task is not on the canonical board");
+    set_task_board(&board);
+
+    let set_key = |key: &str| {
+        assert_eq!(db.execute("UPDATE task_boards SET scope_key = ?1 WHERE id = ?2", [key, board.as_str()]).unwrap(), 1);
+    };
+    set_key("missing-canonical-board-fixture");
+    assert_eq!(p.get(&preview, &t.c.priya), denied, "a missing canonical board must not be fabricated or followed");
+    let missing: i64 = db.query_row("SELECT COUNT(*) FROM task_boards WHERE scope_key = ?1", [&w.project], |row| row.get(0)).unwrap();
+    assert_eq!(missing, 0);
+    set_key(&w.project);
+
+    let set_workspace = |id: &str| {
+        assert_eq!(db.execute("UPDATE task_boards SET workspace_id = ?1 WHERE id = ?2", [id, board.as_str()]).unwrap(), 1);
+    };
+    set_workspace(&w.support); // same board ID and key; inconsistent canonical board scope
+    assert_eq!(p.get(&preview, &t.c.priya), denied);
+    set_workspace(&w.eng);
+
+    let set_columns = |value: &str| {
+        assert_eq!(db.execute("UPDATE task_boards SET columns_json = ?1 WHERE id = ?2", [value, board.as_str()]).unwrap(), 1);
+    };
+    set_columns("not readable in this disposable fixture");
+    let (status, headers, error) = p.get_with_headers(&preview, Some(&t.c.priya), &[]);
+    assert_eq!(status, 500);
+    assert!(headers.iter().any(|(k, v)| k == "cache-control" && v == "no-store"));
+    assert_eq!(error, mini_contract::MiniError::internal("The accepted result preview could not be checked.").to_body());
+    set_columns(&columns);
+    assert_eq!(p.ok(p.get(&preview, &t.c.priya)), expected);
+}
