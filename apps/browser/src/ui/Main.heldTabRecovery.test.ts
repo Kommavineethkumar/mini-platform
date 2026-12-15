@@ -5,12 +5,16 @@ import type { Tab } from "../core/types";
 
 const openIn = vi.hoisted(() => vi.fn<typeof import("../profiles").openIn>());
 const closeTab = vi.hoisted(() => vi.fn<typeof import("../tabActions").closeTab>());
+const movePage = vi.hoisted(() => vi.fn<(id: string) => Promise<void>>());
 vi.mock("../profiles", async (orig) => ({ ...(await orig<typeof import("../profiles")>()), openIn }));
 vi.mock("../tabActions", async (orig) => ({ ...(await orig<typeof import("../tabActions")>()), closeTab }));
-vi.mock("../pages", async (orig) => ({ ...(await orig<typeof import("../pages")>()), startPageEffects: () => [] }));
+vi.mock("../pages", async (orig) => ({
+  ...(await orig<typeof import("../pages")>()), startPageEffects: () => [],
+  takePage: (id: string) => movePage(id).catch(() => {}), takePageCommitted: movePage,
+}));
 
 import { Main } from "./Main";
-import { ready as init } from "../mini";
+import { mini, ready as init } from "../mini";
 import { pages } from "../pages";
 import { heldTabs } from "../profileState";
 import { tabs } from "../state";
@@ -39,6 +43,7 @@ beforeEach(async () => {
   document.body.append(root);
   openIn.mockReset();
   closeTab.mockReset().mockResolvedValue(true);
+  movePage.mockReset().mockResolvedValue(undefined);
   tabs.value = { ...tabs.peek(), tabs: [source], activeId: source.id };
   heldTabs.value = { [source.id]: "The fixture has no project profile." };
   pages.value = {};
@@ -119,4 +124,90 @@ it.each(["same source", "changed source"] as const)("closes at most one held tab
     if (review === "same source") expect(closeTab).toHaveBeenCalledExactlyOnceWith(source.id);
     else expect(closeTab).not.toHaveBeenCalled();
   } finally { finish(replacement.id); }
+});
+
+const remoteTab: Tab = { ...source, profile: undefined, openedAt: 3, url: "https://elsewhere.fixture.invalid/page" };
+const showElsewhere = (tab = remoteTab) => {
+  heldTabs.value = {};
+  tabs.value = { ...tabs.peek(), tabs: [tab], activeId: tab.id };
+  pages.value = { [tab.id]: { elsewhere: true, loading: false, loadStart: 1 } };
+};
+const moveButton = () => [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Show it here");
+const moveNotice = () => [...root.querySelectorAll('[role="status"], [role="alert"]')].find(node =>
+  node.textContent?.includes("the move"));
+const pendingMove = () => {
+  let complete!: () => void, fail!: (err: Error) => void;
+  const promise = new Promise<void>((resolve, reject) => { complete = resolve; fail = reject; });
+  movePage.mockImplementationOnce(() => promise);
+  return { complete, fail, promise };
+};
+
+it("Show it here makes one pending move and explains that this exact move is unconfirmed", async () => {
+  await act(() => showElsewhere());
+  const button = moveButton()!;
+  const attempt = pendingMove();
+  // Even the old fire-and-forget wrapper consumes the failure; no real move or host API runs here.
+  try {
+    button.focus();
+    await act(() => { button.click(); button.click(); });
+    expect(movePage).toHaveBeenCalledExactlyOnceWith(remoteTab.id);
+    expect(moveNotice()?.textContent).toBe("Checking the move to this Browser view…");
+    expect(document.activeElement).toBe(button);
+    await act(async () => { attempt.fail(new Error("raw synthetic owner error")); await attempt.promise.catch(() => {}); });
+    expect(moveNotice()?.textContent).toBe("Couldn’t confirm the move. Check your Browser views before trying again.");
+    expect(root.textContent).not.toContain("raw synthetic owner error");
+    expect(movePage).toHaveBeenCalledTimes(1);
+    expect(moveButton()).toBe(button);
+    expect(document.activeElement).toBe(button);
+    await act(async () => { button.click(); await Promise.resolve(); });
+    expect(movePage).toHaveBeenCalledTimes(2);
+    expect(moveNotice()).toBeUndefined(); // A resolved no-op is not proof of arrival.
+    expect(moveButton()).toBe(button);
+  } finally { attempt.complete(); }
+});
+
+it.each(["other tab", "same-address replacement", "project switch"] as const)("Show it here ignores the still-painted action after %s", async change => {
+  const context = mini.context;
+  const scope = vi.spyOn(mini, "context", "get").mockReturnValue(context);
+  try {
+    await act(() => showElsewhere());
+    const button = moveButton()!;
+    await act(() => {
+      if (change === "project switch") scope.mockReturnValue({ ...context, project: "new-move-fixture-project" });
+      else showElsewhere({ ...remoteTab, id: change === "other tab" ? "new-move-fixture-tab" : remoteTab.id, openedAt: 8 });
+      button.click();
+    });
+    expect(movePage).not.toHaveBeenCalled();
+    expect(moveNotice()).toBeUndefined();
+  } finally { scope.mockRestore(); }
+});
+
+it("Show it here hides an old failure after leaving and returning to the tab", async () => {
+  await act(() => showElsewhere());
+  const attempt = pendingMove();
+  try {
+    await act(() => moveButton()!.click());
+    await act(() => showElsewhere({ ...remoteTab, id: "different-remote-tab" }));
+    await act(() => showElsewhere());
+    await act(async () => { attempt.fail(new Error("synthetic old move")); await attempt.promise.catch(() => {}); });
+    expect(moveNotice()).toBeUndefined();
+    expect(moveButton()).toBeDefined();
+    expect(movePage).toHaveBeenCalledExactlyOnceWith(remoteTab.id);
+  } finally { attempt.complete(); }
+});
+
+it("Show it here lets the ordinary page replace the card without claiming success", async () => {
+  await act(() => showElsewhere());
+  const attempt = pendingMove();
+  try {
+    await act(() => moveButton()!.click());
+    await act(async () => {
+      pages.value = { [remoteTab.id]: { wvId: "mock-ready-page", loading: false, loadStart: 2 } };
+      attempt.complete();
+      await attempt.promise;
+    });
+    expect(moveButton()).toBeUndefined();
+    expect(moveNotice()).toBeUndefined();
+    expect(movePage).toHaveBeenCalledExactlyOnceWith(remoteTab.id);
+  } finally { attempt.complete(); }
 });

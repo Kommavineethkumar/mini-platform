@@ -18,7 +18,7 @@ import { openAction } from "../agent";
 import type { MiniApiError, UiHandlerCtx } from "@mini/sdk";
 import { isVisible, iframeRect, mini, onSidebar, onSlot, sidebarGuess, standalone } from "../mini";
 import { READER_JUMP_MS, readerJump } from "../highlights";
-import { acceptEngine, alwaysEngine, anchorIn, cover, control, declineEngine, engineInfoOfTab, evalIn, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, mode, onFrameLoad, onShellRect, pages, pageStill, navigate, retryPage, scheduleBounds, setContainer, startPageEffects, takePage, useBuiltIn, visible, owners } from "../pages";
+import { acceptEngine, alwaysEngine, anchorIn, cover, control, declineEngine, engineInfoOfTab, evalIn, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, mode, onFrameLoad, onShellRect, pages, pageStill, navigate, retryPage, scheduleBounds, setContainer, startPageEffects, takePageCommitted, useBuiltIn, visible, owners } from "../pages";
 import { badgeFor, shortName, siteOf, usable } from "../engines/model";
 import { automationOf, engineById, engines as engineList, engineBusy } from "../engines/registry";
 import { reportsUnsupported } from "../core/automation";
@@ -259,6 +259,9 @@ function bookmarkReviewScope(): string {
   return JSON.stringify([account, org, workspace, project]);
 }
 
+const tabMoveSelection = (tab: Tab | null | undefined) =>
+  tab ? JSON.stringify([tab.id, tab.openedAt, tab.url, tab.profile, tab.private, tab.agent, tab.control]) : undefined;
+
 const ownsStartDraft = (tab: Tab | null | undefined, held: Owners): tab is Tab =>
   !!tab && tab.url === "mini://newtab" && !tab.private && !tab.agent && !tab.peek && !tab.snoozedUntil &&
   canPlace(held, tab.id, instanceId(), Date.now());
@@ -285,7 +288,7 @@ export function Main() {
   const [bookmarkAsk, setBookmarkAsk] = useState<{ url: string; title: string; private?: boolean; scope: string; visit: number;
     edit?: { bookmark: Bookmark };
   } | null>(null);
-  const bookmarkVisit = useRef(0);
+  const contextVisit = useRef(0);
   // Unsent Start input belongs to the same visit in this pane, never to session storage.
   const startDrafts = useRef(new Map<string, { profile?: string; openedAt?: number; draft: StartSearchDraft }>());
   const [startEpoch, setStartEpoch] = useState(0);
@@ -302,7 +305,7 @@ export function Main() {
       const next = bookmarkReviewScope();
       if (scope !== next) {
         scope = next;
-        bookmarkVisit.current++;
+        contextVisit.current++;
         startDrafts.current.clear();
         setStartEpoch(epoch => epoch + 1);
       }
@@ -319,6 +322,19 @@ export function Main() {
   useLayoutEffect(() => {
     heldTransfers.current = new Map();
     return () => { heldTransfers.current = undefined; };
+  }, []);
+  const elsewhereMoves = useRef<Map<string, string>>();
+  const elsewhereVisit = useRef(0);
+  const [, paintElsewhereMoves] = useState(0);
+  const [elsewhereUnconfirmed, setElsewhereUnconfirmed] = useState<string>();
+  useLayoutEffect(() => {
+    elsewhereMoves.current = new Map();
+    let selection = tabMoveSelection(activeTab.peek());
+    const stop = effect(() => {
+      const next = tabMoveSelection(activeTab.value);
+      if (next !== selection) { selection = next; elsewhereVisit.current++; }
+    });
+    return () => { stop(); elsewhereMoves.current = undefined; };
   }, []);
   const [walkthroughOpen, setWalkthroughOpen] = useState(false);
   const [find, setFind] = useState<{ open: boolean; text: string; idx: number; count: number; pending?: boolean; composing?: boolean; msg?: string }>({ open: false, text: "", idx: 0, count: 0 });
@@ -340,9 +356,9 @@ export function Main() {
   const startEntry = ownsStartDraft(tab, owners.peek()) ? startDrafts.current.get(tab.id) : undefined;
   const savedStart = startEntry && startEntry.profile === tab?.profile && startEntry.openedAt === tab?.openedAt ? startEntry : undefined;
   const startScopeAtRender = bookmarkReviewScope();
-  const startVisitAtRender = bookmarkVisit.current;
+  const startVisitAtRender = contextVisit.current;
   const keepStartDraft = (patch: Partial<StartSearchDraft>) => {
-    if (!tab || bookmarkReviewScope() !== startScopeAtRender || bookmarkVisit.current !== startVisitAtRender) return;
+    if (!tab || bookmarkReviewScope() !== startScopeAtRender || contextVisit.current !== startVisitAtRender) return;
     const current = activeTab.peek();
     if (!ownsStartDraft(current, owners.peek()) || current.id !== tab.id ||
         current.profile !== tab.profile || current.openedAt !== tab.openedAt) return;
@@ -782,12 +798,12 @@ export function Main() {
     const ex = findBookmark(bookmarks.value, t.url);
     // BRW-16: a saved page opens the same sheet to edit it, with Remove.
     // A bookmark saved from a private tab is marked so it is never handed to another app as a kept thing (core/kept.ts).
-    const reviewed = { url: t.url, scope: bookmarkReviewScope(), visit: bookmarkVisit.current };
+    const reviewed = { url: t.url, scope: bookmarkReviewScope(), visit: contextVisit.current };
     setBookmarkAsk(ex ? { ...reviewed, title: ex.title, edit: { bookmark: { ...ex } } }
       : { ...reviewed, title: t.title || hostOf(t.url), ...(t.private ? { private: true } : {}) });
   }
   const bookmarkAskInScope = (ask: NonNullable<typeof bookmarkAsk>) =>
-    ask.scope === bookmarkReviewScope() && ask.visit === bookmarkVisit.current;
+    ask.scope === bookmarkReviewScope() && ask.visit === contextVisit.current;
   async function removeBookmarkAsked(ask: NonNullable<typeof bookmarkAsk>): Promise<void | BookmarkRemoveProblem> {
     const edit = ask.edit;
     if (!edit) return;
@@ -1275,6 +1291,30 @@ export function Main() {
       if (heldTransfers.current === pending) paintHeldTransfers(value => value + 1);
     }
   };
+  const elsewhereSource = info?.elsewhere && web && !covered && tab ? capturePageActionSource(tab.id) : undefined;
+  const moveReview = (selected: Tab | null | undefined) =>
+    JSON.stringify([tabMoveSelection(selected), elsewhereVisit.current, contextVisit.current, bookmarkReviewScope()]);
+  const elsewhereReview = elsewhereSource ? moveReview(tab) : undefined;
+  const moveHere = async () => {
+    const pending = elsewhereMoves.current;
+    if (!pending || !elsewhereSource || elsewhereReview === undefined) return;
+    const { tabId } = elsewhereSource;
+    const stillOffered = () => moveReview(activeTab.peek()) === elsewhereReview &&
+      !!pages.peek()[tabId]?.elsewhere && !readerFor(tabId);
+    // The button may still be painted for an older visit. The move itself may legitimately change the webview.
+    if (pending.has(tabId) || !stillOffered() || !isCurrentPageActionSource(elsewhereSource)) return;
+    pending.set(tabId, elsewhereReview);
+    paintElsewhereMoves(value => value + 1);
+    setElsewhereUnconfirmed(undefined);
+    try {
+      await takePageCommitted(tabId);
+    } catch {
+      if (elsewhereMoves.current === pending && stillOffered()) setElsewhereUnconfirmed(elsewhereReview);
+    } finally {
+      pending.delete(tabId);
+      if (elsewhereMoves.current === pending) paintElsewhereMoves(value => value + 1);
+    }
+  };
   const readerUrl = rd?.state === "ready" ? rd.article.url : "";
   const readerTitle = rd?.state === "ready" ? rd.article.title || tab?.title || "" : "";
   const readerOpenerId = tab?.parentId ?? null;
@@ -1434,7 +1474,12 @@ export function Main() {
             <EngineAskNote host={info.askEngine.host} engineName={shortName(engineById(info.askEngine.engine))} privateTab={!!tab.private}
               onOnce={() => answerEngineQuestion(acceptEngine)} onAlways={() => answerEngineQuestion(alwaysEngine)} onStay={() => answerEngineQuestion(declineEngine)} />
           )}
-          {info?.elsewhere && web && !covered && tab && <PageNote icon="split" title="This tab is open in another Browser view" action={{ label: "Show it here", run: () => void takePage(tab.id) }}>A page can only be shown once. Move it here to use it in this view.</PageNote>}
+          {elsewhereSource && <PageNote icon="split" title="This tab is open in another Browser view" action={{ label: "Show it here", run: () => void moveHere() }}>
+            A page can only be shown once. Move it here to use it in this view.
+            {elsewhereMoves.current?.get(elsewhereSource.tabId) === elsewhereReview
+              ? <p role="status">Checking the move to this Browser view…</p>
+              : elsewhereUnconfirmed === elsewhereReview && <p role="alert">Couldn’t confirm the move. Check your Browser views before trying again.</p>}
+          </PageNote>}
           {!tab && <StartPage privateTab={false} onOpen={(u) => goFromStart(null, u)} />}
         </div>
         <div class="quiet-toasts" aria-live="polite">
