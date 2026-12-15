@@ -38,9 +38,7 @@ const STILL_FIXED: Record<string, number> = {
   "capital/src/styles.css": 11,
   "checkin/src/styles.css": 2,
   "creative/src/styles.css": 2,
-  "dashboard/src/styles.css": 38,
   "editor/src/styles.css": 13,
-  "files/src/styles.css": 13,
   "island/src/styles.css": 24,
   "moldable/src/styles.css": 5,
   "notes/src/shelf/shelf.css": 1,
@@ -49,7 +47,6 @@ const STILL_FIXED: Record<string, number> = {
   "recipes/src/ui/styles.css": 12,
   "remote/src/styles.css": 4,
   "sysmon/src/styles.css": 2,
-  "terminal/src/styles.css": 21,
 };
 
 const files = readdirSync(apps)
