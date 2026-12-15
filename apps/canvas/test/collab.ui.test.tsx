@@ -4012,7 +4012,8 @@ describe("Comments on frames", () => {
     expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual([writes[0], writes[1] + 1]);
   });
 
-  it.each(["typed", "composing"] as const)("keeps an unsent in-memory reply copyable while a teammate resolves its thread (%s)", async input => {
+  it.each([["typed", true], ["composing", true], ["typed", false]] as const)(
+    "keeps an unsent in-memory reply copyable while a teammate resolves its thread (%s, editor focused: %s)", async (input, ownsFocus) => {
     const asha = await teammate();
     await twoFrames(asha);
     const notes = await notesOf();
@@ -4029,11 +4030,18 @@ describe("Comments on frames", () => {
       editor.value = text;
       if (input === "typed") editor.dispatchEvent(new Event("input", { bubbles: true }));
     });
+    const owner = ownsFocus ? editor : canvas();
+    const threadRow = must(shownThreads()[0], "the original reply's thread");
+    owner.focus();
+    expect(document.activeElement).toBe(owner);
     const writes = net.room(FEEDBACK_ROOM).log.length;
     await act(async () => { await notes.patch(thread, resolution(ASHA, 2), must(notes.get(thread)).value); });
-    await waitFor(() => expect(shownThreads()[0]?.textContent).toContain("Resolved by Asha"));
-    const copy = shownThreads()[0]?.querySelector<HTMLTextAreaElement>("textarea[readonly]");
+    await waitFor(() => expect(threadRow.textContent).toContain("Resolved by Asha"));
+    const copy = threadRow.querySelector<HTMLTextAreaElement>("textarea[readonly]");
     expect(copy?.value).toBe(text);
+    expect(editor.isConnected).toBe(false);
+    expect(document.activeElement, "only a retiring editable reply may return focus to its exact thread")
+      .toBe(ownsFocus ? threadRow : owner);
     expect(shownThreads()[0]?.querySelector('button[type="submit"]')).toBeNull();
     expect(net.room(FEEDBACK_ROOM).log).toHaveLength(writes + 1);
     canvas().focus();

@@ -724,10 +724,12 @@ function ThreadItem(p: {
     if (interrupted?.trim() && interrupted !== draft) composition.keep(interrupted);
   });
 
-  // Confirmed peer resolution removes Reply. Keep keyboard position on the thread, not on another action.
+  // Confirmed peer resolution can remove Reply or replace its editor with a copy-only draft.
   const previousRow = row.current;
   const previousFocus = previousRow?.ownerDocument.activeElement;
-  const retiredReply = resolvedOnBoard && !v.pending && previousFocus?.matches(".fb-reply-trigger") &&
+  const replyHadFocus = previousFocus?.matches(".fb-reply-trigger") ||
+    (p.replying && previousFocus instanceof HTMLTextAreaElement && !previousFocus.readOnly && previousFocus.closest("form.chat-compose"));
+  const retiredReply = resolvedOnBoard && !v.pending && previousFocus && replyHadFocus &&
     previousRow?.contains(previousFocus) ? previousFocus : null;
   useLayoutEffect(() => {
     if (!retiredReply || retiredReply.isConnected || !previousRow?.isConnected || row.current !== previousRow) return;
