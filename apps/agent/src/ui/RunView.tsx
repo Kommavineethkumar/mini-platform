@@ -306,7 +306,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
     return c.mini.on?.("context", retire);
   }, [c, runId, activityScope]);
   const [stopStatus, setStopStatus] = useState<"requesting" | "requested" | "unconfirmed">();
-  const liveControls = !readFailed && !!run && run.id === runId && (run.status === "running" || run.status === "waiting");
+  const liveControls = !openingRetired && !readFailed && !!run && run.id === runId && (run.status === "running" || run.status === "waiting");
   const liveView = useRef<{ stopPending: boolean }>();
   useLayoutEffect(() => {
     liveView.current = liveControls ? { stopPending: false } : undefined;
@@ -510,7 +510,6 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const done = tools.filter((x) => x.status === "ok" || x.status === "denied" || x.status === "error").length;
   const current = tools.findIndex((x) => x.status === "running" || x.status === "waiting");
   const live = run.status === "running" || run.status === "waiting";
-  const currentScope = () => runActivityScope(c, run.id) === activityScope;
   const inOpening = () => {
     const opened = opening.current;
     return !openingRetired && !opened.retired && opened.controller === c && runActivityScope(c, run.id) === opened.scope;
@@ -523,7 +522,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   };
   const mayControl = () => {
     const latest = c.state.runs[run.id];
-    return liveView.current && !liveView.current.stopPending && currentScope() &&
+    return liveView.current && !liveView.current.stopPending && inOpening() &&
       (!latest || latest.status === "running" || latest.status === "waiting");
   };
   const requestStop = async () => {
@@ -540,8 +539,9 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
     } finally {
       view.stopPending = false;
     }
-    if (liveView.current === view && currentScope()) setStopStatus(result);
+    if (liveView.current === view && inOpening()) setStopStatus(result);
   };
+  const liveControlsHere = live && inOpening();
   const requestingStop = stopStatus === "requesting";
   const pausing = live && !run.paused && c.state.tasks.pausing.includes(run.id);
   const interrupted = run.status === "interrupted";
@@ -583,12 +583,13 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
                 : <span class="run-started" ref={triggerLabel} tabIndex={triggerSource ? -1 : undefined}>{startedBy}</span>} · {run.mode[0].toUpperCase() + run.mode.slice(1)} mode{run.model ? ` · ${run.model}` : ""} · started {fmtTime(run.startedAt)}
             </div>
           </div>
-          {live && (run.takenOver
+          {liveControlsHere && (run.takenOver
             ? <Button icon="play" kind="primary" disabled={requestingStop} onClick={() => { if (mayControl()) void c.handBack(run.id); }}>Hand back</Button>
             : run.paused || pausing
               ? <Button icon="play" kind="primary" disabled={requestingStop} onClick={() => { if (mayControl()) void c.requestResume(run.id); }}>{pausing ? "Cancel pause" : "Resume"}</Button>
               : <Button icon="pause" disabled={requestingStop} onClick={() => { if (mayControl()) void c.requestPause(run.id); }}>Pause</Button>)}
-          {live && <Button icon="stop" disabled={requestingStop} onClick={() => void requestStop()}>{requestingStop ? "Requesting stop…" : "Stop"}</Button>}
+          {liveControlsHere && <Button icon="stop" disabled={requestingStop} onClick={() => void requestStop()}>{requestingStop ? "Requesting stop…" : "Stop"}</Button>}
+          {live && !liveControlsHere && <span role="status">Reopen this run before controlling it.</span>}
           {run.status === "interrupted" && (mayRecover()
             ? <InterruptedRunActions c={c} runId={run.id} current={mayRecover} />
             : <span role="status">Reopen this run before resuming or discarding it.</span>)}
@@ -618,8 +619,8 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
           <span class="muted" role="status">{visibleTrigger.retrying ? "Checking trigger details…" : "Could not read trigger details. "}</span>
           <Button size="sm" busy={visibleTrigger.retrying} onClick={visibleTrigger.retry}>Retry trigger details</Button>
         </div>}
-        {live && stopStatus === "requested" && <Banner role="status" icon="clock">Stop requested. Waiting for the run to stop.</Banner>}
-        {live && stopStatus === "unconfirmed" && <ErrorNote error="Could not confirm the stop request. Check that the run is still going before trying again." />}
+        {liveControlsHere && stopStatus === "requested" && <Banner role="status" icon="clock">Stop requested. Waiting for the run to stop.</Banner>}
+        {liveControlsHere && stopStatus === "unconfirmed" && <ErrorNote error="Could not confirm the stop request. Check that the run is still going before trying again." />}
         {pausing && <Banner role="status" icon="clock">Pausing. The run holds at its next step; a step that is already going finishes first.</Banner>}
         {run.paused && live && <Banner role="status" icon="pause">{run.takenOver ? "You took this run over. It holds until you hand it back." : "Paused. The run holds at its next step until you resume it."}</Banner>}
         {run.escalatedAt && <Banner role="note" icon="zap">Escalated to the primary model{run.escalationReason ? `: ${run.escalationReason}` : "."}</Banner>}

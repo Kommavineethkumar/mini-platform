@@ -886,6 +886,76 @@ it("does not treat an unrelated chat error as an unconfirmed interrupted recover
   expect(discard).toHaveBeenCalledExactlyOnceWith(r.id);
 });
 
+it.each([
+  { field: "account", control: "Pause" },
+  { field: "project", control: "Hand back" },
+] as const)("retires live Run Details controls after $field changes and a repaint", async ({ field, control }) => {
+  const { c, id, announceContext } = await setup();
+  const scope = { account: "fixture-account", org: "fixture-org", project: "fixture-project" };
+  Object.assign(c.mini.context, scope);
+  const r = run("live-scope-retirement", id, { status: "running", startedAt: Date.now(), endedAt: undefined,
+    ...(control === "Hand back" ? { paused: true, takenOver: true } : {}) });
+  const liveControl = control === "Pause" ? vi.spyOn(c, "requestPause").mockResolvedValue()
+    : vi.spyOn(c, "handBack").mockResolvedValue();
+  const stop = vi.spyOn(c, "requestStop").mockResolvedValue();
+  const model = vi.spyOn(c.mini, "capStream"), invoke = vi.spyOn(c.mini, "invoke");
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  await started(c, r);
+  const old = must(button(control));
+  const oldStop = must(button("Stop"));
+  await act(() => {
+    Object.assign(c.mini.context, { [field]: "other-" + field });
+    announceContext();
+    old.click(); oldStop.click();
+  });
+  // A repaint must not make fresh handlers for the old run in the newly selected scope.
+  await act(() => { button(control)?.click(); button("Stop")?.click(); });
+  expect(liveControl).not.toHaveBeenCalled();
+  expect(stop).not.toHaveBeenCalled();
+  expect(root.textContent).toContain("Reopen this run before controlling it.");
+  expect(button(control)).toBeUndefined();
+  expect(button("Stop")).toBeUndefined();
+
+  await act(() => { Object.assign(c.mini.context, scope); announceContext(); old.click(); oldStop.click(); });
+  expect(liveControl).not.toHaveBeenCalled();
+  expect(stop).not.toHaveBeenCalled();
+  expect(button(control)).toBeUndefined();
+  expect(button("Stop")).toBeUndefined();
+
+  await act(() => render(null, root));
+  await started(c, r);
+  await act(async () => { must(button(control)).click(); });
+  await act(async () => { must(button("Stop")).click(); });
+  expect(liveControl).toHaveBeenCalledExactlyOnceWith(r.id);
+  expect(stop).toHaveBeenCalledExactlyOnceWith(r.id);
+  expect(root.textContent).not.toContain("Reopen this run before controlling it.");
+  expect(model).not.toHaveBeenCalled();
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+it("does not carry an already sent Stop result into a retired live Run Details opening", async () => {
+  const { c, id, announceContext } = await setup();
+  const scope = { account: "fixture-account", org: "fixture-org", project: "fixture-project" };
+  Object.assign(c.mini.context, scope);
+  const r = run("known-stop-request", id, { status: "waiting", startedAt: Date.now(), endedAt: undefined });
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  const stop = vi.spyOn(c, "requestStop").mockReturnValueOnce(held);
+  try {
+    await started(c, r);
+    const button = must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Stop"));
+    await act(() => button.click());
+    expect(root.textContent).toContain("Requesting stop…");
+    await act(() => {
+      Object.assign(c.mini.context, { project: "other-project" }); announceContext();
+      Object.assign(c.mini.context, scope); announceContext();
+    });
+    await act(async () => { finish(); await held; });
+    expect(root.textContent).not.toContain("Stop requested.");
+    expect(stop).toHaveBeenCalledExactlyOnceWith(r.id);
+  } finally { finish(); }
+});
+
 it.each(["account", "project"] as const)("does not dispatch an old recovery control after %s changes before repaint", async (field) => {
   const { c, id, announceContext } = await setup();
   Object.assign(c.mini.context, { account: "fixture-account", org: "fixture-org", project: "fixture-project" });
