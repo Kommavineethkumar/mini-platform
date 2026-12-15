@@ -67,6 +67,9 @@ describe("the terminal view on the phone", () => {
   it("asks, shows the computer's output and stays view-only", async () => {
     const { link } = liveLink(false);
     const m = mount(link);
+    // One terminal: no picker, just its name, and See it still opens it.
+    expect(m.root.querySelector("select")).toBeNull();
+    expect(m.root.querySelector(".m-row .muted")?.textContent).toBe("zsh");
     await act(() => { button(m.root, "See it").click(); });
     await wait();
     expect(link.ask).toHaveBeenCalledWith("pty_1", false);

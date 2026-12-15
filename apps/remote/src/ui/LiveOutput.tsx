@@ -9,6 +9,9 @@ export const FOLLOW_PROMPTS_KEY = "mini.remote.followPrompts";
 const readFollow = () => { try { return globalThis.localStorage?.getItem(FOLLOW_PROMPTS_KEY) !== "0"; } catch { return true; } };
 const saveFollow = (on: boolean) => { try { globalThis.localStorage?.setItem(FOLLOW_PROMPTS_KEY, on ? "1" : "0"); } catch { /* blocked */ } };
 
+// The command's progress in plain words; other states say nothing rather than show a raw word.
+const LIFECYCLE_WORDS: Record<string, string> = { sending: "Sending…", completed: "Done", failed: "Didn't go through" };
+
 export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
   const sessions = [
     ...ctl.snapshot.sessions.filter(
@@ -41,6 +44,8 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
   const terminal = chosen?.kind === "terminal";
   // The chat this view keeps talking to: the one picked, or the one the last prompt started (not listed yet).
   const conversationId = terminal ? undefined : chosen?.id ?? (target || undefined);
+  // The "Send to" picker only shows when there is a choice; with none, prompts start a new agent chat.
+  const hasChoice = sessions.length > 0 || (!!target && !chosen);
   const send = async () => {
     if (!text.trim() || busy) return;
     setBusy(true);
@@ -82,24 +87,26 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
     setStatus(result.ok ? (result.status === "pending" ? "Accepted, waiting for approval" : `Pressed ${key.label} on your desktop`) : (result.error?.message ?? "Command failed"));
   };
   return (
-    <section class="deck-sec" aria-label="Live output and prompting">
-      <h2>Live output & prompting</h2>
-      <label class="field">
-        Target session
-        <select
-          aria-label="Target session"
-          value={target}
-          onChange={(e) => { setTarget(e.currentTarget.value); setArmed(""); }}
-        >
-          <option value="">New agent conversation</option>
-          {target && !chosen && <option value={target}>Current agent conversation</option>}
-          {sessions.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.title} · {s.kind}
-            </option>
-          ))}
-        </select>
-      </label>
+    <section class="deck-sec" aria-label="Send to your desktop">
+      <h2>Send to your desktop</h2>
+      {hasChoice && (
+        <label class="field">
+          Send to
+          <select
+            aria-label="Send to"
+            value={target}
+            onChange={(e) => { setTarget(e.currentTarget.value); setArmed(""); }}
+          >
+            <option value="">New agent chat</option>
+            {target && !chosen && <option value={target}>This agent chat</option>}
+            {sessions.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.title} · {s.kind === "terminal" ? "Terminal" : "Agent chat"}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {chosen?.preview && (
         <section aria-label="Recent session output">
           <pre
@@ -178,13 +185,11 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
               .then((r) => setStatus(r.error?.message ?? "Cancelled"))
           }
         >
-          Cancel queued command
+          Cancel
         </button>
       )}
       <p role="status">
-        {busy && ctl.commandLifecycle
-          ? `Command ${ctl.commandLifecycle}`
-          : status}
+        {(busy && LIFECYCLE_WORDS[ctl.commandLifecycle]) || status}
       </p>
     </section>
   );
