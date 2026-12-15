@@ -93,5 +93,6 @@
   "sidepanel": "panel-right",
   "beside": "panel-right-open",
   "cloudoff": "cloud-off",
-  "usercopy": "users-round"
+  "usercopy": "users-round",
+  "sliders": "sliders-horizontal"
 }

@@ -8,6 +8,7 @@ installAssetRecovery(); // before any lazy import can fail: a gone chunk or a mi
 import "@mini/kit";
 import "./styles.css";
 import "./sidebar.css";
+import "./frame/quiet.css";
 import "./frame/materials.css";
 import "./frame/frames/frames.css";
 import "./frame/frames/lamp/lamp.css";
