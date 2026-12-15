@@ -68,6 +68,7 @@ export function useFeedbackDraft(kv: Kv, workspace: string, key: string) {
   const inFlight = useRef(false);
   const loaded = useRef(false);
   const editRevision = useRef(0);
+  const failedEdit = useRef<{ revision: number }>();
   useLayoutEffect(() => () => { editRevision.current++; }, [kv, workspace, key]);
   const writes = useRef<Promise<unknown>>(Promise.resolve());
   const reconcile = useRef<string>();
@@ -132,6 +133,7 @@ export function useFeedbackDraft(kv: Kv, workspace: string, key: string) {
       if (editRevision.current === revision) { setSaving(false); setRefused(false); setProblem(undefined); }
     }, (e: unknown) => {
       if (editRevision.current !== revision) return;
+      failedEdit.current = next.trim() ? { revision } : undefined;
       setSaving(false);
       setProblem(e instanceof Error ? e.message : "This device could not save your draft.");
     });
@@ -238,6 +240,8 @@ export function useFeedbackDraft(kv: Kv, workspace: string, key: string) {
     });
   };
 
+  const unkeptEdit = () => loaded.current && !current.current?.sending &&
+    failedEdit.current?.revision === editRevision.current && value.current !== current.current?.text ? failedEdit.current : undefined;
   const canDiscard = ready && !!text && !sending && !saving && !discarding && current.current?.text === text;
-  return { text, ready, readFailed, retryRead, sending, saving, confirmed, cleanupFailed, retryCleanup, refused, problem, edit, submit, acknowledge, reject, canDiscard, discard, discarding };
+  return { text, ready, readFailed, retryRead, sending, saving, confirmed, cleanupFailed, retryCleanup, refused, problem, edit, submit, acknowledge, reject, canDiscard, discard, discarding, unkeptEdit };
 }

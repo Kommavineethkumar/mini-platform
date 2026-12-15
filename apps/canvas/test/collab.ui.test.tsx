@@ -4925,6 +4925,79 @@ describe("Comments on frames", () => {
     expect([net.log.length, relay.log.length]).toEqual(writes);
   });
 
+  it.each(["toolbar", "header", "confirmed save"] as const)("protects exact Canvas frame text when Comments closes (%s)", async surface => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const scope = teamScope("member"), local = fakeKv();
+    const key = "canvas-feedback-draft:" + JSON.stringify([scope.key, "usr_me", FEEDBACK_ROOM, "asha1:1"]);
+    const original = { text: "The originally kept text" };
+    const other = { text: "Another pane's newer saved draft" };
+    const text = "  My newer frame comment\nwith exact whitespace.  ";
+    await local.set(key, original);
+    const exchange = vi.spyOn(local, "compareExchange");
+    mocks.kv = local;
+    await mount(scope);
+    await pickFrame(1);
+    await click(commentButton());
+    await waitFor(() => expect(field("Comment on Frame 1")?.value).toBe(original.text));
+    const editor = must(field("Comment on Frame 1"));
+    const before = [net.log.length, net.room(FEEDBACK_ROOM).log.length];
+    const hide = () => click(surface === "toolbar" ? host.querySelector('.bar button[aria-label^="Comments"]') : button("Close comments"));
+    if (surface !== "confirmed save") await local.set(key, other);
+    await fillFrame(1, text);
+    if (surface === "confirmed save") {
+      await waitFor(() => expect(local.store.get(key)).toEqual({ text }));
+      await hide();
+      expect(host.querySelector(".feedback")).toBeNull();
+      expect(button("Discard edit and close")).toBeNull();
+      expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual(before);
+      return;
+    }
+    await waitFor(() => expect(host.textContent).toContain("This draft could not be saved."));
+    expect(local.store.get(key)).toEqual(other);
+    const afterRefusal = exchange.mock.calls.length;
+    await hide();
+    expect(field("Comment on Frame 1") === editor, "failed autosave must not silently close the current frame draft").toBe(true);
+    expect(host.textContent).toContain("Any saved copy is left unchanged.");
+    const kept = must(button("Discard edit and close"), "first reviewed edit");
+    await click(button("Keep comments open"));
+    await act(() => kept.click());
+    expect(field("Comment on Frame 1")).toBe(editor);
+    expect(editor.value).toBe(text);
+    expect(editor.readOnly).toBe(false);
+    expect(exchange).toHaveBeenCalledTimes(afterRefusal);
+
+    if (surface === "header") {
+      await hide();
+      const composingDiscard = must(button("Discard edit and close"), "review before input method starts");
+      await act(() => { editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+      await act(() => composingDiscard.click());
+      expect(field("Comment on Frame 1")).toBe(editor);
+      await hide();
+      expect(button("Discard edit and close")).toBeNull();
+      await act(() => { editor.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); });
+    }
+    await hide();
+    const stale = must(button("Discard edit and close"), "review at the earlier edit revision");
+    // Even typing back identical text is a newer edit, not consent to close the earlier revision.
+    await fillFrame(1, "A newer interim edit");
+    await fillFrame(1, text);
+    await waitFor(() => expect(exchange.mock.calls.length).toBeGreaterThanOrEqual(afterRefusal + 2));
+    await tick();
+    await act(() => stale.click());
+    expect(field("Comment on Frame 1")).toBe(editor);
+    expect(editor.value).toBe(text);
+    const beforeDiscard = exchange.mock.calls.length;
+    await hide();
+    await click(button("Discard edit and close"));
+    expect(host.querySelector(".feedback")).toBeNull();
+    expect(exchange).toHaveBeenCalledTimes(beforeDiscard);
+    expect(local.store.get(key)).toEqual(other);
+    expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual(before);
+    await click(host.querySelector('.bar button[aria-label^="Comments"]'));
+    await waitFor(() => expect(field("Comment on Frame 1")?.value).toBe(other.text));
+  });
+
   it.each(["toolbar", "header"] as const)("reviews unsent fallback Canvas comments before the %s closes the panel", async surface => {
     const asha = await teammate();
     await twoFrames(asha);

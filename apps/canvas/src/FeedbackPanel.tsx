@@ -37,6 +37,14 @@ const matchesReplySend = (value: Note | undefined, note: Reply) =>
 const confirmsReplySend = (entry: ReturnType<FeedbackRoom["get"]>, ticket: ReplySend) =>
   numberedReceipt(entry, ticket.id) && matchesReplySend(entry?.value, ticket.note);
 
+type UnkeptFrameDraft = {
+  room: FeedbackRoom;
+  storageKey: string;
+  storage: { kv: Kv; workspace: string };
+  read(): object | undefined;
+  composing(): boolean;
+};
+
 export interface FeedbackProps {
   room: FeedbackRoom | null;
   state: CollabRoomState<Note, never>;
@@ -301,20 +309,34 @@ export function FeedbackPanel(p: FeedbackProps) {
     ...[...localFeedback.drafts].flatMap(([id, draft]) =>
       draft.text.trim() && localFeedback.sending.get(id)?.draft !== draft ? [draft] : []),
   ];
-  type CloseReview = { epoch: number; drafts: ReturnType<typeof unsent> };
+  const unkeptFrame = useRef<UnkeptFrameDraft>();
+  const currentUnkeptFrame = () => {
+    const draft = unkeptFrame.current;
+    if (!draft || !roomVisible || !canReadCurrent() || !room?.capabilities.canRead ||
+        !focus || !p.frameExists(focus) || draft.room !== room ||
+        draft.storage.kv !== draftStorage?.kv || draft.storage.workspace !== draftStorage?.workspace ||
+        draft.storageKey !== feedbackDraftKey(room, room.scope.self?.id ?? me.id, focus, "frame")) return;
+    return draft.read();
+  };
+  type CloseReview = { epoch: number } & ({ kind: "memory"; drafts: ReturnType<typeof unsent> } | { kind: "unkept"; edit: object });
   const closeIntent = useRef<CloseReview>();
   const [closeReview, setCloseReview] = useState<CloseReview>();
   const cancelClose = () => { closeIntent.current = undefined; setCloseReview(undefined); };
   const reviewedClose = (review: CloseReview) => {
-    if (closeIntent.current !== review || review.epoch !== localFeedback.epoch || !canReadCurrent() || !currentLocalFeedback() || frameComposing()) return false;
+    if (closeIntent.current !== review || review.epoch !== localFeedback.epoch || !canReadCurrent() || frameComposing()) return false;
+    if (review.kind === "unkept") return currentUnkeptFrame() === review.edit && !unkeptFrame.current?.composing();
+    if (!currentLocalFeedback()) return false;
     const found = unsent();
     return found.length === review.drafts.length && found.every((draft, index) => draft === review.drafts[index]);
   };
   const requestClose = () => {
     if (closed.current || closeIntent.current || frameComposing()) return;
+    const edit = currentUnkeptFrame();
+    if (edit && unkeptFrame.current?.composing()) return;
     const drafts = roomVisible && currentLocalFeedback() ? unsent() : [];
-    if (!drafts.length) { close(); return; }
-    const review = { epoch: localFeedback.epoch, drafts };
+    if (!drafts.length && !edit) { close(); return; }
+    const epoch = localFeedback.epoch;
+    const review: CloseReview = edit ? { epoch, kind: "unkept", edit } : { epoch, kind: "memory", drafts };
     closeIntent.current = review;
     setCloseReview(review);
   };
@@ -370,17 +392,21 @@ export function FeedbackPanel(p: FeedbackProps) {
           <IconButton icon="x" label="Close comments" onClick={requestClose} />
         </span>
       </header>
-      {closeReview && <Dialog alert title="Close without keeping your comment drafts?"
+      {closeReview && <Dialog alert title={closeReview.kind === "unkept" ? "Close without keeping this edit?" : "Close without keeping your comment drafts?"}
         onClose={() => { if (closeIntent.current === closeReview) cancelClose(); }}
         footer={<>
           <Button onClick={() => { if (closeIntent.current === closeReview) cancelClose(); }}>Keep comments open</Button>
           <Button kind="danger" onClick={() => {
-            if (!reviewedClose(closeReview)) return;
+            if (!reviewedClose(closeReview)) {
+              if (closeReview.kind === "unkept" && closeIntent.current === closeReview) cancelClose();
+              return;
+            }
             cancelClose();
             close();
-          }}>Discard drafts and close</Button>
+          }}>{closeReview.kind === "unkept" ? "Discard edit and close" : "Discard drafts and close"}</Button>
         </>}>
-        <p>Closing drops the unsent text kept only in this Comments panel, including drafts on other frames. Discarding these drafts won’t send them.</p>
+        {closeReview.kind === "unkept" ? <p>Mini couldn’t confirm this edit was saved. Closing discards only the text in this editor. Any saved copy is left unchanged.</p>
+          : <p>Closing drops the unsent text kept only in this Comments panel, including drafts on other frames. Discarding these drafts won’t send them.</p>}
       </Dialog>}
       <ErrorNote error={p.error ?? (accessEnded ? "Comments are no longer available here." : problem)} />
       {p.onRetryOpen && <Button size="sm" kind="ghost" onClick={() => { if (!closed.current) p.onRetryOpen?.(); }}>Retry opening comments</Button>}
@@ -451,7 +477,7 @@ export function FeedbackPanel(p: FeedbackProps) {
         draftKey && draftStorage
           ? <SavedFeedbackComposer key={JSON.stringify([draftStorage.workspace, draftKey])} storageKey={draftKey} storage={draftStorage} room={room}
               target={{ kind: "frame", id: focus }} me={me} canSend={canAddThread} frameExists={p.frameExists} {...(tags ? { tags } : {})}
-              inputRef={composer} label={`Comment on ${p.frameName(focus)}`}
+              inputRef={composer} unkeptFrame={unkeptFrame} label={`Comment on ${p.frameName(focus)}`}
               copyLabel={readOnly || roomFull ? `Saved draft for ${p.frameName(focus)}` : undefined} />
           : !readOnly && (!roomFull || finishAtCapacity) && <Composer {...(tags && !finishAtCapacity ? { tags } : {})} inputRef={composer} label={`Comment on ${p.frameName(focus)}`}
               draft={(finishAtCapacity ? composer.current?.value : frameDraft?.text) ?? ""} setDraft={updateFrameDraft} onComposition={frameComposition} submit="Comment"
@@ -532,11 +558,21 @@ function SavedFeedbackComposer(p: {
   storageKey: string; storage: { kv: Kv; workspace: string }; room: FeedbackRoom; target: DraftTarget; me: Author;
   canSend(): boolean; frameExists?(id: ShapeId): boolean;
   inputRef?: { current: HTMLTextAreaElement | null }; label: string; onCancel?(): void; visible?: boolean; copyLabel?: string | undefined;
+  unkeptFrame?: { current: UnkeptFrameDraft | undefined };
   checkingCopy?: boolean;
   tags?: readonly BoardBot[];
 }) {
   const d = useFeedbackDraft(p.storage.kv, p.storage.workspace, p.storageKey);
   const { kind, id: targetId } = p.target;
+  const composingFrame = useRef<HTMLTextAreaElement>();
+  useLayoutEffect(() => {
+    const ref = p.unkeptFrame;
+    if (!ref) return;
+    const draft = { room: p.room, storageKey: p.storageKey, storage: p.storage, read: d.unkeptEdit,
+      composing: () => composingFrame.current?.isConnected === true };
+    ref.current = draft;
+    return () => { if (ref.current === draft) ref.current = undefined; };
+  });
   // A teammate reopening the thread can remount its editor without a local Reply click.
   const wasCopyOnly = useRef(false);
   const restoringReply = wasCopyOnly.current;
@@ -595,6 +631,7 @@ function SavedFeedbackComposer(p: {
         </div>
       : <Composer {...(p.tags ? { tags: p.tags } : {})} {...(p.inputRef ? { inputRef: p.inputRef } : {})} {...(p.onCancel ? { onCancel: p.onCancel, cancelLabel: "Close reply", autoFocus: true, keepOutsideFocus: restoringReply } : {})}
         label={p.label} draft={d.text} setDraft={text => { confirmDiscard(); d.edit(text); }} submit={kind === "reply" ? "Reply" : "Comment"}
+        onComposition={(field, active) => { composingFrame.current = active ? field : undefined; }}
         readOnly={!d.ready || !!d.sending || d.discarding} onSubmit={async (text) => {
           if (!p.canSend()) return;
           const target = p.target;
