@@ -486,7 +486,7 @@ describe("presenter", () => {
     expect(savedWalkthroughs.size).toBe(1);
   });
 
-  it.each(["saved", "absent", "switched project", "dismissed"] as const)(
+  it.each(["saved", "absent", "switched project", "dismissed", "moved focus", "still unreadable"] as const)(
     "recovers only the exact saved presenter marker after a failed local read (%s)", async outcome => {
       const owner = JSON.stringify(["acct-a", "org-a", "ws-a", "project-a", "u-me"]);
       const key = "browser.walkthrough.presenter.v1." + createHash("sha256").update(owner).digest("hex");
@@ -500,31 +500,59 @@ describe("presenter", () => {
         if (name === key) {
           if (++accesses === 1) throw new Error("Fixture temporarily unreadable");
           await pending;
+          if (outcome === "still unreadable") throw new Error("Fixture still unreadable");
         }
         return get(name);
       });
       try {
-        await open(); await flush();
+        const closed = vi.fn();
+        await act(() => render(h(WalkthroughDialog, { onClose: closed }), root));
+        await flush();
         expect(accesses).toBe(1);
-        const retry = button("Retry saved presentation");
-        expect(retry).toBeDefined();
+        const retry = need(button("Retry saved presentation"), "presentation retry");
+        retry.focus();
+        expect(document.activeElement).toBe(retry);
         expect(root.textContent).toContain("Couldn’t load your saved presentation from this device.");
         expect(button("Check saved presentation")).toBeUndefined();
         expect(button("Retry saved walkthrough")).toBeUndefined();
         expect(button("Retry saved share check")).toBeUndefined();
 
-        await act(() => { retry?.click(); retry?.click(); });
+        await act(() => { retry.click(); retry.click(); });
         await vi.waitFor(() => expect(accesses).toBe(2));
         expect(root.textContent).toContain("Reading the saved presentation…");
-        if (outcome === "switched project") await changeContext({ ...originalContext, project: "another-fixture" });
+        expect(document.activeElement).toBe(retry);
+        expect(retry.getAttribute("aria-disabled")).toBe("true");
+        await act(() => retry.click());
+        expect(accesses).toBe(2);
+        const outside = outcome === "moved focus" ? need(button("Cancel"), "other recovery control") : undefined;
+        outside?.focus();
+        if (outcome === "switched project") {
+          await changeContext({ ...originalContext, project: "another-fixture" });
+          expect(closed).toHaveBeenCalledTimes(1);
+          await act(() => render(null, root)); // The real parent removes the dismissed dialog.
+        }
         if (outcome === "dismissed") await act(() => { press("Cancel"); render(null, root); });
         await act(async () => { release(); await pending; });
         await flush();
 
-        expect(button("Check saved presentation") !== undefined).toBe(outcome === "saved");
-        expect(button("Retry saved presentation")).toBeUndefined();
-        expect(root.textContent).not.toContain("Couldn’t load your saved presentation");
-        if (outcome === "saved" || outcome === "absent") expect(root.textContent).not.toContain("Reading the saved presentation…");
+        const check = button("Check saved presentation");
+        const missing = root.querySelector('[role="status"][tabindex="-1"]');
+        expect(check !== undefined).toBe(outcome === "saved" || outcome === "moved focus");
+        expect(button("Retry saved presentation") !== undefined).toBe(outcome === "still unreadable");
+        expect(root.textContent.includes("Couldn’t load your saved presentation")).toBe(outcome === "still unreadable");
+        expect(root.textContent).not.toContain("Reading the saved presentation…");
+        if (outcome === "saved") expect(document.activeElement).toBe(check);
+        if (outcome === "moved focus") expect(document.activeElement).toBe(outside);
+        if (outcome === "absent") {
+          expect(missing?.textContent).toBe("No saved presentation was found on this device.");
+          expect(document.activeElement).toBe(missing);
+        } else expect(missing).toBeNull();
+        if (outcome === "still unreadable") {
+          expect(document.activeElement).toBe(retry);
+          expect(retry.hasAttribute("aria-disabled")).toBe(false);
+        }
+        if (outcome === "switched project" || outcome === "dismissed") expect(retry.isConnected).toBe(false);
+        expect(navigate).not.toHaveBeenCalled();
         expect(localWalkthrough.get.mock.calls.filter(([name]) => name === key)).toEqual([[key, "ws-a"], [key, "ws-a"]]);
         expect(checkWalkthrough).not.toHaveBeenCalled();
         expect(readExactWalkthrough).not.toHaveBeenCalled();
