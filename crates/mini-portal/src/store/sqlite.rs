@@ -4039,6 +4039,32 @@ impl Tx for SqliteTx<'_> {
     fn task_dependencies(&mut self, task_id: &str) -> MiniResult<Vec<(String, String)>> {
         self.many("SELECT task_id, depends_on_task_id FROM task_dependencies WHERE task_id = ?1 ORDER BY depends_on_task_id", [task_id], |r| Ok((r.get(0)?, r.get(1)?)))
     }
+    fn project_blocker_rows(
+        &mut self,
+        board: &Board,
+        source_id: &str,
+    ) -> MiniResult<Option<(super::BlockerMapTaskRow, Vec<super::BlockerMapTaskRow>)>> {
+        let Some(project) = board.project_id.as_deref() else { return Ok(None) };
+        let task_row = |row: &Row| {
+            Ok(super::BlockerMapTaskRow { id: row.get(0)?, title: row.get(1)?, column_id: row.get(2)? })
+        };
+        let source = self.one(
+            "SELECT id, title, column_id FROM tasks \
+             WHERE id = ?1 AND board_id = ?2 AND org_id = ?3 AND workspace_id = ?4 AND project_id = ?5",
+            params![source_id, board.id, board.org_id, board.workspace_id, project],
+            task_row,
+        )?;
+        let Some(source) = source else { return Ok(None) };
+        let blockers = self.many(
+            "SELECT b.id, b.title, b.column_id FROM task_dependencies d JOIN tasks b ON b.id = d.depends_on_task_id \
+             WHERE d.task_id = ?1 AND b.id <> ?1 AND b.board_id = ?2 AND b.org_id = ?3 \
+             AND b.workspace_id = ?4 AND b.project_id = ?5 \
+             ORDER BY d.depends_on_task_id LIMIT ?6",
+            params![source_id, board.id, board.org_id, board.workspace_id, project, crate::tasks::MAX_DEPENDENCIES_PER_TASK as i64],
+            task_row,
+        )?;
+        Ok(Some((source, blockers)))
+    }
     fn task_dependencies_for(&mut self, task_ids: &[&str]) -> MiniResult<Vec<(String, String)>> {
         if task_ids.is_empty() {
             return Ok(Vec::new());

@@ -1288,6 +1288,90 @@ pub fn publish_workshop(tx: &mut dyn Tx, user: &User, scope: &ScopeRef, input: W
     Ok(json!({"publication":receipt,"repeated":false}))
 }
 
+/// The concrete project and stored Board the reader deliberately selected.
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct VisibleBlockerScope {
+    org_id: String,
+    workspace_id: String,
+    project_id: String,
+    board_id: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+enum VisibleBlockerState {
+    Done,
+    NotDone,
+    Unknown,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VisibleBlockerNode {
+    id: String,
+    title: String,
+    column_label: Option<String>,
+    state: VisibleBlockerState,
+}
+
+#[derive(Serialize)]
+pub struct VisibleBlockerMap {
+    scope: VisibleBlockerScope,
+    source: VisibleBlockerNode,
+    blockers: Vec<VisibleBlockerNode>,
+}
+
+/// One read of an existing project Board, never the general task/board representation or its blocked flag.
+pub fn visible_blocker_map(
+    tx: &mut dyn Tx,
+    user: &User,
+    task_id: &str,
+    scope: VisibleBlockerScope,
+) -> MiniResult<Option<VisibleBlockerMap>> {
+    let Some(project) = tx.project_by_id(&scope.project_id)? else { return Ok(None) };
+    if project.org_id != scope.org_id || project.workspace_id != scope.workspace_id ||
+        !perm::can(tx, user, Perm::ReadTasks, &Target::Project(project.id.clone()))? {
+        return Ok(None);
+    }
+    let Some(board) = tx.board_by_key(&project.id)? else { return Ok(None) };
+    if board.id != scope.board_id || board.org_id != project.org_id ||
+        board.workspace_id != project.workspace_id || board.project_id.as_deref() != Some(project.id.as_str()) {
+        return Ok(None);
+    }
+    // ReadTasks is an ordinary scope decision. The store requires that same checked scope
+    // on the source and every returned edge endpoint before applying the bound.
+    let Some((source, blockers)) = tx.project_blocker_rows(&board, task_id)? else { return Ok(None) };
+    let layers = appconfig::load_layers(tx, &board.org_id, boardcfg::TEAMBOARD_ID, Some(&board.workspace_id), Some(&project.id))?;
+    let effective = boardcfg::effective_from_layers(&layers);
+    let config = boardcfg::from_effective(&effective);
+    // The main Board can fall back to default columns on malformed config. Don't
+    // assert a status from such a fallback in this projection.
+    let columns = effective.values.get("columns")
+        .filter(|raw| **raw == json!(&config.columns))
+        .and_then(|raw| boardcfg::normalize_columns(raw).ok())
+        .filter(|columns| columns == &config.columns)
+        .unwrap_or_default();
+    let has_column = |id: &str| columns.iter().any(|column| column.id == id);
+    let workflow_resolved = match &config.review_workflow {
+        Some(rule) => rule.review_column != rule.done_column
+            && !rule.reviewer_id.trim().is_empty() && !rule.revision.trim().is_empty()
+            && has_column(&rule.review_column) && has_column(&rule.done_column),
+        None => !effective.values.contains_key("reviewWorkflow"),
+    };
+    let done = config.done_column().filter(|id| workflow_resolved && has_column(id));
+    let node = |row: crate::store::BlockerMapTaskRow| {
+        let column = columns.iter().find(|column| column.id == row.column_id);
+        let state = match (column, done) {
+            (Some(column), Some(done)) if column.id == done => VisibleBlockerState::Done,
+            (Some(_), Some(_)) => VisibleBlockerState::NotDone,
+            _ => VisibleBlockerState::Unknown,
+        };
+        VisibleBlockerNode { id: row.id, title: row.title, column_label: column.map(|c| c.name.clone()), state }
+    };
+    Ok(Some(VisibleBlockerMap { scope, source: node(source), blockers: blockers.into_iter().map(node).collect() }))
+}
+
 pub fn get_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
     let t = find_task(tx, id)?;
     let sc = Scope::of_task(&t);

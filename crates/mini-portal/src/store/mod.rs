@@ -18,6 +18,13 @@ use crate::tasks::{Board, TaskComment, TaskRow};
 use mini_contract::{ErrorCode, MiniError, MiniResult, ScopeKind};
 use std::sync::Arc;
 
+/// The only card fields used in the one-hop project blocker projection.
+pub struct BlockerMapTaskRow {
+    pub id: String,
+    pub title: String,
+    pub column_id: String,
+}
+
 /// `(request id, state, decided-at, stored reason)` of a recent request with the same idempotency key.
 pub type GatewayIdempotencyCandidate = (String, String, i64, Option<String>);
 
@@ -303,6 +310,12 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     fn delete_task_dependency(&mut self, task_id: &str, depends_on_task_id: &str)
         -> MiniResult<()>;
     fn task_dependencies(&mut self, task_id: &str) -> MiniResult<Vec<(String, String)>>;
+    /// The exact source and up to 25 direct endpoints on its same persisted project Board.
+    fn project_blocker_rows(
+        &mut self,
+        board: &Board,
+        source_id: &str,
+    ) -> MiniResult<Option<(BlockerMapTaskRow, Vec<BlockerMapTaskRow>)>>;
     /// The edges of every task in `task_ids`, by task, each task's in [`Tx::task_dependencies`] order.
     fn task_dependencies_for(&mut self, task_ids: &[&str]) -> MiniResult<Vec<(String, String)>>;
     fn task_dependency_edges(&mut self, org_id: &str) -> MiniResult<Vec<(String, String)>>;

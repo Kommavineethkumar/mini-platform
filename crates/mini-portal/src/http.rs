@@ -884,6 +884,7 @@ pub fn router(state: PortalState) -> Router {
             get(get_task).patch(patch_task).delete(delete_task),
         )
         .route("/tasks/{id}/deletion-review", get(preview_task_delete).post(delete_reviewed_task))
+        .route("/tasks/{id}/visible-blockers", get(read_visible_blocker_map))
         .route("/tasks/{id}/edit-proposals", get(list_task_text_proposals).post(propose_task_text))
         .route("/tasks/{id}/edit-proposals/preview", post(preview_task_text))
         .route("/tasks/{id}/edit-proposals/apply", post(apply_task_text))
@@ -3611,6 +3612,36 @@ async fn get_task(
     Path(id): Path<String>,
 ) -> ApiResult {
     read!(s, c, |tx, u| tasks::get_task(tx, u, &id))
+}
+
+async fn read_visible_blocker_map(
+    State(s): State<PortalState>,
+    Path(id): Path<String>,
+    query: Result<Q<tasks::VisibleBlockerScope>, ApiError>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(token) = bearer_token(&headers) else {
+        return private_json_response(Err(MiniError::new(ErrorCode::Unauthenticated, "Sign in to continue.")));
+    };
+    let unavailable = || MiniError::not_found("The visible blocker map is unavailable.");
+    // Authenticate and read the Board in the same snapshot without scheduling a token or device touch.
+    let checked = s.store.read(move |tx| {
+        let (caller, _) = service::authenticate(tx, &token)?;
+        if caller.device_pending() {
+            return Err(caller.pending_error());
+        }
+        let Q(scope) = query.map_err(|_| unavailable())?;
+        match tasks::visible_blocker_map(tx, &caller.user, &id, scope) {
+            Ok(Some(map)) => Ok(json!(map)),
+            Ok(None) => Err(unavailable()),
+            Err(err) if matches!(err.code, ErrorCode::NotFound | ErrorCode::Forbidden) => Err(unavailable()),
+            Err(_) => Err(MiniError::internal("The visible blocker map could not be checked.")),
+        }
+    }).await;
+    private_json_response(checked.map_err(|err| match err.code {
+        ErrorCode::Internal => MiniError::internal("The visible blocker map could not be checked."),
+        _ => err,
+    }))
 }
 
 async fn assigned_agent_preflight(
