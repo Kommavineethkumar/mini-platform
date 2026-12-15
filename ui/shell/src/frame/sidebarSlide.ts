@@ -66,7 +66,7 @@ function widthFor(mode: SidebarMode, fullW: number): number {
 
 /** Smoothstep has zero endpoint speeds and peak slope 1.5, half the old piecewise cubic peak. */
 export function easeSidebarGlide(t: number): number {
-  const clamped = t <= 0 ? 0 : t >= 1 ? 1 : t;
+  const clamped = Math.min(Math.max(t, 0), 1);
   return clamped * clamped * (3 - 2 * clamped);
 }
 

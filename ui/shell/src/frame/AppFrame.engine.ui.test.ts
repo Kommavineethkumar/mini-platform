@@ -11,6 +11,7 @@ import * as client from "../api/client";
 import { sidebarHidden, sidebarSheet, sidebarToggleStyle, layout, winW } from "../state/store";
 import { setTabDrag, tabDrag } from "../state/tabDrag";
 import { occlusionReasons } from "../state/occlusion";
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
 const appId = "dev.mini.browser";
 const item = { id: "b", appId, viewId: "main", slot: "pane" as const, params: { old: true } };
 const app = { id: appId, version: "1.0.0", enabled: true, manifest: { name: "Browser", entry: { ui: "ui/index.html" }, views: [{ id: "main", slots: ["pane"] }], capabilities: [], actions: [] } } as unknown as InstalledApp;
@@ -31,7 +32,7 @@ it("sends initial sidebar visibility and the latest params after an asynchronous
   vi.mocked(api.settings).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
   sidebarHidden.value = true; sidebarSheet.value = false;
   await act(async () => render(h(AppFrame, { item, app }), root));
-  const frame = frameById(item.id)!;
+  const frame = must(frameById(item.id));
   const post = vi.spyOn(frame.win, "postMessage");
   frame.handler({ type: "hello" });
   const latest = { ...item, params: { tabId: "tab", adoptFrom: "a", moveTab: true } };
@@ -43,7 +44,7 @@ it("sends initial sidebar visibility and the latest params after an asynchronous
 it("brokers engine requests using the registered caller and returns correlated errors", async () => {
   const pack = { ...app, id: "dev.mini.engine.chromium" };
   await act(async () => render(h(AppFrame, { item: { ...item, appId: pack.id }, app: pack }), root));
-  const frame = frameById(item.id)!;
+  const frame = must(frameById(item.id));
   const post = vi.spyOn(frame.win, "postMessage");
   const request = vi.spyOn(client, "req").mockResolvedValue({ started: true });
   await act(async () => { await frame.handler({ type: "ui/engineAction", id: "r1", action: "warm", engineId: pack.id }); });
@@ -56,7 +57,7 @@ it("brokers engine requests using the registered caller and returns correlated e
 });
 it("binds iframe tab drags to the registered instance and releases the hold on unmount", async () => {
   await act(async () => render(h(AppFrame, { item, app }), root));
-  const frame = frameById(item.id)!;
+  const frame = must(frameById(item.id));
   frame.handler({ type: "ui/tabDrag", active: true, tab: { appId, tabId: "tab", title: "Tab", url: "", sourceInstance: "spoofed" } });
   expect(tabDrag.value?.sourceInstance).toBe(item.id); expect(occlusionReasons.value).toContain("browser-tab-drag");
   act(() => render(null, root));
@@ -68,9 +69,9 @@ it("flushes the last predicted page rect once even if the slide rounded to its e
   vi.stubGlobal("ipc", { postMessage: vi.fn() });
   root.className = "shell sb-sliding";
   await act(async () => render(h(AppFrame, { item, app, layered: true }), root));
-  const frame = frameById(item.id)!;
+  const frame = must(frameById(item.id));
   const post = vi.spyOn(frame.win, "postMessage");
-  const iframe = root.querySelector("iframe")!;
+  const iframe = must(root.querySelector("iframe"));
   const rect = vi.spyOn(iframe, "getBoundingClientRect").mockReturnValue(new DOMRect(276, 48, 924, 650));
   await frame.handler({ type: "requestRect" });
   await frame.handler({ type: "webview.bounds", pageId: "page", bounds: { x: 276, y: 48, w: 924, h: 650 } });
@@ -105,8 +106,8 @@ it.each([
   sidebarToggleStyle.value = sliding ? "slide" : "instant";
   root.className = sliding ? "shell sb-sliding" : "shell";
   await act(async () => render(h(AppFrame, { item, app, layered: true }), root));
-  const frame = frameById(item.id)!;
-  vi.spyOn(root.querySelector("iframe")!, "getBoundingClientRect").mockReturnValue(new DOMRect(3, 48, 1197, 650));
+  const frame = must(frameById(item.id));
+  vi.spyOn(must(root.querySelector("iframe")), "getBoundingClientRect").mockReturnValue(new DOMRect(3, 48, 1197, 650));
   await frame.handler({ type: "requestRect" });
   await frame.handler({ type: "webview.bounds", pageId, bounds: { x: 3, y: 48, w: 1197, h: 650 } });
   const pending = new Map<number, FrameRequestCallback>();

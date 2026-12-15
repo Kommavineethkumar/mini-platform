@@ -18,7 +18,8 @@ const mount = async (t: unknown = tree, onClose = () => {}) => act(async () => {
 const flush = async () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 const text = () => document.body.textContent ?? "";
 const btn = (label: string) => [...document.body.querySelectorAll("button")].find((b) => b.textContent?.trim() === label) as HTMLButtonElement | undefined;
-const click = async (label: string) => act(async () => { btn(label)!.click(); });
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
+const click = async (label: string) => act(async () => { must(btn(label)).click(); });
 const type = async (v: string) => act(async () => {
   const i = document.body.querySelector("input")!; i.value = v; i.dispatchEvent(new Event("input", { bubbles: true }));
 });

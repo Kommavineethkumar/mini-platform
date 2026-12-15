@@ -60,7 +60,7 @@ const buttonIn = (scope: ParentNode, words: string) => must([...scope.querySelec
 const press = async (el: HTMLElement | null | undefined) => { await act(async () => { must(el).focus(); must(el).click(); await Promise.resolve(); }); await flush(); await flush(); };
 const menuOf = (id: string) => must(rowOf(id).querySelector<HTMLButtonElement>('button[aria-label^="More for: "]'));
 const menuItem = (words: string) => must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.trim() === words));
-const escape = async () => {
+const pressEscape = async () => {
   await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
   await flush(); await flush();
 };
@@ -165,7 +165,7 @@ describe("Details from a row's menu", () => {
     expect(details.getAttribute("aria-label")).toBe(`Details: ${words}`);
     // Reached from script only: it is not one more stop in the row's Tab order.
     expect(details.tabIndex).toBe(-1);
-    await escape();
+    await pressEscape();
     expect(rowOf("rule_a").querySelector("dl.tl-details")).toBeNull();
     expect(document.activeElement).toBe(menuOf("rule_a"));
     expect(revoke).not.toHaveBeenCalled();
@@ -190,7 +190,7 @@ describe("Details from a row's menu", () => {
     await press(menuOf("rule_a"));
     await press(menuItem("Details"));
     const first = must(status().firstElementChild);
-    await escape();
+    await pressEscape();
     await press(menuOf("rule_a"));
     await press(menuItem("Details"));
     expect(status().textContent).toBe(`Details open: ${sentenceOf("rule_a")}.`);
@@ -204,7 +204,7 @@ describe("Details from a row's menu", () => {
     await press(menuOf("rule_a"));
     await press(menuItem("Details"));
     act(() => { must(rowOf("rule_b").querySelector<HTMLElement>(".tl-strike")).focus(); });
-    await escape();
+    await pressEscape();
     expect(rowOf("rule_a").querySelector("dl.tl-details")).not.toBeNull();
   });
 });

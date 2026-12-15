@@ -355,8 +355,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     }
 
     // Phase 2: Batch all DOM writes cleanly.
-    for (let i = 0; i < plan.length; i++) {
-      const { id, host, geom, radius, radiusKey, radiusSlot, clip, visible, covered, lifted, fallback } = plan[i]!;
+    for (const { id, host, geom, radius, radiusKey, radiusSlot, clip, visible, covered, lifted, fallback } of plan) {
       let moved = false;
       if (radius !== undefined) {
         host.radiusGen = radiusGen;
@@ -409,8 +408,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     }
 
     // Phase 3: Notify listeners and update reactive visibility after all DOM writes settle.
-    for (let i = 0; i < toNotify.length; i++) {
-      const n = toNotify[i]!;
+    for (const n of toNotify) {
       notifyPlaced(n.id, n);
     }
     const prev = visibleFrames.peek();
@@ -468,8 +466,8 @@ function startLayer(layerEl: HTMLDivElement): () => void {
       if (sidebarToggleStyle.peek() === "overlay" && sidebarMode.peek() === "hidden") {
         let hasSheetSlot = false;
         for (const list of slots.values()) {
-          for (let i = 0; i < list.length; i++) {
-            if (list[i]!.closest(".sidebar.sheet")) { hasSheetSlot = true; break; }
+          for (const slot of list) {
+            if (slot.closest(".sidebar.sheet")) { hasSheetSlot = true; break; }
           }
           if (hasSheetSlot) break;
         }
@@ -498,8 +496,8 @@ function startLayer(layerEl: HTMLDivElement): () => void {
   // O(active slots = 1..3) containment check instead of O(subtree DOM) querySelector(".fl-slot") on every scroll/transition.
   const hasSlotInside = (t: Element): boolean => {
     for (const list of slots.values()) {
-      for (let i = 0; i < list.length; i++) {
-        if (t.contains(list[i]!)) return true;
+      for (const slot of list) {
+        if (t.contains(slot)) return true;
       }
     }
     return false;

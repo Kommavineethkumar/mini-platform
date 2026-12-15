@@ -14,6 +14,8 @@ vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   return { ...m, api: { ...m.api, saveCoreSettings: vi.fn(async () => ({})), coreSettings: vi.fn(async () => ({})) } };
 });
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
+
 
 describe("planSidebarSlide", () => {
   it("computes collapse/expand deltas and skips live drag or reduced motion", () => {
@@ -96,7 +98,7 @@ describe("useSidebarSlide synchronized 0-hop live glide", () => {
     act(() => toggleSidebar());
     expect(sidebarMode.value).toBe("hidden");
     expect(sidebarGlidingOut.value).toBe(false);
-    expect(root.querySelector(".shell")!.classList.contains("sb-anim")).toBe(false);
+    expect(must(root.querySelector(".shell")).classList.contains("sb-anim")).toBe(false);
   });
 
   it("overlay mode keeps the page hidden/full-width and toggles the floating glass sheet without resizing", () => {
@@ -119,19 +121,19 @@ describe("useSidebarSlide synchronized 0-hop live glide", () => {
   });
 
   it("collapse (252 -> 0) keeps the SAME sidebar DOM node sliding smoothly and unfolds .tb-sb-slot via --sb-p", () => {
-    const sbBefore = root.querySelector<HTMLElement>(".sidebar:not(.sheet)")!;
+    const sbBefore = must(root.querySelector<HTMLElement>(".sidebar:not(.sheet)"));
     expect(sbBefore).not.toBeNull();
 
     act(() => toggleSidebar());
     expect(sidebarMode.value).toBe("hidden");
-    const shell = root.querySelector<HTMLElement>(".shell")!;
+    const shell = must(root.querySelector<HTMLElement>(".shell"));
     expect(shell.classList.contains("sb-anim")).toBe(true);
     expect(shell.classList.contains("sb-live")).toBe(true);
     expect(sidebarGlidingOut.value).toBe(true);
     expect(shell.style.getPropertyValue("--sbw")).toBe("252px");
     expect(shell.style.getPropertyValue("--sb-p")).toBe("1.0000");
     // Exact same Sidebar DOM node (zero unmount/remount flash on Frame 0).
-    const sbDuring = root.querySelector<HTMLElement>(".sidebar:not(.sheet)")!;
+    const sbDuring = must(root.querySelector<HTMLElement>(".sidebar:not(.sheet)"));
     expect(sbDuring).toBe(sbBefore);
     // Show sidebar button is wrapped in .tb-sb-slot (starts at --sb-p = 1 -> 0px width, 0 opacity).
     expect(root.querySelector(".topband .tb-sb-slot")).not.toBeNull();
@@ -165,7 +167,7 @@ describe("useSidebarSlide synchronized 0-hop live glide", () => {
     // Now expand back to full
     act(() => toggleSidebar());
     expect(sidebarMode.value).toBe("full");
-    const shell = root.querySelector<HTMLElement>(".shell")!;
+    const shell = must(root.querySelector<HTMLElement>(".shell"));
     expect(shell.classList.contains("sb-anim")).toBe(true);
     expect(shell.classList.contains("sb-live")).toBe(true);
     expect(shell.style.getPropertyValue("--sbw")).toBe("0px");
@@ -188,7 +190,7 @@ describe("useSidebarSlide synchronized 0-hop live glide", () => {
   });
 
   it("keeps the pane at the visible edge when the saved width changes during expansion", () => {
-    const shell = root.querySelector<HTMLElement>(".shell")!;
+    const shell = must(root.querySelector<HTMLElement>(".shell"));
     act(() => toggleSidebar());
     act(() => flushRaf(100));
     act(() => flushRaf(400));
@@ -207,7 +209,7 @@ describe("useSidebarSlide synchronized 0-hop live glide", () => {
   it("works on machines with Reduce Motion enabled (smooth 180ms glide when Slide is explicitly selected)", () => {
     document.documentElement.setAttribute("data-motion", "reduced");
     act(() => toggleSidebar());
-    const shell = root.querySelector<HTMLElement>(".shell")!;
+    const shell = must(root.querySelector<HTMLElement>(".shell"));
     expect(shell.classList.contains("sb-anim")).toBe(true);
     act(() => flushRaf(3000));
     act(() => flushRaf(3000 + 90));
@@ -220,7 +222,7 @@ describe("useSidebarSlide synchronized 0-hop live glide", () => {
   });
 
   it("handles 1,000 rapid Cmd+S toggles smoothly with continuous O(1) reversal and only 1 active rAF", () => {
-    const shell = root.querySelector<HTMLElement>(".shell")!;
+    const shell = must(root.querySelector<HTMLElement>(".shell"));
     // Start collapsing and advance halfway to 126px
     act(() => toggleSidebar());
     act(() => flushRaf(4000));
@@ -249,7 +251,7 @@ describe("useSidebarSlide synchronized 0-hop live glide", () => {
   });
 
   it("never cancels out or leaves stuck state across 100 rapid mid-flight reversals and even bursts", () => {
-    const shell = root.querySelector<HTMLElement>(".shell")!;
+    const shell = must(root.querySelector<HTMLElement>(".shell"));
     // Even burst before any render (2 toggles -> stays full, no stuck signals)
     act(() => { toggleSidebar(); toggleSidebar(); });
     expect(sidebarMode.value).toBe("full");
@@ -274,7 +276,7 @@ describe("useSidebarSlide synchronized 0-hop live glide", () => {
   });
 
   it("preserves sb-anim, sb-live, sb-sliding, and live --sbw across mid-flight Frame re-renders", () => {
-    const shell = root.querySelector<HTMLElement>(".shell")!;
+    const shell = must(root.querySelector<HTMLElement>(".shell"));
     act(() => toggleSidebar());
     act(() => flushRaf(5000));
     act(() => flushRaf(5000 + SLIDE_DURATION_MS / 2));

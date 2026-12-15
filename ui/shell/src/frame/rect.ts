@@ -64,7 +64,8 @@ function parsePxRange(v: string, start: number, end: number): number {
     }
     if (i === numEnd && sawDigit) {
       const n = intPart + frac / scale;
-      return n > 0 ? n : 0;
+      // `|| 0` keeps the old answer of 0 for NaN (a fraction too long to hold), which Math.max alone would pass through.
+      return Math.max(n, 0) || 0;
     }
   }
   const n = parseFloat(v.slice(start, numEnd));
@@ -84,7 +85,7 @@ export function bottomRadius(style: Pick<CSSStyleDeclaration, "borderBottomLeftR
   const r = parsePxRange(br, 0, br.length);
   if (r === 0) return 0;
   const z = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
-  return Math.round((l < r ? l : r) * z);
+  return Math.round(Math.min(l, r) * z);
 }
 
 /**
@@ -118,7 +119,7 @@ export function bottomRadiusFromCss(cssRadius: string | undefined, zoom = 1): nu
   }
   if (l === 0 || r === 0) return 0;
   const z = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
-  return Math.round((l < r ? l : r) * z);
+  return Math.round(Math.min(l, r) * z);
 }
 
 /** Cached offset of an app's active native page inside its iframe (for 0-hop shell→desktop placement). */

@@ -7,6 +7,7 @@ import { api, bootstrap, HostError } from "../../api/client";
 import { request as httpRequest } from "node:http";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { must } from "../../testSupport";
 import { guardedHostFixture } from "../../../../../tools/e2e/guarded-host-fixture";
 
 const fixture = (id: string, name: string, version = "1.0.0", workspace = "test-a", reviewed = true) => ({
@@ -29,12 +30,14 @@ afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMoc
 const dialog = () => document.body.querySelector('[role="dialog"]');
 const button = (label: string, within: ParentNode = root) =>
   [...within.querySelectorAll("button")].find(btn => btn.textContent?.trim() === label);
+const theDialog = () => must(dialog(), "the dialog");
+const press = (label: string, within: ParentNode = root) => must(button(label, within), `the ${label} button`);
 const mount = (id: string, onGone = vi.fn(), toast = vi.fn()) => act(async () => {
   render(h(AppSettings, { appId: id, tree: undefined, onBack() {}, openApp() {}, toast, onGone }), root);
 });
 const openReview = async () => {
   await vi.waitFor(() => expect(button("Uninstall")).toBeDefined());
-  await act(() => button("Uninstall")!.click());
+  await act(() => press("Uninstall").click());
   expect(dialog()).not.toBeNull();
 };
 
@@ -51,7 +54,7 @@ it("does not carry an uninstall confirmation over to a different app", async () 
   expect(dialog()).toBeNull();
   expect(uninstall).not.toHaveBeenCalled();
   await openReview();
-  await act(() => button("Uninstall", dialog()!)!.click());
+  await act(() => press("Uninstall", theDialog()).click());
   expect(uninstall).toHaveBeenCalledExactlyOnceWith(second.id, "workspace:test-b", `keep-${second.id}`, false);
 });
 
@@ -64,7 +67,7 @@ it("sends only one uninstall when Confirm is pressed twice before repaint", asyn
   const gone = vi.fn();
   await mount(app.id, gone);
   await openReview();
-  const confirm = button("Uninstall", dialog()!)!;
+  const confirm = press("Uninstall", theDialog());
   await act(() => { confirm.click(); confirm.click(); });
   expect(uninstall).toHaveBeenCalledExactlyOnceWith(app.id, "workspace:test-a", `keep-${app.id}`, false);
   await act(async () => { finish(removalReceipt(app)); await pending; });
@@ -81,7 +84,7 @@ it("does not navigate away from a replacement app when the original removal fini
   const gone = vi.fn();
   await mount(first.id, gone);
   await openReview();
-  await act(() => button("Uninstall", dialog()!)!.click());
+  await act(() => press("Uninstall", theDialog()).click());
   expect(uninstall).toHaveBeenCalledExactlyOnceWith(first.id, "workspace:test-a", `keep-${first.id}`, false);
   await mount(second.id, gone);
   await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("Second fixture"));
@@ -99,7 +102,7 @@ it("never sends removal from a Host that does not offer reviewed removal", async
   await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("Legacy fixture"));
   expect(button("Uninstall")?.disabled).toBe(true);
   expect(root.textContent).toContain("This Host did not provide a removal review");
-  await act(() => button("Uninstall")!.click());
+  await act(() => press("Uninstall").click());
   expect(dialog()).toBeNull();
   expect(legacy).not.toHaveBeenCalled();
 });
@@ -111,13 +114,13 @@ it.each([409, 404])("uses the exact Delete data proof and requires a read after 
   const guarded = vi.spyOn(api, "uninstallReviewed").mockRejectedValue(new HostError(status, { code: status === 409 ? "conflict" : "not_found", message: "Removal was not confirmed." }));
   await mount(app.id);
   await openReview();
-  await act(() => dialog()!.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]!.click());
-  await act(() => button("Uninstall", dialog()!)!.click());
+  await act(() => theDialog().querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]!.click());
+  await act(() => press("Uninstall", theDialog()).click());
   expect(guarded).toHaveBeenCalledExactlyOnceWith(app.id, "workspace:test-a", `purge-${app.id}`, true);
-  await vi.waitFor(() => expect(button("Check installation", dialog()!)).toBeDefined());
-  expect(button("Uninstall", dialog()!)?.disabled).toBe(true);
+  await vi.waitFor(() => expect(button("Check installation", theDialog())).toBeDefined());
+  expect(button("Uninstall", theDialog())?.disabled).toBe(true);
   expect(legacy).not.toHaveBeenCalled();
-  await act(() => button("Check installation", dialog()!)!.click());
+  await act(() => press("Check installation", theDialog()).click());
   expect(dialog()).toBeNull();
   expect(read).toHaveBeenCalledTimes(2);
   expect(guarded).toHaveBeenCalledTimes(1);
@@ -141,8 +144,8 @@ it.each(["empty response", "generic success", "other app", "other workspace", "o
     const gone = vi.fn(), toast = vi.fn();
     await mount(app.id, gone, toast);
     await openReview();
-    await act(() => dialog()!.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]!.click());
-    const confirm = button("Uninstall", dialog()!)!;
+    await act(() => theDialog().querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]!.click());
+    const confirm = press("Uninstall", theDialog());
     await act(() => confirm.click());
     expect(guarded).toHaveBeenCalledExactlyOnceWith(app.id, "workspace:test-a", `purge-${app.id}`, true);
     await vi.waitFor(() => expect(gone.mock.calls.length > 0 || !!button("Check installation", dialog() ?? root)).toBe(true));
@@ -151,7 +154,7 @@ it.each(["empty response", "generic success", "other app", "other workspace", "o
     expect(dialog()?.textContent).toContain("Mini could not confirm this removal.");
     expect(confirm.disabled).toBe(true);
     await act(() => confirm.click());
-    await act(() => button("Check installation", dialog()!)!.click());
+    await act(() => press("Check installation", theDialog()).click());
     expect(read).toHaveBeenCalledTimes(2);
     expect(guarded).toHaveBeenCalledTimes(1);
     expect(legacy).not.toHaveBeenCalled();
@@ -167,8 +170,8 @@ it("confirms the exact reviewed Delete data receipt", async () => {
   const gone = vi.fn(), toast = vi.fn();
   await mount(app.id, gone, toast);
   await openReview();
-  await act(() => dialog()!.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]!.click());
-  await act(() => button("Uninstall", dialog()!)!.click());
+  await act(() => theDialog().querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]!.click());
+  await act(() => press("Uninstall", theDialog()).click());
   expect(guarded).toHaveBeenCalledExactlyOnceWith(app.id, "workspace:test-a", `purge-${app.id}`, true);
   await vi.waitFor(() => expect(gone).toHaveBeenCalledTimes(1));
   expect(toast).toHaveBeenCalledExactlyOnceWith("First fixture and its data were removed");
@@ -232,7 +235,7 @@ it.skipIf(!process.env.MINI_P380_BASE)("keeps replacement data when the real Hos
   const gone = vi.fn();
   await mount(id, gone);
   await openReview();
-  await act(() => dialog()!.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]!.click());
+  await act(() => theDialog().querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]!.click());
 
   // The fixture owner replaces the reviewed package with its identical archive while the dialog stays open.
   expect((await call("DELETE", `${appPath}?scope=user`)).status).toBe(200);
@@ -241,16 +244,16 @@ it.skipIf(!process.env.MINI_P380_BASE)("keeps replacement data when the real Hos
   expect(replacement.sha256).toBe(initial.sha256);
   await storage("set", "a replacement fixture note");
 
-  await act(() => button("Uninstall", dialog()!)!.click());
-  await vi.waitFor(() => expect(button("Check installation", dialog()!)).toBeDefined());
+  await act(() => press("Uninstall", theDialog()).click());
+  await vi.waitFor(() => expect(button("Check installation", theDialog())).toBeDefined());
   expect(writes).toEqual([{ path: guardedPath, purge: true, status: 409 }]);
   expect((await storage("get")).value).toBe("a replacement fixture note");
   expect(gone).not.toHaveBeenCalled();
-  await act(() => button("Check installation", dialog()!)!.click());
+  await act(() => press("Check installation", theDialog()).click());
   await vi.waitFor(() => expect(button("Uninstall")?.disabled).toBe(false));
   expect(writes).toHaveLength(1);
   await openReview();
-  await act(() => button("Uninstall", dialog()!)!.click());
+  await act(() => press("Uninstall", theDialog()).click());
   await vi.waitFor(() => expect(gone).toHaveBeenCalledTimes(1));
   expect(writes).toEqual([{ path: guardedPath, purge: true, status: 409 }, { path: guardedPath, purge: false, status: 200 }]);
   expect((await call("GET", appPath)).status).toBe(404);
@@ -293,7 +296,7 @@ it.skipIf(!process.env.MINI_P381_OLDER_HOST)("keeps a real older Host's installe
     await mount(id);
     await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("Legacy fixture"));
     expect(root.textContent).toContain("This Host did not provide a removal review");
-    await act(() => button("Uninstall")!.click());
+    await act(() => press("Uninstall").click());
     expect(dialog()).toBeNull();
     expect(legacy).not.toHaveBeenCalled();
     expect(guarded).not.toHaveBeenCalled();

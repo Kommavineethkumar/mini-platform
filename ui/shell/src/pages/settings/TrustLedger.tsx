@@ -356,7 +356,9 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   const heldLines = useRef<TrustLine[] | undefined>(undefined);
   const all = useMemo(() => {
     const every = trust.data ? hostLedgerLines(trust.data.lines, now, orgNameOf) : ledgerLines(rules, struck, now, orgNameOf);
-    return (heldLines.current = keepHeld(heldLines.current, forApp ? appLedgerLines(every, forApp) : every));
+    const kept = keepHeld(heldLines.current, forApp ? appLedgerLines(every, forApp) : every);
+    heldLines.current = kept;
+    return kept;
   }, [trust.data, rules, struck, forAppKey]);
   // Last used needs the host's counts; an older host's lines built from rules have none, so its ledger keeps Ends soonest.
   const sortBy: LedgerSort = sort === "used" && !fromHost ? "expiry" : sort;
@@ -1046,6 +1048,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
             )
             : <div class="muted" style={{ padding: "var(--sp-3) 0" }}>{query ? "Nothing matches." : "No blocks."}</div>
       ) : (
+        // biome-ignore lint/a11y/noStaticElementInteractions: the box only hears focus and Tab bubbling up from its rows; any role would add a node to the accessibility tree.
         <div class="tl-groups" onFocusIn={allDrawn ? undefined : enterList} onKeyDown={allDrawn ? undefined : tabInList}>
           {drawnGroups.map((g) => (
             <section key={g.who} aria-label={g.who}>
