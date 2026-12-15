@@ -27,6 +27,10 @@ describe("parseRange", () => {
   });
   it.each(["7-3", "0-2", "3-11", "11", "abc", "", "   ", "3-", "-3", "1-2-3", "1.5", "1,3", "1 2", "٣–0", "٣foo٧", "99999999999999999999"])(
     "gives null for %j", (t) => { expect(r(t)).toBeNull(); });
+  it("accepts pasted nonbreaking spacing around a page range, not within or beyond it", () => {
+    expect(r("\u00a02\u202f–\u00a04\u202f")).toEqual({ from: 2, to: 4 });
+    for (const invalid of ["1\u00a00", "2\n–4", "2\u00a0–11", "2–3\u202f,5"]) expect(r(invalid)).toBeNull();
+  });
   it("gives null for any text when there are no pages", () => {
     expect(r("1", 0)).toBeNull();
     expect(r("1-1", 0)).toBeNull();

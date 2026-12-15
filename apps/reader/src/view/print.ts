@@ -8,7 +8,8 @@ export const PRINT_DPI = 150, PRINT_WARN_PAGES = 100, PRINT_CHECK_MS = 1500;
 const LOCAL_PAGE_DIGITS = /[\u0660-\u0669\u06f0-\u06f9\u0966-\u096f\uff10-\uff19]/g;
 const PAGE_ZEROES = [0x660, 0x6f0, 0x966, 0xff10];
 const DASH = "[-–—−]";
-const RANGE = new RegExp(`^[ \\t]*([0-9]+)(?:[ \\t]*${DASH}[ \\t]*([0-9]+))?[ \\t]*$`);
+const HORIZONTAL = "[ \\t\\u00a0\\u202f]*";
+const RANGE = new RegExp(`^${HORIZONTAL}([0-9]+)(?:${HORIZONTAL}${DASH}${HORIZONTAL}([0-9]+))?${HORIZONTAL}$`);
 
 /** One page ("5") or two joined by a dash ("3-7", also en dash, em dash, minus sign), in 1..pages; null for anything else. */
 export function parseRange(text: string, pages: number): { from: number; to: number } | null {

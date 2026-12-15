@@ -123,6 +123,15 @@ describe("PrintDialog: choosing", () => {
     expect(onPrint).toHaveBeenCalledWith(want);
   });
 
+  it.each(["\u00a0", "\u202f"])("selects the exact pasted page range before deliberate Print (%j)", async spacing => {
+    await type([spacing, "2", spacing, "–", spacing, "4", spacing].join(""));
+    expect(onPrint).not.toHaveBeenCalled();
+    expect(printBtn().disabled).toBe(false);
+    expect(dialog().querySelector('[role="alert"]')).toBeNull();
+    await click(printBtn());
+    expect(onPrint).toHaveBeenCalledExactlyOnceWith([2, 3, 4]);
+  });
+
   it.each(["7-3", "0-2", "3-11", "abc"])("an invalid range %j shows the error and disables Print", async (t) => {
     await type(t);
     expect(text()).toContain("Enter a page or a range like 3-7, from 1 to 10.");
