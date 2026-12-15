@@ -18,6 +18,7 @@ import { canPair, pairApps, pairTarget, pairViews, paneItemFor } from "../../sta
 import type { ViewItem } from "../../state/layout";
 import { entries } from "../../state/sidebar";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
+import { toolbarStates } from "../../state/toolbar";
 import { sidebarCommand } from "./commands";
 
 export const SIDEBAR_DRAG = "sidebar:";
@@ -531,12 +532,19 @@ export function pairTabs(src: SbEntry, target: SbEntry): boolean {
 }
 const findIn = (id: string) => layout.value.items.some((i) => i.id === id);
 
-/** The tab the focused Browser pane shows, when it is not `e` (a tab row's menu offers to split `e` with it). */
-export function frontTab(e: SbEntry): SbEntry | null {
+/** The live menu row and the different tab shown by the focused Browser pane, for the "Split with" menu item. */
+export function pairMenuTabs(e: SbEntry): { source: SbEntry; target: SbEntry } | null {
   const f = focused.value;
-  if (!f || f.appId !== BROWSER_APP || !isBrowserTab(e)) return null;
-  const t = entries.value.find((x) => isBrowserTab(x) && x.ownerInstance === f.id && x.state?.active);
-  return t && keyOf(t) !== keyOf(e) ? t : null;
+  if (!f || f.appId !== BROWSER_APP || !isBrowserTab(e) || e.private) return null;
+  const rows = entries.value;
+  const source = rows.find((x) => keyOf(x) === keyOf(e) && x.ownerInstance === e.ownerInstance);
+  if (!source || !isBrowserTab(source) || source.private) return null;
+  // Another Browser pane can publish the whole sidebar last. Prefer this pane's own tab over the shared active bit.
+  const bar = toolbarStates.value[f.id];
+  if (bar?.private || bar?.tabId === null) return null;
+  const tabId = bar?.tabId;
+  const target = rows.find((x) => isBrowserTab(x) && !x.private && x.ownerInstance === f.id && (tabId === undefined ? x.state?.active : x.id === tabId));
+  return target && keyOf(target) !== keyOf(source) ? { source, target } : null;
 }
 
 /** A tab held over an app button: only the Agent's takes it. */

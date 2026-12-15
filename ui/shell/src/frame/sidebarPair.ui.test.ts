@@ -483,6 +483,72 @@ describe("Pair from the keyboard: the menus", () => {
     expect(document.body.textContent).not.toContain("Side by side with");
   });
 
+  const pairMenuTab = (id: string, ownerInstance: string, active: boolean): SbEntry => ({ appId: BROWSER, id, kind: "tab", title: id, ownerInstance, state: { active } });
+  function pairMenuToolbar(raw: unknown) {
+    const parsed = parseToolbarState(raw);
+    if (!parsed) throw new Error("Invalid Pair menu fixture toolbar");
+    return parsed;
+  }
+  function tabMenu(rows: SbEntry[], toolbar: unknown) {
+    labPair.value = true;
+    layout.value = { mode: 2, items: [item(BROWSER, "br1"), item(BROWSER, "br2")] } as ShellLayout;
+    focusedId.value = "br2";
+    const a = pairMenuTab("A", "br1", true);
+    sidebarEntries.value = [a, ...rows];
+    toolbarStates.value = { br2: pairMenuToolbar(toolbar) };
+    root = document.createElement("div"); document.body.appendChild(root);
+    const onClose = vi.fn();
+    act(() => render(h(EntryMenu, { m: { e: a, x: 0, y: 0 }, onClose, onSnooze: vi.fn() }), root));
+    return onClose;
+  }
+
+  it("the tab menu splits with the focused Browser pane's shown tab, not a stale sidebar active bit", () => {
+    const onClose = tabMenu([pairMenuTab("B", "br2", true), pairMenuTab("C", "br2", false)], { v: 1, tabId: "C" });
+    expect(document.body.textContent).toContain("Split with C");
+    expect(menuItem("Split with B")).toBeUndefined();
+    // The same source tab can publish a new title while its menu is open.
+    act(() => { sidebarEntries.value = sidebarEntries.value.map((e) => e.id === "A" ? { ...e, title: "A updated" } : e); });
+    act(() => { menuItem("Split with C")?.click(); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(columns(layout.value).map((c) => c.id)).toEqual(["br1", "br2"]);
+    expect(layout.value.items).toHaveLength(2);
+    expect(sidebarCommand).toHaveBeenCalledTimes(2);
+    expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "C", ownerInstance: "br2" }), "activate");
+    expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "A", ownerInstance: "br1", title: "A updated" }), "activate");
+  });
+
+  it.each([
+    ["has no tab", { v: 1, tabId: null }],
+    ["names a tab that only belongs to another pane", { v: 1, tabId: "C" }],
+    ["withholds its tab identity", { v: 1, private: true }],
+  ])("the tab menu offers no split when the focused toolbar %s", (_label, toolbar) => {
+    tabMenu([pairMenuTab("B", "br2", true), pairMenuTab("C", "br1", true)], toolbar);
+    expect(menuItem("Open")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("Split with");
+    expect(sidebarCommand).not.toHaveBeenCalled();
+  });
+
+  it.each(["private", "redacted"] as const)("the tab menu excludes a %s target even with a matching active bit", (marker) => {
+    tabMenu([{ ...pairMenuTab("B", "br2", true), [marker]: true }], { v: 1 });
+    expect(menuItem("Open")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("Split with");
+    expect(sidebarCommand).not.toHaveBeenCalled();
+  });
+
+  it("a stale menu action does not retarget, and the open menu updates to the actual new tab", () => {
+    const onClose = tabMenu([pairMenuTab("B", "br2", true), pairMenuTab("C", "br2", false)], { v: 1, tabId: "B" });
+    const stale = menuItem("Split with B");
+    expect(stale).toBeTruthy();
+    act(() => {
+      toolbarStates.value = { br2: pairMenuToolbar({ v: 1, tabId: "C" }) };
+      stale?.click();
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(sidebarCommand).not.toHaveBeenCalled();
+    expect(menuItem("Split with B")).toBeUndefined();
+    expect(menuItem("Split with C")).toBeTruthy();
+  });
+
   it("a tab's menu splits it with the tab in front and hands it to the Agent; never a private tab", () => {
     labPair.value = true;
     layout.value = { mode: 1, items: [item(BROWSER, "br1")] } as ShellLayout; focusedId.value = "br1";
