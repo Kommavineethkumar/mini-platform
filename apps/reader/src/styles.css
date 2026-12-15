@@ -149,8 +149,9 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .pop.more button:disabled { opacity: .4; }
 /* A menu's checked items (the zoom menu's fit) carry the kit's check icon at the end of the row. */
 .pop.more .tick { display: inline-flex; margin-left: auto; }
-/* Separators between a menu's groups (the zoom menu's fits and its sizes). */
-.pop.more [role="separator"] { height: 1px; margin: var(--sp-1) var(--sp-15); background: var(--hair); }
+/* Separators between a menu's groups (the zoom menu's fits and its sizes, the More menu's groups). An <hr> is a
+   separator to assistive tech, and never a stop for the arrow keys. */
+.pop.more hr { height: 1px; margin: var(--sp-1) var(--sp-15); border: 0; background: var(--hair); }
 .pop-sec { display: flex; gap: var(--sp-15); }
 .pop-sec.col { flex-direction: column; }
 .pop-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-25); font-size: var(--fs-body); min-height: 28px; }

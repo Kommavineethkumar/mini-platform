@@ -127,6 +127,11 @@ export function App() {
   const menuVisit = useRef(0);
   const reviewedMenuVisit = menuVisit.current;
   const setPopover = (next: typeof popover) => { menuVisit.current++; renderPopover(next); };
+  // The More menu's fold: shut each time the menu closes, and when opened it moves focus to its first row (Print).
+  const [moreAll, setMoreAll] = useState(false);
+  const moreFirst = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (popover !== "more") setMoreAll(false); }, [popover]);
+  useEffect(() => { if (moreAll) moreFirst.current?.focus(); }, [moreAll]);
   // The bar's percent as PageScroller last measured it (box.scale / CSS_PER_PT), tagged with the document generation it was
   // measured in. Display only: the zoom itself lives in prefs.
   const [measuredZoom, setMeasuredZoom] = useState<{ gen: number; zoom: number } | null>(null);
@@ -1126,7 +1131,7 @@ export function App() {
       }
     }
   };
-  // "Save PDF to Notes" and "Kept about this PDF": Notes' own views, for a workspace PDF (a picked file has no path to name).
+  // "Save PDF to Notes" and "Notes about this PDF": Notes' own views, for a workspace PDF (a picked file has no path to name).
   const openInNotes = (target: { app: string; view: string; slot: "pane" | "sidebar-panel"; params: Record<string, unknown> } | null) => {
     if (!target || !currentMenuPage()) return;
     setPopover("");
@@ -1380,28 +1385,39 @@ export function App() {
           <button type="button" role="menuitem" onClick={() => { setPopover(""); fileInput.current?.click(); }}><Icon name="folder" size={14} />Open file…</button>
           <button type="button" role="menuitem" disabled={!model || sendingToAgent} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
           <button type="button" role="menuitem" disabled={!model || savingToNotes} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {notesHasSelection ? "selection" : "page"} to Notes</button>
-          {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(documentCapture({ title: s.title, path: s.path, page: s.page }))}><Icon name="bookmark" size={14} />Save PDF to Notes</button>}
-          {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(keptAboutView({ title: s.title, path: s.path, page: s.page }))}><Icon name="note" size={14} />Kept about this PDF</button>}
           <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
-          {places.pinStatus === "checking" && <button type="button" role="menuitem" disabled><Icon name="pin" size={14} />Checking saved places…</button>}
-          {places.pinStatus === "unavailable" && <button type="button" role="menuitem" onClick={() => void places.retryPins()}>
-            <Icon name="refresh" size={14} />Retry reading saved places
-          </button>}
-          {places.canPin && <button type="button" role="menuitem" onClick={() => changePlaceFromMenu(places.togglePin)}><Icon name="pin" size={14} />{places.pinned ? "Unpin from the sidebar" : "Pin to the sidebar"}</button>}
-          {places.canPin && places.pinned && <button type="button" role="menuitem" onClick={() => changePlaceFromMenu(places.rememberSpot)}><Icon name="bookmark" size={14} />Remember this spot</button>}
-          {places.canAddPlace && <button type="button" role="menuitem" onClick={() => changePlaceFromMenu(places.addPlace)}><Icon name="bookmark" size={14} />Keep another place here</button>}
-          {view === "page" && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("present")} onClick={() => present("more")}><Icon name="play" size={14} />Present</button>}
-          <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("properties")} onClick={openProperties}><Icon name="info" size={14} />Properties</button>
-          <button type="button" role="menuitem" disabled={!ready} aria-keyshortcuts={ariaKeys("print")} onClick={openPrint}><Icon name="file" size={14} />Print</button>
-          <button type="button" role="menuitem" disabled={copy.preparing !== null} onClick={() => {
-            if (menuVisit.current === reviewedMenuVisit && s.generation === session.state.generation) saveACopy();
-          }}><Icon name="download" size={14} />{copy.preparing !== null ? "Preparing copy…" : "Save a copy"}</button>
-          <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("shortcuts")} onClick={openShortcuts}><Icon name="keyboard" size={14} />Keyboard shortcuts</button>
           <button type="button" role="menuitem" onClick={() => {
             if (menuVisit.current !== reviewedMenuVisit) return;
             setPopover("");
             openReviewTools("document", () => session.state.generation === s.generation && commentsContextVisit.current === reviewToolbarContextVisit);
           }}><Icon name="send" size={14} />{activeReview ? "Review comments" : "Share for review…"}</button>
+          <button type="button" role="menuitem" disabled={copy.preparing !== null} onClick={() => {
+            if (menuVisit.current === reviewedMenuVisit && s.generation === session.state.generation) saveACopy();
+          }}><Icon name="download" size={14} />{copy.preparing !== null ? "Preparing copy…" : "Save a copy"}</button>
+          {places.pinStatus === "unavailable" && <button type="button" role="menuitem" onClick={() => void places.retryPins()}>
+            <Icon name="refresh" size={14} />Retry reading saved places
+          </button>}
+          {/* The rest of the menu folds behind More…, which shows it in place and moves focus to its first row; the fold
+              closes again with the menu. */}
+          {moreAll ? (
+            <>
+              <hr />
+              <button type="button" role="menuitem" ref={moreFirst} disabled={!ready} aria-keyshortcuts={ariaKeys("print")} onClick={openPrint}><Icon name="file" size={14} />Print</button>
+              {view === "page" && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("present")} onClick={() => present("more")}><Icon name="play" size={14} />Present</button>}
+              {(places.pinStatus === "checking" || places.canPin || places.canAddPlace) && <hr />}
+              {places.pinStatus === "checking" && <button type="button" role="menuitem" disabled><Icon name="pin" size={14} />Checking saved places…</button>}
+              {places.canPin && <button type="button" role="menuitem" onClick={() => changePlaceFromMenu(places.togglePin)}><Icon name="pin" size={14} />{places.pinned ? "Unpin from the sidebar" : "Pin to the sidebar"}</button>}
+              {places.canPin && places.pinned && <button type="button" role="menuitem" onClick={() => changePlaceFromMenu(places.rememberSpot)}><Icon name="bookmark" size={14} />Remember this spot</button>}
+              {places.canAddPlace && <button type="button" role="menuitem" onClick={() => changePlaceFromMenu(places.addPlace)}><Icon name="bookmark" size={14} />Keep another place in this PDF</button>}
+              {s.path && <hr />}
+              {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(documentCapture({ title: s.title, path: s.path, page: s.page }))}><Icon name="bookmark" size={14} />Save PDF to Notes</button>}
+              {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(keptAboutView({ title: s.title, path: s.path, page: s.page }))}><Icon name="note" size={14} />Notes about this PDF</button>}
+              <hr />
+              <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("properties")} onClick={openProperties}><Icon name="info" size={14} />Properties</button>
+              <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("shortcuts")} onClick={openShortcuts}><Icon name="keyboard" size={14} />Keyboard shortcuts</button>
+            </>
+          ) : <button type="button" role="menuitem" aria-expanded={false} onClick={() => setMoreAll(true)}><Icon name="more" size={14} />More…</button>}
+          <hr />
           <button type="button" role="menuitem" onClick={event => {
             if (menuVisit.current !== reviewedMenuVisit || s.generation !== session.state.generation) return;
             const ownsFocus = event.currentTarget.ownerDocument.activeElement === event.currentTarget;
@@ -1431,7 +1447,7 @@ export function App() {
               }} />
       )}
       {visibleReviewTools && (ReviewPanel ? (
-        <ReviewPanel client={activeReview && (review?.account !== mini.context?.account || review?.workspace !== mini.context?.workspace) ? null : reviewClient()} unavailable="Reviews need this workspace to be connected to a Portal, and Reader to be allowed to reach it (app settings). Reading PDFs works without either."
+        <ReviewPanel client={activeReview && (review?.account !== mini.context?.account || review?.workspace !== mini.context?.workspace) ? null : reviewClient()} unavailable="Reviews need this workspace to be connected to an organisation, and Reader to be allowed to reach it (app settings). Reading PDFs works without either."
           active={activeReview} page={s.page} commentRefresh={commentRefresh} earlierRevisions={earlierRevisions} matchingPage={{ forNote: matchingPage, go: gotoMatchingPage }}
           draftKv={mini.kv} draftWorkspace={mini.context?.workspace ?? undefined}
           isDraftScopeCurrent={(account, workspace) => mini.context?.account === account && mini.context?.workspace === workspace}

@@ -147,10 +147,11 @@ run('present', async ({ page, openDoc, until, zoomMenu, viewMenu, rectOf, goto, 
   // ---- 5. the More menu ------------------------------------------------------------------------------------------------------
   await page.evaluate(() => document.activeElement?.blur());
   await openMore();
+  await page.click('[role="menu"][aria-label="More"] [role="menuitem"]:text-is("More…")');
   const list = await stops();
   assert.equal(list[0], 'Open file…', '5: the first stop is unchanged');
   assert.equal(list.at(-1), 'Close PDF', '5: the last stop is unchanged');
-  assert.equal(list[list.indexOf('Properties') - 1], 'Present', '5: Present sits directly before Properties');
+  assert.equal(list[list.indexOf('Present') - 1], 'Print', '5: Present sits directly after Print, behind More…');
   assert.equal(await page.evaluate(() => [...document.querySelectorAll('[role="menuitem"]')].find((e) => e.textContent.trim() === 'Present').getAttribute('aria-keyshortcuts')), 'Shift+P', '5: Present names its key');
   await page.evaluate(() => [...document.querySelectorAll('[role="menuitem"]')].find((e) => e.textContent.trim() === 'Present').click());
   await until('5: the presentation to open from the menu', (s) => !!document.querySelector(s), PRESENT);

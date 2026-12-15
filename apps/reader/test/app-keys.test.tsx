@@ -2022,8 +2022,18 @@ describe("the Keyboard shortcuts sheet in the App (APP-READER-12)", () => {
     } finally { other.remove(); }
   });
 
-  it("More → Keyboard shortcuts opens it, and the query starts empty each time it opens", async () => {
+  it("More → More… → Keyboard shortcuts opens it, and the query starts empty each time it opens", async () => {
     await act(async () => { more().click(); });
+    const rows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More"] [role="menuitem"]')];
+    // At rest the sheet's row is folded behind More…, which shows it in place and moves focus to the first revealed row.
+    expect(rows().some((b) => b.textContent === "Keyboard shortcuts")).toBe(false);
+    expect(rows().length).toBeLessThanOrEqual(8);
+    expect(rows().at(0)?.textContent).toBe("Open file…");
+    expect(rows().at(-1)?.textContent).toBe("Close PDF");
+    const fold = rows().find((b) => b.textContent === "More…");
+    expect(fold?.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => { fold?.click(); });
+    expect(document.activeElement?.textContent).toBe("Print");
     const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More"] [role="menuitem"]')].find((b) => b.textContent === "Keyboard shortcuts");
     expect(item?.getAttribute("aria-keyshortcuts")).toBe("?");
     await act(async () => { item?.click(); });

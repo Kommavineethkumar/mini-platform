@@ -202,7 +202,7 @@ function ZoomMenu({ prefs, pick }: { prefs: Prefs; pick: (patch: Partial<Prefs>)
       {FITS.map(({ fit, label }) => (
         <button type="button" role="menuitemradio" key={fit} aria-checked={prefs.fit === fit && prefs.zoom === 1} onClick={() => pick({ fit, zoom: 1 })}>{label}<Tick on={prefs.fit === fit && prefs.zoom === 1} /></button>
       ))}
-      <div role="separator" />
+      <hr />
       {sizes ? ZOOM_STEPS.map((zoom, i) => (
         // Plain items, not radios: 100% is the same state as "Actual size", and a radio group holds one checked item.
         <button type="button" role="menuitem" key={zoom} ref={i === 0 ? first : undefined} onClick={() => pick({ fit: "actual", zoom })}>{`${zoom * 100}%`}</button>

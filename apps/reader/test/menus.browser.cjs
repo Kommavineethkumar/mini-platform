@@ -123,7 +123,7 @@ run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, v
   await close('Zoom');
   await open('More');
   const more = await stops('More');
-  assert.ok(more.length >= 3 && more[0] === 'Open file…' && more.at(-1) === 'Close PDF', `D2: the More menu's stops ${JSON.stringify(more)}`);
+  assert.ok(more.length >= 3 && more.length <= 8 && more[0] === 'Open file…' && more.at(-1) === 'Close PDF' && more.includes('More…'), `D2: the More menu's stops at rest ${JSON.stringify(more)}`);
   await walks('D2', 'More', more, more[0]);
   await close('More');
 
@@ -207,6 +207,7 @@ run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, v
   };
   const openProperties = async (what) => {
     await open('More');
+    await page.click('[role="menu"][aria-label="More"] [role="menuitem"]:text-is("More…")');
     await page.click('[role="menu"][aria-label="More"] [role="menuitem"]:text-is("Properties")');
     await until(`${what}: the Properties sheet to open with focus inside it`, (s) => !!document.querySelector(s)?.contains(document.activeElement), SHEET);
     assert.equal(await isOpen('More'), false, `${what}: picking Properties closes the More menu`);
@@ -253,7 +254,7 @@ run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, v
     await page.click(OPENER.More);
     const item = '[role="menu"][aria-label="More"] [role="menuitem"]:text-is("Save a copy")';
     const items = await page.evaluate(() => [...document.querySelectorAll('[role="menu"][aria-label="More"] [role="menuitem"]')].map((e) => e.textContent.trim()));
-    assert.equal(items[items.indexOf('Print') + 1], 'Save a copy', `D9: "Save a copy" sits right after "Print" ${JSON.stringify(items)}`);
+    assert.equal(items[items.indexOf('More…') - 1], 'Save a copy', `D9: "Save a copy" is the last row before "More…" ${JSON.stringify(items)}`);
     const [download] = await Promise.all([page.waitForEvent('download'), page.click(item)]);
     assert.equal(await isOpen('More'), false, 'D9: picking Save a copy closes the More menu');
     assert.equal(download.suggestedFilename(), 'viewer.pdf', 'D9: the copy is offered under the document\'s file name');
@@ -363,8 +364,10 @@ run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, v
 
     // More → Keyboard shortcuts: the menu closes, and closing the sheet hands focus back to More.
     await open('More');
+    await page.click('[role="menu"][aria-label="More"] [role="menuitem"]:text-is("More…")');
+    await until('D11: More… to move focus to Print', () => document.activeElement?.textContent.trim() === 'Print');
     const items = await stops('More');
-    assert.equal(items[items.indexOf('Save a copy') + 1], 'Keyboard shortcuts', `D11: "Keyboard shortcuts" sits right after "Save a copy" ${JSON.stringify(items)}`);
+    assert.equal(items[items.indexOf('Close PDF') - 1], 'Keyboard shortcuts', `D11: "Keyboard shortcuts" is the last row before "Close PDF" ${JSON.stringify(items)}`);
     await page.click('[role="menu"][aria-label="More"] [role="menuitem"]:text-is("Keyboard shortcuts")');
     await toShortcuts('D11, More → Keyboard shortcuts');
     assert.equal(await isOpen('More'), false, 'D11: opening the sheet closes the More menu');
@@ -424,6 +427,7 @@ run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, v
       .catch(async (e) => { throw new Error(`${e.message} (open: ${JSON.stringify(await dialogs())})`); });
     const moreItem = async (label) => {
       await page.click(OPENER.More);
+      await page.click('[role="menu"][aria-label="More"] [role="menuitem"]:text-is("More…")');
       await page.click(`[role="menu"][aria-label="More"] [role="menuitem"]:text-is("${label}")`);
     };
     // The fitted zoom follows the window ("Zoom 135%" at 1920 px) and refits a moment after a resize, so D12 waits for

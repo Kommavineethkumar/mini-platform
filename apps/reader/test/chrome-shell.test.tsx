@@ -295,7 +295,7 @@ describe("arrow keys in the bar's menus", () => {
           <button type="button" role="menuitem" disabled>Gone</button>
           <button type="button" role="menuitem">A</button>
           <button type="button" role="menuitem" aria-disabled="true">Muted</button>
-          <div role="separator" />
+          <hr />
           <button type="button" role="menuitem">B</button>
           <button type="button" role="menuitem" disabled>Last off</button>
         </Menu>, host);

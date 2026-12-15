@@ -117,7 +117,12 @@ async function open(path: string) {
   await vi.waitFor(() => expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("ready"), { timeout: 10_000 });
   await flush();
 }
-const more = async () => { await act(async () => { must(host.querySelector<HTMLButtonElement>('button[aria-label="More"]')).click(); }); };
+// Opens the More menu and its More… fold, where the place and Notes rows live.
+const more = async () => {
+  await act(async () => { must(host.querySelector<HTMLButtonElement>('button[aria-label="More"]')).click(); });
+  const fold = [...host.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find((b) => b.textContent === "More…");
+  if (fold) await act(async () => { fold.click(); });
+};
 const item = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes(text));
 /** Wait for the open PDF's text to be read (Copy citation needs it), so a kept spot carries its page's words. */
 const textRead = async () => { await more(); await vi.waitFor(() => expect(item("Copy citation")?.disabled).toBe(false), { timeout: 10_000 }); };
@@ -181,7 +186,7 @@ it.each(["More", "sidebar"])("does not claim to remember a spot when another Rea
   expect(fx.toasts).toContainEqual(expect.stringContaining("Mini will bring you back to page 4"));
 }, 30_000);
 
-it.each(["Pin to the sidebar", "Unpin from the sidebar", "Remember this spot", "Keep another place here"])(
+it.each(["Pin to the sidebar", "Unpin from the sidebar", "Remember this spot", "Keep another place in this PDF"])(
   "does not change a PDF place from a dismissed Reader menu: %s", async label => {
     await open("papers/paper.pdf");
     await textRead();
@@ -513,15 +518,15 @@ it("opens a pinned PDF from its row, marks one that left the folder, and gives t
 
 it("keeps more places in one PDF, each its own way back, and forgetting one or unpinning can be undone", async () => {
   await open("papers/paper.pdf");
-  expect(item("Keep another place here")).toBeUndefined(); // only once the PDF is pinned with a spot
+  expect(item("Keep another place in this PDF")).toBeUndefined(); // only once the PDF is pinned with a spot
   stub.at = { page: 2, y: 0.25 };
   await press("Pin to the sidebar");
   // A second place on the same page as the first is refused with why; further down it is another place.
-  await press("Keep another place here");
+  await press("Keep another place in this PDF");
   expect(must(kept()?.pins[0]).spot).toMatchObject({ page: 2 });
   expect((must(kept()?.pins[0]) as { more?: unknown[] }).more).toBeUndefined();
   stub.at = { page: 4, y: 0.6 };
-  await press("Keep another place here");
+  await press("Keep another place in this PDF");
   expect(fx.toasts.at(-1)).toMatch(/^Mini will bring you back here too, as .*, page 4$/);
   let actions = must(lastRows()[0]).actions;
   const back = must(actions.find((a) => a.id.startsWith("place:")));
@@ -564,7 +569,7 @@ it("does not open a different PDF from an obsolete named place", async () => {
   stub.at = { page:2, y:0.25 };
   await press("Pin to the sidebar");
   stub.at = { page:4, y:0.6 };
-  await press("Keep another place here");
+  await press("Keep another place in this PDF");
   const oldAction = must(must(lastRows()[0]).actions.find(a => a.id.startsWith("place:"))).id;
   await open("other.pdf");
   expect(await command("action", { id:"papers/paper.pdf", action:`forgetPlace:${oldAction.slice(6)}` })).toEqual({done:true});
