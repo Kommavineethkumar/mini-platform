@@ -686,7 +686,8 @@ body { overscroll-behavior: none; }
   :root .shell .panes > .pane[data-plane] > .pbody { background: transparent; }
   :root .shell .panes > .pane[data-plane]:not([data-bare]) > .phead { background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
   /* `inherit` makes the frame's colour scheme the shell's, so the agent document's own transparent canvas is not given an opaque backdrop. */
-  .fl-host[data-plane] > iframe { background: transparent; color-scheme: inherit; }
+  .fl-host[data-plane], .fl-host[data-plane] > iframe { background: transparent; }
+  .fl-host[data-plane] > iframe { color-scheme: inherit; }
   :root .shell .panes:has(> .pane[data-plane]) > .pane[data-plane-edge] { border-top-right-radius: var(--pane-r); border-bottom-right-radius: var(--pane-r); }
   .shell .panes:has(> .pane[data-plane]) > .grip.v[data-plane-grip]:not(:hover, :focus-visible, .on)::before { background: transparent; }
   /* The top bar runs over both the card and the panel, so with the panel on the plane the card starts under the bar: no page-
