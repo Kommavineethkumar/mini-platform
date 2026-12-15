@@ -1,4 +1,4 @@
-// The Environment switcher (inside the "Switch workspace" popover) and the badge a window bound to a remote environment
+// The Environment switcher (inside the account menu, behind its "Environment: <name>…" row) and the badge a window bound to a remote environment
 // shows. Names, addresses and error messages come from another computer: they are only ever rendered as text nodes.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Field, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
@@ -106,7 +106,8 @@ function EnvRow({ env, error, busy, onChoose, onRemove }: {
   );
 }
 
-export function EnvironmentList({ onClose }: { onClose: () => void }) {
+/** `sep`: the separator under the group, for a menu that carries on below it (the account menu ends with Sign out or nothing). */
+export function EnvironmentList({ onClose, sep = true }: { onClose: () => void; sep?: boolean }) {
   const available = environmentsAvailable.value;
   const [adding, setAdding] = useState<number | null>(null);
   const addRevision = useRef(0);
@@ -187,7 +188,7 @@ export function EnvironmentList({ onClose }: { onClose: () => void }) {
           </>
         )}
       </fieldset>
-      <MenuSep />
+      {sep && <MenuSep />}
       {menuEnv && rowMenu && (
         <Popover x={rowMenu.x} y={rowMenu.y} width={180} onClose={() => setRowMenu(null)} label="Environment actions">
           <MenuItem danger disabled={menuEnv.id === current.value.id} onClick={() => askRemove(menuEnv)}>Remove</MenuItem>
@@ -202,13 +203,19 @@ export function EnvironmentBadge({ rail }: { rail?: boolean }) {
   if (now.kind === "local") return null;
   const link = currentLink.value;
   const last = lastConnectedNote(link, currentView.value?.lastConnectedAt);
+  if (rail) {
+    // The 68px rail has room for a state dot only (docs/dev/SIMPLE_FIRST.md): the words ride in its name and tooltip, and the
+    // account menu's Environment row says them in full. Red when the person has to act (pair again, update, free the port).
+    const words = [now.name, linkLabel(link), link.state === "revoked" ? "Pair this Mini again to reconnect." : link.state === "mismatch" ? link.message : "", last ?? ""].filter(Boolean).join(" · ");
+    const needs = link.state === "revoked" || link.state === "mismatch" || link.state === "port-in-use";
+    return <span class="quiet-dot env-dot" data-state={link.state} data-tone={needs ? "needs" : undefined} role="status" data-testid="environment-badge" aria-label={`Environment: ${words}`} title={words} />;
+  }
   return (
-    <div class={`sb-env${rail ? " rail" : ""}`} data-state={link.state} role="status" data-testid="environment-badge"
-      title={rail ? [now.name, linkLabel(link), link.state === "revoked" ? "Pair this Mini again to reconnect." : link.state === "mismatch" ? link.message : "", last ?? ""].filter(Boolean).join(" · ") : undefined}>
+    <div class="sb-env" data-state={link.state} role="status" data-testid="environment-badge">
       <span class="sb-env-line"><span class="sb-env-name">{now.name}</span><span class="sb-env-state">{linkLabel(link)}</span></span>
-      {!rail && link.state === "revoked" && <span class="sb-env-note">Pair this Mini again to reconnect.</span>}
-      {!rail && link.state === "mismatch" && <span class="sb-env-note">{link.message}</span>}
-      {!rail && last && <span class="sb-env-note" data-testid="environment-last-connected">{last}</span>}
+      {link.state === "revoked" && <span class="sb-env-note">Pair this Mini again to reconnect.</span>}
+      {link.state === "mismatch" && <span class="sb-env-note">{link.message}</span>}
+      {last && <span class="sb-env-note" data-testid="environment-last-connected">{last}</span>}
     </div>
   );
 }

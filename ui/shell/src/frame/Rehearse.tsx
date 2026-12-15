@@ -161,7 +161,8 @@ function sceneFor(row: Element | null): Scene {
     window: { w: window.innerWidth, h: window.innerHeight },
     main: boxOf(document.querySelector("#main")),
     pane: boxOf(document.querySelector('.pane[data-focus="1"]') ?? document.querySelector(".pane")),
-    agentButton: boxOf(document.querySelector('.sb-foot [aria-label="Agent"]')),
+    // The top band's Agent button (its name says whether the panel is open); the sidebar footer keeps one only in "Sidebar only".
+    agentButton: boxOf(document.querySelector('[aria-label="Open agent panel"], [aria-label="Close agent panel"]')) ?? boxOf(document.querySelector('.sb-foot [aria-label="Agent"]')),
     from: from ? { x: from.x + from.w - 12, y: from.y + from.h / 2 } : { x: 24, y: window.innerHeight - 40 },
   };
 }

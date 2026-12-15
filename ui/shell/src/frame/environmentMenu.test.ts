@@ -246,9 +246,9 @@ describe("EnvironmentBadge", () => {
     expect(root.querySelector('[data-testid="environment-last-connected"]')?.textContent).toBe("Last connected at 1234.");
     act(() => { render(null, root); });
     mount(h(EnvironmentBadge, { rail: true }));
-    // The rail has no room for it: it rides in the tooltip.
+    // The rail has no room for it: it rides in the dot's tooltip.
     expect(root.querySelector('[data-testid="environment-last-connected"]')).toBeNull();
-    expect(root.querySelector<HTMLElement>(".sb-env")?.title).toContain("Last connected at 1234.");
+    expect(root.querySelector<HTMLElement>(".env-dot")?.title).toContain("Last connected at 1234.");
     act(() => { render(null, root); });
     mock.environments.value = [LOCAL, { ...remote("env_1", "Studio", { state: "connected" }), lastConnectedAt: 1234 }];
     mount(h(EnvironmentBadge, { rail: false }));
@@ -271,13 +271,20 @@ describe("EnvironmentBadge", () => {
     mock.environments.value = [LOCAL, remote("env_1", "Studio", { state: "revoked" })];
     act(() => { render(null, root); });
     mount(h(EnvironmentBadge, { rail: true }));
-    const revoked = root.querySelector<HTMLElement>(".sb-env") as HTMLElement;
+    // The 68px rail shows a state dot, red when the person has to act; the name, state and sentence ride in its name and tooltip.
+    expect(root.querySelector(".sb-env")).toBeNull();
+    const revoked = root.querySelector<HTMLElement>(".quiet-dot.env-dot") as HTMLElement;
     expect(revoked.dataset.state).toBe("revoked");
-    expect(revoked.classList.contains("rail")).toBe(true);
-    expect(revoked.textContent).toContain("pair again");
-    // The 68px rail has no room for the sentence: it rides in the tooltip, with the name and state.
-    expect(revoked.textContent).not.toContain("Pair this Mini again to reconnect.");
+    expect(revoked.dataset.tone).toBe("needs");
+    expect(revoked.getAttribute("role")).toBe("status");
+    expect(revoked.textContent).toBe("");
     expect(revoked.title).toBe("Studio · pair again · Pair this Mini again to reconnect.");
+    expect(revoked.getAttribute("aria-label")).toBe("Environment: Studio · pair again · Pair this Mini again to reconnect.");
+
+    mock.environments.value = [LOCAL, remote("env_1", "Studio", { state: "connected" })];
+    act(() => { render(null, root); });
+    mount(h(EnvironmentBadge, { rail: true }));
+    expect(must(root.querySelector<HTMLElement>(".env-dot")).dataset.tone).toBeUndefined();
 
     mock.environments.value = [LOCAL, remote("env_1", "Studio", { state: "mismatch", message: "Studio runs an older Mini." })];
     act(() => { render(null, root); });
