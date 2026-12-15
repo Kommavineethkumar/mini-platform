@@ -357,6 +357,42 @@ describe("what this run received (Prompt 35)", () => {
     await act(() => { [...root.querySelectorAll("button")].find((b) => b.textContent === "Review again")!.click(); });
     expect(c.reviewRunAgain).toHaveBeenCalledExactlyOnceWith(run);
   });
+  it("keeps one historical re-review pending, allows a fresh attempt and does not carry pending to a different run", async () => {
+    const c = controller();
+    const first = { id: "r1", conversationId: "c1" } as Run;
+    const next = { id: "r2", conversationId: "c1" } as Run;
+    const blocked: ConsumedContext = { ...consumed, sent: [], blocked: { problems: [{ id: "a", reason: "changed" }] } };
+    let finishFirst!: () => void;
+    let finishSecond!: () => void;
+    c.reviewRunAgain
+      .mockImplementationOnce(() => new Promise<void>((resolve) => { finishFirst = resolve; }))
+      .mockImplementationOnce(() => new Promise<void>((resolve) => { finishSecond = resolve; }));
+    const view = (run: Run) => render(<ConsumedContextView c={c as never} run={run} consumed={blocked} />, root);
+    const button = () => root.querySelector("button")!;
+    await act(() => view(first));
+    await act(() => { button().click(); button().click(); });
+    await act(() => view({ ...first }));
+    expect(c.reviewRunAgain).toHaveBeenCalledExactlyOnceWith(first);
+    expect(root.querySelector("[role='status']")?.textContent).toContain("Rebuilding this context review");
+    expect(button().disabled).toBe(true);
+    await act(() => button().click());
+    expect(c.reviewRunAgain).toHaveBeenCalledExactlyOnceWith(first);
+
+    await act(async () => { finishFirst(); });
+    expect(root.textContent).not.toContain("Rebuilding this context review");
+    expect(button().disabled).toBe(false);
+    await act(() => button().click());
+    expect(c.reviewRunAgain).toHaveBeenCalledTimes(2);
+    expect(button().disabled).toBe(true);
+
+    await act(() => view(next));
+    expect(root.textContent).not.toContain("Rebuilding this context review");
+    expect(button().disabled).toBe(false);
+    await act(async () => { finishSecond(); });
+    await act(() => button().click());
+    expect(c.reviewRunAgain).toHaveBeenLastCalledWith(next);
+    expect(c.reviewRunAgain).toHaveBeenCalledTimes(3);
+  });
 });
 
 /** A controller stand-in: state is replaced on every set, as in the real controller. */

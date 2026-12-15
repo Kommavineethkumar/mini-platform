@@ -213,8 +213,30 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
   );
 }
 
+type BlockedReviewProps = { c: Controller; run: Parameters<Controller["reviewRunAgain"]>[0] };
+
+function BlockedReviewAgain({ c, run }: BlockedReviewProps) {
+  const checking = useRef(false);
+  const [pending, setPending] = useState(false);
+  async function review() {
+    if (checking.current) return;
+    checking.current = true;
+    setPending(true);
+    try {
+      await c.reviewRunAgain(run);
+    } finally {
+      checking.current = false;
+      setPending(false);
+    }
+  }
+  return <>
+    <Button size="sm" disabled={pending} onClick={() => void review()}>Review again</Button>
+    {pending && <p>Rebuilding this context review…</p>}
+  </>;
+}
+
 /** What a reviewed run actually received, from its consumed record. */
-export function ConsumedContextView({ c, run, consumed }: { c: Controller; run: Parameters<Controller["reviewRunAgain"]>[0]; consumed?: ConsumedContext }) {
+export function ConsumedContextView({ c, run, consumed }: BlockedReviewProps & { consumed?: ConsumedContext }) {
   if (!consumed) return <p class="muted">This run was not reviewed, so no record of its context was kept.</p>;
   const blocked = consumed.blocked;
   const sent = blocked ? undefined : sentTokens(consumed);
@@ -227,7 +249,7 @@ export function ConsumedContextView({ c, run, consumed }: { c: Controller; run: 
           <ul style={{ margin: "var(--sp-1) 0", paddingLeft: 18 }}>
             {blocked.problems.map((p) => <li key={p.id}>{p.label ?? p.id}: {PROBLEM_LABEL[p.reason]}</li>)}
           </ul>
-          <Button size="sm" onClick={() => void c.reviewRunAgain(run)}>Review again</Button>
+          <BlockedReviewAgain key={JSON.stringify([run.conversationId, run.id])} c={c} run={run} />
         </div>
       ) : <>
         <h4 style={{ margin: "var(--sp-15) 0 var(--sp-05)" }}>Sent ({consumed.sent.length}){consumed.sent.length > 0 && sent !== undefined ? <span class="muted" title={TOKEN_NOTE}> · {tokenText(sent)}</span> : null}</h4>
