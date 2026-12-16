@@ -655,20 +655,23 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   </>;
   if (attempts) {
     const batchSize = batch.current?.entries.length ?? attempts.length;
-    const hasLink = attempts.some(entry => entry.issued?.token && entry.issued.url);
-    const hasCodeOnly = attempts.some(entry => entry.issued?.token && !entry.issued.url);
+    const handoffs = attempts.map(entry => ({ entry, linkAddress: inviteAddress(entry.issued?.url) }));
+    const hasLink = handoffs.some(({ entry, linkAddress }) => entry.issued?.token && linkAddress === "address");
+    const hasCodeOnly = handoffs.some(({ entry, linkAddress }) => entry.issued?.token && linkAddress !== "address");
+    const accountAddress = inviteAddress(s.portalOrigin);
     return (
       <Dialog title="Invitation status" sub="Codes are shown once. Check an uncertain invitation without sending it again." width={620} onClose={close}
         footer={<><Button disabled={busy} onClick={() => void forget(batch.current, true)}>Forget and close</Button><Button kind="primary" disabled={busy} onClick={close}>Done</Button></>}>
         {batchSize > 1 && <p class="hint" role="status">Processed {attempts.length} of {batchSize} recipients.</p>}
-        {attempts.map((entry) => {
+        {handoffs.map(({ entry, linkAddress }) => {
           const c = entry.issued;
           const email = entry.reviewed.email;
           const status = c?.invite?.status ?? c?.invite?.state;
           const canReplace = !!c?.invite && !c.token && status === "pending" && !entry.replacementFor;
           return <div key={entry.reviewed.operationId} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
             <div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{email}</div>
-            {c?.url && <CodeRow label="Invite link" value={c.url} />}
+            {c?.token && c.url && linkAddress === "address" && <CodeRow label="Invite link" value={c.url} />}
+            {c?.token && linkAddress === "this-device" && <p class="muted">This invite link won’t work on another device. Use the code instead.</p>}
             {c?.token && <CodeRow label="Invite code" value={c.token} />}
             {!c?.token && <div class="muted" style={{ fontSize: 12.5 }}>
               {entry.replacementFor ? "Replacement not confirmed." : status === "pending" ? "Invitation exists, but its original code cannot be shown again."
@@ -689,8 +692,12 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
         </section>}
         {sendError && <div role="status" class="hint">{sendError}</div>}
         {(hasLink || hasCodeOnly) && <Note>
-          {hasLink && <>Share the invite link with the intended teammate. They can paste it into <b>Invite link or token</b>. The link fills in the Portal address. </>}
-          {hasCodeOnly && <>Share the invite code and Portal address{s.portalOrigin ? <> <span class="mono">{s.portalOrigin}</span></> : <> from this Portal’s setup</>}. They can enter both in Mini. </>}
+          {hasLink && <>Share the invite link with the intended teammate. They can paste it into <b>Invite link or token</b>. The link fills in the Portal address, but does not check that they can reach it. </>}
+          {hasCodeOnly && <>Share the invite code and a Portal address your teammate can reach for this same Portal.{" "}
+            {accountAddress === "this-device" && <>This device’s Portal address won’t work on another device. </>}
+            {accountAddress === "address" && <>Address used on this device: <span class="mono">{s.portalOrigin}</span>. Verify it works for your teammate before sharing. </>}
+            {accountAddress === "unavailable" && <>Ask the person who runs this Portal for its address. </>}
+            They can enter both in Mini. </>}
           They’ll find these fields under <b>Join your organisation</b> during setup, or <b>Settings › Accounts › Add account</b> later.
           {" "}Keep invitations private until they’re accepted or expire.
         </Note>}
@@ -780,6 +787,18 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
       </div>
     </Dialog>
   );
+}
+
+/** A local bind/loopback address can be valid here without being usable on the teammate’s device. */
+function inviteAddress(value?: string | null): "unavailable" | "this-device" | "address" {
+  try {
+    const url = new URL(value ?? "");
+    if ((url.protocol !== "http:" && url.protocol !== "https:") || url.username || url.password) return "unavailable";
+    const host = url.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "");
+    return host === "localhost" || host.endsWith(".localhost") || /^127\.\d+\.\d+\.\d+$/.test(host)
+      || host === "0.0.0.0" || host === "::1" || host === "::" || /^::ffff:(?:7f[0-9a-f]{2}:[0-9a-f]+|0:0)$/.test(host)
+      ? "this-device" : "address";
+  } catch { return "unavailable"; }
 }
 
 /** The invite dialog's reading of a failed call. */

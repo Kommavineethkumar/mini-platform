@@ -15,10 +15,10 @@ import manifest from "../manifest.json";
 import type { InviteInput } from "./portal";
 
 const fx = vi.hoisted(() => ({ request: vi.fn(), account: "issuer-account", user: "issuer", org: "org", workspace: "ws",
-  workspaces: [] as { id: string; name: string; projects: { id: string; name: string }[] }[],
+  workspaces: [] as { id: string; name: string; projects: { id: string; name: string }[] }[], portalOrigin: "" as string | undefined,
   saved: new Map<string, unknown>(), device: {} as { kv?: Pick<Kv, "get" | "compareExchange">; key?: string; } }));
 vi.mock("./session", () => ({ useSession: () => ({
-  account: fx.account, me: { user: { id: fx.user } }, org: { id: fx.org, name: "Team", workspaces: fx.workspaces }, portalHost: "portal.example.test:8443", portalOrigin: "https://portal.example.test:8443",
+  account: fx.account, me: { user: { id: fx.user } }, org: { id: fx.org, name: "Team", workspaces: fx.workspaces }, portalHost: "portal.example.test:8443", portalOrigin: fx.portalOrigin,
 }) }));
 vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<typeof import("@mini/sdk")>()), mini: {
   portal: { request: fx.request }, ui: {}, on: () => () => {},
@@ -47,6 +47,7 @@ beforeEach(() => {
   fx.request.mockReset();
   fx.saved.clear();
   fx.workspaces = [];
+  fx.portalOrigin = "https://portal.example.test:8443";
   fx.device = {};
   document.body.append(root);
 });
@@ -140,11 +141,11 @@ it.each([true, false])("explains the available invite handoff without guessing t
   await fill("one@acme.test");
   await click("Create invite");
   if (withLink) {
-    await text("The link fills in the Portal address.");
+    await text("The link fills in the Portal address, but does not check that they can reach it.");
     expect(root.querySelector<HTMLInputElement>('input[aria-label="Invite link"]')?.value).toBe(link);
     expect(root.textContent).toContain("Share the invite link");
   } else {
-    await text("Share the invite code and Portal address");
+    await text("Share the invite code and a Portal address your teammate can reach");
     expect(root.textContent).toContain("https://portal.example.test:8443");
     expect(root.querySelector('input[aria-label="Invite link"]')).toBeNull();
   }
@@ -152,6 +153,41 @@ it.each([true, false])("explains the available invite handoff without guessing t
   expect(root.textContent).not.toContain("http://portal.example.test:8443");
   expect(codes()).toEqual([token]);
   expect(posts()).toHaveLength(1);
+});
+
+const checkbox = (label: string) => need([...root.querySelectorAll("label")]
+  .find(node => node.textContent?.trim() === label)?.querySelector<HTMLInputElement>("input[type=checkbox]"), label);
+
+it.each([
+  ["http://127.0.0.1:7420", null],
+  ["http://localhost:7420", "http://localhost:7420/invite/disposable-invitation-token"],
+  ["http://[::1]:7420", "http://[::1]:7420/invite/disposable-invitation-token"],
+  ["http://0.0.0.0:7420", "http://0.0.0.0:7420/invite/disposable-invitation-token"],
+])("keeps a recipient's one-time code without presenting a device-only address as a teammate link (%s)", async (address, link) => {
+  fx.portalOrigin = address;
+  fx.workspaces = [
+    { id: "earlier", name: "Reference", projects: [{ id: "other", name: "Atlas" }] },
+    { id: "second", name: "Platform", projects: [{ id: "review", name: "Atlas" }] },
+  ];
+  const email = "second-teammate@fixture.test", token = "disposable-invitation-token";
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) => {
+    if (method === "POST") return { invite: { ...invite("second-recipient", email), workspaceIds: ["second"], projectIds: ["review"] }, token, url: link };
+    return route.endsWith("/workspaces") ? { workspaces: fx.workspaces } : fallback(route);
+  });
+  await act(async () => render(el(), root));
+  await text("Platform");
+  await act(() => checkbox("Platform").click());
+  await act(() => checkbox("Atlas").click());
+  await fill(email);
+  await click("Create invite");
+  await text("Share the invite code and a Portal address your teammate can reach for this same Portal.");
+  expect(root.textContent).toContain("This device’s Portal address won’t work on another device.");
+  expect(root.textContent?.includes(address)).toBe(false);
+  expect(root.querySelector('input[aria-label="Invite link"]')).toBeNull();
+  expect(codes()).toEqual([token]);
+  expect(posts()).toHaveLength(1);
+  expect(posts()[0]?.[3]).toMatchObject({ email, role: "member", workspaceIds: ["second"], projectIds: ["review"] });
+  expect(fx.request.mock.calls.filter(([, method, route]) => method !== "GET" && route !== path())).toEqual([]);
 });
 
 it("checks an uncertain create without guessing after a 404 from an older Portal", async () => {
