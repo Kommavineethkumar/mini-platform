@@ -3,7 +3,12 @@ import type { Conversation } from "./types";
 export interface ReviewedEdit {
   conversationId: string;
   transcript: string;
-  prefix: Pick<Conversation, "items" | "history" | "lastRunId" | "lastStatus" | "todo" | "context">;
+  /**
+   * What the chat becomes before the new message joins it. `branches` and `activeBranchId` are given when the turn it
+   * replaces is kept as a branch (Regenerate): they are written with the message, in the same exact-record write, so a
+   * refused edit leaves no branch behind.
+   */
+  prefix: Pick<Conversation, "items" | "history" | "lastRunId" | "lastStatus" | "todo" | "context"> & Partial<Pick<Conversation, "branches" | "activeBranchId">>;
   stillHere: () => boolean;
 }
 

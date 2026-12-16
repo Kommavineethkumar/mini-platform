@@ -136,6 +136,10 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
       out.push({ id: "chat.checkpoints", label: s.checkpointsOpen ? "Hide checkpoints" : "Rewind to a turn…", group: "This chat", icon: "flag", words: "checkpoints rewind undo turn restore files go back", run: () => c.toggleCheckpoints() });
       if (!s.session.running) out.push({ id: "chat.checkpoint.add", label: "Add a checkpoint", group: "This chat", icon: "flag", words: "checkpoint mark save point name rewind", run: () => c.addCheckpoint().then((r) => c.mini.ui.toast(r.ok ? `Checkpoint “${r.mark.label}” ${r.renamed ? "renamed" : "added"}` : r.error), (e: unknown) => c.mini.ui.toast(e instanceof Error ? e.message : String(e))) });
     }
+    if (conv.lastRunId && typeof c.canRegenerate === "function" && c.canRegenerate(conv.lastRunId)) {
+      const runId = conv.lastRunId;
+      out.push({ id: "chat.regenerate", label: "Regenerate the last answer", group: "This chat", icon: "sync", words: "retry again redo new answer rerun another version", run: () => { if (sameChat()) return c.regenerateAnswer(runId); } });
+    }
     out.push({ id: "chat.export.copy", label: "Copy this chat as Markdown", group: "This chat", icon: "copy", keys: "mod+shift+e", words: "export share", run: () => exportChat(c, "copy") });
     out.push({ id: "chat.export.file", label: "Save this chat as a Markdown file", group: "This chat", icon: "doc", words: "export download with steps", run: () => exportChat(c, "file") });
     out.push({ id: "chat.rename", label: "Rename this chat", group: "This chat", icon: "edit", run: () => c.startRename(conv.id) });

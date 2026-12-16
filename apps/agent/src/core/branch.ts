@@ -213,6 +213,39 @@ export function branchFromItem(conv: Conversation, itemId: string, opts: { label
   return { ok: true, branch: { ...branch }, prefillText: item.text, ...(prefillAttachments?.length ? { prefillAttachments } : {}) };
 }
 
+/**
+ * Start the branch a regenerated answer goes on. It ends before the person's message `itemId`, the way "Edit & branch"
+ * does, so the message can be sent again as it was; the thread the chat leaves, with the earlier answer, is kept as a
+ * branch. When that message already stands in for one an earlier branch replaced (the answer was regenerated before),
+ * the new branch is that branch's sibling: every answer to the turn is then one list of versions ("1/3") instead of a
+ * chain that hides the first. The oldest branches still give way past `MAX_BRANCHES` (`dropped` counts them).
+ * Refused, changing nothing, while a run is going, for anything but a person's message, and inside summarised turns.
+ */
+export function branchForRegenerate(conv: Conversation, itemId: string, opts: { now?: number; newId?: NewId } = {}): BranchResult & { dropped?: number } {
+  if (busy(conv)) return { ok: false, reason: "busy" };
+  const idx = conv.items.findIndex((it) => it.id === itemId);
+  if (idx < 0) return { ok: false, reason: "not_found" };
+  if (conv.items[idx]!.kind !== "user") return { ok: false, reason: "not_a_message" };
+  // Where this turn first forked, when the open thread is itself a later version of it.
+  const active = conv.branches?.find((b) => b.id === conv.activeBranchId);
+  const parent = active?.parentBranchId ? conv.branches?.find((b) => b.id === active.parentBranchId) : undefined;
+  const origin = active?.forkedAtItemId && parent && !conv.items.some((it) => it.id === active.forkedAtItemId) &&
+    parent.items.findIndex((it) => it.id === active.forkedAtItemId) === idx ? { itemId: active.forkedAtItemId, parentId: parent.id } : undefined;
+  const at = origin?.itemId ?? itemId;
+  const versions = 1 + (conv.branches?.filter((b) => b.forkedAtItemId === at).length ?? 0);
+  const before = conv.branches?.map((b) => b.id) ?? [];
+  const r = branchFromItem(conv, itemId, { label: `Answer ${versions + 1}`, ...(opts.now !== undefined ? { now: opts.now } : {}), ...(opts.newId ? { newId: opts.newId } : {}) });
+  if (!r.ok) return r;
+  const made = conv.branches!.find((b) => b.id === r.branch.id)!;
+  if (origin) {
+    made.forkedAtItemId = origin.itemId;
+    made.parentBranchId = origin.parentId;
+  }
+  const kept = new Set(conv.branches!.map((b) => b.id));
+  const dropped = before.filter((id) => !kept.has(id)).length;
+  return { ok: true, branch: { ...made }, ...(dropped ? { dropped } : {}) };
+}
+
 /** Make another branch the active one; the one it leaves is kept. `false` for an unknown branch or while a run is going. */
 export function switchBranch(conv: Conversation, branchId: string, now = Date.now()): boolean {
   if (!conv.branches?.length) return false;
