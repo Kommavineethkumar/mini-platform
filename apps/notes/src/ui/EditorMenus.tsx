@@ -29,12 +29,14 @@ export function focusMore() {
 
 type At = { x: number; y: number };
 
-export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, onShareBrief, onDelete, changeKind }: {
+export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, moveToFolder, onShareBrief, onDelete, changeKind }: {
   sel: Sel; current: NoteView | undefined; draft: string; readOnly: boolean; team: boolean; personalCopy: boolean; deleting: string | null;
   /** Offer "Open Team board": someone is signed in, or the note has open items to take there. */
   board: boolean;
   /** The note as a file, and files as notes. `files.pick` is absent where importing does not apply. */
   files: Pick<NoteFiles, "exportAs" | "pick">;
+  /** File the open note in a folder. Absent where folders do not apply (a shared space, view only). */
+  moveToFolder?: { ask: () => void; where?: string };
   surface: Surface; copy: () => Promise<boolean>; onShareBrief: () => void; onDelete: () => void; changeKind: (kind: NoteKind) => Promise<void>;
 }) {
   const [at, setAt] = useState<At | null>(null);
@@ -65,6 +67,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
       {open && at && (
         <Popover x={at.x} y={at.y} width={MORE_WIDTH} label="More" onClose={close}>
           {canKind && <MenuItem icon={KIND_ICON.note} disabled={deleting !== null} onClick={() => { close(); setFollow("kind"); }}>Change kind…</MenuItem>}
+          {moveToFolder && current && <MenuItem icon="folder" sub={moveToFolder.where ? `In ${moveToFolder.where}` : undefined} disabled={deleting !== null} onClick={() => { close(); moveToFolder.ask(); }}>Move to folder…</MenuItem>}
           <MenuItem icon="copy" disabled={!draft} onClick={() => { close(); void copy().then((ok) => { if (ok) void mini.ui.toast("Copied"); }); }}>Copy as Markdown</MenuItem>
           <MenuItem icon="download" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("markdown"); }}>Export as Markdown</MenuItem>
           <MenuItem icon="globe" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("html"); }}>Export as web page</MenuItem>

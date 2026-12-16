@@ -46,6 +46,8 @@ export interface NoteEditorProps {
   togglePin: () => Promise<void>; changeKind: (kind: NoteKind) => Promise<void>; deleting: string | null; onDelete: () => void; onShareBrief: () => void; copy: () => Promise<boolean>;
   /** Export the open note as a file; import `.md` files (NoteFiles.tsx). */
   files: Pick<NoteFiles, "exportAs" | "pick">;
+  /** "Move to folder…" for the open note, and the folder it is in now. Absent where folders do not apply (a shared space, view only). */
+  moveToFolder?: { ask: () => void; where?: string };
   surface: Surface; baton: Baton; history: NoteHistory;
   actionItems: unknown[]; handOff: () => void; taskTitleCopy?: ComponentChildren; sharedChanges?: ComponentChildren;
   conflict: NoteConflict | null; conflictErr: string | null; settle: (choice: Choice, reviewed: NoteConflict) => Promise<void>;
@@ -71,7 +73,7 @@ function selKey(sel: Sel): string {
 export function NoteEditor({
   refs: { selRef, taRef, previewRef, readOnlyRef, deletingRef, workspace, pending, timer },
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashed, purging, restoreNote, setConfirmPurge,
-  back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, deleting, onDelete, onShareBrief, copy, files,
+  back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, deleting, onDelete, onShareBrief, copy, files, moveToFolder,
   surface, baton, history, actionItems, handOff, taskTitleCopy, sharedChanges, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
   toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, rewindLook, onHideRewind, stainHere, stainMarks, backlinks, openNote, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
 }: NoteEditorProps) {
@@ -136,7 +138,7 @@ export function NoteEditor({
                 <Icon name="history" size={13} /><span class="hist-label">History</span>
               </button>
               <EditorMore sel={sel} current={current} draft={draft} readOnly={readOnly} team={team} personalCopy={personalCopy} deleting={deleting} board={actionItems.length > 0 || !!ctx?.account}
-                surface={surface} copy={copy} files={files} onShareBrief={onShareBrief} onDelete={onDelete} changeKind={changeKind} />
+                surface={surface} copy={copy} files={files} moveToFolder={moveToFolder} onShareBrief={onShareBrief} onDelete={onDelete} changeKind={changeKind} />
             </div>
           </div>
           <SurfaceStrip surface={surface} sel={sel} current={current} draft={draft} />

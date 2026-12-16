@@ -32,6 +32,9 @@ import { WS_CHANGED } from "./ui/types";
 import { CollabHeader } from "./ui/CollabHeader";
 import { NoteDialogs } from "./ui/NoteDialogs";
 import { useNoteFiles } from "./ui/NoteFiles";
+import { useFolders, type FoldersUi } from "./ui/Folders";
+import { folderApi } from "./ui/folderApi";
+import { inFolder } from "./folders";
 import { NoteEditor } from "./ui/NoteEditor";
 import { TaskTitleCopy, type TaskTitleSource } from "./ui/TaskTitleCopy";
 import { SharedNoteChanges, type NoteReadingPair } from "./ui/SharedNoteChanges";
@@ -96,7 +99,9 @@ export function App() {
   const [rewindLook, setRewindLook] = useState<RewindLook | undefined>(undefined);
   const [query, setQuery] = useState("");
   /** The answer to a search, with the exact query and kind filter it answers: it is shown only while the box and the filter still hold them. */
-  const [hits, setHits] = useState<{ query: string; kind: NoteKind | null; list: SearchHit[]; error?: string } | null>(null);
+  const [hits, setHits] = useState<{ query: string; kind: NoteKind | null; list: SearchHit[]; error?: string; folder?: string } | null>(null);
+  /** Folders (ui/Folders.tsx), as the handlers below read them: the hook itself is made further down, once what it needs exists. */
+  const foldersRef = useRef<Pick<FoldersUi, "current" | "fileNew" | "pick"> | null>(null);
   const [searchAttempt, setSearchAttempt] = useState(0);
   const retryableSearch = useRef<NonNullable<typeof hits>>();
   const [save, setSave] = useState<SaveState>("idle");
@@ -424,7 +429,8 @@ export function App() {
         else if (s.kind === "new") {
           if (!text.trim()) { setSave("idle"); return true; }
           const r = await store.current.create(text, false, workspace.current);
-          upsert(r.note);
+          // Written while a folder is open (this device's notes only): the new note is filed there.
+          upsert(store.current === api && foldersRef.current ? await foldersRef.current.fileNew(r.note, workspace.current) : r.note);
           batonSaved(r.id, text);
           const next: Sel = { kind: "note", id: r.id };
           selRef.current = next; setSel(next);
@@ -626,7 +632,7 @@ export function App() {
   /** View params (CONTRACT § 5): `{ noteId }` opens a note, `{ tag }` filters by a #tag, `{ kind }` by a kind (anything that is not a kind shows every kind), `{ query }` searches, `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview, `{ source: "<app id>/<source id>", item? }` shows another app's source from the rail (one that is not here shows every note). */
   function applyParams(p: unknown) {
     if (!p || typeof p !== "object") return;
-    const a = p as { noteId?: unknown; tag?: unknown; kind?: unknown; query?: unknown; trash?: unknown; mode?: unknown; source?: unknown; item?: unknown };
+    const a = p as { noteId?: unknown; tag?: unknown; folder?: unknown; kind?: unknown; query?: unknown; trash?: unknown; mode?: unknown; source?: unknown; item?: unknown };
     // `{ source: "dev.mini.agent/memory", item? }`: another app's source in the rail; one not here shows every note.
     if (a.source !== undefined && typeof a.noteId !== "string") {
       const want = shelfParam(a.source), item = shelfItemParam(a.item);
@@ -636,6 +642,7 @@ export function App() {
     }
     else if (a.noteId !== undefined || a.tag !== undefined || a.kind !== undefined || a.query !== undefined || a.trash === true) shelf.leave();
     if (a.mode === "write" || a.mode === "split" || a.mode === "preview") setMode(a.mode);
+    if (typeof a.folder === "string") { setViewScope("notes"); foldersRef.current?.pick(a.folder || null); }
     if (typeof a.tag === "string") { setViewScope("notes"); setTag(a.tag.replace(/^#/, "").trim().toLowerCase().slice(0, 80) || null); }
     if (typeof a.kind === "string") { setViewScope("notes"); setKind(kindParam(a.kind)); }
     if (typeof a.query === "string") { setViewScope("notes"); setQuery(a.query.slice(0, 200)); }
@@ -652,30 +659,52 @@ export function App() {
   useEffect(() => { try { mini.ui?.setTitle?.(docTitle, docSubtitle); } catch { /* not hosted */ } }, [docTitle, docSubtitle]);
 
   // ---- search (through notes.search.v1)
+  // ---- folders: this device's own notes only, so neither a shared space nor a view-only one draws or changes them.
+  const refile = useCallback((id: string, to: string | undefined) => {
+    listVersion.current++;
+    setNotes((cur) => cur?.map((n) => {
+      if (n.id !== id) return n;
+      const { folder: _was, ...rest } = n;
+      return to === undefined ? rest : { ...rest, folder: to };
+    }) ?? cur);
+  }, []);
+  const folders = useFolders({
+    enabled: !room && !team && !readOnly, inTrash: !room && viewScope === "trash", notes, workspace, refile, load, loadTrash, announce,
+    // A folder about to be deleted: what is being typed is saved first, and the open note is closed if it is going to Trash with it.
+    leave: async (inside) => {
+      const s = selRef.current;
+      const open = s.kind === "note" ? notesRef.current?.find((n) => n.id === s.id) : undefined;
+      return open && inFolder(open, inside) ? acts.current.back() : flush();
+    },
+  });
+  foldersRef.current = folders;
+  const folder = folders.current;
   useEffect(() => {
     if (!query.trim()) { setHits(null); return; }
     // This query's own earlier answer stays up while a save re-runs it; any other query's answer goes, and so does one
     // asked for another kind: the best 100 of every kind need not hold the best 100 of this one.
-    setHits((cur) => (cur?.query === query && cur.kind === kind && !cur.error ? cur : null));
+    setHits((cur) => (cur?.query === query && cur.kind === kind && (cur.folder ?? null) === folder && !cur.error ? cur : null));
     let live = true;
     const from = store.current, ws = workspace.current;
+    // Inside a folder (this device's notes only) the worker searches that folder, so its best 100 are all from there.
+    const inside = folder && from === api ? folder : undefined;
     const stillHere = () => live && from === store.current && ws === workspace.current && ws === mini.context?.workspace;
     const t = setTimeout(() => {
       // The kind filter goes with the query, so the store takes its best 100 among notes of that kind.
-      (kind ? from.search(query, kind) : from.search(query)).then((list) => {
+      (inside ? folderApi.search(query, inside, kind ?? undefined) : kind ? from.search(query, kind) : from.search(query)).then((list) => {
           if (!stillHere()) return;
           if (!Array.isArray(list)) throw new Error("Notes could not read these search results.");
-          setHits({ query, kind, list });
+          setHits(inside ? { query, kind, list, folder: inside } : { query, kind, list });
         })
         .catch((e) => {
           if (!stillHere()) return;
-          const failure = { query, kind, list: [], error: explain(e) };
+          const failure = inside ? { query, kind, list: [], error: explain(e), folder: inside } : { query, kind, list: [], error: explain(e) };
           retryableSearch.current = failure;
           setHits(failure);
         });
     }, 160);
     return () => { live = false; retryableSearch.current = undefined; clearTimeout(t); };
-  }, [query, kind, notes, searchAttempt]);
+  }, [query, kind, notes, searchAttempt, folder]);
 
   // ---- navigation
   /** Open note `id` from the live notes here. `kin`: asked for from a thread (kinOpen.ts), so an older note than the listed ones is read by its id, and a miss says so in its words. */
@@ -775,7 +804,7 @@ export function App() {
       if (!await flush() || !currentView()) return;
       const r = await source.create(text, false, ws, undefined, kind);
       if (!sameSource()) return;
-      upsert(r.note);
+      upsert(source === api && foldersRef.current ? await foldersRef.current.fileNew(r.note, ws) : r.note);
       if (currentView()) await openNote(r.id);
     } catch (e) { if (currentView()) setError(explain(e)); }
     finally { starters.delete(request); }
@@ -1037,17 +1066,20 @@ export function App() {
   }, []);
 
   const inTrash = !room && viewScope === "trash";
+  // The folder on screen narrows everything the list offers: the rows, and the tags and kinds counted from them.
+  const within = folders.within;
+  const filed = useMemo(() => (notes && within ? notes.filter((n) => inFolder(n, within)) : notes), [notes, within]);
   const tags = useMemo(() => {
-    const all = tagCounts(notes ?? []);
+    const all = tagCounts(filed ?? []);
     return tag && !all.some((t) => t.tag === tag) ? [{ tag, count: 0 }, ...all] : all;
-  }, [notes, tag]);
+  }, [filed, tag]);
   const shown: (NoteView & { snippet?: string })[] | null = useMemo(() => {
-    const base: (NoteView & { snippet?: string })[] | null = inTrash ? trash : query.trim() ? (hits?.query === query && hits.kind === kind ? hits.list : null) : notes;
-    // Trash is not filtered. In the notes, the #tag and the kind apply together, to the search's answer as to the list.
-    if (!base || inTrash || (!tag && !kind)) return base;
-    return base.filter((n) => (!tag || hasTag(n, tag)) && (!kind || kindOf(n) === kind));
-  }, [inTrash, trash, query, hits, notes, tag, kind]);
-  const kinds = useMemo(() => kindFilters(notes ?? [], kind), [notes, kind]);
+    const base: (NoteView & { snippet?: string })[] | null = inTrash ? trash : query.trim() ? (hits?.query === query && hits.kind === kind && (hits.folder ?? null) === folder ? hits.list : null) : filed;
+    // Trash is not filtered. In the notes, the folder, the #tag and the kind apply together, to the search's answer as to the list.
+    if (!base || inTrash || (!tag && !kind && !within)) return base;
+    return base.filter((n) => (!tag || hasTag(n, tag)) && (!kind || kindOf(n) === kind) && (!within || inFolder(n, within)));
+  }, [inTrash, trash, query, hits, filed, tag, kind, within, folder]);
+  const kinds = useMemo(() => kindFilters(filed ?? [], kind), [filed, kind]);
   // The bar knows the pane: what one of Notes' actions would do, drawn here while the command bar is open over Notes.
   // Taking a note out of Trash and putting back a version draw from the Trash list and the open note's History, as held.
   const dryRun = useBarDryRun(notes, undefined, { trash, revisions: sel.kind === "note" && revisions ? { id: sel.id, list: revisions } : null });
@@ -1183,6 +1215,7 @@ export function App() {
   // Notes as files: importing writes to this device's own notes, so it is not offered in a shared space or a view-only one.
   const files = useNoteFiles({ current, draft, canImport: !room && !readOnly, load, workspace, announce });
   const list: NoteListProps = {
+    folders,
     inTrash, notes, trash, shown, sections, sel, query, setQuery, hits, setHits, retryableSearch, setSearchAttempt, tags, tag, setTag, pickTag, kinds, kind, setKind,
     error, setError, listError, setListError, trashError, load, loadTrash, room, scope, team, personalCopy, readOnly, compact, workspace,
     sortBy, toggleSort, startNew, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, pickRow, railOn,
@@ -1226,6 +1259,7 @@ export function App() {
           startKind={startKind}
           current={current} draft={draft} draftTitle={draftTitle} previewDraft={previewDraft} mode={mode} setMode={setMode} peerEditing={peerEditing}
           togglePin={togglePin} changeKind={changeKind} deleting={deleting} copy={copy} files={files}
+          moveToFolder={folders.on && current ? { ask: () => folders.askMoveNote(current), where: folders.whereOf(current) ?? (current.folder ? folders.currentName : undefined) } : undefined}
           onDelete={() => { if (current) setConfirmDelete({ id: current.id, workspace: workspace.current, room: roomRef.current, navigation: navigation.current }); }}
           onShareBrief={() => { setBriefShare({ title: draftTitle || "Untitled", text: draft }); setBriefOwner(briefIdentity); }}
           surface={surface} baton={baton} history={history} actionItems={actionItems} handOff={handOff}
@@ -1244,6 +1278,7 @@ export function App() {
         room={room} team={team} personalCopy={personalCopy} scope={scope} openLink={openLink}
         confirmPurge={confirmPurge} setConfirmPurge={setConfirmPurge} purge={purge} createLink={createLink} cancelLinked={cancelLinked} createLinked={createLinked} />
       {files.view}
+      {folders.view}
       {dryRun && <BarDryRunView run={dryRun} />}
     </div>
   );

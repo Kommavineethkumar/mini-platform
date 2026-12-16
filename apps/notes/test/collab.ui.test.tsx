@@ -17,6 +17,10 @@ const mocks = vi.hoisted(() => ({
     trash: vi.fn(async () => [] as (Note & { trashedAt: number })[]), restore: vi.fn<(id: string, ws: string) => Promise<Note>>(), search: vi.fn(async () => []), create: vi.fn(), update: vi.fn(), remove: vi.fn(), revisions: vi.fn(async () => []), restoreRevision: vi.fn(),
   },
 }));
+const folderMocks = vi.hoisted(() => ({
+  list: vi.fn(async () => [{ id: "f_work", name: "Work", path: "Work", depth: 1 }]), create: vi.fn(), change: vi.fn(), remove: vi.fn(), moveNote: vi.fn(), search: vi.fn(async () => []),
+}));
+vi.mock("../src/ui/folderApi", () => ({ folderApi: folderMocks }));
 vi.mock("../src/api", () => ({ api: mocks.api, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<typeof import("@mini/sdk")>()),
@@ -1069,6 +1073,32 @@ describe("Notes for a view-only role", () => {
     expect(polite()).toBe("Your access changed to view only.");
     expect(host.querySelector('[role="note"]')).toBeTruthy();
     expect(host.querySelector('[role="alert"]')?.textContent).toBe("");
+  });
+});
+
+describe("Folders are for this device's own notes", () => {
+  for (const role of ["member", "viewer"] as const) {
+    it(`${role} in a team workspace: no folders row, no New folder, no Move to folder, and no folder is written`, async () => {
+      const asha = await teammate();
+      // Even a shared note that carries a folder id is not filed anywhere here.
+      await asha.batch([{ op: "set", id: "n_a", value: { ...note("n_a", "Beta", false, 2), folder: "f_work" } }]);
+      await mount(teamScope(role));
+      expect(titles()).toEqual(["Beta"]);
+      expect(host.querySelector('[aria-label="Folders"]')).toBeNull();
+      expect(byText("New folder")).toBeUndefined();
+      await click(host.querySelector(".item"));
+      await click(more());
+      expect(moreRow("Copy as Markdown")).toBeTruthy();
+      expect(moreRow("Move to folder…")).toBeUndefined();
+      for (const write of [folderMocks.create, folderMocks.change, folderMocks.remove, folderMocks.moveNote]) expect(write).not.toHaveBeenCalled();
+    });
+  }
+
+  it("a personal workspace has them", async () => {
+    mocks.state.context = { workspace: "local:ws_1", account: undefined };
+    await mount(personalCollabScope("local:ws_1", { workspace: "My space" }));
+    expect(host.querySelector('[aria-label="Folders"]')?.textContent).toContain("Work");
+    expect(byText("New folder")).toBeTruthy();
   });
 });
 

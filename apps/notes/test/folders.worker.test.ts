@@ -107,7 +107,7 @@ describe("folders (worker)", () => {
     const { ctx, store, work, plan } = await library();
     const cap = ctx.cap;
     let fail = true;
-    ctx.cap = (async (capability: string, op: string, args: any) => {
+    ctx.cap = (async (capability: string, op: string, args: { key?: string }) => {
       if (fail && /^set/.test(op) && args.key === `note:${plan.id}`) throw new Error("disk full");
       return cap(capability, op, args);
     }) as typeof ctx.cap;
