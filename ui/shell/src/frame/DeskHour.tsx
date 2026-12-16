@@ -147,7 +147,7 @@ export function DeskHour({ column, children }: { column: number; children: Compo
   if (!s) return <>{children}</>;
   const vars = { "--dh-x": String(s.light.x), "--dh-y": String(s.light.y), "--dh-sx": String(s.still.x), "--dh-sy": String(s.still.y) };
   return (
-    <div class="dh" data-phase={s.phase} data-body={s.light.body} data-still-body={s.still.body} style={vars}>
+    <div class="dh-room" data-phase={s.phase} data-body={s.light.body} data-still-body={s.still.body} style={vars}>
       <Backdrop />
       <div class="dh-wall">{children}</div>
       <section class="dh-desk" aria-label={s.sentence}>

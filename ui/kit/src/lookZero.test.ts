@@ -92,6 +92,9 @@ const ADDED_RULES: readonly string[] = [
   ".mi.mi-stack{white-space: normal;align-items: flex-start;padding-block: var(--sp-1);}",
   ".mi.mi-stack > .mi-ic, .mi.mi-stack > .mi-k{min-height: calc(var(--fs-body) * var(--lh-tight, 1.25));display: flex;align-items: center;}",
   ".mi.mi-stack .mi-sub{display: block;margin-left: 0;}",
+  ".mini-menu-rows:has(.mi-stack) .mi:has(> .t > .mi-sub){white-space: normal;align-items: flex-start;padding-block: var(--sp-1);}",
+  ".mini-menu-rows:has(.mi-stack) .mi:has(> .t > .mi-sub) > :is(.mi-ic, .mi-k){min-height: calc(var(--fs-body) * var(--lh-tight, 1.25));display: flex;align-items: center;}",
+  ".mini-menu-rows:has(.mi-stack) .mi .mi-sub{display: block;margin-left: 0;}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */
