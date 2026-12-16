@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.19.1",
-    "sha256": "203178878f43e7d812c28ccdb609293407b280c7a22548cfa55e8717c29dc19c",
-    "size": 1453098,
+    "version": "1.19.2",
+    "sha256": "78ee839f42f8a16ed117634a800b8cf9bccfaac9f07b8818bb709902169309b3",
+    "size": 1459748,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.19.1",
+      "version": "1.19.2",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -2786,6 +2786,10 @@
               "card": {
                 "type": "boolean",
                 "description": "Also return the run's card for the paired phone: its title, its plan's step titles with the current one, and progress (no page or file content)."
+              },
+              "startingConversation": {
+                "type": "string",
+                "description": "For the person's phone card poll only: the conversation of this exact starting run, as published in the sidebar."
               }
             },
             "required": [
@@ -2795,6 +2799,10 @@
           "output": {
             "type": "object",
             "properties": {
+              "available": {
+                "type": "boolean",
+                "description": "False only when the requested new card's exact live conversation was saved, but its first run record was not yet saved."
+              },
               "runId": {
                 "type": "string"
               },
