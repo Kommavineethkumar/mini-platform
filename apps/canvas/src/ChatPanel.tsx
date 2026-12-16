@@ -34,8 +34,8 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
   chat: CanvasChat; peers: readonly Peer[]; onClose: () => void; draftStorage?: DraftStorage;
   /** Presentation and History leave Chat mounted but keep its messages out of view. */
   readingVisible?: boolean;
-  /** Toolbar dismissal goes through the same draft review as the header. */
-  closeRequest?: { current?: (() => void) | undefined };
+  /** Toolbar dismissal and panel replacement go through the same draft review as the header. */
+  closeRequest?: { current?: ((after?: () => void) => void) | undefined };
 }) {
   const [draft, setDraft] = useState("");
   const [picked, setPicked] = useState<Person[]>([]);
@@ -144,12 +144,13 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
     await replace(undefined);
     if (live.current && currentDraft.current === composer && matchesDraft(availableDraft, composer)) { editDraft("", []); setQuery(null); }
   });
-  const close = () => {
+  const close = (after?: () => void) => {
     if (closed.current || writing.current) return;
     closed.current = true;
     onClose();
+    after?.();
   };
-  type CloseReview = { draft: typeof currentDraft.current };
+  type CloseReview = { draft: typeof currentDraft.current; after?: () => void };
   const [closeReview, showCloseReview] = useState<CloseReview>();
   const activeCloseReview = useRef<CloseReview>();
   const retireCloseReview = () => { activeCloseReview.current = undefined; showCloseReview(undefined); };
@@ -161,12 +162,12 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
     if (!input.current) composing.current = false;
     if (closeReview && currentDraft.current !== closeReview.draft) retireCloseReview();
   });
-  const requestClose = () => {
+  const requestClose = (after?: () => void) => {
     // Composition can start before the first input event. Do not treat that editor as clean.
-    if (closed.current || writing.current || !live.current || (composing.current && input.current)) return;
+    if (closed.current || activeCloseReview.current || writing.current || !live.current || (composing.current && input.current)) return;
     const current = currentDraft.current;
-    if (!loaded || !current.text.trim() || (availableDraft && matchesDraft(availableDraft, current))) { close(); return; }
-    const review = { draft: current };
+    if (!loaded || !current.text.trim() || (availableDraft && matchesDraft(availableDraft, current))) { close(after); return; }
+    const review = { draft: current, after };
     activeCloseReview.current = review;
     showCloseReview(review);
   };
@@ -368,7 +369,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
     <aside class="chat" aria-label="Chat" data-mini-region="chat" data-mini-region-label="Chat">
       <header class="chat-head" data-mini-region="chat/header" data-mini-region-label="Chat header">
         <span ref={heading} class="chat-title" role="heading" aria-level={2} tabIndex={-1}>Chat</span>
-        <IconButton icon="x" label="Close chat" onClick={requestClose} disabled={busy} />
+        <IconButton icon="x" label="Close chat" onClick={() => requestClose()} disabled={busy} />
       </header>
       {closeReview && <Dialog alert title="Close without keeping your message?"
         onClose={() => { if (activeCloseReview.current === closeReview) retireCloseReview(); }}
@@ -378,7 +379,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
             if (activeCloseReview.current !== closeReview || currentDraft.current !== closeReview.draft ||
                 !live.current || writing.current || composing.current) return;
             retireCloseReview();
-            close();
+            close(closeReview.after);
           }}>Discard message and close</Button>
         </>}>
         <p>Closing will discard the text in this message box. Nothing will be sent.</p>

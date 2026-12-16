@@ -699,3 +699,57 @@ it.each(["reordered", "removed with remaining suggestions", "removed with no sug
     expect(send).not.toHaveBeenCalled();
   }
 );
+
+it.each(["blank", "discard", "changed channel"] as const)(
+  "only continues a pending Canvas Chat panel switch when it can safely close (%s)", async scenario => {
+    const send = vi.fn(async () => undefined), close = vi.fn(), next = vi.fn(), other = vi.fn();
+    const chat: CanvasChat = {
+      identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+      items: [], failed: {}, refusals: [], dismissRefusal: async () => true, me: "user:usr_me",
+      names: {}, unread: 0, send,
+      async readSendReceipt() { return undefined; }, markRead() {},
+    };
+    const closeRequest: { current?: (after?: () => void) => void } = {};
+    document.body.append(root);
+    const paint = (identity: string) => render(
+      <ChatPanel chat={{ ...chat, identity }} peers={[]} onClose={close} closeRequest={closeRequest} />, root,
+    );
+    await act(() => paint("fixture"));
+    const field = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]')!;
+    const action = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent === label);
+    if (scenario === "blank") {
+      await act(() => closeRequest.current?.(next));
+      expect(action("Discard message and close")).toBeUndefined();
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(close).toHaveBeenCalledTimes(1);
+    } else {
+      const words = "Keep this private until I choose what to do.";
+      await act(() => { field.value = words; field.dispatchEvent(new Event("input", { bubbles: true })); });
+      await act(() => closeRequest.current?.(next));
+      await act(() => action("Keep chat open")?.click());
+      expect(field.value).toBe(words);
+      expect(next).not.toHaveBeenCalled();
+      expect(close).not.toHaveBeenCalled();
+      await act(() => closeRequest.current?.(next));
+      const discard = action("Discard message and close");
+      expect(discard).toBeTruthy();
+      if (scenario === "changed channel") {
+        await act(() => paint("different confirmed context"));
+        expect(action("Discard message and close")).toBeUndefined();
+        await act(() => discard?.click());
+        expect(next).not.toHaveBeenCalled();
+        expect(close).not.toHaveBeenCalled();
+      } else {
+        await act(() => {
+          closeRequest.current?.(other); // A reviewed destination must not silently change.
+          discard?.click();
+          discard?.click();
+        });
+        expect(close).toHaveBeenCalledTimes(1);
+        expect(next).toHaveBeenCalledTimes(1);
+        expect(other).not.toHaveBeenCalled();
+      }
+    }
+    expect(send).not.toHaveBeenCalled();
+  },
+);
