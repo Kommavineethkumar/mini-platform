@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { draftOf } from "../src/core/blueprints";
 import { History, Store } from "../src/core/persist";
 import { applyVisual, block, visualOf } from "../src/core/visual";
-import { installedRuntime } from "../src/core/installedRuntime";
+import { installedHost, installedRuntime } from "../src/core/installedRuntime";
 import type { visualRuntime } from "../src/core/visualRuntime";
 import { installPackage } from "../src/core/package";
 import { draftToManifest } from "../src/core/generate";
@@ -159,5 +159,5 @@ it("the installable runtime follows the shell's text size, density, transparency
 });
 
 it("the installable runtime still asks the shell for a bundled init", () => {
-  expect(installedRuntime.toString()).toMatch(/bundle:\s*1/);
+  expect(installedHost.toString()).toMatch(/bundle:\s*1/);
 });
