@@ -42,6 +42,7 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.sleepAfterMinutes === "number" && raw.sleepAfterMinutes >= 0) s.sleepAfterMinutes = raw.sleepAfterMinutes;
   if (typeof raw.maxLiveTabs === "number" && Number.isFinite(raw.maxLiveTabs) && raw.maxLiveTabs >= 0) s.maxLiveTabs = Math.floor(raw.maxLiveTabs);
   if (typeof raw.tidyAfterDays === "number" && Number.isFinite(raw.tidyAfterDays) && raw.tidyAfterDays >= 1) s.tidyAfterDays = Math.min(365, Math.floor(raw.tidyAfterDays));
+  if (typeof raw.autoTidy === "boolean") s.autoTidy = raw.autoTidy;
   if (typeof raw.blockThirdPartyCookies === "boolean") s.blockThirdPartyCookies = raw.blockThirdPartyCookies;
   if (raw.tabStrip === "auto" || raw.tabStrip === "always" || raw.tabStrip === "never") s.tabStrip = raw.tabStrip;
   if (typeof raw.newTabsOnTop === "boolean") s.newTabsOnTop = raw.newTabsOnTop;
