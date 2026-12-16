@@ -10,9 +10,6 @@ use crate::engines::sites;
 use crate::engines::autoplan::{self, err, CaptureArea, LogArgs, Point, SnapshotArgs, Target, PAGE_AGENT_JS, WORLD_NAME};
 use futures_util::future::BoxFuture;
 
-/// How long a page gets to become a PDF (a long page takes a while to lay out).
-const PRINT_TO_PDF_TIMEOUT: Duration = Duration::from_secs(60);
-
 /// An input op's page, app and ownership ticket: what a page-changing agent call is checked against.
 type Act<'a> = (&'a str, &'a str, ActTicket<'a>);
 
@@ -550,33 +547,6 @@ impl Chromium {
     }
 
     // ------------------------------------------------------------------------------------ capture
-
-    /// `printToPdf`: the page as a paginated PDF (`Page.printToPDF`) in the Downloads folder, named after `args.name`,
-    /// never over an existing file. Replies `{path, name, bytes, truncated}`.
-    pub async fn print_to_pdf(&self, id: &str, app: &str, args: &Value) -> MiniResult<Value> {
-        let (t, b) = self.owned(id, app)?;
-        if t.auto.dialog_open() {
-            return Err(err::dialog_open());
-        }
-        let params = json!({ "printBackground": true, "preferCSSPageSize": true, "displayHeaderFooter": false });
-        let sent = b.cdp.send("Page.printToPDF", params, Some(t.session.as_str()));
-        let reply = tokio::time::timeout(PRINT_TO_PDF_TIMEOUT, sent)
-            .await
-            .map_err(|_| MiniError::new(ErrorCode::Internal, "Saving took too long. Try again."))?
-            .map_err(|e| MiniError::internal(format!("Could not make the PDF: {}", e.message)))?;
-        let data = reply["data"].as_str().unwrap_or("");
-        // The text is a third larger than the file: refuse a huge one before decoding it.
-        if data.len() / 4 * 3 > crate::engines::pdf::MAX_PDF_BYTES + 3 {
-            return Err(MiniError::invalid("This page makes too large a PDF to save."));
-        }
-        let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, data)
-            .map_err(|_| MiniError::internal("Could not make the PDF: the page gave nothing to save."))?;
-        let dir = b.downloads_dir.clone();
-        let title = args.get("name").and_then(Value::as_str).map(str::to_owned);
-        tokio::task::spawn_blocking(move || crate::engines::pdf::save_pdf_result(&dir, title.as_deref(), &bytes, false))
-            .await
-            .map_err(|_| MiniError::internal("Couldn't save the file."))?
-    }
 
     pub async fn capture_area(&self, id: &str, app: &str, args: &Value) -> MiniResult<Value> {
         let (area, fmt, quality) = autoplan::parse_capture(args)?;

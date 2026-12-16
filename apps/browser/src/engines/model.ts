@@ -26,10 +26,8 @@ export interface PageFeatures {
   download?: boolean;
   /** False when a page cannot ask for full screen, such as a video. */
   fullscreen?: boolean;
-  /** False when the engine cannot open the system print dialog for a page. */
+  /** False when the engine cannot print or save a page as PDF. */
   print?: boolean;
-  /** False when the engine cannot save a page as a PDF file. */
-  savePdf?: boolean;
   /** False when the lists and pickers a page opens (select lists, date pickers) do not show. */
   popupWidgets?: boolean;
   /** False when the engine cannot take a picture of a page. */
@@ -91,7 +89,7 @@ export function isUnsupported(e: unknown): boolean {
   return code === "unsupported" || code === "unsupported_role";
 }
 
-const PAGE_FLAGS: readonly (keyof PageFeatures)[] = ["evalReturnsValues", "find", "contextMenu", "download", "fullscreen", "print", "savePdf", "popupWidgets", "capture"];
+const PAGE_FLAGS: readonly (keyof PageFeatures)[] = ["evalReturnsValues", "find", "contextMenu", "download", "fullscreen", "print", "popupWidgets", "capture"];
 
 /**
  * Read `features.page` from a host row. Anything that is not a boolean flag is left out, which reads as the default, and a

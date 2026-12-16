@@ -40,11 +40,6 @@ pub enum NativeCmd {
     /// `{mime, data, width, height, scale}`: base64 image of the page (no `data:` prefix). `area` is already
     /// resolved (never a ref): the viewport, the whole page, or a rectangle in viewport CSS pixels.
     Capture { id: String, area: CaptureArea, format: ImageFormat, quality: u8 },
-    /// Open the system print dialog for the page. Replies `{}` once the dialog is up, or `unsupported`.
-    Print { id: String },
-    /// Save the page as a PDF in the Downloads folder (named after `name`, never over an existing file). Replies
-    /// `{path, name, bytes, truncated}`, or `unsupported` where this engine cannot.
-    PrintToPdf { id: String, name: Option<String> },
     /// Run `__miniAutomation.<func>(...args)` (assets/automation/page-agent.js) in the page's isolated world.
     /// Replies with the JSON text the agent returned (see [`crate::automation::unwrap_agent`]).
     Agent { id: String, func: String, args: Vec<Value> },
@@ -180,9 +175,6 @@ pub trait MainThread: Send + Sync + 'static {
     fn run(&self, cmd: NativeCmd) -> BoxFuture<'static, MiniResult<Value>>;
 }
 
-/// How long a page gets to become a PDF (a long page takes a while to lay out).
-const PRINT_TO_PDF_TIMEOUT: Duration = Duration::from_secs(60);
-
 /// How long the main thread gets to answer.
 #[derive(Debug, Clone, Copy)]
 pub struct Timeouts {
@@ -229,9 +221,6 @@ impl Core {
             (_, Op::PickFiles { .. }) => Err(MiniError::forbidden("Mini shows file dialogs itself; apps cannot call this.")),
             (Actor::System, Op::DevtoolsWindow { .. } | Op::DevtoolsTitle { .. } | Op::DevtoolsClose { .. } | Op::DevtoolsMode { .. }) => Ok(call.app_id.clone().unwrap_or_else(|| "mini".to_string())),
             (_, Op::DevtoolsWindow { .. } | Op::DevtoolsTitle { .. } | Op::DevtoolsClose { .. } | Op::DevtoolsMode { .. }) => Err(MiniError::forbidden("Mini opens its own inspector windows; apps cannot call this.")),
-            (_, Op::Print { .. } | Op::PrintToPdf { .. }) if call.actor.is_agentic() || call.app_id.as_deref() != Some("dev.mini.browser") => {
-                Err(MiniError::forbidden("Only the person, in Browser, can print a page or save it as a PDF."))
-            }
             (_, Op::ClearStore { .. }) if call.actor.is_agentic() || call.app_id.as_deref() != Some("dev.mini.browser") => {
                 Err(MiniError::forbidden("Only the person, in Browser, can clear a project profile."))
             }
@@ -377,8 +366,6 @@ impl Core {
             }
             Op::List => Ok(json!({ "webviews": self.registry.list_json(&app) })),
             Op::Capture { id, area, format, quality } => self.capture(&id, area, format, quality).await,
-            Op::Print { id } => self.send(NativeCmd::Print { id }, native).await,
-            Op::PrintToPdf { id, name } => self.send(NativeCmd::PrintToPdf { id, name }, PRINT_TO_PDF_TIMEOUT).await,
             // An app types and clicks only as its view, under the generation seen now; agents and the person act on
             // whichever view shows the page (the trusted path).
             Op::Auto(AutoOp::Input(mut a)) => {
@@ -606,8 +593,6 @@ mod tests {
                     NativeCmd::Fill { id, .. } => format!("fill {id}"),
                     NativeCmd::Zoom { id, factor } => format!("zoom {id} {factor}"),
                     NativeCmd::Capture { id, .. } => format!("capture {id}"),
-                    NativeCmd::Print { id } => format!("print {id}"),
-                    NativeCmd::PrintToPdf { id, name } => format!("printToPdf {id} {}", name.as_deref().unwrap_or("")),
                     NativeCmd::Agent { id, func, .. } => format!("agent {id} {func}"),
                     NativeCmd::Frames { id } => format!("frames {id}"),
                     NativeCmd::NativeInput { id, events } => format!("native {id} {}", events.len()),
@@ -645,8 +630,6 @@ mod tests {
                     NativeCmd::Fill { .. } => Ok(json!({ "filled": true })),
                     NativeCmd::NativeInput { .. } => Ok(json!({ "trusted": true })),
                     NativeCmd::Capture { .. } => Ok(json!({ "mime": "image/png", "data": "iVBORw0KGgo=", "width": 2, "height": 2, "scale": 1.0 })),
-                    NativeCmd::Print { .. } => Ok(json!({})),
-                    NativeCmd::PrintToPdf { .. } => Ok(json!({ "path": "/tmp/x.pdf", "name": "x.pdf", "bytes": 4, "truncated": false })),
                     NativeCmd::CookiesExport { .. } => Ok(json!({ "cookies": [] })),
                     NativeCmd::SiteData { .. } => Ok(json!({ "entries": [] })),
                     NativeCmd::SetBlocked { hosts, .. } => Ok(json!({ "ok": true, "blocked": hosts.len() })),
@@ -758,7 +741,7 @@ mod tests {
         for op in ["navigate", "eval", "fillCredentials", "cookies.export", "cookies.import"] {
             assert_eq!(cap.op_side_effect(op), SideEffect::External, "{op}");
         }
-        for op in ["create", "setBounds", "show", "hide", "back", "forward", "reload", "stop", "close", "closeAll", "find", "zoom", "list", "capture", "print", "printToPdf", "snapshot", "frames", "console", "network", "inspect", "overlay"] {
+        for op in ["create", "setBounds", "show", "hide", "back", "forward", "reload", "stop", "close", "closeAll", "find", "zoom", "list", "capture", "snapshot", "frames", "console", "network", "inspect", "overlay"] {
             assert_eq!(cap.op_side_effect(op), SideEffect::None, "{op}");
         }
         for op in ["input", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser"] {
@@ -1156,27 +1139,6 @@ mod tests {
         let v = run(&cap, app_call("a", "capture", json!({"id": id}))).await.unwrap();
         assert!(v["png"].as_str().unwrap().starts_with("iVBOR"));
         assert_eq!(mock.seen().last().unwrap(), &format!("capture {id}"));
-    }
-
-    #[tokio::test]
-    async fn print_ops_are_the_persons_in_browser_only() {
-        let (cap, mock, _) = setup();
-        let id = create(&cap, "dev.mini.browser", "v").await;
-        let browser = Actor::App { app_id: "dev.mini.browser".into() };
-        run(&cap, call(browser.clone(), Some("dev.mini.browser"), "print", json!({"id": id}))).await.unwrap();
-        assert_eq!(mock.seen().last().unwrap(), &format!("print {id}"));
-        let v = run(&cap, call(browser, Some("dev.mini.browser"), "printToPdf", json!({"id": id, "name": "Report"}))).await.unwrap();
-        assert_eq!(v["name"], "x.pdf");
-        assert_eq!(mock.seen().last().unwrap(), &format!("printToPdf {id} Report"));
-        let before = mock.seen().len();
-        let agent = Actor::Agent { run_id: "run_1".into(), app_id: "dev.mini.browser".into() };
-        for op in ["print", "printToPdf"] {
-            let e = run(&cap, call(agent.clone(), Some("dev.mini.browser"), op, json!({"id": id}))).await.unwrap_err();
-            assert_eq!(e.code, ErrorCode::Forbidden, "{op}");
-            let e = run(&cap, app_call("dev.other", op, json!({"id": id}))).await.unwrap_err();
-            assert_eq!(e.code, ErrorCode::Forbidden, "{op}");
-        }
-        assert_eq!(mock.seen().len(), before, "a refused call never reaches the window");
     }
 
     #[tokio::test]

@@ -13,9 +13,8 @@ vi.mock("../mini", async (orig) => ({ ...(await orig<typeof import("../mini")>()
 import { Main } from "./Main";
 import { ready as init, mini } from "../mini";
 import { boot, bookmarks, dispatch, settings, tabs } from "../state";
-import { downloads, toasts } from "../live";
-import { wv } from "../webview";
-import { pages, visible } from "../pages";
+import { toasts } from "../live";
+import { visible } from "../pages";
 import { siteMutes } from "../siteMute";
 import { AGENT_ACTION_NAMES } from "../agent";
 import { PALETTE_ACTION_IDS } from "../paletteActions";
@@ -26,7 +25,7 @@ import manifest from "../../manifest.json";
 
 const IDS = {
   close: "browser.tabs.closeUnpinned.v1", tidy: "browser.tabs.tidy.v1", mute: "browser.site.mute.v1",
-  markdown: "browser.page.copyMarkdownLink.v1", print: "browser.page.print.v1", savePdf: "browser.page.savePdf.v1", reopen: "browser.tabs.reopenAll.v1",
+  markdown: "browser.page.copyMarkdownLink.v1", reopen: "browser.tabs.reopenAll.v1",
   recent: "browser.tabs.recent.v1", bookmarkAll: "browser.tabs.bookmarkAll.v1", bookmarkGroup: "browser.tabs.bookmarkGroup.v1",
 } as const;
 const DAY = 86_400_000;
@@ -120,8 +119,6 @@ describe("the manifest and the registration", () => {
     expect(entry(IDS.mute)?.title).toBe("Mute or unmute this site");
     expect(entry(IDS.markdown)?.title).toBe("Copy page link as Markdown");
     expect(entry(IDS.reopen)?.title).toBe("Reopen closed tabs");
-    expect(entry(IDS.print)?.title).toBe("Print page");
-    expect(entry(IDS.savePdf)?.title).toBe("Save page as PDF");
     expect(entry(IDS.recent)?.title).toBe("Switch to your last tab");
     for (const id of PALETTE_ACTION_IDS) {
       const a = entry(id);
@@ -137,8 +134,6 @@ describe("the manifest and the registration", () => {
     expect(entry(IDS.mute)?.output.properties).toEqual({ muted: { type: "boolean" } });
     expect(entry(IDS.markdown)?.sideEffect).toBe("local");
     expect(entry(IDS.reopen)?.sideEffect).toBe("local");
-    expect(entry(IDS.print)?.sideEffect).toBe("local");
-    expect(entry(IDS.savePdf)?.sideEffect).toBe("local");
     expect(entry(IDS.recent)?.sideEffect).toBe("local");
     expect(entry(IDS.tidy)?.description).toContain("Count tabs as inactive after (days)");
     expect((manifest as { version: string }).version).toBe("1.9.6");
@@ -281,48 +276,6 @@ describe("Copy page link as Markdown", () => {
   it("with no tab open it says to open a web page", async () => {
     await noTabs();
     expect(await refusal(IDS.markdown, ctxOf(user))).toMatchObject({ code: "conflict", message: "Open a web page first." });
-  });
-});
-
-describe("Print page and Save page as PDF", () => {
-  const openPage = async (id: string, extra: Record<string, unknown> = {}) => {
-    await fresh(() => open(id, extra));
-    pages.value = { ...pages.value, [id]: { wvId: `wv_${id}` } as never };
-  };
-  afterEach(() => { pages.value = {}; downloads.value = []; });
-
-  it("prints the front page through its own view", async () => {
-    await openPage("report");
-    const print = vi.spyOn(wv, "print").mockResolvedValue({});
-    expect(await run(IDS.print, ctxOf(user))).toEqual({ ok: true });
-    expect(print).toHaveBeenCalledWith("wv_report");
-    print.mockRestore();
-  });
-
-  it("saves the front page as a PDF, adds a Downloads row and says where it went", async () => {
-    await openPage("report");
-    const save = vi.spyOn(wv, "printToPdf").mockResolvedValue({ path: "/Users/me/Downloads/Title report.pdf", name: "Title report.pdf", bytes: 5 });
-    expect(await run(IDS.savePdf, ctxOf(user))).toEqual({ ok: true });
-    expect(save).toHaveBeenCalledWith("wv_report", "Title report");
-    expect(downloads.value.map((d) => [d.name, d.state, d.path])).toEqual([["Title report.pdf", "completed", "/Users/me/Downloads/Title report.pdf"]]);
-    expect(toastText()).toContain("Saved Title report.pdf to Downloads");
-    save.mockRestore();
-  });
-
-  it("refuses in plain words when there is nothing to print or save, and never reaches the host", async () => {
-    const save = vi.spyOn(wv, "printToPdf"), print = vi.spyOn(wv, "print");
-    await noTabs();
-    expect(await refusal(IDS.savePdf, ctxOf(user))).toMatchObject({ code: "conflict", message: "Open a web page first." });
-    await fresh(() => open("start", { url: "mini://newtab" }));
-    expect(await refusal(IDS.print, ctxOf(user))).toMatchObject({ code: "conflict", message: "Open a web page first." });
-    await fresh(() => open("slow"));
-    expect(await refusal(IDS.savePdf, ctxOf(user))).toMatchObject({ code: "conflict", message: "Wait for the page to finish opening." });
-    await fresh(() => open("bot", { agent: true }));
-    pages.value = { bot: { wvId: "wv_bot" } as never };
-    expect(await refusal(IDS.print, ctxOf(user))).toMatchObject({ code: "conflict" });
-    expect(save).not.toHaveBeenCalled();
-    expect(print).not.toHaveBeenCalled();
-    save.mockRestore(); print.mockRestore();
   });
 });
 

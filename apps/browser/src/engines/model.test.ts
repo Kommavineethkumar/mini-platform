@@ -190,7 +190,7 @@ describe("features.automation", () => {
 describe("features.page", () => {
   const pageOf = (e: EngineInfo | undefined) => e?.features?.page;
   const autoOf = (e: EngineInfo | undefined) => e?.features?.automation;
-  const cefPage = { evalReturnsValues: true, find: false, contextMenu: false, download: false, fullscreen: false, print: false, savePdf: false, popupWidgets: false, capture: false };
+  const cefPage = { evalReturnsValues: true, find: false, contextMenu: false, download: false, fullscreen: false, print: false, popupWidgets: false, capture: false };
 
   it("reads every flag the host sends, as the host sent it", () => {
     const [cef] = parseEngines([{ id: "cef", family: "chromium", features: { page: cefPage, automation: { snapshot: false } } }]);

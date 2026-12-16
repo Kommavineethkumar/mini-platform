@@ -6,9 +6,6 @@ use mini_contract::{MiniError, MiniResult};
 use serde_json::Value;
 use std::fmt;
 
-/// The longest page title `printToPdf` takes as the name of the file.
-pub use mini_host::engines::pdf::MAX_PDF_NAME_CHARS;
-
 /// Operations of the `host.webview` capability (docs/CONTRACT.md § 3.1, plus `closeAll`).
 pub const OPS: &[&str] = &[
     "create",
@@ -31,8 +28,6 @@ pub const OPS: &[&str] = &[
     "zoom",
     "list",
     "capture",
-    "print",
-    "printToPdf",
     "cookies.export",
     "cookies.import",
     // CONTRACT § 3.1.1 (the list is `automation::AUTO_OPS`)
@@ -197,11 +192,6 @@ pub enum Op {
     List,
     /// An image of the page (CR B3a; `area`, `format` and `quality` per CONTRACT § 3.1.1).
     Capture { id: String, area: CaptureArea, format: ImageFormat, quality: u8 },
-    /// Open the system print dialog for the page (person-only; CONTRACT § 3.1.1).
-    Print { id: String },
-    /// Save the page as a PDF in the Downloads folder (person-only; CONTRACT § 3.1.1). `name` is the title the
-    /// file is named after; the host cleans it and never replaces an existing file.
-    PrintToPdf { id: String, name: Option<String> },
     /// Snapshot, input, frames, console, network, answers, inspect, overlay, store policy (CONTRACT § 3.1.1).
     Auto(AutoOp),
     /// Host-internal (`Actor::System` only): every cookie of a store (CONTRACT § 3.6).
@@ -327,14 +317,6 @@ impl Op {
                 let (area, format, quality) = crate::automation::parse_capture(args)?;
                 Ok(Op::Capture { id: id_of(args)?, area, format, quality })
             }
-            "print" => Ok(Op::Print { id: id_of(args)? }),
-            "printToPdf" => {
-                let name = opt_str(args, "name")?.map(str::to_string);
-                if name.as_deref().is_some_and(|n| n.chars().count() > MAX_PDF_NAME_CHARS) {
-                    return Err(MiniError::invalid("name must be at most 200 characters."));
-                }
-                Ok(Op::PrintToPdf { id: id_of(args)?, name })
-            }
             "setBlocked" => Ok(Op::SetBlocked {
                 id: id_of(args)?,
                 hosts: mini_host::engines::sites::parse_block_hosts(args.get("hosts").unwrap_or(&Value::Null)).map_err(MiniError::invalid)?,
@@ -395,9 +377,7 @@ impl Op {
             | Op::Find { id, .. }
             | Op::FillCredentials { id, .. }
             | Op::Zoom { id, .. }
-            | Op::Capture { id, .. }
-            | Op::Print { id }
-            | Op::PrintToPdf { id, .. } => Some(id),
+            | Op::Capture { id, .. } => Some(id),
             Op::Auto(a) => a.target_id(),
             Op::Create { .. } | Op::CloseAll { .. } | Op::List | Op::CookiesExport { .. } | Op::ClearStore { .. } | Op::CookiesImport { .. } | Op::DevtoolsWindow { .. } | Op::DevtoolsTitle { .. } | Op::DevtoolsClose { .. } | Op::DevtoolsMode { .. } | Op::PickFiles { .. } => None,
         }
@@ -780,22 +760,6 @@ mod tests {
         for bad in ["file:///etc/passwd", "javascript:alert(1)", "mailto:a@b.c", "smb://x/y", "https://", "-a https://x", "https://a b", ""] {
             assert!(validate_external_url(bad).is_err(), "{bad}");
         }
-    }
-
-    #[test]
-    fn print_ops_parse_and_bound_their_arguments() {
-        assert_eq!(Op::parse("print", &json!({"id": "wv_1"})).unwrap(), Op::Print { id: "wv_1".into() });
-        assert_eq!(code(Op::parse("print", &json!({}))), ErrorCode::InvalidInput);
-        assert_eq!(Op::parse("printToPdf", &json!({"id": "wv_1"})).unwrap(), Op::PrintToPdf { id: "wv_1".into(), name: None });
-        assert_eq!(
-            Op::parse("printToPdf", &json!({"id": "wv_1", "name": "Quarterly report"})).unwrap(),
-            Op::PrintToPdf { id: "wv_1".into(), name: Some("Quarterly report".into()) }
-        );
-        assert_eq!(code(Op::parse("printToPdf", &json!({"id": "wv_1", "name": 7}))), ErrorCode::InvalidInput);
-        let long = "x".repeat(MAX_PDF_NAME_CHARS + 1);
-        assert_eq!(code(Op::parse("printToPdf", &json!({"id": "wv_1", "name": long}))), ErrorCode::InvalidInput);
-        assert_eq!(Op::Print { id: "wv_1".into() }.target_id(), Some("wv_1"));
-        assert!(OPS.contains(&"print") && OPS.contains(&"printToPdf"));
     }
 
     #[test]

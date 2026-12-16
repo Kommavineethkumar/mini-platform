@@ -80,20 +80,6 @@ impl Native {
                 }
                 Err(e) => answer(&slot, Err(e)),
             },
-            NativeCmd::Print { .. } | NativeCmd::PrintToPdf { .. } if !self.desktop_services => {
-                answer(&slot, Err(MiniError::forbidden("Printing and saving a page are unavailable in a desktop rehearsal.")));
-            }
-            NativeCmd::Print { id } => {
-                let r = self.child(&id).and_then(print_view);
-                answer(&slot, r);
-            }
-            NativeCmd::PrintToPdf { id, name } => match self.child(&id) {
-                Ok(c) => {
-                    let slot = slot.clone();
-                    pdf_view(c, name, Box::new(move |r| reply_with(&slot, r)));
-                }
-                Err(e) => answer(&slot, Err(e)),
-            },
             NativeCmd::Agent { id, func, args } => match self.child(&id) {
                 Ok(c) => AgentCall { id, func, args, reply: AgentReply::Text, ticket, slot: slot.clone() }.run(c, &self.notify),
                 Err(e) => answer(&slot, Err(e)),
@@ -260,8 +246,6 @@ impl Native {
             | NativeCmd::Find { .. }
             | NativeCmd::Fill { .. }
             | NativeCmd::Capture { .. }
-            | NativeCmd::Print { .. }
-            | NativeCmd::PrintToPdf { .. }
             | NativeCmd::Agent { .. }
             | NativeCmd::Frames { .. }
             | NativeCmd::Answer(_)

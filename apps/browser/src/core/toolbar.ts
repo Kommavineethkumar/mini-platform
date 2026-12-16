@@ -55,9 +55,6 @@ export interface ToolbarInput {
   designPick?: boolean;
   /** Flow BRW-22: this tab's page may be pictured for the person (core/regionLasso.ts `canLassoRegion`): the menu offers Lasso a region. */
   lassoRegion?: boolean;
-  /** This page can be printed / saved as a PDF here (the engine and the page both allow it). */
-  canPrint?: boolean;
-  canSavePdf?: boolean;
   /** Snooze: offered for a tab the person owns. */
   canSnooze: boolean;
   snoozed: { id: string; title: string; until: string }[];
@@ -109,8 +106,6 @@ const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Pop 
 const MENU_DESIGN_PICK: ToolbarMenuEntry = { id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "send" };
 const MENU_LASSO_REGION: ToolbarMenuEntry = { id: "menu:lassoRegion", label: "Select part of the page…", icon: "window" };
 const MENU_FIND: ToolbarMenuEntry = { id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" };
-const MENU_PRINT: ToolbarMenuEntry = { id: "menu:print", label: "Print…", icon: "file" };
-const MENU_SAVE_PDF: ToolbarMenuEntry = { id: "menu:savePdf", label: "Save as PDF", icon: "download" };
 const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "page:askPage", label: "Ask the agent about this page", icon: "agent" },
   { id: "page:notePage", label: "Save page to Notes", icon: "file" },
@@ -197,10 +192,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
     MENU_SEP_2,
   ];
   if (i.web) m.push({ id: "zoom", kind: "zoom", label: "Zoom", sub: `${Math.round(i.zoom * 100)}%` });
-  m.push(MENU_FIND, MENU_COPY_LINK);
-  if (i.canPrint) m.push(MENU_PRINT);
-  if (i.canSavePdf) m.push(MENU_SAVE_PDF);
-  m.push(MENU_SEP_7);
+  m.push(MENU_FIND, MENU_COPY_LINK, MENU_SEP_7);
   m.push(i.closedCount === 0 ? MENU_REOPEN_DISABLED : MENU_REOPEN_ENABLED);
   if (!i.standalone) {
     m.push(i.canShare ? MENU_SHARE_ON : MENU_SHARE_OFF, i.walkthroughOn ? MENU_WT_OFF : MENU_WT_ON);
