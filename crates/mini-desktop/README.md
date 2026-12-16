@@ -207,6 +207,12 @@ alignment; START alignment let the webview's natural width win, so pages could n
 rect on every layout change: ResizeObserver, layout and sidebar signals, drags, CSS transitions, window resize and
 full screen, coalesced per animation frame and only when it changed.
 
+Full screen from the shell: `{type:"window", op:"fullscreen", value}` (the palette's "Full screen" and F11 on Windows and Linux). The
+desktop acts only when the window differs from `value`, and refuses to enter while it is hidden, minimized or the launcher strip.
+macOS uses the same AppKit toggle as the View menu; elsewhere the window goes borderless on its own monitor. The shell never
+assumes it worked: it follows `__MINI_SHELL__.fullScreen(on)`. The Windows and Linux paths compile only on those systems and have
+not been run on a real machine.
+
 ### Pop-ups over native pages (occlusion)
 
 Protocol in CONTRACT § 5. Each window has its own state machine: a menu in a pop-out hides only that window's pages. `src/occlusion.rs` is the state machine (pure, unit tested): `on` snapshots the visible
