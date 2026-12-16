@@ -101,6 +101,12 @@ export interface Webview {
   /** The page as it is on screen: base64 PNG (`png`/`data`). Native pages only. */
   capture(opts?: { area?: unknown; format?: "png" | "jpeg"; quality?: number }): Promise<{ png?: string; data?: string; mime?: string; width?: number; height?: number; scale?: number }>;
   /**
+   * Print the page (CR IDE3). With no `toPdf` the system print dialog opens over the page and the promise resolves once
+   * it is shown; with `toPdf` the page comes back as a base64 PDF. On macOS the PDF is the page at its own size, so
+   * `pageSize`, `margins` and `landscape` answer `unsupported`. Native pages only.
+   */
+  print(opts?: { toPdf?: boolean | { pageSize?: string | { width: number; height: number }; margins?: number | { top: number; right: number; bottom: number; left: number }; landscape?: boolean } }): Promise<{ mime?: string; data?: string }>;
+  /**
    * Any other `host.webview` op on this page with its id filled in (`snapshot`, `input`, `console`, `network`,
    * `answerPermission` … CONTRACT § 3.1.1). An op the engine cannot do rejects `unsupported_role`.
    */
@@ -188,6 +194,7 @@ export function makeWebview(d: WebviewDeps) {
       find: async (text, backwards) => { const r = await callRaw<Partial<FindResult> | null>("find", { text, ...(backwards !== undefined ? { backwards } : {}) }); return { ...r, found: !!r?.found }; },
       eval: async <T = unknown>(script: string) => (await callRaw<{ result: T }>("eval", { script })).result,
       capture: (o = {}) => callRaw("capture", o as Record<string, unknown>),
+      print: (o = {}) => callRaw("print", o as Record<string, unknown>),
       call: callRaw,
       async close() { offRo?.(); offEvents(); subs.clear(); await call("close"); },
       on(cb) {
@@ -222,6 +229,7 @@ export function makeWebview(d: WebviewDeps) {
       async reload() { const s = frame.src; frame.src = "about:blank"; frame.src = s; },
       async stop() { try { frame.contentWindow?.stop(); } catch { /* cross-origin: nothing to stop */ } },
       zoom: () => unsupported("zoom()"), find: () => unsupported("find()"), eval: () => unsupported("eval()"), capture: () => unsupported("capture()"),
+      print: () => unsupported("print()"),
       call: (op) => unsupported(`The "${op}" op`),
       async close() { subs.clear(); frame.remove(); },
       on(cb) { subs.add(cb); return () => { subs.delete(cb); }; },

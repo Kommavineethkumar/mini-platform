@@ -193,6 +193,36 @@ pub(super) fn inspect_view(
     return crate::auto_mac::inspect(&c.view, mode);
 }
 
+/// `print` (CR IDE3): the system print dialog, or the page as a PDF. macOS only for now; WebKit's PDF is one page of
+/// the laid-out page, so asking for paper, margins or landscape there answers `unsupported` rather than ignoring them.
+pub(super) fn print_view(c: &Child, pdf: Option<crate::ops::PdfOptions>, done: Box<dyn FnOnce(MiniResult<Value>)>) {
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (c, pdf);
+        done(Err(automation::err::unsupported("Printing is not available on this system yet.")));
+    }
+    #[cfg(target_os = "macos")]
+    match pdf {
+        None => done(
+            crate::macos::print_dialog(&c.view.webview())
+                .map(|()| serde_json::json!({}))
+                .map_err(|e| MiniError::internal(format!("Could not open the print dialog: {e}"))),
+        ),
+        Some(o) if o.page_size.is_some() || o.margins.is_some() || o.landscape => done(Err(automation::err::unsupported(
+            "This engine makes the PDF at the page's own size; paper size, margins and landscape are not available.",
+        ))),
+        Some(_) => crate::macos::pdf(
+            &c.view.webview(),
+            Box::new(move |r| {
+                done(
+                    r.map(|data| serde_json::json!({ "mime": "application/pdf", "data": data }))
+                        .map_err(|e| MiniError::internal(format!("Could not make the PDF: {e}"))),
+                )
+            }),
+        ),
+    }
+}
+
 /// `capture` with an area and format.
 pub(super) fn capture_view(
     c: &Child,
