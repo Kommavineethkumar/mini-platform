@@ -259,6 +259,45 @@ describe("useDrawLoop motion", () => {
     expect(frames.size).toBe(0);
   });
 
+  /** A copy put on the board and handed the selection at once, as Duplicate does. */
+  const C = "a:3" as ShapeId;
+  const duplicate = () => {
+    host.store.current.update(new Map([[A, rect({ x: 10, y: 20 })], [B, rect({ x: 300, y: 20 })], [C, rect({ x: 34, y: 44 })]]) as Doc);
+    host.selRef.current = [C];
+    api.invalidate();
+  };
+  const shrunk = (i: number) => must(drawn[i]).calls.some((c) => c.op === "transform" && (c.args[0] as number) < 1);
+
+  it("a copy new on the board and selected at once settles in, then the board stops asking for frames", () => {
+    duplicate();
+    later(ARRIVE_MS / 2);
+    expect(shrunk(0)).toBe(true);
+    later(ARRIVE_MS);
+    later(ARRIVE_MS);
+    expect(shrunk(drawn.length - 1)).toBe(false);
+    expect(frames.size).toBe(0);
+  });
+
+  it("selecting a shape already on the board, or a new one nobody selected, does not settle it in", () => {
+    host.selRef.current = [B];
+    api.invalidate();
+    later(ARRIVE_MS / 2);
+    expect(shrunk(0)).toBe(false);
+    later(ARRIVE_MS);
+    host.store.current.update(new Map([[A, rect({ x: 10, y: 20 })], [B, rect({ x: 300, y: 20 })], [C, rect({ x: 34, y: 44 })]]) as Doc);
+    api.invalidate();
+    later(ARRIVE_MS / 2);
+    expect(shrunk(drawn.length - 1)).toBe(false);
+  });
+
+  it("with reduced motion a copy is there at once", () => {
+    document.documentElement.setAttribute("data-motion", "reduced");
+    duplicate();
+    later(1);
+    expect(shrunk(0)).toBe(false);
+    expect(frames.size).toBe(0);
+  });
+
   it("a new selection's outline fades in; a selection that stays is not faded again", () => {
     host.selRef.current = [A];
     api.invalidate();

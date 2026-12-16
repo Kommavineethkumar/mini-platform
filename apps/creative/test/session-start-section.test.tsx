@@ -1,0 +1,166 @@
+// @vitest-environment happy-dom
+// The start section and the time left: the minutes cross-fade quietly when they change (never on first render, and a
+// screen reader is not told each minute); when a running session ends, the section with Start again eases in, and the
+// recap stays where it was. Reduced motion holds both still.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { CollabStatus } from "@mini/sdk";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Opening } from "../src/model";
+import { Session } from "../src/Session";
+
+const fx = vi.hoisted(() => ({
+  room: undefined as unknown,
+  snap: undefined as unknown as Record<string, unknown>,
+  listeners: new Set<() => void>(),
+}));
+
+vi.mock("@mini/sdk", async original => {
+  const sdk = await original<typeof import("@mini/sdk")>();
+  return {
+    ...sdk,
+    mini: {
+      collab: {
+        scope: () => ({ kind: "personal", key: "k", label: { workspace: "k" } }),
+        onScope: () => () => {},
+        room: async () => fx.room,
+      },
+      settings: {},
+      on: () => () => {},
+      ui: { setTitle: () => {} },
+    },
+    liveSession: () => ({
+      snapshot: () => fx.snap,
+      subscribe: (f: () => void) => { fx.listeners.add(f); return () => { fx.listeners.delete(f); }; },
+      close() {},
+      start: vi.fn(async () => ({ ok: true })),
+      spotlight: vi.fn(async () => ({ ok: true })),
+      lookAt: vi.fn(),
+      end: vi.fn(async () => ({ ok: true })),
+      takeOver: vi.fn(async () => ({ ok: true })),
+      passHost: vi.fn(async () => ({ ok: true })),
+      setTimer: vi.fn(async () => ({ ok: true })),
+      clearTimer: vi.fn(async () => ({ ok: true })),
+      raiseHand: vi.fn(() => true),
+      react: vi.fn(() => true),
+    }),
+  };
+});
+
+const by = { id: "me", name: "Rico" };
+const me = { id: "me", name: "Rico", hue: null, me: true, host: false, hand: null, reaction: null, focus: null };
+const idle = (): Record<string, unknown> => ({
+  state: null, phase: "idle", people: [me], hands: [], bursts: [],
+  me: { id: "me", name: "Rico", hand: false, host: false },
+  hostHere: false, canStart: true, canControl: false, canTakeOver: false,
+});
+const hosting = (spotlight: string | null = null): Record<string, unknown> => ({
+  ...idle(), phase: "live", canStart: false, canControl: true,
+  state: { title: "Offsite ideas", kind: "brainstorm", host: { id: "me", name: "Rico" }, startedAt: 1, endedAt: null, timer: null, spotlight },
+  me: { id: "me", name: "Rico", hand: false, host: true },
+});
+
+type Row = { id: string; value: unknown; pending?: boolean };
+
+function fakeRoom(entries: Row[]) {
+  type Listener = (e: { status: CollabStatus }) => void;
+  const watch = new Set<Listener>();
+  const status: CollabStatus = "live";
+  return {
+    scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by },
+    status, readOnly: false,
+    capabilities: { canArrange: true, canRead: true },
+    entries: () => [...entries], arrangement: () => ({}), presence: () => [],
+    setPresence: vi.fn(), arrange: async () => {},
+    subscribe(event: string, cb: Listener) {
+      if (event !== "change") return () => {};
+      watch.add(cb);
+      return () => { watch.delete(cb); };
+    },
+    change: () => { for (const cb of watch) cb({ status }); },
+    get: (id: string) => entries.find(e => e.id === id), close: vi.fn(),
+    patch: vi.fn(async () => {}), batch: vi.fn(async () => {}), update: vi.fn(async () => {}),
+  };
+}
+
+const MIN = 60_000;
+const T0 = Date.UTC(2026, 11, 16, 15, 0);
+const scheduled: Opening = { session: "x1", title: "Offsite ideas", kind: "brainstorm", starts: T0, ends: T0 + 30 * MIN };
+
+let root: HTMLDivElement;
+beforeEach(() => {
+  vi.useFakeTimers({ now: T0 + 18 * MIN, toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+  root = document.body.appendChild(document.createElement("div"));
+  fx.snap = idle();
+  fx.listeners.clear();
+});
+afterEach(async () => {
+  vi.useRealTimers();
+  await act(() => render(null, root));
+  root.remove();
+});
+
+const card = { id: "c1", value: { t: "card", text: "Hack week", lane: "ideas", by, at: 1 } };
+async function open(opening: Opening, entries: Row[] = []) {
+  fx.room = fakeRoom(entries);
+  await act(async () => { render(<Session opening={opening} onBack={() => {}} />, root); });
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+}
+const live = (snap: Record<string, unknown>) => act(() => { fx.snap = snap; for (const f of fx.listeners) f(); });
+const line = () => root.querySelector<HTMLElement>(".session-time");
+const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+
+const tick = () => line()?.querySelector(".session-time-tick");
+const status = () => line()?.querySelector("[role=status]")?.textContent;
+const section = () => root.querySelector<HTMLElement>("section.start");
+const ended = () => ({ ...idle(), phase: "ended", state: { ...(hosting().state as object), endedAt: T0 + 20 * MIN } });
+
+it("cross-fades the minutes when they change, not on first render, and says nothing each minute", async () => {
+  await open(scheduled);
+  await live(hosting());
+  expect(line()?.textContent).toContain("12 min left");
+  expect(tick()).toBeFalsy();
+  expect(status()).toBe("");
+  await wait(MIN);
+  expect(tick()?.textContent).toBe("11 min left");
+  expect(status()).toBe("");
+  await wait(MIN);
+  expect(tick()?.textContent).toBe("10 min left");
+  expect(line()?.querySelectorAll(".session-time-tick")).toHaveLength(1);
+  expect(status()).toBe("");
+});
+
+it("eases the start section in when a running session ends, and keeps the recap", async () => {
+  await open(scheduled, [card]);
+  expect(section()?.classList.contains("start-in")).toBe(false);
+  expect(root.querySelector("section.recap")).not.toBeNull();
+  await live(hosting());
+  expect(section()).toBeNull();
+  await live(ended());
+  expect(section()?.classList.contains("start-in")).toBe(true);
+  expect(section()?.querySelector("button.start-now")?.textContent).toContain("Start again");
+  expect(root.querySelector("section.recap")).not.toBeNull();
+  // Later updates keep it as it is, and starting again clears it.
+  await live({ ...ended() });
+  expect(section()?.classList.contains("start-in")).toBe(true);
+  await live(hosting());
+  expect(section()).toBeNull();
+});
+
+it("does not ease in a session that was already over when opened", async () => {
+  fx.snap = ended();
+  await open(scheduled, [card]);
+  expect(section()?.textContent).toContain("This session has ended.");
+  expect(section()?.classList.contains("start-in")).toBe(false);
+});
+
+it("uses token timings and holds still under reduced motion", () => {
+  const css = readFileSync(resolve(__dirname, "../src/styles.css"), "utf8");
+  expect(css).toContain(".creative-app .start.start-in { animation: creative-in var(--dur-enter) var(--ease) both; }");
+  expect(css).toContain(".creative-app .session-time-tick { animation: creative-fade var(--dur-base) var(--ease); }");
+  const reduced = css.split("\n").filter((l) => l.startsWith("@media (prefers-reduced-motion: reduce)")).join("\n");
+  expect(reduced).toContain(".creative-app .start.start-in, .creative-app .session-time-tick { transition: none; animation: none; }");
+  expect(css).toContain(':root[data-motion="reduced"] .creative-app .start.start-in, :root[data-motion="reduced"] .creative-app .session-time-tick { transition: none; animation: none; }');
+});

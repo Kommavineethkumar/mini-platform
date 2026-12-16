@@ -133,7 +133,7 @@ it("goes to the search on / when nothing else is being typed in", async () => {
   choice.focus();
   await key("/", choice);
   expect(document.activeElement).toBe(search());
-  const title = root.querySelector<HTMLInputElement>('input[placeholder="What is it about?"]') as HTMLInputElement;
+  const title = root.querySelector<HTMLInputElement>('form.new input:not([type="radio"])') as HTMLInputElement;
   title.focus();
   await key("/", title);
   expect(document.activeElement).toBe(title);

@@ -2,9 +2,11 @@
 // sends it, a shape just placed settling in, a selection outline fading in instead of popping, a shape taken off the
 // board fading away, a snap guide fading once the drag lets go, shapes gliding to where Align, Distribute or Tidy put
 // them, a freshly drawn connector growing from its start to its end, a shape being drawn easing to a square (or a line
-// to 45 degrees) as Shift is held, and its size fading once it is let go. All of it is
+// to 45 degrees) as Shift is held, and its size fading once it is let go; a resize handle growing under the pointer,
+// and the box around several selected shapes moving to its new place when the selection changes. All of it is
 // pure arithmetic over elapsed time, so the draw loop and the viewport stay in charge of when frames are asked for,
 // and pictures and exports never see any of it.
+import type { Rect } from "./model";
 import type { Viewport } from "./tools";
 
 /** How long the view takes to ease to a zoom button's, a zoom key's or Zoom to fit's destination. */
@@ -145,8 +147,13 @@ export const READOUT_FADE_MS = 120;
  * (`to` 1) or up (`to` 0), when it was `from` of the way then; null once it is there.
  */
 export function constrainEase(from: number, to: number, elapsed: number): number | null {
-  if (!(elapsed < CONSTRAIN_MS) || from === to) return null;
-  return from + (to - from) * easeOutCubic(Math.max(0, elapsed) / CONSTRAIN_MS);
+  return easeBetween(from, to, elapsed, CONSTRAIN_MS);
+}
+
+/** `from` eased towards `to` over `ms`, `elapsed` ms in; null once it is there (or when there is nowhere to go). */
+function easeBetween(from: number, to: number, elapsed: number, ms: number): number | null {
+  if (!(elapsed < ms) || from === to) return null;
+  return from + (to - from) * easeOutCubic(Math.max(0, elapsed) / ms);
 }
 
 /** How opaque the size of a shape let go of `elapsed` ms ago is; null once it has faded out. */
@@ -161,3 +168,41 @@ export const sizeText = (w: number, h: number): string => `${Math.round(Math.abs
 /** The point `k` (0..1) of the way from `a` to `b`. */
 export const between = (a: { x: number; y: number }, b: { x: number; y: number }, k: number): { x: number; y: number } =>
   k <= 0 ? a : k >= 1 ? b : { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+
+/** How long a resize handle takes to grow as the pointer comes over it, or to shrink back once it leaves. */
+export const HANDLE_HOVER_MS = 100;
+/** A resize handle under the pointer, or in hand, is drawn this much larger. */
+export const HANDLE_HOVER_SCALE = 1.5;
+/** While one handle is dragged, the others are drawn this opaque, so the one in hand is clear. */
+export const HANDLE_IDLE_ALPHA = 0.4;
+
+/**
+ * How large a resize handle is drawn, as a share of its plain size: growing to `HANDLE_HOVER_SCALE` over
+ * `HANDLE_HOVER_MS` after the pointer came over it (`over` true), or shrinking back after it left; null once it is there.
+ */
+export function handleGrow(elapsed: number, over: boolean): number | null {
+  if (!(elapsed < HANDLE_HOVER_MS)) return null;
+  const e = easeOutCubic(Math.max(0, elapsed) / HANDLE_HOVER_MS), grown = HANDLE_HOVER_SCALE - 1;
+  return 1 + grown * (over ? e : 1 - e);
+}
+
+/** How long the box around several selected shapes takes to move to its new place when the selection changes. */
+export const SELECT_BOX_MS = 120;
+
+/** How far (0..1) the box around a selection has moved from where it was to where it goes, `elapsed` ms after the selection changed; null once it is there. */
+export function selectionBoxEase(elapsed: number): number | null {
+  if (!(elapsed < SELECT_BOX_MS)) return null;
+  return easeOutCubic(Math.max(0, elapsed) / SELECT_BOX_MS);
+}
+
+/** The box `k` (0..1) of the way from `a` to `b`. */
+export const betweenRects = (a: Rect, b: Rect, k: number): Rect =>
+  k <= 0 ? a : k >= 1 ? b : { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, w: a.w + (b.w - a.w) * k, h: a.h + (b.h - a.h) * k };
+
+/** How long a sticky or text box takes to grow to fit what is typed into it. */
+export const FIT_MS = 120;
+
+/** The height of a box growing from `from` to `to`, `elapsed` ms after it started; null once it has got there. */
+export function fitEase(from: number, to: number, elapsed: number): number | null {
+  return easeBetween(from, to, elapsed, FIT_MS);
+}

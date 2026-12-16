@@ -180,17 +180,17 @@ it("rolls a vote count the way it changed, and not on first paint", async () => 
 });
 
 describe("the card on screen", () => {
-  it("is labelled in plain words, in large type, and settles in afresh for another card", async () => {
+  it("is labelled in plain words, in large type, and takes another card in the same box", async () => {
     fx.snap = hosting("a");
     await open([cardRow("a", "Hack week"), cardRow("b", "Customer day")]);
     const first = root.querySelector("section.stage");
-    expect(first?.querySelector(".stage-label")?.textContent).toBe("Shown to everyone");
+    expect(first?.querySelector(".stage-label")?.textContent).toBe("On screen for everyone");
     expect(first?.querySelector(".stage-text")?.textContent).toBe("Hack week");
     expect(first?.querySelector(".stage-meta")?.textContent).toBe("Ideas · Rico");
     await live(hosting("b"));
     const next = root.querySelector("section.stage");
     expect(next?.querySelector(".stage-text")?.textContent).toBe("Customer day");
-    expect(next).not.toBe(first);
+    expect(next).toBe(first);
   });
 
   it("leaves as a picture with nothing to press, then is gone", async () => {

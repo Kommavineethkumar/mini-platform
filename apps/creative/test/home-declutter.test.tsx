@@ -43,7 +43,7 @@ it("chooses the kind of session with one row of choices", async () => {
 
 it("starts a session of the kind chosen", async () => {
   await show();
-  const title = root.querySelector('input[placeholder="What is it about?"]') as HTMLInputElement;
+  const title = root.querySelector('form.new input:not([type="radio"])') as HTMLInputElement;
   const review = root.querySelector('form input[type="radio"][data-kind="review"]') as HTMLInputElement;
   await act(() => { title.value = "Design crit"; title.dispatchEvent(new Event("input", { bubbles: true })); });
   await act(() => { review.click(); });
@@ -107,13 +107,13 @@ it("explains the four kinds in one line each when there are no sessions yet", as
 it("starts with the pointer in the new session field when there are no sessions yet", async () => {
   (document.activeElement as HTMLElement | null)?.blur?.();
   await show({ rows: [] });
-  expect(document.activeElement).toBe(root.querySelector('input[placeholder="What is it about?"]'));
+  expect(document.activeElement).toBe(root.querySelector('form.new input'));
 });
 
 it("leaves the keyboard where it is when there are sessions", async () => {
   (document.activeElement as HTMLElement | null)?.blur?.();
   await show();
-  expect(document.activeElement).not.toBe(root.querySelector('input[placeholder="What is it about?"]'));
+  expect(document.activeElement).not.toBe(root.querySelector('form.new input'));
 });
 
 it("marks a session on now as Live in a word, with its time left and a Join, and only that row", async () => {

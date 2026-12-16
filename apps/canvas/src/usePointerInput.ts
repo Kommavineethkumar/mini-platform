@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import { liveOf, type CanvasRoom, type LiveDrag } from "./collab";
 import { isBox, isConnector, isKnown, removeOps, sameEnd, textOf, topLevel, type BoxKind, type End, type ParentId, type Rect, type ShapeId } from "./model";
+import { setHover } from "./handleHover";
 import type { useMindMap } from "./mindmap";
 import { TEXT_SIZE } from "./render";
 import type { PresentState } from "./slides";
@@ -11,6 +12,7 @@ import { boxAtPoint, endAt, handleAt, hitTest, ownBox, within, type Layout } fro
 import type { SnapKeys } from "./Tidy";
 import { handleCursor, step, type Effect, type Handle, type Input, type Mode, type Pt, type Tool, type Viewport } from "./tools";
 import { turnOf } from "./transform";
+import { aimCaret, fontOf, grownFor, heightFor, measureFor } from "./textFit";
 import type { EditHistoryApi } from "./useEditHistory";
 import { ZOOM_MAX, ZOOM_MIN, type ViewportApi } from "./useViewport";
 
@@ -276,17 +278,19 @@ export function usePointerInput(host: PointerHost): PointerApi {
       const mindOps = s && mind.text(id, text);
       if (mindOps) { if (mindOps.length) commit(mindOps, fresh.current === id); }
       else if (isKnown(s)) {
-        const lines = text.split("\n").length;
+        // A sticky or text box keeps the height it grew to while typed into (textFit.ts), and never gets shorter.
+        const tall = () => isBox(s) ? grownFor(id, text) ?? heightFor(s.kind, text, s.w, s.h, measureFor(fontOf(hostRef.current.canvasRef.current))) : 0;
         // Only a text shape is its text: emptied it goes, and it grows to hold what was typed. Elsewhere text is a label.
         const saveText = (patch: { text: string; h?: number }, extend = false) => {
           if (commitText) commitText(id, patch, extend);
           else commit([{ op: "update", id, patch }], extend);
         };
         if (s.kind !== "text") {
-          if (text !== (s.text ?? "")) saveText({ text });
+          const h = s.kind === "sticky" ? tall() : 0;
+          if (text !== (s.text ?? "")) saveText(isBox(s) && h > s.h ? { text, h } : { text });
         }
         else if (!text.trim()) commit(removeOps(store.current.doc, store.current.tree, [id]), fresh.current === id);
-        else if (text !== s.text) saveText({ text, h: Math.max(s.h, Math.ceil(lines * TEXT_SIZE * 1.3) + 8) }, fresh.current === id);
+        else if (text !== s.text) saveText({ text, h: Math.max(s.h, Math.ceil(text.split("\n").length * TEXT_SIZE * 1.3) + 8, tall()) }, fresh.current === id);
       }
     }
     fresh.current = null;
@@ -320,6 +324,8 @@ export function usePointerInput(host: PointerHost): PointerApi {
       ct.last = 0;
       ct.room = room;
     }
+    // The pointer left the board: no handle is under it any more.
+    if (cursor === null) hover(null);
     if (cursor === null || !room) { room?.setPresence({ cursor: null }); return; }
     const now = performance.now();
     const wait = CURSOR_THROTTLE_MS - (now - ct.last);
@@ -407,13 +413,14 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (p.ids.includes(e.pointerId)) pinch.current = null;
     return true;
   };
-  // Where the pointer in hand last was: Shift pressed or let go without moving it still squares the shape being drawn.
+  // Where the pointer in hand last was: Shift pressed or let go without moving it still squares the shape being drawn,
+  // or keeps the proportions of the one being resized.
   const lastPoint = useRef<{ at: Pt; screen: Pt } | null>(null);
   useEffect(() => {
     const onShift = (e: KeyboardEvent) => {
       if (e.key !== "Shift" || e.repeat || activePointer.current === null) return;
       const m = hostRef.current.mode.current, p = lastPoint.current;
-      if (!p || !(m.kind === "drawing" || (m.kind === "connecting" && m.id === null))) return;
+      if (!p || !(m.kind === "drawing" || m.kind === "resizing" || (m.kind === "connecting" && m.id === null))) return;
       const over = m.kind === "connecting" ? boxAtPoint(hostRef.current.store.current, p.at.x, p.at.y) : null;
       dispatch({ type: "move", at: p.at, screen: p.screen, over, shift: e.type === "keydown" });
     };
@@ -461,6 +468,12 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const cursor = grip ? handleCursor(grip.handle, grip.rot) : now.kind === "panning" ? "grabbing" : "";
     const el = canvasRef.current;
     if (el && el.style.cursor !== cursor) el.style.cursor = cursor;
+    // The handle under the pointer grows a little (the draw loop eases it), so it is clear what a press takes hold of.
+    if (now.kind === "idle" || now.kind === "resizing") hover(now.kind === "resizing" ? now.handle : grip?.handle ?? null);
+  };
+  const hover = (handle: Handle | null) => {
+    const { mode, invalidate } = hostRef.current;
+    if (setHover(mode, handle, performance.now())) invalidate();
   };
   const onPointerUp = (e: PointerEvent) => {
     if (e.pointerType === "touch" && touchUp(e)) return;
@@ -473,6 +486,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
       dispatch({ type: "up", release: { at, over: boxAtPoint(store.current, at.x, at.y) } });
     } else dispatch({ type: "up" });
     if (canvasRef.current) canvasRef.current.style.cursor = "";
+    hover(null);
   };
   const onPointerCancel = (e: PointerEvent) => {
     if (e.pointerType === "touch" && touchUp(e)) return;
@@ -481,6 +495,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const { mode, canvasRef } = hostRef.current;
     if (mode.current.kind !== "idle" && mode.current.kind !== "editingText") dispatch({ type: "cancel" });
     if (canvasRef.current) canvasRef.current.style.cursor = "";
+    hover(null);
   };
   const onDblClick = (e: MouseEvent) => {
     const { readOnly, store, vpRef } = hostRef.current;
@@ -490,7 +505,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     // Text is typed into anything but a frame: a text shape's words, a shape's or a connector's label. A kind this
     // build does not know has no text it can vouch for, so nothing opens on it.
     const s = hit ? layout.doc.get(hit) : undefined;
-    if (hit && isKnown(s) && s.kind !== "frame") dispatch({ type: "edit", id: hit });
+    if (hit && isKnown(s) && s.kind !== "frame") { aimCaret(hit, at); dispatch({ type: "edit", id: hit }); }
   };
 
   return { dispatch, finishText, keepRemovedText, local, sendCursor, present, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };

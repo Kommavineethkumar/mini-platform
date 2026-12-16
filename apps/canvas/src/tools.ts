@@ -31,8 +31,12 @@ export type Mode =
   | { kind: "selecting"; from: Pt; to: Pt; base: ShapeId[] }
   /** `written` is the part of the offset already sent as a durable write; the rest travels as live presence. */
   | { kind: "dragging"; ids: ShapeId[]; from: Pt; dx: number; dy: number; moved: boolean; written: Pt; writtenAt: number }
-  /** `start`, `rect` and `written` are the shape's box as drawn on the canvas, each turned by `rot` about its own centre (`Turned`). */
-  | { kind: "resizing"; id: ShapeId; handle: Handle; from: Pt; start: Rect; rot: number; rect: Rect; written: Rect; writtenAt: number }
+  /**
+   * `start`, `rect` and `written` are the shape's box as drawn on the canvas, each turned by `rot` about its own centre
+   * (`Turned`). `keep` (Shift held) keeps the shape's proportions: `rect` is then `free`, the box as dragged, made to
+   * match `start`'s. `at` is where the pointer is.
+   */
+  | { kind: "resizing"; id: ShapeId; handle: Handle; from: Pt; start: Rect; rot: number; rect: Rect; written: Rect; writtenAt: number; free?: Rect; keep?: boolean; at?: Pt }
   | { kind: "panning"; from: Pt; start: Viewport }
   | { kind: "editingText"; id: ShapeId };
 
@@ -142,6 +146,37 @@ export function resizeTurned(r: Rect, rot: number, h: Handle, dx: number, dy: nu
   return { x: r.x + r.w / 2 + c * ox - n * oy - across.len / 2, y: r.y + r.h / 2 + n * ox + c * oy - down.len / 2, w: across.len, h: down.len };
 }
 
+/** One side of a kept-proportion box: where it starts, given the side the handle does not hold. */
+function keptSide(start: number, size: number, was: { from: number; len: number }, len: number, near: boolean, far: boolean): number {
+  // A side the handle does not pull on grows about its middle.
+  if (!near && !far) return start + size / 2 - len / 2;
+  const fixed = near ? start + size : start;
+  // The box flipped past the fixed side when what was dragged lies on the other side of it.
+  const before = near ? was.from + was.len <= fixed + 1e-6 : was.from < fixed - 1e-6;
+  return before ? fixed - len : fixed;
+}
+
+/**
+ * `rect`, a box dragged out of `start` by `h` (as `resizeTurned` gives it, turned by `rot` about its centre), made to
+ * keep `start`'s proportions: a corner follows whichever way the pointer went further, a side takes the other side
+ * along about its middle. The side or corner across from the handle stays where it is on the canvas.
+ */
+export function keepAspect(start: Rect, rot: number, h: Handle, rect: Rect): Rect {
+  if (!(start.w > 0 && start.h > 0)) return rect;
+  const ratio = start.w / start.h, sides = h.length === 2;
+  let w = rect.w, ht = rect.h;
+  if (sides ? rect.w / start.w >= rect.h / start.h : h === "e" || h === "w") ht = w / ratio; else w = ht * ratio;
+  if (rot) { w = Math.max(1, Math.round(w)); ht = Math.max(1, Math.round(ht)); }
+  const c = Math.cos(rot), n = Math.sin(rot), sx = start.x + start.w / 2, sy = start.y + start.h / 2;
+  // In the shape's own frame, from its centre as it started.
+  const dx = rect.x + rect.w / 2 - sx, dy = rect.y + rect.h / 2 - sy, ox = c * dx + n * dy, oy = c * dy - n * dx;
+  const x0 = -start.w / 2, y0 = -start.h / 2;
+  const nx = keptSide(x0, start.w, { from: ox - rect.w / 2, len: rect.w }, w, h.includes("w"), h.includes("e"));
+  const ny = keptSide(y0, start.h, { from: oy - rect.h / 2, len: rect.h }, ht, h.includes("n"), h.includes("s"));
+  const cx = nx + w / 2, cy = ny + ht / 2;
+  return { x: sx + c * cx - n * cy - w / 2, y: sy + n * cx + c * cy - ht / 2, w, h: ht };
+}
+
 /** The way each handle pulls on an upright box: eighths of a turn clockwise from east, as the canvas turns (y runs down). */
 const HANDLE_EIGHTH: Record<Handle, number> = { e: 0, se: 1, s: 2, sw: 3, w: 4, nw: 5, n: 6, ne: 7 };
 const RESIZE_CURSORS = ["ew-resize", "nwse-resize", "ns-resize", "nesw-resize"] as const;
@@ -164,8 +199,8 @@ function down(e: Extract<Input, { type: "down" }>, c: Ctx): { mode: Mode; effect
   if (c.tool !== "select" && c.tool !== "connector" && !c.readOnly) return none({ kind: "drawing", shape: c.tool, from: e.at, to: e.at, ...square });
   const only = c.selection.length === 1 ? c.selection[0] : undefined;
   if (e.end && only !== undefined && !c.readOnly) return none({ kind: "connecting", id: only, end: e.end, fixed: null, start: e.at, tip: { at: e.at } });
-  if (e.handle && c.selection.length === 1 && !c.readOnly) {
-    const id = c.selection[0]!, box = c.rectOf(id);
+  if (e.handle && only !== undefined && !c.readOnly) {
+    const id = only, box = c.rectOf(id);
     if (box) {
       const start: Rect = { x: box.x, y: box.y, w: box.w, h: box.h };
       return none({ kind: "resizing", id, handle: e.handle, from: e.at, start, rot: box.rot ?? 0, rect: start, written: start, writtenAt: c.now });
@@ -269,11 +304,12 @@ export function step(mode: Mode, e: Input, c: Ctx): { mode: Mode; effects: Effec
       if (e.type === "move") {
         const rawX = e.at.x - mode.from.x, rawY = e.at.y - mode.from.y;
         const by = c.snap?.resize(mode.id, mode.handle, rawX, rawY) ?? { dx: rawX, dy: rawY };
-        const rect = resizeTurned(mode.start, mode.rot, mode.handle, by.dx, by.dy);
+        const free = resizeTurned(mode.start, mode.rot, mode.handle, by.dx, by.dy), keep = e.shift ?? !!mode.keep;
+        const rect = keep ? keepAspect(mode.start, mode.rot, mode.handle, free) : free, next = { ...mode, rect, free, keep, at: e.at };
         if (c.now - mode.writtenAt >= WRITE_EVERY_MS && !same(rect, mode.written)) {
-          return { mode: { ...mode, rect, written: rect, writtenAt: c.now }, effects: [{ type: "resize", id: mode.id, rect, final: false }] };
+          return { mode: { ...next, written: rect, writtenAt: c.now }, effects: [{ type: "resize", id: mode.id, rect, final: false }] };
         }
-        return none({ ...mode, rect });
+        return none(next);
       }
       if (e.type === "up") return { mode: idle, effects: same(mode.rect, mode.start) && same(mode.written, mode.start) ? [] : [{ type: "resize", id: mode.id, rect: mode.rect, final: true }] };
       if (e.type === "cancel") return { mode: idle, effects: same(mode.written, mode.start) ? [] : [{ type: "resize", id: mode.id, rect: mode.start, final: true }] };

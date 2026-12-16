@@ -1,10 +1,23 @@
 // The sessions of this workspace or project, and the form that starts a new one.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, Icon, IconButton, motionLevel, rovingNext, Spinner, useFieldId, useFlip, type CollabRoomState } from "@mini/kit";
+import { MiniApiError } from "@mini/sdk";
 import { defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type Opening, type SessionInfo } from "./model";
 import { explain, ME, type Room } from "./rooms";
 import { fadeOutRow } from "./slide";
 import { UndoNotice, useUndo } from "./undo";
+import { useKeepFocus } from "./keepFocus";
+
+/** A second plain sentence under "Could not start. Try again." for the causes a person can do something about; null
+ *  for anything else, so an unknown cause shows only the first sentence. Never a code or the technical message. */
+export function startFailedWhy(e: unknown): string | null {
+  const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+  if (!(e instanceof MiniApiError)) return offline ? "You seem to be offline." : null;
+  if (e.code === "network_error" || offline) return "You seem to be offline.";
+  if (e.code === "forbidden" || e.code === "unauthenticated" || e.status === 401 || e.status === 403) return "You do not have access to start a session here.";
+  if (e.status === 410 || e.status === 413) return "This list cannot take new sessions any more.";
+  return null;
+}
 
 const KIND_ITEMS = KINDS.map((k) => ({ value: k }));
 /** Where this device remembers the kind the person last chose for a new session. */
@@ -53,7 +66,7 @@ function KindChoice({ value, onChange, back }: { value: Kind; onChange: (k: Kind
   };
   return (
     <div class="kind-pick">
-      <div ref={group} role="radiogroup" aria-label="Kind of session" aria-describedby={hintId}
+      <div ref={group} role="radiogroup" aria-label="Kind of session" aria-describedby={`${hintId}-${value}`}
         class={`kind-seg ${value}${box ? " measured" : ""}${ready ? " ready" : ""}`} onKeyDown={onKeyDown}>
         {box && <span class="kind-thumb" aria-hidden="true" style={{ width: box.w, height: box.h, transform: `translate(${box.x}px, ${box.y}px)` }} />}
         {KINDS.map((k) => (
@@ -65,7 +78,10 @@ function KindChoice({ value, onChange, back }: { value: Kind; onChange: (k: Kind
           </label>
         ))}
       </div>
-      <p id={hintId} class="kind-pick-hint">{KIND_HINT[value]}</p>
+      {/* Every hint sits in the one line, so the line keeps its height and a new choice fades its words in over the old. */}
+      <p class="kind-pick-hint">
+        {KINDS.map((k) => <span key={k} id={`${hintId}-${k}`} class={k === value ? "on" : undefined} aria-hidden={k === value ? undefined : "true"}>{KIND_HINT[k]}</span>)}
+      </p>
     </div>
   );
 }
@@ -135,22 +151,30 @@ export interface HomeProps {
   state: CollabRoomState<SessionInfo, unknown>;
   error: string | null;
   now: number;
-  onOpen: (o: Opening) => void;
+  /** `via` "form": started from the form's title field. */
+  onOpen: (o: Opening, via?: "form") => void;
   /** Another app sent the person to a session whose link Creative does not understand. */
   refused?: boolean;
   /** The session the person has just come back from: its row is brought into view. */
   back?: string;
+  /** The session was started from the form, so coming back gives the keyboard to the title rather than its row. */
+  backTo?: "title";
 }
 
-export function Home({ room, state: rs, error, now, onOpen, refused, back }: HomeProps) {
+export function Home({ room, state: rs, error, now, onOpen, refused, back, backTo }: HomeProps) {
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState<Kind>(rememberedKind);
   const chooseKind = (k: Kind) => { setKind(k); rememberKind(k); };
   const pending = useRef<{ room: Room<SessionInfo> }>();
   const [startingRoom, setStartingRoom] = useState<Room<SessionInfo>>();
   const busy = !!room && room === startingRoom;
+  /** The last start from this screen failed: said beside the form until the person tries again or edits the title. */
+  const [failed, setFailed] = useState(false);
+  const [failedWhy, setFailedWhy] = useState<string | null>(null);
+  const failedId = useFieldId("start-failed");
   useLayoutEffect(() => {
     setStartingRoom(undefined);
+    setFailed(false);
     return () => { pending.current = undefined; };
   }, [room]);
   const [notice, setNotice] = useState<string | null>(null);
@@ -226,14 +250,29 @@ export function Home({ room, state: rs, error, now, onOpen, refused, back }: Hom
   // when nothing else on the page has the keyboard.
   const form = useRef<HTMLFormElement>(null);
   const greeted = useRef<Room<SessionInfo> | null>(null);
+  const titleInput = () => form.current?.querySelector<HTMLInputElement>("input") ?? null;
   const empty = !!room && !rs.readOnly && rs.status !== "loading" && count === 0;
   useEffect(() => {
     if (!empty || greeted.current === room) return;
     greeted.current = room;
     const active = document.activeElement;
     if (active && active !== document.body && active !== document.documentElement) return;
-    form.current?.querySelector<HTMLInputElement>("input")?.focus();
+    titleInput()?.focus();
   }, [empty, room]);
+
+  // Coming back from a session, the keyboard returns to what opened it: its row, or the title when it was started from
+  // the form (or its row is no longer shown).
+  const returning = useRef(back);
+  useEffect(() => {
+    const id = returning.current;
+    if (!id || rs.status === "loading") return;
+    returning.current = undefined;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== document.documentElement) return;
+    const row = backTo === "title" ? null : document.querySelector<HTMLElement>(`[data-session="${CSS.escape(id)}"] .session-open`);
+    if (row) row.focus({ preventScroll: true });
+    else titleInput()?.focus();
+  });
 
   // The form and the start cards share this one path: one start at a time, the same notice when it fails, the same open.
   const start = async (named: string, of: Kind, fromForm: boolean) => {
@@ -242,6 +281,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, back }: Hom
     pending.current = request;
     setStartingRoom(room);
     setNotice(null);
+    setFailed(false);
     try {
       const session = newSessionId(Date.now(), Math.random());
       await room.update(session, { title: named, kind: of, by: room.scope.self ?? ME, at: Date.now() });
@@ -253,9 +293,15 @@ export function Home({ room, state: rs, error, now, onOpen, refused, back }: Hom
         if (input && form.current?.contains(document.activeElement)) input.focus();
       }
       reveal.current = session;
-      onOpen({ session, title: named, kind: of });
+      const opening = { session, title: named, kind: of };
+      if (fromForm) onOpen(opening, "form"); else onOpen(opening);
     } catch (e) {
-      if (pending.current === request) setNotice(`The session could not be started: ${explain(e)}`);
+      // Said in a few words beside the form; what was typed stays, and the keyboard goes back to it for another try.
+      if (pending.current === request) {
+        setFailedWhy(startFailedWhy(e));
+        setFailed(true);
+        titleInput()?.focus();
+      }
     } finally {
       if (pending.current === request) {
         pending.current = undefined;
@@ -268,6 +314,10 @@ export function Home({ room, state: rs, error, now, onOpen, refused, back }: Hom
   const { offer: undoOffer, offerUndo, undo, drop: dropUndo, hold: holdUndo } = useUndo<SessionInfo>(room);
   const forget = (row: Listed) => {
     if (!room || rs.readOnly) return;
+    // The keyboard moves on to the row after it (or before it, at the end) once it has gone.
+    const rows = [...(lists.current?.querySelectorAll<HTMLElement>(".session-row[data-session]") ?? [])];
+    const i = rows.findIndex((r) => r.dataset.session === row.session);
+    nextRow.current = i < 0 ? undefined : (rows[i + 1] ?? rows[i - 1])?.dataset.session;
     const entry = rs.entries.find((e) => e.id === row.session);
     const offered = entry ? offerUndo(room, { text: "Session removed from the list", items: [{ id: entry.id, value: entry.value }] }) : null;
     room.remove(row.session).catch((e: unknown) => {
@@ -288,6 +338,20 @@ export function Home({ room, state: rs, error, now, onOpen, refused, back }: Hom
       }, 0);
     }, (e: unknown) => setNotice(`The session could not be put back on the list: ${explain(e)}`));
   };
+
+  // What had the keyboard went away (a row removed, the undo notice put away): it goes to the next row, else the first
+  // row, else the first start card, else the title field. Focus that is somewhere is left alone.
+  const screen = useRef<HTMLElement | null>(null);
+  const nextRow = useRef<string | undefined>();
+  useKeepFocus(screen, () => {
+    const next = nextRow.current;
+    nextRow.current = undefined;
+    const to = (next ? lists.current?.querySelector<HTMLElement>(`[data-session="${CSS.escape(next)}"] .session-open`) : null)
+      ?? lists.current?.querySelector<HTMLElement>(".session-open")
+      ?? screen.current?.querySelector<HTMLElement>(".kind-start:not(:disabled)")
+      ?? titleInput();
+    to?.focus();
+  });
 
   const showAll = (label: string, from: HTMLElement) => {
     const list = from.closest("section");
@@ -315,7 +379,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, back }: Hom
   };
 
   return (
-    <main class="creative-app home">
+    <main ref={screen} class="creative-app home">
       <header class="bar">
         <div class="heading">
           <h1>Creative</h1>
@@ -336,9 +400,17 @@ export function Home({ room, state: rs, error, now, onOpen, refused, back }: Hom
         <p class="hint">You can join the sessions here. Your role cannot start one.</p>
       ) : (
         <form ref={form} class="new" onSubmit={(e) => { e.preventDefault(); void start(title.trim(), kind, true); }}>
-          <Field label="New session" value={title} onInput={(v) => setTitle(v.slice(0, LIMITS.title))} placeholder="What is it about?" />
-          <Button kind="primary" icon="plus" type="submit" disabled={busy || title.trim() === ""}>{busy ? "Starting…" : "Open session"}</Button>
-          <KindChoice value={kind} onChange={chooseKind} back={() => form.current?.querySelector<HTMLInputElement>("input")?.focus()} />
+          {/* The placeholder suggests a title for the chosen kind, as a start card would give it. */}
+          <Field label="New session" value={title} onInput={(v) => { setTitle(v.slice(0, LIMITS.title)); setFailed(false); }} placeholder={defaultTitle(kind, now)}
+            invalid={failed} describedBy={failedId} />
+          {/* While it starts, the button says so with a spinner in the icon's place; both words share one slot, so its width holds. */}
+          <Button kind="primary" type="submit" class="start-go" busy={busy} disabled={busy || title.trim() === ""}>
+            <span class="start-go-icon" aria-hidden="true">{busy ? <Spinner size={14} color="currentColor" /> : <Icon name="plus" size={14} />}</span>
+            <span class="start-go-words" data-alt={busy ? "Open session" : "Starting…"}><span>{busy ? "Starting…" : "Open session"}</span></span>
+          </Button>
+          {failed && <p id={failedId} class="start-failed" role="alert"><Icon name="warn" size={14} />
+            <span class="start-failed-words">Could not start. Try again.{failedWhy && <> <span class="start-failed-why">{failedWhy}</span></>}</span></p>}
+          <KindChoice value={kind} onChange={chooseKind} back={() => titleInput()?.focus()} />
         </form>
       ))}
 

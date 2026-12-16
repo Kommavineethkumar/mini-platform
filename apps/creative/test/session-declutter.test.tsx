@@ -135,7 +135,7 @@ it("keeps one More in the header and folds the order, the summary and the people
   expect(header().textContent).toContain("Brainstorm · 2 cards");
 
   await click(named(header(), "More"));
-  expect(items().map((i) => i.textContent?.trim())).toEqual(["Oldest first", "Most votes first", "Copy summary", "Show people"]);
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Copy summary", "Show people", "Oldest first", "Most votes first"]);
   expect(item("Oldest first")?.getAttribute("aria-current")).toBe("true");
   expect(root.querySelector(".lane .card .card-text")?.textContent).toBe("Customer day");
   await click(item("Most votes first"));
@@ -181,7 +181,7 @@ it("offers to put a card on screen to the host of a running session", async () =
   await open();
   expect(root.querySelector('aside[aria-label="People"]')).not.toBeNull();
   await click(named(cardOf("Hack week"), "More for Hack week"));
-  expect(items().map((i) => i.textContent?.trim())).toEqual(["Show to everyone", "Edit", "Move to Shortlist", "Move to Decided", "Delete"]);
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Voted by Amy", "Put on screen", "Edit", "Move to Shortlist", "Move to Decided", "Delete"]);
 });
 
 it("does not label a pending edit to the spotlighted card as what everyone sees", async () => {
@@ -192,7 +192,7 @@ it("does not label a pending edit to the spotlighted card as what everyone sees"
     ? { ...row, pending: true, value: { ...row.value, text: "Pending customer day edit" } } : row));
   expect(card("Pending customer day edit")).toBeTruthy();
   const stage = root.querySelector("section.stage");
-  expect(stage?.getAttribute("aria-label")).toBe("Spotlight update pending");
+  expect(stage?.getAttribute("aria-label")).toBe("On screen for everyone, edit waiting for confirmation");
   expect(stage?.textContent).toContain("This edit is waiting for confirmation.");
   expect(stage?.textContent).not.toContain("Pending customer day edit");
   expect(named(stage ?? root, "Take off screen")).toBeTruthy();
@@ -218,14 +218,14 @@ it("shows the confirmed spotlight lane after a move settles without a new entry 
   }));
   await click(named(cardOf("Customer day"), "More for Customer day"));
   await click(item("Move to Shortlist"));
-  expect(root.querySelector('[aria-label="Spotlight update pending"]')).not.toBeNull();
+  expect(root.querySelector('[aria-label="On screen for everyone, edit waiting for confirmation"]')).not.toBeNull();
   expect(room.patch).toHaveBeenCalledTimes(1);
   const settle = confirm;
   if (!settle) throw new Error("Expected exactly one pending move");
   await act(async () => { settle(); });
   await vi.waitFor(() => expect(root.querySelector('[aria-label="On screen for everyone"]')?.textContent)
-    .toContain("Shown to everyoneCustomer dayShortlist · Rico"));
-  expect(root.querySelector('[aria-label="Spotlight update pending"]')).toBeNull();
+    .toContain("On screen for everyoneCustomer dayShortlist · Rico"));
+  expect(root.querySelector('[aria-label="On screen for everyone, edit waiting for confirmation"]')).toBeNull();
   expect(room.patch).toHaveBeenCalledTimes(1);
 });
 

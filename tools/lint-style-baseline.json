@@ -151,9 +151,6 @@
       "fontSize": 2,
       "spacing": 3
     },
-    "apps/creative/src/styles.css": {
-      "spacing": 1
-    },
     "apps/dashboard/src/styles.css": {
       "color": 6,
       "fontSize": 37,

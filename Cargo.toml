@@ -124,7 +124,30 @@ split-debuginfo = "off"
 # per session (~980 MB for mini-host alone). 32 CGUs saturates consumer CPUs while cutting disk & link I/O.
 codegen-units = 32
 
+# Compiling all ~400 third-party crates with opt-level = "s" slows cold dev/test builds by 2-3x.
+# Keep opt-level = 0 for general dependencies and optimize only the hot crypto/compression/SQLite/JS-engine crates.
 [profile.dev.package."*"]
-opt-level = "s"
+opt-level = 0
 debug = 0
 strip = "debuginfo"
+
+[profile.dev.package.chacha20poly1305]
+opt-level = 2
+
+[profile.dev.package.sha2]
+opt-level = 2
+
+[profile.dev.package.argon2]
+opt-level = 2
+
+[profile.dev.package.flate2]
+opt-level = 2
+
+[profile.dev.package.miniz_oxide]
+opt-level = 2
+
+[profile.dev.package.rquickjs-sys]
+opt-level = 2
+
+[profile.dev.package.libsqlite3-sys]
+opt-level = 2

@@ -26,10 +26,63 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: "0"
+  MINI_PORTAL_TEST_FAST_KDF: "1"
 
 jobs:
+  # Cheap (~3s) path filter on Linux (1x cost) so pure JS/UI/app PRs skip expensive macOS (10x) & Windows (2x) runners.
+  changes:
+    name: Changed paths
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      js: ${{ steps.filter.outputs.js }}
+      rust: ${{ steps.filter.outputs.rust }}
+      desktop: ${{ steps.filter.outputs.desktop }}
+      portal_policy: ${{ steps.filter.outputs.portal_policy }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: filter
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "js=true" >> "$GITHUB_OUTPUT"
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            echo "desktop=true" >> "$GITHUB_OUTPUT"
+            echo "portal_policy=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base="${{ github.event.pull_request.base.sha || github.event.before }}"
+          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            files="$(git diff --name-only HEAD~1 HEAD 2>/dev/null || echo 'Cargo.toml')"
+          else
+            files="$(git diff --name-only "$base" HEAD 2>/dev/null || echo 'Cargo.toml')"
+          fi
+          echo "Changed files:"
+          echo "$files" | head -n 40
+          js=false; rust=false; desktop=false; portal_policy=false
+          if echo "$files" | grep -qE '^(apps/|ui/|sdk/|tools/|assets/|package\.json|pnpm-|tsconfig|biome\.json|\.github/workflows/ci\.yml)'; then
+            js=true
+          fi
+          if [ "${{ github.event_name }}" = "push" ] || echo "$files" | grep -qE '^(crates/|Cargo\.|rust-toolchain\.toml|ui/shell/|apps/|sdk/|assets/|third-party-licenses\.json|\.github/workflows/ci\.yml)'; then
+            rust=true
+          fi
+          if echo "$files" | grep -qE '^(crates/(mini-desktop|mini-host|mini-contract|mini-caps|mini-store|mini-seal|mini-trust)/|Cargo\.|rust-toolchain\.toml|\.github/workflows/ci\.yml)'; then
+            desktop=true
+          fi
+          if echo "$files" | grep -qE '^(apps/portal/|crates/(mini-host|mini-caps|mini-contract)/|Cargo\.|rust-toolchain\.toml|\.github/workflows/ci\.yml)'; then
+            portal_policy=true
+          fi
+          echo "js=$js" >> "$GITHUB_OUTPUT"
+          echo "rust=$rust" >> "$GITHUB_OUTPUT"
+          echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
+          echo "portal_policy=$portal_policy" >> "$GITHUB_OUTPUT"
+
   js:
     name: JavaScript checks
+    needs: [changes]
+    if: ${{ needs.changes.outputs.js == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -42,13 +95,28 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      # Portal policy tests run mini-host and mini-caps tests offline.
+      # Portal policy tests run mini-host and mini-caps tests offline; skip Rust setup when portal/host didn't change.
       - uses: ./.github/actions/rust-toolchain
+        if: ${{ needs.changes.outputs.portal_policy == 'true' }}
       - uses: Swatinem/rust-cache@v2
+        if: ${{ needs.changes.outputs.portal_policy == 'true' }}
         with:
           key: ci-js-policy
       - name: Fetch policy test dependencies
+        if: ${{ needs.changes.outputs.portal_policy == 'true' }}
         run: cargo fetch --locked
+
+      - name: Restore incremental JS typecheck and test pass caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            .git/mini-build-cache/typecheck-pass
+            .git/mini-build-cache/test-js-pass
+            node_modules/.cache/tsbuildinfo
+            node_modules/.cache/mini-js-stats.json
+          key: mini-js-verify-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'tsconfig.base.json', 'tools/typecheck.mjs', 'tools/test-js.mjs', 'sdk/**', 'ui/**', 'apps/**') }}
+          restore-keys: |
+            mini-js-verify-${{ runner.os }}-
 
       - name: JavaScript dependencies
         id: deps
@@ -80,10 +148,12 @@ jobs:
 
       - name: JavaScript tests
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: pnpm -r --no-bail --workspace-concurrency=1 test
+        run: node tools/test-js.mjs
 
   rust:
     name: Rust checks (Linux)
+    needs: [changes]
+    if: ${{ needs.changes.outputs.rust == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
@@ -113,6 +183,8 @@ jobs:
             apps/*/dist
             packages/.local
             node_modules/.cache/mini-build.json
+            .git/mini-build-cache/js-pkg-cache
+            .git/mini-build-cache/js-pack-cache
           key: mini-js-build-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'sdk/**', 'ui/**', 'apps/**', 'assets/**', 'tools/build-js.mjs', 'tools/pack-apps.mjs') }}
           restore-keys: |
             mini-js-build-${{ runner.os }}-
@@ -167,6 +239,8 @@ jobs:
   # Compile each native backend and exercise the authenticated desktop API on its host OS.
   desktop:
     name: Window crate (${{ matrix.name }})
+    needs: [changes]
+    if: ${{ needs.changes.outputs.desktop == 'true' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:

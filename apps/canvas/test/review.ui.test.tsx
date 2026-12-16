@@ -181,7 +181,7 @@ describe("Inspect", () => {
     expect(loose.el.querySelector(".review-hint")).toBeNull();
     render(null, loose.el); loose.el.remove();
     const frame = mount({ selection: [F] });
-    expect(frame.el.querySelector(".review-clip")?.getAttribute("title")).toContain("Clipped, what reaches past the frame's edge");
+    expect(frame.el.querySelector(".review-clip")?.getAttribute("title")).toContain("When clipped, what reaches past the frame's edge");
     expect(frame.el.textContent).not.toContain("Clipped, what reaches");
   });
 

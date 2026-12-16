@@ -98,6 +98,65 @@ fn execute(
     agentcmd::invoke(client, action, input, true)
 }
 
+/// Rows asked for in one page of `mini activity --changes`, and the most rows it reads before it stops looking.
+const CHANGES_PAGE: usize = 200;
+const CHANGES_SCAN: usize = 1000;
+
+/// An activity row that changed something: an action that ran to the end (`result: "ok"`) and whose definition says it
+/// writes (`detail.sideEffect` local, external or destructive; the host records it on every action run). Rows without that
+/// field (capability calls, installs, decisions) are not counted, because the log does not say whether they changed anything.
+pub(crate) fn changed_something(row: &Value) -> bool {
+    row["result"] == "ok"
+        && matches!(
+            row["detail"]["sideEffect"].as_str(),
+            Some("local" | "external" | "destructive")
+        )
+}
+
+/// Percent-encodes a query value (RFC 3986 unreserved characters pass through).
+fn query_value(v: &str) -> String {
+    v.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// `mini activity --changes`: pages back through the log (newest first) until `limit` rows that changed something are
+/// found, the log ends, or [`CHANGES_SCAN`] rows were read. Returns the rows and whether the scan stopped at that cap.
+fn activity_changes(client: &Client, limit: usize) -> Result<(Vec<Value>, bool)> {
+    let (mut found, mut scanned, mut cursor) = (Vec::new(), 0usize, None::<(i64, String)>);
+    loop {
+        let mut path = format!("/api/v1/activity?limit={CHANGES_PAGE}");
+        if let Some((at, id)) = &cursor {
+            path.push_str(&format!("&before={at}&beforeId={}", query_value(id)));
+        }
+        let (status, result) = client.send("GET", &path, None)?;
+        if !(200..300).contains(&status) {
+            bail!("{}", error_text(&result));
+        }
+        let rows = result.as_array().cloned().unwrap_or_default();
+        scanned += rows.len();
+        let last = rows
+            .last()
+            .and_then(|r| Some((r["at"].as_i64()?, r["id"].as_str()?.to_string())));
+        for row in rows.iter().filter(|r| changed_something(r)) {
+            found.push(row.clone());
+            if found.len() == limit {
+                return Ok((found, false));
+            }
+        }
+        if rows.len() < CHANGES_PAGE || last.is_none() {
+            return Ok((found, false));
+        }
+        if scanned >= CHANGES_SCAN {
+            return Ok((found, true));
+        }
+        cursor = last;
+    }
+}
+
 fn display(value: &Value, json_output: bool) {
     if !json_output {
         if let Some(s) = value
@@ -111,11 +170,11 @@ fn display(value: &Value, json_output: bool) {
     print_json(value);
 }
 
-/// One-shot `mini open|tabs|snapshot|click|text|chats|activity`. A held call exits 2 (`agentcmd::finish`).
+/// One-shot `mini open|tabs|snapshot|click|text|chats|activity [--changes]`. A held call exits 2 (`agentcmd::finish`).
 /// (`mini skills` is `guides::run`; the REPL still lists skills through `execute`.)
 pub fn run(name: &str, mut p: lexopt::Parser) -> Result<()> {
     let (mut profile, mut as_agent, mut tab, mut limit) = (None, None, None, None);
-    let mut json_output = false;
+    let (mut json_output, mut changes) = (false, false);
     let mut args = Vec::new();
     while let Some(arg) = p.next()? {
         match arg {
@@ -130,6 +189,7 @@ pub fn run(name: &str, mut p: lexopt::Parser) -> Result<()> {
             Long("tab") if matches!(name, "snapshot" | "click" | "text") => {
                 tab = Some(p.value()?.string()?)
             }
+            Long("changes") if name == "activity" => changes = true,
             Long("limit") if name == "activity" => {
                 limit = Some(p.value()?.parse().context("--limit requires a number")?)
             }
@@ -137,6 +197,21 @@ pub fn run(name: &str, mut p: lexopt::Parser) -> Result<()> {
             Value(v) => args.push(v.string()?),
             other => return Err(other.unexpected().into()),
         }
+    }
+    if changes {
+        if !args.is_empty() {
+            bail!("activity takes no arguments");
+        }
+        let limit = limit.unwrap_or(50);
+        if !(1..=CHANGES_SCAN).contains(&limit) {
+            bail!("--limit must be between 1 and {CHANGES_SCAN} with --changes");
+        }
+        let (rows, capped) = activity_changes(&Client::from_profile(profile)?, limit)?;
+        if capped {
+            eprintln!("(looked at the most recent {CHANGES_SCAN} entries only)");
+        }
+        print_json(&Value::Array(rows));
+        return Ok(());
     }
     let mut client = Client::from_profile(profile)?;
     client.as_agent = as_agent;
@@ -217,4 +292,27 @@ pub fn repl(mut p: lexopt::Parser) -> Result<()> {
         std::process::exit(2);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn changes_are_finished_writes() {
+        let row = |result: &str, side: Option<&str>| json!({"result": result, "detail": side.map_or(json!({}), |s| json!({"sideEffect": s}))});
+        assert!(changed_something(&row("ok", Some("local"))));
+        assert!(changed_something(&row("ok", Some("external"))));
+        assert!(changed_something(&row("ok", Some("destructive"))));
+        assert!(!changed_something(&row("ok", Some("none"))));
+        assert!(!changed_something(&row("denied", Some("local"))));
+        assert!(!changed_something(&row("error", Some("destructive"))));
+        assert!(!changed_something(&row("ok", None)));
+    }
+
+    #[test]
+    fn query_values_are_encoded() {
+        assert_eq!(query_value("act_01-x.y~"), "act_01-x.y~");
+        assert_eq!(query_value("a b&c=d"), "a%20b%26c%3Dd");
+    }
 }

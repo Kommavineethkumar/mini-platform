@@ -5,7 +5,8 @@ import { HostError, type ExistingApp, type InstallReview, type ShellApp } from "
 import { orgIndex, orgName, scopeLabel } from "../common/scopes";
 import { badgeLabel } from "../../state/appList";
 import { capabilityInfo } from "../common/capabilities";
-import { clock } from "../common/format";
+import { bytes, clock } from "../common/format";
+import { engineBlock } from "@mini/types/kinds";
 
 export type LibTab = "apps" | "installed" | "updates";
 
@@ -48,9 +49,61 @@ export const kindOf = (e: { kind?: AppKind | null }): AppKind => e.kind ?? "app"
 /** What a pack carries, by `pack.type` in its manifest. A type this shell does not know is shown as a plain "Pack". */
 export const PACK_TYPE_LABEL: Record<string, string> = { theme: "Theme pack", engine: "Engine pack", language: "Language pack", skills: "Skills pack" };
 export const kindLabel = (e: { kind?: AppKind | null; manifest?: { pack?: { type?: string } } | null }) => {
+  if (isEnginePack(e)) return PACK_TYPE_LABEL.engine;
   const kind = kindOf(e);
   return (kind === "pack" && PACK_TYPE_LABEL[e.manifest?.pack?.type ?? ""]) || KIND_LABEL[kind];
 };
+
+// ---------------------------------------------------------------- engine packs (EUX1)
+
+/** A pack that carries a browser engine: `pack.type: "engine"`, or the engine block (`pack.engine`, or the older top-level `engine`). */
+export const isEnginePack = (e: object): boolean => {
+  const manifest = (e as { manifest?: unknown }).manifest;
+  return (manifest as { pack?: { type?: unknown } } | null | undefined)?.pack?.type === "engine" || engineBlock(manifest) !== undefined;
+};
+
+/** The fields of a `GET /api/v1/engines` row that the Library reads (sdk/types/engines.ts `EngineEntry`). */
+export interface EngineRowFacts {
+  id: string; family?: string | null; channel?: string | null; installed?: boolean; downloaded?: boolean;
+  available?: boolean; reason?: string | null; downloadBytes?: number | null; platform?: unknown;
+}
+/** How a Library card names an engine pack: a plain label, its download size, and why this computer cannot use it. */
+export interface EnginePackView { label: string; size?: string; reason?: string }
+
+const FAMILY_NAME: Record<string, string> = { chromium: "Chromium", webkit: "WebKit" };
+const MB = 1024 * 1024;
+
+/**
+ * The words for an engine pack's card, from the host's engines row when there is one and the catalogue's engine block
+ * otherwise. The label is the engine's family, with "developer preview" only when the pack's channel or name says so. The
+ * size is the host's `downloadBytes` for this computer; without a row (an older host, or the list could not be read) it is the
+ * catalogue's build for the row's platform, else an estimate from the largest build. Undefined for any other entry.
+ */
+export function enginePackView(e: { packageId: string; name: string }, rows?: readonly EngineRowFacts[]): EnginePackView | undefined {
+  if (!isEnginePack(e)) return undefined;
+  const block = engineBlock((e as { manifest?: unknown }).manifest) ?? {};
+  const row = rows?.find((r) => r.id === e.packageId);
+  const family = FAMILY_NAME[String(row?.family ?? block.family ?? "")];
+  const channel = row?.channel ?? block.channel;
+  const preview = channel === "developer" || /\bpreview\b/i.test(e.name);
+  const label = family ? (preview ? `${family} · developer preview` : family) : e.name;
+  const reason = row?.available === false && typeof row.reason === "string" && row.reason.trim() ? row.reason.trim() : undefined;
+  return { label, size: sizeOf(row, block.artifacts), ...(reason ? { reason } : {}) };
+}
+
+function sizeOf(row: EngineRowFacts | undefined, artifacts: unknown): string | undefined {
+  if (row?.downloaded) return "Downloaded";
+  if (typeof row?.downloadBytes === "number" && row.downloadBytes > 0) return `Download ${bytes(row.downloadBytes)}`;
+  const builds = artifacts && typeof artifacts === "object" ? (artifacts as Record<string, { size?: unknown } | undefined>) : {};
+  const sizeIn = (key: string) => { const n = builds[key]?.size; return typeof n === "number" && n > 0 ? n : undefined; };
+  if (row) {
+    // The host listed the pack but gave no size: this computer's build, else nothing (there may be none for it).
+    const own = typeof row.platform === "string" ? sizeIn(row.platform) : undefined;
+    return own ? `Download ${bytes(own)}` : undefined;
+  }
+  const largest = Math.max(0, ...Object.keys(builds).map((k) => sizeIn(k) ?? 0));
+  return largest ? `Download about ${Math.max(10, Math.round(largest / MB / 10) * 10)} MB` : undefined;
+}
 export const matchesKind = (e: { kind?: AppKind | null; manifest?: { pack?: { type?: string } } | null }, f: KindFilter) => f === "all" || (f === "theme" ? isThemePack(e) : kindOf(e) === f);
 export function kindCounts(entries: { kind?: AppKind | null; manifest?: { pack?: { type?: string } } | null }[]): Record<KindFilter, number> {
   const c: Record<KindFilter, number> = { all: entries.length, app: 0, plugin: 0, service: 0, pack: 0, extension: 0, theme: 0 };
@@ -193,7 +246,7 @@ export function entryByline(e: CatalogEntry, tree: ContextsTree | undefined): st
     : e.scopeKind === "project" ? "project"
     : e.scopeKind === "user" ? "private"
     : e.source === "local" ? "local" : "portal";
-  const pub = e.scopeKind === "org" && orgName(tree, e.scopeId) ? orgName(tree, e.scopeId)! : e.publisher;
+  const pub = (e.scopeKind === "org" && orgName(tree, e.scopeId)) || e.publisher;
   return `${pub} · ${where}`;
 }
 

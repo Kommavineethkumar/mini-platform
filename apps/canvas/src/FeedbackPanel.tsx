@@ -346,7 +346,13 @@ export function FeedbackPanel(p: FeedbackProps) {
   const title = focus ? `Comments on ${p.frameName(focus)}` : "Comments";
 
   return (
-    <aside class="chat feedback" aria-label={title} data-mini-region="feedback" data-mini-region-label="Comments">
+    <aside class="chat feedback" aria-label={title} data-mini-region="feedback" data-mini-region-label="Comments" onKeyDown={(e) => {
+      // Escape closes Comments (on a phone, the sheet) as its close button does, unless a field, menu or dialog used it.
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.repeat || closeReview) return;
+      e.preventDefault();
+      e.stopPropagation();
+      requestClose();
+    }}>
       <header class="chat-head">
         <h2 class="chat-title" tabIndex={-1} ref={heading}>{title}</h2>
         <span class="group">
@@ -373,10 +379,10 @@ export function FeedbackPanel(p: FeedbackProps) {
       {room && state.status === "loading" && <p class="chat-note"><Spinner /> Loading comments</p>}
       {roomVisible && (
         <div class="chat-log">
-          {state.status === "offline" && <p class="chat-note" role="status">You’re offline. Comments may be out of date.</p>}
+          {state.status === "offline" && <p class="chat-note" role="status">You are offline. Comments may be out of date.</p>}
           {shown.length > 0 && <p class="chat-note" role="status">
             {state.status === "offline"
-              ? `Cached comments: ${open} open, ${resolved} resolved${unconfirmed ? `, ${unconfirmed} awaiting confirmation` : ""}.`
+              ? `Saved on this device: ${open} open, ${resolved} resolved${unconfirmed ? `, ${unconfirmed} awaiting confirmation` : ""}.`
               : unconfirmed ? `${open} open, ${resolved} resolved, ${unconfirmed} awaiting confirmation`
                 : <>{open ? plural(open, "open thread") : "Every thread is resolved"}{resolved ? `, ${resolved} resolved` : ""}</>}
           </p>}

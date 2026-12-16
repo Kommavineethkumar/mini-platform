@@ -15,6 +15,8 @@ import { TIDY_ITEMS } from "./Tidy";
 export const HELP_KEY = "?";
 /** The arrow keys, as one row: the sheet names them once rather than four times. */
 export const ARROWS = "Arrow keys";
+/** Shift held during a pointer gesture: drawing keeps a square or a straight line, resizing keeps the proportions. */
+export const SHIFT = "Shift";
 
 /** One row: what happens, and the keys (in the platform's spelling, `Mod+Z`) that do it, any one of them. */
 export interface KeyRow { label: string; keys: readonly string[]; hold?: boolean }
@@ -30,6 +32,7 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
       { label: "Redo", keys: ["Mod+Shift+Z", "Mod+Y"] },
       { label: "Duplicate", keys: ["Mod+D"] },
       { label: "Delete", keys: ["Delete", "Backspace"] },
+      { label: "Type in a sticky note or text", keys: ["Enter"] },
     ] });
   }
   const selection: KeyRow[] = [
@@ -51,12 +54,15 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
   const view: KeyRow[] = [
     { label: "Command menu", keys: [MENU_SHORTCUT, "/"] },
     { label: "Keyboard shortcuts", keys: [HELP_KEY] },
-    { label: "Move around the board while dragging", keys: ["Space"], hold: true },
+    { label: "Drag to move around the board", keys: ["Space"], hold: true },
   ];
   if (!readOnly) {
     view.push(
       { label: "While dragging, snap to the grid only", keys: ["Mod"], hold: true },
       { label: "While dragging, turn snapping off", keys: ["`"], hold: true },
+      // Read by the pointer, not the key map (tools.ts `step`): Shift at a press or move squares the box or turns the line.
+      { label: "While drawing, keep a square or a straight line", keys: [SHIFT], hold: true },
+      { label: "While resizing, keep the proportions", keys: [SHIFT], hold: true },
     );
   }
   groups.push({ title: "View", rows: view });

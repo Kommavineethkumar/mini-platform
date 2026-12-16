@@ -234,7 +234,7 @@ function miniPackage(root: string, outDir: string, uiOutDir: string, isolated: b
       const staticDir = join(root, "static");
       if (existsSync(staticDir)) cpSync(staticDir, dist, { recursive: true });
 
-      const entry = [workerOpt, "src/worker.ts", "src/worker.js"].filter(Boolean).map((f) => join(root, f!)).find((f) => existsSync(f));
+      const entry = [workerOpt, "src/worker.ts", "src/worker.js"].filter((f): f is string => Boolean(f)).map((f) => join(root, f)).find((f) => existsSync(f));
       const workerOut = join(dist, "worker.js");
       rmSync(workerOut, { force: true });
       const declared = manifest.entry?.worker as string | undefined;
@@ -330,7 +330,7 @@ export function defineMiniApp(opts: MiniAppOptions): UserConfig {
   const base: UserConfig = {
     root,
     base: "./",
-    plugins: [miniBootScript(), ...(opts.sharedKitCss !== false ? [miniSharedKitCss()] : []), ...(opts.sharedFonts !== false ? [miniSharedFonts()] : []), preact(), pack],
+    plugins: [miniBootScript(), ...(opts.sharedKitCss !== false ? [miniSharedKitCss()] : []), ...(opts.sharedFonts !== false ? [miniSharedFonts()] : []), preact({ prefreshEnabled: !process.env.VITEST, devToolsEnabled: !process.env.VITEST }), pack],
     resolve: { dedupe: ["preact", "preact/hooks", "@preact/signals"] },
     build: { outDir, emptyOutDir: true, target: "es2022", sourcemap: false, reportCompressedSize: false, chunkSizeWarningLimit: 1600, assetsInlineLimit: 8192 },
     server: { host: "127.0.0.1" },

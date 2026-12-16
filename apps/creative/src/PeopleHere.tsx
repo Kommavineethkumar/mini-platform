@@ -83,7 +83,7 @@ export function PeopleHere({ peers, max = PEOPLE_MAX, onOverflow }: { peers: Col
       ))}
       {more > 0 && (
         <li class="people-more">
-          <button type="button" class="presence-more" aria-haspopup="dialog" aria-label={`${more} more ${more === 1 ? "person" : "people"}, show everyone here`} onClick={onOverflow}>+{more}</button>
+          <button type="button" class="presence-more" aria-label={`${more} more ${more === 1 ? "person" : "people"}, show everyone here`} onClick={onOverflow}>+{more}</button>
         </li>
       )}
     </ul>

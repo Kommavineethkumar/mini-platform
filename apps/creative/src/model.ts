@@ -33,29 +33,30 @@ export function defaultTitle(kind: Kind, now: number, locale?: string): string {
   return `${KIND_LABEL[kind]} · ${day}`;
 }
 
-export interface Lane { id: string; title: string; add: string }
+/** A lane; `hint` is the one quiet line an empty lane shows once the board has other cards (8 words at most). */
+export interface Lane { id: string; title: string; add: string; hint: string }
 
 /** The lanes of each kind of session. A card always starts in the first one. */
-export const LANES: Record<Kind, readonly Lane[]> = {
+export const LANES: Record<Kind, readonly [Lane, ...Lane[]]> = {
   meeting: [
-    { id: "agenda", title: "Agenda", add: "Add a topic" },
-    { id: "notes", title: "Notes", add: "Add a note" },
-    { id: "actions", title: "Actions", add: "Add an action" },
+    { id: "agenda", title: "Agenda", add: "Add a topic", hint: "Topics to talk about." },
+    { id: "notes", title: "Notes", add: "Add a note", hint: "What people said and found out." },
+    { id: "actions", title: "Actions", add: "Add an action", hint: "Who does what, by when." },
   ],
   brainstorm: [
-    { id: "ideas", title: "Ideas", add: "Add an idea" },
-    { id: "shortlist", title: "Shortlist", add: "Add to the shortlist" },
-    { id: "decided", title: "Decided", add: "Add a decision" },
+    { id: "ideas", title: "Ideas", add: "Add an idea", hint: "Any idea, big or small." },
+    { id: "shortlist", title: "Shortlist", add: "Add to the shortlist", hint: "The ideas worth keeping." },
+    { id: "decided", title: "Decided", add: "Add a decision", hint: "What the group agreed on." },
   ],
   build: [
-    { id: "todo", title: "To build", add: "Add something to build" },
-    { id: "doing", title: "Building", add: "Add what is being built" },
-    { id: "done", title: "Done", add: "Add what is done" },
+    { id: "todo", title: "To build", add: "Add something to build", hint: "What to build next." },
+    { id: "doing", title: "Building", add: "Add what is being built", hint: "What is being built now." },
+    { id: "done", title: "Done", add: "Add what is done", hint: "What is finished." },
   ],
   review: [
-    { id: "good", title: "Works well", add: "Add what works" },
-    { id: "question", title: "Questions", add: "Add a question" },
-    { id: "change", title: "To change", add: "Add a change" },
+    { id: "good", title: "Works well", add: "Add what works", hint: "What works and should stay." },
+    { id: "question", title: "Questions", add: "Add a question", hint: "Anything that is not clear yet." },
+    { id: "change", title: "To change", add: "Add a change", hint: "What to change, and why." },
   ],
 };
 
@@ -258,7 +259,7 @@ export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, 
   const lanes = LANES[kind].map((lane): LaneView => ({ lane, cards: [] }));
   const laneById = new Map<string, LaneView>();
   for (const l of lanes) laneById.set(l.lane.id, l);
-  const firstLane = lanes[0]!;
+  const firstLane = lanes[0];
   for (const view of cards.values()) (laneById.get(view.card.lane) ?? firstLane).cards.push(view);
   const written = (a: CardView, b: CardView) => a.card.at - b.card.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const cmp = byVotes ? (a: CardView, b: CardView) => b.votes - a.votes || written(a, b) : written;
@@ -319,7 +320,7 @@ export function tallyOf(board: Pick<Board, "cards" | "votes">): string {
 
 /** The lane a card is shown in for this kind of session. */
 export function laneOf(card: Card, kind: Kind): Lane {
-  return LANES[kind].find((l) => l.id === card.lane) ?? LANES[kind][0]!;
+  return LANES[kind].find((l) => l.id === card.lane) ?? LANES[kind][0];
 }
 
 /** The writes that take a card away together with every vote for it. */
@@ -338,20 +339,6 @@ export function removalOf(entries: Iterable<Entry<Item>>, card: string): { op: "
 export function oneLine(text: string, max = 60): string {
   const line = text.replace(/\s+/g, " ").trim();
   return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
-}
-
-/** What the session came to, as Markdown that reads well pasted into a note or a message. */
-export function summaryOf(title: string, kind: Kind, board: Board): string {
-  const out = [`# ${title}`, "", `${KIND_LABEL[kind]} · ${board.cards === 1 ? "1 card" : `${board.cards} cards`}`];
-  for (const { lane, cards } of board.lanes) {
-    out.push("", `## ${lane.title}`, "");
-    if (cards.length === 0) { out.push("Nothing here."); continue; }
-    for (const c of cards) {
-      const votes = c.votes === 0 ? "" : c.votes === 1 ? " (1 vote)" : ` (${c.votes} votes)`;
-      out.push(`- ${c.card.text.replace(/\s+/g, " ").trim()}${votes} — ${c.card.by.name}`);
-    }
-  }
-  return `${out.join("\n")}\n`;
 }
 
 /** How many cards the recap names as the ones with the most votes. */
@@ -382,6 +369,19 @@ export function recapOf(board: Board, max = RECAP_TOP): Recap {
 /** A lane's share of the recap in plain words: "2 cards", "1 card", "No cards". */
 export const cardCount = (n: number): string => n === 0 ? "No cards" : n === 1 ? "1 card" : `${n} cards`;
 export const voteCount = (n: number): string => n === 1 ? "1 vote" : `${n} votes`;
+
+/**
+ * Who voted for a card, in a short line for the card menu and for screen readers: every name when there are five or
+ * fewer ("Voted by Asha, Ben and Cy"), else the first two and a count ("Voted by Asha, Ben and 4 others"). Empty when
+ * nobody voted, so nothing extra shows.
+ */
+export function votedBy(voters: readonly string[]): string {
+  const n = voters.length;
+  if (n === 0) return "";
+  if (n === 1) return `Voted by ${voters[0]}`;
+  if (n <= 5) return `Voted by ${voters.slice(0, -1).join(", ")} and ${voters[n - 1]}`;
+  return `Voted by ${voters[0]}, ${voters[1]} and ${n - 2} others`;
+}
 
 /** The day a recap is for, in the person's own words for dates: "16 December 2026" or "December 16, 2026". */
 export function recapDay(at: number, locale?: string): string {

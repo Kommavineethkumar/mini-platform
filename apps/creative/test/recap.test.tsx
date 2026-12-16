@@ -156,7 +156,7 @@ describe("the recap under the board", () => {
     expect(recap()?.textContent).toContain("No votes yet.");
   });
 
-  it("copies the outline as text and says so plainly, then goes quiet", async () => {
+  it("copies the outline as text, says Copied on the button for a moment, then goes quiet", async () => {
     const writeText = vi.fn(async (_t: string) => {});
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     const room = await open(sample());
@@ -170,18 +170,24 @@ describe("the recap under the board", () => {
     expect(text.startsWith("# Offsite ideas\n\nBrainstorm · ")).toBe(true);
     expect(text).toContain("2026");
     expect(text).toContain("## Ideas\n\n- Hack week (3 votes)\n- Team offsite in Lisbon (1 vote)\n- Quiet Fridays");
+    // The button itself says it, and one polite status line tells a screen reader once.
+    expect(button("Copied")).toBeTruthy();
+    expect(button("Copy as text")).toBeUndefined();
     const said = recap()?.querySelector('[role="status"]');
-    expect(said?.textContent).toBe("Copied. Paste it into a note or a message.");
+    expect(said?.textContent).toBe("Copied");
+    expect(said?.classList.contains("sr-only")).toBe(true);
+    expect(root.querySelectorAll('.recap [role="status"]')).toHaveLength(1);
     // The confirmation stays by the button: no banner at the top.
     expect(root.querySelector(".creative-notice")).toBeNull();
-    await act(() => { vi.advanceTimersByTime(4000); });
+    await act(() => { vi.advanceTimersByTime(1500); });
     expect(said?.textContent).toBe("");
+    expect(button("Copy as text")).toBeTruthy();
     expect(room.update).not.toHaveBeenCalled();
     expect(room.patch).not.toHaveBeenCalled();
     expect(room.batch).not.toHaveBeenCalled();
   });
 
-  it("says plainly when the clipboard is refused", async () => {
+  it("says plainly when the clipboard is refused, and selects the recap for the person", async () => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: vi.fn(async () => { throw new Error("no"); }) } });
     const exec = Object.getOwnPropertyDescriptor(document, "execCommand");
     Object.defineProperty(document, "execCommand", { configurable: true, value: () => false });
@@ -189,9 +195,14 @@ describe("the recap under the board", () => {
       await open(sample());
       await click(toggle());
       await act(async () => { button("Copy as text")?.click(); await Promise.resolve(); await Promise.resolve(); });
-      expect(recap()?.querySelector('[role="status"]')?.textContent).toBe("Could not copy: Mini was not allowed to use the clipboard.");
+      const said = recap()?.querySelector('[role="status"]');
+      expect(said?.textContent).toBe("Could not copy. Select the text instead.");
+      expect(said?.classList.contains("sr-only")).toBe(false);
+      expect(button("Copy as text")).toBeTruthy();
+      expect(window.getSelection()?.toString()).toContain("Hack week");
     } finally {
       if (exec) Object.defineProperty(document, "execCommand", exec); else Reflect.deleteProperty(document, "execCommand");
+      window.getSelection()?.removeAllRanges();
     }
   });
 
@@ -204,7 +215,7 @@ describe("the recap under the board", () => {
     expect(recap()?.querySelectorAll(".recap-top li")).toHaveLength(3);
     await act(async () => { button("Copy as text")?.click(); await Promise.resolve(); await Promise.resolve(); });
     expect(writeText).toHaveBeenCalledOnce();
-    expect(recap()?.querySelector('[role="status"]')?.textContent).toBe("Copied. Paste it into a note or a message.");
+    expect(recap()?.querySelector('[role="status"]')?.textContent).toBe("Copied");
     expect(room.update).not.toHaveBeenCalled();
   });
 });

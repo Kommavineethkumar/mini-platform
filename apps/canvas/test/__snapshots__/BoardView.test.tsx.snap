@@ -134,7 +134,7 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </button>
 </fieldset>
 </div>
-<div class="layers-pane">
+<aside class="layers-pane" aria-label="Layers">
 <div class="layers-head">
 <span>Layers</span>
 <button type="button" class="ib mini-ib" aria-label="Close layers" title="Close layers">
@@ -154,7 +154,7 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 <button type="button" data-layer-id="*" aria-pressed="true">Rectangle</button>
 </li>
 </ul>
-</div>
+</aside>
 </div>
 <div class="sr-only" role="status" aria-live="polite">
 </div>
@@ -246,7 +246,7 @@ exports[`the board view > draws an empty board with its first-run card 1`] = `
 </div>
 <div class="hint first-run">
 <p class="first-run-title">Start your board</p>
-<p class="first-run-step">Pick a tool and drag on the canvas to draw.</p>
+<p class="first-run-step">Pick a tool and drag on the board to draw.</p>
 <p class="first-run-keys">
 <span class="first-run-key">
 <span class="kbd">S</span> Sticky note</span>

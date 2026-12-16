@@ -92,3 +92,13 @@ export function placeBar(sel: ScreenRect, bar: { w: number; h: number }, stage: 
 
 /** The bar's size in pixels, as styles.css draws it: six 28px swatches 2px apart inside 4px of padding. */
 export const BAR_SIZE = { w: BAR_FILLS.length * 28 + (BAR_FILLS.length - 1) * 2 + 8, h: 36 } as const;
+/** The same under a finger (pointer: coarse in styles.css): each swatch is a 44px target (--hit there). */
+export const BAR_TOUCH_SIZE = { w: BAR_FILLS.length * 44 + (BAR_FILLS.length - 1) * 2 + 8, h: 52 } as const;
+
+/** Whether styles.css gives the bar its finger-sized swatches: a coarse pointer, unless the host marked it fine. */
+export function fingerSized(win: { matchMedia?: (q: string) => { matches: boolean }; document?: Document } | undefined = globalThis as never): boolean {
+  try {
+    if (win?.document?.documentElement?.getAttribute("data-pointer") === "fine") return false;
+    return win?.matchMedia?.("(pointer: coarse)").matches ?? false;
+  } catch { return false; }
+}

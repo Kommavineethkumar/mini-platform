@@ -11,6 +11,7 @@ import { Layout, hitTest } from "../src/spatial";
 import type { Mode, Tool } from "../src/tools";
 import { CURSOR_THROTTLE_MS, usePointerInput, type PointerApi, type PointerHost } from "../src/usePointerInput";
 import { HOME } from "../src/useViewport";
+import { endGrow, growTo, takeAim } from "../src/textFit";
 import { rect } from "./fixtures/boards";
 
 const R = "a:1" as ShapeId, F = "a:2" as ShapeId;
@@ -252,6 +253,22 @@ describe("usePointerInput", () => {
     api.finishText(R, "");
     expect(host.commit).not.toHaveBeenCalled();
     expect(host.fresh.current).toBeNull();
+  });
+
+  it("a sticky keeps the height it grew to while typed into, and a double-click aims the caret", () => {
+    const S = "a:3" as ShapeId;
+    host.store.current.update(new Map<ShapeId, Shape>([[R, rect()], [S, rect({ kind: "sticky", x: 600, y: 0, w: 160, h: 160, fill: "progress", stroke: "none" })]]) as Doc);
+    api.onDblClick(at(620, 30) as unknown as MouseEvent);
+    expect(host.mode.current).toEqual({ kind: "editingText", id: S });
+    expect(takeAim(S)).toEqual({ x: 620, y: 30 });
+    growTo(S, 160, 240, "many words", 0, true);
+    api.finishText(S, "many words");
+    expect(host.commit).toHaveBeenCalledExactlyOnceWith([{ op: "update", id: S, patch: { text: "many words", h: 240 } }], false);
+    endGrow();
+    // A short word never makes it shorter.
+    api.dispatch({ type: "edit", id: S });
+    api.finishText(S, "hi");
+    expect(host.commit).toHaveBeenLastCalledWith([{ op: "update", id: S, patch: { text: "hi" } }], false);
   });
 
   describe("touch and pen", () => {

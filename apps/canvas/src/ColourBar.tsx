@@ -8,7 +8,8 @@ import type { Doc, DocOp, Rect, ShapeId } from "./model";
 import type { Viewport } from "./tools";
 import { FILL_LABEL } from "./review";
 import { ZOOM_EASE_MS } from "./motion";
-import { BAR_FILLS, BAR_SIZE, colourOps, colourable, currentColour, placeBar, screenBounds, type BarFill } from "./recolour";
+import { rememberStickyColour } from "./stickyColour";
+import { BAR_FILLS, BAR_SIZE, BAR_TOUCH_SIZE, colourOps, colourable, currentColour, fingerSized, placeBar, screenBounds, type BarFill } from "./recolour";
 
 /** How long after the last wheel tick the bar waits before it comes back. */
 const WHEEL_REST_MS = 250;
@@ -74,11 +75,14 @@ export function ColourBar(p: ColourBarProps) {
   const sel = screenBounds(ids.map((id) => p.bounds(id)).filter((r): r is Rect => !!r), p.vp);
   const stage = p.stageRef.current;
   if (!sel || !stage) return null;
-  const at = placeBar(sel, BAR_SIZE, { w: stage.clientWidth, h: stage.clientHeight });
+  const at = placeBar(sel, fingerSized() ? BAR_TOUCH_SIZE : BAR_SIZE, { w: stage.clientWidth, h: stage.clientHeight });
   const now = currentColour(p.doc, ids);
   const pick = (fill: BarFill) => {
+    // The next sticky placed takes this colour too, so a run of stickies looks alike.
+    if (ids.some((id) => p.doc.get(id)?.kind === "sticky")) rememberStickyColour(fill);
     const ops = colourOps(p.doc, ids, fill);
-    if (ops.length && p.commit(ops)) p.say?.(`${ids.length === 1 ? "Colour" : `Colour of ${ids.length} shapes`} changed to ${FILL_LABEL[fill]}.`);
+    if (!ops.length || !p.commit(ops)) return;
+    p.say?.(`${ids.length === 1 ? "Colour" : `Colour of ${ids.length} shapes`} changed to ${FILL_LABEL[fill]}.`);
   };
   return (
     // A group, not a toolbar: Tab reaches each chip, and a toolbar would promise arrow keys between them instead.

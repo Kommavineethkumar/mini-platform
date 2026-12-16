@@ -834,12 +834,13 @@ describe("Canvas in a team workspace", () => {
     await drag([185, 172], [175, 167]);
     await tick(150);
     expect(mine().value).toMatchObject({ parent: { id: "asha1:1" }, x: 30, y: 40, w: 90, h: 55 });
-    // The text field opens over a text shape inside the frame, at its place on the canvas.
+    // The text field opens over a text shape inside the frame, at its place on the canvas (lifted by the field's half
+    // leading, 2.4 at this zoom, so its words sit where the board draws them).
     await click(tab("Text"));
     await pointer("pointerdown", 200, 220); await pointer("pointerup", 200, 220);
     await tick();
     const field = need(host.querySelector<HTMLTextAreaElement>("textarea.text-edit"), "host.querySelector<HTMLTextAreaElement>('textarea.");
-    expect([field.style.left, field.style.top]).toEqual(["240px", "260px"]);
+    expect([field.style.left, field.style.top]).toEqual(["240px", "257.6px"]);
     await act(async () => { field.value = "Inside"; field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new FocusEvent("blur")); });
     await tick(150);
     expect(asha.entries().find((e) => e.value.kind === "text")?.value).toMatchObject({ parent: { id: "asha1:1" }, x: 100, y: 120, text: "Inside" });
@@ -1583,11 +1584,22 @@ describe("Canvas in a team workspace", () => {
       expect(boardLabel()).toBe("Canvas with 1 shape, 1 selected");
       await key("Delete");
       expect(boardLabel()).toBe("Canvas with 1 shape, 1 selected");
+      // The draw loop can already be idle. Invalidate its palette to inspect a fresh post-action frame.
+      const root = document.documentElement;
+      const probe = "data-test-canvas-repaint";
+      const previous = root.getAttribute(probe);
       drawn.length = 0;
-      await tick(150);
-      expect(rectsDrawn()).toContainEqual([0, 0, 100, 100]);
+      try {
+        await act(() => { root.toggleAttribute(probe); });
+        await waitFor(() => expect(rectsDrawn()).toContainEqual([0, 0, 100, 100]));
+      } finally {
+        await act(() => {
+          if (previous === null) root.removeAttribute(probe);
+          else root.setAttribute(probe, previous);
+        });
+      }
       expect(net.log.length).toBe(sent);
-      if (connection === "live") expect(peerOf(asha, "usr_me")?.selection).toEqual(["asha1:1"]);
+      if (connection === "live") await waitFor(() => expect(peerOf(asha, "usr_me")?.selection).toEqual(["asha1:1"]));
       else {
         expect(net.waiting).toBe(0);
         await act(() => { net.resume(); net.status("live"); });
@@ -1845,7 +1857,7 @@ function chatNet() {
         }
         if (p === "/api/v1/messages/conversations" && method === "GET") return { conversations: [...convs.values()].filter((c) => c.members.has(`user:${user}`)).map((c) => view(c, user)) };
         const c = one ? convs.get(decodeURIComponent(need(one[1], "one[1]"))) : undefined;
-        if (!c || !c.members.has(`user:${user}`)) throw new MiniApiError("forbidden", "You are not in this conversation.", 403, { code: "not_a_member" });
+        if (!c?.members.has(`user:${user}`)) throw new MiniApiError("forbidden", "You are not in this conversation.", 403, { code: "not_a_member" });
         if (!need(one, "one")[2] && method === "GET") return { conversation: view(c, user) };
         if (need(one, "one")[2] === "/read") {
           reads.push({ user, seq: body.seq });
@@ -2904,7 +2916,7 @@ describe("Canvas chat", () => {
     await mount(teamScope("viewer"));
     await tick(40);
     await click(await chatButton());
-    expect(host.querySelector(".chat")?.textContent).toContain("You can read this chat once someone who edits the canvas adds you or mentions you.");
+    expect(host.querySelector(".chat")?.textContent).toContain("You can read this chat once someone who edits the board adds you or mentions you.");
     expect(composer()).toBeNull();
   });
 
@@ -2956,6 +2968,20 @@ describe("Comments on frames", () => {
     expect(input).toBeTruthy();
     await act(async () => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
   };
+
+  it("closes Comments on Escape, as its close button does", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    mocks.kv = fakeKv();
+    await mount(teamScope("member"));
+    await tick(40);
+    await pickFrame(1);
+    await click(commentButton());
+    await waitFor(() => expect(field("Comment on Frame 1")?.readOnly).toBe(false));
+    const heading = must(host.querySelector<HTMLElement>(".feedback .chat-title"), "Comments heading");
+    await act(async () => { heading.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await waitFor(() => expect(host.querySelector(".feedback")).toBeNull());
+  });
 
   it.each([
     { detail: "composing Escape", eventKey: "Escape", isComposing: true, keyCode: 0, repeat: false },
@@ -5207,7 +5233,7 @@ describe("Comments on frames", () => {
     const outside = must(button("Close comments"));
     if (change === "focus already left") outside.focus();
 
-    const before = [net.log.length, net.room(FEEDBACK_ROOM).log.length];
+    const before = [net.log.length, net.room(FEEDBACK_ROOM).log.length] as const;
     if (change === "remove frame") await act(async () => { await asha.remove("asha1:1"); });
     else await act(async () => { await notes.patch(first, resolution(ASHA, 3), must(notes.get(first)).value); });
     await waitFor(() => expect(row(1)).toBeNull());
@@ -5216,7 +5242,7 @@ describe("Comments on frames", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(host.querySelector(".feedback")?.getAttribute("aria-label")).not.toMatch(/^Comments on Frame/);
     expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual(change === "remove frame"
-      ? [before[0]! + 1, before[1]] : [before[0], before[1]! + 1]);
+      ? [before[0] + 1, before[1]] : [before[0], before[1] + 1]);
     if (change !== "remove frame") expect(row(2)?.disabled).toBe(false);
   });
 
@@ -6390,12 +6416,12 @@ describe("Comments on frames", () => {
     const relay = net.room(FEEDBACK_ROOM);
     const before = relay.log.length;
     await act(() => relay.status("offline"));
-    expect(host.textContent).toContain("Cached comments: 0 open, 1 resolved.");
+    expect(host.textContent).toContain("Saved on this device: 0 open, 1 resolved.");
     expect(host.textContent).not.toContain("Every thread is resolved");
     expect(shownThreads()[0]?.textContent).toContain("Review font size");
     await act(() => relay.status("live"));
     expect(host.textContent).toContain("Every thread is resolved");
-    expect(host.textContent).not.toContain("Cached comments:");
+    expect(host.textContent).not.toContain("Saved on this device:");
     expect(relay.log).toHaveLength(before);
   });
 
@@ -6411,8 +6437,8 @@ describe("Comments on frames", () => {
     const relay = net.room(FEEDBACK_ROOM);
     const before = relay.log.length;
     await act(() => relay.status("offline"));
-    expect(host.textContent).toContain("You’re offline. Comments may be out of date.");
-    expect(host.textContent).toContain("Cached comments: 1 open, 0 resolved.");
+    expect(host.textContent).toContain("You are offline. Comments may be out of date.");
+    expect(host.textContent).toContain("Saved on this device: 1 open, 0 resolved.");
     expect(shownThreads()[0]?.textContent).toContain("Review font size");
     expect(button("Resolve")?.disabled).toBe(true);
     await click(button("Resolve"));
@@ -6835,4 +6861,115 @@ it.each(["same board", "board replaced"] as const)("waits for the shared mind-ma
     if (original) Object.defineProperty(navigator, "clipboard", original);
     else Reflect.deleteProperty(navigator, "clipboard");
   }
+});
+
+// Batch 26: Chat and the Comments discard dialog hand focus back as Comments' own close does (BoardView's lostFocus),
+// and the bar's Chat count pops once (commentMotion.ts replay) when someone else writes while Chat is closed.
+describe("Canvas chat and Comments, focus and the count", () => {
+  const board = () => host.querySelector<HTMLCanvasElement>(".stage canvas");
+  const keyOn = async (el: Element | null, k: string) => {
+    await act(async () => { el?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+    await tick();
+  };
+  const openChat = async (chat: ReturnType<typeof chatNet>) => {
+    mocks.messages = chat.api("usr_me");
+    await mount(teamScope("member"));
+    await waitFor(() => expect(barChat()).not.toBeNull());
+    await click(await chatButton());
+    await waitFor(() => expect(composer()).not.toBeNull());
+  };
+
+  it.each(["Close chat", "Escape in the message box", "Escape on the close button"] as const)("hands focus to the board when Chat closes by %s and its bar button is gone", async (via) => {
+    const chat = chatNet();
+    const channel = chat.channel("canvas:canvas", ["usr_me", "usr_asha"]);
+    chat.store(channel.id, "usr_asha", "Hello");
+    await openChat(chat);
+    await waitFor(() => expect(channel.read.get("usr_me")).toBe(1));
+    const close = must(button("Close chat"));
+    if (via === "Escape in the message box") { must(composer()).focus(); await keyOn(composer(), "Escape"); }
+    else if (via === "Escape on the close button") { close.focus(); await keyOn(close, "Escape"); }
+    else { close.focus(); await click(close); }
+    expect(host.querySelector('aside.chat[data-mini-region="chat"]')).toBeNull();
+    expect(barChat()).toBeNull();
+    expect(document.activeElement).toBe(board());
+  });
+
+  it("hands focus to the bar's Chat button when messages still wait unread", async () => {
+    const chat = chatNet();
+    const channel = chat.channel("canvas:canvas", ["usr_me", "usr_asha"]);
+    chat.store(channel.id, "usr_asha", "Still unread");
+    chat.refuseNextRead();
+    await openChat(chat);
+    await waitFor(() => expect(chat.reads).toHaveLength(1));
+    must(composer()).focus();
+    await keyOn(composer(), "Escape");
+    expect(barChat()?.getAttribute("aria-label")).toBe("Chat, 1 unread");
+    expect(document.activeElement).toBe(barChat());
+  });
+
+  it("leaves focus alone when it was somewhere else as Chat closes", async () => {
+    const chat = chatNet();
+    const channel = chat.channel("canvas:canvas", ["usr_me", "usr_asha"]);
+    chat.store(channel.id, "usr_asha", "Hello");
+    await openChat(chat);
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    try {
+      outside.focus();
+      await click(button("Close chat"));
+      expect(document.activeElement).toBe(outside);
+    } finally { outside.remove(); }
+  });
+
+  it("pops the Chat count once when someone else writes while Chat is closed, and not for what was already unread", async () => {
+    const chat = chatNet();
+    const channel = chat.channel("canvas:canvas", ["usr_me", "usr_asha"]);
+    chat.store(channel.id, "usr_asha", "Waiting when the board opened");
+    mocks.messages = chat.api("usr_me");
+    await mount(teamScope("member"));
+    await waitFor(() => expect(barChat()?.getAttribute("aria-label")).toBe("Chat, 1 unread"));
+    await tick(40);
+    const count = () => barChat()?.querySelector(".fb-count");
+    expect(count()?.hasAttribute("data-pop"), "what was already unread is taken in quietly").toBe(false);
+    await act(() => { chat.store(channel.id, "usr_asha", "A new one"); });
+    await waitFor(() => expect(barChat()?.getAttribute("aria-label")).toBe("Chat, 2 unread"));
+    expect(count()?.hasAttribute("data-pop")).toBe(true);
+    // Once: after the pop ends, nothing starts it again until someone else writes.
+    count()?.removeAttribute("data-pop");
+    await tick(40);
+    expect(count()?.hasAttribute("data-pop")).toBe(false);
+  });
+
+  it("keeps the Chat count still with less motion", async () => {
+    document.documentElement.setAttribute("data-motion", "reduced");
+    try {
+      const chat = chatNet();
+      const channel = chat.channel("canvas:canvas", ["usr_me", "usr_asha"]);
+      mocks.messages = chat.api("usr_me");
+      await mount(teamScope("member"));
+      await tick(60);
+      await act(() => { chat.store(channel.id, "usr_asha", "A new one"); });
+      await waitFor(() => expect(barChat()?.getAttribute("aria-label")).toBe("Chat, 1 unread"));
+      expect(barChat()?.querySelector(".fb-count")?.hasAttribute("data-pop")).toBe(false);
+    } finally { document.documentElement.removeAttribute("data-motion"); }
+  });
+
+  it("hands focus to the Comments button after Discard drafts and close", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    await mount(teamScope("member")); // No local draft storage: the panel keeps the draft and asks before dropping it.
+    await pointer("pointerdown", 300, 230);
+    await pointer("pointerup", 300, 230);
+    await click(commentButton());
+    await waitFor(() => expect(field("Comment on Frame 1")?.readOnly).toBe(false));
+    const editor = must(field("Comment on Frame 1"));
+    await act(async () => { editor.value = "An unsent thought"; editor.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(button("Close comments"));
+    const discard = must(button("Discard drafts and close"));
+    discard.focus();
+    expect(document.activeElement).toBe(discard);
+    await click(discard);
+    expect(host.querySelector(".chat.feedback")).toBeNull();
+    expect(document.activeElement).toBe(host.querySelector('.bar button[aria-label^="Comments"]'));
+  });
 });

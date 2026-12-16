@@ -32,6 +32,8 @@ it("keeps earlier Canvas chat reading position and does not mark an unseen teamm
     clientHeight: { get: () => 200 },
     scrollHeight: { get: () => max() + 200 },
     scrollTop: { get: () => top, set: value => { top = Math.min(max(), Math.max(0, value)); } },
+    // A new message glides down for a reader at the end; the glide lands where the jump would.
+    scrollTo: { value: (o: ScrollToOptions) => { list.scrollTop = o.top ?? top; } },
   });
   const scrollTo = (where: number) => {
     list.scrollTop = where;
@@ -329,8 +331,9 @@ it.each(["header", "toolbar", "open discard review"] as const)("protects unfinis
   const closeRequest: { current?: (() => void) | undefined } = {};
   document.body.append(root);
   await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={close} closeRequest={closeRequest} />, root));
-  const field = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]')!;
-  const header = root.querySelector<HTMLButtonElement>('button[aria-label="Close chat"]')!;
+  const field = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]');
+  const header = root.querySelector<HTMLButtonElement>('button[aria-label="Close chat"]');
+  if (!field || !header) throw new Error("Missing chat message field or close button");
   const action = (title: string) => [...root.querySelectorAll("button")].find(b => b.textContent === title);
   const ask = () => via === "toolbar" ? closeRequest.current?.() : header.click();
   if (via === "open discard review") {

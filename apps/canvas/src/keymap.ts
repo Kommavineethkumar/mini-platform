@@ -75,6 +75,11 @@ export function useBoardKeys(host: KeyHost): void {
       const dir = QUICK_DIR[e.key];
       if (e.altKey && !mod && dir && selRef.current.length === 1) { e.preventDefault(); if (writes) a.quickAdd(dir); return; }
       if (mod || e.altKey) return;
+      // Enter on one selected sticky or text box types into it, as a double-click does, with the caret after its words.
+      if (e.key === "Enter" && !e.shiftKey && onStage && writes && selRef.current.length === 1) {
+        const id = selRef.current[0], s = store.current.doc.get(id);
+        if (s && (s.kind === "sticky" || s.kind === "text")) { e.preventDefault(); a.dispatch({ type: "edit", id }); return; }
+      }
       const by = e.shiftKey ? 10 : 1;
       const arrows: Record<string, [number, number]> = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] };
       const arrow = arrows[e.key];

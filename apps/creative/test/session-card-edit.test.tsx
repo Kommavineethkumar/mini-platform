@@ -56,7 +56,7 @@ const field = () => root.querySelector<HTMLTextAreaElement>(".card-edit textarea
 const type = (el: HTMLTextAreaElement, value: string) => act(() => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); });
 const key = (el: HTMLElement, k: string) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
 const flush = () => act(async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); });
-const status = () => root.querySelector('[role="status"].sr-only')?.textContent ?? "";
+const status = () => root.querySelector('main > [role="status"].sr-only')?.textContent ?? "";
 async function edit(id: string, height = 88) {
   const c = card(id);
   c.getBoundingClientRect = () => ({ height, width: 200, top: 0, left: 0, right: 200, bottom: height, x: 0, y: 0, toJSON() {} }) as DOMRect;
