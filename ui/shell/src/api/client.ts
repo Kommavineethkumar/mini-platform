@@ -171,8 +171,17 @@ export interface InstallReview {
   update?: UpdateInfo;
   /** Set when the package works in the background (AK11): what that means in plain words, and whether the person must turn it on. */
   background?: { lines: string[]; needsEnable: boolean };
-  /** What the host can say about the package's own signature: checked against a publisher key Mini knows (`verified`), signed by a key it does not know (`unknown`), or not signed. `line` is the host's one sentence, when it has one. */
-  signature?: { state: "verified" | "unknown" | "unsigned"; line?: string };
+  /**
+   * What the host can say about the package's own signature: its bytes match a signature by a key Mini knows (`verified`),
+   * it is signed by a key Mini does not know (`unknown`), or it is not signed. `verified` is about the bytes only:
+   * `publisherChecked` is true when that key is the one Mini has for the publisher the package names, and only then
+   * may the publisher be shown as checked. `line` is the host's one sentence, when it has one.
+   */
+  signature?: { state: "verified" | "unknown" | "unsigned"; line?: string; publisherChecked?: boolean };
+  /** Set when the app declares a search provider and did not come with Mini: it is sent what the person types in Mini's search. */
+  search?: { line: string; detail?: string };
+  /** Set when this package would replace a copy whose signature was verified with one that is unsigned or signed with another key; `warning` carries the sentence. */
+  signatureChange?: { from: string; to: string; keyId?: string; newKeyId?: string };
 }
 /** What the host says an update changes. `added` lists the permissions this version asks for that the installed one did not. */
 export interface UpdateInfo { from: string; to?: string; via?: string; added: AddedPermission[] }
@@ -202,7 +211,10 @@ export function normalizeReview(raw: any): InstallReview {
     ...(raw?.update && typeof raw.update === "object" ? { update: normalizeUpdate(raw.update) } : {}),
     ...(Array.isArray(raw?.background?.lines) && raw.background.lines.length ? { background: { lines: raw.background.lines.map(String), needsEnable: raw.background.needsEnable === true } } : {}),
     ...(raw?.signature?.state === "verified" || raw?.signature?.state === "unknown" || raw?.signature?.state === "unsigned"
-      ? { signature: { state: raw.signature.state, ...(typeof raw.signature.line === "string" && raw.signature.line ? { line: raw.signature.line } : {}) } } : {}),
+      ? { signature: { state: raw.signature.state, ...(typeof raw.signature.line === "string" && raw.signature.line ? { line: raw.signature.line } : {}), ...(raw.signature.publisherChecked === true ? { publisherChecked: true } : {}) } } : {}),
+    ...(typeof raw?.search?.line === "string" && raw.search.line ? { search: { line: raw.search.line, ...(typeof raw.search.detail === "string" && raw.search.detail ? { detail: raw.search.detail } : {}) } } : {}),
+    ...(raw?.signatureChange && typeof raw.signatureChange === "object" && typeof raw.signatureChange.to === "string"
+      ? { signatureChange: { from: String(raw.signatureChange.from ?? ""), to: raw.signatureChange.to, ...(typeof raw.signatureChange.keyId === "string" ? { keyId: raw.signatureChange.keyId } : {}), ...(typeof raw.signatureChange.newKeyId === "string" ? { newKeyId: raw.signatureChange.newKeyId } : {}) } } : {}),
   };
 }
 export type UpdatePolicyValue = "click" | "auto-safe" | "off";

@@ -315,10 +315,13 @@ export function ReviewDialog(props: {
   // "What it can touch" lab: the map and the update's diff in words. The LIB-09 words (needs more, Keep current, Accept and
   // update) and the LIB-05 warning for a file are the core flow's, so they show with the lab off too. A file is not checked
   // against a signed catalogue, so Mini can't say who made it, unless the file carries a signature that the host checked
-  // against a publisher key it knows (`review.signature`, shown as one line under the source).
+  // against the key it has for the publisher the file names (`review.signature`, shown as one line under the source).
+  // A signature that only matches some key Mini knows (`verified` without `publisherChecked`) says nothing about the
+  // publisher shown, so the warning and "(not verified)" stay.
   const lab = labTouch.value;
   const needsMore = props.updating && hasNew;
-  const fromFile = !props.updating && !replaces && review.source === "file" && review.signature?.state !== "verified";
+  const publisherChecked = review.signature?.state === "verified" && review.signature.publisherChecked === true;
+  const fromFile = !props.updating && !replaces && review.source === "file" && !publisherChecked;
   const from = props.updating ? target.updating?.version || review.update?.from || undefined : undefined;
   const mapLines = props.updating ? withDropped(touchLines(lines), props.previous) : touchLines(lines);
   const diff = lab && props.updating ? diffSentences(updateDiff(mapLines), review.app.version, from) : [];
@@ -385,6 +388,15 @@ export function ReviewDialog(props: {
         lines: mapLines, name: review.app.name, version: review.app.version, where, scopeKind: scope.kind,
         updating: props.updating ? { from, keptReady: Boolean(props.target.updating) && props.target.updating?.source !== "dev", rollBack: labLibRollBack.value } : undefined, replaces: replaces ? { name: replaces.name } : undefined,
       })} />}
+      {review.search && (
+        <div data-testid="search-review">
+          <h3 class="cap" style={CAP_HEADING}>Search</h3>
+          <ul style={{ margin: "var(--sp-15) 0 0", paddingLeft: 18, fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: 3 }}>
+            <li>{review.search.line}</li>
+            {review.search.detail && <li>{review.search.detail}</li>}
+          </ul>
+        </div>
+      )}
       {review.background && (
         <div data-testid="background-review">
           <h3 class="cap" style={CAP_HEADING}>Works in the background</h3>
