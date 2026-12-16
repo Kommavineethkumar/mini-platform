@@ -44,7 +44,6 @@ vi.mock("@mini/kit", async (load) => ({
 }));
 import { App } from "../src/App";
 import { PRIVATE_ROOM } from "../src/model";
-import { SHOWN_KEY } from "../src/overlays";
 
 const need = <T,>(v: T | null | undefined, what: string): T => {
   if (v == null) throw new Error(`Missing ${what}`);
@@ -52,7 +51,6 @@ const need = <T,>(v: T | null | undefined, what: string): T => {
 };
 const host = { id: "me", name: "Rico" };
 const ev = (o: Partial<ScheduleEvent>): ScheduleEvent => ({ title: "Event", kind: "meeting", start: at(10), end: at(11), host, attendees: [], ...o });
-const portfolioAction = "teamboard.portfolio.schedule.v1";
 
 let root: HTMLDivElement;
 beforeEach(() => {
@@ -82,14 +80,6 @@ afterEach(async () => {
 
 const buttons = () => [...root.querySelectorAll("button")];
 const button = (text: string) => buttons().find((b) => b.textContent?.trim() === text);
-const moreButton = () => root.querySelector<HTMLButtonElement>('header button[aria-label="More"]');
-const menu = () => document.querySelector<HTMLElement>('[role="menu"]');
-const menuRow = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')]
-  .find((b) => { const t = b.textContent?.trim() ?? ""; return t === text || t.startsWith(`${text},`); });
-const openMore = async () => {
-  if (!menu()) await act(() => need(moreButton(), "More").click());
-  await vi.waitFor(() => expect(menu()).toBeTruthy());
-};
 const start = async () => {
   await act(async () => render(<App />, root));
   await vi.waitFor(() => expect(button("Week")).toBeTruthy());

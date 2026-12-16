@@ -11,7 +11,10 @@ import { EventDialog, type EventDialogProps, type QueuedEditCheck, type SavedTim
 import { openLinksAsGroup } from "./openLinks";
 import type { CollabScope } from "@mini/types";
 import { River } from "./RiverView";
+import { ImportDialog } from "./ImportDialog";
 import { MonthGrid } from "./MonthGrid";
+import { downloadText, eventsSaid } from "./calendarFile";
+import { ICS_LIMITS, ICS_MIME, parseIcs, planImport, toIcs, type IcsRead, type ImportPlan } from "./ics";
 import { WeekGrid } from "./WeekGrid";
 import { usePortfolioWeek, type PortfolioWeekScope } from "./portfolioWeek";
 import { draftOf, newDraft, type Draft, type Visibility } from "./form";
@@ -35,6 +38,8 @@ type View = "week" | "day" | "month" | "agenda" | "river";
 /** An edit names the stored event (and the room it is in) and the day that was opened, since a series has many. */
 type NewEvent = { mode: "new"; id: string; draft: Draft };
 type TimingReview = { id: string; scope: string; occurrence?: Span };
+/** A calendar file that was read and is waiting for a yes: the room it would be written to is the one it was planned against. */
+type ImportReview = { fileName: string; read: IcsRead; plan: ImportPlan; target: Room; private: boolean };
 type Open = NewEvent | { mode: "edit"; reviewed: Stored; day: string; seq: number; timing?: TimingReview };
 
 const eventFingerprint = (event: ScheduleEvent): string =>
@@ -191,6 +196,8 @@ export function App() {
     if (view === "agenda") searchRegion.current?.querySelector("input")?.focus();
   }, [view]);
   const [open, setOpen] = useState<Open | null>(null);
+  const [importReview, setImportReview] = useState<ImportReview | null>(null);
+  const filePicker = useRef<HTMLInputElement>(null);
   const createAttempts = useRef(new WeakMap<NewEvent, Room>());
   const [hour12] = useState(localeHour12);
   const [weekStart] = useState(localeWeekStart);
@@ -269,6 +276,7 @@ export function App() {
       setPrivateRoom(null);
       setGathered(null);
       setOpen(null);
+      setImportReview(null);
       setPlanned(null);
       setOpenFailure(null);
       setPrivateRecovery(null);
@@ -936,10 +944,55 @@ export function App() {
     setView(next);
   };
 
-  // The header's More menu: the other apps' dates to show, a retry for Tasks due, and the shared portfolio milestones.
-  // It is drawn only when at least one of those applies here.
+  // The header's More menu: the other apps' dates to show, a retry for Tasks due, the shared portfolio milestones, and
+  // calendar files (export, import). It is drawn only when at least one of those applies here.
   const unavailableShown = offered.filter((s) => shownSources[s] && gathered?.state[s] === "unavailable");
-  const hasMore = offered.length > 0 || portfolio.applies;
+  // Calendar files. Export is everything this person sees here; import only ever adds, and never to where others see it:
+  // in a shared schedule the events become Only me events, in a personal one they join the schedule (already theirs alone).
+  const importTo: "private" | "own" | null = privateRoom !== null ? (ps.readOnly ? null : "private") : scope.kind === "personal" && !rs.readOnly ? "own" : null;
+  const canExport = stored.length > 0;
+  const exportEvents = () => {
+    setNotice(null); setInfo(null);
+    const name = `schedule-${dayKey(Date.now())}.ics`;
+    const text = toIcs(stored.map((s) => ({ id: s.id, value: s.value })), { now: Date.now() });
+    if (!downloadText(name, text, ICS_MIME)) { setNotice("Schedule could not save a file here."); return; }
+    const mine = scope.kind !== "personal" && stored.some((s) => s.private);
+    setInfo(`Exported ${eventsSaid(stored.length)} to ${name}.${mine ? " The file includes your Only me events." : ""}`);
+  };
+  const readCalendarFile = async (file: File) => {
+    setNotice(null); setInfo(null);
+    const target = importTo ? roomFor(importTo === "private") : null;
+    if (!importTo || !target) { setNotice("Events cannot be imported here right now."); return; }
+    // The size is checked before the file is read at all.
+    if (file.size > ICS_LIMITS.bytes) { setNotice(`This file is too large to import. The limit is ${ICS_LIMITS.bytes / (1024 * 1024)} MB.`); return; }
+    let text: string;
+    try { text = await file.text(); } catch { setNotice("The file could not be read."); return; }
+    if (roomFor(importTo === "private") !== target) return;
+    const read = parseIcs(text, { host: me });
+    if ("problem" in read) { setNotice(read.problem); return; }
+    setImportReview({ fileName: file.name.slice(0, 120), read, target, private: importTo === "private", plan: planImport(read.events, (id) => target.get(id)?.value) });
+  };
+  const runImport = async (review: ImportReview) => {
+    const total = review.plan.add.length;
+    let failure: unknown;
+    if (roomFor(review.private) !== review.target) failure = new Error("This schedule changed. Choose the file again.");
+    else {
+      // Create only (`ifSeq: 0`): an event that appeared here since the file was read is not overwritten.
+      try { await review.target.batch(review.plan.add.map((e) => ({ op: "set" as const, id: e.id, value: e.value, ifSeq: 0 }))); }
+      catch (e) { failure = e; }
+    }
+    if (roomFor(review.private) !== review.target) return;
+    // What is in the schedule now is what was imported, whatever the reply said.
+    const done = review.plan.add.filter((e) => review.target.get(e.id) !== undefined).length;
+    setImportReview(null);
+    if (failure !== undefined || done < total) {
+      setNotice(`${done} of ${eventsSaid(total)} ${done === 1 ? "was" : "were"} imported. ${failure !== undefined ? `The rest could not be saved: ${explain(failure)}` : "The rest could not be saved."}`);
+      return;
+    }
+    const left = review.read.skipped.length + review.plan.same + review.plan.changed.length;
+    setInfo(`Imported ${eventsSaid(done)}${review.private ? " as Only me events" : ""}.${left > 0 ? ` ${left} in the file ${left === 1 ? "was" : "were"} left out.` : ""}`);
+  };
+  const hasMore = offered.length > 0 || portfolio.applies || canExport || importTo !== null;
   const moreRow = (run: () => void) => {
     setMoreAt(null);
     run();
@@ -1020,8 +1073,16 @@ export function App() {
             {offered.length > 0 && <MenuSep />}
             <MenuItem icon="flag" check={portfolio.open} onClick={() => moreRow(portfolio.toggle)}>Shared portfolio milestones</MenuItem>
           </>}
+          {(canExport || importTo !== null) && <>
+            {(offered.length > 0 || portfolio.applies) && <MenuSep />}
+            {canExport && <MenuItem icon="download" onClick={() => moreRow(exportEvents)}>Export to a calendar file</MenuItem>}
+            {importTo !== null && <MenuItem icon="upload" onClick={() => moreRow(() => filePicker.current?.click())}>Import a calendar file</MenuItem>}
+          </>}
         </Popover>
       )}
+
+      {importTo !== null && <input ref={filePicker} class="sr-only" type="file" accept=".ics,text/calendar" aria-label="Calendar file to import" tabIndex={-1}
+        onChange={(e) => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (file) void readCalendarFile(file); }} />}
 
       {portfolio.controls}
 
@@ -1171,6 +1232,10 @@ export function App() {
         </>
       )}
 
+      {importReview && (
+        <ImportDialog fileName={importReview.fileName} read={importReview.read} plan={importReview.plan} onlyMe={importReview.private}
+          onImport={() => runImport(importReview)} onClose={() => setImportReview(null)} />
+      )}
       {open?.mode === "new" && (
         <EventDialog
           key={open.id}

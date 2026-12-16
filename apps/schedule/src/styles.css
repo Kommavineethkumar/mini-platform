@@ -323,3 +323,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   :where(:root[data-look]:not([data-contrast="more"])) .schedule-app .river-task-open:hover { background: var(--sel); }
   :where(:root[data-look]:not([data-contrast="more"])) .schedule-app .ev.ov .ov-body:hover { background: color-mix(in srgb, var(--ink) 6%, var(--ground)); }
 }
+
+/* ---------------------------------------------------------------- importing a calendar file */
+.import-said { display: flex; flex-direction: column; gap: var(--sp-2); }
+.import-said p { margin: 0; }
+.import-skipped { margin: 0; padding-left: var(--sp-4); color: var(--ink2); font-size: var(--fs-sm); max-height: 220px; overflow-y: auto; overflow-wrap: anywhere; }

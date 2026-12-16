@@ -10,10 +10,10 @@ describe("the weeks of a month", () => {
     const monday = keys(monthWeeks(on(2024, 2, 14, 15), 1));
     expect(monday).toHaveLength(5);
     expect(monday[0]).toEqual(["2024-01-29", "2024-01-30", "2024-01-31", "2024-02-01", "2024-02-02", "2024-02-03", "2024-02-04"]);
-    expect(monday[4]![6]).toBe("2024-03-03");
+    expect(monday[4]?.[6]).toBe("2024-03-03");
     const sunday = keys(monthWeeks(on(2024, 2, 14), 0));
-    expect(sunday[0]![0]).toBe("2024-01-28");
-    expect(sunday[4]![6]).toBe("2024-03-02");
+    expect(sunday[0]?.[0]).toBe("2024-01-28");
+    expect(sunday[4]?.[6]).toBe("2024-03-02");
   });
 
   it("takes four rows for a February that fits and six for a month that needs them", () => {

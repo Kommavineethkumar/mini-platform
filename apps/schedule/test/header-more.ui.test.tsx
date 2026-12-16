@@ -96,11 +96,13 @@ const start = async () => {
   await vi.waitFor(() => expect(button("Week")).toBeTruthy());
 };
 
-it("has no More button when no other app is installed in a personal workspace", async () => {
+it("keeps only calendar files in More when no other app is installed in a personal workspace", async () => {
   mock.kind = "personal";
   await start();
   await act(async () => {});
-  expect(moreButton()).toBeNull();
+  await openMore();
+  expect([...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent?.trim())).toEqual(["Import a calendar file"]);
+  expect(root.querySelector(".more-dot")).toBeNull();
   expect(root.querySelector(".show-row")).toBeNull();
 });
 
@@ -161,7 +163,10 @@ it("offers shared portfolio milestones from More in a team week, hides them with
   await act(async () => need(root.querySelector<HTMLButtonElement>('button[aria-label="Hide shared portfolio milestones"]'), "✕").click());
   expect(root.querySelector(".portfolio-schedule")).toBeNull();
   await act(() => need(button("Day"), "Day").click());
-  expect(moreButton()).toBeNull();
+  // Away from the week there are no milestones to offer: More keeps only what still applies.
+  await openMore();
+  expect(menuRow("Shared portfolio milestones")).toBeUndefined();
+  expect(menuRow("Import a calendar file")).toBeTruthy();
 });
 
 it("shows Today only away from the current week", async () => {

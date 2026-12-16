@@ -631,6 +631,11 @@ const labelled = (text: string) => {
   const label = [...root.querySelectorAll("label")].find(l => l.textContent?.trim() === text);
   return label ? root.querySelector<HTMLInputElement>(`#${CSS.escape(label.htmlFor)}`) : null;
 };
+const field = (text: string) => {
+  const input = labelled(text);
+  if (!input) throw new Error(`Missing field ${text}`);
+  return input;
+};
 const type = (input: HTMLInputElement, value: string) => act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
 
 it("asks how often and how many times only for a series, and saves what was chosen", async () => {
@@ -638,8 +643,8 @@ it("asks how often and how many times only for a series, and saves what was chos
   const start = newDraft(new Date(2026, 11, 8, 10).getTime());
   await show({ onSave, initial: { ...start, title: "Rent", repeat: "monthly" } });
   expect(labelled("Until")).toBeTruthy();
-  await type(labelled("Every")!, "2");
-  await type(labelled("Or stop after")!, "6");
+  await type(field("Every"), "2");
+  await type(field("Or stop after"), "6");
   expect(root.textContent).toContain("months");
   await act(() => { button("Create event").click(); });
   expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ repeat: "monthly", every: 2, count: 6 }), "everyone");
@@ -656,7 +661,7 @@ it("asks how often and how many times only for a series, and saves what was chos
 it("says what is wrong with every N next to the field and does not save", async () => {
   const onSave = vi.fn(async () => {});
   await show({ onSave, initial: { ...newDraft(new Date(2026, 11, 8, 10).getTime()), title: "Rent", repeat: "weekly" } });
-  await type(labelled("Every")!, "0");
+  await type(field("Every"), "0");
   expect(root.querySelector('[role="alert"]')?.textContent).toBe("Use a whole number from 1 to 99.");
   await act(() => { button("Create event").click(); });
   expect(onSave).not.toHaveBeenCalled();

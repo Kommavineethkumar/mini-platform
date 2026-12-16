@@ -185,7 +185,8 @@ function zonedInstant(y: number, mo: number, d: number, h: number, mi: number, s
   const offsetAt = (ts: number) => {
     const p: Record<string, number> = {};
     for (const part of format.formatToParts(ts)) if (part.type !== "literal") p[part.type] = Number(part.value);
-    return Date.UTC(p.year!, p.month! - 1, p.day!, p.hour! % 24, p.minute!, p.second!) - ts;
+    const part = (name: string) => p[name] ?? 0;
+    return Date.UTC(part("year"), part("month") - 1, part("day"), part("hour") % 24, part("minute"), part("second")) - ts;
   };
   const guess = wall - offsetAt(wall);
   return wall - offsetAt(guess);
@@ -298,10 +299,12 @@ function eventFrom(lines: Line[], host: Person): { id: string; value: ScheduleEv
   if (one("STATUS")?.value.trim().toUpperCase() === "CANCELLED") return { reason: "It was cancelled." };
   try {
     const startLine = one("DTSTART");
-    const start = startLine ? momentOf(startLine.value, startLine.params) : null;
+    if (!startLine) return { reason: "Its start time cannot be read." };
+    const start = momentOf(startLine.value, startLine.params);
     if (!start) return { reason: "Its start time cannot be read." };
     const endLine = one("DTEND");
-    const length = one("DURATION") ? durationOf(one("DURATION")!.value) : null;
+    const durationLine = one("DURATION");
+    const length = durationLine ? durationOf(durationLine.value) : null;
     let end: number;
     if (endLine) {
       const m = momentOf(endLine.value, endLine.params);
@@ -314,8 +317,9 @@ function eventFrom(lines: Line[], host: Person): { id: string; value: ScheduleEv
     if (start.date && end <= start.ts) end = addDays(start.ts, 1);
 
     let rule: Rule | null = {};
+    const ruleLine = one("RRULE");
     if (lines.some((l) => l.name === "RDATE") || lines.filter((l) => l.name === "RRULE").length > 1) rule = null;
-    else if (one("RRULE")) rule = ruleFrom(one("RRULE")!.value, start.ts);
+    else if (ruleLine) rule = ruleFrom(ruleLine.value, start.ts);
     if (rule === null) return { reason: "It repeats in a way Schedule cannot show." };
     if (rule.repeat === "weekdays" && isWeekend(start.ts)) return { reason: "It repeats in a way Schedule cannot show." };
     const skipped = new Set<string>();
@@ -334,7 +338,7 @@ function eventFrom(lines: Line[], host: Person): { id: string; value: ScheduleEv
     if (url && !link) notes = notes ? `${notes}\n${url}` : url;
     if (notes.length > LIMITS.notes) { notes = notes.slice(0, LIMITS.notes); shortened = true; }
     const organizer = one("ORGANIZER");
-    const own = organizer && organizer.value.trim().toLowerCase().startsWith(PERSON_URN) ? personFrom(organizer) : null;
+    const own = organizer?.value.trim().toLowerCase().startsWith(PERSON_URN) ? personFrom(organizer) : null;
     const eventHost = own ?? host;
     const attendees = new Map<string, Person>();
     for (const l of lines) if (l.name === "ATTENDEE") { const p = personFrom(l); if (p && p.id !== eventHost.id) attendees.set(p.id, p); }
@@ -346,7 +350,7 @@ function eventFrom(lines: Line[], host: Person): { id: string; value: ScheduleEv
     const problem = eventProblem(value);
     if (problem) return { reason: problem };
     const uid = text("UID").trim();
-    return { id: idOf(uid, `${title}|${startLine!.value}`), value, shortened };
+    return { id: idOf(uid, `${title}|${startLine.value}`), value, shortened };
   } catch (e) {
     if (e instanceof UnknownZone) return { reason: `It uses a time zone Schedule does not know (${e.message}).` };
     throw e;
@@ -362,7 +366,7 @@ export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem
   if (text.length > ICS_LIMITS.bytes) return { problem: `This file is too large to import. The limit is ${ICS_LIMITS.bytes / (1024 * 1024)} MB.` };
   const raw = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/\n[ \t]/g, "").split("\n").filter((l) => l.trim() !== "");
   if (raw.length === 0) return { problem: "This file is empty." };
-  if (raw[0]!.trim().toUpperCase() !== "BEGIN:VCALENDAR") return { problem: "This is not a calendar file. Choose a file that ends in .ics." };
+  if (raw[0]?.trim().toUpperCase() !== "BEGIN:VCALENDAR") return { problem: "This is not a calendar file. Choose a file that ends in .ics." };
   const out: IcsRead = { events: [], skipped: [], shortened: 0 };
   const seen = new Set<string>();
   const titleOf = (lines: Line[]) => unescapeText(lines.find((l) => l.name === "SUMMARY")?.value ?? "").replace(/\s+/g, " ").trim().slice(0, LIMITS.title) || "Untitled event";

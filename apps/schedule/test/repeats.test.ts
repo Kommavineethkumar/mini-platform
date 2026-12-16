@@ -93,9 +93,9 @@ describe("awkward dates", () => {
       expect([s.getHours(), s.getMinutes(), e.getHours(), e.getMinutes()]).toEqual([9, 30, 10, 15]);
     }
     // The same clock time is a different instant either side of the change: 14:30 UTC in winter, 13:30 UTC in summer.
-    expect(new Date(out[1]!.value.start).toISOString()).toBe("2024-02-29T14:30:00.000Z");
-    expect(new Date(out[2]!.value.start).toISOString()).toBe("2024-03-31T13:30:00.000Z");
-    expect(new Date(out[10]!.value.start).toISOString()).toBe("2024-11-30T14:30:00.000Z");
+    expect(new Date(out[1]?.value.start ?? 0).toISOString()).toBe("2024-02-29T14:30:00.000Z");
+    expect(new Date(out[2]?.value.start ?? 0).toISOString()).toBe("2024-03-31T13:30:00.000Z");
+    expect(new Date(out[10]?.value.start ?? 0).toISOString()).toBe("2024-11-30T14:30:00.000Z");
   }));
 
   it("an every-two-weeks series stays on its weeks across a daylight-saving change", () => inZone("America/New_York", () => {

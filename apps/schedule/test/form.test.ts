@@ -137,19 +137,24 @@ describe("newDraft", () => {
 });
 
 describe("every N and an end by count", () => {
+  const made = (d: Draft): ScheduleEvent => {
+    const e = eventOf(d, rico, []);
+    if (!e) throw new Error("The draft does not describe an event.");
+    return e;
+  };
   it("writes how often and how many times into the event, and reads them back", () => {
-    const e = eventOf(draft({ repeat: "monthly", every: "3", count: "8" }), rico, [])!;
+    const e = made(draft({ repeat: "monthly", every: "3", count: "8" }));
     expect(e).toMatchObject({ repeat: "monthly", every: 3, count: 8 });
     expect(eventProblem(e)).toBeNull();
     expect(draftOf(e)).toMatchObject({ repeat: "monthly", every: "3", count: "8", until: "" });
   });
 
   it("stores nothing extra for every 1, no count, a weekday series or a single event", () => {
-    const plain = eventOf(draft({ repeat: "weekly", every: "1", count: "" }), rico, [])!;
+    const plain = made(draft({ repeat: "weekly", every: "1", count: "" }));
     expect("every" in plain || "count" in plain).toBe(false);
-    expect("every" in eventOf(draft({ repeat: "weekly", every: "" }), rico, [])!).toBe(false);
-    expect("every" in eventOf(draft({ repeat: "weekdays", every: "4" }), rico, [])!).toBe(false);
-    const single = eventOf(draft({ repeat: "none", every: "4", count: "9", until: "2024-03-01" }), rico, [])!;
+    expect("every" in made(draft({ repeat: "weekly", every: "" }))).toBe(false);
+    expect("every" in made(draft({ repeat: "weekdays", every: "4" }))).toBe(false);
+    const single = made(draft({ repeat: "none", every: "4", count: "9", until: "2024-03-01" }));
     expect("every" in single || "count" in single || "until" in single).toBe(false);
     expect(draftOf(plain)).toMatchObject({ every: "1", count: "" });
   });

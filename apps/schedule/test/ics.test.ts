@@ -23,13 +23,17 @@ const read = (text: string, host = me): IcsRead => {
   if ("problem" in out) throw new Error(out.problem);
   return out;
 };
+const need = <T,>(v: T | null | undefined): T => {
+  if (v == null) throw new Error("Missing value");
+  return v;
+};
 const bytes = (s: string) => new TextEncoder().encode(s).length;
 const calendar = (...lines: string[]) => ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Other//Calendar//EN", ...lines, "END:VCALENDAR", ""].join("\r\n");
 const vevent = (...lines: string[]) => ["BEGIN:VEVENT", ...lines, "END:VEVENT"];
 
 /** One of everything Schedule can store that a calendar file can carry. Built inside a zone, so local times are that zone's. */
 const everything = (): IcsEvent[] => [
-  { id: "single", value: event({ title: "Budget, plan; review \\ notes", kind: "review", notes: "Line one\nLine two, with a comma; a semicolon and a back\\slash.\n" + "Ünïcödé — 日本語のテキスト ".repeat(12).trim(), link: "https://meet.example.com/room?x=1,2;3", attendees: [{ id: "u2", name: "Nova \"N\" O'Hara" }, { id: "name:kai, jr.", name: "Kai, Jr." }] }) },
+  { id: "single", value: event({ title: "Budget, plan; review \\ notes", kind: "review", notes: `Line one\nLine two, with a comma; a semicolon and a back\\slash.\n${"Ünïcödé — 日本語のテキスト ".repeat(12).trim()}`, link: "https://meet.example.com/room?x=1,2;3", attendees: [{ id: "u2", name: "Nova \"N\" O'Hara" }, { id: "name:kai, jr.", name: "Kai, Jr." }] }) },
   { id: "all-day", value: event({ title: "Offsite", start: on(2024, 2, 7), end: on(2024, 2, 8) }) },
   { id: "three-days", value: event({ title: "Conference", start: on(2024, 2, 12), end: on(2024, 2, 15) }) },
   { id: "weekly", value: event({ title: "Weekly", repeat: "weekly", until: "2024-04-29", skipped: ["2024-02-12", "2024-03-11"] }) },
@@ -59,13 +63,13 @@ describe("exports events to .ics and reads them back unchanged", () => {
     const [back] = read(toIcs([{ id: "a", value: both }], { now: NOW })).events;
     const range = { start: on(2024, 1, 1), end: on(2025, 1, 1) };
     const days = (e: ScheduleEvent) => expandEvents([{ id: "a", value: e, private: false, readOnly: false }], range).map((o) => o.day);
-    expect(days(back!.value)).toEqual(days(both));
+    expect(days(need(back).value)).toEqual(days(both));
     expect(days(both)).toHaveLength(4);
   });
 
   it("does not write whether an event is a live session in Mini: a calendar file has no word for it", () => {
     const [back] = read(toIcs([{ id: "a", value: event({ live: true }) }], { now: NOW })).events;
-    expect(back!.value).toEqual(event());
+    expect(back?.value).toEqual(event());
   });
 });
 
@@ -132,8 +136,8 @@ describe("what the file looks like", () => {
 
 describe("imports an .ics file, skips what it cannot read and says so", () => {
   it("reads another calendar's file: a byte-order mark, bare line feeds, folded lines, time zones, alarms and people", () => inZone("America/New_York", () => {
-    const text = "﻿" + [
-      "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Google Inc//Google Calendar 70.9054//EN", "CALSCALE:GREGORIAN",
+    const text = [
+      "\uFEFFBEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Google Inc//Google Calendar 70.9054//EN", "CALSCALE:GREGORIAN",
       "BEGIN:VTIMEZONE", "TZID:Europe/Berlin", "BEGIN:STANDARD", "DTSTART:19701025T030000", "TZOFFSETFROM:+0200", "TZOFFSETTO:+0100", "END:STANDARD", "END:VTIMEZONE",
       "BEGIN:VEVENT",
       "DTSTART;TZID=Europe/Berlin:20240205T150000", "DTEND;TZID=Europe/Berlin:20240205T160000",
@@ -164,7 +168,7 @@ describe("imports an .ics file, skips what it cannot read and says so", () => {
     expect(call).toMatchObject({ start: Date.UTC(2024, 1, 15, 10), end: Date.UTC(2024, 1, 15, 11, 30) });
     // A time with no zone is the clock time wherever it is read.
     expect(floating).toMatchObject({ start: on(2024, 2, 16, 8), end: on(2024, 2, 16, 8, 45) });
-    expect(out.events[0]!.id).toMatch(/^ics-[0-9a-f]{16}$/);
+    expect(out.events[0]?.id).toMatch(/^ics-[0-9a-f]{16}$/);
     expect(read(text).events.map((e) => e.id)).toEqual(out.events.map((e) => e.id));
     expect(new Set(out.events.map((e) => e.id)).size).toBe(4);
   }));
@@ -231,10 +235,10 @@ describe("imports an .ics file, skips what it cannot read and says so", () => {
     ));
     expect(out.skipped).toEqual([]);
     expect(out.shortened).toBe(1);
-    expect(out.events[0]!.value.title).toHaveLength(120);
-    expect(out.events[0]!.value.notes).toHaveLength(2000);
-    expect(out.events[1]!.value).toMatchObject({ notes: "See\nhttp://plain.example.com/x" });
-    expect(out.events[1]!.value.link).toBeUndefined();
+    expect(out.events[0]?.value.title).toHaveLength(120);
+    expect(out.events[0]?.value.notes).toHaveLength(2000);
+    expect(out.events[1]?.value).toMatchObject({ notes: "See\nhttp://plain.example.com/x" });
+    expect(out.events[1]?.value.link).toBeUndefined();
   });
 
   it("refuses a file that is not a calendar, is empty, or is too large, without reading events from it", () => {
@@ -258,7 +262,7 @@ describe("imports an .ics file, skips what it cannot read and says so", () => {
     const out = read(calendar(...many));
     expect(out.events).toHaveLength(ICS_LIMITS.events);
     expect(out.skipped).toHaveLength(3);
-    expect(out.skipped[0]!.reason).toBe(`The file has more than ${ICS_LIMITS.events} events. Import the rest from a smaller file.`);
+    expect(out.skipped[0]?.reason).toBe(`The file has more than ${ICS_LIMITS.events} events. Import the rest from a smaller file.`);
   });
 });
 
@@ -272,7 +276,7 @@ describe("what an import would add", () => {
     for (const e of first.add) here.set(e.id, e.value);
     // Importing the same file twice adds nothing.
     expect(planImport(file, (id) => here.get(id))).toEqual({ add: [], same: 3, changed: [] });
-    here.set("single", { ...here.get("single")!, title: "Renamed here" });
+    here.set("single", { ...need(here.get("single")), title: "Renamed here" });
     const third = planImport(file, (id) => here.get(id));
     expect(third.add).toEqual([]);
     expect(third.same).toBe(2);
