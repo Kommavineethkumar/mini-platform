@@ -225,7 +225,7 @@ export function branchForRegenerate(conv: Conversation, itemId: string, opts: { 
   if (busy(conv)) return { ok: false, reason: "busy" };
   const idx = conv.items.findIndex((it) => it.id === itemId);
   if (idx < 0) return { ok: false, reason: "not_found" };
-  if (conv.items[idx]!.kind !== "user") return { ok: false, reason: "not_a_message" };
+  if (conv.items[idx]?.kind !== "user") return { ok: false, reason: "not_a_message" };
   // Where this turn first forked, when the open thread is itself a later version of it.
   const active = conv.branches?.find((b) => b.id === conv.activeBranchId);
   const parent = active?.parentBranchId ? conv.branches?.find((b) => b.id === active.parentBranchId) : undefined;
@@ -236,14 +236,15 @@ export function branchForRegenerate(conv: Conversation, itemId: string, opts: { 
   const before = conv.branches?.map((b) => b.id) ?? [];
   const r = branchFromItem(conv, itemId, { label: `Answer ${versions + 1}`, ...(opts.now !== undefined ? { now: opts.now } : {}), ...(opts.newId ? { newId: opts.newId } : {}) });
   if (!r.ok) return r;
-  const made = conv.branches!.find((b) => b.id === r.branch.id)!;
-  if (origin) {
+  const list = conv.branches ?? [];
+  const made = list.find((b) => b.id === r.branch.id);
+  if (made && origin) {
     made.forkedAtItemId = origin.itemId;
     made.parentBranchId = origin.parentId;
   }
-  const kept = new Set(conv.branches!.map((b) => b.id));
+  const kept = new Set(list.map((b) => b.id));
   const dropped = before.filter((id) => !kept.has(id)).length;
-  return { ok: true, branch: { ...made }, ...(dropped ? { dropped } : {}) };
+  return { ok: true, branch: { ...(made ?? r.branch) }, ...(dropped ? { dropped } : {}) };
 }
 
 /** Make another branch the active one; the one it leaves is kept. `false` for an unknown branch or while a run is going. */

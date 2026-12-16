@@ -104,10 +104,16 @@ async function seed(c: Controller, conv: Conversation, rs: Run[], open: boolean)
   if (open) await act(async () => { await c.open(conv.id); });
 }
 
+/** The value, or a failed test that says what was missing. */
+function must<T>(v: T | null | undefined, what = "value"): T {
+  if (v === null || v === undefined) throw new Error(`missing ${what}`);
+  return v;
+}
+
 const TRIP_FILE = [
   "# Trip plan", "_16 December 2026_", "## You\n\nPlan the trip\n\n_Attached: itinerary.pdf_",
   "## Agent", "<details><summary>1 actions</summary>", "- [x] Search flights `browser.search` — 3 results", "</details>", "Nothing is booked yet.",
-].join("\n\n") + "\n";
+].map((part) => `${part}\n`).join("\n");
 
 describe("Export as Markdown, from the chat's menu", () => {
   it("is a row of the chat's menu, and saves that chat as a .md file even when another chat is open", async () => {
@@ -122,7 +128,7 @@ describe("Export as Markdown, from the chat's menu", () => {
     await settle();
     expect(document.querySelector('[role="menu"][aria-label="Actions for Trip plan"]')).toBeNull();
     expect(saved.map((f) => f.name)).toEqual(["trip-plan.md"]);
-    expect(await saved[0]!.text).toBe(TRIP_FILE);
+    expect(await must(saved[0], "saved file").text).toBe(TRIP_FILE);
     expect(toasts).toEqual(["Saved “Trip plan” as trip-plan.md"]);
     expect(failures).toEqual([]);
     // It only read: the open chat is still the open one, nothing was sent, and neither chat changed.
@@ -158,10 +164,10 @@ describe("Export as Markdown, from Search (the command palette)", () => {
     c.set({ runs: {} });
     const cmd = paletteCommands(c, c.state).find((x) => x.id === "chat.export.file");
     expect(cmd?.label).toBe("Save this chat as a Markdown file");
-    await act(async () => { cmd!.run(); });
+    await act(async () => { must(cmd, "command").run(); });
     await settle();
     expect(saved.map((f) => f.name)).toEqual(["trip-plan.md"]);
-    expect(await saved[0]!.text).toBe(TRIP_FILE);
+    expect(await must(saved[0], "saved file").text).toBe(TRIP_FILE);
     expect(c.state.info).toBe("Saved this chat as trip-plan.md.");
   });
 });

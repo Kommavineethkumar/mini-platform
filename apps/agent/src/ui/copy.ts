@@ -4,7 +4,6 @@
 // whose text holds values the chat's stain marks also puts the private clipboard flavour beside the plain text
 // (../core/stain-clipboard.ts). The plain text is exactly what was copied, whichever way it goes.
 import { STAIN_CLIP_TYPE, STAIN_CLIP_WEB_TYPE } from "../core/stain-clipboard";
-import type { Run } from "../core/types";
 
 /** The flavour for a copied text: undefined at once when there is none to look for (the lab is off), else its text or undefined. */
 export type StainClipSource = (text: string) => Promise<string | undefined> | undefined;

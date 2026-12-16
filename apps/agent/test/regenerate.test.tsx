@@ -101,6 +101,13 @@ async function seed(c: Controller, conv: Conversation, rs: Run[] = runs()) {
   c.set({ convs: await c.store.listConversations() });
   await act(async () => { await c.open(conv.id); });
 }
+/** The value, or a failed test that says what was missing. */
+function must<T>(v: T | null | undefined, what = "value"): T {
+  if (v === null || v === undefined) throw new Error(`missing ${what}`);
+  return v;
+}
+const branchOf = (conv: Conversation | undefined, id: string | ((b: { id: string }) => boolean)) =>
+  must(conv?.branches?.find((b) => (typeof id === "string" ? b.id === id : id(b))), "branch");
 const texts = (items: readonly ConvItem[]) => items.map((it) => (it.kind === "user" ? it.text : it.kind === "run" ? it.runId : it.text));
 
 // ------------------------------------------------------------------------------------------------------------ the branch
@@ -115,7 +122,7 @@ describe("The branch a regenerated answer goes on", () => {
     expect(r).toMatchObject({ ok: true, branch: { label: "Answer 2", parentBranchId: MAIN_BRANCH_ID, forkedAtItemId: "m2" } });
     expect(texts(conv.items)).toEqual(["Compare Q3 invoices to budget", "r1"]);
     expect(conv.history).toEqual(history.slice(0, 2));
-    const main = conv.branches!.find((b) => b.id === MAIN_BRANCH_ID)!;
+    const main = branchOf(conv, MAIN_BRANCH_ID);
     expect(texts(main.items)).toEqual(["Compare Q3 invoices to budget", "r1", "Write a note", "r2"]);
     expect(main.history).toEqual(history);
     expect(conv.activeBranchId).toBe(r.ok ? r.branch.id : "");
@@ -134,7 +141,7 @@ describe("The branch a regenerated answer goes on", () => {
     const v = turnBranches(conv, "m2c", 2);
     expect(v?.members.map((m) => m.label)).toEqual(["Main", "Answer 2", "Answer 3"]);
     expect(v?.index).toBe(2);
-    expect(texts(conv.branches!.find((b) => b.id === second.branch.id)!.items)).toEqual(["Compare Q3 invoices to budget", "r1", "Write a note", "r2b"]);
+    expect(texts(branchOf(conv, second.branch.id).items)).toEqual(["Compare Q3 invoices to budget", "r1", "Write a note", "r2b"]);
   });
 
   it("is refused, changing nothing, while a run is going, for an answer or an unknown item, and inside summarised turns", () => {
@@ -163,7 +170,7 @@ describe("Regenerate on the last answer", () => {
     // The model that gave the first answer was asked again, with the message and the file it carried, after the first turn only.
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ provider: "test", model: "careful" });
-    const asked = JSON.stringify(calls[0]!.messages);
+    const asked = JSON.stringify(must(calls[0], "model call").messages);
     expect(asked).toContain("vendor,amount");
     expect(asked).toContain("Write a note");
     expect(asked).toContain("3 vendors over.");
@@ -180,7 +187,7 @@ describe("Regenerate on the last answer", () => {
     expect(saved.items).toHaveLength(4);
     // …and the earlier one is kept whole: its turn, its run record, and what the model said.
     expect(saved.branches).toHaveLength(2);
-    const main = saved.branches!.find((b) => b.id === MAIN_BRANCH_ID)!;
+    const main = branchOf(saved, MAIN_BRANCH_ID);
     expect(texts(main.items)).toEqual(["Compare Q3 invoices to budget", "r1", "Write a note", "r2"]);
     expect(JSON.stringify(main.history)).toContain("First try.");
     expect((await c.store.getRun("r2"))?.segments).toEqual([{ type: "text", text: "First try." }]);
@@ -188,8 +195,8 @@ describe("Regenerate on the last answer", () => {
     expect(c.state.info).toBe("The earlier answer is kept. Use the arrows beside your message to go back to it.");
     // Going back shows the first answer again, and the new one is kept in turn.
     expect(await c.switchChatBranch(MAIN_BRANCH_ID)).toBe(true);
-    expect(texts(c.state.conv!.items)).toEqual(["Compare Q3 invoices to budget", "r1", "Write a note", "r2"]);
-    expect(texts((data.get("conv:conv_1") as Conversation).branches!.find((b) => b.id !== MAIN_BRANCH_ID)!.items)).toEqual(["Compare Q3 invoices to budget", "r1", "Write a note", fresh.runId]);
+    expect(texts(must(c.state.conv, "open chat").items)).toEqual(["Compare Q3 invoices to budget", "r1", "Write a note", "r2"]);
+    expect(texts(branchOf(data.get("conv:conv_1") as Conversation, (b) => b.id !== MAIN_BRANCH_ID).items)).toEqual(["Compare Q3 invoices to budget", "r1", "Write a note", fresh.runId]);
   });
 
   it("uses the model chosen now, and says so, when the one that answered is no longer offered", async () => {
@@ -286,7 +293,7 @@ describe("Regenerate in the answer's ⋯ menu", () => {
     await seed(c, chat());
     const cmd = paletteCommands(c, c.state).find((x) => x.id === "chat.regenerate");
     expect(cmd?.label).toBe("Regenerate the last answer");
-    await act(async () => { cmd!.run(); });
+    await act(async () => { must(cmd, "command").run(); });
     await idle(c);
     expect(calls).toHaveLength(1);
     expect(c.state.conv?.branches).toHaveLength(2);

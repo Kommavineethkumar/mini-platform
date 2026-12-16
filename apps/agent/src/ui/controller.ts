@@ -3969,7 +3969,10 @@ export class Controller {
     }
     const model = run.model && this.state.models.some((m) => m.id === run.model && (!run.provider || m.provider === run.provider))
       ? { model: run.model, ...(run.provider ? { provider: run.provider } : {}) } : undefined;
-    const sent = await this.resendFrom(user.id, user.text, {}, { prefix: { branches: next.branches!, activeBranchId: next.activeBranchId! }, ...(model ? { model } : {}) });
+    const sent = await this.resendFrom(user.id, user.text, {}, {
+      prefix: { ...(next.branches ? { branches: next.branches } : {}), ...(next.activeBranchId ? { activeBranchId: next.activeBranchId } : {}) },
+      ...(model ? { model } : {}),
+    });
     if (sent && this.state.conv?.id === conv.id) {
       this.set({ info: [
         "The earlier answer is kept. Use the arrows beside your message to go back to it.",

@@ -50,7 +50,7 @@ describe("Export a chat as Markdown", () => {
       "Nothing is booked yet.",
       "## You\n\nThanks",
       "## Agent\n\nYou are welcome.",
-    ].join("\n\n") + "\n");
+    ].map((part) => `${part}\n`).join("\n"));
   });
 
   it("never puts an attachment's contents in the file, only its name", () => {
