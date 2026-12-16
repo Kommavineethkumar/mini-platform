@@ -31,12 +31,15 @@ export interface Formed {
   note: string;
 }
 
+/** Compare and form the same effective sentence without treating harmless whitespace as edits. */
+export const normalizeSentence = (sentence: string): string => sentence.trim().replace(/\s+/g, " ").slice(0, 600);
+
 /**
  * Make the app from one sentence. Builder's own reading first; when Mini's agent is there it is asked the very same question
  * "Draft with Agent" asks (read only, dry run), and its answer is checked field by field. Without it, Builder's reading stands.
  */
 export async function formApp(sentence: string, current: Pick<Draft, "publisherId" | "publisherName">, ask: Ask | null): Promise<Formed> {
-  const words = sentence.trim().replace(/\s+/g, " ").slice(0, 600);
+  const words = normalizeSentence(sentence);
   const base = planFromPrompt(words);
   let plan = base;
   let note = "Builder picked the blueprint from your words, without a model.";

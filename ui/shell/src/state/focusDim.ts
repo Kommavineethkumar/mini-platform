@@ -55,6 +55,7 @@ export const focusWaiting = computed(() => {
 let dropped = 0;
 let lastInputAt: number | null = null;
 let seen = new Set<string>();
+let endSequence = 0;
 let endTimer: ReturnType<typeof setTimeout> | null = null;
 
 function push(e: FocusEntry): void {
@@ -187,6 +188,7 @@ async function finishFocusApp(): Promise<string | undefined> {
 export async function endFocus(by: FocusEnd): Promise<FocusDigest | null> {
   const run = focusRun.peek();
   if (!run) return null;
+  const turn = ++endSequence;
   if (endTimer) { clearTimeout(endTimer); endTimer = null; }
   const now = Date.now();
   const entries = focusLog.peek();
@@ -209,6 +211,8 @@ export async function endFocus(by: FocusEnd): Promise<FocusDigest | null> {
   const digest: FocusDigest = { startedAt: run.startedAt, endedAt: now, plannedEnd: run.endsAt, endedBy: by, litName: run.litName, entries, dropped: lost, requestState };
   const focusAppNote = await note;
   if (focusAppNote) digest.focusAppNote = focusAppNote;
+  // An older completion may arrive after another block ended. Do not replace or reopen its newer digest.
+  if (turn !== endSequence) return digest;
   focusDigest.value = digest;
   // Only open it while it is still the last word: not over a block started meanwhile, nor once the lab is off.
   focusDigestOpen.value = !focusRun.peek() && labFocusDim.peek();
@@ -311,6 +315,7 @@ export function wireFocusDim(): void {
 
 /** Test hook: end everything without a digest and forget the last one. */
 export function resetFocusDimForTest(): void {
+  endSequence++;
   for (const u of unwire) u();
   unwire = [];
   wired = false;
