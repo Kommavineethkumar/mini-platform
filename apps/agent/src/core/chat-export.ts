@@ -1,5 +1,6 @@
-// A chat or one run as Markdown. Pure, with no imports at run time, so the view (ui/export.ts), the command palette and
-// the worker action `agent.chat.export.v1` all write the same text.
+// A chat or one run as Markdown. Pure (its one run-time import, the secret patterns, is pure too), so the view
+// (ui/export.ts), the command palette and the worker action `agent.chat.export.v1` all write the same text.
+import { redactSecrets } from "./memory/safety";
 import type { Conversation, Run, Step } from "./types";
 
 /** A run's reply as the person reads it: its text segments, without reasoning or steps. */
@@ -42,15 +43,39 @@ const oneLine = (s: string, max = 200) => {
   const t = s.replace(/\s+/g, " ").trim();
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 };
+/**
+ * One line about an action, for a file that leaves the chat: an action's title carries part of its input, and its result
+ * or error the start of what a tool returned, so anything that looks like a credential is replaced first.
+ */
+const safeLine = (s: string, max: number) => oneLine(redactSecrets(s).text, max);
+
+/**
+ * A turn's text with a code fence it left open closed, so the fence ends with the turn and not somewhere in the next one.
+ * The closing fence is the character and length the open one started with (CommonMark: up to three spaces of indent, at
+ * least three backticks or tildes; a backtick fence has no backtick in its info text).
+ */
+export function closeOpenFence(text: string): string {
+  let open: { char: string; length: number } | null = null;
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (!m) continue;
+    const [, fence = "", rest = ""] = m;
+    const char = fence.charAt(0);
+    if (!open) { if (char === "~" || !rest.includes("`")) open = { char, length: fence.length }; }
+    else if (char === open.char && fence.length >= open.length && !rest.trim()) open = null;
+  }
+  return open ? `${text.replace(/\n+$/, "")}\n${open.char.repeat(open.length)}` : text;
+}
+
 const STEP_MARK: Record<Step["status"], string> = { ok: "x", running: " ", waiting: " ", error: "!", denied: "!", stopped: " " };
 const STEP_NOTE: Partial<Record<Step["status"], string>> = { error: "failed", denied: "not allowed", stopped: "stopped", waiting: "waiting for you", running: "running" };
 
 /** One action of a run as a list line: its title, what it called, and how it ended. */
 function stepLine(s: Step): string {
   const what = s.action ? ` \`${s.action.replace(/\.v\d+$/, "")}\`` : "";
-  const note = [STEP_NOTE[s.status], s.simulated ? "simulated" : "", s.error ? oneLine(s.error, 160) : s.status === "ok" && s.summary ? oneLine(s.summary, 160) : ""].filter(Boolean).join(": ");
-  const head = `- [${STEP_MARK[s.status]}] ${oneLine(s.title, 160)}${what}${note ? ` — ${note}` : ""}`;
-  const kids = (s.children ?? []).map((k) => `  - ${k.role ? `**${k.role}** ` : ""}${oneLine(k.task, 140)} (${k.status}${k.summary ? `: ${oneLine(k.summary, 140)}` : ""})`);
+  const note = [STEP_NOTE[s.status], s.simulated ? "simulated" : "", s.error ? safeLine(s.error, 160) : s.status === "ok" && s.summary ? safeLine(s.summary, 160) : ""].filter(Boolean).join(": ");
+  const head = `- [${STEP_MARK[s.status]}] ${safeLine(s.title, 160)}${what}${note ? ` — ${note}` : ""}`;
+  const kids = (s.children ?? []).map((k) => `  - ${k.role ? `**${k.role}** ` : ""}${safeLine(k.task, 140)} (${k.status}${k.summary ? `: ${safeLine(k.summary, 140)}` : ""})`);
   const diff = s.diff ? [`  - \`${s.diff.path}\` +${s.diff.additions} −${s.diff.deletions}`] : [];
   return [head, ...diff, ...kids].join("\n");
 }
@@ -71,14 +96,14 @@ export function runMarkdown(run: Run): string {
     run.escalatedAt ? `- Escalated to the primary model${run.escalationReason ? `: ${oneLine(run.escalationReason)}` : ""}` : "",
   ].filter(Boolean);
   const parts = [`# ${run.title || "Run"}`, facts.join("\n")];
-  if (run.prompt) parts.push(`## Prompt\n\n${run.prompt}`);
+  if (run.prompt) parts.push(`## Prompt\n\n${closeOpenFence(run.prompt)}`);
   const steps = stepsMarkdown(run);
   if (steps) parts.push(`## Actions\n\n${steps}`);
   if (run.todo?.length) {
     parts.push(`## Checklist\n\n${run.todo.map((i) => `- [${i.status === "done" ? "x" : " "}] ${i.text}${i.status === "blocked" ? ` (blocked${i.blockedReason ? `: ${oneLine(i.blockedReason)}` : ""})` : i.status === "in_progress" ? " (in progress)" : ""}`).join("\n")}`);
   }
   const reply = replyText(run);
-  if (reply) parts.push(`## Reply\n\n${reply}`);
+  if (reply) parts.push(`## Reply\n\n${closeOpenFence(reply)}`);
   if (run.error) parts.push(`## Error\n\n${run.error}`);
   if (run.sources.length) parts.push(`## Sources\n\n${run.sources.map((s) => `- [${s.title ?? s.url}](${s.url})`).join("\n")}`);
   return parts.join("\n\n") + "\n";
@@ -107,14 +132,14 @@ export function chatMarkdown(a: Conversation | { conv?: Conversation; runs: RunM
     if (it.kind === "user") {
       // An attachment is named, never included: its contents (an image, a file's text) stay in the chat.
       const att = it.attachments?.length ? `\n\n_Attached: ${it.attachments.map((x) => oneLine(x.label, 120)).join(", ")}_` : "";
-      parts.push(`## You\n\n${it.text}${o.steps ? att : ""}`);
+      parts.push(`## You\n\n${closeOpenFence(it.text)}${o.steps ? att : ""}`);
     } else if (it.kind === "run") {
       const run = runs[it.runId];
       if (!run) continue;
-      const reply = replyText(run);
+      const reply = closeOpenFence(replyText(run));
       const steps = o.steps ? stepsMarkdown(run) : "";
       if (reply || steps) parts.push([`## ${who}`, steps ? `<details><summary>${run.steps.filter((s) => s.kind === "tool").length} actions</summary>\n\n${steps}\n\n</details>` : "", reply].filter(Boolean).join("\n\n"));
-    } else if (o.steps) parts.push(`> ${it.text}`);
+    } else if (o.steps) parts.push(it.text.split("\n").map((line) => (line.trim() ? `> ${line}` : ">")).join("\n"));
   }
   return parts.join("\n\n") + "\n";
 }

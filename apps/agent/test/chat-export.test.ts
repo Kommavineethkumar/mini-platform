@@ -1,7 +1,7 @@
 // A chat as a Markdown file: the pure text (core/chat-export.ts) and the worker action that hands it to another app or
 // agent (`agent.chat.export.v1`). The chat's menu row is tested in a DOM in chat-export-ui.test.tsx.
 import { describe, expect, it } from "vitest";
-import { chatExportDate, chatMarkdown, exportFileName } from "../src/core/chat-export";
+import { chatExportDate, chatMarkdown, exportFileName, runMarkdown } from "../src/core/chat-export";
 import type { Conversation, ConvItem, Run, Step } from "../src/core/types";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
@@ -73,6 +73,58 @@ describe("Export a chat as Markdown", () => {
     expect(chatMarkdown(undefined, {})).toBe("");
     expect(exportFileName("Trip plan: Lisbon & Porto")).toBe("trip-plan-lisbon-porto.md");
     expect(exportFileName("///")).toBe("chat.md");
+  });
+});
+
+describe("an export stays well-formed whatever one turn holds", () => {
+  const note = (id: string, text: string): ConvItem => ({ kind: "note", id, text, at: DEC_16 });
+  const two = (first: string, reply: string, o: Partial<Conversation> = {}) => chat({ items: [user("u1", first), runItem("i1", "r1"), user("u2", "Next question")], ...o });
+  const md = (first: string, reply: string) => chatMarkdown(two(first, reply), { r1: run("r1", reply) });
+
+  it("closes a code fence a reply left open, so the next turn is not swallowed by it", () => {
+    expect(md("Show me", "Here it is:\n\n```ts\nconst a = 1;")).toBe("# Trip plan\n\n## You\n\nShow me\n\n## Agent\n\nHere it is:\n\n```ts\nconst a = 1;\n```\n\n## You\n\nNext question\n");
+  });
+
+  it("closes a fence a message left open, with the same character and length it was opened with", () => {
+    expect(md("~~~~\nold text\n```\nstill inside", "Done.")).toContain("still inside\n~~~~\n\n## Agent\n\nDone.");
+    expect(md("   `````md\n```\ninner\n```", "Done.")).toContain("inner\n```\n`````\n\n## Agent");
+  });
+
+  it("leaves a turn alone when its fences are closed, or when a line only looks like a fence", () => {
+    const closed = "```\ncode\n```\n\nand\n\n~~~\nmore\n~~~~";
+    expect(md(closed, "Done.")).toContain(`## You\n\n${closed}\n\n## Agent\n\nDone.\n\n## You`);
+    // Four spaces of indent is an indented block, and a backtick fence cannot have a backtick in its info text.
+    const notFences = "    ```\ntext\n``` a `b`\nmore";
+    expect(md(notFences, "Done.")).toContain(`## You\n\n${notFences}\n\n## Agent`);
+  });
+
+  it("closes an open fence in one run's export too", () => {
+    expect(runMarkdown(run("r1", "```\nopen", { prompt: "```sh\nls" }))).toContain("## Prompt\n\n```sh\nls\n```\n\n## Reply\n\n```\nopen\n```\n");
+  });
+
+  it("quotes every line of a note, not only its first", () => {
+    const conv = chat({ items: [user("u1", "Hi"), note("n1", "Earlier messages were summarized.\n\nThe summary follows.\n# Not a heading"), user("u2", "Next question")] });
+    expect(chatMarkdown(conv, {}, { steps: true })).toBe("# Trip plan\n\n## You\n\nHi\n\n> Earlier messages were summarized.\n>\n> The summary follows.\n> # Not a heading\n\n## You\n\nNext question\n");
+  });
+
+  it("replaces what looks like a credential in an action's title, result or error, and leaves the turns themselves alone", () => {
+    const KEY = "sk-abcdefghijklmnopqrstuv";
+    const steps = [
+      step("s1", { title: `Open page · https://ava:hunter2pass@intranet.example/x`, action: "browser.open.v1", summary: `OPENAI_API_KEY=${KEY} loaded` }),
+      step("s2", { title: "Read file", action: "files.read.v1", status: "error", error: `Refused: token: ${KEY}` }),
+      step("s3", { title: "Team", action: "agent.team.v1", children: [{ id: "k1", task: `Use ${KEY}`, status: "done", summary: `password is hunter2hunter2` }] as never }),
+    ];
+    const r = run("r1", `Your key is ${KEY}.`, { steps });
+    const out = chatMarkdown(chat({ items: [user("u1", "Find my key"), runItem("i1", "r1")] }), { r1: r }, { steps: true });
+    const actions = out.slice(out.indexOf("<details>"), out.indexOf("</details>"));
+    expect(actions).not.toContain(KEY);
+    expect(actions).not.toContain("hunter2");
+    expect(actions).toContain("- [x] Open page · [redacted]intranet.example/x `browser.open` — OPENAI_API_KEY=[redacted] loaded");
+    expect(actions).toContain("- [!] Read file `files.read` — failed: Refused: [redacted]");
+    // The reply is what the person was told and asked to export.
+    expect(out).toContain(`Your key is ${KEY}.`);
+    const one = runMarkdown(r);
+    expect(one.slice(one.indexOf("## Actions"), one.indexOf("## Reply"))).not.toContain(KEY);
   });
 });
 
