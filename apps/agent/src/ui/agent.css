@@ -1987,9 +1987,14 @@ button.todo-strip:hover { background: var(--hover); }
 .research-report-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .research-report-note { margin: 0; font-size: var(--fs-micro); }
 
-/* The side column (shell frame/agentPlane.ts): the shell draws the header strip under this frame, the one every pane wears, so
-   the top bar is the same colour whatever sits beside it. This document is clear over the strip and paints its ground below it;
-   the row is the strip's height (the shell's `.phead`: max(36px, --hit) and a 1 px rule, which the shell draws). */
-:root[data-merged] body, :root[data-merged] #app { background: transparent; }
-:root[data-merged] .ag-panel { --ag-strip: calc(max(36px, var(--hit)) + 1px); background: linear-gradient(to bottom, transparent var(--ag-strip), var(--ground) var(--ag-strip)); }
-:root[data-merged] .ag-panel .ag-head.merged { box-sizing: border-box; height: var(--ag-strip); background: transparent; border-bottom: 1px solid transparent; }
+/* On the plane (shell frame/agentPlane.ts, design brief D5): the Agent panel as the rightmost column sits clear on the window's
+   material. The shell sets `data-plane` only where that material keeps text at 4.5:1; otherwise the solid ground above stays. */
+:root[data-plane] body, :root[data-plane] #app { background: transparent; }
+:root[data-plane] .ag-panel .ag-head, :root[data-plane] .ag-panel .ag-head.hosted { background: transparent; border-bottom: 0; }
+/* Your message: a rounded, slightly lighter translucent bubble. The answer is plain text on the material. */
+:root[data-plane] .ag-panel .msg-user { background: color-mix(in srgb, var(--ink) 9%, transparent); box-shadow: none; border-radius: var(--r-2xl); }
+/* The composer: one rounded translucent block, with a filled round send button. */
+:root[data-plane] .ag-panel .composer { background: color-mix(in srgb, var(--ink) 7%, transparent); box-shadow: 0 0 0 0.5px var(--hair); }
+:root[data-plane] .ag-panel .composer:focus-within { outline: 2px solid var(--progress); outline-offset: 0; }
+:root[data-plane] .ag-panel .send:not(:disabled):not(.stop) { background: var(--ink); color: var(--ground); border-radius: var(--r-round); }
+:root[data-plane] .ag-panel .send { border-radius: var(--r-round); }
