@@ -273,7 +273,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 
 - **From:** agent-app (run health).
 - **Needs:** Host: let a worker fire a declared top-bar activity with its own event data (so an alert can name the bot and carry a count), and/or let a worker read `dnd.enabled`/`dnd.until`. Today an alert is a fired disabled schedule entry whose event carries only `{ id, status, at }`, and `notify/activity` is not gated by do-not-disturb.
-- **Status:** open
+- **Status:** done 2026-12-16 for the read: `notify/dnd {}` → `{on, until}` (`crates/mini-host/src/caps.rs` `notify_dnd`, the same `proactive::dnd_active` reader as top-bar alerts and native notifications; SDK `mini.notify.dnd()`; HOST_API and CONTRACT § 3.11). A worker can now skip firing an alert while the person is not to be disturbed. Firing a declared top-bar activity with the app's own event data is still open. Test: `tests/f3_policy.rs` `an_app_reads_do_not_disturb_and_nothing_else`.
 
 ## run-health-RH5 — shell: bot-health flag for sidebar rows
 
