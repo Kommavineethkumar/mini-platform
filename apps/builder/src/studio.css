@@ -403,3 +403,10 @@
 .draft-preview-review { margin-bottom: var(--sp-2); overflow-wrap: anywhere; }
 .draft-preview-review > summary { color: var(--muted); padding: var(--sp-1) 0; }
 .draft-preview-review > .stack { gap: var(--sp-1); padding: var(--sp-1) var(--sp-2); }
+
+/* Show the differing end of long action qualifiers in the narrow inspector listbox. */
+[role="listbox"][aria-label="When this block runs"] .mini-opt-sub,
+.studio-inspector .studio-action-source {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

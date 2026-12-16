@@ -39,6 +39,8 @@ export interface InstalledAction {
   id: string;
   title: string;
   appName: string;
+  /** Existing contextual catalog owner; presentation only, not a saved block field. */
+  appId?: string;
   sideEffect?: string;
   input?: Record<string, unknown>;
 }

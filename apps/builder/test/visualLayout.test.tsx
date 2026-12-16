@@ -851,3 +851,66 @@ it.each([false, true])("edits a new sample or already generated text and keeps p
     root.remove();
   }
 });
+
+it("shows only needed action-source details and never invents an owner for repeated IDs", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const first = { id: "notes.first.v1", appId: "dev.notes.north", appName: "Notes", title: "Summarize", sideEffect: "local" };
+  const sameApp = { ...first, id: "notes.north.other.v1" };
+  const otherApp = { ...first, id: "notes.south.v1", appId: "dev.notes.south" };
+  const ownerless = { ...first, id: "notes.unknown.v1", appId: undefined };
+  const single = { ...first, id: "canvas.clear.v1", appName: "Canvas", title: "Clear" };
+  const sameId = { ...first, id: "notes.shared.v1", title: "Busy" };
+  const secondClaim = { ...sameId, appId: otherApp.appId };
+  const known = { ...block("Button"), text: "Try this", action: first.id, input: { text: "Keep this" } };
+  const base = draftOf("focus"), initial = applyVisual(base, { ...visualOf(base), blocks: [known] });
+  const store = new Store(null), save = vi.spyOn(store, "save").mockResolvedValue(undefined);
+  const host: Host = { store, actions: [first, otherApp, sameApp, ownerless, single, sameId, secondClaim],
+    fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {} };
+  const picker = () => root.querySelector<HTMLButtonElement>('.studio-inspector [aria-haspopup="listbox"]')!;
+  const hint = () => document.getElementById(picker().getAttribute("aria-describedby")!)?.textContent;
+  const options = () => [...document.querySelectorAll<HTMLButtonElement>('[role="listbox"][aria-label="When this block runs"] [role="option"]')];
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+  const key = (el: EventTarget, value: string) => act(async () => {
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: value, bubbles: true, cancelable: true }));
+  });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(500); });
+  try {
+    await act(async () => render(<App initial={initial} host={host} />, root));
+    await act(async () => button("Visual").click());
+    await act(async () => button("1. Button · Try this").click());
+    expect(hint()).toContain("App: dev.notes.north · Action: notes.first.v1");
+    picker().focus();
+    await key(picker(), "ArrowDown");
+    const given = options().map(row => [row.querySelector(".t")?.textContent, row.querySelector(".mini-opt-sub")?.textContent]);
+    expect(given).toEqual([
+      ["Notes · Summarize", "App: dev.notes.north · Action: notes.first.v1"],
+      ["Notes · Summarize", "App: dev.notes.south"],
+      ["Notes · Summarize", "App: dev.notes.north · Action: notes.north.other.v1"],
+      ["Notes · Summarize", "App unknown · Action: notes.unknown.v1"],
+      ["Canvas · Clear", undefined],
+      ["Action owner unclear", "Action: notes.shared.v1"],
+    ]);
+    expect(options()[0]?.getAttribute("aria-selected")).toBe("true");
+    await key(document.activeElement!, "ArrowDown");
+    await key(document.activeElement!, "Escape");
+    expect(document.activeElement).toBe(picker());
+    await flush();
+    expect(save).not.toHaveBeenCalled();
+    await key(picker(), "ArrowDown");
+    await act(async () => options()[1]!.click());
+    await flush();
+    expect(save).toHaveBeenCalledTimes(1);
+    const saved = save.mock.calls[0]![0];
+    expect(saved.visual?.blocks).toEqual([{ ...known, action: otherApp.id, input: {} }]);
+    expect(JSON.stringify(saved)).not.toContain(otherApp.appId);
+    expect(hint()).toContain("App: dev.notes.south");
+    expect(hint()).not.toContain(otherApp.id);
+    await act(async () => button("Undo").click());
+    expect(hint()).toContain("App: dev.notes.north · Action: notes.first.v1");
+  } finally {
+    act(() => render(null, root));
+    vi.useRealTimers();
+    root.remove();
+  }
+});

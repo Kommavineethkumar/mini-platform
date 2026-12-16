@@ -31,6 +31,36 @@ export function Inspector({
   const choices = widgetData ? actions.filter((a) => a.sideEffect === "none") : actions;
   const action = choices.find((a) => a.id === current?.action);
   const unlisted = current?.action && !action;
+  // Keep one choice per canonical action ID. The catalog can report multiple
+  // declarations for it, but the saved connection cannot choose between them.
+  const declarations = new Map<string, number>();
+  for (const a of actions) declarations.set(a.id, (declarations.get(a.id) ?? 0) + 1);
+  const seen = new Set<string>();
+  const rows = choices.flatMap(a => {
+    if (seen.has(a.id)) return [];
+    seen.add(a.id);
+    const ambiguous = (declarations.get(a.id) ?? 0) > 1;
+    const label = ambiguous ? "Action owner unclear" : a.appName + " · " + a.title;
+    return [{ a, label, ambiguous, visibleLabel: label.trim().replace(/\s+/g, " ") }];
+  });
+  const labels = new Map<string, Map<string | undefined, number>>();
+  for (const { a, ambiguous, visibleLabel } of rows) {
+    if (ambiguous) continue;
+    const owners = labels.get(visibleLabel) ?? new Map<string | undefined, number>();
+    owners.set(a.appId, (owners.get(a.appId) ?? 0) + 1);
+    labels.set(visibleLabel, owners);
+  }
+  const options = rows.map(({ a, label, ambiguous, visibleLabel }) => {
+    const owners = labels.get(visibleLabel);
+    const sharesOwner = (owners?.get(a.appId) ?? 0) > 1;
+    let sub: string | undefined;
+    if (ambiguous) sub = "Action: " + a.id;
+    else if (sharesOwner || (owners?.size ?? 0) > 1) {
+      sub = a.appId ? "App: " + a.appId + (sharesOwner ? " · Action: " + a.id : "") : "App unknown · Action: " + a.id;
+    }
+    return { value: a.id, label, sub };
+  });
+  const selectedSource = options.find(o => o.value === current?.action)?.sub;
   // Options from an old block, draft, or unloaded Inspector cannot change the current one.
   const choiceContext = { draft, current };
   const activeChoice = useRef<typeof choiceContext | null>(null);
@@ -102,9 +132,9 @@ export function Inspector({
               label="When this block runs"
               value={action?.id ?? ""}
               disabled={!editable || !choices.length}
-              hint={actionHint}
+              hint={selectedSource ? <><span class="studio-action-source">{selectedSource}</span>{actionHint && <><br />{actionHint}</>}</> : actionHint}
               placeholder={unlisted ? "Saved action not listed" : choices.length ? "Choose an action" : "No actions listed"}
-              options={choices.map((a) => ({ value: a.id, label: `${a.appName} · ${a.title}` }))}
+              options={options}
               onChange={(id) => {
                 if (activeChoice.current !== choiceContext || !editable || !id || id === current.action || !choices.some((a) => a.id === id)) return;
                 update({ action: id, input: {} });
