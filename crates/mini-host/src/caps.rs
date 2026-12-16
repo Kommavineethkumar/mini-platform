@@ -417,12 +417,19 @@ async fn vault_export_check(state: &S, actor: &Actor, app: &mini_contract::Insta
 }
 
 /// Per-use vault check: a matching rule decides; an "always allow" grant from an earlier request
-/// lets it through (never `saveLogin`, which is asked every time); the first-party Vault managing its own items ([`vault_manages_own_items`]) needs no
+/// lets it through (never `saveLogin`, which is asked every time, and never `reuseReport`, which is for the bundled
+/// Vault alone); the first-party Vault managing its own items ([`vault_manages_own_items`]) needs no
 /// question unless the person set a rule that says to ask; otherwise the person is asked (or an
 /// `allow_once`/`allow_task` for exactly this call is used).
 async fn vault_check(state: &S, actor: &Actor, app: &mini_contract::InstalledApp, op: &str, args: &Value, ctx: &Context) -> MiniResult<()> {
     if op == "exportLogins" {
         return vault_export_check(state, actor, app, args, ctx).await;
+    }
+    // Which logins share a password is a map for trying one stolen password elsewhere. It is the bundled Vault's own
+    // reading of its items and nobody else's: no "always allow" grant, allow rule or answered request opens it to
+    // another app, and an agent is refused. For the Vault itself a deny or ask rule below still holds.
+    if op == "reuseReport" && !vault_manages_own_items(actor, app, op) {
+        return Err(MiniError::forbidden("Only the Vault app that comes with Mini can read which logins share a password."));
     }
     let rule_id = format!("cap:vault.{op}");
     let rules = dispatch::live_rules(state)?;
@@ -1635,6 +1642,35 @@ mod tests {
         assert!(!serde_json::to_string(&pending[0]).unwrap().contains("pw-not-on-the-card"));
     }
 
+    /// The reused-password report says which logins share a password: a map for trying one stolen password on other
+    /// sites. Only the Vault that comes with Mini reads it. An "always allow" grant or an allow rule over `cap:vault.*`
+    /// never covers it for another app, and nobody is asked: the answer is no.
+    #[tokio::test]
+    async fn the_reuse_report_is_for_the_bundled_vault_alone() {
+        let (_d, h) = host();
+        let app = plain_app("dev.test.keys", "Keys");
+        h.state.store.grant_insert(&always_vault_grant(&app.id)).unwrap();
+        let refused = |r: Result<MiniResult<()>, tokio::time::error::Elapsed>| matches!(r, Ok(Err(ref e)) if e.code == ErrorCode::Forbidden);
+        let on_grant = tokio::time::timeout(Duration::from_millis(400), vault_check(&h.state, &as_app(&app), &app, "reuseReport", &json!({}), &here())).await;
+        assert!(refused(on_grant), "an always grant let another app read the reuse report");
+        let rule = mini_contract::Rule {
+            id: "rule_allow_vault".into(), actor_kind: "any".into(), action_pattern: "cap:vault.*".into(),
+            r#where: "*".into(), decision: mini_contract::RuleDecision::Allow, scope: None, source: "local".into(), created_at: 1,
+            expires_at: None, created_from: None, kind: None, risk: None, constraints: None,
+        };
+        h.state.store.rule_insert(&rule).unwrap();
+        let on_rule = tokio::time::timeout(Duration::from_millis(400), vault_check(&h.state, &as_app(&app), &app, "reuseReport", &json!({}), &here())).await;
+        assert!(refused(on_rule), "an allow rule let another app read the reuse report");
+        assert!(h.state.store.request_list(None, 10).unwrap().is_empty(), "the person was asked about a report no other app may read");
+        // The rule and the grant still cover what they covered before.
+        let listed = tokio::time::timeout(Duration::from_secs(2), vault_check(&h.state, &as_app(&app), &app, "list", &json!({}), &here())).await;
+        assert!(matches!(listed, Ok(Ok(()))), "{listed:?}");
+        // The Vault that comes with Mini reads its own report without a question.
+        let vault = bundled_vault();
+        let own = tokio::time::timeout(Duration::from_secs(2), vault_check(&h.state, &as_app(&vault), &vault, "reuseReport", &json!({}), &here())).await;
+        assert!(matches!(own, Ok(Ok(()))), "{own:?}");
+    }
+
     fn save_login(h: &crate::Host, site: &str, password: &str) {
         let item = serde_json::from_value(json!({ "kind": "login", "site": site, "username": "ava", "password": password })).unwrap();
         mini_caps::vault::Vault::open(&h.state.profile).unwrap().create(item).unwrap();
@@ -1770,19 +1806,6 @@ mod tests {
         let denied = tokio::time::timeout(Duration::from_secs(2), check()).await.unwrap().unwrap_err();
         assert_eq!(denied.code, ErrorCode::DeniedByRule);
         assert!(h.state.store.request_list(None, 10).unwrap().is_empty());
-    }
-
-    /// The reuse report is Vault's own reading of its items: the bundled Vault is not asked, any other app is.
-    #[tokio::test]
-    async fn the_reuse_report_is_asked_of_other_apps_and_not_of_the_bundled_vault() {
-        let (_d, h) = host();
-        let vault = bundled_vault();
-        let done = tokio::time::timeout(Duration::from_secs(2), vault_check(&h.state, &as_app(&vault), &vault, "reuseReport", &json!({}), &here())).await;
-        assert!(matches!(done, Ok(Ok(()))), "{done:?}");
-        let keys = plain_app("dev.test.keys", "Keys");
-        let asked = tokio::time::timeout(Duration::from_millis(400), vault_check(&h.state, &as_app(&keys), &keys, "reuseReport", &json!({}), &here())).await;
-        assert!(asked.is_err(), "another app read the reuse report unasked: {asked:?}");
-        assert_eq!(h.state.store.request_list(None, 10).unwrap()[0].action.as_deref(), Some("cap:vault.reuseReport"));
     }
 
     /// Another app saves a login through Vault's own action (the Browser's "Save login"): the card names the app that

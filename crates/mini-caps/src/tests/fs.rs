@@ -314,6 +314,29 @@ async fn read_refuses_credential_paths_and_symlink_aliases() {
     }
 }
 
+/// A full vault export (`vault-logins-<date>.csv`, every password in plain text) lands in Downloads, a folder apps are
+/// often granted. No app reads it through `host.fs`, whatever the letter case or the "(2)" a second export adds.
+#[tokio::test]
+async fn read_refuses_a_vault_export_file() {
+    let f = fx();
+    for name in ["vault-logins-2026-12-16.csv", "vault-logins-2026-12-16 (2).csv", "Vault-Logins-2026-12-16.CSV"] {
+        std::fs::write(f.ws.join(name), "site,username,password\n").unwrap();
+        assert_eq!(f.call("read", json!({ "path": name })).await.unwrap_err().code, ErrorCode::Forbidden, "{name}");
+    }
+    // Nor is it renamed to a name that reads freely.
+    let moved = f.call("rename", json!({ "from": "vault-logins-2026-12-16.csv", "to": "notes.csv" })).await.unwrap_err();
+    assert_eq!(moved.code, ErrorCode::Forbidden);
+    assert!(f.ws.join("vault-logins-2026-12-16.csv").exists() && !f.ws.join("notes.csv").exists());
+    // A file that only looks alike is an ordinary file.
+    std::fs::write(f.ws.join("vault-logins-notes.txt"), "x").unwrap();
+    assert!(f.call("read", json!({ "path": "vault-logins-notes.txt" })).await.is_ok());
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(f.ws.join("vault-logins-2026-12-16.csv"), f.ws.join("plain.csv")).unwrap();
+        assert_eq!(f.call("read", json!({ "path": "plain.csv" })).await.unwrap_err().code, ErrorCode::Forbidden);
+    }
+}
+
 #[tokio::test]
 async fn refuses_paths_outside_the_roots() {
     let f = fx();
