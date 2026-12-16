@@ -9,6 +9,7 @@ import type { PageProps } from "../common/shell";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import { labEngineSites } from "../../state/labSignals";
 import { appById } from "../../state/store";
+import { CHROMIUM_NOTICE } from "./About";
 import { useCoreSettings } from "./core";
 import { engineBus, switchWatcher } from "./engineLive";
 import {
@@ -225,6 +226,7 @@ export function EngineRow(p: {
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{(e.running ?? []).reduce((n, r) => n + r.pages, 0)} running tabs · changing the default applies to new tabs</div>
       {previewNote(e) && <div style={{ fontSize: "var(--fs-sm)" }}>{previewNote(e)}</div>}
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{ramNote(e)}</div>
+      {!e.builtIn && e.family === "chromium" && <div class="muted" data-testid="engine-notice" style={{ fontSize: "var(--fs-sm)" }}>{CHROMIUM_NOTICE}</div>}
 
       {stale && (
         <Banner tone="warn" role={stale.level === "refused" ? "alert" : "note"} attrs={{ "data-testid": "engine-stale", "data-stale": stale.level }}

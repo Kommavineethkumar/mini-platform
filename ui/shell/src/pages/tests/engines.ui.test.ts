@@ -7,6 +7,7 @@ import type { EngineInfo, SwitchResult } from "../../api/client";
 import { api } from "../../api/client";
 import { apps } from "../../state/store";
 import { Engine, EngineRow, SwitchDialog } from "../settings/engine";
+import { CHROMIUM_NOTICE } from "../settings/About";
 import { EngineChoice } from "../onboarding/EngineStep";
 import { BrowserEngine } from "../onboarding";
 import { onboardingCards } from "../settings/engineLogic";
@@ -58,6 +59,9 @@ describe("Settings › Browser engine", () => {
     expect(row.textContent).toContain("Intended for developers. A testing build (Chrome for Testing); updates come through Mini.");
     expect(row.textContent).toContain("DRM video: Protected video plays in Built-in");
     expect(row.textContent).toContain("Download 203 MB");
+    // PL-37: Google's notice sits where the pack is downloaded, on the Chromium row only.
+    expect(row.querySelector('[data-testid="engine-notice"]')!.textContent).toBe(CHROMIUM_NOTICE);
+    expect(root.querySelector('[data-engine="system"] [data-testid="engine-notice"]')).toBeNull();
     expect(root.querySelector('[data-engine="system"]')!.getAttribute("data-status")).toBe("current");
     expect(root.querySelector('[role="switch"]')!.getAttribute("aria-checked")).toBe("true");
   });
