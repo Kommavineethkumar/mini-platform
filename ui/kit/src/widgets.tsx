@@ -117,10 +117,14 @@ export function wgAgo(ms: number, now = Date.now()): string {
   const s = Math.round((now - ms) / 1000);
   if (s < 0) return wgWhen(ms, now);
   if (s < 45) return "Just now";
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-  if (s < 172800) return "Yesterday";
-  return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  // Round first, then pick the unit: 59 min 40 s is "1 h ago", never "60 min ago".
+  const min = Math.round(s / 60), h = Math.round(s / 3600);
+  if (min < 60) return `${min} min ago`;
+  if (h < 24) return `${h} h ago`;
+  // "Yesterday" is the calendar day before today, not anything under 48 hours.
+  const d = new Date(ms), n = new Date(now);
+  if (sameDay(d, new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1))) return "Yesterday";
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
 /** Markdown reduced to plain lines: a compact widget shows text, never HTML. */

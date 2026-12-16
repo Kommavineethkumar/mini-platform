@@ -107,14 +107,16 @@ export function recordKey(e: KeyLike): Parsed | null {
 }
 
 const KEYNAME: Record<string, string> = { Space: "Space", Enter: "Return", Escape: "Esc", Backspace: "Delete", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", Minus: "-", Equal: "=", Comma: ",", Period: ".", Slash: "/", Backslash: "\\", Semicolon: ";", Quote: "'", Backquote: "`", BracketLeft: "[", BracketRight: "]" };
-const keyName = (code: string) => KEYNAME[code] ?? code.replace(/^Key/, "").replace(/^Digit/, "");
+// macOS prints "delete" on the Backspace key, so there the forward Delete key is ⌦; elsewhere Backspace keeps its own name.
+// Either way the two keys never read the same.
+const keyName = (code: string, mac = false) => (code === "Backspace" && !mac ? "Backspace" : code === "Delete" && mac ? "⌦" : KEYNAME[code] ?? code.replace(/^Key/, "").replace(/^Digit/, ""));
 
 /** How to show it: `⇧⌘Space` on macOS, `Ctrl+Shift+Space` elsewhere, and `✦M` when all four modifiers are held. */
 export function shortcutLabel(s: Shortcut, platform: Platform | boolean = detectPlatform()): string {
   const plat: Platform = platform === true ? "mac" : platform === false ? "linux" : platform;
   const p = parseAccelerator(s, plat === "mac");
   if (!p) return String(s);
-  const k = keyName(p.code);
+  const k = keyName(p.code, plat === "mac");
   if (p.ctrl && p.alt && p.shift && p.meta) return `✦${plat === "mac" ? "" : " "}${k}`;
   if (plat === "mac") return `${p.ctrl ? "⌃" : ""}${p.alt ? "⌥" : ""}${p.shift ? "⇧" : ""}${p.meta ? "⌘" : ""}${k}`;
   return [p.ctrl && "Ctrl", p.alt && "Alt", p.shift && "Shift", p.meta && (plat === "windows" ? "Win" : "Super"), k].filter(Boolean).join("+");

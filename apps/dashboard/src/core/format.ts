@@ -13,9 +13,10 @@ export function fmtValue(v: unknown): string {
 /** 1200 -> "1.2k": for axis ticks and bar labels where space is tight. */
 export function fmtShort(n: number): string {
   const a = Math.abs(n);
-  // Compare what the smaller unit would round to, so 999,999 reads "1M", never "1000k".
-  if (a >= 1e9 || Math.abs(Number(trim(a / 1e6))) >= 1000) return trim(n / 1e9) + "B";
-  if (a >= 1e6 || Math.abs(Number(trim(a / 1e3))) >= 1000) return trim(n / 1e6) + "M";
+  // 999,960 rounds to 1000.0 thousands: say "1M", never "1000k"
+  const fits = (unit: number) => Math.round(a / unit * 10) / 10 < 1000;
+  if (a >= 1e9 || (a >= 1e6 && !fits(1e6))) return trim(n / 1e9) + "B";
+  if (a >= 1e6 || (a >= 1e4 && !fits(1e3))) return trim(n / 1e6) + "M";
   if (a >= 1e4) return trim(n / 1e3) + "k";
   return fmtNumber(n);
 }

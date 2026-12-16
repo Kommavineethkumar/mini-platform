@@ -100,3 +100,13 @@ describe("how a new talk shortcut reads on each platform (flow VOI-08)", () => {
     expect(savedShortcutLine("Ctrl+Shift+Space", "linux")).toBe("Saved. Hold Ctrl+Shift+Space and speak to try it.");
   });
 });
+
+describe("Backspace and Delete are two keys", () => {
+  it("never shows them with the same name", () => {
+    expect(shortcutLabel("Ctrl+Backspace", "windows")).toBe("Ctrl+Backspace");
+    expect(shortcutLabel("Ctrl+Delete", "windows")).toBe("Ctrl+Delete");
+    expect(shortcutLabel("Ctrl+Backspace", "linux")).toBe("Ctrl+Backspace");
+    expect(shortcutLabel("Super+Backspace", "mac")).toBe("⌘Delete");
+    expect(shortcutLabel("Super+Delete", "mac")).toBe("⌘⌦");
+  });
+});

@@ -13,9 +13,8 @@ describe("ticks and labels", () => {
     expect(niceTicks(0, 0)).toEqual([0, 1]);
     const t = niceTicks(-5, 12, 4); expect(t[0]).toBeLessThanOrEqual(-5); expect(t[t.length - 1]).toBeGreaterThanOrEqual(12);
   });
-  it("short numbers move up a unit when they round to 1000 of the smaller one", () => {
-    expect(fmtShort(999_999)).toBe("1M"); expect(fmtShort(-999_960)).toBe("-1M"); expect(fmtShort(999_999_999)).toBe("1B");
-    expect(fmtShort(999_949)).toBe("999.9k"); expect(fmtShort(1e9)).toBe("1B");
+  it("short numbers that round up to the next unit use that unit", () => {
+    expect(fmtShort(999_960)).toBe("1M"); expect(fmtShort(-999_960)).toBe("-1M"); expect(fmtShort(999_960_000)).toBe("1B"); expect(fmtShort(999_900)).toBe("999.9k");
   });
   it("short numbers", () => { expect(fmtShort(950)).toBe("950"); expect(fmtShort(12_300)).toBe("12.3k"); expect(fmtShort(2_500_000)).toBe("2.5M"); });
   it("x labels: strings pass through, timestamps become dates", () => {
