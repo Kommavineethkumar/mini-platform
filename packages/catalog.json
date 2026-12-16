@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.20.1",
-    "sha256": "8bcbf0c51e3174fc32e945c36802012b0f6f4d506de0ca6567427e5a0b515b41",
-    "size": 1930419,
+    "version": "1.20.2",
+    "sha256": "ebaf7494ea2edcc2ad923039bf9d1808d33c4491dcbe3ab092a606c3b6d55cfe",
+    "size": 1483126,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.20.1",
+      "version": "1.20.2",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -4419,14 +4419,14 @@
             "items": [
               {
                 "title": "Inbox triage",
-                "subtitle": "Asks first \u00b7 2 triggers",
+                "subtitle": "Asks first · 2 triggers",
                 "icon": "agent",
                 "badge": "Stopped after repeated failures",
                 "tint": "danger"
               },
               {
                 "title": "Morning briefing",
-                "subtitle": "Read only \u00b7 1 trigger",
+                "subtitle": "Read only · 1 trigger",
                 "icon": "agent",
                 "badge": "Active",
                 "tint": "ok"
@@ -4610,7 +4610,7 @@
         },
         {
           "id": "model",
-          "reason": "Talk to the model you chose in Settings \u203a Models. Keys stay in Mini."
+          "reason": "Talk to the model you chose in Settings › Models. Keys stay in Mini."
         },
         {
           "id": "condense",
@@ -4822,14 +4822,14 @@
           "key": "defaultModel",
           "type": "string",
           "title": "Default model",
-          "description": "A model id from Settings \u203a Models. Empty uses Mini's default.",
+          "description": "A model id from Settings › Models. Empty uses Mini's default.",
           "default": ""
         },
         {
           "key": "fallbackModel",
           "type": "string",
           "title": "Fallback model",
-          "description": "A model id from Settings \u203a Models to switch to when the chosen model keeps failing. Empty: no fallback.",
+          "description": "A model id from Settings › Models to switch to when the chosen model keeps failing. Empty: no fallback.",
           "default": ""
         },
         {
@@ -5087,56 +5087,56 @@
           "key": "labsStain",
           "type": "boolean",
           "title": "Labs: Stain",
-          "description": "Text read from web pages keeps a mark, and a request that would send it somewhere says so. Off by default; also in Settings \u203a Labs.",
+          "description": "Text read from web pages keeps a mark, and a request that would send it somewhere says so. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsStream",
           "type": "boolean",
           "title": "Labs: Stream",
-          "description": "Agent \u203a Stream shows everything you jot down in Notes as one timeline, grouped by day, with your #tags as lists. Off by default; also in Settings \u203a Labs.",
+          "description": "Agent › Stream shows everything you jot down in Notes as one timeline, grouped by day, with your #tags as lists. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsReplay",
           "type": "boolean",
           "title": "Labs: Replay",
-          "description": "Rewind a conversation to an earlier message, taking back the file changes made after it, with an undo. Off by default; also in Settings \u203a Labs.",
+          "description": "Rewind a conversation to an earlier message, taking back the file changes made after it, with an undo. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsShades",
           "type": "boolean",
           "title": "Labs: Shades",
-          "description": "The message box changes with the run: a live line of what the agent is doing, a request waiting for you docked on top, dictation where this device offers it, and Research or Ensemble as removable chips. Off by default; also in Settings \u203a Labs.",
+          "description": "The message box changes with the run: a live line of what the agent is doing, a request waiting for you docked on top, dictation where this device offers it, and Research or Ensemble as removable chips. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsZoom",
           "type": "boolean",
           "title": "Labs: Pinch to shorten",
-          "description": "Pinch the chat to shorten long replies and fold the steps, pinch again for one line each, spread to read it all. Code stays word for word. Off by default; also in Settings \u203a Labs.",
+          "description": "Pinch the chat to shorten long replies and fold the steps, pinch again for one line each, spread to read it all. Code stays word for word. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsCrew",
           "type": "boolean",
           "title": "Labs: Crew",
-          "description": "When the agent splits a task across sub-agents, see the lead's plan, a live card per sub-agent and the merged summary with the time running at once saved. Off by default; also in Settings \u203a Labs.",
+          "description": "When the agent splits a task across sub-agents, see the lead's plan, a live card per sub-agent and the merged summary with the time running at once saved. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsNightCrew",
           "type": "boolean",
           "title": "Labs: The night crew",
-          "description": "Three named colleagues work through a board of tasks while you are away, within a token budget you set, and leave a standup with what needs you at the top. They only read what you already let the Agent read; anything that needs your yes waits for you. Nothing runs until you press Run the night. Off by default; also in Settings \u203a Labs.",
+          "description": "Three named colleagues work through a board of tasks while you are away, within a token budget you set, and leave a standup with what needs you at the top. They only read what you already let the Agent read; anything that needs your yes waits for you. Nothing runs until you press Run the night. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsWorktreeSeed",
           "type": "boolean",
           "title": "Labs: Worktree setup file",
-          "description": "When you make a worktree thread in a repository that has a .mini/worktree.json file, link the git-ignored folders it names from the main checkout (such as node_modules), copy the git-ignored files it names (such as .env.local) and offer to run its setup script in the new folder. The dialog shows all of it first, and a script runs only after you tick its box for that exact text. A linked folder is shared, so changes inside it reach the main checkout. Off by default; also in Settings \u203a Labs.",
+          "description": "When you make a worktree thread in a repository that has a .mini/worktree.json file, link the git-ignored folders it names from the main checkout (such as node_modules), copy the git-ignored files it names (such as .env.local) and offer to run its setup script in the new folder. The dialog shows all of it first, and a script runs only after you tick its box for that exact text. A linked folder is shared, so changes inside it reach the main checkout. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -5150,28 +5150,28 @@
           "key": "labsPorthole",
           "type": "boolean",
           "title": "Labs: Porthole",
-          "description": "A card over the message box for each run: the plan as a checklist that fills in as steps finish, a small window onto the page or app it is working in, a short status line, fold and Stop. Off by default; also in Settings \u203a Labs.",
+          "description": "A card over the message box for each run: the plan as a checklist that fills in as steps finish, a small window onto the page or app it is working in, a short status line, fold and Stop. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsNotebook",
           "type": "boolean",
           "title": "Labs: Notebook",
-          "description": "Memory reads as a notebook: every line says whether you said it or the agent inferred it, which chat it came from and when, and you can edit, strike out or forget it. Lines whose words came from a web page, a file or another tool, or that read like an instruction, wait for you and are not used until you keep them. Off by default; also in Settings \u203a Labs.",
+          "description": "Memory reads as a notebook: every line says whether you said it or the agent inferred it, which chat it came from and when, and you can edit, strike out or forget it. Lines whose words came from a web page, a file or another tool, or that read like an instruction, wait for you and are not used until you keep them. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsWakeLater",
           "type": "boolean",
           "title": "Labs: Wake me later",
-          "description": "A bot can set its own next run, with a note to itself, to follow up on something that is not ready yet. It runs under the same rules and limits as its schedules. Off by default; also in Settings \u203a Labs.",
+          "description": "A bot can set its own next run, with a note to itself, to follow up on something that is not ready yet. It runs under the same rules and limits as its schedules. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsGenUi",
           "type": "boolean",
           "title": "Labs: Answers you can press",
-          "description": "The Agent can put a small form, a set of choices or a short table in the chat, and what you press or fill in goes back to it as your answer. It is built only from Mini's own parts, so nothing in it can load or run anything. Off by default; also in Settings \u203a Labs.",
+          "description": "The Agent can put a small form, a set of choices or a short table in the chat, and what you press or fill in goes back to it as your answer. It is built only from Mini's own parts, so nothing in it can load or run anything. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -5226,14 +5226,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.10.1",
-    "sha256": "b73754c652e2a4beaac63f2aca5f12c5168011b4c9b0384766a170ca1e18b7a9",
-    "size": 924614,
+    "version": "1.10.2",
+    "sha256": "d7e5af962a10b5861e3d16f7124dae4f333ba481ac216427c706ea75aed621bc",
+    "size": 680626,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.10.1",
+      "version": "1.10.2",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5912,7 +5912,7 @@
               },
               "outline": {
                 "type": "string",
-                "description": "One line per element: role, name, [ref=\u2026] and its state. Wrapped in untrusted-content markers."
+                "description": "One line per element: role, name, [ref=…] and its state. Wrapped in untrusted-content markers."
               },
               "nodeCount": {
                 "type": "integer"
@@ -7667,6 +7667,52 @@
           "handler": "ui"
         },
         {
+          "id": "browser.tabs.backToPin.v1",
+          "title": "Back to the pinned page",
+          "description": "Takes the front pinned tab back to the page it was pinned on. A tab that is not pinned, or is already there, is refused. Only a person can run this, from the command bar.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Takes this tab back to its pinned page"
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
+          "id": "browser.tabs.newInGroup.v1",
+          "title": "New tab in this group",
+          "description": "Opens a blank tab at the end of the group the front tab is in. Outside a group it opens an ordinary new tab. Only a person can run this, from the command bar.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Opens a new tab in this group"
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
           "id": "browser.tabs.reopenAll.v1",
           "title": "Reopen closed tabs",
           "description": "Reopens the tabs you closed today. Needs Closed tabs in the sidebar turned on in Labs. A private tab in front is refused. Only a person can run this, from the command bar.",
@@ -8323,7 +8369,7 @@
               }
             ],
             "footer": {
-              "text": "3 more \u00b7 1 snoozed",
+              "text": "3 more · 1 snoozed",
               "open": {
                 "app": "dev.mini.browser",
                 "view": "main"
@@ -8404,7 +8450,7 @@
               }
             ],
             "footer": {
-              "text": "12 more \u00b7 8 bookmarks",
+              "text": "12 more · 8 bookmarks",
               "open": {
                 "app": "dev.mini.browser",
                 "view": "main"
@@ -8548,6 +8594,13 @@
           "default": 0
         },
         {
+          "key": "autoTidy",
+          "type": "boolean",
+          "title": "Tidy inactive tabs automatically",
+          "description": "Once a day, close up to 5 inactive tabs, oldest first, and say so with a way to bring them back. Does nothing while the days above are 0.",
+          "default": false
+        },
+        {
           "key": "blockThirdPartyCookies",
           "type": "boolean",
           "title": "Block third-party cookies",
@@ -8602,91 +8655,91 @@
           "key": "labsHands",
           "type": "boolean",
           "title": "Labs: Visible hands",
-          "description": "Press the Agent cursor to pause the run, and show a short trail of its last targets. Off by default; also in Settings \u203a Labs.",
+          "description": "Press the Agent cursor to pause the run, and show a short trail of its last targets. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsLookAgain",
           "type": "boolean",
           "title": "Labs: Look again",
-          "description": "Keep the text of pages you visit on this device for 30 days, so the Browser can show what changed. Off by default; also in Settings \u203a Labs.",
+          "description": "Keep the text of pages you visit on this device for 30 days, so the Browser can show what changed. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsAskWhere",
           "type": "boolean",
           "title": "Labs: Ask from where it asked",
-          "description": "Answer a site's permission request under its address: allow once, allow for this task, or don't allow. Off by default; also in Settings \u203a Labs.",
+          "description": "Answer a site's permission request under its address: allow once, allow for this task, or don't allow. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsGathered",
           "type": "boolean",
           "title": "Labs: Gathered highlights",
-          "description": "Mark passages while reading an article in Reader, and see them gathered beside it to copy, share, send to Notes or jump back to. Off by default; also in Settings \u203a Labs.",
+          "description": "Mark passages while reading an article in Reader, and see them gathered beside it to copy, share, send to Notes or jump back to. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsZoom",
           "type": "boolean",
           "title": "Labs: Pinch to shorten",
-          "description": "Pinch an article in Reader to shorten it, pinch again for one line, spread to read it all. Your highlights stay word for word. Off by default; also in Settings \u203a Labs.",
+          "description": "Pinch an article in Reader to shorten it, pinch again for one line, spread to read it all. Your highlights stay word for word. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsDownloads",
           "type": "boolean",
           "title": "Labs: Downloads land",
-          "description": "A finished download lands as a card at the bottom of the pane that started it: drag it into another pane, open a PDF in Reader, or copy its location. A shelf keeps recent ones. Off by default; also in Settings \u203a Labs.",
+          "description": "A finished download lands as a card at the bottom of the pane that started it: drag it into another pane, open a PDF in Reader, or copy its location. A shelf keeps recent ones. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsTypeset",
           "type": "boolean",
           "title": "Labs: Typeset Reader",
-          "description": "Reader sets an article as a typeset page: a comfortable measure, one rhythm, a real type scale, the article's footnotes in the margin, its figures kept, and your highlights and margin notes beside the text, kept on this device. Off by default; also in Settings \u203a Labs.",
+          "description": "Reader sets an article as a typeset page: a comfortable measure, one rhythm, a real type scale, the article's footnotes in the margin, its figures kept, and your highlights and margin notes beside the text, kept on this device. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsXray",
           "type": "boolean",
           "title": "Labs: X-ray",
-          "description": "Site information lists the other sites this page sent requests to, with counts. Only sites and counts, kept in memory while the page is open. Off by default; also in Settings \u203a Labs.",
+          "description": "Site information lists the other sites this page sent requests to, with counts. Only sites and counts, kept in memory while the page is open. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsRewrite",
           "type": "boolean",
           "title": "Labs: The web, rewritten for you",
-          "description": "In Reader, ask Mini to rewrite the article shorter, plainer or for a goal you type. Every sentence points to the passage it came from, what it left out is listed and can be put back, and anything it can't find in the page is not shown as fact. Uses your model the way Pinch to shorten does, or the page's own sentences on this device when there is no model. Never on a private tab, and nothing is saved. Off by default; also in Settings \u203a Labs.",
+          "description": "In Reader, ask Mini to rewrite the article shorter, plainer or for a goal you type. Every sentence points to the passage it came from, what it left out is listed and can be put back, and anything it can't find in the page is not shown as fact. Uses your model the way Pinch to shorten does, or the page's own sentences on this device when there is no model. Never on a private tab, and nothing is saved. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsLens",
           "type": "boolean",
           "title": "Labs: Engine as a lens",
-          "description": "A colour ring around the address says which engine draws this tab. Turn the lens to reopen the tab in another engine this computer can run, with one sentence on what changes, and tick to remember it for the site. Off by default; also in Settings \u203a Labs.",
+          "description": "A colour ring around the address says which engine draws this tab. Turn the lens to reopen the tab in another engine this computer can run, with one sentence on what changes, and tick to remember it for the site. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsExtHole",
           "type": "boolean",
           "title": "Labs: The extension-shaped hole",
-          "description": "On a Chrome Web Store or Firefox Add-ons listing, a dashed piece in the toolbar says what the extension does and which part of Mini does the same job. Mini reads only the listing you opened and never installs or runs extension code. Off by default; also in Settings \u203a Labs.",
+          "description": "On a Chrome Web Store or Firefox Add-ons listing, a dashed piece in the toolbar says what the extension does and which part of Mini does the same job. Mini reads only the listing you opened and never installs or runs extension code. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsDesignPick",
           "type": "boolean",
           "title": "Labs: Point it out to the Agent",
-          "description": "Pick a part of a page and write what you want changed. The Agent gets your note with that part's HTML, styles, nearby text and a picture of it, as a draft you can read before sending. You can add up to five parts. Private tabs are never read, and what you typed into the page is left out. Off by default; also in Settings \u203a Labs.",
+          "description": "Pick a part of a page and write what you want changed. The Agent gets your note with that part's HTML, styles, nearby text and a picture of it, as a draft you can read before sending. You can add up to five parts. Private tabs are never read, and what you typed into the page is left out. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsFrameRefused",
           "type": "boolean",
           "title": "Labs: This site does not allow embedding",
-          "description": "When the Browser shows pages in a frame (Mini opened in a web browser, or preview mode), a site that refuses to be embedded shows a note with Open in a new tab instead of a blank page. Some browsers hide a refusal, so the note can't always appear. Off by default; also in Settings \u203a Labs.",
+          "description": "When the Browser shows pages in a frame (Mini opened in a web browser, or preview mode), a site that refuses to be embedded shows a note with Open in a new tab instead of a blank page. Some browsers hide a refusal, so the note can't always appear. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -8932,7 +8985,7 @@
               {
                 "id": "p1",
                 "title": "Release tracker",
-                "subtitle": "view, widget, actions \u00b7 2 permissions \u00b7 v0.3.0",
+                "subtitle": "view, widget, actions · 2 permissions · v0.3.0",
                 "time": 1700000000000,
                 "icon": "puzzle",
                 "private": true,
@@ -8944,7 +8997,7 @@
               {
                 "id": "p2",
                 "title": "Standup notes",
-                "subtitle": "view \u00b7 1 permission \u00b7 v1.0.0",
+                "subtitle": "view · 1 permission · v1.0.0",
                 "time": 1699900000000,
                 "icon": "puzzle",
                 "private": true,
@@ -8956,7 +9009,7 @@
               {
                 "id": "p3",
                 "title": "Link saver",
-                "subtitle": "view, skill \u00b7 no permissions \u00b7 v0.1.0",
+                "subtitle": "view, skill · no permissions · v0.1.0",
                 "time": 1699800000000,
                 "icon": "puzzle",
                 "private": true,
@@ -8981,21 +9034,21 @@
           "key": "labsSetupTalk",
           "type": "boolean",
           "title": "Labs: Set up by talking",
-          "description": "Start a new app with a short conversation: Builder asks one thing at a time and a card beside it fills in as you answer, every field changeable by hand, and nothing changes until you press Create app. Off by default; also in Settings \u203a Labs.",
+          "description": "Start a new app with a short conversation: Builder asks one thing at a time and a card beside it fills in as you answer, every field changeable by hand, and nothing changes until you press Create app. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsFirstLook",
           "type": "boolean",
           "title": "Labs: First look",
-          "description": "Write a short note that introduces your app to the people in your organisation the first time they open each new version, and see the notes of apps your organisation publishes. Off by default; also in Settings \u203a Labs.",
+          "description": "Write a short note that introduces your app to the people in your organisation the first time they open each new version, and see the notes of apps your organisation publishes. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsSentenceApp",
           "type": "boolean",
           "title": "Labs: From sentence to app",
-          "description": "Start an app from one sentence: it forms beside the sentence, each phrase lights the part of the app it made (and says plainly what Builder could not make), and publishing is one review sheet of what it can touch and who gets it. Nothing is written or sent until you press Submit. Off by default; also in Settings \u203a Labs.",
+          "description": "Start an app from one sentence: it forms beside the sentence, each phrase lights the part of the app it made (and says plainly what Builder could not make), and publishing is one review sheet of what it can touch and who gets it. Nothing is written or sent until you press Submit. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -9066,7 +9119,7 @@
         },
         {
           "id": "model",
-          "reason": "Labs, off unless you turn it on: Describe a diagram (your description, or the labels of the shapes you selected, goes to the model you chose in Settings \u203a Models, which writes the diagram)"
+          "reason": "Labs, off unless you turn it on: Describe a diagram (your description, or the labels of the shapes you selected, goes to the model you chose in Settings › Models, which writes the diagram)"
         },
         {
           "id": "shell.views",
@@ -9486,7 +9539,7 @@
               {
                 "id": "personal-0",
                 "title": "Personal canvas",
-                "subtitle": "28 shapes \u00b7 3 frames",
+                "subtitle": "28 shapes · 3 frames",
                 "time": 1700000000000,
                 "icon": "lay1",
                 "private": true,
@@ -9498,7 +9551,7 @@
               {
                 "id": "workspace-1",
                 "title": "Team canvas",
-                "subtitle": "13 shapes \u00b7 1 frame",
+                "subtitle": "13 shapes · 1 frame",
                 "time": 1699990000000,
                 "icon": "lay1",
                 "private": true,
@@ -9523,35 +9576,35 @@
           "key": "labsTagBots",
           "type": "boolean",
           "title": "Labs: Tag a bot on the board",
-          "description": "Add your own bots to a board and tag one with @ in a frame comment; it reads the thread and the frame and answers there for everyone. Off by default; also in Settings \u203a Labs.",
+          "description": "Add your own bots to a board and tag one with @ in a frame comment; it reads the thread and the frame and answers there for everyone. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsAnnotate",
           "type": "boolean",
           "title": "Labs: Comments to the Agent",
-          "description": "Comment on a shape and send it to the Agent with a picture of that part of the board; the answer comes back to a pin on the shape. Queued comments and answers stay on this device. Off by default; also in Settings \u203a Labs.",
+          "description": "Comment on a shape and send it to the Agent with a picture of that part of the board; the answer comes back to a pin on the shape. Queued comments and answers stay on this device. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsReviewRound",
           "type": "boolean",
           "title": "Labs: Inspect and comment on shapes",
-          "description": "Edit any shape in Inspect and pin comments to the exact shape they are about; everyone on the board sees them. Off by default; also in Settings \u203a Labs. Was called Review round.",
+          "description": "Edit any shape in Inspect and pin comments to the exact shape they are about; everyone on the board sees them. Off by default; also in Settings › Labs. Was called Review round.",
           "default": false
         },
         {
           "key": "labsDoorway",
           "type": "boolean",
           "title": "Labs: Show people arriving and leaving",
-          "description": "Teammates who join or leave the board step in and out with a ring in their colour, and what changed while you were away is told when you look again. Off by default; also in Settings \u203a Labs. Was called Doorway.",
+          "description": "Teammates who join or leave the board step in and out with a ring in their colour, and what changed while you were away is told when you look again. Off by default; also in Settings › Labs. Was called Doorway.",
           "default": false
         },
         {
           "key": "labsDiagram",
           "type": "boolean",
           "title": "Labs: Describe a diagram",
-          "description": "Describe a flowchart or mind map and the model you chose in Settings \u203a Models drafts it for you to preview and insert. Your description and the selected shapes' labels are sent to that model. Off by default.",
+          "description": "Describe a flowchart or mind map and the model you chose in Settings › Models drafts it for you to preview and insert. Your description and the selected shapes' labels are sent to that model. Off by default.",
           "default": false
         }
       ],
@@ -9619,7 +9672,7 @@
           "key": "labsCapitalWords",
           "type": "boolean",
           "title": "Labs: Capital in plain sentences",
-          "description": "Above the numbers on 7-day patterns, a few plain sentences say what changed since the week before and what stands out, each number one tap from the figure it rests on and each sentence one tap from the rows it was built from. Show both, the sentences alone or the numbers alone; in a narrow pane the numbers fold under the sentences. Worked out on this device from the hours Capital already keeps; it only reads, and gives no advice. Off by default; also in Settings \u203a Labs.",
+          "description": "Above the numbers on 7-day patterns, a few plain sentences say what changed since the week before and what stands out, each number one tap from the figure it rests on and each sentence one tap from the rows it was built from. Show both, the sentences alone or the numbers alone; in a narrow pane the numbers fold under the sentences. Worked out on this device from the hours Capital already keeps; it only reads, and gives no advice. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -10811,7 +10864,7 @@
           "key": "labsDoorway",
           "type": "boolean",
           "title": "Labs: Show people arriving and leaving",
-          "description": "People joining and leaving a session move like people: newcomers step in a beat apart with a ring in their colour, someone who leaves stays a moment before the list closes up, a dropped connection that comes back is a return, and what changed while you were away is told when you look again. Off by default; also in Settings \u203a Labs. Was called Doorway.",
+          "description": "People joining and leaving a session move like people: newcomers step in a beat apart with a ring in their colour, someone who leaves stays a moment before the list closes up, a dropped connection that comes back is a return, and what changed while you were away is told when you look again. Off by default; also in Settings › Labs. Was called Doorway.",
           "default": false
         }
       ],
@@ -11900,7 +11953,7 @@
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
-      "name": "Chromium \u00b7 developer preview",
+      "name": "Chromium · developer preview",
       "version": "0.2.0",
       "publisher": {
         "id": "mini",
@@ -13151,7 +13204,7 @@
           "preview": {
             "kind": "markdown",
             "title": "Focus",
-            "markdown": "Focus \u00b7 Idle"
+            "markdown": "Focus · Idle"
           },
           "privacy": "private"
         }
@@ -13811,7 +13864,7 @@
               {
                 "id": "p_a",
                 "title": "Parsing the access log",
-                "subtitle": "3 scripts \u00b7 1 example",
+                "subtitle": "3 scripts · 1 example",
                 "time": 1700000000000,
                 "icon": "code",
                 "private": true,
@@ -13860,7 +13913,7 @@
           "key": "labsMoldTalk",
           "type": "boolean",
           "title": "Labs: Moldable by talking",
-          "description": "In Tools, say how a saved table view should change (put a column first, sort, hide rows, mark overdue rows red). Moldable proposes each part as its own change with a before and after, and nothing changes until you accept a part; every accepted change can be undone. Worked out on this computer from a few fixed rules, with no network and no model, and it says plainly what it did not understand. Off by default; also in Settings \u203a Labs.",
+          "description": "In Tools, say how a saved table view should change (put a column first, sort, hide rows, mark overdue rows red). Moldable proposes each part as its own change with a before and after, and nothing changes until you accept a part; every accepted change can be undone. Worked out on this computer from a few fixed rules, with no network and no model, and it says plainly what it did not understand. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -14014,7 +14067,7 @@
           "handler": "worker",
           "preview": {
             "kind": "text",
-            "template": "Creates a note titled \u201c{text}\u201d"
+            "template": "Creates a note titled “{text}”"
           }
         },
         {
@@ -14114,7 +14167,7 @@
           "handler": "worker",
           "preview": {
             "kind": "text",
-            "template": "Lists notes that contain every word of \u201c{query}\u201d. Changes nothing."
+            "template": "Lists notes that contain every word of “{query}”. Changes nothing."
           }
         },
         {
@@ -14189,7 +14242,7 @@
           "handler": "worker",
           "preview": {
             "kind": "text",
-            "template": "Changes note {id}. New text, if given: \u201c{text}\u201d"
+            "template": "Changes note {id}. New text, if given: “{text}”"
           }
         },
         {
@@ -15192,14 +15245,14 @@
           "key": "labsPolicyRead",
           "type": "boolean",
           "title": "Labs: Policy you can read",
-          "description": "Show your organisation's policy as plain sentences on Home, each with what it changes for you and where it comes from, and let admins read a policy draft the same way as they edit it. Only reads; nothing is saved, published or sent. Off by default; also in Settings \u203a Labs.",
+          "description": "Show your organisation's policy as plain sentences on Home, each with what it changes for you and where it comes from, and let admins read a policy draft the same way as they edit it. Only reads; nothing is saved, published or sent. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsFloor",
           "type": "boolean",
           "title": "Labs: The org at a glance",
-          "description": "Show your organisation as a floor plan: teams as rooms, members in them, agents as small figures, shared compute and the AI Gateway along the wall, with who has a request waiting, which agent run is going and which team is over budget. Admins see it on Overview, everyone else on Home, each only what their role already sees. Pressing anything opens its Portal section. Admins who may edit policies also get a tray of draft agent rules to drop on a team for a dry run, which never saves, publishes or applies the rule (Portal cannot replay a rule against one team's past yet, so the dry run says what is missing). Nothing is changed or sent. Off by default; also in Settings \u203a Labs.",
+          "description": "Show your organisation as a floor plan: teams as rooms, members in them, agents as small figures, shared compute and the AI Gateway along the wall, with who has a request waiting, which agent run is going and which team is over budget. Admins see it on Overview, everyone else on Home, each only what their role already sees. Pressing anything opens its Portal section. Admins who may edit policies also get a tray of draft agent rules to drop on a team for a dry run, which never saves, publishes or applies the rule (Portal cannot replay a rule against one team's past yet, so the dry run says what is missing). Nothing is changed or sent. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -15236,7 +15289,7 @@
             "items": [
               {
                 "title": "Run a shell command on the build server",
-                "subtitle": "Priya Nair \u00b7 high risk",
+                "subtitle": "Priya Nair · high risk",
                 "icon": "hand",
                 "tint": "danger",
                 "private": true,
@@ -15250,7 +15303,7 @@
               },
               {
                 "title": "Install the Reports app for the design team",
-                "subtitle": "Sam Ortiz \u00b7 medium risk",
+                "subtitle": "Sam Ortiz · medium risk",
                 "icon": "hand",
                 "tint": "warn",
                 "private": true,
@@ -15264,7 +15317,7 @@
               },
               {
                 "title": "Share the launch notes with a guest",
-                "subtitle": "Lee Chen \u00b7 low risk",
+                "subtitle": "Lee Chen · low risk",
                 "icon": "hand",
                 "private": true,
                 "open": {
@@ -15316,7 +15369,7 @@
           "preview": {
             "kind": "list",
             "title": "Organisation",
-            "subtitle": "Acme \u00b7 Admin",
+            "subtitle": "Acme · Admin",
             "items": [
               {
                 "title": "Members",
@@ -15934,7 +15987,7 @@
         },
         {
           "id": "reader.open.picker.v1",
-          "title": "Open a PDF file\u2026",
+          "title": "Open a PDF file…",
           "input": {
             "type": "object",
             "properties": {}
@@ -16001,7 +16054,7 @@
               {
                 "id": "paper",
                 "title": "Attention Is All You Need",
-                "subtitle": "Page 6 of 15 \u00b7 36%",
+                "subtitle": "Page 6 of 15 · 36%",
                 "icon": "reader",
                 "time": 1794400000000,
                 "open": {
@@ -16015,10 +16068,10 @@
                 "private": true
               }
             ],
-            "subtitle": "Reading \u00b7 36%",
+            "subtitle": "Reading · 36%",
             "private": false,
             "glance": {
-              "text": "Reading \u00b7 36%",
+              "text": "Reading · 36%",
               "icon": "reader"
             }
           }
@@ -17667,7 +17720,7 @@
           "key": "labsPocket",
           "type": "boolean",
           "title": "Labs: one-thumb commands on a phone",
-          "description": "On a phone, one button under your thumb fans out the commands you most likely want next for the app Remote follows, on an arc; the last stop searches every command the bar offers. It mirrors for a left hand and can dock to the bar. It runs only what the bar already offers. Off by default; also in Settings \u203a Labs.",
+          "description": "On a phone, one button under your thumb fans out the commands you most likely want next for the app Remote follows, on an arc; the last stop searches every command the bar offers. It mirrors for a left hand and can dock to the bar. It runs only what the bar already offers. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -17694,14 +17747,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.2.0",
-    "sha256": "4b1950512adf037653a3189fd542e12190290376bd3084e5c5e2752cc2a0104b",
-    "size": 206412,
+    "version": "0.2.1",
+    "sha256": "a24e79fcff67541263df0bbc8bcba259ad2446d9bda2f32a4ca983fc4ab04fe1",
+    "size": 197248,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -17740,7 +17793,7 @@
         },
         {
           "id": "notify",
-          "reason": "Tell you a few minutes before one of your events starts, at the top of Mini"
+          "reason": "Show a card at the top of Mini a few minutes before one of your events starts, with a Join button when the event has a call"
         },
         {
           "id": "schedule",
@@ -17920,14 +17973,14 @@
           "key": "labsRiver",
           "type": "boolean",
           "title": "Labs: The day as a river",
-          "description": "A River view of one day, running down or across (remembered on this device; a narrow pane runs down): events are stones, check-ins (events of ten minutes or less) float on it as buoys, Team board tasks due that day stand on the bank as flags at their due time (or at the end of the day), free time is open water labelled in plain words, overlaps show as a narrowing, a narrow pane and the Up next widget show the next two islands and the water between them, and you can drop a Team board task into open water to plan it as an Only me block on this device, with an undo. Nobody is invited or told. Off by default; also in Settings \u203a Labs.",
+          "description": "A River view of one day, running down or across (remembered on this device; a narrow pane runs down): events are stones, check-ins (events of ten minutes or less) float on it as buoys, Team board tasks due that day stand on the bank as flags at their due time (or at the end of the day), free time is open water labelled in plain words, overlaps show as a narrowing, a narrow pane and the Up next widget show the next two islands and the water between them, and you can drop a Team board task into open water to plan it as an Only me block on this device, with an undo. Nobody is invited or told. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "meetingReminders",
           "type": "boolean",
           "title": "Remind me before my events",
-          "description": "Shows a note at the top of Mini 5 minutes before an event of yours starts. A private event shows no title. Team events show their title and who is coming. Works while Mini is open; open Schedule once after you turn it on.",
+          "description": "Shows a card at the top of Mini 5 minutes before an event of yours starts, counting down to the start. Team events show their title, who is coming and a Join button when the event has a call. A private event shows no title and no Join button. Works while Mini is open; open Schedule once after you turn it on.",
           "default": false
         }
       ],
@@ -18172,7 +18225,7 @@
             },
             "chart": "area",
             "title": "System use",
-            "subtitle": "Mini: 4% CPU \u00b7 612 MB memory \u00b7 1.2 GB disk",
+            "subtitle": "Mini: 4% CPU · 612 MB memory · 1.2 GB disk",
             "series": [
               {
                 "name": "Processor use (% of one core)",
@@ -18227,17 +18280,17 @@
             "items": [
               {
                 "title": "Agent",
-                "subtitle": "3% CPU \u00b7 2 processes",
+                "subtitle": "3% CPU · 2 processes",
                 "badge": "210 MB"
               },
               {
                 "title": "Browser",
-                "subtitle": "1% CPU \u00b7 4 processes",
+                "subtitle": "1% CPU · 4 processes",
                 "badge": "180 MB"
               },
               {
                 "title": "Mini",
-                "subtitle": "0% CPU \u00b7 1 process",
+                "subtitle": "0% CPU · 1 process",
                 "badge": "95 MB"
               }
             ]
@@ -18283,7 +18336,7 @@
           "key": "labsPond",
           "type": "boolean",
           "title": "Labs: System Monitor as a pond",
-          "description": "Diagnostics opens on a pond: each part of Mini is a creature whose size is its memory and whose ripples are its processor use; a part using more than Mini expects sinks and glows warm, and a plain sentence says what it is using and why. List shows the same as text, and Numbers is the usual page. It only reads. Off by default; also in Settings \u203a Labs.",
+          "description": "Diagnostics opens on a pond: each part of Mini is a creature whose size is its memory and whose ripples are its processor use; a part using more than Mini expects sinks and glows warm, and a plain sentence says what it is using and why. List shows the same as text, and Numbers is the usual page. It only reads. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -18526,7 +18579,7 @@
         {
           "id": "teamboard.task.create.v1",
           "title": "Create a team board task",
-          "description": "Adds a task to the board of the current workspace (or project). It is shared with everyone in the workspace. Assign it to a person (name or email, or \"me\") or to an agent (\"agent:<name>\"). Fields configured for this board (Priority, Story points\u2026) go in fields; required ones must be given.",
+          "description": "Adds a task to the board of the current workspace (or project). It is shared with everyone in the workspace. Assign it to a person (name or email, or \"me\") or to an agent (\"agent:<name>\"). Fields configured for this board (Priority, Story points…) go in fields; required ones must be given.",
           "input": {
             "type": "object",
             "properties": {
@@ -19441,7 +19494,7 @@
           "handler": "worker",
           "preview": {
             "kind": "text",
-            "template": "Types \u201c{data}\u201d into a terminal session"
+            "template": "Types “{data}” into a terminal session"
           }
         },
         {
@@ -19522,7 +19575,7 @@
           "timeoutMs": 60000,
           "preview": {
             "kind": "text",
-            "template": "Runs \u201c{command}\u201d in a terminal session and waits for it to finish"
+            "template": "Runs “{command}” in a terminal session and waits for it to finish"
           }
         }
       ],
@@ -19739,13 +19792,13 @@
             "title": "Running sessions",
             "items": [
               {
-                "title": "zsh \u00b7 mini",
+                "title": "zsh · mini",
                 "subtitle": "~/projects/mini",
                 "icon": "term",
                 "badge": "running"
               },
               {
-                "title": "bash \u00b7 server",
+                "title": "bash · server",
                 "subtitle": "~/projects/server",
                 "icon": "term",
                 "badge": "running"
@@ -19902,14 +19955,14 @@
           "key": "labsCopilot",
           "type": "boolean",
           "title": "Labs: Co-pilot terminal",
-          "description": "As you type, a grey suggestion completes the command from your own history in Terminal or a short built-in list; press the right arrow to fill it in. A plain line says what the command will do, with a warning on destructive ones such as rm -rf or a force push. Nothing runs until you press Enter, and nothing leaves this computer. Off by default; also in Settings \u203a Labs.",
+          "description": "As you type, a grey suggestion completes the command from your own history in Terminal or a short built-in list; press the right arrow to fill it in. A plain line says what the command will do, with a warning on destructive ones such as rm -rf or a force push. Nothing runs until you press Enter, and nothing leaves this computer. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsTermDrop",
           "type": "boolean",
           "title": "Labs: Drop files to paste paths",
-          "description": "Drop files on a terminal to paste their paths at the prompt, quoted for the shell and separated by spaces. Nothing runs until you press Enter, and the files themselves are never read or sent anywhere. Off by default; also in Settings \u203a Labs.",
+          "description": "Drop files on a terminal to paste their paths at the prompt, quoted for the shell and separated by spaces. Nothing runs until you press Enter, and the files themselves are never read or sent anywhere. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -20411,11 +20464,11 @@
       "capabilities": [
         {
           "id": "model",
-          "reason": "Turn your speech into text, and read replies aloud when you pick a provider for that, with the voice models you chose in Settings \u203a Models. Audio and reply text go only to that provider."
+          "reason": "Turn your speech into text, and read replies aloud when you pick a provider for that, with the voice models you chose in Settings › Models. Audio and reply text go only to that provider."
         },
         {
           "id": "shell.views",
-          "reason": "Hand what you said to the Agent and open Settings \u203a Models."
+          "reason": "Hand what you said to the Agent and open Settings › Models."
         },
         {
           "id": "speech",
@@ -20443,7 +20496,7 @@
           "key": "shortcut",
           "type": "string",
           "title": "Talk shortcut",
-          "description": "Hold to talk and let go to send; a quick press keeps listening. Record any chord with a modifier (\u21e7\u2318Space by default, which types nothing). On the desktop it works from other apps too.",
+          "description": "Hold to talk and let go to send; a quick press keeps listening. Record any chord with a modifier (⇧⌘Space by default, which types nothing). On the desktop it works from other apps too.",
           "default": "Mod+Shift+Space"
         },
         {
@@ -20493,7 +20546,7 @@
           "key": "provider",
           "type": "string",
           "title": "Speech recognition",
-          "description": "A provider id from Settings \u203a Models, \"browser\" for the browser's speech recognition, or empty for automatic.",
+          "description": "A provider id from Settings › Models, \"browser\" for the browser's speech recognition, or empty for automatic.",
           "default": ""
         },
         {
@@ -20539,7 +20592,7 @@
           "key": "labsNarrateSteps",
           "type": "boolean",
           "title": "Labs: Narrate each step",
-          "description": "While the Agent works on what you said, Voice says the title of each step it takes, short and at most one line every few seconds. The titles go to the voice you speak with, so a speech provider receives them as text. Off by default; also in Settings \u203a Labs.",
+          "description": "While the Agent works on what you said, Voice says the title of each step it takes, short and at most one line every few seconds. The titles go to the voice you speak with, so a speech provider receives them as text. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -20613,7 +20666,7 @@
               {
                 "id": "shortcut",
                 "title": "Talk shortcut",
-                "subtitle": "\u2318/Ctrl+Shift+Space",
+                "subtitle": "⌘/Ctrl+Shift+Space",
                 "icon": "keyboard",
                 "open": {
                   "app": "dev.mini.voice",
@@ -20659,7 +20712,7 @@
               }
             },
             "glance": {
-              "text": "\u2318/Ctrl+Shift+Space",
+              "text": "⌘/Ctrl+Shift+Space",
               "icon": "mic"
             }
           }

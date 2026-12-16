@@ -68,8 +68,8 @@ describe("the declared failure alerts", () => {
 });
 
 describe("the manifest for this release", () => {
-  it("is 1.20.1 and has the self-report setting, off by default", () => {
-    expect(manifest.version).toBe("1.20.1");
+  it("is 1.20.2 and has the self-report setting, off by default", () => {
+    expect(manifest.version).toBe("1.20.2");
     const s = manifest.settings.find((x) => x.key === "reportIssueChats");
     expect(s).toMatchObject({ type: "boolean", default: false });
   });
