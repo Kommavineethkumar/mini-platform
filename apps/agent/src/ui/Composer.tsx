@@ -1049,6 +1049,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   };
   const noModels = s.modelsLoaded && !s.models.length;
   const modelCheckFailed = noModels && !!s.modelsError;
+  // A successfully empty catalogue cannot send or edit. A draft already read for this chat can still be selected.
+  const inspectSavedDraft = noModels && !modelCheckFailed && !!convId && !draftLocked && !!text;
   const retryingModels = useRef(false);
   const [retryingModelCheck, setRetryingModelCheck] = useState(false);
   const retryModelCheck = () => {
@@ -1248,15 +1250,15 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     return false;
   };
   const sources = c.attachSources();
-  const slashAll = slashSuggestions(text, s.skills ?? [], s.templates ?? [], 40);
+  const slashAll = inspectSavedDraft ? [] : slashSuggestions(text, s.skills ?? [], s.templates ?? [], 40);
   // AGT-30: All / Mine / Team over the list when team skills are about, and "Save last run as skill…" under it.
   const teamChips = slashAll.length > 0 && hasTeamSkills(s.skills ?? []);
   const slash = teamChips ? slashSkillFilter(slashAll, s.skills ?? [], slashFilter) : slashAll;
   const query = /^\/([a-z0-9_-]*)$/i.exec(text)?.[1]?.toLowerCase();
-  const lastRun = query !== undefined && "save".startsWith(query) ? savableLastRun(s) : undefined;
+  const lastRun = !inspectSavedDraft && query !== undefined && "save".startsWith(query) ? savableLastRun(s) : undefined;
   const slashOpen = slashAll.length > 0 || !!lastRun;
   const saveAt = lastRun ? slash.length : -1;
-  const at = slashOpen || !text.includes("@") ? undefined : mentionAt(text, caret);
+  const at = inspectSavedDraft || slashOpen || !text.includes("@") ? undefined : mentionAt(text, caret);
   const mentionOpen = at && at.start !== mentionOff ? at.start : -1;
   // The tab list is read once when the "@" list opens, never per key and never a page: only a pick reads a page.
   useEffect(() => {
@@ -1274,7 +1276,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   }, [tabReading]);
   const mentions = at && at.start !== mentionOff ? mentionItems(s, text, at, sources, openTabs) : [];
   const menuLen = slashOpen ? slash.length + (lastRun ? 1 : 0) : mentions.length;
-  const unknown = slashOpen ? undefined : unknownSlash(text, s.skills ?? [], s.templates ?? []);
+  const unknown = inspectSavedDraft || slashOpen ? undefined : unknownSlash(text, s.skills ?? [], s.templates ?? []);
   // A lone skill name is still an ordinary message; this only offers the `/name` form on a button.
   const plainSkill = !running && !foreign && !draftLocked && !noModels && !s.failedSend && !s.recoveredDraftModel ? skillByPlainName(text, s.skills ?? [], s.templates ?? []) : undefined;
   const active = Math.min(sel, Math.max(0, menuLen - 1));
@@ -1591,19 +1593,23 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             <Button size="sm" kind="ghost" busy={checkingDraftRetry} onClick={retryDraft}>Retry saved draft</Button>
           </div> : <div class="ag-slash-unknown" role="status">Checking the saved draft…</div>)}
           <label class="visually-hidden" for="ag-input">{to ? `Message ${to}` : "Message the agent"}</label>
+          {inspectSavedDraft && <div id="ag-saved-draft-readonly" class="ag-slash-unknown">
+            You can select this saved draft. Add a model in Settings › Models to edit or send it.
+          </div>}
           <textarea
             id="ag-input"
             autoCorrect="off"
             ref={ta}
             rows={1}
             value={text}
-            disabled={noModels && !modelCheckFailed}
-            readOnly={draftLocked}
+            disabled={noModels && !modelCheckFailed && !inspectSavedDraft}
+            readOnly={draftLocked || inspectSavedDraft}
+            aria-describedby={inspectSavedDraft ? "ag-saved-draft-readonly" : undefined}
             title={shades && running ? words.title : undefined}
             placeholder={modelCheckFailed ? "Write a draft" : noModels ? "Add a model in Settings › Models to start" : mic && dict.listening ? "Listening…" : foreign ? FOREIGN_PLACEHOLDER : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? words.placeholder : to ? `Message ${to}` : hero && imode === "act" ? HERO_ACT_PLACEHOLDER : IMODE_INFO[imode].placeholder)}
             aria-expanded={menuLen > 0}
             onCompositionStart={() => {
-              if (!draftWritable()) return;
+              if (inspectSavedDraft || !draftWritable()) return;
               compositionTarget.current = draftTarget;
               paintComposingDraft(draftTarget);
             }}
@@ -1614,7 +1620,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             }}
             onInput={(e) => {
               const el = e.target as HTMLTextAreaElement;
-              if (!draftWritable()) { el.value = text; return; }
+              if (inspectSavedDraft || !draftWritable()) { el.value = text; return; }
               const v = el.value;
               edits.current++;
               setText(v);
@@ -1622,10 +1628,10 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               setMentionOff(-1);
               c.saveDraft(convId, v);
             }}
-            onKeyUp={(e) => setCaret(e.currentTarget.selectionStart ?? text.length)}
-            onClick={(e) => setCaret(e.currentTarget.selectionStart ?? text.length)}
+            onKeyUp={(e) => { if (!inspectSavedDraft) setCaret(e.currentTarget.selectionStart ?? text.length); }}
+            onClick={(e) => { if (!inspectSavedDraft) setCaret(e.currentTarget.selectionStart ?? text.length); }}
             onPaste={(e) => {
-              if (!draftWritable()) { e.preventDefault(); return; }
+              if (inspectSavedDraft || !draftWritable()) { e.preventDefault(); return; }
               // Stain (labs): pasted words are not typed words; a page's address pasted here is not washed as the person's own.
               const words = e.clipboardData?.getData("text/plain");
               if (words) c.noteHandedIn?.(words);
@@ -1641,7 +1647,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               takeImages(files, "Pasted image");
             }}
             onKeyDown={(e) => {
-              if (!draftWritable() || e.isComposing || e.keyCode === 229) return;
+              if (inspectSavedDraft || !draftWritable() || e.isComposing || e.keyCode === 229) return;
               if (e.key === "Enter" && !e.shiftKey && e.repeat) {
                 e.preventDefault();
                 return;

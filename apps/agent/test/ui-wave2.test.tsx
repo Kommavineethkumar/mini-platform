@@ -195,6 +195,40 @@ describe("reopening a saved chat draft", () => {
       expect(write).toHaveBeenCalledExactlyOnceWith(fixture.id, next);
     }
   });
+  it("makes a retained draft selectable but not editable after a confirmed empty model catalogue", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json([], { status: 404 })));
+    const { c, mini, data, invoked } = await setup();
+    const fixture = chat([], [], { id: "kept-without-model", title: "Kept draft" });
+    const words = "Private agenda for Tuesday.";
+    await seed(c, fixture);
+    await c.store.setDraft(fixture.id, words);
+    vi.spyOn(mini.model, "models").mockResolvedValue([]);
+    await c.loadModels();
+    const send = vi.spyOn(mini, "capStream");
+    const write = vi.spyOn(c.store, "setDraft");
+    await show(c);
+    const input = need(root.querySelector<HTMLTextAreaElement>("#ag-input"), "retained message box");
+    await vi.waitFor(() => expect(input.value).toBe(words));
+    expect(input.disabled).toBe(false);
+    expect(input.readOnly).toBe(true);
+    expect(input.getAttribute("aria-describedby")).toBe("ag-saved-draft-readonly");
+    expect(root.querySelector("#ag-saved-draft-readonly")?.textContent).toContain("You can select this saved draft.");
+    expect(root.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.disabled).toBe(true);
+    input.focus();
+    input.select();
+    expect(document.activeElement).toBe(input);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, words.length]);
+    await type(input, "This input event must not overwrite the retained draft");
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    await act(() => { input.dispatchEvent(paste); });
+    expect(paste.defaultPrevented).toBe(true);
+    expect(input.value).toBe(words);
+    await act(async () => { await c.flushDrafts(); });
+    expect(data.get(K.draft(fixture.id))).toBe(words);
+    expect(write).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(invoked).toEqual([]);
+  });
   it("does not carry an unresolved draft retry or handoff to a replacement chat", async () => {
     const { c, data, mini } = await setup();
     const original = chat([], [], { id: "draft-origin", title: "Original draft chat" });
