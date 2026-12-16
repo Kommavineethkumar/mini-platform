@@ -125,11 +125,12 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
   white-space: nowrap;
 }
 .br-peek-bar button { flex: none; min-height: 28px; min-width: 28px; }
-.br-peek-host { flex: 1; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.br-peek-label { display: flex; align-items: center; gap: var(--sp-2); flex: 1; min-width: 0; }
+.br-peek-host { display: block; flex: 1; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 420px) {
   .br-card.br-peek { margin: var(--sp-1); }
   .br-peek-bar { gap: var(--sp-1); padding: 0 var(--sp-1); }
-  .br-peek-bar strong { display: none; }
+  .br-peek-label { display: block; }
 }
 .br-page { position: relative; flex: 1; min-height: 0; min-width: 0; }
 /* The agent's frame: a crisp ring in a 3px gutter around the page. The page (a native view too) is inset into the gutter,
