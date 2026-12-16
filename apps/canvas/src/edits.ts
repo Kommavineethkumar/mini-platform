@@ -205,7 +205,11 @@ export function boardEdits(room: CanvasRoom, board: Board) {
     requested.length = 0;
     return start(ops, extend, undefined, revision);
   }
-  function commit(ops: DocOp[], extend = false) { return !!begin(ops, extend); }
+  function commit(ops: DocOp[], extend = false, onSettled?: (confirmed: boolean) => void) {
+    const saving = begin(ops, extend);
+    if (saving && onSettled) void saving.then(onSettled, () => onSettled(false));
+    return !!saving;
+  }
   async function commitConfirmed(ops: DocOp[], extend = false): Promise<EditConfirmation> {
     const saving = begin(ops, extend);
     if (!saving) return "not-started";

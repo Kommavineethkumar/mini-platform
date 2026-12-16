@@ -40,8 +40,12 @@ export interface MindMapHost {
   stage: () => HTMLElement | null;
   viewport: () => Viewport;
   nextId: () => ShapeId;
-  /** Writes the ops as one undo step, or into the last one when `extend`. False when nothing was written. */
-  commit: (ops: DocOp[], extend?: boolean) => boolean;
+  /** If shared, an optimistic start is not a confirmed paste. */
+  shared: () => boolean;
+  /** Retire confirmation notices if the board lost edit access, even if that access returned. */
+  pasteNoticeTarget(): () => boolean;
+  /** Starts one edit; false when it cannot start. An observer sees that same edit's all-operations verdict. */
+  commit: (ops: DocOp[], extend?: boolean, onSettled?: (confirmed: boolean) => void) => boolean;
   /** Whether this many more shapes still fit on the board; says so when they do not. */
   fits: (more: number) => boolean;
   setSelection: (ids: ShapeId[]) => void;
@@ -107,6 +111,7 @@ export interface MindMap {
 export function useMindMap(host: MindMapHost): MindMap {
   const live = useRef(host);
   live.current = host;
+  const pasteNotice = useRef(0);
 
   const ctx = (): MindCtx => {
     const h = live.current, world = h.layout(), font = h.font();
@@ -148,7 +153,7 @@ export function useMindMap(host: MindMapHost): MindMap {
     run(newMapOps(ctx(), parent, toLocal(world, parent, at)));
   }, []);
 
-  const pasteOutline = useCallback((text: string, at: Pt): boolean => {
+  const pasteOutline = useCallback((text: string, at: Pt, notice: number): boolean => {
     const h = live.current;
     if (!h.ready || h.readOnly) return false;
     const world = h.layout(), parent = frameAt(world, at), c = ctx();
@@ -156,11 +161,16 @@ export function useMindMap(host: MindMapHost): MindMap {
     if (!out) { h.say("Nothing to paste as a mind map: the clipboard holds no lines of text.", false); return false; }
     const { placed, left } = out;
     if (!placed.ok) { h.say(placed.message, false); return false; }
-    if (!h.commit(placed.ops)) { h.say("The mind map could not be added to this board.", false); return false; }
-    h.setSelection(placed.top);
     const lost = [left ? `${left} line${left === 1 ? "" : "s"} past what a mind map holds` : "", lossWords(placed.losses)].filter(Boolean).join("; ");
     const count = placed.nodes.size;
-    h.say(`Added a mind map of ${count} node${count === 1 ? "" : "s"}.${lost ? ` Left out: ${lost}.` : ""}`, true);
+    const added = `Added a mind map of ${count} node${count === 1 ? "" : "s"}.${lost ? ` Left out: ${lost}.` : ""}`;
+    const shared = h.shared(), target = shared ? h.pasteNoticeTarget() : null;
+    const onSettled = shared ? (confirmed: boolean) => {
+      if (confirmed && pasteNotice.current === notice && target?.()) live.current.say(added, true);
+    } : undefined;
+    if (!h.commit(placed.ops, false, onSettled)) { h.say("The mind map could not be added to this board.", false); return false; }
+    h.setSelection(placed.top);
+    if (!shared) h.say(added, true);
     return true;
   }, []);
 
@@ -188,7 +198,7 @@ export function useMindMap(host: MindMapHost): MindMap {
     const read = () => {
       const h = live.current, target = h.pasteTarget();
       if (!h.ready || h.readOnly || !target?.()) return;
-      const request = ++latestPaste;
+      const request = ++latestPaste, notice = ++pasteNotice.current;
       const at = midView(), parent = frameAt(h.layout(), at), viewport = { ...h.viewport() };
       const current = () => request === latestPaste && target();
       const fail = () => {
@@ -204,7 +214,7 @@ export function useMindMap(host: MindMapHost): MindMap {
           h.say("The paste location changed. Choose where to paste and try again.", false);
           return;
         }
-        pasteOutline(text, at);
+        pasteOutline(text, at, notice);
       }, fail);
     };
     const dirs: [MindDir, string][] = [["both", "both sides"], ["right", "to the right"], ["left", "to the left"], ["down", "downward"], ["up", "upward"]];
@@ -217,7 +227,7 @@ export function useMindMap(host: MindMapHost): MindMap {
         enabled: (c) => can(c) && onNode(c), run: () => turn(dir),
       })),
     ];
-    return () => { latestPaste++; for (const u of undo) u(); };
+    return () => { latestPaste++; pasteNotice.current++; for (const u of undo) u(); };
   }, [start, pasteOutline, copyOutline, turn]);
 
   // An outline pasted onto the board. The window's own event, as Mermaid's paste is; that one takes Mermaid text first.
@@ -232,7 +242,7 @@ export function useMindMap(host: MindMapHost): MindMap {
       e.preventDefault();
       const r = h.stage()?.getBoundingClientRect(), p = pointer.at, v = h.viewport();
       const over = r && p && r.width > 0 && p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom;
-      pasteOutline(text, over ? { x: v.x + (p.x - r.left) / v.zoom, y: v.y + (p.y - r.top) / v.zoom } : midView());
+      pasteOutline(text, over ? { x: v.x + (p.x - r.left) / v.zoom, y: v.y + (p.y - r.top) / v.zoom } : midView(), ++pasteNotice.current);
     };
     window.addEventListener("pointermove", onMove, { passive: true });
     window.addEventListener("paste", onPaste);

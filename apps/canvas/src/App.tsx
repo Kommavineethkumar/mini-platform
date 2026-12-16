@@ -183,6 +183,8 @@ export function App() {
   const linkOpen = useRef<(params: unknown) => void>(() => {});
   const retirePresentation = useRef<() => void>(() => {});
   const boardEpoch = useRef(0);
+  // Access can change without a new Room. Retire only notices, not the edits themselves.
+  const mindPasteNoticeEpoch = useRef(0);
   // One listener for view params, so a host that keeps one handler per event still reaches every use.
   useEffect(() => mini.on("command", (c) => {
     if (c.name !== "view.params") return;
@@ -362,7 +364,14 @@ export function App() {
         invalidate();
       },
     });
-    return () => { edits.current = null; };
+    const offAccess = room.subscribe("access", ({ readOnly }) => { if (readOnly) mindPasteNoticeEpoch.current++; });
+    const offStatus = room.subscribe("status", ({ status }) => {
+      if (status === "closed" || status === "access-removed") mindPasteNoticeEpoch.current++;
+    });
+    return () => {
+      mindPasteNoticeEpoch.current++;
+      offAccess(); offStatus(); edits.current = null;
+    };
   }, [room]);
   const commit = (ops: DocOp[], extend = false) => edits.current?.commit(ops, extend) ?? false;
   const travel = (dir: "undo" | "redo") => { if (mode.current.kind === "idle") edits.current?.travel(dir); };
@@ -461,17 +470,24 @@ export function App() {
     return board && (() => roomRef.current === board && boardEpoch.current === epoch &&
       (board.status === "live" || board.status === "offline") && board.capabilities.canRead);
   };
+  const pasteTarget = () => {
+    const board = roomRef.current, epoch = boardEpoch.current;
+    if (!board) return null;
+    return () => roomRef.current === board && boardEpoch.current === epoch &&
+      board.status !== "closed" && board.status !== "access-removed" && !board.readOnly;
+  };
   // Mind maps (mindmap.tsx): its keys, text and drops are handed over below, one line each.
   const mind = useMindMap({
     ready: !!room && rs.status !== "loading", readOnly, get selection() { return selRef.current; }, layout: () => store.current,
     copyTarget: readableCopyTarget,
-    pasteTarget: () => {
-      const board = roomRef.current, epoch = boardEpoch.current;
-      if (!board) return null;
-      return () => roomRef.current === board && boardEpoch.current === epoch &&
-        board.status !== "closed" && board.status !== "access-removed" && !board.readOnly;
+    pasteTarget,
+    stage: () => stageRef.current, viewport: () => vpRef.current, nextId: () => nextId(), fits,
+    shared: () => roomRef.current?.scope.kind !== "personal",
+    pasteNoticeTarget: () => {
+      const epoch = mindPasteNoticeEpoch.current, target = pasteTarget();
+      return () => mindPasteNoticeEpoch.current === epoch && target?.() === true;
     },
-    stage: () => stageRef.current, viewport: () => vpRef.current, nextId: () => nextId(), commit: (ops, extend) => commit(ops, extend), fits,
+    commit: (ops, extend, onSettled) => edits.current?.commit(ops, extend, onSettled) ?? false,
     setSelection: (ids) => setSelection(ids),
     edit: (id, opts) => { if (opts?.fresh) fresh.current = id; dispatch({ type: "edit", id }); if (opts?.text !== undefined) setDraft(opts.text); },
     font: () => (palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null))?.font ?? null,
