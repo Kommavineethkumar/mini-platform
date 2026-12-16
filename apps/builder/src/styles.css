@@ -227,7 +227,7 @@ select.inp { padding-right: var(--sp-2); }
 .tile-act { margin-left: var(--sp-15); color: var(--ink); }
 .tile progress { width: 100%; height: 6px; }
 .metric { display: flex; align-items: baseline; gap: var(--sp-15); flex-wrap: wrap; font-variant-numeric: tabular-nums; }
-.mv { font-size: 24px; font-weight: var(--fw-semibold); letter-spacing: -.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.mv { font-size: calc(24px * var(--text-scale)); font-weight: var(--fw-semibold); letter-spacing: -.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .mu { color: var(--muted); }
 .wl { display: grid; gap: var(--sp-1); }
 .wl li { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-2); min-width: 0; }

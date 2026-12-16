@@ -3,7 +3,7 @@ import { identityOf, labelOf } from "../core/identity";
 import { profiles } from "../profileState";
 import { computed, signal, useSignal } from "@preact/signals";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Chip, Dialog, Empty, Field, Icon, IconButton, PageHead, Pill, Segmented, Select, inShell } from "@mini/kit";
+import { Button, Chip, Dialog, Empty, Field, Icon, IconButton, PageHead, Pill, Segmented, Select, inShell, textPx } from "@mini/kit";
 import { occlude } from "../shell";
 import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkHtml, type BookmarkImport } from "../core/bookmarkImport";
 import { ImportPreviewDialog } from "./ImportPreview";
@@ -1077,7 +1077,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
   );
   const nav = (id: string | "all" | "none", label: string, count: number) => (
     <button type="button" class="row" aria-current={folder === id ? "page" : undefined} onClick={() => setFolder(id)} style={{ border: 0, textAlign: "left", width: "100%", background: folder === id ? "var(--sel)" : "transparent", fontWeight: folder === id ? 600 : 400 }}>
-      <Icon name={id === "all" ? "bookmark" : "folder"} size={14} /><span class="t">{label}</span>{showCounts && <span class="muted" style={{ fontSize: 11.5 }}>{count}</span>}
+      <Icon name={id === "all" ? "bookmark" : "folder"} size={14} /><span class="t">{label}</span>{showCounts && <span class="muted" style={{ fontSize: textPx(11.5) }}>{count}</span>}
     </button>
   );
   const addFolder = async () => {

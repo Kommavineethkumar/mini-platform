@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, IconButton, MenuItem, MenuSep, Popover, Section, Select, Sheet, TextArea, Tile, Who } from "@mini/kit";
+import { Button, Dialog, IconButton, MenuItem, MenuSep, Popover, Section, Select, Sheet, TextArea, Tile, Who, textPx } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, MoreMenu, Page, confirmDialog, run, useResource, PageHead } from "../kitx";
 import { can } from "../perms";
@@ -129,7 +129,7 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
               <div style={{ display: "flex", flexDirection: "column", gap: 22, minWidth: 0 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", flexWrap: "wrap" }}>
                   <div style={{ flex: "1 1 180px", minWidth: 0 }}>
-                    <div style={{ fontSize: 17, fontWeight: 650 }}>{ws.name}</div>
+                    <div style={{ fontSize: textPx(17), fontWeight: 650 }}>{ws.name}</div>
                     <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{myRole(ws.id) ? <>You are {myRole(ws.id) === "admin" ? "a workspace admin" : myRole(ws.id) === "viewer" ? "a viewer" : "a member"}</> : s.isAdmin ? "You can manage this as an organisation admin" : "You are not a member of this workspace"}</div>
                   </div>
                   {/* "New workspace" is the page's primary when the person can create one. */}
@@ -304,7 +304,7 @@ function ProjectsList({ ws, manage, editable, onOpen, onRename, onChanged }: { w
   const visible = res.data?.length === 0 && (res.loading || res.error)
     ? { ...res, data: undefined, loadedAt: undefined } : res;
   return (
-    <Async res={visible} rows={2} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: 12.5 }}>No projects in this workspace yet.</div>}>
+    <Async res={visible} rows={2} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: textPx(12.5) }}>No projects in this workspace yet.</div>}>
       {(items) => (
         <div style={{ display: "flex", flexDirection: "column" }}>
           {items.map((p) => (

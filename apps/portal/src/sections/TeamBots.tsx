@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { BotAvatar, Button, Card, Field, IconButton, Pill, Range, Segmented, Select, Sheet, TextArea, botLook } from "@mini/kit";
+import { BotAvatar, Button, Card, Field, IconButton, Pill, Range, Segmented, Select, Sheet, TextArea, botLook, textPx } from "@mini/kit";
 import { BOT_HUES } from "@mini/types";
 import * as api from "../portal";
 import { mini } from "../host";
@@ -112,9 +112,9 @@ export function BotCard({ bot, scope, access, onAdd, onEdit, onDelete }: { bot: 
       <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)" }}>
         <BotAvatar {...botFace(bot)} size="lg" />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <h3 style={{ margin: 0, fontSize: 14.5, fontWeight: 650, overflowWrap: "anywhere" }}>{bot.name}</h3>
-          <div class="muted" style={{ fontSize: 12.5 }}>{bot.role}</div>
-          {bot.tagline && <div class="portal-tagline" style={{ fontSize: 12.5, overflowWrap: "anywhere" }}>{bot.tagline}</div>}
+          <h3 style={{ margin: 0, fontSize: textPx(14.5), fontWeight: 650, overflowWrap: "anywhere" }}>{bot.name}</h3>
+          <div class="muted" style={{ fontSize: textPx(12.5) }}>{bot.role}</div>
+          {bot.tagline && <div class="portal-tagline" style={{ fontSize: textPx(12.5), overflowWrap: "anywhere" }}>{bot.tagline}</div>}
           {access && <div class="muted" data-testid="bot-access" style={{ fontSize: "var(--fs-meta)", marginTop: "var(--sp-05)", overflowWrap: "anywhere" }}>{access}</div>}
         </div>
         {access && <Pill kind="ok">You can use</Pill>}
@@ -131,7 +131,7 @@ export function BotCard({ bot, scope, access, onAdd, onEdit, onDelete }: { bot: 
         </span>}
         <Pill icon={bot.workspaceId ? "layers" : "org"}>{scope}</Pill>
       </div>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} class="muted" style={{ all: "unset", cursor: "pointer", fontSize: 12.5, lineHeight: 1.45, display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: open ? 100 : 3, overflow: "hidden", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }} title={open ? "Show less" : "Show all instructions"}>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} class="muted" style={{ all: "unset", cursor: "pointer", fontSize: textPx(12.5), lineHeight: 1.45, display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: open ? 100 : 3, overflow: "hidden", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }} title={open ? "Show less" : "Show all instructions"}>
         <span class="sr-only" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>Instructions: </span>{bot.instructions}
       </button>
       {bot.allowedActions.length > 0 && (
@@ -142,12 +142,12 @@ export function BotCard({ bot, scope, access, onAdd, onEdit, onDelete }: { bot: 
       )}
       <div style={{ flex: 1 }} />
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
-        <span class="muted" style={{ fontSize: 11.5, flex: 1, minWidth: 0 }}>{bot.createdByUser?.name ? `By ${bot.createdByUser.name} · ` : ""}{fmtTime(bot.updatedAt)}</span>
+        <span class="muted" style={{ fontSize: textPx(11.5), flex: 1, minWidth: 0 }}>{bot.createdByUser?.name ? `By ${bot.createdByUser.name} · ` : ""}{fmtTime(bot.updatedAt)}</span>
         <Button icon="plus" disabled={busy} label={`Add ${bot.name} to my agent`} onClick={add}>Add to My Agent</Button>
       </div>
       {added !== null && (
         <div role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-          <span class="muted" style={{ fontSize: 12.5, flex: 1, minWidth: 0 }}>Added to your agent.</span>
+          <span class="muted" style={{ fontSize: textPx(12.5), flex: 1, minWidth: 0 }}>Added to your agent.</span>
           {added && <Button icon="agent" label={`Open ${bot.name} in Agent`} onClick={() => { if (!openInAgent(added, (o) => mini.ui.openView(o))) toast("Open the Agent app to find your new bot.", "error"); }}>Open in Agent</Button>}
         </div>
       )}

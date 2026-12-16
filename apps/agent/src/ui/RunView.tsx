@@ -3,7 +3,7 @@ import { costLabel } from "../core/pricing";
 // it can touch, and the receipt (Reversible or not, a short table, then the Activity rows).
 import type { ActivityEvent } from "@mini/types";
 import { isMiniError } from "@mini/sdk";
-import { Banner, Button, Chip, Empty, EmptyPanel, ErrorNote, IconSwapButton, LinkButton, Pill, Skeleton, StepsBar, Tile } from "@mini/kit";
+import { Banner, Button, Chip, Empty, EmptyPanel, ErrorNote, IconSwapButton, LinkButton, Pill, Skeleton, StepsBar, Tile, textPx } from "@mini/kit";
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { accessFor } from "../core/access";
@@ -112,7 +112,7 @@ function Attempts({ attempts, live }: { attempts: RunAttempt[]; live: boolean })
       <span class="cap">Attempts · {attempts.length}</span>
       <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
         {attempts.map((a) => (
-          <li key={a.attempt} style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 12.5 }}>
+          <li key={a.attempt} style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: textPx(12.5) }}>
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)" }}>
               <b class="num" style={{ fontWeight: "var(--fw-semibold)" }}>Attempt {a.attempt}</b>
               <span class="muted num">{[a.model, a.endedAt ? dur(a.endedAt - a.startedAt) : live ? "going" : "No end recorded"].filter(Boolean).join(" · ")}</span>
@@ -170,7 +170,7 @@ function SaveRecipe({ c, run, live }: { c: Controller; run: Run; live: boolean }
           )}
         </div>
       )}
-      {error && <div role="alert" style={{ fontSize: 12.5, color: "var(--danger-ink)" }}>{error}</div>}
+      {error && <div role="alert" style={{ fontSize: textPx(12.5), color: "var(--danger-ink)" }}>{error}</div>}
       <Button icon="wand" disabled={live || !run.prompt || busy} onClick={() => void save()} style={{ width: "100%" }}>{busy ? "Saving…" : saved?.where === "recipes" ? "Save again" : "Save as recipe"}</Button>
     </>
   );
@@ -591,7 +591,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
           <div class="run-head-text">
             <span class="muted num">{costLabel(run.cost, run.costBudgetUsd)}</span>
             <h1 ref={node => { recoveredHeading.current = node; }} tabIndex={-1} style={{ margin: 0, fontSize: "var(--fs-head)", fontWeight: 650, letterSpacing: "-.01em" }}>{run.title}</h1>
-            <div class="muted" style={{ fontSize: 12.5, marginTop: 3 }}>
+            <div class="muted" style={{ fontSize: textPx(12.5), marginTop: 3 }}>
               {bot && <><b class="run-bot">{bot.title.trim() || "This bot"}</b> · </>}{from
                 ? <button type="button" class="lnk run-started" onClick={goBack}>{from.botId && <BotFaceOf s={s} id={from.botId} otherwise={null} />}{from.words}</button>
                 : <span class="run-started" ref={triggerLabel} tabIndex={triggerSource ? -1 : undefined}>{startedBy}</span>} · {run.mode[0].toUpperCase() + run.mode.slice(1)} mode{run.model ? ` · ${run.model}` : ""} · started {fmtTime(run.startedAt)}
@@ -612,7 +612,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
 
         <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-4)" }}>
           <div class="run-count" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>
-            <div class="num" style={{ fontSize: 34, fontWeight: "var(--fw-semibold)", lineHeight: 1 }}>
+            <div class="num" style={{ fontSize: textPx(34), fontWeight: "var(--fw-semibold)", lineHeight: 1 }}>
               {live
                 ? <>{done}<span style={{ fontSize: "var(--fs-lead)", color: "var(--muted)", fontWeight: "var(--fw-medium)" }}> of {Math.max(tools.length, done + 1)}</span></>
                 : <>{tools.length}<span style={{ fontSize: "var(--fs-lead)", color: "var(--muted)", fontWeight: "var(--fw-medium)" }}> step{tools.length === 1 ? "" : "s"}</span></>}
@@ -626,7 +626,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
           <StatusPill status={run.status} />
         </div>
         {interrupted && reply && <Banner role="note">This run was interrupted. The saved reply may be incomplete.</Banner>}
-        {run.dryRun && <div class="muted" style={{ fontSize: 12.5 }}>A dry run: actions that change things were recorded, not carried out.</div>}
+        {run.dryRun && <div class="muted" style={{ fontSize: textPx(12.5) }}>A dry run: actions that change things were recorded, not carried out.</div>}
 
         {!from && visibleTrigger?.retry && <div>
           <span class="muted" role="status">{visibleTrigger.retrying ? "Checking trigger details…" : "Could not read trigger details. "}</span>
@@ -664,7 +664,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
           <div style={{ display: "flex", alignItems: "center" }}>
             <span class="cap">Trace</span>
             <span style={{ flex: 1 }} />
-            <span class="muted num" style={{ fontSize: 12.5 }}>{elapsed || "Duration unavailable"} · {kTokens(run.tokens.inputTokens)} tokens in{run.tokens.cachedInputTokens ? ` (${kTokens(run.tokens.cachedInputTokens)} cached)` : ""} · {kTokens(run.tokens.outputTokens)} out{run.tokens.reasoningTokens ? ` (${kTokens(run.tokens.reasoningTokens)} reasoning)` : ""}{run.thinking ? ` · thinking ${run.thinking}` : ""}</span>
+            <span class="muted num" style={{ fontSize: textPx(12.5) }}>{elapsed || "Duration unavailable"} · {kTokens(run.tokens.inputTokens)} tokens in{run.tokens.cachedInputTokens ? ` (${kTokens(run.tokens.cachedInputTokens)} cached)` : ""} · {kTokens(run.tokens.outputTokens)} out{run.tokens.reasoningTokens ? ` (${kTokens(run.tokens.reasoningTokens)} reasoning)` : ""}{run.thinking ? ` · thinking ${run.thinking}` : ""}</span>
           </div>
           <Trace c={c} run={run} />
         </section>
@@ -673,7 +673,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
       <aside class="run-side" aria-label="What it can touch">
         <div class="cap">What it can touch</div>
         <div>
-          {infos.length === 0 && <div class="muted" style={{ fontSize: 12.5 }}>Nothing yet. {run.mode === "read" ? "Read mode: only read-only actions are offered." : "Read-only actions are allowed; anything that changes things follows your mode and rules."}</div>}
+          {infos.length === 0 && <div class="muted" style={{ fontSize: textPx(12.5) }}>Nothing yet. {run.mode === "read" ? "Read mode: only read-only actions are offered." : "Read-only actions are allowed; anything that changes things follows your mode and rules."}</div>}
           {infos.map((a) => {
             const acc = accessFor(a, run.mode, run.grantsUsed);
             return (
@@ -702,7 +702,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
           <span class="cap" style={{ flex: 1 }}>Receipt</span>
           {!live && <Pill kind={reversible.kind}>{reversible.label}</Pill>}
         </div>
-        <div class="muted" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
+        <div class="muted" style={{ fontSize: textPx(12.5), lineHeight: 1.5 }}>
           {live
             ? "When it finishes, this page is the run's receipt: steps, what it was allowed, and cost. Mini's Activity has the same record."
             : `${reversible.why} ${tools.length} action${tools.length === 1 ? "" : "s"}${elapsed ? ` in ${elapsed}.` : ". Duration unavailable."}`}

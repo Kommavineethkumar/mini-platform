@@ -275,7 +275,7 @@ const NOTE_TONE = { neutral: ["transparent", "var(--muted)"], info: ["var(--info
  *  icon, so only notes that need attention stand out. */
 export function Note({ children, icon = "info", tone = "neutral" }: { children?: ComponentChildren; icon?: string; tone?: keyof typeof NOTE_TONE }) {
   const [bg, fg] = NOTE_TONE[tone];
-  return <div role={tone === "warn" || tone === "err" ? "status" : undefined} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "9px var(--sp-3)", borderRadius: "var(--r-lg)", background: bg, color: fg, fontSize: 12.5 }}><Icon name={icon} size={14} /><div style={{ flex: 1 }}>{children}</div></div>;
+  return <div role={tone === "warn" || tone === "err" ? "status" : undefined} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "9px var(--sp-3)", borderRadius: "var(--r-lg)", background: bg, color: fg, fontSize: textPx(12.5) }}><Icon name={icon} size={14} /><div style={{ flex: 1 }}>{children}</div></div>;
 }
 
 /** One extra action behind a "More" menu. `danger` marks a destructive row, `check` a row that is on, and `sep` draws a

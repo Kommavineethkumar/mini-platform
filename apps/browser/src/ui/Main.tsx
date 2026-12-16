@@ -1,7 +1,7 @@
 import { computed, effect, signal, untracked, useComputed } from "@preact/signals";
 import { readerFinder } from "../typesetFind";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner, formatShortcut, isApplePlatform } from "@mini/kit";
+import { Banner, Button, Chip, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner, formatShortcut, isApplePlatform, textPx } from "@mini/kit";
 import { isHistoryShortcut } from "../core/history";
 import { isReadable, type Article } from "../core/reader";
 import { findBookmark } from "../core/bookmarks";
@@ -1803,7 +1803,7 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
               <Button size="sm" kind="ghost" label={`Ask again for ${permissionName(p)}`} onClick={() => forgetAnswer(origin, p, tab.profile)}>Ask again</Button>
             </div>
           ))}
-          <div class="muted" style={{ fontSize: 11.5, paddingTop: "var(--sp-1)" }}>Mini asks again the next time this site wants it.</div>
+          <div class="muted" style={{ fontSize: textPx(11.5), paddingTop: "var(--sp-1)" }}>Mini asks again the next time this site wants it.</div>
           {/* Labs, Ask from where it asked: take back every answer for this site at once (browse.html#ask-where). */}
           {askWhereOn.value && remembered.length > 1 && <Button size="sm" kind="ghost" label={`Forget every answer for ${host}`} onClick={() => forgetSiteAnswers(origin, tab.profile)}>Forget this site</Button>}
         </div>
@@ -1825,7 +1825,7 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
       )}
       <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-1) 0 0" }}>
         <MenuItem icon="link" onClick={async () => { onClose(); await copyAndToast(tab.url, "Link copied", "Couldn't copy the link"); }}>Copy link</MenuItem>
-        <div class="muted" style={{ padding: "var(--sp-1) var(--sp-2) var(--sp-15)", fontSize: 11.5, wordBreak: "break-all" }} title={tab.url}>{displayUrl(tab.url)}</div>
+        <div class="muted" style={{ padding: "var(--sp-1) var(--sp-2) var(--sp-15)", fontSize: textPx(11.5), wordBreak: "break-all" }} title={tab.url}>{displayUrl(tab.url)}</div>
       </div>
     </Popup>
   );

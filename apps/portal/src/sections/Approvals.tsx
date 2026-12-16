@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Field, Icon, Pill, Segmented, Tile, ago } from "@mini/kit";
+import { Button, Field, Icon, Pill, Segmented, Tile, ago, textPx } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, RiskPill, StatusPill, Who, confirmDialog, run, useBusy, useNow, useResource, PageHead } from "../kitx";
 import { can } from "../perms";
@@ -118,7 +118,7 @@ export function Approvals() {
                   <Who name={(r.user?.name ?? s.nameOf(r.userId))} size={28} />
                   <span style={{ flex: 1, minWidth: 0, lineHeight: 1.25 }}>
                     <span style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.summary}</span>
-                    <span class="muted" style={{ fontSize: 11.5 }}>{(r.user?.name ?? s.nameOf(r.userId))}'s agent · {r.status === "pending" ? waited(r.createdAt, now) : ago(r.decidedAt ?? r.createdAt)}</span>
+                    <span class="muted" style={{ fontSize: textPx(11.5) }}>{(r.user?.name ?? s.nameOf(r.userId))}'s agent · {r.status === "pending" ? waited(r.createdAt, now) : ago(r.decidedAt ?? r.createdAt)}</span>
                   </span>
                   {r.status === "pending" ? <RiskPill risk={r.risk} /> : <StatusPill status={r.status} />}
                 </button>
@@ -245,13 +245,13 @@ function Detail({ r, now, onDecided, getCheck, setCheck }: {
       <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "flex-start" }}>
         <Tile icon="agent" size={36} color="var(--agent-ink)" />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <h2 style={{ margin: 0, fontSize: 17, fontWeight: 650 }}>{card.title}</h2>
-          <div class="muted" style={{ fontSize: 12.5, marginTop: 3 }}>{card.askedBy} · Requested {ago(r.createdAt)} · {fmtTime(r.createdAt)}</div>
+          <h2 style={{ margin: 0, fontSize: textPx(17), fontWeight: 650 }}>{card.title}</h2>
+          <div class="muted" style={{ fontSize: textPx(12.5), marginTop: 3 }}>{card.askedBy} · Requested {ago(r.createdAt)} · {fmtTime(r.createdAt)}</div>
         </div>
         {pending ? <Pill kind={sla.level === "ok" ? "neutral" : sla.level === "warn" ? "warn" : "danger"} icon="clock">{sla.label}</Pill> : <StatusPill status={r.status} />}
       </div>
 
-      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", fontSize: 12.5 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", fontSize: textPx(12.5) }}>
         <Who name={who} sub="Member" /><Icon name="right" size={13} color="var(--muted)" />
         <Pill icon="agent" kind="agent">Agent</Pill>
         <span style={{ flex: 1 }} /><RiskPill risk={r.risk} />

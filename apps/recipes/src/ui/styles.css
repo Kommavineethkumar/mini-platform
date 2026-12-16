@@ -38,9 +38,9 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-card:hover { background: var(--raised2); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair2)); }
 .rc-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .rc-card .top { display: flex; align-items: center; gap: var(--sp-15); }
-.rc-card .title { font-weight: var(--fw-semibold); font-size: 13.5px; letter-spacing: -.01em; color: var(--ink); }
-.rc-card .desc { color: var(--muted); font-size: 12.5px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.rc-card .meta { display: flex; gap: var(--sp-3); align-items: center; font-size: 11.5px; color: var(--muted); margin-top: auto; font-variant-numeric: tabular-nums; }
+.rc-card .title { font-weight: var(--fw-semibold); font-size: calc(13.5px * var(--text-scale)); letter-spacing: -.01em; color: var(--ink); }
+.rc-card .desc { color: var(--muted); font-size: calc(12.5px * var(--text-scale)); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.rc-card .meta { display: flex; gap: var(--sp-3); align-items: center; font-size: calc(11.5px * var(--text-scale)); color: var(--muted); margin-top: auto; font-variant-numeric: tabular-nums; }
 .rc-card .meta span { display: inline-flex; align-items: center; gap: var(--sp-1); }
 
 .rc-tiles { display: inline-flex; gap: var(--sp-1); align-items: center; }
@@ -75,7 +75,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-list > .card, .rc-list > * { border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); border: 0; background: var(--c-card-c, var(--raised)); }
 .rc-row { display: flex; align-items: center; gap: var(--sp-3); padding: 11px var(--sp-35); }
 .rc-row .main { flex: 1; min-width: 0; }
-.rc-row .t { display: block; font-weight: var(--fw-semibold); font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rc-row .t { display: block; font-weight: var(--fw-semibold); font-size: calc(13.5px * var(--text-scale)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The row's words are one button that opens its history; the chevron keeps the width of the icon button it replaced. */
 .rc-row-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-3); margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: default; border-radius: var(--r-sm); }
 .rc-row-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -93,7 +93,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-hist { margin: 0 var(--sp-35) var(--sp-3) 50px; display: flex; flex-direction: column; gap: var(--sp-05); }
 .rc-hist .h { display: flex; gap: var(--sp-2); align-items: baseline; font-size: var(--fs-sm); padding: var(--sp-1) 0; border-top: 1px solid var(--hair); }
 .rc-hist .h:first-child { border-top: 0; }
-.rc-hist .when { color: var(--muted); width: 92px; flex: none; font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-size: 11.5px; }
+.rc-hist .when { color: var(--muted); width: 92px; flex: none; font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-size: calc(11.5px * var(--text-scale)); }
 .rc-hist .sum { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
 /* Step blocks joined by a crisp 1px connector line */
@@ -107,7 +107,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   border-radius: var(--c-card-r, var(--r-md));
   background: var(--wash);
   box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--text-scale));
 }
 .rc-steps li:not(:last-child)::after { content: ""; position: absolute; left: 18.5px; top: 100%; width: 1px; height: 8px; background: var(--hair2); }
 .rc-steps .n {
@@ -126,7 +126,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   color: var(--muted);
 }
 .rc-steps .n.agent { background: var(--agent-wash); color: var(--agent-ink); box-shadow: none; }
-.rc-steps code, .rc-mono { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+.rc-steps code, .rc-mono { font-family: var(--mono); font-size: calc(11.5px * var(--text-scale)); color: var(--muted); }
 .rc-prompt {
   background: var(--field);
   border: 1px solid var(--hair);
@@ -174,7 +174,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   border: 0;
   background: var(--fill2);
   box-shadow: var(--c-chip-sh, inset 0 0 0 1px var(--hair));
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--text-scale));
   font-weight: var(--fw-medium);
   color: var(--ink);
   cursor: pointer;
@@ -191,7 +191,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   display: flex;
   flex-direction: column;
   gap: var(--sp-15);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--text-scale));
 }
 .rc-result.bad { background: var(--danger-wash); color: var(--danger-ink); box-shadow: none; }
 .rc-result.good { background: var(--ok-wash); color: var(--ok-ink); box-shadow: none; }
@@ -200,7 +200,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-step-row { display: grid; grid-template-columns: 1fr auto; gap: var(--sp-15); align-items: start; }
 .rc-checks { display: flex; flex-direction: column; gap: var(--sp-15); max-height: 220px; overflow: auto; }
 .rc-sub { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
-.rc-err { color: var(--danger-ink); font-size: 12.5px; }
+.rc-err { color: var(--danger-ink); font-size: calc(12.5px * var(--text-scale)); }
 .rc-ask { margin: 0; border: 0; min-inline-size: 0; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-group-r, var(--r-lg)); box-shadow: var(--c-group-sh, inset 0 0 0 var(--bw) var(--hair)); }
 .rc-ask legend { padding: 0; }
 .rc-ask ul { margin: 0; padding-left: var(--sp-4); }
@@ -218,12 +218,12 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   border-radius: var(--c-card-r, var(--r-md));
   background: var(--raised);
   box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--text-scale));
   transition: background var(--t-swap, 0ms);
 }
 .rc-side .item:hover { background: var(--hover); }
 .rc-side .item .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border: 0; background: transparent; text-align: left; padding: 0; color: var(--ink); font: inherit; }
-.rc-side .item .w { color: var(--muted); font-size: 11.5px; flex: none; font-variant-numeric: tabular-nums; }
+.rc-side .item .w { color: var(--muted); font-size: calc(11.5px * var(--text-scale)); flex: none; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 640px) {
   .rc-row { flex-wrap: wrap; gap: var(--sp-2); }

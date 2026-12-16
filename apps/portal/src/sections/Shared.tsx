@@ -1,7 +1,7 @@
 // Shared snapshots and team skills (PORTAL_API.md § Shared snapshots, § Team skills): what teammates shared with the
 // organisation, and the instructions the organisation gives its members' agents.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Field, IconButton, KV, Pill, Section, Segmented, Select, Sheet, TextArea, Tile, ago } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, IconButton, KV, Pill, Section, Segmented, Select, Sheet, TextArea, Tile, ago, textPx } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, Note, Page, SearchBox, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import { useLive, useSession } from "../session";
@@ -184,9 +184,9 @@ function SnapshotList({ kind, where, mine, takeLaunch }: { kind: KindFilter; whe
                     <Tile icon={snapshotIcon(m.kind)} size={28} />
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{m.title}</span>
-                      <span class="muted ell" style={{ display: "block", fontSize: 11.5 }}>{snapshotLabel(m.kind)} · {m.authorName ?? s.nameOf(m.authorId)} · {snapshotWhere(m, s.org)} · {ago(m.createdAt)}</span>
+                      <span class="muted ell" style={{ display: "block", fontSize: textPx(11.5) }}>{snapshotLabel(m.kind)} · {m.authorName ?? s.nameOf(m.authorId)} · {snapshotWhere(m, s.org)} · {ago(m.createdAt)}</span>
                     </span>
-                    {m.size ? <span class="num muted portal-hide-narrow" style={{ fontSize: 11.5 }}>{fmtBytes(m.size)}</span> : null}
+                    {m.size ? <span class="num muted portal-hide-narrow" style={{ fontSize: textPx(11.5) }}>{fmtBytes(m.size)}</span> : null}
                   </button>
                   {canDeleteSnapshot(m, s.me.user.id, s.org) && <IconButton icon="trash" label={`Delete ${m.title}`} onClick={() => void remove(m)} />}
                 </li>
@@ -335,9 +335,9 @@ export function SnapshotBody({ view, reviews, reviewsUnavailable }: { view: Snap
           {view.entries.map((e, i) => (
             <li key={i} style={{ padding: "var(--sp-15) 0", fontSize: "var(--fs-body)" }}>
               {e.href ? <a href={e.href} target="_blank" rel="noopener noreferrer">{e.title}</a> : <span>{e.title}</span>}
-              <div class="muted ell" style={{ fontSize: 11.5 }}>{e.url}</div>
+              <div class="muted ell" style={{ fontSize: textPx(11.5) }}>{e.url}</div>
               {e.note && <div style={{ marginTop: "var(--sp-05)" }}>{e.note}</div>}
-              {e.excerpt && <blockquote class="muted" style={{ margin: "var(--sp-1) 0 0", fontSize: 12.5 }}>{e.excerpt}</blockquote>}
+              {e.excerpt && <blockquote class="muted" style={{ margin: "var(--sp-1) 0 0", fontSize: textPx(12.5) }}>{e.excerpt}</blockquote>}
               <EvidenceLine entry={e} reviews={reviews?.get(i) ?? []} reviewsUnavailable={reviewsUnavailable} />
             </li>
           ))}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, KV, Pill, Section, Select, Table, TextArea, Toggle } from "@mini/kit";
+import { Button, KV, Pill, Section, Select, Table, TextArea, Toggle, textPx } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Note, run, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
@@ -104,7 +104,7 @@ function PolicyForm({ v, onSaved }: { v: OrgFederation; onSaved: (v: OrgFederati
 function ReadOnly({ v }: { v: OrgFederation }) {
   return (
     <Section title="Mail outside the organisation" right={<Pill>{v.policy.enabled && v.policy.allow.length ? "On" : "Off"}</Pill>}>
-      <div class="muted" style={{ fontSize: 12.5 }}>{policySummary(v.portal, v.policy)}</div>
+      <div class="muted" style={{ fontSize: textPx(12.5) }}>{policySummary(v.portal, v.policy)}</div>
       <Note icon="lock">Only owners and admins can change whom the organisation exchanges mail with.</Note>
     </Section>
   );

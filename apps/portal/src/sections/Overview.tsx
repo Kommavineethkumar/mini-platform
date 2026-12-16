@@ -1,4 +1,4 @@
-import { Bars, Button, Card, ListRow, Pill, Section, SegBar, Segmented, Stat, ago } from "@mini/kit";
+import { Bars, Button, Card, ListRow, Pill, Section, SegBar, Segmented, Stat, ago, textPx } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Avatar, EmptyState, Note, Page, RiskPill, useResource, PageHead } from "../kitx";
 import { Fold, ShowMore } from "../fold";
@@ -170,7 +170,7 @@ function OverviewNumbers() {
               <div style={{ display: "flex", flexDirection: "column" }}>
                 {entries.map(([k, n]) => <div key={k} style={{ display: "flex", padding: "var(--sp-2) 0", borderTop: "1px solid var(--hair)", fontSize: "var(--fs-body)" }}><span style={{ flex: 1, textTransform: "capitalize" }}>{k}</span><span class="num">{n}</span></div>)}
               </div>
-            ) : <div class="muted" style={{ fontSize: 12.5 }}>No listings yet.</div>;
+            ) : <div class="muted" style={{ fontSize: textPx(12.5) }}>No listings yet.</div>;
           }}
         </Async>
       </Section>

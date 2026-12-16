@@ -18,7 +18,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- bar */
 .creative-app .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-25); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); }
 .creative-app .heading { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.creative-app .heading h1 { font-size: var(--fs-lead, 15px); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .heading h1 { font-size: var(--fs-lead); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .creative-app .heading .muted { font-size: var(--fs-sm); }
 .creative-app .kind-item { display: inline-flex; align-items: center; gap: 5px; }
 .creative-app.session .heading .kind-item { color: var(--k-ink); }
@@ -53,7 +53,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* The card the host put on screen: the one thing everyone is asked to look at. */
 .creative-app .stage { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-3); margin: var(--sp-25) var(--sp-3) 0; padding: var(--sp-3) var(--sp-35); border: 1px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--k-wash); }
-.creative-app .stage-text { flex: 1 1 100%; font-size: var(--fs-lead, 15px); font-weight: var(--fw-semibold); white-space: pre-wrap; overflow-wrap: anywhere; }
+.creative-app .stage-text { flex: 1 1 100%; font-size: var(--fs-lead); font-weight: var(--fw-semibold); white-space: pre-wrap; overflow-wrap: anywhere; }
 .creative-app .stage .muted { flex: 1; font-size: var(--fs-sm); }
 .creative-app .stage-meta { display: inline-flex; align-items: center; gap: var(--sp-1); }
 

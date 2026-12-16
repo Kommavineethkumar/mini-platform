@@ -7,7 +7,7 @@
 // Files shows the same notes laid out as the folder the agent reads; History shows what changed and when, with a tidy
 // pass taken back as a whole, and the tidy setting itself (Apply, Propose or Off, flow AGT-28), which writes the same
 // `memoryDream` setting as the Agent's settings page.
-import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, MenuItem, Pill, Popover, Select, Sheet, Spinner, Tabs, ago } from "@mini/kit";
+import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, MenuItem, Pill, Popover, Select, Sheet, Spinner, Tabs, ago, textPx } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { roomWords } from "../core/memory/rooms";
 import { broughtWords } from "../core/memory/customs";
@@ -224,7 +224,7 @@ function Files({ files, open, onOpen }: { files: MemoryFile[]; open?: string; on
   if (!files.length) return <Empty icon="file" title="No files yet" sub="What the agent remembers is also laid out as a folder of files it can list, read and search. They appear once something is remembered." />;
   return (
     <div>
-      <div class="muted" style={{ fontSize: 12.5, padding: "var(--sp-2) 0 var(--sp-05)" }}>The same notes, laid out the way the agent reads them. To change one, edit it under Items.</div>
+      <div class="muted" style={{ fontSize: textPx(12.5), padding: "var(--sp-2) 0 var(--sp-05)" }}>The same notes, laid out the way the agent reads them. To change one, edit it under Items.</div>
       <ul class="mem-list" aria-label="Memory files" ref={fileList}>
         {files.map((x) => (
           <li key={x.path}>
@@ -284,7 +284,7 @@ function History({ c, commits, tidying, why, mode, onMode, open, onOpen }: { c: 
   return (
     <div>
       <div class="tasks-head" style={{ padding: "var(--sp-2) 0 var(--sp-05)" }}>
-        <span class="muted" style={{ fontSize: 12.5, flex: 1, minWidth: 0 }}>{why.line}</span>
+        <span class="muted" style={{ fontSize: textPx(12.5), flex: 1, minWidth: 0 }}>{why.line}</span>
         <Button size="sm" icon="wand" disabled={!why.can || tidying} onClick={() => void c.tidyMemory()}>{tidying ? "Tidying…" : "Tidy now"}</Button>
       </div>
       <TidySetting c={c} mode={mode} onChosen={onMode} />
@@ -446,7 +446,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   const moreViews = views.filter((v) => !v.shown && v.value !== tab);
   return (
     <Sheet title="Memory" sub="What the agent knows, and where it learned it." width={560} onClose={close} label="Agent memory">
-      {off && <div class="muted" style={{ fontSize: 12.5 }}>Memory is off in the Agent's settings, so the agent does not see these and cannot change them.</div>}
+      {off && <div class="muted" style={{ fontSize: textPx(12.5) }}>Memory is off in the Agent's settings, so the agent does not see these and cannot change them.</div>}
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <Tabs<Tab> label="Memory" value={tab} onChange={setTab} items={views.filter((v) => v.shown || v.value === tab)} />
