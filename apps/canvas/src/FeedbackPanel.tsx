@@ -379,10 +379,10 @@ export function FeedbackPanel(p: FeedbackProps) {
       {room && state.status === "loading" && <p class="chat-note"><Spinner /> Loading comments</p>}
       {roomVisible && (
         <div class="chat-log">
-          {state.status === "offline" && <p class="chat-note" role="status">You’re offline. Comments may be out of date.</p>}
+          {state.status === "offline" && <p class="chat-note" role="status">You are offline. Comments may be out of date.</p>}
           {shown.length > 0 && <p class="chat-note" role="status">
             {state.status === "offline"
-              ? `Cached comments: ${open} open, ${resolved} resolved${unconfirmed ? `, ${unconfirmed} awaiting confirmation` : ""}.`
+              ? `Saved on this device: ${open} open, ${resolved} resolved${unconfirmed ? `, ${unconfirmed} awaiting confirmation` : ""}.`
               : unconfirmed ? `${open} open, ${resolved} resolved, ${unconfirmed} awaiting confirmation`
                 : <>{open ? plural(open, "open thread") : "Every thread is resolved"}{resolved ? `, ${resolved} resolved` : ""}</>}
           </p>}

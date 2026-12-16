@@ -449,12 +449,12 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
       </div>}
       {availableDraft && <p role="status" class="chat-note">{(!chat.canWrite || matchesDraft(availableDraft)) ? (restored ? "Saved draft restored to the message box. Not sent." : "Draft saved on this device") : "Draft has unsaved changes"}</p>}
       {chat.status === "loading" && <p class="chat-note"><Spinner /> Opening the chat</p>}
-      {chat.status === "outside" && <p class="chat-note">You can read this chat once someone who edits the canvas adds you or mentions you.</p>}
+      {chat.status === "outside" && <p class="chat-note">You can read this chat once someone who edits the board adds you or mentions you.</p>}
       {chat.status === "ready" && (
         // The "New messages" button sits beside the log, not in it, so the log does not read it out as a message.
         <div class="chat-log-wrap">
           <div class="chat-log" role="log" aria-label="Messages" data-mini-region="chat/messages" data-mini-region-label="Chat messages">
-            {!chat.items.length && <p class="chat-note">No messages yet. Say something to the people on this canvas.</p>}
+            {!chat.items.length && <p class="chat-note">No messages yet. Say something to the people on this board.</p>}
             <ol ref={list} class="mini-scroll-fade" onScroll={(e) => updateFollowing(e.currentTarget)}
               onWheel={readerScrolls} onPointerDown={readerScrolls} onTouchStart={readerScrolls} onKeyDown={readerScrolls}>
               {chat.items.filter(m => !m.pending || !chat.refusals.some(row => row.clientId === m.clientId)).map((m) => {

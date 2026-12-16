@@ -198,7 +198,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
         )}
         {clips !== undefined && !p.readOnly && (
           <Section title="Frame">
-            <div class="review-clip" title="Clipped, what reaches past the frame's edge is not drawn and cannot be clicked on the board. It is still listed in Layers.">
+            <div class="review-clip" title="When clipped, what reaches past the frame's edge is not drawn and cannot be clicked on the board. It is still listed in Layers.">
               <Segmented label={clips === "mixed" ? "Contents, mixed" : "Contents"} items={CLIP_CHOICES} value={clips}
                 onChange={(choice) => { if (canCommit() && choice !== "mixed") { setProblem(null); p.onWrite(clipOps(p.doc, p.selection, choice === "on")); } }} />
             </div>
@@ -531,7 +531,7 @@ function PinnedComments(p: ReviewPanelProps & {
     <Section title="Comments here">
       <ErrorNote error={problem} />
       {busy && <p class="chat-note" role="status">Waiting for confirmation of your comment…</p>}
-      {status === "offline" && <p class="chat-note" role="status">You’re offline. Comments may be out of date.</p>}
+      {status === "offline" && <p class="chat-note" role="status">You are offline. Comments may be out of date.</p>}
       {p.threads.length > 0
         ? <p class="chat-note" role="status">{unconfirmed ? `${open} open, ${unconfirmed} awaiting confirmation` : open ? plural(open, "open thread") : "Every thread here is resolved"}</p>
         : status !== "offline" && <p class="chat-note">No comments pinned to this {p.kind.toLowerCase()} yet.</p>}

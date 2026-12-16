@@ -44,7 +44,7 @@ import { ExportMenu } from "./ExportMenu";
 import { COLLAB_LIMITS } from "@mini/types";
 import { alsoOnLine, surfaceTargets } from "@mini/types/oneSurface";
 import { CANVAS_APP, NOTES_APP, openLabel } from "./surface";
-import { prefersLessMotion, revealLayerRow } from "./deleteNotice";
+import { revealLayerRow } from "./deleteNotice";
 import { PANE_EXIT_MS, leavingProps, useLeaving } from "./useLeaving";
 import { BoardOverview, type OverviewApi } from "./Overview";
 import { ColourBar } from "./ColourBar";
@@ -239,7 +239,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   } = p;
   const unavailable = rs.status === "closed" || rs.status === "access-removed";
   // The Layers pane slides out when closed; a canvas that has gone away takes it at once, and so does less motion.
-  const layersPane = useLeaving(!unavailable && layersOpen, unavailable || prefersLessMotion() ? 0 : PANE_EXIT_MS);
+  const layersPane = useLeaving(!unavailable && layersOpen, unavailable || reducedMotion() ? 0 : PANE_EXIT_MS);
   const closeLayers = (e: MouseEvent | KeyboardEvent) => {
     const button = e.currentTarget as HTMLElement;
     const focused = button.contains(button.ownerDocument.activeElement);
@@ -732,7 +732,7 @@ function LayersList({
   const opened = useRef(false);
   const selKey = selection.join("\n");
   useEffect(() => {
-    if (picked.current === null) revealLayerRow(layersRef.current, selection.at(-1), prefersLessMotion(), opened.current);
+    if (picked.current === null) revealLayerRow(layersRef.current, selection.at(-1), reducedMotion(), opened.current);
     picked.current = null;
     opened.current = true;
   }, [selKey, layersRef]);

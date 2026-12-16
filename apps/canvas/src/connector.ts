@@ -41,13 +41,6 @@ export function sideAnchor(m: Mat, w: number, h: number, side: Side): Anchor {
 
 const dist2 = (a: Pt, b: Pt) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
 
-/** The side of a box whose middle is nearest a canvas point. */
-export function nearestSide(m: Mat, w: number, h: number, p: Pt): Side {
-  let best: Side = "top", d = Infinity;
-  for (const s of SIDES) { const q = dist2(sideAnchor(m, w, h, s).p, p); if (q < d) { d = q; best = s; } }
-  return best;
-}
-
 function candidates(e: End, boxAt: BoxAt, space: Mat): Anchor[] | null {
   if (!attached(e)) return [{ p: apply(space, e), side: null, dir: null }];
   const b = boxAt(e.shape);

@@ -169,8 +169,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .wk-field legend { padding: 0; margin-bottom: var(--sp-1); }
 .canvas-app .wk-field input, .canvas-app .wk-field textarea, .canvas-app .wk-field select { width: 100%; box-sizing: border-box; font: inherit; font-size: var(--field-fs); }
 .canvas-app .wk-field :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.canvas-app .wk-choice { display: flex; align-items: flex-start; gap: var(--sp-15); }
-.canvas-app .wk-choice input { width: auto; }
 .canvas-app .wk-row { display: grid; grid-template-columns: 1fr; gap: var(--sp-1); padding-bottom: var(--sp-15); border-bottom: 1px dashed var(--hair); }
 .canvas-app .wk-facilitate { display: flex; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--hair); }
 
@@ -364,11 +362,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .canvas-app .layers-pane[data-leaving] { animation: none; visibility: hidden; }
   .canvas-app .hint.first-run { animation: none; }
   .canvas-app .hint.first-run[data-leaving] { animation: none; visibility: hidden; }
-  .canvas-app .hint, .canvas-app .toast-wrap, .canvas-app .layers-pane, .canvas-app .chat, .canvas-app .chat-msg { animation: none; }
+  .canvas-app .hint, .canvas-app .toast-wrap, .canvas-app .chat, .canvas-app .chat-msg, .canvas-app .colour-bar { animation: none; }
   .canvas-app .layers button { transition: none; }
   .canvas-app .layers button.layer-flash { animation: none; }
   .canvas-app .text-edit { animation: none; }
-  .canvas-app .colour-bar { animation: none; }
   .canvas-app .canvas-overview { transition: none; }
   .canvas-app .canvas-present-counter { transition: none; }
   .canvas-app .zoom-readout::after { transition: none; }

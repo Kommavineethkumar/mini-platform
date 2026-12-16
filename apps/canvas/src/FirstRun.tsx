@@ -39,7 +39,7 @@ export function FirstRunCard({ show, tools, menuShortcut }: { show: boolean; too
   return (
     <div class="hint first-run" data-leaving={show ? undefined : ""} aria-hidden={show ? undefined : "true"}>
       <p class="first-run-title">Start your board</p>
-      <p class="first-run-step">Pick a tool and drag on the canvas to draw.</p>
+      <p class="first-run-step">Pick a tool and drag on the board to draw.</p>
       <p class="first-run-keys">
         {keys.map((k, i) => (
           <Fragment key={k.label}>

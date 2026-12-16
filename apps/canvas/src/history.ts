@@ -161,13 +161,6 @@ export function deltaOf(from: Doc, to: Doc): Delta {
 }
 export const emptyDelta = (d: Delta): boolean => d.del.length === 0 && Object.keys(d.set).length === 0;
 
-export function applyDelta(doc: Doc, d: Delta): Doc {
-  const next = new Map(doc);
-  for (const id of d.del) next.delete(id);
-  for (const [id, s] of Object.entries(d.set)) next.set(id as ShapeId, s);
-  return next;
-}
-
 /** One delta that does what `first` then `then` do. */
 export function compose(first: Delta, then: Delta): Delta {
   const set: Record<string, Shape> = {};

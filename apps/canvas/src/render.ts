@@ -7,7 +7,7 @@ import { isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, typ
 import { HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, partLine } from "./motion";
 import type { Guide } from "./snap";
 import { HEX_INSET, boxed, handlePoints, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
-import { FRAME_LABEL, LINE, TEXT_SIZE, wrapLines } from "./textLayout";
+import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, wrapLines } from "./textLayout";
 import type { Handle, Viewport } from "./tools";
 import { isTranslation, type Mat, type Pt } from "./transform";
 
@@ -174,7 +174,7 @@ function path(g: CanvasRenderingContext2D, kind: BoxKind, r: Rect) {
 
 /** Text in the middle of a shape, wrapped to its width less a margin, cut off at its box. */
 function label(g: CanvasRenderingContext2D, text: string, box: Rect, pal: Palette) {
-  const pad = Math.min(12, box.w / 8), lines = layout(g, text, Math.max(1, box.w - pad * 2)), step = TEXT_SIZE * LINE;
+  const pad = labelPad(box.w), lines = layout(g, text, Math.max(1, box.w - pad * 2)), step = TEXT_SIZE * LINE;
   g.save();
   g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
   g.fillStyle = pal.ink; g.textAlign = "center"; g.textBaseline = "middle";

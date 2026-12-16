@@ -2796,7 +2796,7 @@ describe("Canvas chat", () => {
     await mount(teamScope("viewer"));
     await tick(40);
     await click(await chatButton());
-    expect(host.querySelector(".chat")?.textContent).toContain("You can read this chat once someone who edits the canvas adds you or mentions you.");
+    expect(host.querySelector(".chat")?.textContent).toContain("You can read this chat once someone who edits the board adds you or mentions you.");
     expect(composer()).toBeNull();
   });
 
@@ -6296,12 +6296,12 @@ describe("Comments on frames", () => {
     const relay = net.room(FEEDBACK_ROOM);
     const before = relay.log.length;
     await act(() => relay.status("offline"));
-    expect(host.textContent).toContain("Cached comments: 0 open, 1 resolved.");
+    expect(host.textContent).toContain("Saved on this device: 0 open, 1 resolved.");
     expect(host.textContent).not.toContain("Every thread is resolved");
     expect(shownThreads()[0]?.textContent).toContain("Review font size");
     await act(() => relay.status("live"));
     expect(host.textContent).toContain("Every thread is resolved");
-    expect(host.textContent).not.toContain("Cached comments:");
+    expect(host.textContent).not.toContain("Saved on this device:");
     expect(relay.log).toHaveLength(before);
   });
 
@@ -6317,8 +6317,8 @@ describe("Comments on frames", () => {
     const relay = net.room(FEEDBACK_ROOM);
     const before = relay.log.length;
     await act(() => relay.status("offline"));
-    expect(host.textContent).toContain("You’re offline. Comments may be out of date.");
-    expect(host.textContent).toContain("Cached comments: 1 open, 0 resolved.");
+    expect(host.textContent).toContain("You are offline. Comments may be out of date.");
+    expect(host.textContent).toContain("Saved on this device: 1 open, 0 resolved.");
     expect(shownThreads()[0]?.textContent).toContain("Review font size");
     expect(button("Resolve")?.disabled).toBe(true);
     await click(button("Resolve"));
