@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.20.0",
+  "version": "1.21.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -95,6 +95,12 @@
         "pane",
         "full-page"
       ],
+      "default": "full-page"
+    },
+    {
+      "id": "spend",
+      "title": "Spending",
+      "slots": ["full-page", "pane"],
       "default": "full-page"
     },
     {

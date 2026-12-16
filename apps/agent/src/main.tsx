@@ -136,6 +136,13 @@ async function boot() {
     await c.load();
     return;
   }
+  if (view === "spend") {
+    // Spending on its own route: the same page the chat header's More… opens.
+    await c.loadModels().catch(() => undefined);
+    const { SpendPage } = await import("./ui/Spend");
+    render(<div class="ag-main" style={{ height: "100%" }}><SpendPage c={c} /></div>, root);
+    return;
+  }
   if (view === "background-ai") {
     const { BackgroundSettingsPage } = await import("./ui/BackgroundAi");
     render(<BackgroundSettingsPage c={c} />, root);

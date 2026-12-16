@@ -482,6 +482,8 @@ export function checkpointRefs(checkpoints: readonly RunCheckpoint[] | undefined
 }
 
 const MAX_INDEX = 500;
+/** How many runs the run list keeps (the newest). The spend overview says so when the list is this long. */
+export const MAX_LISTED_RUNS = MAX_INDEX;
 type RecoveryChat = { id: string; runId: string };
 
 function recoveryChat(c: Pick<ConversationSummary, "id" | "lastRunId" | "lastStatus">): RecoveryChat | undefined {
@@ -694,6 +696,8 @@ export function runSummary(r: Run): RunSummary {
     ...(r.parentRunId ? { parentRunId: r.parentRunId } : {}),
     ...(r.interactionMode && r.interactionMode !== "act" ? { interactionMode: r.interactionMode } : {}),
     ...(r.model ? { model: r.model } : {}),
+    // What the run has cost so far, for the spend overview (core/spend.ts). Absent when none was recorded: never zero.
+    ...(r.cost ? { cost: { usd: r.cost.usd, unpriced: !!r.cost.unpriced } } : {}),
     ...(r.dryRun ? { dryRun: true } : {}),
     ...(r.triggerSource ? { triggerSource: r.triggerSource } : {}),
     ...(r.error ? { error: r.error.slice(0, 500) } : {}),
