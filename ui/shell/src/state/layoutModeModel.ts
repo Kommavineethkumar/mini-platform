@@ -37,6 +37,6 @@ export function surfaceAppFor<A extends AppLike>(mode: LayoutMode, apps: readonl
     terminal: (a) => tail(a.id) === "terminal" || a.manifest.category === "terminal",
   };
   const test = want[mode];
-  // An exact id match ("…browser") beats a category match ("browser-chromium" engine packs and the like).
+  // An exact id match ("…browser") beats a category match (the Chromium engine pack, `dev.mini.engine.chromium`, and the like).
   return on.find((a) => tail(a.id) === ({ browser: "browser", harness: "agent", ide: "editor", terminal: "terminal" } as const)[mode]) ?? on.find(test) ?? null;
 }
