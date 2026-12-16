@@ -1269,7 +1269,7 @@ it("keeps the reader on a newer page when the review passage finishes preparing"
 it.each(["second", "missing", "duplicate"] as const)("continues a named same-page Portal note into Reader (%s)", async (answer) => {
   Object.assign(fx.context, { account: "acct_fixture", workspace: "acct_fixture/ws_fixture", org: "org_fixture", project: "prj_fixture" });
   const mk = (id: string, name: string, body: string): Note => ({
-    ...sourceNote, id, body, author: { id: "author_" + id, name },
+    ...sourceNote, id, body, author: { id: `author_${id}`, name },
     reference: { ...sourceNote.reference, commentId: id },
   });
   const firstNote = mk("note_1", "Nia", "Check the chart captions");
@@ -1281,7 +1281,7 @@ it.each(["second", "missing", "duplicate"] as const)("continues a named same-pag
     expect(account).toBe("acct_fixture"); expect(method).toBe("GET");
     if (path === "/document-reviews/review") return current;
     if (path === "/document-reviews/review/revisions/1?pdf=1") return reviewed;
-    throw new Error("Unexpected Reader operation: " + path);
+    throw new Error(`Unexpected Reader operation: ${path}`);
   });
   const boot = { intent: "open.review", data: { review: { reviewId: "review", revision: 1, page: 1 } }, from: "dev.mini.portal" };
   const { shell } = await bootDelivery(boot);
@@ -1350,13 +1350,13 @@ it.each(["second", "missing", "duplicate"] as const)("continues a named same-pag
 
 it("uses the complete Portal comment ID or falls back to the ordinary PDF without a note cue", () => {
   const pdf = { reviewId: "review", revision: 1, page: 1 };
-  const legacy = "drc_" + "a".repeat(32);
-  const keyed = "drc_r_" + "b".repeat(64);
+  const legacy = `drc_${"a".repeat(32)}`;
+  const keyed = `drc_r_${"b".repeat(64)}`;
   const max = "x".repeat(80);
   for (const commentId of [legacy, keyed, max]) {
     expect(reviewTarget({ data: { review: { ...pdf, commentId } } })).toEqual({ ...pdf, commentId });
   }
-  for (const commentId of [max + "x", "", " " + legacy, legacy + " ", "not/an/id", 123]) {
+  for (const commentId of [`${max}x`, "", ` ${legacy}`, `${legacy} `, "not/an/id", 123]) {
     expect(reviewTarget({ data: { review: { ...pdf, commentId } } })).toEqual(pdf);
   }
 });

@@ -65,7 +65,7 @@ afterEach(() => {
 });
 
 const btn = (id: string) => root.querySelector(`.sidebar .app-btn[data-app-id="${id}"]`) as HTMLElement;
-const ptr = (el: EventTarget, type: string, x: number, y = 200) => act(() => { el.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerId: 1, button: 0 })); });
+const ptr = (el: EventTarget, type: string, x: number, y = 200, pointerId = 1) => act(() => { el.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerId, button: 0 })); });
 /** The app at `i` in `apps`, as the sidebar button that opens it passes it. */
 const appAt = (i: number) => apps.value[i] as ShellApp;
 const cols = () => columns(layout.value).map((c) => c.appId);
@@ -151,6 +151,52 @@ describe("icon onto icon", () => {
     expect(pairTarget.value).toBeNull();
     release();
     expect(layout.value).toBe(before);
+  });
+
+  it("keeps the gesture until the pointer that started it releases", () => {
+    labPair.value = true;
+    mount({ mode: 1, items: [item("c")] } as ShellLayout);
+    holdOver("a", "b");
+    under = btn("c");
+    ptr(btn("b"), "pointerdown", 40, 180, 2);
+    ptr(window, "pointermove", 45, 250, 2);
+    ptr(window, "pointercancel", 45, 250, 2);
+    ptr(window, "pointerup", 45, 250, 2);
+    const wasStillDragging = pairTarget.value;
+    const wasStillSolo = layout.value.mode;
+    under = btn("b");
+    release();
+    expect(wasStillDragging).toBe("b");
+    expect(wasStillSolo).toBe(1);
+    expect(visible()).toEqual(["a", "b"]);
+  });
+
+  it("does not open the last highlighted pair if the pointer releases off it", () => {
+    labPair.value = true;
+    mount({ mode: 1, items: [item("c")] } as ShellLayout);
+    holdOver("a", "b");
+    const before = layout.value;
+    under = null;
+    release();
+    clickAfter("a");
+    expect(layout.value).toBe(before);
+    expect(pairTarget.value).toBeNull();
+    expect(pair.value).toBeNull();
+  });
+
+  it("clears the drag when the window loses focus and accepts the next one", () => {
+    labPair.value = true;
+    mount({ mode: 1, items: [item("c")] } as ShellLayout);
+    holdOver("a", "b");
+    act(() => { window.dispatchEvent(new Event("blur")); });
+    const targetAfterBlur = pairTarget.value;
+    release();
+    const modeAfterRelease = layout.value.mode;
+    holdOver("a", "b");
+    release();
+    expect(targetAfterBlur).toBeNull();
+    expect(modeAfterRelease).toBe(1);
+    expect(visible()).toEqual(["a", "b"]);
   });
 
   it("refuses an app that cannot be a column", () => {

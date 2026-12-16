@@ -49,6 +49,7 @@ let stored: Stored = { current: "file", moves: {} };
 let ws: string | null = null;
 /** The file picked for the bookmarks box, held until the press and never stored. */
 let pendingHtml: string | null = null;
+let previewVisit: symbol | null = null;
 
 function persist(home: string, s: Stored) {
   try { local?.setItem(KEY + home, JSON.stringify(s)); } catch { /* full or blocked: the move still works this visit */ }
@@ -83,12 +84,19 @@ function restore(id: SourceId): Move {
   return forgetPicked(fromStored(stored.moves[id], currentReaders()) ?? newMove(id, currentReaders()));
 }
 
-/** Load the move for the active workspace, against what Mini can read now. Call when the page opens. */
-export function openMoving(): void {
+/** Load the move for the active workspace and return the cleanup for this visit’s file preview. */
+export function openMoving(): () => void {
+  const visit = Symbol();
+  previewVisit = visit;
   ws = activeWorkspaceId.peek();
   stored = readStored(ws);
   pendingHtml = null;
   move.value = restore(stored.current);
+  return () => {
+    if (previewVisit !== visit) return;
+    previewVisit = null;
+    pendingHtml = null;
+  };
 }
 
 /** Switch the old browser. Each source keeps its own boxes; nothing switches while a box is moving. */
@@ -136,13 +144,14 @@ async function invoke(action: string, input: Record<string, unknown>): Promise<{
 
 /** The person picked a bookmarks file: read it here, ask the Browser what would move, and count the box. Nothing moves. */
 export async function pickBookmarksFile(file: File): Promise<void> {
-  if (movingBusy.peek()) return;
+  const visit = previewVisit;
+  if (!visit || movingBusy.peek()) return;
   const m = move.peek();
   const b = boxOf(m, "bookmarks");
   if (!b || b.state !== "packed" || !b.available) return;
   const home = ws;
-  // A result that arrives after the person changed workspace is dropped: it is not that workspace's file.
-  const here = () => ws === home;
+  // The same workspace can be reopened while a read or dry run waits. Drop results from the previous visit.
+  const here = () => previewVisit === visit && activeWorkspaceId.peek() === home;
   movingBusy.value = true;
   try {
     // Size is checked before the file is read, so a huge file is never loaded into memory.
@@ -228,5 +237,5 @@ export async function undoMoved(kind: BoxKind): Promise<void> {
 
 /** Test hook. */
 export function __resetMovingForTests(): void {
-  ws = null; stored = { current: "file", moves: {} }; pendingHtml = null; movingBusy.value = false; move.value = newMove("file");
+  previewVisit = null; ws = null; stored = { current: "file", moves: {} }; pendingHtml = null; movingBusy.value = false; move.value = newMove("file");
 }
