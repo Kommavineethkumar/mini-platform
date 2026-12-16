@@ -44,7 +44,7 @@ import { playbookRunOptions } from "../core/playbook-run";
 import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview } from "../core/resilience";
 import type { PreparedPlaybookRun } from "../core/playbooks";
 import { MAX_ATTACHMENTS, MAX_PREFILL, hasLaunch, mergeAttachments, parseAgentsLaunch, parseLaunch, stricterMode, type Launch } from "../core/launch";
-import { fileMatchesFrom, fileNameOf, fileSearchQuery, fileSearchSource, openTabsFrom, pdfAttachText, pdfSource, tabReadError, tabReadErrors, tabReadRetryable, tabText, PAGE_SUMMARY_PROMPT, type FileMatch, type OpenTab, type TabFailure } from "./composerAdd";
+import { fileMatchesFrom, fileNameOf, fileSearchQuery, fileSearchSource, openTabsFrom, openPdfError, openPdfName, pdfAttachText, pdfSource, tabReadError, tabReadErrors, tabReadRetryable, tabText, PAGE_SUMMARY_PROMPT, type FileMatch, type OpenTab, type TabFailure } from "./composerAdd";
 import { keptMemoryParam, notesMemoryView } from "../core/kept";
 import { claimCrossing } from "../core/customs-arrival";
 import { CABLE_SOURCE, cableText } from "../core/cable";
@@ -1529,13 +1529,16 @@ export class Controller {
     const out: AttachSource[] = [];
     const find = (re: RegExp) => this.state.actions.filter((a) => re.test(a.id) && a.sideEffect === "none").sort((a, b) => b.id.localeCompare(a.id))[0];
     const page = find(/^browser\.read\.v\d+$/);
-    if (page) out.push({ kind: "page", label: "This page", icon: "doc", action: page.id });
+    if (page) out.push({ kind: "page", label: "This page", icon: "doc", action: page.id, hint: "The page you have open" });
     const term = find(/^terminal\.(output|read|buffer|last)[a-z_]*\.v\d+$/);
-    if (term) out.push({ kind: "terminal", label: "Terminal output", icon: "term", action: term.id });
+    if (term) out.push({ kind: "terminal", label: "Terminal output", icon: "term", action: term.id, hint: "What the terminal last printed" });
     const file = find(/^(files|editor|fs)\.(read|open)[a-z_]*\.v\d+$/);
-    if (file) out.push({ kind: "file", label: "File", icon: "file", action: file.id, needsPath: true });
+    if (file) out.push({ kind: "file", label: "File", icon: "file", action: file.id, needsPath: true, hint: "A file by name or path" });
     const shot = find(/^browser\.screenshot\.v\d+$/);
-    if (shot) out.push({ kind: "image", label: "Browser screenshot", icon: "window", action: shot.id });
+    if (shot) out.push({ kind: "image", label: "Browser screenshot", icon: "window", action: shot.id, hint: "A picture of the page you have open" });
+    // Always offered when the Reader can answer: finding out whether a PDF is open would start the Reader and might ask for approval.
+    const pdf = pdfSource(this.state.actions);
+    if (pdf) out.push({ kind: "file", label: "PDF in Reader", icon: "doc", action: pdf, openPdf: true, hint: "The PDF you have open" });
     return out;
   }
 
@@ -1627,6 +1630,7 @@ export class Controller {
    * person's tab applies. Its failures are told in plain words, never the Browser's message.
    */
   async attach(src: AttachSource, path?: string, tab?: { id: string; title: string }) {
+    if (src.openPdf) return this.attachOpenPdf(src);
     const pages = this.state.attachments.filter((a) => a.kind === "page");
     if (tab && pages.length >= MAX_ATTACHMENTS && !pages.some((a) => a.refId === tab.id)) {
       this.set({ error: `A message can carry up to ${MAX_ATTACHMENTS} pages.` });
@@ -1689,6 +1693,36 @@ export class Controller {
       else error = `Could not attach ${src.label.toLowerCase()}: ${errMessage(e)}`;
     } finally {
       read.finish(error, failure);
+    }
+  }
+
+  /**
+   * The PDF the Reader has open, as a chip named after the file: its text action is called with no path (it answers for
+   * the open document) and a page budget, and the pages are headed and closed like a typed .pdf path. The Reader's
+   * messages are written for the model, so each problem is told in `openPdfError`'s words.
+   */
+  private async attachOpenPdf(src: AttachSource) {
+    const action = pdfSource(this.state.actions) ?? src.action;
+    const read = this.startAttachmentRead(src.kind);
+    let error: string | undefined;
+    try {
+      const res = await this.mini.invoke(action, { maxChars: ATTACH_MAX_CHARS - 4_000 });
+      if (!read.current()) return;
+      if (res.status !== "ok") {
+        error = openPdfError(res.status, res.status === "denied" ? res.error.message : undefined);
+        return;
+      }
+      const body = pdfAttachText(res.output, ATTACH_MAX_CHARS);
+      if (!body) {
+        error = openPdfError("denied", "no selectable text");
+        return;
+      }
+      const name = openPdfName(res.output);
+      this.set({ attachments: [...this.state.attachments.filter((x) => !(x.kind === "file" && x.label === name)), { kind: "file", label: name, text: body, untrusted: true }] });
+    } catch {
+      error = openPdfError("failed");
+    } finally {
+      read.finish(error);
     }
   }
 

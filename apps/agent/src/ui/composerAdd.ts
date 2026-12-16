@@ -223,6 +223,37 @@ export function pdfSource(actions: readonly { id: string; appId?: string; sideEf
 }
 
 /**
+ * What to call the chip for the PDF the Reader has open: its file name, else the last part of its path, else its title,
+ * else "PDF". Cleaned like a page title (one line, no control or direction marks, at most 60 characters).
+ */
+export function openPdfName(output: unknown): string {
+  const o = typeof output === "object" && output ? (output as Record<string, unknown>) : {};
+  const fromPath = typeof o.path === "string" ? fileNameOf(o.path) : "";
+  for (const v of [o.name, fromPath, o.title]) {
+    const t = tabText(v, 60);
+    if (t) return t;
+  }
+  return "PDF";
+}
+
+/**
+ * One plain sentence for a PDF that could not be read from the Reader's open document. The Reader's own messages are
+ * written for the model (they name actions and arguments), so they are matched, never shown; anything not known
+ * gets the generic line. `status` is the host's answer ("pending", "denied") or "failed" for a call that threw.
+ */
+export function openPdfError(status: string, message?: string): string {
+  if (status === "pending") return "Waiting for your approval to read the PDF in the Reader.";
+  const m = message ?? "";
+  if (/no pdf is open/i.test(m)) return "No PDF is open. Open one in the Reader, then try again.";
+  if (/selectable text|scanned/i.test(m)) return "This PDF is a scan, so there is no text to add.";
+  if (/password/i.test(m)) return "This PDF is protected with a password. Unlock it in the Reader first.";
+  if (/prepare the text/i.test(m)) return "The Reader couldn't read the words in this PDF.";
+  if (/changed while/i.test(m)) return "The open PDF changed while it was being read. Try again.";
+  if (status === "denied" && /\b(approv|not allowed|permission|denied it)/i.test(m)) return "Reading the PDF wasn't allowed.";
+  return "The PDF couldn't be read. Try again.";
+}
+
+/**
  * The chip text for what `reader.text.vN` answered: each page under a "[Page N]" heading, never longer than `max`.
  * The Reader budgets only the page text, so the headings and the closing note are made room for here, and a page
  * that does not fit is left out whole. Whenever text was left out, the last line says where it stops; that line is

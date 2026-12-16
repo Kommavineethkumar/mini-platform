@@ -84,7 +84,11 @@ export interface AttachSource {
   label: string;
   icon: string;
   action: string;
+  /** The plain line shown under the row's name: what it will take, never an action id. */
+  hint: string;
   needsPath?: boolean;
+  /** Reads the PDF the Reader has open, with no path to give. */
+  openPdf?: boolean;
 }
 
 /**

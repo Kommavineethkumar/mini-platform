@@ -27,7 +27,7 @@ import { HeroOrb } from "./DitherBackdrop";
 import { chatFile, chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
 import { EFFORT_INFO, effortFor } from "./effort";
 import { PICKER_ACCEPT, dragHasFiles, imageFiles, imageSrc } from "./images";
-import { OFFICE_ACCEPT, OFFICE_ATTACH, officeFiles } from "./officeText";
+import { OFFICE_ACCEPT, OFFICE_ATTACH, droppedPdf, officeFiles } from "./officeText";
 import { lazyModule } from "./lazy";
 import { RunSummaryCard } from "./RunSummaryCard";
 import { ContextStrip, DictateButton, Listening, NowStrip, ToolChips, useDictation, useShades } from "./Shades";
@@ -653,7 +653,7 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
             {view === "context" && (
               <>
                 {back}
-                {context.map((src) => row(src.icon, src.label, src.action, () => { void c.attach(src); close(); }))}
+                {context.map((src) => row(src.icon, src.label, src.hint, () => { void c.attach(src); close(); }))}
                 {onInsert && (
                   <>
                     {row("agent", "Mention a bot or skill", "Type @ to hand the message to a bot, or attach a skill or memory", () => { close(); onInsert("@"); })}
@@ -666,7 +666,7 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
               <>
                 {back}
                 {row("upload", "Image or screenshot…", "PNG, JPEG, HEIC, WebP or GIF; or paste or drop one", () => { close(); onPickImages(); })}
-                {shots.map((src) => row(src.icon, src.label, src.action, () => { void c.attach(src); close(); }))}
+                {shots.map((src) => row(src.icon, src.label, src.hint, () => { void c.attach(src); close(); }))}
               </>
             )}
           </div>
@@ -1509,7 +1509,10 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       const pics = imageFiles(e.dataTransfer), docs = officeFiles(e.dataTransfer);
       if (pics.length) live.current.takeImages(pics, "Dropped image");
       if (docs.length) live.current.takeDocuments(docs);
-      if (!pics.length && !docs.length) live.current.c.set?.({ error: OFFICE_ATTACH.refused });
+      if (!pics.length && !docs.length) {
+        const pdf = droppedPdf(e.dataTransfer) && live.current.c.attachSources?.().some((x) => x.openPdf);
+        live.current.c.set?.({ error: pdf ? OFFICE_ATTACH.pdfDropped : OFFICE_ATTACH.refused });
+      }
     };
     const on: [string, (e: DragEvent) => void][] = [["dragenter", enter], ["dragover", over], ["dragleave", leave], ["drop", drop]];
     for (const [name, fn] of on) el.addEventListener(name, fn as EventListener);
