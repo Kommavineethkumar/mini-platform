@@ -101,6 +101,90 @@ export function accountStatus(status: string): { label: string; kind: "ok" | "wa
   }
 }
 
+// ---------------------------------------------------------------- change password, sign out everywhere else
+// `POST /me/password` and `POST /me/sessions/revoke-others` on the account's portal (docs/PORTAL_API.md § Auth and me).
+
+/** The account Mini signs in to by itself (`PERSONAL_ACCOUNT_ID`, crates/mini-store): its password is Mini's, kept in the vault. */
+const PERSONAL_ACCOUNT_ID = "acct_personal";
+
+/** Whether the person can change this account's password or end its other sessions from here: signed in, and not Mini's own account. */
+export const canChangeSessions = (a: { id: string; status?: string }): boolean =>
+  a.id !== PERSONAL_ACCOUNT_ID && a.status !== "signed_out" && a.status !== "pending_approval";
+
+export interface PasswordForm { current: string; next: string; again: string }
+
+/** The portal's own rule (at least 8 characters, at most 256 bytes), checked before anything is sent. */
+export function validatePasswordChange(f: PasswordForm): Partial<Record<keyof PasswordForm, string>> {
+  const e: Partial<Record<keyof PasswordForm, string>> = {};
+  if (!f.current) e.current = "Enter your current password.";
+  if ([...f.next].length < 8) e.next = "Use at least 8 characters.";
+  else if (new TextEncoder().encode(f.next).length > 256) e.next = "Use 256 characters or fewer.";
+  else if (f.current && f.next === f.current) e.next = "Choose a new password that is different from the current one.";
+  else if (f.again !== f.next) e.again = "The two new passwords do not match.";
+  return e;
+}
+
+/** Body for `POST /me/password`. */
+export const passwordBody = (f: PasswordForm) => ({ currentPassword: f.current, newPassword: f.next });
+
+const places = (n: number): string => `${n} other ${n === 1 ? "place" : "places"}`;
+
+/** Toast after signing out everywhere else; `n` is how many sessions the portal ended. */
+export const signedOutElsewhereText = (n: number | undefined): string =>
+  typeof n !== "number" ? "Signed out everywhere else." : n === 0 ? "You were not signed in anywhere else." : `Signed out in ${places(n)}.`;
+
+/** Toast after a password change. */
+export const passwordDoneText = (n: number | undefined): string => (typeof n === "number" && n > 0 ? `Password changed. Signed out in ${places(n)}.` : "Password changed.");
+
+interface Refusal { code?: unknown; message?: unknown; detail?: unknown }
+const refusalOf = (e: unknown): Refusal | undefined => (e && typeof e === "object" && typeof (e as Refusal).code === "string" ? (e as Refusal) : undefined);
+const detailOf = (r: Refusal): { code?: unknown; retryAfterSec?: unknown; retryAfterMs?: unknown } => (r.detail && typeof r.detail === "object" ? r.detail : {});
+function waitText(r: Refusal): string {
+  const d = detailOf(r);
+  const secs = typeof d.retryAfterSec === "number" ? d.retryAfterSec : typeof d.retryAfterMs === "number" ? Math.ceil(d.retryAfterMs / 1000) : 0;
+  if (secs <= 0) return "Wait a little";
+  const mins = Math.ceil(secs / 60);
+  return secs < 60 ? `Wait ${secs} ${secs === 1 ? "second" : "seconds"}` : `Wait ${mins} ${mins === 1 ? "minute" : "minutes"}`;
+}
+
+/**
+ * Why a password change did not go through, in plain words, and the field to look at. A refusal from the portal changed
+ * nothing and says so. An answer that never arrived is different: the portal may have made the change, and the text says that.
+ */
+export function passwordChangeError(e: unknown): { message: string; field?: "current" | "next" } {
+  const unchanged = "Your password was not changed.";
+  const r = refusalOf(e);
+  if (!r || r.code === "upstream_error" || r.code === "timeout" || r.code === "internal")
+    return { message: "Mini could not reach the portal, so it cannot tell whether the password changed. Try again. If your current password is then refused, the new one is already in place." };
+  const d = detailOf(r);
+  const said = typeof r.message === "string" ? r.message : "";
+  if (d.code === "wrong_password") return { message: `The current password is not right. ${unchanged}`, field: "current" };
+  if (d.code === "same_password") return { message: `Choose a new password that is different from the current one. ${unchanged}`, field: "next" };
+  if (d.code === "no_local_password") return { message: "This account signs in through your organisation, so it has no password to change here." };
+  if (d.code === "device_pending") return { message: `This computer is waiting for approval by an administrator. ${unchanged}` };
+  switch (r.code) {
+    case "rate_limited": return { message: `Too many attempts. ${waitText(r)}, then try again. ${unchanged}` };
+    case "unauthenticated": return { message: `This computer is signed out of the portal. ${unchanged} Sign in to the portal again, then change it.` };
+    case "invalid_input": return { message: `${said || "The portal did not accept the new password."} ${unchanged}`, field: "next" };
+    case "not_found": return { message: `This portal cannot change a password from here yet. ${unchanged}` };
+    default: return { message: `${said || "The portal refused."} ${unchanged}` };
+  }
+}
+
+/** Why "Sign out everywhere else" did not go through. */
+export function signOutElsewhereError(e: unknown): string {
+  const r = refusalOf(e);
+  if (!r || r.code === "upstream_error" || r.code === "timeout" || r.code === "internal")
+    return "Mini could not reach the portal, so it cannot tell whether the other places were signed out. Try again.";
+  if (detailOf(r).code === "device_pending") return "This computer is waiting for approval by an administrator. Nothing was changed.";
+  switch (r.code) {
+    case "rate_limited": return `Too many attempts. ${waitText(r)}, then try again. Nothing was changed.`;
+    case "unauthenticated": return "This computer is signed out of the portal. Nothing was changed. Sign in to the portal again, then try again.";
+    case "not_found": return "This portal cannot sign out other places from here yet. Nothing was changed.";
+    default: return `${typeof r.message === "string" && r.message ? r.message : "The portal refused."} Nothing was changed.`;
+  }
+}
+
 // ---------------------------------------------------------------- the demo organisation (FLOWS.md SET-42)
 // `mini portal --seed-demo` builds the Acme demo org (crates/mini-portal/src/seed.rs) and prints its one-time passwords in the
 // terminal. Mini never starts it or reads those passwords: Settings › Accounts shows the command and opens the usual sign-in
