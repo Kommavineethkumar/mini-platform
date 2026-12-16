@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.moldable",
   "name": "Moldable",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -300,6 +300,9 @@
             "items": {
               "type": "object",
               "properties": {
+                "id": {
+                  "type": "string"
+                },
                 "page": {
                   "type": "string"
                 },
@@ -505,6 +508,19 @@
       "handler": "worker"
     }
   ],
+  "search": {
+    "action": "moldable.search.v1",
+    "label": "Notebook pages",
+    "fields": {
+      "id": "id",
+      "title": "page",
+      "snippet": "excerpt"
+    },
+    "open": {
+      "view": "main",
+      "param": "page"
+    }
+  },
   "provides": [
     {
       "id": "kept.items",

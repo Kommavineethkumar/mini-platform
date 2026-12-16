@@ -5,11 +5,12 @@ import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { cleanPrefs, cleanRotation, DEFAULT_PREFS, DOC_PREFIX, MAX_RECENT, PREFS_KEY, RECENT_KEY, type DocRecord, type Prefs, type Rotation } from "./core";
 import { basename, requirePdfPath } from "./policy";
-import { EMPTY_LIST, keptAbout, keptList, listsLibrary, readsLibrary } from "./kept";
+import { EMPTY_LIST, keptAbout, keptList, librarySearch, listsLibrary, readsLibrary, type LibraryHit } from "./kept";
 import { parseKeptSubject, type KeptAbout, type KeptAboutInput, type KeptList, type KeptListInput } from "@mini/sdk/kept";
 
 export type ReaderActions = {
   "reader.library.list.v1": { input: { limit?: number } | undefined; output: { documents: DocRecord[] } };
+  "reader.library.search.v1": { input: { query?: string; limit?: number } | undefined; output: { results: LibraryHit[] } };
   "reader.progress.save.v1": { input: { path: string; title?: string; page: number; pages: number; rotation?: Rotation }; output: { saved: DocRecord } };
   "reader.forget.v1": { input: { path: string }; output: { forgotten: boolean } };
   "reader.prefs.get.v1": { input: undefined; output: { prefs: Prefs } };
@@ -133,6 +134,15 @@ export default defineWorker<ReaderActions>({
     if (!listsLibrary(ctx.actor as never, ctx.task)) return { documents: [] };
     const max = limit(input?.limit, 20, MAX_RECENT);
     return { documents: await library(ctx, max) };
+  },
+
+  /**
+   * Mini's search (the manifest's `search` provider): recent PDFs by words in the title or the path. The same callers as the
+   * list above: the person typing in Mini's search, never an agent run or another app, which hear nothing.
+   */
+  async "reader.library.search.v1"(input, ctx) {
+    if (!listsLibrary(ctx.actor as never, ctx.task)) return { results: [] };
+    return librarySearch(input, await library(ctx, MAX_RECENT), docKey);
   },
 
   async "reader.progress.save.v1"(input, ctx) {

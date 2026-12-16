@@ -145,6 +145,39 @@ export function keptList(input: unknown, records: unknown[], id: (path: string) 
   return { sources: [{ ...RECENT_SOURCE, count: rows.length }], items, total: hits.length, ...(next < hits.length ? { nextCursor: String(next) } : {}) };
 }
 
+/** One recent PDF as Mini's search shows it: the path the Reader opens, the title, and where the person stopped. */
+export interface LibraryHit { path: string; title: string; where: string }
+/** Most rows `reader.library.search.v1` answers with. */
+export const SEARCH_MAX = 20;
+const SEARCH_DEFAULT = 8;
+
+/**
+ * `reader.library.search.v1` for Mini's search (the manifest's `search` provider): the recent PDFs whose title or path has
+ * every word of `query`, newest first. Only what the library already keeps (title, path, page reached), never document
+ * text. No words, no rows; the query is cut to `MAX_QUERY` characters and the answer to `SEARCH_MAX` rows.
+ */
+export function librarySearch(input: unknown, records: unknown[], id: (path: string) => string): { results: LibraryHit[] } {
+  const p = isRecord(input) ? input : {};
+  const words = (typeof p.query === "string" ? p.query.slice(0, MAX_QUERY).toLowerCase().split(/\s+/).filter(Boolean) : []).slice(0, MAX_WORDS);
+  if (!words.length) return { results: [] };
+  const limit = typeof p.limit === "number" && Number.isFinite(p.limit) ? Math.min(SEARCH_MAX, Math.max(1, Math.floor(p.limit))) : SEARCH_DEFAULT;
+  const rows: KeptItem[] = [];
+  for (const r of records) {
+    const row = recordRow(r, id);
+    if (row && !rows.some((x) => x.id === row.id)) rows.push(row);
+  }
+  rows.sort(byNewest);
+  const results: LibraryHit[] = [];
+  for (const r of rows) {
+    if (results.length >= limit) break;
+    const path = String(r.open.params?.path ?? "");
+    if (!words.every((w) => `${r.title} ${path}`.toLowerCase().includes(w))) continue;
+    const cut = path.lastIndexOf("/");
+    results.push({ path, title: r.title, where: [r.badge, cut > 0 ? plain(path.slice(0, cut), 80) : ""].filter(Boolean).join(" · ") });
+  }
+  return { results };
+}
+
 /**
  * `reader.kept.about.v1` for Notes: a document is where the person stopped reading it, when it is in the library. The path
  * is compared as the Reader stores it (workspace-relative); a leading `./` or the workspace prefix is not guessed at.

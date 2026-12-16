@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
+import manifest from "../manifest.json";
 import worker from "../src/worker";
 
 /** A fake ctx with an in-memory storage.kv and a two-file workspace. */
@@ -61,6 +62,22 @@ describe("pages", () => {
     expect((await worker["moldable.search.v1"]({ query: "welcome" }, ctx)).results[0].page).toBe("Orders");
     expect(await worker["moldable.examples.run.v1"]({ page: "Orders" }, ctx)).toMatchObject({ pass: 1, fail: 0 });
     await expect(worker["moldable.examples.run.v1"]({ page: "Nope" }, ctx)).rejects.toThrow(/No page/);
+  });
+  it("is found by Mini's search: each hit carries the page id the view opens, and the manifest declares the provider", async () => {
+    const { ctx } = fakeCtx();
+    const w = await worker["moldable.page.write.v1"]({ title: "Orders", markdown: md }, ctx);
+    const { results } = await worker["moldable.search.v1"]({ query: "orders" }, ctx);
+    expect(results[0]).toEqual({ id: w.id, page: "Orders", excerpt: "Orders" });
+    // The id is what the view takes as `{ page }` (main.tsx).
+    expect(w.id).toMatch(/^[A-Za-z0-9_-]{1,128}$/);
+    expect((manifest as { search?: unknown }).search).toEqual({ action: "moldable.search.v1", label: "Notebook pages", fields: { id: "id", title: "page", snippet: "excerpt" }, open: { view: "main", param: "page" } });
+    expect(manifest.actions.find((a) => a.id === "moldable.search.v1")).toMatchObject({ sideEffect: "none", handler: "worker" });
+  });
+  it("answers a search with a bounded list, however many pages match", async () => {
+    const { ctx } = fakeCtx();
+    for (let i = 0; i < 30; i++) await worker["moldable.page.write.v1"]({ title: `Plan ${i}`, markdown: "# x\n" }, ctx);
+    expect((await worker["moldable.search.v1"]({ query: "plan" }, ctx)).results).toHaveLength(20);
+    expect((await worker["moldable.search.v1"]({ query: "  " }, ctx)).results).toEqual([]);
   });
   it("reports a failing example and a broken script", async () => {
     const { ctx } = fakeCtx();
