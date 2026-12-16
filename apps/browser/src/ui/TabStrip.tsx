@@ -186,25 +186,29 @@ export const TabStrip = memo(function TabStrip() {
     const nextWidth = el.clientWidth || 1200;
     setScrollWindow((prev) => (prev.left === nextLeft && prev.width === nextWidth ? prev : { left: nextLeft, width: nextWidth }));
   }, [virtualized]);
+  // Asks for a tab's new name (the menu's "Rename tab…", a double-click, or F2). `keyboardOpener` is where focus returns afterwards.
+  const askRename = (id: string, keyboardOpener?: HTMLElement) => {
+    const t = currentStripTab(id);
+    if (t && !t.private && !t.agent) {
+      const opener = keyboardOpener;
+      const { account, org, workspace, project } = mini.context ?? {};
+      const returnFocus = opener && (() => {
+        const now = mini.context;
+        const here = currentStripTab(t.id);
+        const doc = opener.ownerDocument;
+        if (!here || here.private || here.agent || opener.dataset.tabId !== t.id || !stripRef.current?.contains(opener) ||
+            opener.closest("[hidden], [inert]") || now?.account !== account || now?.org !== org ||
+            now?.workspace !== workspace || now?.project !== project) return;
+        if (doc.activeElement === doc.body) opener.focus({ preventScroll: true });
+      });
+      setRenameAsk({ id: t.id, current: titleOf(t), hasName: !!t.name, returnFocus });
+    }
+  };
   const runMenuAction = (menu: StripMenu, action: string) => {
     if (!closeMenu(menu) || !currentStripTab(menu.id)) return;
     if (action === RENAME_ACTION) {
       // The name is asked for first; nothing is sent until Save.
-      const t = currentStripTab(menu.id);
-      if (t && !t.private && !t.agent) {
-        const opener = menu.keyboardOpener;
-        const { account, org, workspace, project } = mini.context ?? {};
-        const returnFocus = opener && (() => {
-          const now = mini.context;
-          const here = currentStripTab(t.id);
-          const doc = opener.ownerDocument;
-          if (!here || here.private || here.agent || opener.dataset.tabId !== t.id || !stripRef.current?.contains(opener) ||
-              opener.closest("[hidden], [inert]") || now?.account !== account || now?.org !== org ||
-              now?.workspace !== workspace || now?.project !== project) return;
-          if (doc.activeElement === doc.body) opener.focus({ preventScroll: true });
-        });
-        setRenameAsk({ id: t.id, current: titleOf(t), hasName: !!t.name, returnFocus });
-      }
+      askRename(menu.id, menu.keyboardOpener);
       return;
     }
     const from = stripRef.current;
@@ -288,7 +292,7 @@ export const TabStrip = memo(function TabStrip() {
           const t = shown[index];
           return <Fragment key={t.id}>
             {gap(index - (mounted[i - 1] ?? -1) - 1)}
-            <TabChip tab={t} selected={t.id === cur} inTabOrder={t.id === entryId} group={t.group ? groups.get(t.group) : undefined} asking={waiting[t.id] ?? null} onMenu={openMenu} onMoveFocus={moveFocus} />
+            <TabChip tab={t} selected={t.id === cur} inTabOrder={t.id === entryId} group={t.group ? groups.get(t.group) : undefined} asking={waiting[t.id] ?? null} onMenu={openMenu} onMoveFocus={moveFocus} onRename={askRename} />
           </Fragment>;
         })}
         {gap(shown.length - (mounted.at(-1) ?? -1) - 1)}
@@ -332,7 +336,7 @@ export const TabStrip = memo(function TabStrip() {
   );
 });
 
-const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, asking, onMenu, onMoveFocus }: { tab: Tab; selected: boolean; inTabOrder: boolean; group?: Group; asking?: string | null; onMenu(m: StripMenu): void; onMoveFocus(from: HTMLElement, key: StripFocusKey): boolean }) {
+const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, asking, onMenu, onMoveFocus, onRename }: { tab: Tab; selected: boolean; inTabOrder: boolean; group?: Group; asking?: string | null; onMenu(m: StripMenu): void; onRename(id: string, opener?: HTMLElement): void; onMoveFocus(from: HTMLElement, key: StripFocusKey): boolean }) {
   const tabIndex = inTabOrder ? 0 : -1;
   return (
     <div role="tab" data-tab-id={t.id} aria-selected={selected} aria-haspopup="menu" class={`br-chip ${t.private ? "private" : ""}`} title={t.private ? "Private tab" : t.sleeping ? `${t.url} · ${SLEEP_MARK.toLowerCase()}` : t.url} onClick={() => activateStripTab(t.id)} onMouseEnter={t.sleeping && !t.private ? () => preconnectUrl(t.url) : undefined} tabIndex={tabIndex} draggable={true}
@@ -350,10 +354,23 @@ const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, 
           if (!e.repeat) onMenu({ id: t.id, ...anchorBelow(e.currentTarget, TAB_MENU_WIDTH), keyboardOpener: e.currentTarget });
           return;
         }
+        if (e.key === "F2") {
+          // F2 renames, as in a file list; a private or agent tab has no name to change.
+          if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || t.private || t.agent) return;
+          e.preventDefault();
+          if (!e.repeat) onRename(t.id, e.currentTarget);
+          return;
+        }
         if (e.key !== "Enter" && e.key !== " ") return;
         if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
         e.preventDefault();
         if (!e.repeat) activateStripTab(t.id);
+      }}
+      onDblClick={(e: MouseEvent) => {
+        // Double-clicking the tab's own face renames it; the close and sound buttons keep their own meaning.
+        if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || t.private || t.agent || (e.target as HTMLElement).closest("button")) return;
+        e.preventDefault();
+        onRename(t.id);
       }}
       onAuxClick={(e: MouseEvent) => { if (e.button === 1) closeStripTab(t.id); }}>
       {g && <span class="br-chip-g" style={{ background: g.color }} title={g.name} />}
