@@ -181,11 +181,12 @@ export function setMode(l: ShellLayout, mode: Mode): Change {
 
 /**
  * Move a view to another slot / column. Whatever is in the target is swapped into the source's place.
- * When `holds` is given and the displaced view cannot be shown in the source's slot, nothing moves.
+ * When `holds` is given and either view cannot be shown where it would go (the mover in the target, the displaced view in
+ * the source's slot), nothing moves.
  */
 export function moveView(l: ShellLayout, id: string, to: MoveTarget, holds?: (item: ViewItem, slot: ItemSlot) => boolean): ShellLayout {
   const src = findItem(l, id);
-  if (!src) return l;
+  if (!src || (holds && !holds(src, to.slot))) return l;
   const cols = columns(l);
 
   if (to.slot === "pane") {
