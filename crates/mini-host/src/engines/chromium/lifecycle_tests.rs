@@ -2077,3 +2077,76 @@ async fn real_chromium_resize_and_scroll_scenarios_stream_binary_frames_without_
     cr.close(&id, "app", Some("pane-1")).await.unwrap();
     cr.stop_all().await;
 }
+
+// ---------------------------------------------------------------- data.clear (PAR10)
+
+fn clear_plan(v: Value) -> mini_contract::webview_data::DataClear {
+    mini_contract::webview_data::DataClear::parse(&v).unwrap()
+}
+
+#[tokio::test]
+async fn clear_data_sends_the_cdp_calls_for_each_kind() {
+    let f = Fixture::new().await;
+    let launch = f.browser.launch.clone();
+    let before = f.commands.lock().unwrap().len();
+    // Every site: cookies on the browser, the cache on a blank page of its own that is closed again.
+    assert!(f.cr.clear_data(&launch, Store::Personal, &clear_plan(json!({ "store": "personal", "kinds": ["cookies", "cache"] }))).await.unwrap());
+    let sent: Vec<Value> = f.commands.lock().unwrap()[before..].to_vec();
+    let methods: Vec<&str> = sent.iter().map(|v| v["method"].as_str().unwrap()).collect();
+    assert_eq!(methods, ["Storage.clearCookies", "Target.createTarget", "Target.attachToTarget", "Network.clearBrowserCache", "Target.closeTarget"]);
+    assert!(sent[0].get("sessionId").is_none(), "cookies are cleared on the browser itself");
+    assert_eq!(sent[1]["params"]["url"], "about:blank");
+    assert_eq!(sent[3]["sessionId"], "session", "the cache is cleared from the page opened for it");
+    assert_eq!(sent[4]["params"]["targetId"], "target");
+    // Named sites: one call per site with the kinds asked for.
+    let before = f.commands.lock().unwrap().len();
+    let plan = clear_plan(json!({ "store": "personal", "kinds": ["cookies", "storage"], "origins": ["https://a.test", "https://b.test:8443"] }));
+    assert!(f.cr.clear_data(&launch, Store::Personal, &plan).await.unwrap());
+    let sent: Vec<Value> = f.commands.lock().unwrap()[before..].to_vec();
+    assert_eq!(sent.len(), 2);
+    assert!(sent.iter().all(|v| v["method"] == "Storage.clearDataForOrigin" && v.get("sessionId").is_none()));
+    assert_eq!(sent[0]["params"]["origin"], "https://a.test");
+    assert_eq!(sent[1]["params"]["origin"], "https://b.test:8443");
+    let types = sent[0]["params"]["storageTypes"].as_str().unwrap();
+    assert!(types.starts_with("cookies,") && types.contains("local_storage") && types.contains("indexeddb"), "{types}");
+}
+
+#[tokio::test]
+async fn clear_data_refuses_what_it_cannot_do_before_sending_anything() {
+    let f = Fixture::new().await;
+    let launch = f.browser.launch.clone();
+    let before = f.commands.lock().unwrap().len();
+    for (args, why) in [
+        (json!({ "store": "personal", "kinds": ["cookies"], "since": 1_700_000_000_000u64 }), "since"),
+        (json!({ "store": "personal", "kinds": ["cookies", "cache"], "origins": ["https://a.test"] }), "cache_by_site"),
+        (json!({ "store": "personal", "kinds": ["cookies", "storage"] }), "storage_all_sites"),
+    ] {
+        let e = f.cr.clear_data(&launch, Store::Personal, &clear_plan(args)).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::UnsupportedRole);
+        assert_eq!(e.detail.as_ref().unwrap()["reason"], why);
+    }
+    assert_eq!(f.commands.lock().unwrap().len(), before, "nothing was cleared, not even in part");
+}
+
+#[tokio::test]
+async fn clear_data_reports_a_failed_call_and_still_closes_its_page() {
+    let f = Fixture::new().await;
+    f.failing.lock().unwrap().push("Network.clearBrowserCache");
+    let e = f.cr.clear_data(&f.browser.launch, Store::Personal, &clear_plan(json!({ "store": "personal", "kinds": ["cache"] }))).await.unwrap_err();
+    assert!(e.message.starts_with("The engine could not clear this data"), "{}", e.message);
+    let last = f.commands.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(last["method"], "Target.closeTarget");
+}
+
+#[tokio::test]
+async fn clear_data_starts_no_browser_for_a_store_it_never_held() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = crate::HostBuilder::new(dir.path()).memory_keystore().ui_dir(None).build().unwrap();
+    let cr = host.engines.chromium.clone();
+    // No program at all: starting a browser would fail, so `false` here means nothing was started.
+    let launch = Launch { pack: "pack".into(), version: "1".into(), exe: dir.path().join("no-such-browser"), root: dir.path().join("pack") };
+    let plan = clear_plan(json!({ "store": "agent", "kinds": ["cookies"] }));
+    assert!(!cr.clear_data(&launch, Store::Agent, &plan).await.unwrap());
+    assert!(!cr.clear_data(&launch, Store::Private, &plan).await.unwrap());
+    assert!(cr.browsers.lock().unwrap().is_empty());
+}

@@ -6,6 +6,7 @@
 // switches to its own sandboxed <iframe> mode (see docs/CHANGE_REQUESTS.md, Browser row on the SDK webview helper).
 import type { Bounds } from "@mini/sdk";
 import type { Snapshot } from "./core/automation";
+import type { ClearArgs, ClearResult } from "./core/clearData";
 import type { LiveMark } from "./core/highlightsLive";
 import { mini, viewInstance } from "./mini";
 
@@ -212,6 +213,12 @@ export const wv = {
   inspect: (id: string, opts: InspectOptions = {}) => call("inspect", { id, ...opts }),
   /** Delete every bit of site data of one project profile, in every engine (Prompt 33). The Browser closes its tabs first. */
   clearStore: (store: string) => call<{ store: string; cleared: string[] }>("clearStore", { store }),
+  /**
+   * Clear browsing data (CONTRACT § 3.1.1 `data.clear`, PAR10): cookies, cached files or site data of one store, for every site
+   * or the origins named, from `since` on or for all time; in `engine`, else the host's default. An engine that cannot do what
+   * was asked refuses with `unsupported` and `detail.reason` (core/clearData.ts says it in words); it never pretends.
+   */
+  clearData: (a: ClearArgs) => call<ClearResult>("data.clear", { ...a }),
   /** Third-party cookie policy of a store; also accepted on `create`. */
   setStorePolicy: (store: "personal" | "agent", thirdPartyCookies: "allow" | "block") => call("setStorePolicy", { store, thirdPartyCookies }),
   /** Answer a page's permission prompt. `remember` is left to the Browser: it keeps the answers so they can be listed and taken back. */

@@ -3055,3 +3055,33 @@ describe("BookmarksPage sort", () => {
     expect(sorter()).toBeNull();
   });
 });
+
+describe("Clear browsing data on the History page (PAR10)", () => {
+  it("opens its choices next to Clear history and clears nothing by opening", async () => {
+    const request = vi.spyOn(mini, "request").mockImplementation(async <T,>() => ({ entries: [] }) as T);
+    const cap = vi.spyOn(mini, "cap");
+    try {
+      await act(() => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+      const open = must(btn("Clear browsing data"), "Clear browsing data");
+      expect(open.getAttribute("aria-expanded")).toBe("false");
+      await act(() => open.click());
+      expect(q('section[aria-label="Clear browsing data"]')).not.toBeNull();
+      expect(open.getAttribute("aria-expanded")).toBe("true");
+      expect(cap.mock.calls.some(([, op]) => op === "data.clear")).toBe(false);
+      await act(() => must(btn("Cancel"), "Cancel").click());
+      expect(q('section[aria-label="Clear browsing data"]')).toBeNull();
+      expect(cap.mock.calls.some(([, op]) => op === "data.clear")).toBe(false);
+    } finally { cap.mockRestore(); request.mockRestore(); }
+  });
+
+  it("is not offered in a private or Agent tab", async () => {
+    const request = vi.spyOn(mini, "request").mockImplementation(async <T,>() => ({ entries: [] }) as T);
+    try {
+      for (const viewer of [{ private: true, agent: false }, { private: false, agent: true }]) {
+        await act(() => { render(<P.HistoryPage onOpen={onOpen} viewer={viewer} />, root); });
+        expect(btn("Clear browsing data")).toBeUndefined();
+        await act(() => { render(null, root); });
+      }
+    } finally { request.mockRestore(); }
+  });
+});

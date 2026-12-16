@@ -28,6 +28,7 @@ use tokio::sync::{oneshot, watch};
 
 mod agentops;
 mod automation;
+mod cleardata;
 mod interaction;
 mod downloads;
 pub mod frame_wire;
