@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.20.0",
-    "sha256": "a35537022b50278661de38bca49374cd7794b5255038d6a4ea5cdcecfddca441",
-    "size": 1916155,
+    "version": "1.21.0",
+    "sha256": "059db295b229881aa4cb9e90fabde92eaf0964ab22d3aaa278758f57476279c7",
+    "size": 1935568,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.20.0",
+      "version": "1.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -121,6 +121,15 @@
           "slots": [
             "pane",
             "full-page"
+          ],
+          "default": "full-page"
+        },
+        {
+          "id": "spend",
+          "title": "Spending",
+          "slots": [
+            "full-page",
+            "pane"
           ],
           "default": "full-page"
         },
@@ -5137,14 +5146,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.10.0",
-    "sha256": "8181883e7e670eb515e4e3b4f89ec884492f0ed2cef92829c976a0ded4692e1f",
-    "size": 909256,
+    "version": "1.11.1",
+    "sha256": "1b5432dac8c4d2f0315c7873d8fb2a30ab785e32e7ebf3b257e69692e9b5d525",
+    "size": 962135,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.10.0",
+      "version": "1.11.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -7538,6 +7547,75 @@
           "handler": "ui"
         },
         {
+          "id": "browser.tabs.search.v1",
+          "title": "Search tabs",
+          "description": "Opens Search tabs in the Browser: type part of an open tab's title or address and switch to it. It only opens the search; nothing is read from a page. Only a person can run this, from the command bar.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Opens Search tabs in the Browser"
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        },
+        {
+          "id": "browser.site.permissions.v1",
+          "title": "Site permissions",
+          "description": "Opens the Browser's Site permissions page: every site with a remembered answer (camera, location, notifications and the like, and sites never offered a saved login), where you change or forget each. Only a person can run this, from the command bar.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Opens Site permissions in the Browser"
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        },
+        {
+          "id": "browser.page.watch.v1",
+          "title": "Watch this page",
+          "description": "Asks whether to watch the front tab's page for changes. Saying yes starts the Watch a web page recipe in Recipes as a daily routine, which runs only while Mini is open. Private tabs and the agent's tabs are refused. Only a person can run this, from the command bar.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Asks before watching this page for changes"
+          },
+          "sideEffect": "none",
+          "handler": "ui"
+        },
+        {
           "id": "browser.tabs.reopenAll.v1",
           "title": "Reopen closed tabs",
           "description": "Reopens the tabs you closed today. Needs Closed tabs in the sidebar turned on in Labs. A private tab in front is refused. Only a person can run this, from the command bar.",
@@ -8249,7 +8327,7 @@
       "capabilities": [
         {
           "id": "actions.invoke",
-          "reason": "Read selected page text aloud with Voice when you ask, show a few of your Dashboard widgets on the new tab page, and save a login you typed to Vault when you press Save login."
+          "reason": "Read selected page text aloud with Voice when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, and start a page watch in Recipes when you press Start watching."
         },
         {
           "id": "host.webview",
@@ -8511,8 +8589,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.1.0",
-    "sha256": "fb08f5cf636e82a8511991530e3ae02939bdd9835d6522efedfbb05359df78f3",
-    "size": 490378,
+    "sha256": "bf08fb7a394131d1e7470879bb8e3db0bea3cd92af2638c1df760acfe24829e6",
+    "size": 490575,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -8818,8 +8896,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.3.0",
-    "sha256": "d67346413373ebf338fab0d1afb7f2dd2717aad9e88f0cfd183b0a8b61556ae4",
-    "size": 449661,
+    "sha256": "80880febcd0f60695d1c2ad535c4c9944cac3c8894497dd29a8a93e539a195d7",
+    "size": 450466,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -9367,8 +9445,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.1.1",
-    "sha256": "39c3edbea92daec234d7df6f98170e167ef959702647b02d831ca5c79979c210",
-    "size": 170850,
+    "sha256": "416dec08fed2942cc3745ed6adcc0b4f03e2ea6ec66b92bcc357592f054c1220",
+    "size": 171055,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -10197,8 +10275,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.1.1",
-    "sha256": "69db059f9bbabd0f359da25524fc761a1d07b7b381e069b4c4e2738bb99c2e21",
-    "size": 172450,
+    "sha256": "9956d3427471ee86856097b0dfb281e0085fd2057b73a9999ddb0b01c0d124a5",
+    "size": 172717,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -10573,8 +10651,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.1.0",
-    "sha256": "b6eb9629bd72ec0e9184ba2527b120a75b5f4036ae3d9703a197b2b97de2503e",
-    "size": 197279,
+    "sha256": "901369898eb0c6a150391e96abb01166ddbd9e0cb893a15cabfbb0807894a63b",
+    "size": 198030,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -10627,8 +10705,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.5.0",
-    "sha256": "cbd7549233407c02f8d4d3a641c20cf530e882995f300d63ac76a45d69ea2f52",
-    "size": 337695,
+    "sha256": "ab5342664f0c84eb396a93631e458a2b990c3f58c20dfc9a138a764ba23e54fc",
+    "size": 337885,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -11070,8 +11148,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.2.0",
-    "sha256": "aa7ef70c464f9b594a3854e0e574300072d275e6c344c1dcba58ca5d90739b9f",
-    "size": 533409,
+    "sha256": "1b275d7c0b22e622d5d09f332e146ad9eb5bb05cf159ffb25b5951ae069ecf29",
+    "size": 533597,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -11697,8 +11775,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "95d805be38d8f375bac970484cb5acc256af1329ff54e0f33ada6aa20142104a",
-    "size": 147720,
+    "sha256": "56e7fed07f2d4d03e6c02877987d6f44dff249ba0902bbe671a800cfc756c140",
+    "size": 147923,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -11789,19 +11867,19 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.1.0",
-    "sha256": "33392f9b078ef2322e8bab7eb57201ae5ba139c5d89c49a98ba50b6dc444981a",
-    "size": 198427,
+    "version": "1.2.1",
+    "sha256": "1b836ab59ee332f85a9443543724d5a8e19bdf7b2988b53681f89ee945a5e64d",
+    "size": 205033,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.1.0",
+      "version": "1.2.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Browse, search, preview, copy and move workspace files. Deleted items wait in Trash until you empty it. Create checkpoints before edits and rewind when you need to.",
+      "description": "Browse, search, preview, copy, move, compress and extract workspace files. Deleted items wait in Trash until you empty it. Create checkpoints before edits and rewind when you need to.",
       "icon": "icon.svg",
       "category": "productivity",
       "entry": {
@@ -12095,6 +12173,50 @@
           },
           "sideEffect": "local",
           "handler": "worker"
+        },
+        {
+          "id": "files.zip.v1",
+          "title": "Compress a workspace file or folder to a zip",
+          "description": "Makes a .zip of a file or folder beside the original. Never replaces anything: a taken name gets a number. At most 2000 items, 10 MB per file, 20 MB in all, and a zip of 10 MB.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "timeoutMs": 300000
+        },
+        {
+          "id": "files.unzip.v1",
+          "title": "Extract a zip in the workspace",
+          "description": "Extracts a .zip into a new folder beside it, named after the zip. Never writes into a folder that exists: a taken name gets a number. Refuses a zip over 10 MB, more than 2000 items, a file over 10 MB, more than 50 MB unpacked, paths that leave the folder, links and password-protected zips.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "timeoutMs": 300000
         },
         {
           "id": "files.move.v1",
@@ -12497,8 +12619,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.1.0",
-    "sha256": "c96fd904ad683a08c0d8308fabe1e6646bf76fb4741fe39bffe793ffe0f62ed5",
-    "size": 157976,
+    "sha256": "a651766aba6b4970ec7112f9a8a35d99ce932e9de8f6cbfd091d36305796e6e5",
+    "size": 158183,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -12963,8 +13085,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "4fc5e1a1f099c36a9b3d78734c3f5b2b6a61165b79bf7dee95799f4300831668",
-    "size": 159006,
+    "sha256": "e5113abb83814a41bc1c2c07a2ef197f59ca4a62795195acd9eccad06209b0a5",
+    "size": 159224,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -13047,14 +13169,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.3.2",
-    "sha256": "a876c9db3edc61b2722d097f3e4cf7afba0aa0bac856498d7a3dece33485a9c4",
-    "size": 349589,
+    "version": "0.4.0",
+    "sha256": "1f943528356420d409e0f493b382a569ea8368ec066a53a8c04c0e3d87219f32",
+    "size": 349872,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.3.2",
+      "version": "0.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -13352,6 +13474,9 @@
                 "items": {
                   "type": "object",
                   "properties": {
+                    "id": {
+                      "type": "string"
+                    },
                     "page": {
                       "type": "string"
                     },
@@ -13557,6 +13682,19 @@
           "handler": "worker"
         }
       ],
+      "search": {
+        "action": "moldable.search.v1",
+        "label": "Notebook pages",
+        "fields": {
+          "id": "id",
+          "title": "page",
+          "snippet": "excerpt"
+        },
+        "open": {
+          "view": "main",
+          "param": "page"
+        }
+      },
       "provides": [
         {
           "id": "kept.items",
@@ -13675,14 +13813,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.6.0",
-    "sha256": "38764e1ca6c00c181bd651fa76de24ced124dce9c25b7a3e60bcbc44335695da",
-    "size": 354289,
+    "version": "1.7.1",
+    "sha256": "823eb3be8fa22a3eb48d84c1f81a79e922fea4e98b2d204f3c6b8baeeb207a00",
+    "size": 368243,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.6.0",
+      "version": "1.7.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -13754,6 +13892,10 @@
                 ],
                 "description": "What this is: note, clip, bookmark, transcript, recipe or notebook. Left out, a capture with a web url or from a Browser tab is a clip, and anything else a plain note"
               },
+              "folder": {
+                "type": "string",
+                "description": "File the note in this folder: a folder id from notes.folders.list.v1. Left out, the note is in no folder"
+              },
               "expectedWorkspace": {
                 "type": "string",
                 "description": "Reject the write if the active workspace has changed"
@@ -13822,7 +13964,7 @@
         {
           "id": "notes.list.v1",
           "title": "List notes",
-          "description": "Lists notes, pinned first, then most recently edited. Notes in Trash are left out. Give kind to list only clips, recipes and so on. Each note says its kind.",
+          "description": "Lists notes, pinned first, then most recently edited. Notes in Trash are left out. Give kind to list only clips, recipes and so on. Each note says its kind. Give folder to list one folder. A note in a folder says so in folder.",
           "input": {
             "type": "object",
             "properties": {
@@ -13841,6 +13983,10 @@
                   "notebook"
                 ],
                 "description": "Only notes of this kind. note means plain notes"
+              },
+              "folder": {
+                "type": "string",
+                "description": "Only notes in this folder or in a folder inside it: a folder id from notes.folders.list.v1"
               },
               "limit": {
                 "type": "integer",
@@ -13888,6 +14034,10 @@
                 ],
                 "description": "Only notes of this kind. note means plain notes"
               },
+              "folder": {
+                "type": "string",
+                "description": "Search only this folder and the folders inside it: a folder id from notes.folders.list.v1"
+              },
               "limit": {
                 "type": "integer",
                 "minimum": 1,
@@ -13922,7 +14072,7 @@
         {
           "id": "notes.update.v1",
           "title": "Update a note",
-          "description": "Changes a note's text, pinned state and/or kind.",
+          "description": "Changes a note's text, pinned state, kind and/or the folder it is in.",
           "input": {
             "type": "object",
             "properties": {
@@ -13946,6 +14096,13 @@
                   "notebook"
                 ],
                 "description": "Change what the note is: note, clip, bookmark, transcript, recipe or notebook"
+              },
+              "folder": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Move the note into this folder (a folder id from notes.folders.list.v1), or null to take it out of its folder. Moving alone does not change the text or the time it was last edited"
               },
               "expectedWorkspace": {
                 "type": "string",
@@ -14392,9 +14549,328 @@
           "handler": "worker"
         },
         {
+          "id": "notes.folders.list.v1",
+          "title": "List note folders",
+          "description": "Lists the folders notes can be filed in, as a tree read top to bottom: each folder, then the folders inside it. Changes nothing.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "folders": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "The folder: its id, its name, the id of the folder it is inside as parent (absent at the top), its path as read (“Work / Q3”) and its depth",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "parent": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "depth": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            },
+            "required": [
+              "folders"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "notes.folders.create.v1",
+          "title": "Create a note folder",
+          "description": "Makes a folder for notes, at the top or inside another folder. Folders nest at most 5 deep, a workspace keeps at most 200, and two folders in one place cannot share a name.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "The folder's name, at most 60 characters"
+              },
+              "parent": {
+                "type": "string",
+                "description": "The id of the folder to make it inside. Left out, it is made at the top"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "folder": {
+                "type": "object",
+                "description": "The folder: its id, its name, the id of the folder it is inside as parent (absent at the top), its path as read (“Work / Q3”) and its depth",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "parent": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "depth": {
+                    "type": "integer"
+                  }
+                }
+              }
+            },
+            "required": [
+              "folder"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "notes.folders.update.v1",
+          "title": "Rename or move a note folder",
+          "description": "Renames a folder and/or moves it into another folder (parent) or to the top (parent: null). Its notes and the folders inside it go with it; no note is changed.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string",
+                "description": "The new name, at most 60 characters"
+              },
+              "parent": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The id of the folder to move it into, or null for the top"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "folder": {
+                "type": "object",
+                "description": "The folder: its id, its name, the id of the folder it is inside as parent (absent at the top), its path as read (“Work / Q3”) and its depth",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "parent": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "depth": {
+                    "type": "integer"
+                  }
+                }
+              }
+            },
+            "required": [
+              "folder"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "notes.folders.delete.v1",
+          "title": "Delete a note folder",
+          "description": "Deletes a folder and the folders inside it. Every note in them moves to Trash, where it can be restored (it comes back in no folder). No note is deleted for good. If a note cannot be moved the folder is kept.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "deleted": {
+                "type": "boolean"
+              },
+              "folders": {
+                "type": "integer",
+                "description": "How many folders were deleted"
+              },
+              "trashed": {
+                "type": "integer",
+                "description": "How many notes moved to Trash"
+              }
+            },
+            "required": [
+              "deleted",
+              "folders",
+              "trashed"
+            ]
+          },
+          "sideEffect": "destructive",
+          "handler": "worker"
+        },
+        {
+          "id": "notes.images.add.v1",
+          "title": "Keep an image with a note",
+          "description": "Keeps one image with a note on this device and answers the Markdown that shows it; write that Markdown into the note's text to place the image. PNG, JPEG, GIF or WebP, told from the file's own bytes, at most 750 KB each and 20 per note. The note's text is not changed by this. The image is deleted when the note is deleted for good.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The note's id"
+              },
+              "data": {
+                "type": "string",
+                "description": "The image file as base64, at most 750 KB of image"
+              },
+              "mime": {
+                "type": "string",
+                "description": "What the file says it is, for example image/png. Refused when the bytes are something else"
+              },
+              "name": {
+                "type": "string",
+                "description": "The file's name; it becomes the words that describe the image"
+              },
+              "imageId": {
+                "type": "string",
+                "description": "An id for the image like i_abc123, when the caller has already written it into the text. Left out, one is made"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "id",
+              "data"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "imageId": {
+                "type": "string"
+              },
+              "markdown": {
+                "type": "string",
+                "description": "What to write into the note to show the image: ![words](note-image:id)"
+              },
+              "mime": {
+                "type": "string"
+              },
+              "bytes": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "imageId",
+              "markdown",
+              "mime",
+              "bytes"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "notes.images.get.v1",
+          "title": "Read an image kept with a note",
+          "description": "Answers one image a note keeps, as base64 with its kind. Changes nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The note's id"
+              },
+              "imageId": {
+                "type": "string",
+                "description": "The image's id, as written in the note: ![words](note-image:id)"
+              }
+            },
+            "required": [
+              "id",
+              "imageId"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "imageId": {
+                "type": "string"
+              },
+              "mime": {
+                "type": "string"
+              },
+              "data": {
+                "type": "string",
+                "description": "The image file as base64"
+              },
+              "bytes": {
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "imageId",
+              "mime",
+              "data",
+              "bytes"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "notes.export.v1",
           "title": "Export a note as a file",
-          "description": "Gives a note as a file to save: Markdown (the note's text under a short header with its title and tags) or a web page that stands alone, with every character of the note escaped. Answers the file's name and its text. Changes nothing.",
+          "description": "Gives a note as a file to save: Markdown (the note's text under a short header with its title and tags) or a web page that stands alone, with every character of the note escaped. Answers the file's name and its text. Changes nothing. Images kept with the note are written into the file itself (as data: addresses); images says how many the file carries and how many it could not (not found, or over about 4.5 MB of images in one file).",
           "input": {
             "type": "object",
             "properties": {
@@ -14430,6 +14906,21 @@
               },
               "title": {
                 "type": "string"
+              },
+              "images": {
+                "type": "object",
+                "description": "Only for a note that names images of its own: included, missing and tooLarge counts",
+                "properties": {
+                  "included": {
+                    "type": "integer"
+                  },
+                  "missing": {
+                    "type": "integer"
+                  },
+                  "tooLarge": {
+                    "type": "integer"
+                  }
+                }
               }
             },
             "required": [
@@ -14736,14 +15227,14 @@
   },
   {
     "packageId": "dev.mini.portal",
-    "version": "0.4.1",
-    "sha256": "4d9bca4afdaf93862d81673458510c508503edb462c00ce209ae9ebe362aff45",
-    "size": 1106303,
+    "version": "0.4.2",
+    "sha256": "96b34c6c2137af5ae5e0208ccd475feb13c1c0ed3f4361466058948eb6fa0fb1",
+    "size": 1107422,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
       "name": "Portal",
-      "version": "0.4.1",
+      "version": "0.4.2",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -15208,14 +15699,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.2.1",
-    "sha256": "621fe8be67e324563028d5039ceb22a07ceff9c7ed93de976651923cf8841f55",
-    "size": 845099,
+    "version": "1.3.0",
+    "sha256": "607d305359b65c56606a43e670eaf2e6194f40307c47a18ba4b96aaaf271e09c",
+    "size": 845738,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.2.1",
+      "version": "1.3.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -15240,6 +15731,60 @@
         }
       ],
       "actions": [
+        {
+          "id": "reader.library.search.v1",
+          "title": "Search recent PDFs",
+          "description": "Finds the PDFs opened in the Reader whose title or path has every word of the query, newest first, with the page where the person stopped. Never document text. For Mini's search and the person; another app or an agent run gets no results.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20
+              }
+            },
+            "required": [
+              "query"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "results": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "where": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "title",
+                    "where"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "results"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
         {
           "id": "reader.library.list.v1",
           "title": "List recent PDFs",
@@ -15881,6 +16426,20 @@
           ]
         }
       ],
+      "search": {
+        "action": "reader.library.search.v1",
+        "label": "Recent PDFs",
+        "limit": "limit",
+        "fields": {
+          "id": "path",
+          "title": "title",
+          "snippet": "where"
+        },
+        "open": {
+          "view": "main",
+          "param": "path"
+        }
+      },
       "capabilities": [
         {
           "id": "host.fs",
@@ -15913,8 +16472,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.4.1",
-    "sha256": "5f19ef67dd00f27bce846bbb0c8940a12be9b25a3379be6d783d99fd5b96178d",
-    "size": 218855,
+    "sha256": "73691207145c7e5fe85ce419ceeaa90236ee101bb20925b558c8861dd05e2d37",
+    "size": 219024,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -17166,8 +17725,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.0.0",
-    "sha256": "121ed3628e35740449e8050a763a324479f279e85290962915d3f8fcc632854e",
-    "size": 376399,
+    "sha256": "6590007db18385a563d845e5fcb53e6dec80923947c3baaada9eea2a1546264d",
+    "size": 376636,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -17496,19 +18055,19 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.2.0",
-    "sha256": "4b1950512adf037653a3189fd542e12190290376bd3084e5c5e2752cc2a0104b",
-    "size": 206412,
+    "version": "0.3.1",
+    "sha256": "bece6bbbba080d45e7d18fd014f77554d17e344f75b2f91dbf62e9e96d922784",
+    "size": 215289,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.2.0",
+      "version": "0.3.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, repeating events, live sessions in Mini, and what comes next. Events marked Only me stay on this device, and in a local workspace everything does.",
+      "description": "The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, repeating events that keep their clock time in their own time zone, live sessions in Mini, and what comes next. Events marked Only me stay on this device, and in a local workspace everything does.",
       "icon": "icon.svg",
       "category": "productivity",
       "kind": "app",
@@ -17743,8 +18302,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
-    "sha256": "1377fbfc8991e98403854fac6598c9857b4ea83badeeb6fecbd4ad775a892874",
-    "size": 215534,
+    "sha256": "1adae821ce48b07cdc6c8396fd6bac640a302a46beef286d37b3d4bd87787216",
+    "size": 215737,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -18113,14 +18672,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.1.2",
-    "sha256": "480d3490793e20f6c58634e02bd1f7a929b2381dc9934d4417e9970452e9b965",
-    "size": 465906,
+    "version": "1.2.1",
+    "sha256": "c904792a33351d804f6349bfdfd6c7f100656f08c270112b76e255171689bdbf",
+    "size": 487438,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.1.2",
+      "version": "1.2.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18361,6 +18920,16 @@
                 "type": "object",
                 "description": "Custom field values, keyed by field id or name, e.g. {\"Priority\": \"High\", \"Story points\": 5}. Select fields take an option label or id, multi select and tags a list, person an email, name or \"me\", agent \"agent:<name>\", date YYYY-MM-DD, checkbox true or false. Use teamboard.fields.list.v1 to see the board's fields."
               },
+              "repeat": {
+                "type": "string",
+                "enum": [
+                  "daily",
+                  "weekly",
+                  "monthly",
+                  "yearly"
+                ],
+                "description": "Personal board only (a local workspace): the task repeats. It needs a due date. Finishing it adds the next one, with the next due date."
+              },
               "project": {
                 "type": "string",
                 "description": "Project id (from teamboard.projects.list.v1) to add the task to instead of the current one. Organisation boards only."
@@ -18469,7 +19038,7 @@
         {
           "id": "teamboard.task.update.v1",
           "title": "Update a team board task",
-          "description": "Changes a task: title, notes, column (moving it), assignee, due date, labels or custom fields. Only the fields you pass change; pass null for assignee, due or a custom field to clear it.",
+          "description": "Changes a task: title, notes, column (moving it), assignee, due date, labels, custom fields or, on a personal board, how it repeats. Only the fields you pass change; pass null for assignee, due or a custom field to clear it.",
           "input": {
             "type": "object",
             "properties": {
@@ -18501,6 +19070,20 @@
                 ],
                 "description": "YYYY-MM-DD, or null to clear"
               },
+              "repeat": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "daily",
+                  "weekly",
+                  "monthly",
+                  "yearly",
+                  null
+                ],
+                "description": "Personal board only (a local workspace): the task repeats daily, weekly, monthly or yearly from its due date; null stops it. Moving a repeating task to the last column adds the next one, returned as next."
+              },
               "labels": {
                 "type": "array",
                 "items": {
@@ -18521,6 +19104,10 @@
             "properties": {
               "task": {
                 "type": "object"
+              },
+              "next": {
+                "type": "object",
+                "description": "Only when this change finished a repeating task on a personal board: the next task of the series."
               }
             },
             "required": [
@@ -18929,8 +19516,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.4.0",
-    "sha256": "40a9e5897ef0df8b7375e75f279f29fed4dbb4896894e75630d81e0aa2b98f0b",
-    "size": 467893,
+    "sha256": "50a0941230ce7d04da311a81b46293b5123933049765603fcd506613d9d37f34",
+    "size": 468081,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -19840,14 +20427,14 @@
   },
   {
     "packageId": "dev.mini.vault",
-    "version": "1.2.0",
-    "sha256": "22d65355a1e5be0494815fa01a370d6096acd7fd03a55d7d2f7d31bfde6dac70",
-    "size": 163694,
+    "version": "1.3.0",
+    "sha256": "dc214b32d51d7dde80caa8d88ae6a87ccb37f3550a4de6390e13891d5a6987c2",
+    "size": 163543,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
       "name": "Vault",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -20007,8 +20594,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.1.0",
-    "sha256": "63c29576c97c267c5ee915ce59c718e788c1967801ab97109d600420093961e7",
-    "size": 230972,
+    "sha256": "61072617a58c11b8543c5f39341fccd7d6c7806afffcc728829c6bdbfcde482e",
+    "size": 231136,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
