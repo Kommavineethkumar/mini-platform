@@ -33,6 +33,17 @@ describe("built-in recipes", () => {
       for (const s of b.steps) expect(allowed(b.actions, s.action)).toBe(true);
     }
   });
+  it("include a weekly reading digest that reads history, saves a note and is suggested for Sunday evening", () => {
+    const r = BUILTIN.find((b) => b.id === "weekly-reading-digest");
+    expect(r?.mode).toBe("ask");
+    expect(r?.actions).toEqual(["browser.history.search.v1", "notes.create.v1"]);
+    expect(r?.apps).toEqual(["dev.mini.browser", "dev.mini.notes"]);
+    expect(r?.suggested).toEqual({ kind: "days", days: [0], at: "18:00" });
+    // Every action the prompt names is one the recipe may use, and the note title carries the date.
+    for (const id of r?.prompt.match(/\b[a-z]+(?:\.[a-z]+)+\.v\d+\b/g) ?? []) expect(r?.actions).toContain(id);
+    expect(r?.prompt).toContain("{{today}}");
+    expect(r?.prompt).toContain("{{now}}");
+  });
   it("cover Notes, Browser, Terminal, Editor and the Board", () => {
     const apps = new Set(BUILTIN.flatMap((b) => b.apps));
     for (const a of ["dev.mini.notes", "dev.mini.browser", "dev.mini.terminal", "dev.mini.editor", "dev.mini.teamboard"]) expect(apps.has(a)).toBe(true);
