@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 
-const ui = vi.hoisted(() => ({ overlayRects: vi.fn(), liveOverlays: vi.fn(() => true) }));
+const ui = vi.hoisted(() => ({ occlude: (on: boolean) => window.parent.postMessage({ mini: 1, type: "occlude", on }, "*"), overlayRects: vi.fn(), liveOverlays: vi.fn(() => true) }));
 vi.mock("../mini", () => ({ standalone: false, mini: { cap: vi.fn(async () => ({})), ui } }));
 const sh = await import("../shell");
 const { Popup } = await import("./common");
