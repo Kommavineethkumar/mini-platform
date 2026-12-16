@@ -655,7 +655,8 @@ export function App() {
   const currentReviewTools = (opening: ReviewTools) => reviewToolsNow.current === opening &&
     opening.contextVisit === commentsContextVisit.current && sameWorkspace(opening.context, activeContext()) && opening.ownsDocument();
   const releaseReviewToolsFocus = () => {
-    const pane = reviewToolsFallback.current;
+    // The lazy fallback and loaded panel occupy the same review region.
+    const pane = reviewToolsFallback.current ?? rootRef.current?.querySelector<HTMLElement>('aside[data-mini-region="review"]');
     if (pane?.contains(pane.ownerDocument.activeElement)) {
       (rootRef.current?.querySelector<HTMLElement>('button[aria-label="More"]') ?? scroller.current)?.focus({ preventScroll: true });
     }

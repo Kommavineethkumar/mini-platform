@@ -433,6 +433,31 @@ async function open(revision: number, page = 1) {
 }
 
 
+it.each(["Escape", "the close button", "focus already outside"] as const)(
+  "moves focus out of a loaded Reader review on %s without moving it away from another control", async how => {
+    fx.request.mockImplementation(async (_account, method: string, path: string) => {
+      expect(method).toBe("GET");
+      return path.endsWith("?pdf=1") ? first : view;
+    });
+    await act(() => render(<App />, host));
+    await open(1);
+    await vi.waitFor(() => expect(host.querySelector(".rev-line")?.textContent).toContain("Revision 1 of 2"), { timeout: 8000 });
+    const close = must(host.querySelector<HTMLButtonElement>('aside.review button[aria-label="Close review"]'));
+    const toolbar = must(host.querySelector<HTMLButtonElement>('button[aria-label="More"]'));
+    const pageField = must(host.querySelector<HTMLInputElement>(".pageno input"));
+    const reads = fx.request.mock.calls.slice();
+    await act(() => {
+      (how === "focus already outside" ? pageField : close).focus();
+      if (how === "Escape") close.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      else close.click();
+    });
+    expect(host.querySelector("aside.review")).toBeNull();
+    expect(document.activeElement).toBe(how === "focus already outside" ? pageField : toolbar);
+    expect(reviewPage()).toBe("1");
+    expect(fx.request.mock.calls).toEqual(reads);
+  },
+);
+
 const movedText = "Confirm the date.";
 const olderReviewed = fixture(1, 2, page => page === 2 ? movedText : "Earlier introduction.");
 const laterReviewed = fixture(2, 3, page => page === 3 ? `${movedText} ${movedText}` : `Revised introduction ${page}`);
