@@ -29,3 +29,13 @@ it("tells the owner which row was clicked", () => {
   options[1]?.click();
   expect(onPick).toHaveBeenCalledWith("b");
 });
+
+it("announces the highlighted tab in a live line, because focus never moves into the list", () => {
+  const rows = [tab("a", "https://a.example/", "Alpha"), tab("b", "https://b.example/", "Beta"), tab("c", "https://c.example/", "Gamma")];
+  show(rows, 1);
+  const live = () => root?.querySelector('[role="status"]');
+  expect(live()?.getAttribute("aria-live")).toBe("polite");
+  expect(live()?.textContent).toBe("Beta, 2 of 3");
+  if (root) render(h(RecentTabs, { rows, index: 2, onPick: vi.fn() }), root);
+  expect(live()?.textContent).toBe("Gamma, 3 of 3");
+});

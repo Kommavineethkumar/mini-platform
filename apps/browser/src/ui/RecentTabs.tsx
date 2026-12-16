@@ -7,6 +7,7 @@ import { SiteTile, titleOf } from "./common";
 export function RecentTabs({ rows, index, onPick }: { rows: readonly Tab[]; index: number; onPick: (id: string) => void }) {
   const current = rows[index];
   return (
+    <>
     <div class="br-recent" role="listbox" tabIndex={-1} aria-label="Recent tabs" aria-activedescendant={current ? `recent-${current.id}` : undefined}>
       {rows.map((t, i) => {
         const title = titleOf(t), host = displayHost(t.url);
@@ -20,5 +21,8 @@ export function RecentTabs({ rows, index, onPick }: { rows: readonly Tab[]; inde
         );
       })}
     </div>
+    {/* The list never takes focus (Control's key-up must keep arriving), so aria-activedescendant is not read out: this line is. */}
+    <div class="br-recent-live" role="status" aria-live="polite">{current ? `${titleOf(current)}, ${index + 1} of ${rows.length}` : ""}</div>
+    </>
   );
 }

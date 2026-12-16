@@ -863,4 +863,6 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .br-recent-row[aria-selected="true"] { background: var(--fill2); box-shadow: 0 0 0 1px var(--hair); font-weight: var(--fw-medium); }
 .br-recent-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .br-recent-host { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
+/* Read out by screen readers only. */
+.br-recent-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (forced-colors: active) { .br-recent-row[aria-selected="true"] { border: 1px solid CanvasText; } }
