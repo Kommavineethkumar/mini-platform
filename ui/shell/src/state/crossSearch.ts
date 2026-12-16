@@ -8,10 +8,17 @@
 // open there (`editor.files.recent.v1`). A source that fails is named in `failed` (the palette shows a small notice). An
 // answer that lands after a workspace switch is dropped (`currentHits`), and a tab, open file or chat is checked again
 // just before it opens (`checkHit`): one that is gone fails with a clear message instead of opening something else.
+//
+// Search providers (CONTRACT § 3.17): any installed app can declare `search` in its manifest, naming one of its own
+// read-only worker actions and the shape of its rows. `searchSources` reads those declarations and `searchWorkspace` asks
+// them beside the built-in sources above, which stay as a fallback table for the apps that had a source before the
+// declaration existed (a declared provider for an action the table already calls is not asked twice). Every source,
+// built in or declared, gets the same timeout and the same few rows; one that is slow or fails is named and left out.
 import type { BotAvatarState } from "@mini/kit";
 import { botLookOf, type ActionInfo, type BotLookInfo, type Context, type InvokeRequest, type InvokeResponse } from "@mini/types";
 
-export type CrossKind = "tab" | "bookmark" | "history" | "chat" | "note" | "file" | "recent" | "task" | "recipe" | "bot";
+/** `found`: a row from an app's declared search provider (the other kinds are the built-in sources). */
+export type CrossKind = "tab" | "bookmark" | "history" | "chat" | "note" | "file" | "recent" | "task" | "recipe" | "bot" | "found";
 export interface CrossHit {
   id: string; kind: CrossKind; title: string; sub?: string; url?: string; appId: string; ref?: string;
   /** The workspace the search ran in. A hit is only ever opened in it. */
@@ -26,6 +33,9 @@ export interface CrossHit {
   look?: BotLookInfo;
   /** A bot: the state its avatar shows, from what the list says of it. */
   state?: BotAvatarState;
+  /** A provider's row: the view param that takes `ref` when it opens, and which of the app's views (the main one when absent). */
+  openParam?: string;
+  openView?: string;
 }
 
 export const NOTES_APP = "dev.mini.notes";
@@ -140,9 +150,106 @@ export function hitsFromBots(out: unknown, q: string, appId: string): CrossHit[]
   });
 }
 
+// ---------------------------------------------------------------- declared providers (CONTRACT § 3.17)
+
+/** Most declared providers asked for one search, so the work per keystroke stays bounded however many apps are installed. */
+export const MAX_PROVIDERS = 12;
+/** Only this many of a provider's rows are looked at; of those, at most `PER_KIND` with a title are shown. */
+export const PROVIDER_ROWS_READ = 50;
+/** The most rows asked for when the provider takes a limit. */
+const PROVIDER_LIMIT = 8;
+/** A plain property name, as `mini-contract` checks it (`search.rs` `key_ok`): never a path, never `__proto__`. */
+const KEY = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
+
+/** The action ids the built-in table calls. An app that also declares one of them as its provider is still asked once. */
+const BUILT_IN = new Set([
+  "browser.tabs.list.v1", "browser.bookmarks.list.v1", "browser.history.search.v1", "editor.files.recent.v1", "agent.conversations.list.v1",
+  "notes.search.v1", "files.search.v1", "teamboard.tasks.list.v1", "recipes.list.v1", "agent.bots.list.v1",
+]);
+const BUILT_IN_CHAT = /^agent\.(conversations|chats)\.search(\.v\d+)?$/;
+
+/** One declared provider, checked and with its defaults filled in. */
+export interface SearchSource {
+  appId: string; appName: string;
+  /** What its results are called ("Notebook pages"); the app's name when it does not say. */
+  label: string;
+  action: string;
+  query: string; limit?: string; results: string;
+  id: string; title: string; snippet?: string;
+  openParam?: string; openView?: string;
+}
+
+/** An installed app as far as this reads it (a row of the shell's `apps` list). */
+export interface SearchApp { id: string; enabled?: boolean; manifest: { name?: string; search?: unknown } }
+
+const key = (v: unknown, fallback: string): string | null => (v === undefined ? fallback : typeof v === "string" && KEY.test(v) ? v : null);
+const optKey = (v: unknown): string | null | undefined => (v === undefined ? undefined : typeof v === "string" && KEY.test(v) ? v : null);
+
+/**
+ * The providers to ask: one per installed, switched-on app that declares `search` and whose action is its own, read-only
+ * and answered by its worker. The host checks the declaration at install; it is checked again here because the palette
+ * runs the action as the person. A declaration that does not hold is skipped, never guessed at.
+ */
+export function searchSources(apps: readonly SearchApp[], actions: readonly ActionInfo[]): SearchSource[] {
+  const out: SearchSource[] = [];
+  for (const app of apps) {
+    if (out.length >= MAX_PROVIDERS) break;
+    const p = app.manifest?.search as Record<string, unknown> | undefined;
+    if (app.enabled === false || !p || typeof p !== "object" || Array.isArray(p) || typeof p.action !== "string") continue;
+    const actionId = p.action;
+    if (BUILT_IN.has(actionId) || BUILT_IN_CHAT.test(actionId)) continue;
+    const a = actions.find((x) => x.id === actionId && x.appId === app.id);
+    // A slim catalog row may not say who handles it; the host refused anything but a worker at install.
+    if (!a || a.sideEffect !== "none" || (a.handler !== undefined && a.handler !== "worker")) continue;
+    const fields = p.fields && typeof p.fields === "object" && !Array.isArray(p.fields) ? (p.fields as Record<string, unknown>) : {};
+    const open = p.open && typeof p.open === "object" && !Array.isArray(p.open) ? (p.open as Record<string, unknown>) : undefined;
+    const query = key(p.query, "query"), results = key(p.results, "results"), id = key(fields.id, "id"), title = key(fields.title, "title");
+    const limit = optKey(p.limit), snippet = optKey(fields.snippet), openParam = open ? optKey(open.param) ?? null : undefined;
+    if (!query || !results || !id || !title || limit === null || snippet === null || openParam === null || limit === query) continue;
+    const appName = str(app.manifest.name) || a.appName || app.id;
+    const said = str(p.label).trim();
+    const label = said && said.length <= 40 && !/[\u0000-\u001f\u007f]/.test(said) ? said : appName;
+    const openView = open && typeof open.view === "string" && open.view.length <= 100 ? open.view : undefined;
+    out.push({ appId: app.id, appName, label, action: actionId, query, ...(limit ? { limit } : {}), results, id, title, ...(snippet ? { snippet } : {}), ...(openParam ? { openParam } : {}), ...(openParam && openView ? { openView } : {}) });
+  }
+  return out;
+}
+
+/** A row property, only when the row itself has it (never something inherited). */
+const own = (row: Record<string, unknown>, k: string): unknown => (Object.hasOwn(row, k) ? row[k] : undefined);
+
+/**
+ * A provider's answer as rows: only its first `PROVIDER_ROWS_READ` rows are looked at, a row needs a title, and at most
+ * `PER_KIND` are kept. Text is clipped and shown as text; anything that is not the declared shape is left out.
+ */
+export function hitsFromProvider(out: unknown, s: SearchSource): CrossHit[] {
+  if (!out || typeof out !== "object" || Array.isArray(out)) return [];
+  const listed = own(out as Record<string, unknown>, s.results);
+  if (!Array.isArray(listed)) return [];
+  const hits: CrossHit[] = [];
+  for (const row of arr(listed.slice(0, PROVIDER_ROWS_READ))) {
+    if (hits.length >= PER_KIND) break;
+    const title = clip(str(own(row, s.title)), 80);
+    if (!title) continue;
+    const rawId = own(row, s.id);
+    const ref = typeof rawId === "string" && rawId ? rawId.slice(0, 500) : typeof rawId === "number" && Number.isFinite(rawId) ? String(rawId) : title;
+    const snippet = s.snippet ? clip(str(own(row, s.snippet)), 96) : "";
+    hits.push({
+      id: `found:${s.appId}:${ref}`, kind: "found", title, sub: snippet ? `${s.label} · ${snippet}` : s.label, appId: s.appId, ref, hay: snippet,
+      ...(s.openParam ? { openParam: s.openParam } : {}), ...(s.openView ? { openView: s.openView } : {}),
+    });
+  }
+  return hits;
+}
+
+/** Where a hit opens: the app, the view params it reads and, for a provider that names one, which view. */
+export interface HitTarget { appId: string; viewId?: string; params: Record<string, unknown> }
+
 /** Where selecting a hit goes: the owning app and the view params it reads. Null for kinds the palette opens by URL (bookmarks, history). */
-export function hitTarget(h: CrossHit, installed: (appId: string) => boolean): { appId: string; params: Record<string, unknown> } | null {
+export function hitTarget(h: CrossHit, installed: (appId: string) => boolean): HitTarget | null {
   switch (h.kind) {
+    // A provider's row: its id in the param the app declared; with none declared the app just opens.
+    case "found": return { appId: h.appId, ...(h.openView ? { viewId: h.openView } : {}), params: h.openParam && KEY.test(h.openParam) ? { [h.openParam]: h.ref } : {} };
     // The Browser view brings an open tab to the front by id (it never opens a new tab for an id it does not have).
     case "tab": return { appId: h.appId, params: { tabId: h.ref } };
     case "recent": return { appId: h.appId, params: { path: h.ref, ...(h.line ? { line: h.line } : {}) } };
@@ -181,12 +288,16 @@ type Invoke = (r: InvokeRequest) => Promise<InvokeResponse>;
 /** What one search found, for which workspace, and which sources could not answer (by app name). */
 export interface CrossResult { workspace: string; hits: CrossHit[]; failed: string[] }
 
+/** The declared providers to ask beside the built-in sources, and (a Reel stop for one app) the only app to ask. */
+export interface SearchMore { sources?: readonly SearchSource[]; app?: string }
+
 /**
  * Search every installed source for `q` in `context`'s workspace (the host's active one when it is not given). Resolves
  * with what answered and the names of the sources that did not (never rejects). With `kinds` (the Reel lab's stop), only
- * the sources for those kinds are asked; the others are not called at all.
+ * the sources for those kinds are asked; the others are not called at all. `more.sources` are the providers apps declare
+ * (`searchSources`): each is one more source with the same timeout, and with `more.app` only that app's provider is asked.
  */
-export async function searchWorkspace(q: string, actions: readonly ActionInfo[], invoke: Invoke, context?: Context, kinds?: ReadonlySet<CrossKind>, onResults?: (snapshot: CrossResult) => void): Promise<CrossResult> {
+export async function searchWorkspace(q: string, actions: readonly ActionInfo[], invoke: Invoke, context?: Context, kinds?: ReadonlySet<CrossKind>, onResults?: (snapshot: CrossResult) => void, more?: SearchMore): Promise<CrossResult> {
   const workspace = context?.workspace ?? "";
   const failed: string[] = [];
   const query = q.trim();
@@ -195,7 +306,7 @@ export async function searchWorkspace(q: string, actions: readonly ActionInfo[],
   const find = (re: RegExp) => actions.find((a) => re.test(a.id) && a.sideEffect === "none");
   /** A search action by id, only when it is read-only: the palette never runs something that changes things just because a person typed. */
   const read = (id: string) => { const a = byId.get(id); return a?.sideEffect === "none" ? a : undefined; };
-  const call = async (a: ActionInfo | undefined, input: Record<string, unknown>, map: (out: unknown, q: string, appId: string) => CrossHit[]): Promise<CrossHit[]> => {
+  const call = async (a: ActionInfo | undefined, input: Record<string, unknown>, map: (out: unknown, q: string, appId: string) => CrossHit[], named?: string): Promise<CrossHit[]> => {
     if (a?.sideEffect !== "none") return [];
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -204,13 +315,14 @@ export async function searchWorkspace(q: string, actions: readonly ActionInfo[],
       if (r?.status === "ok") return map(r.output, query, a.appId).map((h) => (context ? { ...h, workspace } : h));
     } catch { /* named below */ }
     finally { if (timer !== undefined) clearTimeout(timer); }
-    const name = a.appName || a.appId;
+    const name = named || a.appName || a.appId;
     if (!failed.includes(name)) failed.push(name);
     return [];
   };
   const chatSearch = find(/^agent\.(conversations|chats)\.search(\.v\d+)?$/);
   /** A source is asked only when its kind is wanted. */
-  const want = (k: CrossKind, a: ActionInfo | undefined) => (!kinds || kinds.has(k) ? a : undefined);
+  const want = (k: CrossKind, a: ActionInfo | undefined) => (!more?.app && (!kinds || kinds.has(k)) ? a : undefined);
+  const declared = (!kinds || kinds.has("found") ? more?.sources ?? [] : []).filter((s) => !more?.app || s.appId === more.app).slice(0, MAX_PROVIDERS);
   const sources = [
     call(want("tab", byId.get("browser.tabs.list.v1")), {}, hitsFromTabs),
     call(want("bookmark", byId.get("browser.bookmarks.list.v1")), {}, hitsFromBookmarks),
@@ -222,6 +334,8 @@ export async function searchWorkspace(q: string, actions: readonly ActionInfo[],
     call(want("task", read("teamboard.tasks.list.v1")), { query, limit: 8 }, hitsFromTasks),
     call(want("recipe", read("recipes.list.v1")), { q: query }, hitsFromRecipes),
     call(want("bot", read("agent.bots.list.v1")), { q: query, limit: 8 }, hitsFromBots),
+    // Declared providers come after the built-in ones, in app order. The action must still be that app's own read-only one.
+    ...declared.map((s) => call(actions.find((a) => a.id === s.action && a.appId === s.appId), { [s.query]: query, ...(s.limit ? { [s.limit]: PROVIDER_LIMIT } : {}) }, (out) => hitsFromProvider(out, s), s.appName)),
   ];
   // Deliver useful rows while the remaining apps work. Preserve source priority even
   // when results arrive out of order. Later replies must not mutate a prior snapshot.
@@ -255,7 +369,7 @@ export function failureNotice(failed: readonly string[]): string | null {
   return `Couldn't search ${names} just now, so ${failed.length === 1 ? "its" : "their"} results are missing.`;
 }
 
-export type CheckedHit = { ok: true; target: { appId: string; params: Record<string, unknown> } } | { ok: false; message: string };
+export type CheckedHit = { ok: true; target: HitTarget } | { ok: false; message: string };
 export interface CheckDeps {
   actions: readonly ActionInfo[];
   invoke: Invoke;

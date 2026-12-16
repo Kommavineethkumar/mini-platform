@@ -3,9 +3,10 @@
 // for the palette: which places the reel can stop on, how it rolls, what the search phase is, and how each found thing
 // is labelled. The palette only uses these while the lab is on; with it off the palette is exactly as before.
 import type { ActionInfo } from "@mini/types";
-import type { CrossHit, CrossKind } from "../../state/crossSearch";
+import type { CrossHit, CrossKind, SearchSource } from "../../state/crossSearch";
 
-export type ReelSource = "everywhere" | "tabs" | "notes" | "files" | "chats" | "tasks" | "recipes" | "themes";
+/** A built-in place, or one app's declared search provider (`app:<app id>`, CONTRACT § 3.17). */
+export type ReelSource = "everywhere" | "tabs" | "notes" | "files" | "chats" | "tasks" | "recipes" | "themes" | `app:${string}`;
 
 export interface ReelStop {
   id: ReelSource;
@@ -18,6 +19,8 @@ export interface ReelStop {
   actions: readonly (string | RegExp)[];
   /** Answered by the shell itself (no app is asked): the Themes stop. */
   local?: true;
+  /** A declared provider's stop: only this app is asked, and only its finds are kept. */
+  app?: string;
 }
 
 export const REEL_STOPS: readonly ReelStop[] = [
@@ -34,9 +37,29 @@ export const REEL_STOPS: readonly ReelStop[] = [
 const has = (actions: readonly Pick<ActionInfo, "id">[], want: string | RegExp) =>
   actions.some((a) => (typeof want === "string" ? a.id === want : want.test(a.id)));
 
-/** The stops this Mini can search: Everywhere, then each place an installed app answers for, then Themes (always there). */
-export function reelStops(actions: readonly Pick<ActionInfo, "id">[]): ReelStop[] {
-  return REEL_STOPS.filter((s) => s.id === "everywhere" || s.local === true || s.actions.some((w) => has(actions, w)));
+/** The most declared providers that get a stop of their own; the rest are still searched from Everywhere. */
+export const REEL_APP_STOPS_MAX = 6;
+
+/**
+ * The stops this Mini can search: Everywhere, then each built-in place an installed app answers for, then one per app
+ * that declares a search provider in its manifest (named by the provider's label), then Themes (always there).
+ */
+export function reelStops(actions: readonly Pick<ActionInfo, "id">[], sources: readonly Pick<SearchSource, "appId" | "label" | "action">[] = []): ReelStop[] {
+  const built = REEL_STOPS.filter((s) => s.local !== true && (s.id === "everywhere" || s.actions.some((w) => has(actions, w))));
+  const declared = sources.slice(0, REEL_APP_STOPS_MAX).map((s): ReelStop => ({ id: `app:${s.appId}`, label: s.label, icon: "search", kinds: ["found"], actions: [s.action], app: s.appId }));
+  return [...built, ...declared, ...REEL_STOPS.filter((s) => s.local === true)];
+}
+
+/** The one app a stop asks (a declared provider's stop); undefined for every other stop. */
+export function reelApp(stops: readonly ReelStop[], current: ReelSource): string | undefined {
+  return stops.find((x) => x.id === current)?.app;
+}
+
+/** Does the stop keep this find: its kind, and for an app's stop its app. */
+export function reelKeeps(stops: readonly ReelStop[], current: ReelSource, h: Pick<CrossHit, "kind" | "appId">): boolean {
+  const s = stops.find((x) => x.id === current);
+  if (!s?.kinds) return true;
+  return s.kinds.includes(h.kind) && (!s.app || s.app === h.appId);
 }
 
 /** The stop after (`dir` 1) or before (-1) `current`, wrapping. A current stop that is gone rolls from Everywhere. */
