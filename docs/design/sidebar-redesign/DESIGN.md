@@ -15,6 +15,7 @@ The goal is one sidebar that has all three ideas at once, stays simple, and feel
 - **Agent presence**: an agent run is a row with a live line of text and a 2 px progress hairline under it. A stack the agent is working in shows a soft pulse on its edge. Anything waiting for approval gets a "Needs you" ring and floats to the top.
 - **Loose tabs + Tidy**: tabs not in a stack collect in one tray; Tidy hands them to the Agent app to sort into stacks (exists today in Stacks).
 - **Later**: snoozed items (from Day) wait in one place with their wake-up time.
+- **Earlier**: tabs untouched since this part of the day began fold into one "Earlier today" / "Earlier" row that opens in place. Chats, tasks and sessions fold into the same row: each list shows at most five, those open, working or waiting on you first and then the most recent from this part of the day, and the rest fold. This holds in the Browser layout's sections and in the Classic layout's stacks and Tabs view; an opened chat, task or session fold stays open on this device.
 - **Footer**: Agent, Library, Settings, account.
 
 ## The five directions

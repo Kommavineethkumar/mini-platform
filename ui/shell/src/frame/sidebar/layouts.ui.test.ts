@@ -72,11 +72,12 @@ it("folds earlier Source tabs and activates them after reopening", () => {
 });
 
 it("keeps chats ordered on activation, but reorders when activity changes", () => {
+  const t = now.value;
   sidebarEntries.value = [
-    entry("Newer", { kind: "chat", lastActiveAt: 30, state: { active: true } }),
-    entry("Older", { kind: "chat", lastActiveAt: 10 }),
-    entry("Run", { kind: "run", parentId: "Older", lastActiveAt: 10 }),
-    entry("Middle", { kind: "chat", lastActiveAt: 20 }),
+    entry("Newer", { kind: "chat", lastActiveAt: t + 30, state: { active: true } }),
+    entry("Older", { kind: "chat", lastActiveAt: t + 10 }),
+    entry("Run", { kind: "run", parentId: "Older", lastActiveAt: t + 10 }),
+    entry("Middle", { kind: "chat", lastActiveAt: t + 20 }),
   ];
   vi.mocked(sidebarCommand).mockImplementation(async (e, cmd) => {
     if (cmd === "activate") sidebarEntries.value = sidebarEntries.value.map((item) => ({ ...item, state: { ...item.state, active: item.id === (e.parentId ?? e.id) } }));
@@ -88,7 +89,7 @@ it("keeps chats ordered on activation, but reorders when activity changes", () =
   expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "Run" }), "activate");
   expect(order()).toEqual(["Newer", "Middle", "Older", "Run"]);
   expect(root.querySelector('[aria-label="Older"]')?.getAttribute("aria-current")).toBe("true");
-  act(() => { sidebarEntries.value = sidebarEntries.value.map((e) => e.id === "Older" ? { ...e, lastActiveAt: 40 } : e); });
+  act(() => { sidebarEntries.value = sidebarEntries.value.map((e) => e.id === "Older" ? { ...e, lastActiveAt: t + 40 } : e); });
   expect(order()).toEqual(["Older", "Run", "Newer", "Middle"]);
 });
 

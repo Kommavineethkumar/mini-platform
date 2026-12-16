@@ -69,6 +69,7 @@ Use what is already here before inventing a pattern.
 | Hide extra rows in a settings page | `<details class="set-disc">` with a `<summary>` that names what is inside ("More privacy options"), as in `pages/relay/index.tsx`. Rows inside stay in the DOM, so search jumps still find them. |
 | Hide extra Settings sections | The `MORE_SECTIONS` set in `ui/shell/src/pages/settings/index.tsx`: they show under a "More settings" toggle and whenever one of them is open. Keep `GROUPS` as it is so links and tests still hold. |
 | Extra rows in a shell menu | A "More…" row inside the same `<Popover>` that flips a `useState` flag and shows the rows in place (the kit has no submenu, and `frame/popups.audit.test.ts` refuses hand-made menus). |
+| Extra rows in a sidebar list | The shared `EarlierFold` row in `frame/sidebar/rows.tsx`. Chats, tasks and sessions keep at most five rows in sight, those open, working or waiting on you first and then the most recent from this part of the day (`splitEarlierNodes` / `splitEarlierEntries` in `state/sidebarModel.ts`); the rest sit in an "Earlier today" / "Earlier" row that opens in place and remembers being opened on this device. |
 | An overflow menu in an app | The kit's `Popover` + `MenuItem` (+ `MenuSep`) opened by an `IconButton icon="more" label="More"` with `haspopup`. |
 | A technical detail | A muted secondary line, a `title`, or `<details><summary>Technical details</summary>`. |
 | A new default-on feature | Add it to `docs/design/default-surface.md` and keep that budget at ten. |
