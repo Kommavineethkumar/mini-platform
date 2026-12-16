@@ -706,6 +706,8 @@ body { overscroll-behavior: none; }
 .fl-host[data-merged] > iframe { color-scheme: inherit; }
 /* The side column glides in and out (frame/sideGlide.ts): `--side-hide` is how much of it is still off-screen. Its track gives
    that up (Panes.tsx) while the panel keeps its whole width and rides in from the window's edge; the card's edge above follows. */
+/* biome-ignore lint/complexity/noImportantStyles: the glide writes the track every frame, so every transition the stage has, whatever its specificity, must be off while it runs */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; this rule sits with the side column's other rules */
 .shell.side-gliding .panes { transition: none !important; }
 .shell.side-gliding .panes > .pane[data-side-col] { width: calc(100% + var(--side-hide, 0px)); }
 .shell[data-stage="full-skin"] .panes { border-radius: 0; background: none; }

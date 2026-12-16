@@ -12,6 +12,11 @@ describe("fuzzyScore", () => {
     expect(fuzzyScore("sdr", "orders")).toBeNull(); // order matters
     expect(fuzzyScore("toolong", "too")).toBeNull();
   });
+  it("matches characters outside the basic plane and marks by character", () => {
+    expect(fuzzyScore("😀", "😀 party")?.marks).toEqual([0]);
+    expect(fuzzyScore("p", "😀 party")?.marks).toEqual([2]);
+    expect(fuzzyScore("😀😀", "😀")).toBeNull();
+  });
   it("matches everything for an empty query", () => {
     expect(fuzzyScore("", "anything")).toEqual({ score: 0, marks: [] });
   });

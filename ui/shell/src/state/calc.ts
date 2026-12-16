@@ -135,7 +135,8 @@ export function formatNumber(v: number, group = true): string {
   if (Object.is(v, -0)) v = 0;
   const a = Math.abs(v);
   if (a !== 0 && (a >= 1e15 || a < 1e-9)) return v.toExponential(6).replace(/\.?0+e/, "e");
-  const r = Number(v.toPrecision(10));
+  // Ten digits trim float noise; a longer whole part keeps all its digits (12345678901 is not 12345678900).
+  const r = Number(v.toPrecision(Math.max(10, Math.floor(Math.log10(a || 1)) + 1)));
   if (!group) return String(r);
   return new Intl.NumberFormat("en-US", { maximumFractionDigits: 10 }).format(r);
 }

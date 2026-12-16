@@ -672,7 +672,10 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     try {
       await writeRequests((list) => [...list.filter((r) => r !== marker), ...(list.includes(request) ? [] : [request])]);
       unpersisted.delete(request);
-      if (marker) (liveMarkers.delete(marker), requestMarker.delete(request));
+      if (marker) {
+        liveMarkers.delete(marker);
+        requestMarker.delete(request);
+      }
       return true;
     } catch {
       unpersisted.add(request);
@@ -1767,7 +1770,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     run.reason = reason;
     run.endedAt = now();
     if (error) run.error = error;
-    for (const s of run.steps) if (s.status === "running" || s.status === "waiting") (s.status = "stopped"), (s.endedAt = run.endedAt);
+    for (const s of run.steps) {
+      if (s.status === "running" || s.status === "waiting") {
+        s.status = "stopped";
+        s.endedAt = run.endedAt;
+      }
+    }
     conv!.lastStatus = status;
     conv!.updatedAt = run.endedAt;
     conv!.doneAt = run.endedAt;

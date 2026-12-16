@@ -64,7 +64,7 @@ describe("the notch island", () => {
     const c = root.querySelector<HTMLButtonElement>(".isl-compact")!;
     expect(c.getAttribute("aria-label")).toBe("Notes: Exporting");
     expect(c.getAttribute("aria-expanded")).toBe("false");
-    expect(root.querySelector(".isl-ear.right")!.textContent).toBe("30%");
+    expect(must(root.querySelector(".isl-ear.right")).textContent).toBe("30%");
     expect(text()).not.toContain("12 of 40");
   });
 
@@ -79,14 +79,14 @@ describe("the notch island", () => {
   it("compact falls back to what is waiting", () => {
     expect(compactOf(model())).toBeNull();
     expect(compactOf(model({ counts: { requests: 2, urgent: 1, activities: 0 }, requests: [request()] }))).toMatchObject({ icon: "bell", text: "2", tint: "warn" });
-    expect(compactOf(model({ ...one, activities: [{ ...activity, compact: undefined, progress: 0.456 }] }))!.text).toBe("46%");
-    expect(compactOf(model({ ...one, activities: [{ ...activity, compact: undefined, progress: null }], counts: { requests: 3, urgent: 0, activities: 1 } }))!.text).toBe("3");
+    expect(must(compactOf(model({ ...one, activities: [{ ...activity, compact: undefined, progress: 0.456 }] }))).text).toBe("46%");
+    expect(must(compactOf(model({ ...one, activities: [{ ...activity, compact: undefined, progress: null }], counts: { requests: 3, urgent: 0, activities: 1 } }))).text).toBe("3");
     expect(compactOf(model({ audience: "locked", counts: { requests: 1, urgent: 0, activities: 2 } }))).toMatchObject({ icon: "lock", text: "3" });
   });
 
   it("expands on hover and folds back a moment after the pointer leaves", async () => {
     await show(model(one));
-    const isl = root.querySelector(".isl")!;
+    const isl = must(root.querySelector(".isl"));
     await act(() => { isl.dispatchEvent(new MouseEvent("mouseenter")); });
     expect(expandSpy).toHaveBeenLastCalledWith(true);
     await show(model(one), { expanded: true });
@@ -107,19 +107,19 @@ describe("the notch island", () => {
   it("shows at most two actions, and an action sends an activity act", async () => {
     await show(model(one), { expanded: true });
     expect(button("Third")).toBeUndefined();
-    await act(async () => { button("Stop")!.click(); });
+    await act(async () => { must(button("Stop")).click(); });
     expect(send).toHaveBeenCalledWith({ kind: "activity", key: "dev.mini.notes/a", action: "stop" });
   });
 
   it("shows a request in the Line form: What → Where, then Cost · Undo glyph and word (spec 5.11)", async () => {
     await show(model({ counts: { requests: 1, urgent: 0, activities: 0 }, requests: [request()] }), { expanded: true });
-    expect(seen(root.querySelector(".isl-req-l1")!)).toBe("Edit 3 lines in Q3 plan → Notes · Finance notebook");
-    const l2 = root.querySelector(".isl-req-l2")!;
+    expect(seen(must(root.querySelector(".isl-req-l1")))).toBe("Edit 3 lines in Q3 plan → Notes · Finance notebook");
+    const l2 = must(root.querySelector(".isl-req-l2"));
     expect(seen(l2)).toBe("Free · ↺ Rewind restores it");
     // A screen reader hears the cells by name (spec 5.10), not the arrow or the glyph.
-    expect(root.querySelector(".isl-req-l1")!.textContent).toContain("What: Edit 3 lines in Q3 plan");
+    expect(must(root.querySelector(".isl-req-l1")).textContent).toContain("What: Edit 3 lines in Q3 plan");
     expect(l2.textContent).toContain(". Undo:");
-    expect(l2.querySelector(".isl-req-glyph")!.getAttribute("aria-hidden")).toBe("true");
+    expect(must(l2.querySelector(".isl-req-glyph")).getAttribute("aria-hidden")).toBe("true");
   });
 
   it("ends line 2 with the Agent ID, the whole sentence on hover, and offers the same buttons (Labs)", async () => {
@@ -143,37 +143,37 @@ describe("the notch island", () => {
     const labels = [...root.querySelectorAll(".isl-req button")].map((b) => b.textContent?.trim());
     expect(labels).toEqual(["Don't allow", "Allow once"]);
     expect(text()).not.toMatch(/for this task|Always/);
-    expect(button("Allow once")!.disabled).toBe(true);
-    await act(async () => { button("Allow once")!.click(); });
+    expect(must(button("Allow once")).disabled).toBe(true);
+    await act(async () => { must(button("Allow once")).click(); });
     expect(send).not.toHaveBeenCalled();
     await act(() => { vi.advanceTimersByTime(CLICK_GUARD_MS - 1); });
-    expect(button("Allow once")!.disabled).toBe(true);
+    expect(must(button("Allow once")).disabled).toBe(true);
     // Don't allow never waits.
-    expect(button("Don't allow")!.disabled).toBe(false);
+    expect(must(button("Don't allow")).disabled).toBe(false);
     await act(() => { vi.advanceTimersByTime(1); });
-    expect(button("Allow once")!.disabled).toBe(false);
-    await act(async () => { button("Allow once")!.click(); });
+    expect(must(button("Allow once")).disabled).toBe(false);
+    await act(async () => { must(button("Allow once")).click(); });
     expect(send).toHaveBeenCalledWith({ kind: "decide", id: "r1", decision: "allow" });
-    expect(root.querySelector("[role=alert]")!.textContent).toBe("No longer available");
+    expect(must(root.querySelector("[role=alert]")).textContent).toBe("No longer available");
   });
 
   it("starts the guard again when a new request takes the row, and never takes focus", async () => {
     await show(model({ counts: { requests: 1, urgent: 0, activities: 0 }, requests: [request()] }), { expanded: true });
     await act(() => { vi.advanceTimersByTime(CLICK_GUARD_MS); });
-    expect(button("Allow once")!.disabled).toBe(false);
+    expect(must(button("Allow once")).disabled).toBe(false);
     const before = document.activeElement;
     await show(model({ counts: { requests: 1, urgent: 0, activities: 0 }, requests: [request({ id: "r2", line: { ...line, what: "Delete the note Q3 plan" } })] }), { expanded: true });
-    expect(button("Allow once")!.disabled).toBe(true);
+    expect(must(button("Allow once")).disabled).toBe(true);
     expect(document.activeElement).toBe(before);
     await act(() => { vi.advanceTimersByTime(CLICK_GUARD_MS); });
-    expect(button("Allow once")!.disabled).toBe(false);
+    expect(must(button("Allow once")).disabled).toBe(false);
   });
 
   it("sends a request that needs the full card to Mini and folds", async () => {
     await show(model({ counts: { requests: 1, urgent: 1, activities: 0 }, requests: [request({ risk: "high", inPlace: false })] }), { expanded: true });
     expect(button("Allow once")).toBeUndefined();
     expect(button("Don't allow")).toBeUndefined();
-    await act(async () => { button("Review")!.click(); });
+    await act(async () => { must(button("Review")).click(); });
     expect(send).toHaveBeenCalledWith({ kind: "open", target: { request: "r1" } });
     expect(expandSpy).toHaveBeenLastCalledWith(false);
   });
@@ -186,8 +186,8 @@ describe("the notch island", () => {
 
   it("while presenting says only \"Needs you\", with Review", async () => {
     await show(model({ audience: "presenting", counts: { requests: 1, urgent: 0, activities: 0 }, requests: [{ id: "r1", appId: "", appName: "Mini", summary: "Needs you", risk: "low", inPlace: false, hidden: true }] }), { expanded: true });
-    expect(root.querySelector(".isl-req")!.textContent).toBe("Needs youReview");
-    expect(button("Review")!.getAttribute("aria-label")).toBe("Review in Mini: a request");
+    expect(must(root.querySelector(".isl-req")).textContent).toBe("Needs youReview");
+    expect(must(button("Review")).getAttribute("aria-label")).toBe("Review in Mini: a request");
   });
 
   it("never shows an Agent ID on a presenting row (Labs)", async () => {
@@ -201,13 +201,13 @@ describe("the notch island", () => {
     await show(model({ audience: "locked", counts: { requests: 1, urgent: 0, activities: 1 } }), { expanded: true });
     expect(text()).toContain("Mini is locked");
     expect(button("Allow once")).toBeUndefined();
-    await act(async () => { button("Open Mini")!.click(); });
+    await act(async () => { must(button("Open Mini")).click(); });
     expect(send).toHaveBeenCalledWith({ kind: "open", target: "mini" });
   });
 
   it("Escape folds it at once", async () => {
     await show(model(one), { expanded: true });
-    await act(() => { root.querySelector(".isl")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    await act(() => { must(root.querySelector(".isl")).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(expandSpy).toHaveBeenLastCalledWith(false);
   });
 

@@ -18,6 +18,13 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // Overlays arrive on the settle curve (motion.css): the token, its reduced and off values, and the two retiming rules.
+  ":root{--dur-overlay: 220ms;}",
+  ':root[data-motion="reduced"]{--dur-overlay: 90ms;}',
+  '@media (prefers-reduced-motion: reduce){:root:not([data-motion="full"]){--dur-overlay: 90ms;}}',
+  ":root[data-motion-off]{--dur-overlay: 1ms;}",
+  ".mini-dialog, .mini-sheet, .mini-scrim, .mini-sheet-scrim{animation-duration: var(--dur-overlay);animation-timing-function: var(--ease-settle);}",
+  ".mini-menu{animation-duration: var(--dur-layout);animation-timing-function: var(--ease-settle);}",
   // Settling into place (settle.ts, motion.css): the tokens, the two keyframes, the classes and their reduced forms.
   ":root{--dur-settle: 320ms;--ease-settle: cubic-bezier(.22,1,.36,1);--motion-settle: .97;--motion-settle-sm: .985;}",
   ':root[data-motion="reduced"]{--dur-settle: 90ms;}',

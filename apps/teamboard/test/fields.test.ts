@@ -141,6 +141,12 @@ describe("board settings drafts", () => {
     expect(sampleValue(points, "2026-01-01")).toBe(5);
     expect(sampleValue({ id: "d", name: "D", type: "date" }, "2026-01-01")).toBe("2026-01-01");
   });
+  it("a number sample stays inside the field's range", () => {
+    expect(sampleValue({ id: "n", name: "N", type: "number", min: 10 }, "2026-01-01")).toBe(10);
+    expect(sampleValue({ id: "n", name: "N", type: "number", min: 10, max: 20 }, "2026-01-01")).toBe(10);
+    expect(sampleValue({ id: "n", name: "N", type: "number", max: 3 }, "2026-01-01")).toBe(3);
+    expect(sampleValue({ id: "n", name: "N", type: "number" }, "2026-01-01")).toBe(5);
+  });
 });
 
 describe("agent actions with fields", () => {

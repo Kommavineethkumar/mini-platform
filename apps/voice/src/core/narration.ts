@@ -6,7 +6,7 @@ const OPENING = new Set(["open", "go", "navigate", "launch", "pull", "visit", "t
 const ASKING = new Set(["what", "which", "how", "when", "where", "who", "why", "is", "are", "do", "does", "did", "can", "could", "tell", "check", "find", "search", "look", "show", "summarize", "read"]);
 const NON_SPEECH = new Set(["pfft", "psst", "shh", "hmm", "hm", "mm", "mhm", "uh", "um", "ah", "oh", "huh", "er", "erm", "cough", "coughs", "coughing", "ahem", "sneeze", "sneezes", "laugh", "laughs", "laughter", "sigh", "sighs", "breath", "breathing", "noise", "silence", "inaudible", "music"]);
 
-export const wordsOf = (text: string): string[] => text.toLowerCase().split(/[^\p{L}]+/u).filter(Boolean);
+export const wordsOf = (text: string): string[] => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 /** One short line to say while the agent works, or null when there is nothing worth saying ("thanks", "never mind"). */
 export function acknowledgement(transcript: string): string | null {

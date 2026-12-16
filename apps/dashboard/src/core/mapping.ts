@@ -158,7 +158,7 @@ export function applyMap(kind: Kind, map: MapSpec, output: unknown): WidgetData 
       let cols = map.columns?.filter((c) => c.path) ?? [];
       if (!cols.length) {
         const first = rowsRaw.find(isObj);
-        cols = first ? Object.keys(first).slice(0, 6).map((k) => ({ title: k, path: `$.${/^[A-Za-z_][\w-]*$/.test(k) ? k : `['${k}']`}` })) : [];
+        cols = first ? Object.keys(first).slice(0, 6).map((k) => ({ title: k, path: /^[A-Za-z_][\w-]*$/.test(k) ? `$.${k}` : `$['${k}']` })) : [];
       }
       const rows = rowsRaw.map((r) => cols.map((c) => { const v = resolve(r, c.path); return typeof v === "number" ? v : scalar(v); }));
       d = { ...base, columns: cols.map((c) => c.title), rows };
@@ -216,7 +216,7 @@ export function suggestMap(kind: Kind, sample: unknown): MapSpec {
   const arr = arrays.find((a) => a.count) ?? arrays[0];
   const first = arr ? getPath(sample, `${arr.path}[0]`) : undefined;
   const keys = isObj(first) ? Object.keys(first) : [];
-  const kp = (k?: string) => (k ? `$.${/^[A-Za-z_][\w-]*$/.test(k) ? k : `['${k}']`}` : undefined);
+  const kp = (k?: string) => (k ? (/^[A-Za-z_][\w-]*$/.test(k) ? `$.${k}` : `$['${k}']`) : undefined);
   const pick = (names: string[]) => { const k = isObj(first) ? FIRST(first, names) : undefined; return kp(k); };
   const numKey = keys.find((k) => isObj(first) && typeof first[k] === "number" && !/id$/i.test(k));
   const strKey = keys.find((k) => isObj(first) && typeof first[k] === "string");

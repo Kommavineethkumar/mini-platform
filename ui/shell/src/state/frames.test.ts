@@ -2,6 +2,7 @@
 // view again re-uses the running frame, closing discards it, and the keep-alive LRU tells apps before it drops them.
 // The store touches `window`/`document`/`localStorage` when it loads, so give it a tiny fake DOM first.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { must } from "../testSupport";
 
 beforeAll(() => {
   const mem = new Map<string, string>();
@@ -43,8 +44,8 @@ async function setup(names: string[], extra: never[] = []) {
 describe("frame lifecycle", () => {
   it("replacing a view parks its frame and opening it again re-uses the same item (no new iframe)", async () => {
     const { s, f } = await setup(["a.one", "a.two"]);
-    const one = s.openView({ appId: "a.one" })!;
-    const two = s.openView({ appId: "a.two" })!; // replaces the only column
+    const one = must(s.openView({ appId: "a.one" }));
+    const two = must(s.openView({ appId: "a.two" })); // replaces the only column
     expect(s.layout.value.items.map((i) => i.id)).toEqual([two]);
     expect(f.parked.value.map((p) => p.item.id)).toEqual([one]);
     expect([...f.mountedFrames.value.keys()].sort()).toEqual([one, two].sort());
@@ -55,8 +56,8 @@ describe("frame lifecycle", () => {
 
   it("layout changes (fewer columns, full page) park instead of destroying", async () => {
     const { s, f } = await setup(["a.one", "a.two"]);
-    const one = s.openView({ appId: "a.one" })!;
-    const two = s.openView({ appId: "a.two", placement: "beside" })!;
+    const one = must(s.openView({ appId: "a.one" }));
+    const two = must(s.openView({ appId: "a.two", placement: "beside" }));
     s.setMode(1);
     expect(f.parked.value.map((p) => p.item.id)).toEqual([two]);
     expect(s.openView({ appId: "a.two", placement: "beside" })).toBe(two);
@@ -68,7 +69,7 @@ describe("frame lifecycle", () => {
 
   it("closing a view discards its frame at once", async () => {
     const { s, f } = await setup(["a.one", "a.two"]);
-    const one = s.openView({ appId: "a.one" })!;
+    const one = must(s.openView({ appId: "a.one" }));
     s.openView({ appId: "a.two", placement: "beside" });
     s.closeView(one);
     expect(f.parked.value).toEqual([]);
@@ -77,7 +78,7 @@ describe("frame lifecycle", () => {
 
   it("re-using a parked frame with new params hands them over as view.params", async () => {
     const { s, frame, posted } = await setup(["a.one", "a.two"]);
-    const one = s.openView({ appId: "a.one" })!;
+    const one = must(s.openView({ appId: "a.one" }));
     frame(one, "a.one");
     s.openView({ appId: "a.two" });
     s.openView({ appId: "a.one", params: { note: "n1" } });
@@ -91,24 +92,24 @@ describe("frame lifecycle", () => {
     const ids: string[] = [];
     for (const n of names) {
       vi.advanceTimersByTime(10);
-      const id = s.openView({ appId: n })!;
+      const id = must(s.openView({ appId: n }));
       ids.push(id);
       frame(id, n);
     }
     // b.4 is shown; b.1..b.3 are parked, limit 2 → b.1 (oldest) is discarding.
-    expect(f.discarding.value.has(ids[0]!)).toBe(true);
-    expect(posted.get(ids[0]!)).toContainEqual({ mini: 1, type: "lifecycle", state: "discarding" });
+    expect(f.discarding.value.has(must(ids[0]))).toBe(true);
+    expect(posted.get(must(ids[0]))).toContainEqual({ mini: 1, type: "lifecycle", state: "discarding" });
     expect(f.parked.value.map((p) => p.item.id)).toContain(ids[0]);
     // A discarding frame is not handed out again.
     expect(s.openView({ appId: "b.1" })).not.toBe(ids[0]);
     vi.advanceTimersByTime(300);
-    expect(f.mountedFrames.value.has(ids[0]!)).toBe(false);
+    expect(f.mountedFrames.value.has(must(ids[0]))).toBe(false);
   });
 
   it("never discards a keepAlive view", async () => {
     const { s, f } = await setup(["c.1", "c.2", "c.3"], [app("c.term", [{ id: "main", keepAlive: true }])]);
     f.keepAliveLimit.value = 0;
-    const term = s.openView({ appId: "c.term" })!;
+    const term = must(s.openView({ appId: "c.term" }));
     vi.advanceTimersByTime(5);
     s.openView({ appId: "c.1" });
     vi.advanceTimersByTime(5);
@@ -140,7 +141,7 @@ describe("native pages when a view or an app is closed", () => {
   it("tells the desktop which view closed by its own id (v_…), so the pages that view owns close with it", async () => {
     const { s } = await setup(["d.1"]);
     const d = withDesktop();
-    const id = s.openView({ appId: "d.1" })!;
+    const id = must(s.openView({ appId: "d.1" }));
     s.closeView(id);
     expect(d.sent.filter((m) => m.type === "view.closed")).toEqual([{ type: "view.closed", viewInstance: id }]);
     expect(id).toMatch(/^v_/); // the desktop must accept this shape: it once only took `main` and `win_N`
@@ -155,13 +156,13 @@ describe("native pages when a view or an app is closed", () => {
     const ids: string[] = [];
     for (const n of names) {
       vi.advanceTimersByTime(10);
-      const id = s.openView({ appId: n })!;
+      const id = must(s.openView({ appId: n }));
       ids.push(id);
       frame(id, n);
     }
     expect(d.sent.filter((m) => m.type === "view.closed" && m.viewInstance === ids[0])).toEqual([]);
     vi.advanceTimersByTime(300);
-    expect(f.mountedFrames.value.has(ids[0]!)).toBe(false);
+    expect(f.mountedFrames.value.has(must(ids[0]))).toBe(false);
     expect(d.sent.filter((m) => m.type === "view.closed" && m.viewInstance === ids[0])).toEqual([{ type: "view.closed", viewInstance: ids[0] }]);
     d.done();
   });

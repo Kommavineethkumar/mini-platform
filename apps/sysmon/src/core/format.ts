@@ -8,6 +8,8 @@ export function bytes(n: number): string {
   let i = 0;
   let v = n;
   while (v >= 1024 && i < UNITS.length - 1) { v /= 1024; i++; }
+  // 1023.6 KB would print as "1024 KB": step up so it reads "1 MB".
+  if (Math.round(v) >= 1024 && i < UNITS.length - 1) { v /= 1024; i++; }
   if (i === 0) return `${Math.round(v)} B`;
   const digits = v >= 100 ? 0 : v >= 10 ? 1 : 2;
   let s = v.toFixed(digits);

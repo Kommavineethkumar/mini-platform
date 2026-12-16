@@ -64,3 +64,11 @@ describe("malformed payloads and merging", () => {
     expect(mergeDraft({ done: "- Mine\n- A", next: "", blockers: "" }, { done: "- A\n- B", next: "- C", blockers: "" })).toEqual({ done: "- Mine\n- A\n- B", next: "- C", blockers: "" });
   });
 });
+
+describe("board tasks with missing or odd fields", () => {
+  it("keeps a board task that has no column, labels or due date instead of throwing", () => {
+    expect(boardCandidates([{ id: "a", title: "A" }])).toEqual([{ key: "board:a", source: "board", bucket: "today", title: "A", detail: undefined }]);
+    expect(boardCandidates([{ id: "b", title: "B", column: 3, labels: "blocked", due: 20260101 }], "done", "2026-02-01")?.[0]?.bucket).toBe("today");
+    expect(boardCandidates([{ id: "c", title: "C", column: "todo", labels: [1, "Blocked"] }])?.[0]?.bucket).toBe("blockers");
+  });
+});

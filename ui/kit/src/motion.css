@@ -62,3 +62,15 @@
 .mini-settle-sm { transform-origin: center; animation: mini-settle-sm var(--dur-settle) var(--ease-settle) backwards; }
 :root[data-motion="reduced"] :is(.mini-settle, .mini-settle-sm) { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.mini-settle, .mini-settle-sm) { animation-name: mini-fade; } }
+
+/* ---------------------------------------------------------------- overlays arrive on the same soft landing
+   A dialog, a sheet and their scrim take --dur-overlay, a menu --dur-layout, all on --ease-settle: most of the way in
+   the first frames (so nothing feels held back, and the surface takes keys from its first frame), then a landing with
+   no overshoot. Exits keep their own, quicker time (exit.ts). The names and the reduced forms are the base rules'
+   (tokens.css): only the time and the curve change here. */
+:root { --dur-overlay: 220ms; }
+:root[data-motion="reduced"] { --dur-overlay: 90ms; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) { --dur-overlay: 90ms; } }
+:root[data-motion-off] { --dur-overlay: 1ms; }
+.mini-dialog, .mini-sheet, .mini-scrim, .mini-sheet-scrim { animation-duration: var(--dur-overlay); animation-timing-function: var(--ease-settle); }
+.mini-menu { animation-duration: var(--dur-layout); animation-timing-function: var(--ease-settle); }

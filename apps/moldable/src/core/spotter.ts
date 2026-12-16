@@ -7,7 +7,7 @@ export const GROUPS: Group[] = ["Pages", "Examples", "Views", "Files", "Symbols"
 
 const START = 8, BOUNDARY = 5, CONSECUTIVE = 6, GAP = 1, HIT = 1;
 
-const isBoundary = (text: string, j: number): boolean => {
+const isBoundary = (text: string[], j: number): boolean => {
   if (j === 0) return true;
   const p = text[j - 1], c = text[j];
   return " -_/.\\".includes(p) || (p !== p.toUpperCase() && c !== c.toLowerCase()); // camelCase hump: aB
@@ -17,11 +17,13 @@ const isBoundary = (text: string, j: number): boolean => {
  * Case-insensitive subsequence match. Dynamic programming over (query char, text position) so the best alignment wins, not the
  * leftmost one: "fb" in "foo_bar" marks the f and the b after the underscore. O(query x text).
  */
-export function fuzzyScore(query: string, text: string): { score: number; marks: number[] } | null {
-  const m = query.length, n = text.length;
+export function fuzzyScore(query: string, title: string): { score: number; marks: number[] } | null {
+  // By character, not UTF-16 unit, so an emoji is one position: the UI indexes the marks the same way.
+  const q = [...query].map((c) => c.toLowerCase());
+  const text = [...title];
+  const m = q.length, n = text.length;
   if (!m) return { score: 0, marks: [] };
   if (m > n) return null;
-  const q = [...query].map((c) => c.toLowerCase());
   const same = (i: number, j: number) => text[j].toLowerCase() === q[i];
   const dp: number[][] = [];
   const from: number[][] = [];

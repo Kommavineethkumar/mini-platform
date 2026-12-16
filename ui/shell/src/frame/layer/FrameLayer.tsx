@@ -307,7 +307,11 @@ function startLayer(layerEl: HTMLDivElement): () => void {
           if (pane && (pane.style.transform || stack === "lifted")) {
             const pcs = getComputedStyle(pane);
             const mtx = pcs.transform;
-            if (mtx && mtx !== "none") {
+            // A native page cannot be transformed, only moved: while its pane slides without turning or scaling (paneSettle.ts
+            // flies such a pane by translation alone), the host stays a plain box at the slot's moving place, and the page
+            // follows it through the placement notice, as it follows the sidebar's glide.
+            const slides = stack !== "lifted" && s.el.hasAttribute("data-native-page") && /^matrix\(1, 0, 0, 1, /.test(mtx);
+            if (mtx && mtx !== "none" && !slides) {
               const u = untransformed(pane, s.el, layer); at = u.slot; lift = { box: u.pane, matrix: mtx };
               // A pane that fades while it settles (frame/paneSettle.ts): its frame fades with it.
               if (stack !== "lifted" && pcs.opacity !== "1") alpha = pcs.opacity;

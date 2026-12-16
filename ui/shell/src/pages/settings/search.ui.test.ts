@@ -5,6 +5,7 @@ import { act } from "preact/test-utils";
 import { api } from "../../api/client";
 import { SettingsPage, sectionOf } from "./index";
 import { SECTIONS, SETTINGS_NAV } from "./nav";
+import { must } from "../../testSupport";
 
 let root: HTMLElement;
 const navigate = vi.fn();
@@ -30,7 +31,7 @@ it("keeps navigation selected and navigable", () => {
   expect(rows.map((row) => row.textContent)).toEqual(["General", "Appearance", "Notifications", "Voice", "Agent", "Privacy and security", "Accounts", "Devices and remote access", "Advanced", "About"]);
   expect(root.querySelector(".set-layout nav .sec")).toBeNull();
   expect(rows.find((row) => row.textContent === "General")?.getAttribute("aria-current")).toBe("page");
-  act(() => rows.find((row) => row.textContent === "Notifications")!.click());
+  act(() => must(rows.find((row) => row.textContent === "Notifications")).click());
   expect(navigate).toHaveBeenCalledWith("settings", { section: "notifications" });
   expect(rows.find((row) => row.textContent === "Notifications")?.getAttribute("aria-current")).toBe("page");
 });
@@ -52,11 +53,11 @@ it("filters sections as you type and opens one with the keyboard", async () => {
   const opts = [...root.querySelectorAll<HTMLElement>('#set-hits [role="option"]')];
   if (!opts[0]) throw new Error("Expected a recovery key search result");
   expect(opts[0].textContent).toContain("Privacy and security › Privacy and data");
-  expect(opts[0]!.textContent).toContain("Recovery key");
-  expect(f.getAttribute("aria-activedescendant")).toBe(opts[0]!.id);
+  expect(must(opts[0]).textContent).toContain("Recovery key");
+  expect(f.getAttribute("aria-activedescendant")).toBe(must(opts[0]).id);
   // The section list gives way to the results while searching.
   expect(root.querySelector("nav button.row")).toBeNull();
-  expect(root.querySelector('[role="status"][aria-live="polite"]')!.textContent).toMatch(/sections? match/);
+  expect(must(root.querySelector('[role="status"][aria-live="polite"]')).textContent).toMatch(/sections? match/);
   key("Enter");
   expect(navigate).toHaveBeenCalledWith("settings", { section: "privacy", row: "recovery-key" });
   expect(field().value).toBe("");
@@ -82,9 +83,9 @@ it("moves through results with the arrow keys", async () => {
   const opts = () => [...root.querySelectorAll<HTMLElement>('#set-hits [role="option"]')];
   expect(opts().length).toBeGreaterThan(1);
   key("ArrowDown");
-  expect(field().getAttribute("aria-activedescendant")).toBe(opts()[1]!.id);
+  expect(field().getAttribute("aria-activedescendant")).toBe(must(opts()[1]).id);
   key("ArrowUp"); key("ArrowUp");
-  expect(field().getAttribute("aria-activedescendant")).toBe(opts()[opts().length - 1]!.id);
+  expect(field().getAttribute("aria-activedescendant")).toBe(must(opts()[opts().length - 1]).id);
 });
 
 it("lists ten items, each section id still reachable", () => {
@@ -116,9 +117,9 @@ it("jumps to the row a result names and lights it up", async () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(300); });
     const row = root.querySelector<HTMLElement>('[data-setting="text-size"]');
     expect(row).not.toBeNull();
-    expect(row!.classList.contains("set-flash")).toBe(true);
+    expect(must(row).classList.contains("set-flash")).toBe(true);
     await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
-    expect(row!.classList.contains("set-flash")).toBe(false);
+    expect(must(row).classList.contains("set-flash")).toBe(false);
   } finally { vi.useRealTimers(); }
 });
 
@@ -134,7 +135,7 @@ it("jumps to a row in a section that loads late, whichever of the eighteen secti
     await act(async () => { await vi.advanceTimersByTimeAsync(300); });
     const row = root.querySelector<HTMLElement>('[data-setting="add-rule"]');
     expect(row).not.toBeNull();
-    expect(row!.classList.contains("set-flash")).toBe(true);
+    expect(must(row).classList.contains("set-flash")).toBe(true);
   } finally { vi.useRealTimers(); }
 });
 
