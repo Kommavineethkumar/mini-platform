@@ -167,6 +167,12 @@ A phone can **pair** with a desktop running `mini` or `mini serve`, or with an o
 * **Layout modes.** `layout.mode: "terminal"` on a phone opens Terminal attached to the paired host. With none, it falls back to `shell` with a toast that says why.
 * **External agents.** `mini mcp` on a phone is not offered. External agents reach a phone's data only through the paired desktop's MCP endpoint, as `external:<id>` under the phone owner's grants.
 
+### 5.4 Reviewing from a phone without Mini
+
+Someone who has no Mini on their phone can still review a request: the Portal serves a phone page at `/review` (`crates/mini-portal/src/review_page.rs`). It shows the request, its files and the decision, and lets them approve, request changes or comment. Actions that still need the desktop are labelled on the page instead of hidden: opening the board, editing the task, moving it, reading file changes or a diff, and running agent work.
+
+Test status: `tools/e2e/phone-review.e2e.mjs` checks the page against a disposable Portal in headless Chrome on a 390 × 844 touch viewport (layout, target sizes, focus order, the accessibility tree and the page's behaviour). No real phone and no VoiceOver or TalkBack run has been done, so touch target size, zoom and what a screen reader announces are measured in the DOM only.
+
 ## 6. Build and test plan
 
 | Step | Scope | Check |
