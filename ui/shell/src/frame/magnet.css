@@ -92,16 +92,16 @@
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .zone.ins.hot, :root:not([data-motion="full"]) .pane.absorbing { animation: none; } }
 
 /* ---------------------------------------------------------------- magnetic attach
-   A pane placed by a drop snaps in towards its neighbour and the shared seam flashes once. (The seam itself, the
+   A pane placed by a drop settles in from its neighbour's side (frame/paneSettle.ts, started by Panes.tsx: an inline
+   flight, so the app frame over the pane travels with it) and the shared seam flashes once. (The seam itself, the
    grip's hairline, is drawn by styles.css.) */
-.pane.attaching { --snap-dx: 0px; animation: pane-magnet-snap 260ms cubic-bezier(0.22, 1.28, 0.36, 1), seam-magnet-flash 420ms ease-out; }
-.pane.attaching[data-pos="first"] { --snap-dx: -14px; }
-.pane.attaching[data-pos="mid"], .pane.attaching[data-pos="last"] { --snap-dx: 14px; }
-@keyframes pane-magnet-snap { 0% { opacity: .6; transform: translateX(var(--snap-dx)) scale(.975); } 70% { opacity: 1; transform: translateX(0) scale(1.003); } 100% { transform: none; } }
+.pane.attaching { animation: seam-magnet-flash 420ms ease-out; }
 @keyframes seam-magnet-flash { 0% { box-shadow: 0 0 0 1.5px var(--progress), 0 0 22px 2px color-mix(in srgb, var(--progress) 50%, transparent); } 100% { box-shadow: var(--canvas-shadow); } }
-/* The workspace attaching to the launcher strip arrives the same way. */
-.shell[data-stage]:not([data-stage="launcher-strip"]) > .main { animation: stage-magnet-in 260ms cubic-bezier(0.22, 1.28, 0.36, 1); }
-@keyframes stage-magnet-in { from { opacity: .7; transform: translateX(14px) scale(.985); } }
+/* The workspace attaching to the launcher strip settles into place around its own centre: no slide, no overshoot. */
+.shell[data-stage]:not([data-stage="launcher-strip"]) > .main { animation: stage-magnet-in var(--dur-settle) var(--ease-settle); }
+@keyframes stage-magnet-in { from { opacity: .7; transform: scale(var(--motion-settle-sm)); } }
+:root[data-motion="reduced"] .shell[data-stage] > .main { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .shell[data-stage] > .main { animation: none; } }
 
 /* Slots for an app or a row dragged out of the sidebar (frame/sidebar/dnd.ts): always visible, labelled. */
 .zone.xz { opacity: .88; margin: 0; pointer-events: auto; transition: opacity var(--t-quick) var(--e-quick), background var(--t-quick) var(--e-quick), box-shadow var(--t-quick) var(--e-quick); }
@@ -128,3 +128,7 @@
 .lab-demo-wrap { margin: 0 0 var(--sp-4); }
 .lab-demo-wrap > figcaption { font-size: var(--fs-sm); margin-bottom: var(--sp-15); }
 .lab-demo-wrap > .lab-demo { margin: 0; }
+
+/* Reduced motion (docs/design/design-system/motion.md § 2): no travel and no scale; colour and opacity still ease. Both forms: Mini's own setting, and the system's unless the person picked Full. */
+:root[data-motion="reduced"] .snap-tick { transition: opacity var(--t-quick) var(--e-quick); }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .snap-tick { transition: opacity var(--t-quick) var(--e-quick); } }

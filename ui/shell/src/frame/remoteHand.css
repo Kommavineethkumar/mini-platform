@@ -8,3 +8,7 @@
 .rhand-tip { position: absolute; left: 18px; top: 36px; max-width: 280px; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--sheet); color: var(--warn-ink); box-shadow: var(--pop-shadow); font-size: var(--fs-sm); white-space: normal; }
 :root[data-motion="reduced"] .rhand { transition: none; }
 @media (prefers-reduced-motion: reduce) { .rhand { transition: none; } }
+
+/* Reduced motion (docs/design/design-system/motion.md § 2): no travel and no scale; colour and opacity still ease. Both forms: Mini's own setting, and the system's unless the person picked Full. */
+:root[data-motion="reduced"] .rhand { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .rhand { transition: none; } }

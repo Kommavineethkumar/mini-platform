@@ -14,7 +14,7 @@ import { actorLabel } from "../common/actors";
 import { appNames, useApps, useContexts } from "../common/data";
 import { clock, expiresIn, formatCountdown, fullTime } from "../common/format";
 import { useRowFill } from "../common/rowFill";
-import { useAction, useLoad } from "../common/hooks";
+import { useAction, useLoad, useSettleSm } from "../common/hooks";
 import { pendingRequests, rulesTick } from "../../state";
 import { labLeash, labTouch } from "../../state/labs";
 import { decidedLedgerAction, madeLine, openLineMadeFrom } from "../../frame/decidedLedger";
@@ -83,6 +83,16 @@ export function RequestsPage(props: PageProps) {
   // its first rows at once and the rest after the first paint, and a chip pressed fills it the same way from the rows already drawn;
   // a link to one request draws every row at once.
   const fill = useRowFill(rows.length, `${tab}|${showList}`, routeId !== undefined, filter);
+  // Waiting or Decided picked: the list under the switch settles into place (not on the first paint, not as requests come and go).
+  const listBox = useRef<HTMLDivElement>(null);
+  useSettleSm(listBox, tab);
+  // The detail settles into place when the person's own choice replaced it (a row picked, the other tab, a request answered and the
+  // next one shown), not when a request arriving or the first load does. Worked out on the draw where the choice changed; the
+  // detail is keyed by request, so it reads this once, as it mounts.
+  const choice = `${tab}|${sel ?? ""}`;
+  const lastChoice = useRef(choice);
+  const chosen = lastChoice.current !== choice;
+  lastChoice.current = choice;
   const stainOn = stainLabOn.value;
   const words = (r: ApprovalRequest) => rowWords(r, names, now, stainOn);
 
@@ -114,6 +124,7 @@ export function RequestsPage(props: PageProps) {
             </ChipGroup>
           </div>}
           <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "var(--sp-1) var(--sp-2) var(--sp-3)" }} {...fill.listProps}>
+            <div ref={listBox}>
             {list.error && !list.data ? <ErrorState error={list.error} cause={list.cause} onRetry={list.reload} title="Mini cannot load requests" safe="No request was answered or changed." />
               : list.loading && !list.data ? <div style={{ padding: "var(--sp-2)" }}><Loading /></div>
               : tab === "waiting" ? (
@@ -129,13 +140,14 @@ export function RequestsPage(props: PageProps) {
                   {g.items.map((r) => <Row key={r.id} id={r.id} w={words(r)} selected={current?.id === r.id} pick={setSel} />)}
                 </div>
               ))}
+            </div>
           </div>
         </div>}
         {showDetail && <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "auto" }}>
           {narrow && <div style={{ padding: "var(--sp-3) var(--sp-4) 0" }}><Button icon="left" onClick={() => setSel(undefined)}>Requests</Button></div>}
           <RequestsLeash />
           {current
-            ? <Detail key={current.id} r={current} names={names} now={now} orgOf={(id) => orgName(tree.data, id.replace(/^org:/, ""))}
+            ? <Detail key={current.id} settle={chosen} r={current} names={names} now={now} orgOf={(id) => orgName(tree.data, id.replace(/^org:/, ""))}
                 onDecided={(msg, action) => { if (action) props.toast(msg, action); else props.toast(msg); setSel(undefined); void list.reload(); }} />
             : <div style={{ paddingTop: "var(--req-empty-top, 58px)" }}><Empty icon="shield" title="Select a request" sub="Pick one on the left to see who is asking and what happens if you allow it." /></div>}
         </div>}
@@ -234,7 +246,7 @@ function checkLook(ok: boolean | "warn"): { icon: string; ink: string; word: str
   return { icon: "x", ink: "var(--danger-ink)", word: "Failed" };
 }
 
-function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names: Record<string, string>; now: number; orgOf: (id: string) => string | undefined; onDecided: (msg: string, action?: ToastAction) => void }) {
+function Detail({ r, names, now, orgOf, onDecided, settle }: { r: ApprovalRequest; names: Record<string, string>; now: number; orgOf: (id: string) => string | undefined; onDecided: (msg: string, action?: ToastAction) => void; /** Mounted by the person's own choice: settle into place (kit `.mini-settle-sm`), read once as it mounts. */ settle?: boolean }) {
   const k = KIND_META[r.kind];
   const risk = RISK_META[r.risk];
   // Round two hundred and twenty-one: the summary and what the request carries are shown with every card or routing number
@@ -243,6 +255,7 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
   const nodes = chain(r, names);
   const site = siteOf(r);
   const [limits, setLimits] = useState<LimitChoice>({ for: "default", where: "default" });
+  const [settleOnMount] = useState(() => (settle ? "mini-settle-sm" : undefined));
   // Simple first: Don't allow and the main choice show; the longer-lasting ways to allow wait behind "More ways to allow".
   const [moreWays, setMoreWays] = useState(false);
   useEffect(() => setMoreWays(false), [r.id]);
@@ -280,7 +293,7 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
   };
 
   return (
-    <div style={{ minHeight: "100%", display: "flex", flexDirection: "column" }}>
+    <div class={settleOnMount} style={{ minHeight: "100%", display: "flex", flexDirection: "column" }}>
       <div style={{ flex: 1, padding: "var(--sp-5) var(--sp-6)", display: "flex", flexDirection: "column", gap: "var(--sp-4)", maxWidth: 860 }}>
         {/* In a narrow pane the risk and the countdown drop below the title instead of squeezing it to a word a line. */}
         <div class="rq-head" style={{ display: "flex", alignItems: "flex-start", flexWrap: "wrap", gap: "var(--sp-3)" }}>

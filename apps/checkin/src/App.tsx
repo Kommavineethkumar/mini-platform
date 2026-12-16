@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, Disclosure, ErrorNote, Field, IconButton, inShell, MenuItem, Pill, Popover, Segmented, Select, TextArea } from "@mini/kit";
+import { Button, Checkbox, Disclosure, ErrorNote, Field, IconButton, inShell, MenuItem, Pill, Popover, Segmented, Select, TextArea, useSettle, SETTLE_SM } from "@mini/kit";
 import { bare, composeDraft, mergeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
 import { CheckPanel } from "./CheckPanel";
 import { checkReceipt, postReceipt, probeReceipt, receiptScope, type ReceiptScope } from "./checkinReceipt";
@@ -27,6 +27,9 @@ export function App() {
   const [ctx, setCtx] = useState<Context>(mini.context as Context);
   const activeContext = useRef(ctx);
   const [mode, setMode] = useState<"checkins" | "gates" | "check">("checkins");
+  // Another view picked: it settles into place below the view switcher.
+  const view = useRef<HTMLDivElement>(null);
+  useSettle(view, mode, SETTLE_SM);
   const [form, paintForm] = useState<Draft>(empty), [health, paintHealth] = useState<Health>("on_track"), [share, paintShare] = useState(false);
   const currentForm = useRef(form), currentHealth = useRef(health), currentShare = useRef(share);
   const composingDraft = useRef(new Set<string>());
@@ -413,6 +416,7 @@ export function App() {
     {shell ? <h1 class="sr-only">{viewTitle}</h1> : <h1>{APP_NAME}</h1>}
     <div class="viewbar" data-mini-region="mode-switch" data-mini-region-label="Views"><Segmented label="Check-ins views" value={mode} onChange={value => { setGatesLoaded(false); setSignsLoaded(false); setError(null); setNotice(""); setMode(value); }} items={[...MODES]} /></div>
     {mode !== "check" && <><ErrorNote error={error} /><p aria-live="polite" class="muted">{notice}</p></>}
+    <div ref={view} class="mode-view">
     {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "checkins" ? <section class="stack">
       <div class="composer stack" data-mini-region="composer" data-mini-region-label="Check-in form">
       <div class="actions"><Button disabled={busy} onClick={() => void draftFromTasks()}>Draft from my tasks</Button>
@@ -618,5 +622,6 @@ export function App() {
       </>}
       {personal(ctx) && <Disclosure title="Add a local milestone" sub="Local milestones use all tasks on your personal board." open={milestoneOpen || !list.length || !!newMilestone.trim()} onToggle={setMilestoneOpen}>{milestoneForm(!list.length)}</Disclosure>}
     </section>}
+    </div>
   </main>;
 }

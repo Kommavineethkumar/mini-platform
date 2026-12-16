@@ -324,3 +324,7 @@
   mask-image: linear-gradient(to bottom, currentColor calc(100% - var(--wall-row, 36px)), transparent);
 }
 :root[data-frame="wall"] .wall-run { min-height: calc(var(--wall-row, 36px) * 2); }
+
+/* Reduced motion (docs/design/design-system/motion.md § 2): no travel and no scale; colour and opacity still ease. Both forms: Mini's own setting, and the system's unless the person picked Full. */
+:root[data-frame="wall"][data-motion="reduced"] .wall-app { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root[data-frame="wall"]:not([data-motion="full"]) .wall-app { transition: none; } }

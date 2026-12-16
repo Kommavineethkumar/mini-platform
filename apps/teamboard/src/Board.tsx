@@ -3,7 +3,7 @@ import type { OpenTaskDraft, ReadOpenTaskDraft } from "./TaskSheet";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { userAddress } from "@mini/types";
-import { Badge, Button, Chip, ChipGroup, Dialog, Dot, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, MenuItem, PageHead, Pill, Popover, Segmented, Skeleton, inShell } from "@mini/kit";
+import { Badge, Button, Chip, ChipGroup, Dialog, Dot, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, MenuItem, PageHead, Pill, Popover, Segmented, Skeleton, inShell, useSettle, SETTLE_SM } from "@mini/kit";
 import { FILTERABLE, GROUPABLE, agentNames, assignedUserId, assigneeName, bare, canForce, inOrganisation, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, valueWords, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task, TaskGroup } from "./core";
 import { apiFor, readBoardForInspection, whoAmI } from "./api";
@@ -218,6 +218,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [wantTick, setWantTick] = useState(0);
   const [quick, setQuick] = useState<Quick[]>([]);
   const [view, setView] = useState<ViewMode>(DEFAULT_PREFS.view);
+  // Another view picked (Board, Table, Timeline): it settles into place. Not when the remembered view is read on open.
+  const viewArea = useRef<HTMLDivElement>(null);
+  const viewSwitches = useRef(0);
+  useSettle(viewArea, viewSwitches.current, SETTLE_SM);
   type ViewDiscard = { api: typeof api; column: string; from: ViewMode; to: ViewMode; version: symbol; id: number };
   const [viewDiscard, paintViewDiscard] = useState<ViewDiscard>();
   const pendingViewDiscard = useRef<ViewDiscard>();
@@ -544,6 +548,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     setAdding(column);
   };
   const switchView = (v: ViewMode) => {
+    viewSwitches.current++;
     const next = { ...currentViewPrefs.current, view: v };
     showPrefs(next);
     if (prefsRead.pending) prefsRead.pending.view = v;
@@ -1455,13 +1460,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
         </div>
       )}
 
-      {data && !empty && view === "table" && (
+      {data && !empty && <div ref={viewArea} class="tb-view">
+      {view === "table" && (
         <TableView doneColumn={doneColumn} tasks={shown} columns={columns} defs={shownDefs} people={people} today={today} sort={sort} canWrite={can.write} selected={openId}
           filtered={filtering} total={tasks.length} milestones={milestones} personal={personal} alsoOn={surface.alsoOn} onSort={chooseSort} onOpen={(t) => setOpenId(t.id)} onStatus={(t, c) => void doMove(t.id, c)}
           addSlot={adding !== null ? <div class="tv-add"><QuickAdd draftProbe={quickAddDraft} column={columns.find((c) => c.id === adding)?.name ?? "the first column"} defs={requiredDefs} people={people} agents={allAgents} meId={meId} onSubmit={(t, v) => quickAdd(adding, t, v)} onClose={() => setAdding(null)} /></div> : undefined} />
       )}
 
-      {data && !empty && view === "timeline" && (
+      {view === "timeline" && (
         <TimelineView doneColumn={doneColumn} tasks={shown} milestones={timelineMs} milestonesUnavailable={!!timelineMilestoneError} columns={columns} today={today} selected={openId} filtered={filtering} total={tasks.length} alsoOn={surface.alsoOn}
           onOpen={(t) => setOpenId(t.id)} onOpenMilestone={(m) => setMsManager({ focus: m.id })} onReschedule={can.write ? (t, due) => void reschedule(t, due) : undefined}
           onRescheduleSuperseded={() => {
@@ -1469,7 +1475,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           }} />
       )}
 
-      {data && !empty && view === "board" && (
+      {view === "board" && (
         <div ref={colsRef} class="tb-cols" role="list" aria-label="Board columns" data-mini-region="columns" data-mini-region-label="Board columns" onScroll={colsCue}>
           {columns.map((c) => (
             <ColumnView key={c.id} draftProbe={quickAddDraft} column={c} completed={c.id === doneColumn} tasks={groups[c.id] ?? []} total={(totalByColumn[c.id] ?? []).length} alsoOn={surface.alsoOn}
@@ -1480,6 +1486,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           ))}
         </div>
       )}
+      </div>}
 
       {data && open && (
         <TaskSheet presenceRoom={presenceRoom} blockFollowing={blockFollowing} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}

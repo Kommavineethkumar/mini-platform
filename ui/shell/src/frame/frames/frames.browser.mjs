@@ -3047,7 +3047,7 @@ async function openLab(page, opts) {
   });
   // A chrome with no control is a finding for the checks to report, so a timeout here is not an error of its own.
   await page.waitForFunction((sel) => window.__chrome(sel).length > 0, CONTROLS, { timeout: 5000 }).catch(() => {});
-  // The stage arrives with a 260ms slide and scale (magnet.css stage-magnet-in); measured before it ends, its edges are off by a
+  // The stage settles into place around its centre (magnet.css stage-magnet-in); measured before it ends, its edges are off by a
   // few pixels. A stage that never settles is left for the checks to report.
   await page.waitForFunction(() => (document.querySelector('.shell > .main')?.getAnimations() ?? []).every((a) => a.playState === 'finished'), undefined, { timeout: 3000 }).catch(() => {});
   await twoFrames(page);

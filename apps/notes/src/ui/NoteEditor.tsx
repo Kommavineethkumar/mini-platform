@@ -1,13 +1,15 @@
 // The editor pane: a note in Trash (read only), the empty state with its starters, or the open note with its toolbar, the
 // labs' strips, History, the text (write / split / preview), backlinks and the status bar. It holds no state of its own:
-// App.tsx owns the note, the save queue and the refs, and hands them down as `NoteEditorProps`.
+// App.tsx owns the note, the save queue and the refs, and hands them down as `NoteEditorProps` (the editor only remembers
+// which note it last showed, so another note settles into place).
 import type { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
+import { useRef } from "preact/hooks";
 import { api } from "../api";
 import { RewindLookPanel } from "../RewindLookPanel";
 import type { RewindLook } from "../rewindLook";
 import type { StainMark } from "../stainMarks";
-import { Button, Chip, EmptyPanel, ErrorCard, ErrorNote, Icon, IconButton, Kbd, Segmented, Spinner, ago, formatShortcut } from "@mini/kit";
+import { Button, Chip, EmptyPanel, ErrorCard, ErrorNote, Icon, IconButton, Kbd, Segmented, Spinner, ago, formatShortcut, useSettle, SETTLE_SM } from "@mini/kit";
 import type { NotesRoom } from "../collab";
 import { ConflictBanner } from "../ConflictBanner";
 import type { Choice } from "../conflict";
@@ -58,6 +60,11 @@ export interface NoteEditorProps {
   stainHere?: string; stainMarks?: readonly StainMark[];
 }
 
+/** Which note the editor shows, as a key that stays the same while the same note is shown. */
+function selKey(sel: Sel): string {
+  return sel.kind === "note" || sel.kind === "trash" ? `${sel.kind}:${sel.id}` : sel.kind;
+}
+
 export function NoteEditor({
   refs: { selRef, taRef, previewRef, readOnlyRef, deletingRef, workspace, pending, timer },
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashed, purging, restoreNote, setConfirmPurge,
@@ -71,8 +78,19 @@ export function NoteEditor({
   const showWrite = mode !== "preview";
   const showPreview = mode !== "write";
   const runKind = current ? runKindOf(kindOf(current)) : null;
+  // Another note (or a new one) opened in place of the one shown: the editor settles into place. Not when the empty
+  // editor fills or empties, and not when a new note gets its id on its first save (it is the same note, being typed in).
+  const editor = useRef<HTMLElement>(null);
+  const shown = useRef({ key: selKey(sel), visit: 0 });
+  const key = selKey(sel);
+  if (shown.current.key !== key) {
+    const was = shown.current.key;
+    const moved = was !== "none" && key !== "none" && !(was === "new" && sel.kind === "note");
+    shown.current = { key, visit: shown.current.visit + (moved ? 1 : 0) };
+  }
+  useSettle(editor, shown.current.visit, SETTLE_SM);
   return (
-    <section class="editor" aria-label={sel.kind === "trash" ? "Deleted note" : "Note editor"} data-mini-region="editor" data-mini-region-label="Note editor">
+    <section ref={editor} class="editor" aria-label={sel.kind === "trash" ? "Deleted note" : "Note editor"} data-mini-region="editor" data-mini-region-label="Note editor">
       {sel.kind === "trash" ? (
         <>
           <div class="bar" data-mini-region="editor/toolbar" data-mini-region-label="Editor toolbar">

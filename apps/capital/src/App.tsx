@@ -1,5 +1,6 @@
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useSettle, SETTLE_SM } from "@mini/kit";
 import { AgentQueueView } from "./AgentQueueView";
 import { BacklogView } from "./BacklogView";
 import { BackupView } from "./BackupView";
@@ -33,6 +34,9 @@ export function App() {
   // Bumped on every workspace switch so a read that began for the old workspace never lands on the new one.
   const generation = useRef(0);
   const shell = inShell();
+  // Another section picked: its page settles into place below the section switcher.
+  const page = useRef<HTMLDivElement>(null);
+  useSettle(page, tab, SETTLE_SM);
   const weekly = useMemo(() => (tab === "7-Day Patterns" && loaded ? weeklyAnalytics(hours, today()) : undefined), [hours, loaded, tab]);
   // Capital in plain sentences (Labs): Capital's own `labsCapitalWords` setting, followed live. Worked out here from the hours
   // already loaded; it only reads, and it lives on the Patterns page alone, never in the private widgets.
@@ -95,11 +99,13 @@ export function App() {
       : <header class="masthead"><h1>{APP_NAME}</h1><p>Make the next hour count.</p></header>}
     <nav class="sections" aria-label="Capital sections">{TABS.map(t => <button key={t} type="button" aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}>{t}</button>)}</nav>
     {error && <p role="alert" class="error">{error}</p>}
+    <div ref={page} class="section-page">
     {tab === "Today" && <TodayView dryMark={dryMark} closeHourId={closeHourId} hours={hours} act={act} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}
     {tab === "7-Day Patterns" && weekly && <PatternsView weekly={weekly} sentences={sentences} />}
     {tab === "Backlog" && <BacklogView dryMark={dryMark} backlog={backlog} act={act} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} expectedOutput={expectedOutput} setExpected={setExpected} setIntention={setIntention} setTab={setTab} setPromotion={setPromotion} />}
     {tab === "Agent Queue" && <AgentQueueView dryMark={dryMark} tasks={tasks} act={act} onError={setError} />}
     {tab === "History & Backup" && <BackupView hours={hours} call={call} act={act} setError={setError} />}
+    </div>
     {dryRun && <BarDryRunView drawn={dryRun} tab={tab} />}
     {promotion && <PromoteDialog title={String(promotion.title)} onClose={() => setPromotion(null)} onShare={(title, notes) => act("promote.teamboard", { title, notes })} />}
   </main>;
