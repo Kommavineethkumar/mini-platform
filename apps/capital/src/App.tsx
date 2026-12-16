@@ -14,7 +14,7 @@ import { TodayView } from "./TodayView";
 const inShell = () => typeof window !== "undefined" && window.parent !== window;
 
 export const APP_NAME = "Capital";
-export const TABS = ["Today", "7-Day Patterns", "Backlog", "Agent Queue", "History & Backup"] as const;
+export const TABS = ["Today", "7-day patterns", "Backlog", "Agent queue", "History & backup"] as const;
 /** The most hours the view reads (`hour.list`'s limit); the dry run knows an hour past it may still be kept. */
 const HOUR_LIMIT = 1000;
 const WORKSPACE_CHANGED = "The workspace changed. Capital is loading it again.";
@@ -37,7 +37,7 @@ export function App() {
   // Another section picked: its page settles into place below the section switcher.
   const page = useRef<HTMLDivElement>(null);
   useSettle(page, tab, SETTLE_SM);
-  const weekly = useMemo(() => (tab === "7-Day Patterns" && loaded ? weeklyAnalytics(hours, today()) : undefined), [hours, loaded, tab]);
+  const weekly = useMemo(() => (tab === "7-day patterns" && loaded ? weeklyAnalytics(hours, today()) : undefined), [hours, loaded, tab]);
   // Capital in plain sentences (Labs): Capital's own `labsCapitalWords` setting, followed live. Worked out here from the hours
   // already loaded; it only reads, and it lives on the Patterns page alone, never in the private widgets.
   const [words, setWords] = useState(() => { try { return capitalWordsOn(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -101,10 +101,10 @@ export function App() {
     {error && <p role="alert" class="error">{error}</p>}
     <div ref={page} class="section-page">
     {tab === "Today" && <TodayView dryMark={dryMark} closeHourId={closeHourId} hours={hours} act={act} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}
-    {tab === "7-Day Patterns" && weekly && <PatternsView weekly={weekly} sentences={sentences} />}
+    {tab === "7-day patterns" && weekly && <PatternsView weekly={weekly} sentences={sentences} />}
     {tab === "Backlog" && <BacklogView dryMark={dryMark} backlog={backlog} act={act} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} expectedOutput={expectedOutput} setExpected={setExpected} setIntention={setIntention} setTab={setTab} setPromotion={setPromotion} />}
-    {tab === "Agent Queue" && <AgentQueueView dryMark={dryMark} tasks={tasks} act={act} onError={setError} />}
-    {tab === "History & Backup" && <BackupView hours={hours} call={call} act={act} setError={setError} />}
+    {tab === "Agent queue" && <AgentQueueView dryMark={dryMark} tasks={tasks} act={act} onError={setError} />}
+    {tab === "History & backup" && <BackupView hours={hours} call={call} act={act} setError={setError} />}
     </div>
     {dryRun && <BarDryRunView drawn={dryRun} tab={tab} />}
     {promotion && <PromoteDialog title={String(promotion.title)} onClose={() => setPromotion(null)} onShare={(title, notes) => act("promote.teamboard", { title, notes })} />}
