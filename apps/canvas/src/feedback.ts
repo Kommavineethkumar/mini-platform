@@ -82,10 +82,18 @@ export function validNote(id: string, value: unknown): string | null {
 export interface ThreadView {
   id: ThreadId;
   value: Thread;
-  replies: { id: ReplyId; value: Reply }[];
+  replies: { id: ReplyId; value: Reply; pending?: true }[];
   pending?: true;
   /** The frame is gone (deleted, or no longer a frame): the thread stays, marked, and comes back with the frame. */
   orphan: boolean;
+}
+
+export const replyLabel = (n: number): string => n === 1 ? "1 reply" : String(n) + " replies";
+
+/** The SDK's pending replies are local; receipt order and settled rows are unchanged. */
+export function replyCounts(replies: ThreadView["replies"]): { confirmed: number; pending: number } {
+  const pending = replies.filter(reply => reply.pending).length;
+  return { confirmed: replies.length - pending, pending };
 }
 
 /**
@@ -95,17 +103,17 @@ export interface ThreadView {
  */
 export function threads(entries: Iterable<{ id: string; value: Note; pending?: unknown; seq?: number }>, isFrame: (id: ShapeId) => boolean): ThreadView[] {
   const out = new Map<ThreadId, ThreadView>();
-  const replies: { id: ReplyId; value: Reply; order: number }[] = [];
+  const replies: (ThreadView["replies"][number] & { order: number })[] = [];
   for (const { id, value, pending, seq } of entries) {
     if (value.kind === "thread") out.set(id as ThreadId, { id: id as ThreadId, value, replies: [], orphan: !isFrame(value.frame), ...(pending === true ? { pending: true } : {}) });
-    else replies.push({ id: id as ReplyId, value,
+    else replies.push({ id: id as ReplyId, value, ...(pending === true ? { pending: true } : {}),
       order: !pending && seq !== undefined && Number.isSafeInteger(seq) && seq > 0 ? seq : Infinity });
   }
   const byTime = <T extends { id: string; value: { created: number } }>(a: T, b: T) => a.value.created - b.value.created || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   // Reply entries are append-only, so a room sequence is more reliable than the sender's clock. Thread entries can
   // be updated when resolved, so keep their original creation order. Unconfirmed replies follow the confirmed ones.
-  for (const { id, value } of replies.sort((a, b) => a.order === b.order ? byTime(a, b) : a.order - b.order)) {
-    out.get(value.thread)?.replies.push({ id, value });
+  for (const { id, value, pending } of replies.sort((a, b) => a.order === b.order ? byTime(a, b) : a.order - b.order)) {
+    out.get(value.thread)?.replies.push({ id, value, ...(pending ? { pending } : {}) });
   }
   return [...out.values()].sort(byTime);
 }

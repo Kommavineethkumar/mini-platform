@@ -9,6 +9,7 @@ import { request as httpRequest } from "node:http";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { guardedHostFixture } from "../../../tools/e2e/guarded-host-fixture";
+import { fakeCollabHost as offlineReplyHost, fakePortal as offlineReplyPortal } from "../../../sdk/js/test/harness";
 import { act } from "preact/test-utils";
 import type { CollabRoomOptions } from "@mini/sdk";
 import { COLLAB_LIMITS, capabilitiesFor, collabScopeKey, personalCollabScope, type CollabRole, type CollabScope } from "@mini/types";
@@ -6668,4 +6669,128 @@ it.each(["board replacement", "a newer paste"] as const)("drops the late mind-ma
     if (original) Object.defineProperty(navigator, "clipboard", original);
     else Reflect.deleteProperty(navigator, "clipboard");
   }
+});
+
+it("distinguishes a locally queued Canvas reply from shared replies on the exact pinned thread across reconnect", async () => {
+  const shape = "asha1:3";
+  const thread = noteId("t");
+  const roomName = FEEDBACK_ROOM;
+  const relays = new Map<string, ReturnType<typeof offlineReplyPortal>>();
+  const relayFor = (name: string) => {
+    let room = relays.get(name);
+    if (!room) relays.set(name, room = offlineReplyPortal());
+    return room;
+  };
+  function device(user: { id: string; name: string }) {
+    const scope = teamScope("member", user);
+    let offline = false;
+    const local = offlineReplyHost(scope, { appId: "dev.mini.canvas", async request(method, path, body) {
+      const route = /^\/api\/v1\/collab\/workspace\/ws_1\/([^/?]+)(?:\/(?:ops|presence))?(?:\?|$)/.exec(path);
+      if (!route?.[1]) throw new Error("Unexpected Canvas fixture route: " + path);
+      if (offline) throw new MiniApiError("network_error", "This synthetic editor went offline.");
+      return await relayFor(route[1]).request(method, path, body);
+    } });
+    const collab: MiniCollab = { scope: local.host.scope, onScope: local.host.onScope, setMode() {},
+      room: (name, opts) => createCollabRoom(local.host, name, { ...opts, presenceMs: 0 }) };
+    return { ...local, collab, disconnect: () => { offline = true; }, reconnect: () => {
+      offline = false; local.hostEmit("portal.resync", { orgId: scope.orgId });
+    } };
+  }
+  const peer = device(ASHA), sender = device({ id: "usr_me", name: "Me" });
+  const seeded = await peer.collab.room<Shape, never>("canvas");
+  opened.push(seeded);
+  await twoFrames(seeded as CanvasRoom);
+  await seeded.update(shape, rect({ parent: { id: "asha1:1", pos: "V" }, x: 25, y: 30 }), { ifSeq: 0 });
+  const seedNotes = await peer.collab.room<Note, never>(roomName, { validate: validNote });
+  opened.push(seedNotes);
+  await seedNotes.update(thread, newThread("asha1:1", ASHA, "Review the pinned launch flow", 1, shape), { ifSeq: 0 });
+  const feedback = relayFor(roomName);
+  const target = () => shownThreads().find(li => li.querySelector(".chat-body")?.textContent === "Review the pinned launch flow");
+  const replyRows = () => [...(target()?.querySelectorAll('.fb-replies > li') ?? [])];
+  const openedUi = async (actor: ReturnType<typeof device>, waitAtInspect?: () => void) => {
+    await act(() => { render(null, host); });
+    mocks.collab = actor.collab;
+    mocks.kv = actor.kv;
+    mocks.settings = { labsReviewRound: true };
+    await act(() => { render(<App />, host); });
+    const pin = () => pins().find(p => p.dataset.frame === shape);
+    await waitFor(() => expect(pin()).toBeDefined());
+    await click(must(pin()));
+    await waitFor(() => expect(button("Reply in Comments")).toBeTruthy());
+    waitAtInspect?.();
+    await click(button("Reply in Comments"));
+    await waitFor(() => expect(target()).toBeTruthy());
+  };
+  const submitReply = async (author: string, text: string) => {
+    await openReply(author);
+    await waitFor(() => expect(field("Reply to " + author)?.readOnly).toBe(false));
+    const input = must(field("Reply to " + author));
+    await act(() => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    const form = must(input.closest("form"));
+    await act(() => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+  };
+  const summary = () => target()?.querySelector(".fb-replies")?.getAttribute("aria-label");
+  const waiting = () => replyRows().find(n => n.textContent?.includes("Sender review while offline"))?.textContent ?? "";
+  const writtenReplies = () => feedback.opsPosted().filter(row => row.value?.kind === "reply");
+  const queued = () => sender.kv.keys().filter(k => k.includes("/" + roomName + "/q2/"));
+  await openedUi(sender);
+  sender.disconnect();
+  await submitReply("Asha", "Sender review while offline");
+  await waitFor(() => {
+    expect(queued()).toHaveLength(1);
+    expect(replyRows()).toHaveLength(1);
+    expect(field("Reply to Asha")?.readOnly).toBe(true);
+    expect(field("Reply to Asha")?.value).toBe("Sender review while offline");
+  });
+  const slot = sender.kv.store.get(must(queued()[0])) as { op: { id: string } };
+  const originalIndicator = { row: waiting(), summary: summary() };
+  expect(writtenReplies()).toHaveLength(0);
+
+  await openedUi(peer);
+  expect(replyRows()).toEqual([]);
+  expect(target()?.textContent).not.toContain("Sender review while offline");
+  await submitReply("You", "Teammate review while sender reconnects");
+  await waitFor(() => expect(replyRows()).toHaveLength(1));
+  expect(summary()).toBe("1 reply");
+  expect(replyRows()[0]?.textContent).not.toContain("Awaiting confirmation");
+  expect(writtenReplies()).toHaveLength(1);
+
+  let reopenedInspector = "";
+  await openedUi(sender, () => { reopenedInspector = host.querySelector('ol[aria-label="Threads pinned here"]')?.textContent ?? ""; });
+  await waitFor(() => expect(replyRows()).toHaveLength(1));
+  expect(queued()).toHaveLength(1);
+  const reopenedIndicator = { row: waiting(), summary: summary() };
+  await openReply("Asha");
+  await waitFor(() => {
+    expect(field("Reply to Asha")?.value).toBe("Sender review while offline");
+    expect(field("Reply to Asha")?.readOnly).toBe(true);
+  });
+  sender.reconnect();
+  await waitFor(() => {
+    expect(replyRows().map(row => row.querySelector(".chat-body")?.textContent)).toEqual([
+      "Teammate review while sender reconnects", "Sender review while offline",
+    ]);
+    expect(field("Reply to Asha")?.value).toBe("");
+    expect(queued()).toHaveLength(0);
+  }, { timeout: 8000 });
+  expect(summary()).toBe("2 replies");
+  expect(waiting()).not.toContain("Awaiting confirmation");
+  expect(writtenReplies().map(row => [row.id, row.value.thread])).toEqual([
+    [expect.any(String), thread], [slot.op.id, thread],
+  ]);
+
+  await openedUi(peer);
+  expect(summary()).toBe("2 replies");
+  expect(replyRows().map(row => row.querySelector(".chat-body")?.textContent)).toEqual([
+    "Teammate review while sender reconnects", "Sender review while offline",
+  ]);
+  expect(waiting()).not.toContain("Awaiting confirmation");
+  expect(writtenReplies()).toHaveLength(2);
+  // The server receipt does not tell Canvas who has actually read it. Only the local queue is annotated.
+  expect(originalIndicator).toEqual({ row: expect.stringContaining("Awaiting confirmation"), summary: "1 reply awaiting confirmation" });
+  expect(reopenedIndicator).toEqual({ row: expect.stringContaining("Awaiting confirmation"), summary: "1 reply awaiting confirmation" });
+  expect(reopenedInspector).toContain("1 reply awaiting confirmation");
 });

@@ -7,7 +7,7 @@ import { isCollabPermissionError } from "@mini/sdk";
 import { Button, ErrorNote, IconButton, Pill, Segmented, Spinner } from "@mini/kit";
 import { clipChoice, clipOps } from "./clip";
 import type { EditConfirmation } from "./edits";
-import { MAX_COMMENT, newThread, noteId, textProblem, type Author, type Note, type Thread, type ThreadId, type ThreadView } from "./feedback";
+import { MAX_COMMENT, newThread, noteId, replyCounts, replyLabel, textProblem, type Author, type Note, type Thread, type ThreadId, type ThreadView } from "./feedback";
 import { kindName } from "./kinds";
 import { FILLS, isBox, isConnector, isKnown, type Connector, type Doc, type DocOp, type Fill, type Head, type Route, type Shape, type ShapeId } from "./model";
 import type { FeedbackRoom } from "./panelHooks";
@@ -537,13 +537,17 @@ function PinnedComments(p: ReviewPanelProps & {
         : status !== "offline" && <p class="chat-note">No comments pinned to this {p.kind.toLowerCase()} yet.</p>}
       {p.threads.length > 0 && (
         <ol class="review-threads" aria-label="Threads pinned here">
-          {p.threads.map((v) => (
-            <li key={v.id} class="chat-msg" data-resolved={v.value.resolved && !v.pending ? "" : undefined}>
+          {p.threads.map((v) => {
+            const { confirmed, pending } = replyCounts(v.replies);
+            return <li key={v.id} class="chat-msg" data-resolved={v.value.resolved && !v.pending ? "" : undefined}>
               <div class="chat-meta"><span class="chat-who">{v.value.author.id === p.me.id ? "You" : v.value.author.name || "Someone"}</span>
-                {v.pending ? <Pill kind="warn">Awaiting confirmation</Pill> : v.value.resolved ? <Pill kind="ok" icon="check">Resolved</Pill> : v.replies.length > 0 && <span>{plural(v.replies.length, "reply")}</span>}</div>
+                {v.pending ? <Pill kind="warn">Awaiting confirmation</Pill> : v.value.resolved ? <Pill kind="ok" icon="check">Resolved</Pill> : <>
+                  {confirmed > 0 && <span>{replyLabel(confirmed)}</span>}
+                  {pending > 0 && <Pill kind="warn">{replyLabel(pending)} awaiting confirmation</Pill>}
+                </>}</div>
               <p class="chat-body">{v.value.text}</p>
-            </li>
-          ))}
+            </li>;
+          })}
         </ol>
       )}
       {filedFrames.map(filed => (

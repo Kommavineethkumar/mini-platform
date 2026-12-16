@@ -6,7 +6,7 @@ import { CollabConflictError, isCollabPermissionError, MiniApiError, mini, type 
 import { Button, Dialog, ErrorNote, IconButton, Pill, Spinner, type CollabRoomState } from "@mini/kit";
 import { COLLAB_LIMITS } from "@mini/types";
 import {
-  MAX_COMMENT, isThreadId, newReply, newThread, noteId, resolution, roomHas, textProblem,
+  MAX_COMMENT, isThreadId, newReply, newThread, noteId, replyCounts, replyLabel, resolution, roomHas, textProblem,
   type Author, type Note, type Reply, type ReplyId, type Thread, type ThreadId, type ThreadView,
 } from "./feedback";
 import type { ShapeId } from "./model";
@@ -633,6 +633,10 @@ function ThreadItem(p: {
   canCheckReply(): boolean; canSend(): boolean; onReplying(on: boolean): void; onReply(text: string): Promise<void>; onResolve(done: boolean): Promise<void>; onShow(source: EventTarget | null): void;
 }) {
   const { view: v } = p;
+  const { confirmed, pending } = replyCounts(v.replies);
+  const repliesLabel = pending
+    ? [confirmed ? replyLabel(confirmed) : "", `${replyLabel(pending)} awaiting confirmation`].filter(Boolean).join(", ")
+    : replyLabel(confirmed);
   const row = useRef<HTMLLIElement>(null);
   const closingFocus = useRef<Element | null>(null);
   const closeReply = () => {
@@ -701,10 +705,11 @@ function ThreadItem(p: {
         <p class="chat-body">{v.value.text}</p>
       </div>
       {v.replies.length > 0 && (
-        <ol class="fb-replies" aria-label={v.replies.length === 1 ? "1 reply" : `${v.replies.length} replies`}>
+        <ol class="fb-replies" aria-label={repliesLabel}>
           {v.replies.map((r) => (
             <li key={r.id} class="chat-msg">
-              <div class="chat-meta">{who(r.value.author)}<time dateTime={new Date(r.value.created).toISOString()}>{when(r.value.created)}</time></div>
+              <div class="chat-meta">{who(r.value.author)}<time dateTime={new Date(r.value.created).toISOString()}>{when(r.value.created)}</time>
+                {r.pending && <Pill kind="warn">Awaiting confirmation</Pill>}</div>
               <p class="chat-body">{r.value.text}</p>
             </li>
           ))}
