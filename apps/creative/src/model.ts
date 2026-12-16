@@ -246,6 +246,48 @@ export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, 
   return result;
 }
 
+/** A lane needs this many cards before one of them is marked as its top card. */
+export const TOP_MIN_CARDS = 3;
+
+/**
+ * The card a lane's votes clearly lead with: only once the lane has a few cards, and only when one card has more votes
+ * than every other. A tie, or a lane with no votes, has no top card.
+ */
+export function topOf(cards: readonly CardView[]): string | null {
+  if (cards.length < TOP_MIN_CARDS) return null;
+  let best: CardView | null = null;
+  let second = 0;
+  for (const c of cards) {
+    if (best === null || c.votes > best.votes) { second = best?.votes ?? 0; best = c; } else if (c.votes > second) second = c.votes;
+  }
+  return best !== null && best.votes > 0 && best.votes > second ? best.id : null;
+}
+
+/** The cards whose lane is not the one they had before: what moved between two looks at a board. */
+export function movedCards(before: ReadonlyMap<string, string>, board: Board): string[] {
+  const out: string[] = [];
+  for (const l of board.lanes) for (const c of l.cards) {
+    const was = before.get(c.id);
+    if (was !== undefined && was !== l.lane.id) out.push(c.id);
+  }
+  return out;
+}
+
+/** Each card's lane on a board, to compare with the next one (see movedCards). */
+export function lanesOf(board: Board): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const l of board.lanes) for (const c of l.cards) out.set(c.id, l.lane.id);
+  return out;
+}
+
+/** A board at a glance in plain words: "12 cards · 5 votes". Nothing for an empty board. */
+export function tallyOf(board: Pick<Board, "cards" | "votes">): string {
+  if (board.cards === 0) return "";
+  const cards = board.cards === 1 ? "1 card" : `${board.cards} cards`;
+  if (board.votes === 0) return cards;
+  return `${cards} · ${board.votes === 1 ? "1 vote" : `${board.votes} votes`}`;
+}
+
 /** The lane a card is shown in for this kind of session. */
 export function laneOf(card: Card, kind: Kind): Lane {
   return LANES[kind].find((l) => l.id === card.lane) ?? LANES[kind][0]!;

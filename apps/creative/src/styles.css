@@ -61,11 +61,16 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .start > div { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .creative-app .start .muted { font-size: var(--fs-sm); }
 
-/* The card the host put on screen: the one thing everyone is asked to look at. */
-.creative-app .stage { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-3); margin: var(--sp-25) var(--sp-3) 0; padding: var(--sp-3) var(--sp-35); border: 1px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--k-wash); }
-.creative-app .stage-text { flex: 1 1 100%; font-size: var(--fs-lead); font-weight: var(--fw-semibold); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The card the host put on screen: the one thing everyone is asked to look at. Its words are the largest on the page,
+   it carries the session's colour down its side, and a plain label says what it is. */
+.creative-app .stage { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-3); margin: var(--sp-25) var(--sp-3) 0; padding: var(--sp-3) var(--sp-35); border: 1px solid var(--k); border-left-width: 4px; border-radius: var(--c-card-r, var(--r-md)); background: var(--k-wash); box-shadow: 0 6px 20px rgb(0 0 0 / 6%); }
+.creative-app .stage-label { flex: 1 1 100%; display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--k-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.creative-app .stage-text { flex: 1 1 100%; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: 1.3; white-space: pre-wrap; overflow-wrap: anywhere; }
+.creative-app .stage-text.pending { font-size: var(--fs-lead); font-weight: normal; }
 .creative-app .stage .muted { flex: 1; font-size: var(--fs-sm); }
 .creative-app .stage-meta { display: inline-flex; align-items: center; gap: var(--sp-1); }
+/* The card just taken off screen, drawn once more as it leaves; it takes no presses. */
+.creative-app .stage.leaving { pointer-events: none; }
 
 .creative-app .work { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); padding: var(--sp-3); }
 .creative-app .work.with-people { grid-template-columns: minmax(0, 1fr) 240px; }
@@ -102,6 +107,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .card-foot { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 .creative-app .card-foot .by { color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .creative-app .on-screen { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; color: var(--k-ink); font-size: var(--fs-sm); }
+/* The lane's clear leader by votes, and a card that has just arrived from another lane: each said in words with an icon. */
+.creative-app .top-mark, .creative-app .landed-mark { display: inline-flex; align-items: center; gap: var(--sp-05, 3px); flex: none; padding: 0 var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); font-size: var(--fs-sm); line-height: 18px; }
+.creative-app .top-mark { background: var(--k-wash); color: var(--k-ink); font-weight: var(--fw-semibold); }
+.creative-app .landed-mark { border: 1px solid var(--k); color: var(--k-ink); }
+/* A moved card already arrives in its new lane with the usual entrance; the ring and the words say where it went,
+   then fade with the card's own border transition. */
+.creative-app .card.landed { border-color: var(--k); box-shadow: 0 0 0 3px var(--k-wash); }
 /* The card's ⋯ stays in the layout and only fades, so a card does not change width under the pointer. Open, it stays shown. */
 .creative-app .card-more { display: inline-flex; opacity: 0; transition: opacity var(--dur-fast, 120ms) var(--ease, ease); }
 .creative-app .card:hover .card-more, .creative-app .card:focus-within .card-more, .creative-app .card.menu-open .card-more { opacity: 1; }
@@ -112,6 +124,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .vote:hover:not(:disabled) { color: var(--ink); border-color: var(--muted); }
 .creative-app .vote[aria-pressed="true"] { border-color: var(--k); background: var(--k-wash); color: var(--k-ink); font-weight: var(--fw-semibold); }
 .creative-app .vote:disabled { cursor: default; }
+/* The vote count rolls one line the way it changed: clipped, so only the number moves. */
+.creative-app .vote-n { display: inline-flex; overflow: hidden; }
+.creative-app .vote-n > span { display: inline-block; }
 
 .creative-app .people { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
 
@@ -127,6 +142,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @keyframes creative-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes creative-pop { 0% { transform: scale(1); } 40% { transform: scale(1.18); } 100% { transform: scale(1); } }
 @keyframes creative-stage { from { opacity: 0; transform: scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes creative-stage-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-6px) scale(.98); } }
+@keyframes creative-tick-up { from { opacity: 0; transform: translateY(60%); } to { opacity: 1; transform: none; } }
+@keyframes creative-tick-down { from { opacity: 0; transform: translateY(-60%); } to { opacity: 1; transform: none; } }
 .creative-app .session-row, .creative-app .card { animation: creative-in 200ms var(--ease, ease-out) both; }
 .creative-app .session-row { transition: transform 140ms var(--ease, ease), box-shadow 140ms var(--ease, ease); }
 .creative-app .session-row:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgb(0 0 0 / 8%); }
@@ -134,8 +152,15 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .card:hover { transform: translateY(-1px); box-shadow: 0 3px 10px rgb(0 0 0 / 7%); }
 .creative-app .vote { transition: color 120ms ease, border-color 120ms ease, background-color 120ms ease; }
 .creative-app .vote[aria-pressed="true"] svg { animation: creative-pop 260ms var(--ease, ease-out); }
-.creative-app .stage { animation: creative-stage 220ms var(--ease, ease-out) both; }
-@media (prefers-reduced-motion: reduce) { .creative-app .card-more, .creative-app .row-tools, .creative-app .session-row, .creative-app .card, .creative-app .vote, .creative-app .lane-well, .creative-app .starter, .creative-app .key-hint { transition: none; } .creative-app .session-row, .creative-app .card, .creative-app .stage, .creative-app .vote svg, .creative-app .kind-guide, .creative-app .starter { animation: none; } .creative-app .session-row:hover, .creative-app .card:hover { transform: none; } }
+.creative-app .stage { animation: creative-stage 280ms var(--ease, ease-out) both; }
+.creative-app .stage.leaving { animation: creative-stage-out 180ms var(--ease-exit, ease-in) both; }
+.creative-app .vote-n > .tick-up { animation: creative-tick-up 160ms var(--ease, ease-out); }
+.creative-app .vote-n > .tick-down { animation: creative-tick-down 160ms var(--ease, ease-out); }
+.creative-app .landed-mark { animation: creative-in 200ms var(--ease, ease-out) both; }
+@media (prefers-reduced-motion: reduce) { .creative-app .card-more, .creative-app .row-tools, .creative-app .session-row, .creative-app .card, .creative-app .vote, .creative-app .lane-well, .creative-app .starter, .creative-app .key-hint { transition: none; } .creative-app .session-row, .creative-app .card, .creative-app .stage, .creative-app .vote svg, .creative-app .kind-guide, .creative-app .starter, .creative-app .vote-n > span, .creative-app .landed-mark { animation: none; } .creative-app .stage.leaving { display: none; } .creative-app .session-row:hover, .creative-app .card:hover { transform: none; } }
+/* Mini's own Reduce Motion setting (Settings > Appearance) as well as the system's: the new moments are instant. */
+:root[data-motion="reduced"] .creative-app .stage, :root[data-motion="reduced"] .creative-app .vote-n > span, :root[data-motion="reduced"] .creative-app .landed-mark { animation: none; }
+:root[data-motion="reduced"] .creative-app .stage.leaving { display: none; }
 
 /* Under a look the one-token fallback var(--row, var(--sel)) read the row height as a colour, so these hovers drew no fill; they take the selection tint they were written to take. */
 @media not ((forced-colors: active) or (prefers-contrast: more)) {

@@ -224,7 +224,7 @@ it("shows the confirmed spotlight lane after a move settles without a new entry 
   if (!settle) throw new Error("Expected exactly one pending move");
   await act(async () => { settle(); });
   await vi.waitFor(() => expect(root.querySelector('[aria-label="On screen for everyone"]')?.textContent)
-    .toContain("On screen · Shortlist · Rico"));
+    .toContain("Shown to everyoneCustomer dayShortlist · Rico"));
   expect(root.querySelector('[aria-label="Spotlight update pending"]')).toBeNull();
   expect(room.patch).toHaveBeenCalledTimes(1);
 });
