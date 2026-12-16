@@ -31,7 +31,7 @@ The toolbar goes on with export, pinning, comments, the `Inspect` button, chat a
 
 ### What view-only members can do
 
-When your access to a canvas is view only, the `Tool` group, the align and distribute buttons and the `Mind map` button are hidden, and `Delete`, `Bring to front`, `Send to back`, `Undo` and `Redo` are greyed out. You can still select shapes (by clicking, with the marquee, with `Mod+A` or from the `Layers` list), pan, zoom, fit the board to the window, and open the panels. Dragging a shape does nothing, no resize handles appear, double-clicking does not start text editing, and the tool and editing keys are ignored. If your access changes to view only while you are working, the tool goes back to `Select` and a message says `Your access changed to view only.` An empty view-only board shows `Nothing on this board yet.`
+When your access to a canvas is view only, the `Tool` group, the align and distribute buttons and the `Mind map` button are hidden, and `Delete`, `Bring to front`, `Send to back`, `Undo` and `Redo` are greyed out. You can still select shapes (by clicking, with the marquee, with `Mod+A` or from the `Layers` list), pan, zoom, fit the board to the window, and open the panels. Dragging a shape does nothing, no resize handles appear, double-clicking does not start text editing, and the tool and editing keys are ignored. If your access changes to view only while you are working, the tool goes back to `Select` and a message says `Your access changed to view only.` An empty view-only board shows `Nothing on this board yet. Shapes appear here when someone who can edit adds them.`
 
 ### Shape kinds
 
@@ -240,7 +240,7 @@ Below the scope is `Transparent background`, a check item. Off (the default), th
 | `Download SVG` | Saves an SVG file. |
 | `Copy as PNG` | Puts the PNG on the clipboard so it can be pasted into another app. |
 
-The three items are greyed out when the chosen scope holds nothing to draw. While a PNG is being made, the item you pressed reads `Exporting…` with a small spinner (it stands still when the system asks for less motion), every export item is greyed out so one press makes one file, and the menu keeps its size; the menu closes when the picture is ready. An SVG is written at once, so the menu simply closes. Then a notice at the bottom of the board says how it went, without taking the focus: `Saved as canvas-board.png` (the real file name, see below) or `Copied as PNG.`. It is read out once, politely, and leaves by itself after 5 seconds or with its `Dismiss` button; a problem or the note after a delete takes its place. When nothing could be exported the warning says `Nothing there to export.` (`Nothing there to copy.` for the clipboard), `Could not export. Try again.`, or for the clipboard `Could not copy the picture here. Download the PNG instead.`
+The three items are greyed out when the chosen scope holds nothing to draw. While a PNG is being made, the item you pressed reads `Exporting…` with a small spinner (it stands still when the system asks for less motion), every export item is greyed out so one press makes one file, and the menu keeps its size; the menu closes when the picture is ready. An SVG is written at once, so the menu simply closes. Then a notice at the bottom of the board says how it went, without taking the focus: `Saved as canvas-board.png` (the real file name, see below) or `Copied as PNG.`. It is read out once, politely, and leaves by itself after 5 seconds or with its `Dismiss` button; a problem or the note after a delete takes its place. When nothing could be exported the warning says `Nothing to export. Choose what to export and try again.` (`Nothing to copy. Choose what to copy and try again.` for the clipboard), `Could not export. Try again.`, or for the clipboard `Could not copy the picture here. Download the PNG instead.`
 
 ### What the picture contains
 
@@ -302,7 +302,7 @@ When you run a command the menu closes first and then the command runs. If the c
 
 ### Searching
 
-Type to narrow the list. A command matches when the letters you typed appear in its name in that order, not necessarily next to each other: `zfit` finds `Zoom to fit`. Case, accents and spaces in what you typed are ignored. Matches rank higher when the letters run together, when they start a word, and when they start the name. A command also matches on a few hidden alternative words (for example `share` and `url` find the link commands, `slideshow` finds `Present frames as slides`, `remove` finds `Delete selection`), but a match on the name ranks above a match on an alternative word. Among equally good matches a recently used command goes first, then the order of the list. When nothing matches, the menu says `No command matches "<what you typed>".`
+Type to narrow the list. A command matches when the letters you typed appear in its name in that order, not necessarily next to each other: `zfit` finds `Zoom to fit`. Case, accents and spaces in what you typed are ignored. Matches rank higher when the letters run together, when they start a word, and when they start the name. A command also matches on a few hidden alternative words (for example `share` and `url` find the link commands, `slideshow` finds `Present frames as slides`, `remove` finds `Delete selection`), but a match on the name ranks above a match on an alternative word. Among equally good matches a recently used command goes first, then the order of the list. When nothing matches, the menu says `No command matches "<what you typed>". Try another word.`
 
 ## Presenting frames as slides
 
@@ -826,6 +826,8 @@ Every shortcut in the Canvas is listed here, grouped by where it works.
 `Mod` in this guide means the Cmd key or the Ctrl key. The Canvas accepts either one on every platform, so `Ctrl+Z` also undoes on a Mac and `Cmd+Z` also works on Windows and Linux. Where the app shows a shortcut on screen it shows Cmd on a Mac and Ctrl elsewhere. Letters in shortcuts are not case sensitive. `Alt` is the Option key on a Mac.
 
 In general a shortcut is ignored while the focus is in a text field. The exceptions are said in the tables. A key can also mean something different depending on what is selected or open; those cases are noted in each table.
+
+A screen reader hears the board's status line, politely. It says a shape you add (`Rectangle added. Undo takes it back.`, or `3 shapes added. Undo takes them back.` for several), a tool picked by its key (`Rectangle tool`), and the zoom once it has rested while the focus is in the board (`Zoomed to 125%.`). A delete shows `Deleted 1 shape` with an `Undo` button, and in a presentation each slide change says the slide number and its title. The board says nothing of its own while presenting or while Board history is open.
 
 ### Board
 

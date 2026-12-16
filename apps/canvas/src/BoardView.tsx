@@ -51,6 +51,7 @@ import { ColourBar } from "./ColourBar";
 import { takeAim, caretAt, editorLayout, endGrow, fontOf, grownFor, grows, growTo, heightFor, measureFor, setEditorField } from "./textFit";
 import { BoardLoading } from "./BoardLoading";
 import { useZoomStirring } from "./zoomReadout";
+import { addedShapes, addedWords, toolWords, zoomWords } from "./boardSay";
 import { freshSince, markerOf, newFromOthers, replay } from "./commentMotion";
 
 /** The Agent's place in the kit presence palette: its cursor is always this colour, with its name beside it. */
@@ -463,7 +464,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
 
   // The notes under the toolbar share one slot, most urgent first; the rest wait behind "Show N more notes".
   const notes: { key: string; node: JSX.Element }[] = [];
-  if (error) notes.push({ key: "error", node: <><ErrorNote error={error} />{retryOpen && <Button size="sm" onClick={retryOpen}>Retry canvas</Button>}</> });
+  if (error) notes.push({ key: "error", node: <><ErrorNote error={error} />{retryOpen && <Button size="sm" onClick={retryOpen}>Retry opening the board</Button>}</> });
   if (incomplete) notes.push({ key: "incomplete", node: (
     <div class="cap-note" role="alert" data-mini-region="save-note" data-mini-region-label="Incomplete edit">
       <span>Confirmed {incomplete.confirmed} of {incomplete.confirmed + incomplete.missing.length} changes. Only confirmed changes are in the undo history. Check the board before continuing.</span>
@@ -541,6 +542,33 @@ export function BoardView(p: BoardViewProps): JSX.Element {
 
   // The toolbar readout marks a zoom under way (zoomReadout.ts); it is the one place the zoom is shown.
   const zoomStirring = useZoomStirring(vp.zoom);
+  // The board's own words on its status line (boardSay.ts): a shape this person added and the way back, a tool picked
+  // from the keyboard (a press on its tab is already read out), and the zoom once it has rested, while the person is
+  // working in the board. App's `said` shares the line and wins when both change at once. Present and Board history
+  // have words of their own, so the board keeps quiet under them. A repeat is told again: a no-break space comes and goes
+  // at its end so the line still changes.
+  const [own, setOwn] = useState<{ text: string; n: number } | null>(null);
+  const ownCount = useRef(0);
+  const seen = useRef({ doc: store.current.doc, selection, tool, said, stirring: zoomStirring, zoom: vp.zoom });
+  useEffect(() => {
+    const was = seen.current, doc = store.current.doc;
+    seen.current = { doc, selection, tool, said, stirring: zoomStirring, zoom: was.zoom };
+    const tell = (text: string) => setOwn({ text, n: ++ownCount.current });
+    if (said !== was.said) { setOwn(null); return; }
+    if (nav.presenting || past.open || unavailable) return;
+    const app = stageRef.current?.closest(".canvas-app");
+    const active = app?.ownerDocument.activeElement ?? null;
+    const added = selection !== was.selection ? addedShapes(was.doc, selection) : [];
+    if (added.length) { tell(addedWords(added.map((id) => doc.get(id)?.kind))); return; }
+    if (tool !== was.tool && !active?.closest(".bar")) {
+      const entry = TOOLS.find((t) => t.value === tool);
+      if (entry) { tell(toolWords(entry.label)); return; }
+    }
+    if (was.stirring && !zoomStirring && Math.round(vp.zoom * 100) !== Math.round(was.zoom * 100) && !!active && !!app?.contains(active)) {
+      seen.current.zoom = vp.zoom;
+      tell(zoomWords(vp.zoom));
+    }
+  });
   // The board's name for screen readers says what is on it. While a press is down (a drag, a box select, a draw) it
   // keeps the words it had, so it is not re-read on every move; it catches up once the press lifts.
   const boardLabel = unavailable ? undefined : `Canvas with ${count} ${count === 1 ? "shape" : "shapes"}${selection.length ? `, ${selection.length} selected` : ""}`;
@@ -684,7 +712,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             off={readOnly || nav.presenting || past.open || !!editing} commit={(ops) => commit(ops)} say={(text) => sayDone(text, true)} />
           {p.overview?.on && p.overview.needed && !nav.presenting && <BoardOverview ov={p.overview} />}
           <BoardLoading on={!!room && rs.status === "loading"} />
-          {room && readOnly && rs.status !== "loading" && !count && <div class="hint">Nothing on this board yet.</div>}
+          {room && readOnly && rs.status !== "loading" && !count && <div class="hint">Nothing on this board yet. Shapes appear here when someone who can edit adds them.</div>}
           {room && !readOnly && <FirstRunCard show={rs.status !== "loading" && !count} tools={TOOLS} menuShortcut={MENU_SHORTCUT} />}
           </>}
         </div>
@@ -743,7 +771,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         )}
       </div>
       {bottomNotice.value && <div key={bottomNotice.value.key} class={bottomNotice.value.cls} {...leavingProps(bottomNotice.leaving)}>{bottomNotice.value.node}</div>}
-      <div class="sr-only" role="status" aria-live="polite">{said}</div>
+      <div class="sr-only" role="status" aria-live="polite">{own ? `${own.text}${own.n % 2 ? "" : "\u00a0"}` : said}</div>
       {nav.overlay}
       {mermaid.overlay}
       {past.overlay}

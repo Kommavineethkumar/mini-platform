@@ -131,7 +131,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
     <aside class="chat review" aria-label="Inspect" data-mini-region="inspect" data-mini-region-label="Inspect">
       <header class="chat-head">
         <span class="chat-title">{title}</span>
-        <IconButton icon="x" label="Close Inspect" onClick={close} />
+        <IconButton icon="x" label="Close inspect" onClick={close} />
       </header>
       <ErrorNote error={problem} />
       <div class="chat-log review-body">

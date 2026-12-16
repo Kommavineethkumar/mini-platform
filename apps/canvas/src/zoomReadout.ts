@@ -2,7 +2,8 @@
 // second pill on the board. Instead, while the zoom is changing (wheel, pinch, keys, fit), a thin line under the number
 // fades in, and it fades away once the zoom has rested for a moment, so the eye finds the number when it matters.
 // The line is decoration only: the button's label ("Zoom to fit, now 125%") stays the accessible path and is not a live
-// region, so nothing is announced while zooming. Reduced motion: the line appears and goes without a fade (styles.css).
+// region, so nothing is announced while zooming; once the zoom has rested the board's status line says it once
+// (boardSay.ts, BoardView). Reduced motion: the line appears and goes without a fade (styles.css).
 import { useEffect, useRef, useState } from "preact/hooks";
 
 /** How long the zoom stays still before the readout's line fades away. */
