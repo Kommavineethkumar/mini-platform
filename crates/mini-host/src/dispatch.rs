@@ -2184,7 +2184,22 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             // every few seconds). `channel` is a `via` only the host's own bridge passes: no token and no request body
             // can name it. What the bridge does that acts (the ask, a stop) has a side effect, and is logged.
             let channel_quiet_read = def.side_effect == SideEffect::None && actor == Actor::User && via == Some("channel");
-            if !own_quiet_read && !channel_quiet_read {
+            // Another app's read of this app's action, outside any task, is logged once per window for the same caller,
+            // action and place (CR KI3): one row still says that the caller read this app's data, without a row for every
+            // page Notes' "Kept about this" panel asks about. A failure, a write and a read inside a task are always logged.
+            let repeated_cross_read = def.side_effect == SideEffect::None
+                && req.task.is_none()
+                && matches!(&actor, Actor::App { app_id } if app_id != &app.id)
+                && !own_quiet_read
+                && match &actor {
+                    Actor::App { app_id: caller } => !state
+                        .cross_reads
+                        .lock()
+                        .map(|mut seen| cross_read_logged(&mut seen, caller, &app.id, &def.id, &ctx, now_ms()))
+                        .unwrap_or(true),
+                    _ => false,
+                };
+            if !own_quiet_read && !channel_quiet_read && !repeated_cross_read {
                 let summary = format!("{}: {}", actor.label(), def.title);
                 log_invoke(state, InvokeLog { actor, app_id: app.id, action: def.id, summary, result: "ok", detail, task: req.task, context: ctx, trust_use, leash_use }).await;
             }
@@ -2212,6 +2227,29 @@ fn run_swapped<'a>(
     caller: Option<&'a InstalledApp>,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = MiniResult<InvokeResponse>> + Send + 'a>> {
     Box::pin(invoke_inner(state, actor, req, mode, via_intent, via, caller))
+}
+
+/// How long one app's repeated reads (`sideEffect: none`) of the same action of another app, in the same place, make one
+/// activity row (CR KI3).
+pub(crate) const CROSS_READ_WINDOW_MS: i64 = 5 * 60_000;
+/// The most windows kept; past it the ones that have ended are dropped.
+const CROSS_READ_KEPT: usize = 1024;
+
+/// Whether a read by `caller` of `app`'s `action` in `ctx` gets an activity row: the first in its window does, the ones
+/// after it in the same window do not. `seen` holds when each window started.
+pub(crate) fn cross_read_logged(seen: &mut std::collections::HashMap<String, i64>, caller: &str, app: &str, action: &str, ctx: &Context, now: i64) -> bool {
+    let key = format!("{caller}\u{1f}{app}\u{1f}{action}\u{1f}{}\u{1f}{}\u{1f}{}", ctx.account.as_deref().unwrap_or(""), ctx.workspace, ctx.project.as_deref().unwrap_or(""));
+    if seen.get(&key).is_some_and(|start| now >= *start && now - start < CROSS_READ_WINDOW_MS) {
+        return false;
+    }
+    if seen.len() >= CROSS_READ_KEPT {
+        seen.retain(|_, start| now >= *start && now - *start < CROSS_READ_WINDOW_MS);
+        if seen.len() >= CROSS_READ_KEPT {
+            seen.clear();
+        }
+    }
+    seen.insert(key, now);
+    true
 }
 
 /// The `action.invoke` activity row of one call.
@@ -2356,6 +2394,32 @@ mod invoke_scope_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// CR KI3: Notes reading the Portal's kept documents page after page makes one activity row per five minutes for the
+    /// same action and place; another action, app, caller or place, or the next window, gets its own row.
+    #[test]
+    fn repeated_reads_of_another_apps_action_make_one_row_per_window() {
+        let mut seen = std::collections::HashMap::new();
+        let here = Context { workspace: "acct_1/ws_1".into(), account: Some("acct_1".into()), ..Default::default() };
+        let t0 = 1_800_000_000_000;
+        let row = |seen: &mut std::collections::HashMap<String, i64>, caller: &str, app: &str, action: &str, ctx: &Context, at: i64| cross_read_logged(seen, caller, app, action, ctx, at);
+        assert!(row(&mut seen, "dev.mini.notes", "dev.mini.portal", "portal.kept.about.v1", &here, t0), "the first read");
+        assert!(!row(&mut seen, "dev.mini.notes", "dev.mini.portal", "portal.kept.about.v1", &here, t0 + 30_000), "the next page");
+        assert!(row(&mut seen, "dev.mini.notes", "dev.mini.portal", "portal.kept.list.v1", &here, t0 + 30_000), "another action");
+        assert!(row(&mut seen, "dev.mini.notes", "dev.mini.agent", "agent.kept.about.v1", &here, t0 + 30_000), "another app");
+        assert!(row(&mut seen, "dev.mini.dashboard", "dev.mini.portal", "portal.kept.about.v1", &here, t0 + 30_000), "another caller");
+        let there = Context { workspace: "acct_1/ws_2".into(), ..here.clone() };
+        assert!(row(&mut seen, "dev.mini.notes", "dev.mini.portal", "portal.kept.about.v1", &there, t0 + 30_000), "another workspace");
+        assert!(row(&mut seen, "dev.mini.notes", "dev.mini.portal", "portal.kept.about.v1", &here, t0 + CROSS_READ_WINDOW_MS), "the next window");
+        assert!(!row(&mut seen, "dev.mini.notes", "dev.mini.portal", "portal.kept.about.v1", &here, t0 + CROSS_READ_WINDOW_MS + 1));
+        // a clock put back starts a new window rather than staying quiet
+        assert!(row(&mut seen, "dev.mini.notes", "dev.mini.portal", "portal.kept.about.v1", &here, t0 - 1));
+        // bounded
+        for i in 0..CROSS_READ_KEPT + 5 {
+            row(&mut seen, "c", "a", &format!("a.r{i}.v1"), &here, t0);
+        }
+        assert!(seen.len() <= CROSS_READ_KEPT);
+    }
 
     #[test]
     fn globbing() {

@@ -400,6 +400,7 @@ impl HostBuilder {
             ui_dir: self.ui_dir.clone(),
             org_cache: Mutex::new(Default::default()),
             portal_reads: Mutex::new(Default::default()),
+            cross_reads: Mutex::new(Default::default()),
             mcp: mcp_client::McpHub::new(&self.profile_dir),
             background: background::Shared::default(),
             links: links::Inbox::default(),

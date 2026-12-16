@@ -316,7 +316,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 
 - **From:** sdk-apps (Notes "Kept about this").
 - **Needs:** Host: decide whether a `none` read one app makes of another's action from its view should be logged per call. Today every such call writes an activity row ("Notes: Kept about this"), unlike an app's read of its own actions (CR RC5). Notes keeps each answer in memory for 15 s and asks only while its panel is open, so a person browsing with the panel open adds about two rows per provider per page. Options: keep logging (it is honest: another app's data was read), or coalesce repeated identical reads by the same app within a window. No change was made.
-- **Status:** proposed
+- **Status:** done 2026-12-16, coalesced: a `sideEffect: none` read one app makes of another app's action outside a task is written to Activity once per five-minute window for the same caller, action, account, workspace and project (`dispatch.rs` `cross_read_logged`, `CROSS_READ_WINDOW_MS`). The first read of each window still says that the caller read the other app's data; failures, writes, reads in a task and the person's own calls are logged every time. Tests: `dispatch::tests::repeated_reads_of_another_apps_action_make_one_row_per_window`, `tests/f3_policy.rs` `an_apps_own_reads_do_not_fill_the_activity_log`.
 
 ## kept-items-KI4 — `kept.items` 1.1: an optional item action, and Notes' narrowed `actions.invoke` names it
 

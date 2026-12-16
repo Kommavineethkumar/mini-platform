@@ -267,6 +267,18 @@ async fn an_apps_own_reads_do_not_fill_the_activity_log() {
     t.go("POST", "/api/v1/actions/invoke", &other, Some(json!({"action": "notes.list.v1", "input": {}}))).await;
     t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "notes.list.v1", "input": {}}))).await;
     assert_eq!(t.rows("notes.list.v1").await.len(), 2, "another app's read and the person's read are logged");
+    // CR KI3: the same app reading the same action again in the same place, minutes apart or not, is one row per window;
+    // the person's own reads are each recorded.
+    for _ in 0..3 {
+        let (st, r) = t.go("POST", "/api/v1/actions/invoke", &other, Some(json!({"action": "notes.list.v1", "input": {}}))).await;
+        assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "{r}");
+    }
+    assert_eq!(t.rows("notes.list.v1").await.len(), 2, "another app's repeated reads make one row");
+    t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "notes.list.v1", "input": {}}))).await;
+    assert_eq!(t.rows("notes.list.v1").await.len(), 3);
+    // A write by the other app is always recorded.
+    t.go("POST", "/api/v1/actions/invoke", &other, Some(json!({"action": "notes.restore.v1", "input": {"id": "n1"}}))).await;
+    assert_eq!(t.rows("notes.restore.v1").await.len(), 2);
     t.host.stop().await.unwrap();
 }
 
