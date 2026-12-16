@@ -16,6 +16,7 @@ import { dropParts, rollDigests, shadowed } from "./digest";
 import { vetDream, type Dropped } from "./dream";
 import { BM25_MIN, BM25_REL_MIN, MAX_DETAIL, MAX_TEXT, cleanAbout, cleanAliases, cleanText, guessType, mergeAliases, newItemId, normalize, retentionScore, scopeBoost, scopeLabel, searchText } from "./helpers";
 import { DEFAULT_MEMORY_CONFIG, DAY, webHostsSeen, hostIsNever, type MemoryConfig } from "./config";
+import { SENSITIVE_WORD, firstSensitiveSite } from "./sensitiveHosts";
 import { renderTree, treeEntries, type MemoryFile, type TreeNames } from "./files";
 import { commitTree, diffHead, mergeLogs, prune, readHistory, withChanges, type Commit, type History } from "./history";
 import { pageValid, writePage, type ScopedPage } from "./onepager";
@@ -827,9 +828,15 @@ export class MemoryEngine {
       const nt = normalize(text);
       if (!typed && shard.declined?.some(([t, until]) => t === nt && until > now)) return { status: "refused", code: "declined", reason: "You declined that earlier, so it was not suggested again." };
 
-      // A site the person listed as never to be remembered: nothing from a run that read it is saved, quietly or as a proposal.
+      // A site the person listed as never to be remembered (their own words come first): nothing from a run that read it is saved, quietly or as a proposal.
       const never = !typed ? who.web?.find((h) => hostIsNever(h, cfg.neverRememberHosts)) : undefined;
       if (never) return { status: "refused", code: "declined", reason: `You asked Mini never to remember anything from ${never}, so nothing was saved.` };
+
+      // A private run (an Incognito task) leaves nothing behind, and neither does a run that read a bank, a health portal, a tax
+      // or insurance account or a government sign-in. Only what the person types themself is saved.
+      if (!typed && who.private) return { status: "refused", code: "declined", reason: "That task ran in Incognito, so nothing from it was saved." };
+      const sensitive = !typed ? firstSensitiveSite(who.web) : undefined;
+      if (sensitive) return { status: "refused", code: "declined", reason: `That task read a ${SENSITIVE_WORD[sensitive.kind]} site (${sensitive.host}), so nothing from it was saved.` };
 
       // Status: who may save quietly (D17).
       let status: MemoryItem["status"] = "active";
@@ -975,7 +982,7 @@ export class MemoryEngine {
   }
 
   /** A finished task as an episode (30 days, 90 when kept). A run the guard flagged only proposes it. */
-  async recordTask(r: { prompt: string; outcome: string; runId?: string; chatId?: string; kept?: boolean; flagged?: boolean; web?: string[] }, ctx: MemoryContext): Promise<SaveResult> {
+  async recordTask(r: { prompt: string; outcome: string; runId?: string; chatId?: string; kept?: boolean; flagged?: boolean; web?: string[]; private?: boolean }, ctx: MemoryContext): Promise<SaveResult> {
     const clip = (s: string, n: number) => s.replace(/\s+/g, " ").trim().slice(0, n);
     let prompt = clip(r.prompt, 200) || "(task)";
     let outcome = clip(r.outcome, 400);
@@ -983,7 +990,7 @@ export class MemoryEngine {
     if (!v.ok) prompt = "(hidden: looked like a credential)";
     const o = screen(outcome);
     if (!o.ok && o.code !== "sensitive") outcome = o.code === "credential" ? "(hidden: looked like a credential)" : "(hidden: looked like an instruction)";
-    const res = await this.save({ text: prompt, detail: outcome || undefined, type: "episode", kept: r.kept }, ctx, { author: "agent", runId: r.runId, chatId: r.chatId ?? ctx.chatId, flagged: r.flagged, web: r.web });
+    const res = await this.save({ text: prompt, detail: outcome || undefined, type: "episode", kept: r.kept }, ctx, { author: "agent", runId: r.runId, chatId: r.chatId ?? ctx.chatId, flagged: r.flagged, web: r.web, private: r.private });
     return res;
   }
 

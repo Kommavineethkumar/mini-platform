@@ -1,5 +1,6 @@
 export * from "./types";
 export * from "./config";
+export * from "./sensitiveHosts";
 export * from "./engine";
 export * from "./inject";
 export * from "./onepager";

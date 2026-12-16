@@ -141,6 +141,8 @@ export interface Who {
   flagged?: boolean;
   /** Sites the run read. */
   web?: string[];
+  /** The run used a private tab or ran Incognito: nothing is saved from it, whoever asks (not a person typing). */
+  private?: boolean;
   /** Notebook (labs): other tools whose results the run read (see `Source.tools`). */
   tools?: string[];
   /** Save it as a proposal whatever the settings say, with this as the reason shown (a Dream pass that only proposes). */

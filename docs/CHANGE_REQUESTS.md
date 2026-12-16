@@ -419,3 +419,10 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **Why:** closing a Browser view closed its WebKit pages but left its CEF and Chromium pages running.
 - **Needs:** the desktop now also sends the shell's `view.closed {viewInstance}` to the host as an untagged event (`view_closed_event` in `crates/mini-desktop/src/app.rs`), and the engines close that view's pages (`crates/mini-host/src/engines/mod.rs`, the `"view.closed"` arm of `on_event`). An app-tagged copy closes nothing. Desktop and host only; apps never see it, so the app contract does not change.
 - **Status:** FYI, closed
+
+## memory-privacy-MP1 — an app's manifest settings need a "More options" fold
+
+- **From:** sdk-apps (branch for the Agent's memory privacy: `memoryNeverHosts`).
+- **Why:** the Library's app settings card (`ui/shell/src/pages/library/AppSettings.tsx`, `SettingField`) lists every `settings` row of a manifest in one flat card, in manifest order. The Agent declares about sixty, about fifteen of them for memory, so one more plain row ("Sites to never remember from") lands in a card already far over the six-row budget in `docs/dev/SIMPLE_FIRST.md`. The Agent cannot hide it itself: a manifest setting has no `advanced` or `group` field, and the shell is not the Agent's area.
+- **Needs:** Shell (library page): an optional field on a manifest setting (for example `"advanced": true`, additive in `crates/mini-contract`, `sdk/types`, `docs/CONTRACT.md`) that puts the row under a `MoreOptions` fold ("More options") in `AppSettings.tsx`, rows still in the DOM so settings search finds them. Then the Agent marks its rarely changed memory rows (`memoryNeverHosts`, `memoryMaxSavesPerRun`, `memoryEpisodeDays`, `memoryKeptDays`, `memoryFactDays`, `memoryFading`, `memoryDreamModel`, `memoryOnePagerTokens`, `memoryDigestWeeklyDays`) with it.
+- **Status:** open

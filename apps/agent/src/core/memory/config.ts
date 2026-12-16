@@ -1,6 +1,7 @@
 // Memory settings (docs/DECISIONS.md D16-D19 and the "proposed defaults" paragraph after them). Every default the owner has
 // not confirmed yet is a setting here, so it can change without a code change; `readMemoryConfig` reads them from the
 // Agent's settings (manifest `settings`).
+import { sensitiveSiteKind } from "./sensitiveHosts";
 import type { MemoryType } from "./types";
 
 const DAY = 86_400_000;
@@ -106,9 +107,15 @@ const bool = (v: unknown, dflt: boolean) => (typeof v === "boolean" ? v : dflt);
 /** The most sites of one run that are passed to a save, so a listed site read late is still seen. Stored provenance keeps fewer. */
 export const WEB_HOSTS_SEEN = 20;
 
-/** The sites of one run to hand to a save: no blanks, no repeats, at most WEB_HOSTS_SEEN (never the shorter stored list). */
+/**
+ * The sites of one run to hand to a save: no blanks, no repeats, at most WEB_HOSTS_SEEN (never the shorter stored list).
+ * A sensitive site (`sensitiveSiteKind`) read late is kept ahead of the cut, so the save still sees it.
+ */
 export function webHostsSeen(hosts: Iterable<string>): string[] {
-  return [...new Set([...hosts].filter(Boolean))].slice(0, WEB_HOSTS_SEEN);
+  const all = [...new Set([...hosts].filter(Boolean))];
+  if (all.length <= WEB_HOSTS_SEEN) return all;
+  const sensitive = all.filter((h) => sensitiveSiteKind(h));
+  return sensitive.length ? [...sensitive, ...all.filter((h) => !sensitiveSiteKind(h))].slice(0, WEB_HOSTS_SEEN) : all.slice(0, WEB_HOSTS_SEEN);
 }
 
 const NEVER_MAX = 100;
