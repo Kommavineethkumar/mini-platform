@@ -305,6 +305,15 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @media (prefers-reduced-motion: reduce) { .creative-app.session.slide-in, .creative-app .save-state { animation: none; } .creative-app.session.slide-out { display: none; } }
 :root[data-motion="reduced"] .creative-app.session.slide-in, :root[data-motion="reduced"] .creative-app .save-state { animation: none; }
 :root[data-motion="reduced"] .creative-app.session.slide-out { display: none; }
+/* While the board loads (after a short wait, so a fast load shows nothing): three lane shapes that breathe softly. */
+@keyframes creative-skel { from { opacity: 1; } to { opacity: .45; } }
+.creative-app .lane-skel { min-height: 180px; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); animation: creative-skel 1.4s ease infinite alternate; }
+.creative-app .lane-skel .skel-bar { display: block; height: 44px; border-radius: var(--r-sm); background: var(--fill2); }
+.creative-app .lane-skel .skel-bar.head { width: 40%; height: 12px; margin-bottom: var(--sp-1); }
+.creative-app .lane-skel .skel-bar.short { width: 70%; }
+.creative-app .lanes.one > .lane-skel ~ .lane-skel { display: none; }
+@media (prefers-reduced-motion: reduce) { .creative-app .lane-skel { animation: none; } }
+:root[data-motion="reduced"] .creative-app .lane-skel { animation: none; }
 /* The one slow loop: a live session's dot breathes out a soft ring, every two and a half seconds. */
 @keyframes creative-live { 0% { opacity: .5; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(2.6); } }
 .creative-app .live-dot::after { animation: creative-live 2500ms var(--ease, ease-out) infinite; }

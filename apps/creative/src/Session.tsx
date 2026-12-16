@@ -8,7 +8,7 @@ import { memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabError, liveSession, mini, MiniApiError, type LiveSession } from "@mini/sdk";
 import {
-  AutoChunkSentinel, Banner, Button, CollabStatusPill, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, motionLevel, Popover, PresenceStack, Spinner,
+  AutoChunkSentinel, Banner, Button, CollabStatusPill, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, motionLevel, Popover, PresenceStack,
   useAutoChunk, useCollabRoom, useDoorway, useLiveSession, type CollabPeerLike,
 } from "@mini/kit";
 import {
@@ -537,6 +537,38 @@ function Stage({ view, pending, canShow, onTakeOff }: { view: StageView; pending
   );
 }
 
+/** How long a board may take to load before placeholder lanes show: a fast load never flashes them. */
+export const SKELETON_DELAY_MS = 250;
+export const OFFLINE_TEXT = "You are offline. Changes are kept on this device and sent when you are back.";
+
+/** True once `on` has held for `ms` without a break; false again as soon as it stops. */
+function useLate(on: boolean, ms: number): boolean {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    setLate(false);
+    if (!on) return;
+    const t = setTimeout(() => setLate(true), ms);
+    return () => clearTimeout(t);
+  }, [on, ms]);
+  return on && late;
+}
+
+/** Three quiet lane shapes while the board loads. Only a picture: the status line beside it says what is happening. */
+function BoardSkeleton() {
+  return (
+    <>
+      {[0, 1, 2].map((i) => (
+        <div key={i} class="lane-skel" aria-hidden="true">
+          <span class="skel-bar head" />
+          <span class="skel-bar" />
+          <span class="skel-bar" />
+          <span class="skel-bar short" />
+        </div>
+      ))}
+    </>
+  );
+}
+
 /**
  * The card that was just taken off screen, drawn once more while it leaves. It is only a picture: hidden from assistive
  * technology, with nothing to press, and only when motion is on in full.
@@ -692,6 +724,9 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   const hasMenu = sortable || copyable || live !== null;
   // A board with nothing on it yet, once the room has loaded: it offers a few first cards.
   const fresh = board.cards === 0 && rs.status !== "loading" && rs.room === room;
+  // Opening the room and reading its cards are one wait for the person: placeholder lanes, only if it takes a while.
+  const loading = !error && rs.status === "loading";
+  const slowLoad = useLate(loading, SKELETON_DELAY_MS);
 
   // A card that changes lane, by this person or anyone else, is marked in its new lane for a moment.
   const seenLanes = useRef<{ kind: Kind; board: Board; lanes: Map<string, string> } | null>(null);
@@ -869,6 +904,9 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
     });
   }, [track]);
   const draft = drafts[0];
+  const showDraft = !!draft && !rs.readOnly && canCopy();
+  // Being offline is one calm line at the top, yielding to anything that needs the person's attention more.
+  const offlineLine = !error && rs.status === "offline" && rs.room === room && !showDraft && notice?.tone !== "error";
 
   // The menu's Copy summary and the recap's Copy as text copy the same outline. Says whether it got to the clipboard,
   // or null when the copy was overtaken (another copy, another room) and should say nothing.
@@ -978,18 +1016,20 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
         </Popover>
       )}
 
-      {/* One message at a time: a room that failed to open says so before anything else. */}
-      {error ? <ErrorNote error={error} /> : notice && (
+      {/* One message at a time: a room that failed to open says so before anything else, then a failed action or a
+          card draft to review, then being offline, then a quiet confirmation. The room offers no retry, so no Try again. */}
+      {error ? <ErrorNote error={error} /> : notice?.tone === "error" || (notice && !offlineLine) ? (
         <Banner class="creative-notice" tone={notice.tone === "error" ? "danger" : "ok"} role={notice.tone === "error" ? "alert" : "status"} onDismiss={() => setNotice(null)}>{notice.text}</Banner>
+      ) : offlineLine && (
+        <Banner class="creative-notice creative-offline" tone="info" icon="cloudoff" toneLabel="" role="status">{OFFLINE_TEXT}</Banner>
       )}
-      {draft && !rs.readOnly && canCopy() && (
+      {showDraft && (
         <Banner key={draft.id} class="creative-notice" tone="danger" role="alert" title={draft.reason}
           dismissLabel="Dismiss card draft" onDismiss={() => setDrafts(previous => previous.filter(d => d.id !== draft.id))}>
           <input class="inp" aria-label="Card draft" readOnly value={draft.text} />
           {drafts.length > 1 && <span>{drafts.length - 1} more to review</span>}
         </Banner>
       )}
-      {!room && !error && <p class="hint"><Spinner /> Opening the session…</p>}
 
       {live && (
         <>
@@ -1006,16 +1046,17 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
         </>
       )}
 
-      {room && (
+      {(room || loading) && (
         <div class={`work${showPeople && live ? " with-people" : ""}`}>
-          {narrow && (
+          {narrow && !loading && (
             <LaneSwitch
               lanes={board.lanes.map((l) => ({ id: l.lane.id, title: l.lane.title, count: l.cards.length, panel: `${laneUid}-${l.lane.id}` }))}
               active={at} onPick={showLane}
             />
           )}
-          <div class={`lanes${narrow ? " one" : ""}`} ref={lanesRef} onFocusIn={onLanesFocus} data-enter={narrow && enterFrom ? enterFrom : undefined}>
-            {board.lanes.map((l, i) => (
+          <div class={`lanes${narrow ? " one" : ""}`} ref={lanesRef} onFocusIn={onLanesFocus} data-enter={narrow && enterFrom ? enterFrom : undefined}
+            aria-busy={loading ? "true" : undefined}>
+            {loading ? slowLoad && <BoardSkeleton /> : board.lanes.map((l, i) => (
               <LaneColumn
                 key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={add}
                 starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} landed={landed.ids} follow={landed.follow} arrived={arrived}
@@ -1035,7 +1076,8 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
       )}
       {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={copyRecap} />}
       {room && keysLine && <p class="keys-line muted">{rs.readOnly ? "Arrow keys move between cards" : CARD_KEYS}</p>}
-      <span class="sr-only" role="status">{said}</span>
+      {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
+      <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>
     </main>
   );
 }
