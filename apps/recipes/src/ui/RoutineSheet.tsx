@@ -6,7 +6,7 @@ import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVEN
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
 import { InputsForm, initialValues } from "./Detail";
-import { AppTiles, DayPicker, EventTrigger, RunResult } from "./parts";
+import { AppTiles, type CatalogueStatus, DayPicker, EventTrigger, RunResult } from "./parts";
 
 type Kind = "interval" | "daily" | "weekdays" | "days" | "cron";
 
@@ -17,8 +17,8 @@ export function tzName(off: number, zone?: string): string {
   return `${validZone(zone) ? zone + " " : ""}(UTC${sign}${hh}${mm ? ":" + String(mm).padStart(2, "0") : ""})`;
 }
 
-export function RoutineSheet({ recipe, routine, presetInputs, actions, installed, onClose, onSaved }: {
-  recipe: Recipe; routine?: RoutineRow; presetInputs?: Record<string, string>; actions: ActionInfo[]; installed: Set<string>; onClose: () => void; onSaved: () => void;
+export function RoutineSheet({ recipe, routine, presetInputs, actions, installed, catalogue, onClose, onSaved }: {
+  recipe: Recipe; routine?: RoutineRow; presetInputs?: Record<string, string>; actions: ActionInfo[]; installed: Set<string>; catalogue?: CatalogueStatus; onClose: () => void; onSaved: () => void;
 }) {
   const sug: ScheduleForm = routine?.schedule ?? recipe.suggested ?? { kind: "weekdays", at: "08:30" };
   const [label, paintLabel] = useState(routine?.label ?? recipe.title);
@@ -176,7 +176,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
         <Button icon="play" title="Saves, then runs once now" onClick={() => save(true)} disabled={busy !== null}>Run now</Button>
         <Button kind="primary" onClick={() => save(false)} disabled={busy !== null}>{busy === "save" ? "Saving…" : "Save"}</Button>
       </>}>
-      <AppTiles recipe={recipe} installed={installed} size={28} />
+      <AppTiles recipe={recipe} installed={installed} catalogue={catalogue} size={28} />
       <Field label="Name" value={label} onInput={setLabel}
         onCompositionStart={() => { composingName.current = true; }}
         onCompositionEnd={text => { setLabel(text); composingName.current = false; }} />

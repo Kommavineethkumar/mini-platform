@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs } from "../core";
 import { planSteps } from "../barPreview";
 import { NOTES_APP, api, explain, handOff, openLibrary } from "./api";
-import { AppTiles, RunResult, StepsPreview } from "./parts";
+import { AppTiles, type CatalogueStatus, RunResult, StepsPreview } from "./parts";
 import { BoardUpdateDraft } from "./BoardUpdateDraft";
 
 export function initialValues(recipe: Recipe, given?: Record<string, string>): Record<string, string> {
@@ -57,7 +57,7 @@ function reportText(run: RunOutput, recipeId: string) {
 
 type BoardUpdate = { scope: string; attempt: number; recipe: Recipe; text: string };
 
-export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRoutine }: { recipe: Recipe; presetInputs?: Record<string, string>; installed: Set<string>; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
+export function Detail({ recipe, presetInputs, installed, catalogue = "pending", onClose, onEdit, onRoutine }: { recipe: Recipe; presetInputs?: Record<string, string>; installed: Set<string>; catalogue?: CatalogueStatus; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
   const [values, setValues] = useState(() => initialValues(recipe, presetInputs));
   const draft = useRef(values);
   const editValues = (next: Record<string, string>) => { draft.current = next; setValues(next); };
@@ -89,7 +89,7 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
   const backgroundChoice = useRef(false);
   const missing = recipe.apps.filter((a) => installed.size > 0 && !installed.has(a));
   const agentMissing = !!recipe.prompt.trim() && installed.size > 0 && !installed.has(AGENT_APP);
-  // Only apps that still need installing get a row; installed ones are the tiles beside "What it does".
+  // Preserve the existing Get and run controls; the action list cannot establish installation status.
   const getApps = [...missing, ...(agentMissing && !missing.includes(AGENT_APP) ? [AGENT_APP] : [])];
   // The agent's prompt and the background choice stay folded until the person opens them; a background run keeps them open.
   const [moreOpen, setMoreOpen] = useState(false);
@@ -193,17 +193,18 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
               </div>
             );
           })}
-          {missing.length > 0 && <div class="rc-sub">Install {missing.map((m) => appInfo(m).name).join(" and ")} to use this recipe.</div>}
+          {catalogue === "checked" && missing.length > 0 && <div class="rc-sub">No actions from {missing.map((m) => appInfo(m).name).join(" or ")} are listed here.</div>}
         </div>
       )}
 
       <div>
         <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
           <div class="lbl" style={{ flex: 1 }}>What it does</div>
-          <AppTiles recipe={recipe} installed={installed} size={20} />
+          <AppTiles recipe={recipe} installed={installed} catalogue={catalogue} size={20} />
         </div>
         <StepsPreview recipe={recipe} />
-        <div class="rc-sub">{recipe.mode === "full" && <Icon name="shield" size={11} />}{MODE_INFO[recipe.mode].label} mode: {MODE_INFO[recipe.mode].sub}{agentMissing ? " Install the Agent app to run this part." : ""}</div>
+        <div class="rc-sub">{recipe.mode === "full" && <Icon name="shield" size={11} />}{MODE_INFO[recipe.mode].label} mode: {MODE_INFO[recipe.mode].sub}{catalogue === "pending" ? " Checking the action list…" : catalogue === "unavailable" ? " Couldn’t check the action list." :
+          installed.size === 0 ? " No actions are listed here." : agentMissing ? " No Agent actions are listed here." : ""}</div>
       </div>
 
       <InputsForm recipe={recipe} values={values} onChange={editValues} onComposition={(name, active) => {

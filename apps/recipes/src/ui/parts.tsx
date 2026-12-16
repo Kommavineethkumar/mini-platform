@@ -4,10 +4,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { type Recipe, type RunRecord, type StepResult, AGENT_APP, KNOWN_EVENTS, appInfo, eventChoice, eventGroups, formatWhen, deviceTzOffset, looksLikeEvent } from "../core";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 
+/** What the existing action lookup established for display, not whether an app is installed or allowed to run. */
+export type CatalogueStatus = "pending" | "checked" | "unavailable";
+
 /** Everything the views show, loaded together and refreshed on demand, on focus and when a routine fires. */
 export function useData() {
   const [recipes, setRecipes] = useState<Recipe[] | null>(null);
   const [actions, setActions] = useState<ActionInfo[]>([]);
+  const [catalogue, setCatalogue] = useState<CatalogueStatus>("pending");
+  const catalogueContext = useRef(0);
   const [routines, setRoutines] = useState<RoutineRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [routineError, setRoutineError] = useState<string | null>(null);
@@ -19,11 +24,15 @@ export function useData() {
 
   const refresh = useCallback(async () => {
     const version = ++refreshVersion.current;
+    const scope = catalogueContext.current;
+    setCatalogue("pending");
     const p = (async () => {
-      const [r, a, ro] = await Promise.allSettled([api.list(), api.actions(), api.routines()]);
+      let checked = false;
+      const [r, a, ro] = await Promise.allSettled([api.list(), api.actions({ onCatalogueChecked: (valid) => { checked = valid; } }), api.routines()]);
       if (version !== refreshVersion.current) return;
       if (r.status === "fulfilled") { setRecipes(r.value); setError(null); } else { setRecipes((c) => c ?? []); setError(explain(r.reason)); }
       if (a.status === "fulfilled") setActions(a.value);
+      if (scope === catalogueContext.current) setCatalogue(a.status === "fulfilled" && checked ? "checked" : "unavailable");
       if (ro.status === "fulfilled") { setRoutines(ro.value); setRoutineError(null); } else { setRoutines((c) => c ?? []); setRoutineError(explain(ro.reason)); }
     })();
     inflightRef.current = p;
@@ -51,7 +60,7 @@ export function useData() {
     };
     const offVis = mini.on("visibility", (v) => { if (v) refreshOnWake(); });
     const offActive = mini.onActive((a) => { if (a) payOwed(); });
-    const offCtx = mini.on("context", owe);
+    const offCtx = mini.on("context", () => { catalogueContext.current++; setCatalogue("pending"); owe(); });
     let offFired = () => {};
     try { offFired = mini.on("schedule.fired" as never, owe); } catch { /* events socket unavailable */ }
     window.addEventListener("focus", refreshOnWake);
@@ -61,7 +70,7 @@ export function useData() {
   }, [refresh]);
 
   const installed = useMemo(() => new Set(actions.map((a) => a.appId)), [actions]);
-  return { recipes, actions, routines, error, routineError, refresh, installed };
+  return { recipes, actions, routines, error, routineError, refresh, installed, catalogue };
 }
 
 const DAY_BTNS: [number, string, string][] = [[1, "M", "Monday"], [2, "T", "Tuesday"], [3, "W", "Wednesday"], [4, "T", "Thursday"], [5, "F", "Friday"], [6, "S", "Saturday"], [0, "S", "Sunday"]];
@@ -126,16 +135,20 @@ export function EventTrigger({ value, onChange, events = KNOWN_EVENTS }: { value
   );
 }
 
-export function AppTiles({ recipe, installed, size = 24 }: { recipe: Recipe; installed?: Set<string>; size?: number }) {
+export function AppTiles({ recipe, installed, catalogue = "pending", size = 24 }: {
+  recipe: Recipe; installed?: Set<string>; catalogue?: CatalogueStatus; size?: number;
+}) {
+  const tileTitle = (name: string, app: string) => catalogue === "unavailable" ? `${name} — Couldn’t check the action list` :
+    catalogue === "pending" ? `${name} — Checking the action list…` : !installed?.has(app) ? `${name} — No actions listed here` : name;
   const apps = recipe.apps.filter((a) => a !== AGENT_APP);
   return (
     <span class="rc-tiles">
       {apps.map((a) => {
         const info = appInfo(a);
         const missing = installed && installed.size > 0 && !installed.has(a);
-        return <span key={a} class={`rc-tile${missing ? " missing" : ""}`} style={{ width: size, height: size }} title={missing ? `${info.name} (not installed)` : info.name}><Icon name={info.icon} size={13} /></span>;
+        return <span key={a} class={`rc-tile${missing ? " missing" : ""}`} style={{ width: size, height: size }} title={tileTitle(info.name, a)}><Icon name={info.icon} size={13} /></span>;
       })}
-      {recipe.prompt.trim() && <span class="rc-tile agent" style={{ width: size, height: size }} title="Uses Mini's agent"><Icon name="agent" size={13} /></span>}
+      {recipe.prompt.trim() && <span class="rc-tile agent" style={{ width: size, height: size }} title={tileTitle("Uses Mini's agent", AGENT_APP)}><Icon name="agent" size={13} /></span>}
     </span>
   );
 }

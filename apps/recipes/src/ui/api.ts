@@ -72,13 +72,16 @@ export const api = {
   /** Run now through the host's scheduler, so it cannot overlap a run already going; older hosts run it in the worker. */
   runNow: (id: string) => recipes.call("recipes.routine.run.v1", { id, wait: true }) as Promise<{ started: boolean; skipped?: boolean; reason?: string; record?: RunRecord }>,
 
-  /** Installed actions (all apps visible here), to know which apps are connected and each action's side effect. */
-  actions: async ({ verified = false }: { verified?: boolean } = {}): Promise<ActionInfo[]> => {
+  /** The current visible action list and each action’s side effect (not an app installation check). */
+  actions: async ({ verified = false, onCatalogueChecked }: { verified?: boolean; onCatalogueChecked?: (checked: boolean) => void } = {}): Promise<ActionInfo[]> => {
     const r = await mini.cap<{ actions?: ActionInfo[] }>("actions.invoke", "list", {});
     if (verified && (!Array.isArray(r?.actions) || !r.actions.every((a) =>
       typeof a?.id === "string" && a.id.length > 0 && ["none", "local", "external", "destructive"].includes(a.sideEffect)))) {
       throw new Error("Recipe action list was not verified.");
     }
+    // UI labels can distinguish an explicit list from a reply normalized to an empty list; callers still get the same data.
+    onCatalogueChecked?.(Array.isArray(r?.actions) && r.actions.every((a) =>
+      typeof a?.appId === "string" && a.appId.length > 0 && typeof a.id === "string" && a.id.length > 0));
     return r?.actions ?? [];
   },
 

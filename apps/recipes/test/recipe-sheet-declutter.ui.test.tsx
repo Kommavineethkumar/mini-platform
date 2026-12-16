@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// The recipe sheet at rest: steps in plain words with the app tiles beside them, a "Get" row only for an app that is missing,
+// The recipe sheet at rest: steps in plain words with the app tiles beside them, the existing "Get" row when an app has no listed actions,
 // and the agent's prompt with the background choice folded under "More options" (still in the DOM, so still reachable).
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -33,7 +33,7 @@ afterEach(async () => {
 });
 
 const show = async (installed: Set<string>) => {
-  await act(() => render(<Detail recipe={RECIPE} installed={installed} onClose={() => {}} onEdit={() => {}} onRoutine={() => {}} />, root));
+  await act(() => render(<Detail recipe={RECIPE} installed={installed} catalogue="checked" onClose={() => {}} onEdit={() => {}} onRoutine={() => {}} />, root));
   await act(async () => { await Promise.resolve(); });
   const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Recipe Note it"]');
   if (!dialog) throw new Error("Missing the recipe sheet");
@@ -52,10 +52,11 @@ it("with every app installed, shows no Get button and no Connected pill; the til
   expect(buttonTexts(dialog)).toEqual(expect.arrayContaining(["Edit", "Keep in Notes", "Make it a routine", "Run"]));
 });
 
-it("with an app missing, offers Get for it and says what to install", async () => {
+it("when no actions are listed for an app, offers Get without claiming it is uninstalled", async () => {
   const dialog = await show(new Set([AGENT_APP]));
   expect(buttonTexts(dialog)).toContain("Get Notes");
-  expect(dialog.textContent).toContain("Install Notes to use this recipe.");
+  expect(dialog.textContent).toContain("No actions from Notes are listed here.");
+  expect(dialog.textContent).not.toContain("Install Notes to use this recipe.");
 });
 
 it("names each step in words, with the action id in its title, and counts the agent's actions", async () => {
