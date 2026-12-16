@@ -155,3 +155,28 @@ describe("words, validation and moving of the richer repeats", () => {
     expect(moved).toMatchObject({ start: on(2024, 2, 6), end: on(2024, 2, 6, 10) });
   });
 });
+
+describe("a repeating event may last a whole calendar day, however many hours that day has", () => {
+  const TOO_LONG = "A repeating event has to be shorter than a day.";
+  for (const [zone, y, m, d] of [["America/New_York", 2026, 11, 1], ["Europe/Berlin", 2026, 10, 25]] as const) {
+    it(`accepts an all-day repeat on the 25-hour day the clocks go back (${zone})`, () => inZone(zone, () => {
+      const allDay = { start: on(y, m, d, 0), end: on(y, m, d + 1, 0) };
+      expect(allDay.end - allDay.start).toBe(25 * 3_600_000);
+      expect(eventProblem(event({ ...allDay, repeat: "yearly" }))).toBeNull();
+      expect(eventProblem(event({ ...allDay, repeat: "daily" }))).toBeNull();
+      // Its occurrences are whole days that do not overlap.
+      const seen = expandEvents([stored({ ...allDay, repeat: "daily" })], { start: on(y, m, d, 0), end: on(y, m, d + 3, 0) }).sort((a, b) => a.value.start - b.value.start);
+      expect(seen.map((x) => [x.value.start, x.value.end])).toEqual([0, 1, 2].map((i) => [on(y, m, d + i, 0), on(y, m, d + i + 1, 0)]));
+      // One minute past the same clock time on the next day is still too long.
+      expect(eventProblem(event({ ...allDay, end: on(y, m, d + 1, 0, 1), repeat: "daily" }))).toBe(TOO_LONG);
+      expect(eventProblem(event({ start: on(y, m, d - 1, 12), end: on(y, m, d, 12), repeat: "daily" }))).toBeNull();
+      expect(eventProblem(event({ start: on(y, m, d - 1, 12), end: on(y, m, d, 12, 1), repeat: "daily" }))).toBe(TOO_LONG);
+    }));
+  }
+
+  it("refuses 24 elapsed hours on the 23-hour day the clocks go forward, which would run into the next occurrence", () => inZone("America/New_York", () => {
+    const start = on(2026, 3, 8, 0);
+    expect(eventProblem(event({ start, end: on(2026, 3, 9, 0), repeat: "daily" }))).toBeNull();
+    expect(eventProblem(event({ start, end: start + 24 * 3_600_000, repeat: "daily" }))).toBe(TOO_LONG);
+  }));
+});

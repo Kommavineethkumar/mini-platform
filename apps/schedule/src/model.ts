@@ -99,7 +99,8 @@ export function eventProblem(value: unknown): string | null {
   if (live !== undefined && typeof live !== "boolean") return "Live must be on or off.";
   if (repeat !== undefined && repeat !== "none") {
     // Occurrences of one series must not overlap each other, and "weekdays" has no meaning for a Saturday.
-    if (end - start > DAY_MINUTES * MINUTE) return "A repeating event has to be shorter than a day.";
+    // "A day" is to the same clock time on the next calendar day: 25 hours when clocks go back, 23 when they go forward.
+    if (end > sameClockNextDay(start)) return "A repeating event has to be shorter than a day.";
     if (repeat === "weekdays" && isWeekend(start)) return "A weekday event has to start on a weekday.";
     if (repeat === "weekdays" && every !== undefined && every !== 1) return "A weekday event repeats every week. Choose Every week to skip weeks.";
     if (typeof until === "string" && dayFromKey(until)! < startOfDay(start)) return "The repeat ends before the event starts.";
@@ -118,6 +119,12 @@ export type WeekStart = 0 | 1;
 export function startOfDay(ts: number): number {
   const d = new Date(ts);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+}
+
+/** The same wall-clock time on the next calendar day: where the next daily occurrence of a series would start. */
+function sameClockNextDay(ts: number): number {
+  const d = new Date(ts);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, d.getHours(), d.getMinutes(), d.getSeconds(), d.getMilliseconds()).getTime();
 }
 
 export function addDays(dayStart: number, n: number): number {
