@@ -854,10 +854,10 @@ it.each(["held Escape", "legacy composing Escape"] as const)("keeps Peek open af
   if (key === "legacy composing Escape") Object.defineProperty(held, "keyCode", { value: 229 });
   await act(() => { window.dispatchEvent(held); });
   expect(tabs.peek().activeId).toBe(preview);
-  expect(root.querySelector('[aria-label="Link preview"]')).not.toBeNull();
+  expect(root.querySelector('[aria-label="Temporary link tab"]')).not.toBeNull();
   await act(() => { window.dispatchEvent(escapeKey()); });
   expect(tabs.peek().activeId).toBe(source);
-  expect(root.querySelector('[aria-label="Link preview"]')).toBeNull();
+  expect(root.querySelector('[aria-label="Temporary link tab"]')).toBeNull();
 });
 
 it.each([
