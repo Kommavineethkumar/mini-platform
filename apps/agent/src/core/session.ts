@@ -597,7 +597,10 @@ export class AgentSession {
         saved = result.run.status !== "error";
         if (!editing) {
           if (result.run.status === "done" && result.botAcknowledged !== false) await this.onDone(next, this.state.conversationId, result.run.id);
-          else await this.onFailed(next, this.state.conversationId);
+          // A message the chat was saved with is in the thread whatever its run came to (stopped, limit, error): the thread
+          // shows it, with its own way back (Retry, Continue), so no saved copy is made for it. A bot's journaled message is
+          // its journal's to settle either way.
+          else if ((!inChat && !started) || next.id.startsWith("out_")) await this.onFailed(next, this.state.conversationId);
         }
       } catch (e) {
         // In the chat already (its first save landed), though its run was never saved: never handed back as unsent (that

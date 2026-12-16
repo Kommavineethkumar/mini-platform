@@ -443,7 +443,7 @@ describe("Double-check (built as Ensemble, a 2×2 verify)", () => {
     await act(() => { row().click(); });
     await draw();
     expect(row().getAttribute("aria-checked")).toBe("true");
-    expect(modeButton()?.getAttribute("aria-label")).toMatch(/^Mode: Ask, (Double-check|Ensemble) on$/);
+    expect(modeButton()?.getAttribute("aria-label")).toMatch(/^Mode: Act, Ask first, (Double-check|Ensemble) on$/);
     expect(root.querySelector(".ensemble-badge")!.textContent).toContain("Double-check on");
     await act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
     const input = root.querySelector<HTMLTextAreaElement>("#ag-input")!;

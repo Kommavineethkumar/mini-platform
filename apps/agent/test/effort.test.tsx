@@ -115,6 +115,33 @@ describe("composer model + effort selector", () => {
     expect(trigger().title).toBe("default · Claude Code · vineeth · effort Medium");
   });
 
+  it("reads a family:tag id as its family, with the tag in the menu and the full id on hover", async () => {
+    const tagged = [{ id: "inkling-2-mini:26b-a5b-q4", provider: "ollama", default: true }, { id: "gpt-4o-mini", provider: "ollama" }];
+    await show(composerCtl(), composerState({ models: tagged, model: "ollama::inkling-2-mini:26b-a5b-q4" }));
+    expect(present(trigger().querySelector(".pick-label")).textContent).toBe("Inkling 2 Mini");
+    expect(trigger().getAttribute("aria-label")).toMatch(/^Model: Inkling 2 Mini, effort /);
+    expect(trigger().title).toBe("inkling-2-mini:26b-a5b-q4 · effort Medium");
+    await act(() => { trigger().click(); });
+    const chips = [...present(root.querySelector('[role="dialog"]')).querySelectorAll('[role="radio"]')];
+    expect(present(chips[0]).querySelector(".t")?.textContent).toBe("Inkling 2 Mini");
+    expect(present(chips[0]).querySelector(".s")?.textContent).toContain("26b-a5b-q4");
+    expect(present(chips[1]).querySelector(".t")?.textContent).toBe("gpt-4o-mini");
+  });
+
+  it("puts the effort word on the button only when it is not the one the settings start from", async () => {
+    const ctl = (thinking: string) => ({ ...composerCtl(), mini: { ui: { openView: vi.fn() }, settings: { defaultThinking: thinking } } });
+    await show(ctl("on"), composerState({ effort: "medium" }));
+    expect(trigger().textContent).not.toContain("Medium");
+    expect(trigger().querySelector(".pick-sep")).toBeNull();
+    // The words stay for a screen reader and on hover.
+    expect(trigger().getAttribute("aria-label")).toMatch(/effort Medium$/);
+    expect(trigger().title).toMatch(/effort Medium$/);
+    await show(ctl("on"), composerState({ effort: "high" }));
+    expect(trigger().textContent).toContain("High");
+    await show(ctl("hard"), composerState({ effort: "high" }));
+    expect(trigger().textContent).not.toContain("High");
+  });
+
   it("names the model and effort on the trigger, and opens a dialog with the kit selector", async () => {
     const c = composerCtl();
     await show(c, composerState({ model: "p/m1" }));

@@ -52,7 +52,7 @@ export { chatMarkdown, runMarkdown } from "./export";
 export { exploreCounts, familySummary, groupSegments, groupSteps, isExplore, stepFamily, truncationLabel, type StepFamily, type StepGroup, type TimelineItem } from "./run/model";
 export { LiveDur, RunClock, useNow } from "./run/RunClock";
 export { AskCard, RequestCard, RiskPill } from "./AskCard";
-export { BudgetCard, Composer, ContextMeter, ENSEMBLE_INFO, IMODE_INFO, InteractionModeSeg, Queue, ensembleText, mentionItems, unknownSlash } from "./Composer";
+export { BudgetCard, Composer, ContextMeter, ENSEMBLE_INFO, IMODE_INFO, Queue, ensembleText, mentionItems, unknownSlash } from "./Composer";
 export { DiffView } from "./DiffView";
 export { PlanCard, ReviewCard } from "./PlanReviewCards";
 

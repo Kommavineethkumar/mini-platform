@@ -131,7 +131,7 @@ describe("composer drafts", () => {
       attachments: [], mode: "ask", thinking: "off", failedSend: { id: "saved", text: "Saved message text", attachments: [] } };
     try {
       await act(() => { render(<Composer c={c as never} s={state as never} />, root); });
-      const restore = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Restore to composer")!;
+      const restore = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Put it back")!;
       const input = textarea();
       expect(input.readOnly).toBe(true);
       if (scenario === "waiting for saved draft") {
@@ -169,7 +169,7 @@ describe("composer drafts", () => {
         discardFailedSend: vi.fn(async () => {}), restoreFailedSend: vi.fn(), send: vi.fn(),
       };
       const show = (s: typeof state) => act(() => render(<Composer c={c as never} s={s as never} />, root));
-      const clear = () => [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Clear saved copy")!;
+      const clear = () => [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Delete")!;
       await show(state);
       const oldClear = clear();
       await act(() => {
@@ -196,7 +196,7 @@ describe("composer drafts", () => {
       attachments: [], mode: "ask", thinking: "off", failedSend: { id: "saved", text: "Saved message text", attachments: [] } };
     await act(async () => render(<Composer c={c as never} s={state as never} />, root));
     const input = textarea();
-    const restore = () => [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Restore to composer")!;
+    const restore = () => [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Put it back")!;
     await vi.waitFor(() => expect(input.readOnly).toBe(false));
     expect(input.value).toBe("");
     await act(() => {
@@ -602,15 +602,15 @@ describe("hero starters go through the composer's own submission", () => {
 });
 
 describe("an unsent message whose outcome is unknown", () => {
-  const show = async (rec: Record<string, unknown>, catalog: Record<string, unknown> = {}) => {
+  const show = async (rec: Record<string, unknown>, catalog: Record<string, unknown> = {}, others: Record<string, unknown>[] = []) => {
     const c = {
       followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
       loadSkills: async () => {}, draftOf: async () => "", saveDraft: () => {}, send: async () => true,
       discardRecovered: vi.fn(async () => {}), restoreRecovered: vi.fn(async () => {}),
     };
-    const s = { session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off", convs: [], recovered: [rec], ...catalog };
-    const draw = (next: Record<string, unknown>) => act(() => render(<Composer c={c as never}
-      s={{ ...s, recovered: [next] } as never} />, root));
+    const s = { session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off", convs: [], recovered: [rec, ...others], ...catalog };
+    const draw = (next: Record<string, unknown>, rest: Record<string, unknown>[] = []) => act(() => render(<Composer c={c as never}
+      s={{ ...s, recovered: [next, ...rest] } as never} />, root));
     await draw(rec);
     const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label);
     return { c, button, draw };
@@ -625,16 +625,18 @@ describe("an unsent message whose outcome is unknown", () => {
       return messages.textContent;
     };
     await show(rec, { models: [{ id:"same", provider:"second" }], modelsLoaded:true });
-    expect(text()).toContain("Originally queued with first::same. That model is unavailable.");
+    expect(text()).toContain("This was set to use a model that isn't available now.");
+    expect(text()).not.toContain("first::same");
     await show(rec, { models: [{ id:"same", provider:"first" }], modelProviders:[{ id:"first", available:false }], modelsLoaded:true });
-    expect(text()).toContain("That model is unavailable.");
+    expect(text()).toContain("This was set to use a model that isn't available now.");
     await show(rec, { models: [{ id:"same", provider:"first" }], modelsLoaded:true, modelsError:"fixture catalog failure" });
     expect(text()).toContain("Model availability could not be checked.");
-    expect(text()).not.toContain("That model is unavailable.");
+    expect(text()).not.toContain("isn't available now");
     await show(rec);
     expect(text()).toContain("Checking whether that model is available.");
     await show(rec, { models: [{ id:"same", provider:"first" }], modelsLoaded:true });
-    expect(text()).toContain("Originally queued with first::same. That model is available.");
+    expect(text()).not.toContain("model");
+    expect(text()).not.toContain("first::same");
     await show(base, { models: [{ id:"same", provider:"first" }], modelsLoaded:true });
     expect(text()).not.toContain("Originally queued with");
   });
@@ -665,13 +667,14 @@ describe("an unsent message whose outcome is unknown", () => {
   it("left by a view that let it go: the person resolves it with a plain choice", async () => {
     const { c, button } = await show(base);
     expect(root.querySelector('[aria-label="Unsent messages"] [role="alert"]')).toBeNull();
+    expect(root.querySelector('[aria-label="Unsent messages"]')?.textContent).toContain("This may already have been sent: check your chats first.");
     button("Not sent: restore")!.click();
     expect(c.restoreRecovered).toHaveBeenCalledWith("kept_1", { resolve: true });
   });
 
   it("does not discard an exact kept message while its Restore is still opening the saved chat", async () => {
     const rec = { ...base, fromConv: "original-chat" };
-    const { c, button, draw } = await show(rec);
+    const { c, button, draw } = await show(rec, { conv: { id: "original-chat" } });
     let finish!: () => void;
     let finishOther!: () => void;
     const restore = new Promise<void>(resolve => { finish = resolve; });
@@ -714,6 +717,130 @@ describe("an unsent message whose outcome is unknown", () => {
     await vi.waitFor(() => expect(button("It was sent")?.disabled).toBe(false));
     await act(async () => { button("It was sent")!.click(); });
     expect(c.discardRecovered).toHaveBeenCalledWith("kept_1", { resolve: true, unresponsive: true });
+  });
+});
+
+describe("the notes above the composer", () => {
+  const need = <T,>(found: T | null | undefined, what: string): T => {
+    if (found === null || found === undefined) throw new Error(`Missing ${what}`);
+    return found;
+  };
+  const draw = async (state: Record<string, unknown>) => {
+    const c = {
+      followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
+      loadSkills: async () => {}, draftOf: async () => "", saveDraft: () => {}, send: async () => true, state: undefined as unknown,
+      discardRecovered: vi.fn(async () => {}), restoreRecovered: vi.fn(async () => {}),
+      discardFailedSend: vi.fn(async () => {}), restoreFailedSend: vi.fn(async () => {}),
+    };
+    const s = { session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off", convs: [], recovered: [], ...state };
+    c.state = s;
+    await act(async () => { render(<Composer c={c as never} s={s as never} />, root); });
+    await vi.waitFor(() => expect(textarea().readOnly).toBe(false));
+    const button = (label: string) => need([...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label), `${label} button`);
+    return { c, button };
+  };
+  const kept = (id: string, text: string, more: Record<string, unknown> = {}) => ({ id, kind: "draft", text, attachments: [], at: 1, ...more });
+  const noteText = () => root.querySelector('[role="alert"].queue')?.textContent ?? "";
+  const keptCard = () => root.querySelector<HTMLElement>('[aria-label="Unsent messages"]');
+  const keptCardEl = () => need(keptCard(), "unsent messages note");
+  const didntGoThrough = "Your last message didn't go through.";
+
+  describe("a saved copy of a message that did not go through", () => {
+    it("is one plain line with the message, Put it back and Delete, and the reassurance behind Details", async () => {
+      const { c, button } = await draw({ conv: { id: "a" }, failedSend: { id: "q1", text: "Please book the room", attachments: [] } });
+      const note = need(root.querySelector<HTMLElement>('[role="alert"].queue'), "saved-copy note");
+      expect(note.textContent).toContain(didntGoThrough);
+      expect(note.textContent).toContain("“Please book the room”");
+      expect(note.textContent).not.toMatch(/attachment|not retried|outcome|Saved message/);
+      const details = need(note.querySelector("details"), "details");
+      expect(need(details.querySelector("summary"), "summary").textContent).toBe("Details");
+      expect(details.open).toBe(false);
+      expect(details.textContent).toContain("Mini kept a copy and won't send it again by itself. It may have arrived, so check the chat before you send it again.");
+      await act(() => button("Put it back").click());
+      expect(c.restoreFailedSend).toHaveBeenCalledWith("");
+      await act(() => button("Delete").click());
+      expect(c.discardFailedSend).toHaveBeenCalledTimes(1);
+    });
+
+    it("clamps a long message to its first 80 characters and keeps the whole of it in the tooltip", async () => {
+      const long = `${"word ".repeat(40)}end`;
+      await draw({ conv: { id: "a" }, failedSend: { id: "q1", text: long, attachments: [] } });
+      const quote = need(root.querySelector<HTMLElement>('[role="alert"].queue [title]'), "quote");
+      expect(quote.getAttribute("title")).toBe(long);
+      expect(quote.textContent).toBe(`“${long.slice(0, 80)}…”`);
+    });
+
+    it("counts attachments only when there are some", async () => {
+      const file = { kind: "file", label: "Note" };
+      await draw({ conv: { id: "a" }, failedSend: { id: "q1", text: "Look", attachments: [file] } });
+      expect(noteText()).toContain("1 attachment");
+      expect(noteText()).not.toContain("1 attachments");
+      await draw({ conv: { id: "a" }, failedSend: { id: "q1", text: "Look", attachments: [file, file] } });
+      expect(noteText()).toContain("2 attachments");
+      await draw({ conv: { id: "a" }, failedSend: { id: "q1", text: "", attachments: [file] } });
+      expect(noteText()).toContain("1 attachment, no text");
+    });
+  });
+
+  describe("an unsent message kept from earlier", () => {
+    it("is shown in a new chat as one line, with Put it back and Delete by the record's id", async () => {
+      const { c, button } = await draw({ recovered: [kept("k1", "Draft one")] });
+      expect(keptCardEl().textContent).toContain("You have an unsent message from earlier: “Draft one”");
+      expect(keptCardEl().querySelector("details")).toBeNull();
+      await act(() => button("Put it back").click());
+      expect(c.restoreRecovered).toHaveBeenCalledWith("k1");
+      await vi.waitFor(() => expect(button("Delete").disabled).toBe(false));
+      await act(() => button("Delete").click());
+      expect(c.discardRecovered).toHaveBeenCalledWith("k1");
+    });
+
+    it("is not shown in a chat that is not its own, but is in the chat it was kept for", async () => {
+      const fromNew = kept("k1", "From a new chat");
+      const forChat = kept("k2", "For chat A", { fromConv: "a" });
+      await draw({ conv: { id: "b" }, recovered: [fromNew, forChat] });
+      expect(keptCard()).toBeNull();
+      await draw({ conv: { id: "a" }, recovered: [fromNew, forChat] });
+      expect(keptCardEl().textContent).toContain("“For chat A”");
+      expect(keptCardEl().textContent).not.toContain("From a new chat");
+      await draw({ recovered: [fromNew, forChat] });
+      expect(keptCardEl().textContent).toContain("“From a new chat”");
+      expect(keptCardEl().textContent).not.toContain("For chat A");
+    });
+
+    it("lists the others behind “{n} more”, each with its own Put it back and Delete", async () => {
+      const { c } = await draw({ recovered: [kept("k1", "First"), kept("k2", "Second"), kept("k3", "Third", { kind: "failed" })] });
+      const more = need(keptCardEl().querySelector("details"), "more list");
+      expect(need(more.querySelector("summary"), "summary").textContent).toBe("2 more");
+      expect(more.open).toBe(false);
+      const rows = [...more.querySelectorAll("li")];
+      expect(rows.map((li) => li.textContent)).toEqual([expect.stringContaining("Second"), expect.stringContaining("Third")]);
+      expect(rows[0].textContent).toContain("You didn't finish typing this");
+      expect(rows[1].textContent).toContain("This didn't start");
+      const inRow = (i: number, label: string) => need([...rows[i].querySelectorAll("button")].find((b) => b.textContent?.trim() === label), label);
+      await act(() => inRow(1, "Put it back").click());
+      expect(c.restoreRecovered).toHaveBeenCalledWith("k3");
+      await act(() => inRow(0, "Delete").click());
+      expect(c.discardRecovered).toHaveBeenCalledWith("k2");
+    });
+
+    it("keeps saying a message caught mid-send may already have been sent", async () => {
+      await draw({ recovered: [kept("k1", "On its way", { kind: "sending" })] });
+      expect(keptCardEl().textContent).toContain("This may already have been sent: check your chats first.");
+    });
+
+    it("never shows a raw model route, nor ‘(0 attachments)’", async () => {
+      await draw({ recovered: [kept("k1", "Go", { reviewedModelRoute: "first::same" })], models: [], modelsLoaded: true });
+      expect(keptCardEl().textContent).not.toContain("first::same");
+      expect(keptCardEl().textContent).not.toMatch(/\(\d+ attachments\)/);
+    });
+  });
+
+  it("shows at most one note: the one that blocks sending, with the kept count behind its Details", async () => {
+    await draw({ conv: { id: "a" }, failedSend: { id: "q1", text: "Please book", attachments: [] }, recovered: [kept("k1", "Mine", { fromConv: "a" }), kept("k2", "Also mine", { fromConv: "a" })] });
+    expect(keptCard()).toBeNull();
+    expect(root.querySelectorAll(".queue").length).toBe(1);
+    expect(noteText()).toContain(didntGoThrough);
+    expect(need(root.querySelector('[role="alert"].queue details'), "details").textContent).toContain("2 unsent messages from earlier");
   });
 });
 

@@ -86,6 +86,55 @@ describe("a turn's first chat save with an unknown outcome", () => {
   });
 });
 
+describe("a saved copy is made only for a message that never reached the chat", () => {
+  /** A platform whose model call waits until the returned `open()`, so a test can press Stop while a run is going. */
+  function held(script = [[text("hi"), done()]]) {
+    const p = new FakePlatform({ script });
+    let open = () => {};
+    p.gate = () => new Promise<void>((r) => { open = r; });
+    return { p, open: () => open() };
+  }
+  const tick = () => new Promise((r) => setTimeout(r, 5));
+
+  it("a run stopped with its message already in the chat hands nothing back as unsent", async () => {
+    const { p, open } = held();
+    const { s, failed } = session(p);
+    s.send("hello");
+    await tick();
+    s.stop();
+    open();
+    await s.idle();
+    const chatId = s.snapshot.conversationId;
+    expect(chatId).toBeDefined();
+    const conv = await new AgentStore(p.store).getConversation(chatId ?? "");
+    expect(conv?.items.filter((it) => it.kind === "user").map((it) => (it as { text: string }).text)).toEqual(["hello"]);
+    expect(failed).toEqual([]);
+  });
+
+  it("a run that ended in an error with its message in the chat hands nothing back as unsent", async () => {
+    const p = new FakePlatform({ script: [] });
+    const { s, failed } = session(p);
+    s.send("hello");
+    await s.idle();
+    expect(s.snapshot.conversationId).toBeDefined();
+    expect(failed).toEqual([]);
+  });
+
+  it("a journaled bot message still goes back to its journal when its run did not finish", async () => {
+    const { p, open } = held();
+    await new AgentStore(p.store).saveConversation({ id: "bot", bot: true, title: "Bot", createdAt: 1, updatedAt: 1, history: [], items: [] });
+    await p.store.set(K.outbox("bot"), [{ id: "out_1", text: "do it" }]);
+    const failed: Queued[] = [];
+    const s = new AgentSession(p, () => opts(), "bot", undefined, undefined, () => "queue", async (q) => { failed.push(q); });
+    s.send("do it", undefined, "queue", "out_1");
+    await tick();
+    s.stop();
+    open();
+    await s.idle();
+    expect(failed.map((q) => q.id)).toEqual(["out_1"]);
+  });
+});
+
 describe("a journaled bot message is admitted durably under the bot's claim", () => {
   async function bot(p: FakePlatform, journalId = "out_1") {
     await new AgentStore(p.store).saveConversation({ id: "bot", bot: true, title: "Bot", createdAt: 1, updatedAt: 1, history: [], items: [] });
