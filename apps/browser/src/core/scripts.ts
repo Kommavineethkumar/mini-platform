@@ -3,13 +3,45 @@
 
 const lit = (v: unknown) => JSON.stringify(v).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 
-/** Text and links of the page, bounded. */
+/**
+ * Text and links of the page, bounded. `body.innerText` comes first, exactly as the engine lays it out. It never looks inside a web
+ * component's open shadow root or another document, so those follow it: each open shadow root's own text, and each same-site frame's
+ * text under a `Frame: <host>` line (a frame of another site, a sandboxed one, a hidden one and a closed shadow root cannot or should
+ * not be read and are left out). Links are taken from the same places. All of it shares the one `maxText` cap, and the walk stops
+ * after a fixed number of elements, roots and nested frames, so a huge page cannot hold the tab.
+ */
 export const readScript = (maxText = 60000) => `(function(){
+var max=${maxText},LIMIT=200000,ROOTS=2000;
+var SKIP={SCRIPT:1,STYLE:1,NOSCRIPT:1,TEMPLATE:1,svg:1,SVG:1};
 var t=(document.body?document.body.innerText:'')||'';
-var out=[];var as=document.querySelectorAll('a[href]');
+var out=[],size=t.length,seen=0,roots=0;
+function links(root){var as=root.querySelectorAll('a[href]');
 for(var i=0;i<as.length&&out.length<100;i++){var a=as[i];var h=a.href;if(!/^https?:/i.test(h))continue;
-var s=(a.innerText||a.getAttribute('aria-label')||a.title||'').replace(/\\s+/g,' ').trim();if(!s)continue;out.push({text:s.slice(0,200),href:h});}
-return {url:location.href,title:document.title||'',text:t.length>${maxText}?t.slice(0,${maxText}):t,links:out};
+var s=(a.innerText||a.getAttribute('aria-label')||a.title||'').replace(/\\s+/g,' ').trim();if(!s)continue;out.push({text:s.slice(0,200),href:h});}}
+function put(into,s){s=(s||'').trim();if(s){into.push(s);size+=s.length+2;}}
+function hidden(n){for(var g=0;n&&g<300;g++){if(n.nodeType===1){try{if(getComputedStyle(n).display==='none')return true;}catch(e){}}n=n.parentNode||n.host||null;}return false;}
+function shadowText(sr){var parts=[];for(var c=sr.firstChild;c;c=c.nextSibling){
+if(c.nodeType===3){parts.push(c.textContent);continue;}
+if(c.nodeType!==1||SKIP[c.tagName])continue;
+if(c.tagName==='SLOT'&&c.assignedNodes&&c.assignedNodes().length)continue;
+try{if(getComputedStyle(c).display==='none')continue;}catch(e){}
+parts.push(c.innerText!==undefined?c.innerText:c.textContent);}
+return parts.filter(function(p){return p&&p.trim();}).join('\\n');}
+function frame(el,into,fd){var d=null;try{d=el.contentDocument;}catch(e){}
+if(!d||!d.body||hidden(el))return;
+var sub=[];put(sub,d.body.innerText);links(d);walk(d,sub,0,fd+1);
+if(!sub.length)return;
+var h='';try{h=new URL(d.location.href).hostname;}catch(e){}
+if(!h){try{h=new URL(el.src).hostname;}catch(e){}}
+var head='Frame: '+(h||'this page')+'\\n';sub[0]=head+sub[0];size+=head.length;for(var i=0;i<sub.length;i++)into.push(sub[i]);}
+function walk(root,into,sd,fd){var els=root.querySelectorAll('*');
+for(var i=0;i<els.length&&seen<LIMIT&&(size<max||out.length<100);i++){seen++;var el=els[i];var sr=el.shadowRoot;
+if(sr){if(roots<ROOTS&&sd<8&&!hidden(el)){roots++;links(sr);put(into,shadowText(sr));walk(sr,into,sd+1,fd);}continue;}
+if((el.tagName==='IFRAME'||el.tagName==='FRAME')&&fd<3)frame(el,into,fd);}}
+links(document);
+var more=[];try{walk(document,more,0,0);}catch(e){}
+var text=more.length?(t?t+'\\n\\n':'')+more.join('\\n\\n'):t;
+return {url:location.href,title:document.title||'',text:text.length>max?text.slice(0,max):text,links:out};
 })()`;
 
 /** Highlight overlay in the agent's colour, used by click/type so the person sees where it acts. */
@@ -148,10 +180,12 @@ return typeof data==='string'&&data.length<=8192?data:null;
 })()`;
 
 /**
- * The page's own colour for the card's strip (design brief D3): a `meta[name=theme-color]` whose `media` matches, else the computed
- * background of `body`, then `html`. Gives opaque `rgb(r, g, b)` text, or null: nothing set, fully transparent, an image or gradient
- * in the way, a colour the engine could not resolve to rgb, or another origin than the one asked for (a page that navigated while the
- * read was on its way). A see-through colour is given as it looks painted: over the layer under it (`html` under `body`), then over
+ * The page's own colour for the card's strip (design brief D3): a `meta[name=theme-color]` whose `media` matches, else the colour of
+ * a sticky or fixed header drawn at the top centre of the view (the first opaque background from the element there up to it; this
+ * runs before the `body` check, which gives up on a background image, so a page whose `body` carries an image can still give its
+ * header's colour), else the computed background of `body`, then `html`. Gives opaque `rgb(r, g, b)` text, or null: nothing set,
+ * fully transparent, an image or gradient in the way, a colour the engine could not resolve to rgb, or another origin than the one
+ * asked for (a page that navigated while the read was on its way). A see-through colour is given as it looks painted: over the layer under it (`html` under `body`), then over
  * the page's canvas colour, so a faint tint on white stays near white instead of becoming its solid hue. The shell treats the text
  * as untrusted all the same, and turns away anything that still carries alpha (ui/shell/src/state/cardInk.ts).
  */
@@ -183,6 +217,24 @@ for(var i=0;i<metas.length;i++){
   var c=parse(m.getAttribute('content'));
   if(c)return paint([c]);
 }
+var sticky=function(){
+  var w=window.innerWidth||0;if(w<2||!document.elementFromPoint)return null;
+  var n=document.elementFromPoint(w/2,2);
+  for(var g=0;n&&g<8&&n.shadowRoot&&n.shadowRoot.elementFromPoint;g++){var d=n.shadowRoot.elementFromPoint(w/2,2);if(!d||d===n)break;n=d;}
+  var chain=[];
+  for(var h=0;n&&h<64;h++){chain.push(n);n=n.parentElement||(n.getRootNode&&n.getRootNode().host)||null;}
+  var stack=[],end=-1;
+  for(var k=0;k<chain.length&&end<0;k++){
+    var st=getComputedStyle(chain[k]);
+    if(st.backgroundImage&&st.backgroundImage!=='none')return null;
+    var bg=parse(st.backgroundColor);
+    if(bg){stack.push(bg);if(bg[3]>=1)end=k;}
+  }
+  if(end<0)return null;
+  for(var f=end;f<chain.length;f++){var pos=getComputedStyle(chain[f]).position;if(pos==='sticky'||pos==='fixed')return paint(stack);}
+  return null;
+};
+var sc=sticky();if(sc)return sc;
 var els=[document.body,document.documentElement],layers=[];
 for(var j=0;j<els.length;j++){
   var el=els[j];if(!el)continue;
