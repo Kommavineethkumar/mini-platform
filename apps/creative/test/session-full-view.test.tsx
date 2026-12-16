@@ -5,7 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { voteId } from "../src/model";
-import { focusSize, OFF_SCREEN_MS, OFF_SCREEN_TEXT, Session } from "../src/Session";
+import { focusSize, OFF_SCREEN_MS, OFF_SCREEN_TEXT, Session, STAGE_SWAP_MS } from "../src/Session";
 
 const fx = vi.hoisted(() => ({
   room: undefined as unknown,
@@ -156,6 +156,22 @@ describe("Full view of the card on screen", () => {
     expect(dialog()).toBe(d);
     expect(dialog()?.querySelector(".focus-text")?.textContent).toBe("Customer day");
     expect(dialog()?.querySelector(".focus-swap")).toBeTruthy();
+  });
+
+  it("fades the next card in over a picture of the last one, so the text never blinks out", async () => {
+    await open([cardRow("a", "Hack week"), cardRow("b", "Customer day")]);
+    await live(hosting("a"));
+    await click(fullButton());
+    expect(dialog()?.querySelector(".focus-swap.in, .focus-swap.from")).toBeNull();
+    vi.useFakeTimers();
+    await live(hosting("b"));
+    const from = dialog()?.querySelector(".focus-swap.from");
+    expect(from?.getAttribute("aria-hidden")).toBe("true");
+    expect(from?.querySelector(".focus-text")?.textContent).toBe("Hack week");
+    expect(dialog()?.querySelector(".focus-swap.in .focus-text")?.textContent).toBe("Customer day");
+    await act(() => { vi.advanceTimersByTime(STAGE_SWAP_MS); });
+    expect(dialog()?.querySelector(".focus-swap.from")).toBeNull();
+    expect(dialog()?.querySelectorAll(".focus-text")).toHaveLength(1);
   });
 
   it("closes itself with one plain line when the host takes the card off screen", async () => {

@@ -71,7 +71,9 @@ export function useUndo<T>(room: Room<T> | null) {
 
 /** The notice itself: the words, an Undo button and a way to put it away. */
 export function UndoNotice({ text, onUndo, onDismiss, hold }: { text: string; onUndo: () => void; onDismiss: () => void; hold: (on: boolean) => void }) {
+  // In a slot that opens to the notice's height, so the screen below eases down to make room rather than jumping.
   return (
+    <div class="creative-undo-slot">
     <Banner class="creative-notice creative-undo" tone="info" toneLabel="" role="status" dismissLabel="Dismiss"
       onDismiss={onDismiss} action={<Button size="sm" onClick={onUndo}>Undo</Button>}
       attrs={{
@@ -80,5 +82,6 @@ export function UndoNotice({ text, onUndo, onDismiss, hold }: { text: string; on
       }}>
       {text}
     </Banner>
+    </div>
   );
 }

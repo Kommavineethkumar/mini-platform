@@ -1,8 +1,9 @@
 // The sessions of this workspace or project, and the form that starts a new one.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, Icon, IconButton, motionLevel, rovingNext, Spinner, useFieldId, useFlip, type CollabRoomState } from "@mini/kit";
+import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, Icon, IconButton, motionLevel, rovingNext, Spinner, useFieldId, type CollabRoomState } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
 import { defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type Opening, type SessionInfo } from "./model";
+import { useFlipSettled } from "./flipSettled";
 import { explain, ME, type Room } from "./rooms";
 import { fadeOutRow } from "./slide";
 import { UndoNotice, useUndo } from "./undo";
@@ -209,7 +210,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, back, backT
   const lists = useRef<HTMLDivElement>(null);
   const flipFor = (session: string) => `${query}\u0001${session}`;
   const flipKeys = useMemo(() => [...opened, ...[...list.now, ...list.next, ...list.earlier].map((r) => `${query}\u0001${r.session}`)], [list, query, opened]);
-  useFlip(flipKeys, lists, { selector: ".session-row[data-flip-key]" });
+  useFlipSettled(flipKeys, lists, { selector: ".session-row[data-flip-key]" });
 
   // A row the person put back, or came back from, is brought into view once it is in the list.
   const reveal = useRef<string | undefined>(back);
