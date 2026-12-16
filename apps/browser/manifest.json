@@ -3135,6 +3135,13 @@
       "default": 0
     },
     {
+      "key": "autoTidy",
+      "type": "boolean",
+      "title": "Tidy inactive tabs automatically",
+      "description": "Once a day, close up to 5 inactive tabs, oldest first, and say so with a way to bring them back. Does nothing while the days above are 0.",
+      "default": false
+    },
+    {
       "key": "blockThirdPartyCookies",
       "type": "boolean",
       "title": "Block third-party cookies",

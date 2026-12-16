@@ -88,3 +88,26 @@ describe("tidyList", () => {
     expect(tidyList(s, { tidyAfterDays: 7 }, NOW).ids).toEqual(["a"]);
   });
 });
+
+describe("tidy automatically setting", () => {
+  const row = (manifest as { settings?: { key: string; type?: string; title?: string; description?: string; default?: unknown }[] }).settings?.find((s) => s.key === "autoTidy");
+  const keys = (manifest as { settings?: { key: string }[] }).settings?.map((s) => s.key) ?? [];
+
+  it("is off by default, in the code", () => {
+    expect(DEFAULT_SETTINGS.autoTidy).toBe(false);
+    expect(readSettings(undefined).autoTidy).toBe(false);
+  });
+
+  it("keeps the manifest row in step with the code, in plain words, right after the days row", () => {
+    expect(row?.type).toBe("boolean");
+    expect(row?.default).toBe(DEFAULT_SETTINGS.autoTidy);
+    expect(row?.title).toBe("Tidy inactive tabs automatically");
+    expect(`${row?.title} ${row?.description}`).not.toMatch(/autoTidy|tidyAfterDays|[a-z][A-Z]/);
+    expect(keys.indexOf("autoTidy")).toBe(keys.indexOf("tidyAfterDays") + 1);
+  });
+
+  it("reads only a true boolean", () => {
+    expect(readSettings({ autoTidy: true }).autoTidy).toBe(true);
+    for (const bad of ["true", 1, null, {}, undefined]) expect(readSettings({ autoTidy: bad }).autoTidy).toBe(false);
+  });
+});

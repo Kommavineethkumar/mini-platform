@@ -328,3 +328,93 @@ describe("Bring back", () => {
     expect(ring()).toHaveLength(1);
   });
 });
+
+describe("the automatic run (quiet)", () => {
+  const quiet = () => B.runTidy({ quiet: true });
+
+  it("closes the idle tabs and says so once, in its own words, with Bring back", async () => {
+    await idle("a", 20); await idle("b", 12);
+    expect(await quiet()).toBe("closed");
+    expect(openIds()).toEqual(["front"]);
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledWith("Tidied 2 inactive tabs.", "Bring back");
+    expect(ring().map((e) => e.tabId)).toEqual(["b", "a"]);
+  });
+
+  it("says a single tab in the singular, and does not count the ones still idle", async () => {
+    await idle("a");
+    await quiet();
+    expect(toast).toHaveBeenCalledWith("Tidied 1 inactive tab.", "Bring back");
+    toast.mockClear();
+    press("Bring back"); await new Promise((r) => setTimeout(r, 10));
+    toast.mockClear();
+    for (let i = 0; i < 7; i++) await idle(`t${i}`, 10 + i);
+    await quiet();
+    expect(toast).toHaveBeenCalledWith("Tidied 5 inactive tabs.", "Bring back");
+  });
+
+  it("says nothing at all when no tab is idle, or the switch for days is 0", async () => {
+    expect(await quiet()).toBe("none");
+    await idle("a");
+    setDays(0);
+    expect(await quiet()).toBe("none");
+    expect(toast).not.toHaveBeenCalled();
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("leaves the never-touch tabs alone, as the menu does", async () => {
+    await idle("pin", 30, { pinned: true }); await idle("priv", 30, { private: true }); await idle("owned"); await idle("loud");
+    P.owners.value = { owned: { instance: "i2", at: Date.now() } };
+    P.audible.value = new Set(["loud"]);
+    expect(await quiet()).toBe("none");
+    expect(openIds()).toEqual(["front", "loud", "owned", "pin", "priv"]);
+  });
+
+  it("says nothing when it could not close anything, and tells the caller so", async () => {
+    await idle("a");
+    kvSet.mockRejectedValueOnce(new Error("disk"));
+    expect(await quiet()).toBe("failed");
+    expect(openIds()).toEqual(["a", "front"]);
+    expect(toast).not.toHaveBeenCalled();
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("answers busy, with no words, while a tidy is already running", async () => {
+    await idle("a", 20); await idle("b", 12);
+    const [first, second] = await Promise.all([quiet(), quiet()]);
+    expect([first, second].sort()).toEqual(["busy", "closed"]);
+    expect(said()).toEqual(["Tidied 2 inactive tabs."]);
+  });
+
+  it("is brought back by the same one press as the menu's", async () => {
+    await idle("a", 20); await idle("b", 12);
+    await quiet();
+    press("Bring back");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(openIds()).toEqual(["a", "b", "front"]);
+  });
+});
+
+describe("started with the sidebar", () => {
+  it("tidies once on its own after the first wait, when it is switched on, and stops with the sidebar", async () => {
+    vi.useFakeTimers();
+    try {
+      await idle("a", 20);
+      S.settings.value = { ...S.settings.value, tidyAfterDays: 7, autoTidy: true };
+      S.ready.value = true;
+      const stop = B.startSidebarPublisher();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(openIds()).toEqual(["front"]);
+      expect(toast).toHaveBeenCalledWith("Tidied 1 inactive tab.", "Bring back");
+      stop();
+      toast.mockClear();
+      await idle("b", 20);
+      await vi.advanceTimersByTimeAsync(24 * 3_600_000);
+      expect(openIds()).toEqual(["b", "front"]);
+      expect(toast).not.toHaveBeenCalled();
+    } finally {
+      S.settings.value = { ...S.settings.value, autoTidy: false };
+      vi.useRealTimers();
+    }
+  });
+});

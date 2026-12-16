@@ -31,6 +31,22 @@ export function tabsToTidy(s: TabsState, now: number, days: number, keep: Readon
   return { ids: idle.slice(0, TIDY_MAX_PER_RUN).map((x) => x.id), left: Math.max(0, idle.length - TIDY_MAX_PER_RUN) };
 }
 
+/** The person's own calendar day as `YYYY-MM-DD` (local time, never UTC, which would roll over at the wrong hour). */
+export function localDay(now: number): string {
+  const d = new Date(now);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+
+/**
+ * Whether today's automatic tidy is still to do: the switch is on, the days row is a whole number of at least 1, and the last
+ * day it ran (`lastDay`, anything the store held) is not today. A value that is not a day counts as "never ran".
+ */
+export function autoTidyDue(settings: Pick<Settings, "autoTidy" | "tidyAfterDays">, lastDay: unknown, now: number): boolean {
+  if (settings.autoTidy !== true || !Number.isInteger(settings.tidyAfterDays) || settings.tidyAfterDays < 1) return false;
+  return lastDay !== localDay(now);
+}
+
 /** The tabs to tidy under the person's setting: nothing while `tidyAfterDays` is 0 (off). Pure; `now` and `keep` come from the caller. */
 export function tidyList(s: TabsState, settings: Pick<Settings, "tidyAfterDays">, now: number, keep: ReadonlySet<string> = new Set()): { ids: string[]; left: number } {
   return tabsToTidy(s, now, settings.tidyAfterDays, keep);
