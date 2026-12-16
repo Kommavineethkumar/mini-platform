@@ -13,7 +13,11 @@ export function stoppedServer(error: string | undefined): string | undefined {
   return error ? STOPPED.exec(error.trim())?.[1] : undefined;
 }
 
-const HTTP_ANSWER = /^MCP server ([^:\s]+): answered HTTP (\d{3})\.?$/;
+/**
+ * "answered HTTP 404." can carry the real outcome the host reached, as a closing sentence: "Reconnected." or
+ * "Could not reconnect." for a 404, "Signed in again." for a 401. Without one (an older record) the words claim neither.
+ */
+const HTTP_ANSWER = /^MCP server ([^:\s]+): answered HTTP (\d{3})\.?(?: (Reconnected|Could not reconnect|Signed in again)\.?)?$/;
 const TIMEOUT = /^MCP server (\S+) did not answer \S+ within \d+ s\.?$/;
 const UNREACHABLE =/^MCP server ([^:\s]+): could not be reached\b/;
 
@@ -24,11 +28,19 @@ export function mcpFailureWords(error: string | undefined): string | undefined {
   const text = error?.trim() ?? "";
   const http = HTTP_ANSWER.exec(text);
   if (http) {
-    const [, name, status] = http;
-    // 404: the server forgot the connection. The host has already opened a new one, so asking again works; a call that
-    // changes something is never repeated for the person, so the words never claim the step did not run.
-    if (status === "404") return `The ${name} tool dropped its connection, so this step may not have finished. Mini reconnected; ask again.`;
-    if (status === "401" || status === "403") return `The ${name} tool would not let Mini in. Sign in to it again in Settings › Tools for the agent, then ask again.`;
+    const [, name, status, outcome] = http;
+    // 404: the server forgot the connection (or the address is wrong). A call that changes something is never repeated
+    // for the person, so the words never claim the step did not run, and never claim a reconnect that did not happen.
+    if (status === "404") {
+      if (outcome === "Reconnected") return `The ${name} tool dropped its connection, so this step may not have finished. Mini reconnected; ask again.`;
+      if (outcome === "Could not reconnect") return `Mini could not reach the ${name} tool at its address, so this step may not have finished. Check the address and that the tool is running in Settings › Tools for the agent, then ask again.`;
+      return `The ${name} tool did not recognise Mini's connection, so this step may not have finished. Ask again; if it keeps failing, check its address in Settings › Tools for the agent.`;
+    }
+    if (status === "401" || status === "403") {
+      // The sign-in ran out, Mini signed in again, but a step that changes something is not sent a second time.
+      if (outcome === "Signed in again") return `The ${name} tool's sign-in had run out. Mini signed in again, but this step may not have finished. Ask again.`;
+      return `The ${name} tool would not let Mini in. Sign in to it again in Settings › Tools for the agent, then ask again.`;
+    }
   }
   const unreachable = UNREACHABLE.exec(text);
   if (unreachable) return `Mini could not reach the ${unreachable[1]} tool. Check your connection and that the tool is still running, then ask again.`;

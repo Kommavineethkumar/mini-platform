@@ -32,7 +32,7 @@ describe("the words (pure)", () => {
     }
   });
   it("explains a dropped connection, a refused sign-in and an unreachable tool, without claiming the step did not run", () => {
-    const dropped = mcpFailureWords("MCP server notes: answered HTTP 404.") ?? "";
+    const dropped = mcpFailureWords("MCP server notes: answered HTTP 404. Reconnected.") ?? "";
     expect(dropped).toContain("The notes tool dropped its connection");
     expect(dropped).toContain("may not have finished");
     expect(dropped).not.toMatch(/did not run|never ran/i);
@@ -44,6 +44,23 @@ describe("the words (pure)", () => {
     const slow = mcpFailureWords("MCP server notes did not answer tools/call within 30 s.") ?? "";
     expect(slow).toContain("The notes tool took too long to answer");
     expect(slow).toContain("may not have finished");
+  });
+  it("says only what the host did after a 404: reconnected, could not reconnect, or not known", () => {
+    const failed = mcpFailureWords("MCP server notes: answered HTTP 404. Could not reconnect.") ?? "";
+    expect(failed).toContain("could not reach the notes tool at its address");
+    expect(failed).toContain("may not have finished");
+    expect(failed).not.toMatch(/Mini reconnected/);
+    const unknown = mcpFailureWords("MCP server notes: answered HTTP 404.") ?? "";
+    expect(unknown).toContain("may not have finished");
+    expect(unknown).not.toMatch(/Mini reconnected|could not reach/);
+  });
+  it("does not tell a person to sign in again when Mini already did, and still does when it did not", () => {
+    const renewed = mcpFailureWords("MCP server notes: answered HTTP 401. Signed in again.") ?? "";
+    expect(renewed).toContain("Mini signed in again");
+    expect(renewed).toContain("may not have finished");
+    expect(renewed).toContain("Ask again.");
+    expect(renewed).not.toContain("Sign in to it again");
+    expect(mcpFailureWords("MCP server notes: answered HTTP 401.")).toContain("Sign in to it again");
   });
   it("leaves every other failure alone", () => {
     expect(mcpFailureWords("MCP server github: reported: bad token")).toBeUndefined();

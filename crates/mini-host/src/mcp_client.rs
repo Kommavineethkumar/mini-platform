@@ -559,13 +559,17 @@ impl Conn {
 
     /// `tools/call`. When an HTTP server answers 404 it has forgotten our session (it restarted or the session
     /// expired): start a new session so the next call works, and replay this one only if it changes nothing.
+    /// The error that comes back says whether the new session was really made, because the words a person reads
+    /// depend on it (a 404 from a wrong address cannot be reconnected).
     async fn call_tool(&self, params: Value, replay_safe: bool) -> MiniResult<Value> {
         let r = self.request("tools/call", params.clone()).await;
         let expired = r.as_ref().is_err_and(|e| e.detail.as_ref().and_then(|d| d["status"].as_u64()) == Some(404));
-        if expired && self.reset_http_session().await.is_ok() && replay_safe {
-            return self.request("tools/call", params).await;
+        if !expired {
+            return r;
         }
-        r
+        let reconnected = self.reset_http_session().await.is_ok();
+        let r = if reconnected && replay_safe { self.request("tools/call", params).await } else { r };
+        r.map_err(|e| if answered_status(&e, 404) { note_outcome(e, "reconnected", reconnected, "Reconnected.", "Could not reconnect.") } else { e })
     }
 
     /// Drop the HTTP session id and start a new session. A no-op for stdio servers.
@@ -1788,8 +1792,29 @@ where
             let again = call(fresh.clone()).await;
             (fresh, again)
         }
-        _ => (first, r),
+        // Renewed, but this call changes something so it is not sent again: say so, or the person is told to sign in
+        // again for a sign-in that already worked.
+        Some(_) => (first, r.map_err(|e| note_outcome(e, "renewed", true, "Signed in again.", ""))),
+        // Not renewed (no sign-in to renew, cooling down, or it failed): the person does need to sign in again.
+        None => (first, r),
     }
+}
+
+fn answered_status(e: &MiniError, status: u64) -> bool {
+    e.detail.as_ref().and_then(|d| d["status"].as_u64()) == Some(status)
+}
+
+/// Record a real outcome on an HTTP error: a flag in its detail and a short sentence after the host's message
+/// (`yes` when it happened, `no` when it did not; an empty sentence adds nothing).
+fn note_outcome(mut e: MiniError, key: &str, done: bool, yes: &str, no: &str) -> MiniError {
+    if let Some(Value::Object(d)) = e.detail.as_mut() {
+        d.insert(key.to_string(), Value::Bool(done));
+    }
+    let say = if done { yes } else { no };
+    if !say.is_empty() {
+        e.message = format!("{} {say}", e.message);
+    }
+    e
 }
 
 fn read_file(path: &Path) -> (BTreeMap<String, ServerCfg>, Option<String>) {
@@ -2082,9 +2107,27 @@ mod tests {
         *live.lock().unwrap() = "restarted".into();
         let err = conn.call_tool(json!({ "name": "t", "arguments": {} }), false).await.unwrap_err();
         assert_eq!(err.detail.as_ref().and_then(|d| d["status"].as_u64()), Some(404));
+        assert_eq!(err.detail.as_ref().and_then(|d| d["reconnected"].as_bool()), Some(true));
+        assert!(err.message.ends_with("Reconnected."), "{}", err.message);
         // The session was renewed, so the person's next try works without a restart.
         let r = conn.call_tool(json!({ "name": "t", "arguments": {} }), false).await.unwrap();
         assert_eq!(r["content"][0]["text"], "ok");
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn a_404_that_cannot_be_reconnected_says_so() {
+        // A server that answers 404 to everything, as a wrong address does: the new session cannot be made.
+        let app = axum::Router::new().fallback(|| async { axum::http::StatusCode::NOT_FOUND });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let conn = http_conn(url);
+        for safe in [true, false] {
+            let err = conn.call_tool(json!({ "name": "t", "arguments": {} }), safe).await.unwrap_err();
+            assert_eq!(err.detail.as_ref().and_then(|d| d["reconnected"].as_bool()), Some(false));
+            assert!(err.message.ends_with("Could not reconnect."), "{}", err.message);
+        }
         server.abort();
     }
 
@@ -2210,6 +2253,19 @@ mod tests {
         let (used, r) = call_renewing(1u32, false, refused, || async { renewed.fetch_add(1, Ordering::SeqCst); Some(2u32) }).await;
         assert!(answered_401(&r));
         assert_eq!((used, calls.load(Ordering::SeqCst), renewed.load(Ordering::SeqCst)), (1, 1, 1));
+        // The sign-in was renewed, and the error says so (its words must not tell the person to sign in again).
+        let e = r.unwrap_err();
+        assert_eq!(e.detail.as_ref().and_then(|d| d["renewed"].as_bool()), Some(true));
+        assert!(e.message.ends_with("Signed in again."), "{}", e.message);
+    }
+
+    #[tokio::test]
+    async fn a_refused_call_with_no_renewal_is_left_as_it_was() {
+        let refused = |_: u32| async { Err::<Value, _>(MiniError::new(ErrorCode::UpstreamError, "x").with_detail(json!({"status": 401}))) };
+        let (_, r) = call_renewing(1u32, false, refused, || async { None }).await;
+        let e = r.unwrap_err();
+        assert_eq!(e.message, "x");
+        assert!(e.detail.as_ref().and_then(|d| d.get("renewed")).is_none());
     }
 
     #[tokio::test]
