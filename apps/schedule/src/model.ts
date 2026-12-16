@@ -137,6 +137,25 @@ export function weekDays(ts: number, weekStart: WeekStart = 1, count = 7): numbe
   return Array.from({ length: count }, (_, i) => addDays(first, i));
 }
 
+export function startOfMonth(ts: number): number {
+  const d = new Date(ts);
+  return new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+}
+
+/** The first day of the month `n` months from the one holding `ts`. */
+export function addMonths(ts: number, n: number): number {
+  const d = new Date(ts);
+  return new Date(d.getFullYear(), d.getMonth() + n, 1).getTime();
+}
+
+/** The whole weeks that cover the month holding `ts`: four to six rows of seven midnights, with the days of the months either side. */
+export function monthWeeks(ts: number, weekStart: WeekStart = 1): number[][] {
+  const next = addMonths(ts, 1);
+  const weeks: number[][] = [];
+  for (let first = startOfWeek(startOfMonth(ts), weekStart); first < next; first = addDays(first, 7)) weeks.push(weekDays(first, weekStart));
+  return weeks;
+}
+
 export function minuteOfDay(ts: number): number {
   const d = new Date(ts);
   return d.getHours() * 60 + d.getMinutes();

@@ -1,0 +1,85 @@
+// The month: one cell per day with the first few things on it. A press on a day opens that day; a press on an event
+// opens the event. Nothing is dragged here: the week and the day are where times are changed.
+import { Icon } from "@mini/kit";
+import { KIND_ICON, KIND_LABEL, addDays, clock, dayKey, startOfDay, startOfMonth, statusOf, type Occurrence } from "./model";
+import { OVERLAY_APP, OVERLAY_ICON, overlaysOnDay, type OverlayItem } from "./overlays";
+
+/** How many things a day shows before "N more". */
+export const MONTH_ROWS = 3;
+
+export interface MonthGridProps {
+  /** Whole weeks of midnights, from `monthWeeks`. */
+  weeks: number[][];
+  /** Any moment in the month shown: days outside it are drawn quieter. */
+  month: number;
+  entries: Occurrence[];
+  overlays: OverlayItem[];
+  now: number;
+  hour12: boolean;
+  onOpen(o: Occurrence): void;
+  onOpenItem(it: OverlayItem): void;
+  onOpenDay(day: number): void;
+}
+
+const LONG_DAY: Intl.DateTimeFormatOptions = { weekday: "long", month: "long", day: "numeric" };
+
+export function MonthGrid({ weeks, month, entries, overlays, now, hour12, onOpen, onOpenItem, onOpenDay }: MonthGridProps) {
+  const today = startOfDay(now);
+  const shownMonth = startOfMonth(month);
+  return (
+    <section class="month" aria-label="Month">
+      <div class="month-head" aria-hidden="true">
+        {(weeks[0] ?? []).map((d) => <span key={d}>{new Date(d).toLocaleDateString(undefined, { weekday: "short" })}</span>)}
+      </div>
+      <div class="month-weeks" style={{ gridTemplateRows: `repeat(${weeks.length}, minmax(96px, 1fr))` }}>
+        {weeks.map((week) => (
+          <div key={week[0]} class="month-week">
+            {week.map((day) => {
+              const next = addDays(day, 1);
+              const events = entries.filter((o) => o.value.start < next && o.value.end > day)
+                .sort((a, b) => a.value.start - b.value.start || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+              const on = overlaysOnDay(overlays, day);
+              const others = [...on.allDay, ...on.timed];
+              const total = events.length + others.length;
+              const rows = [...events.map((o) => ({ o })), ...others.map((it) => ({ it }))].slice(0, MONTH_ROWS);
+              const said = new Date(day).toLocaleDateString(undefined, LONG_DAY);
+              return (
+                <div key={day} data-day={dayKey(day)} class={`month-day${startOfMonth(day) === shownMonth ? "" : " out"}${day === today ? " today" : ""}`}>
+                  <button type="button" class="month-open" aria-label={`Open ${said}, ${total === 0 ? "nothing planned" : total === 1 ? "1 event" : `${total} events`}`} onClick={() => onOpenDay(day)}>
+                    <span class="dom">{new Date(day).getDate()}</span>
+                  </button>
+                  {rows.length > 0 && <ul>
+                    {rows.map((row) => {
+                      if ("it" in row) {
+                        const it = row.it;
+                        return (
+                          <li key={it.id}>
+                            <button type="button" class={`month-ev ov ${it.source}`} title={`${it.title} · Open in ${OVERLAY_APP[it.source]}`} onClick={() => onOpenItem(it)}>
+                              <Icon name={OVERLAY_ICON[it.source]} size={11} /><span class="t">{it.title}</span>
+                            </button>
+                          </li>
+                        );
+                      }
+                      const o = row.o, v = o.value;
+                      const time = v.start >= day ? clock(v.start, hour12) : "";
+                      return (
+                        <li key={o.id}>
+                          <button type="button" class={`month-ev ${v.kind} ${statusOf(v, now)}`} title={`${time ? `${time} · ` : ""}${v.title}`} onClick={() => onOpen(o)}>
+                            <Icon name={KIND_ICON[v.kind]} size={11} /><span class="sr-only">{KIND_LABEL[v.kind]}, </span>
+                            {time && <span class="when">{time}</span>}<span class="t">{v.title}</span>
+                            {o.repeating && <Icon name="sync" size={10} />}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>}
+                  {total > rows.length && <button type="button" class="month-more" aria-label={`${total - rows.length} more on ${said}`} onClick={() => onOpenDay(day)}>{total - rows.length} more</button>}
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
