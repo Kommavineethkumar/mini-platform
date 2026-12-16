@@ -180,6 +180,35 @@ it("labels creation and explains pending acceptance without claiming delivery", 
   expect(state.requests.every(r => r.method === "GET")).toBe(true);
 });
 
+it("separates the invited role from current organisation roles once acceptance is confirmed", async () => {
+  const hint = "For current organisation roles, check People.";
+  const now = Date.now();
+  const invite = { id: "first", email: "first@example.test", role: "member", createdAt: now - 30_000 };
+  state.inviteResponses.set("alpha", () => ({ invites: [{ ...invite, state: "pending" }] }));
+  await findText("Open members");
+  await click("Open members");
+  await findText("1 pending invitation shown");
+  const invited = () => [...root.querySelectorAll("button")].find(el => (el.textContent ?? "").startsWith("Invited"));
+  await act(() => need(invited(), "Invited tab").click());
+  await findText("Invited role");
+  expect(root.textContent).not.toContain(hint);
+
+  const refresh = () => act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["members"] } })); });
+  state.inviteResponses.set("alpha", () => ({ invites: [{ ...invite, state: "accepted", acceptedAt: now, acceptedBy: "fixture-accepted-person" }] }));
+  await refresh();
+  await findText(hint);
+  expect(root.textContent).toContain("Accepted");
+  expect(root.textContent).toContain("Invited role");
+
+  state.inviteResponses.set("alpha", () => { throw { status: 503, code: "upstream_error", message: "Fixture status unavailable." }; });
+  await refresh();
+  await findText("Fixture status unavailable.");
+  expect(root.textContent).not.toContain(hint);
+  expect(state.requests.filter(r => r.path === "/orgs/alpha/invites")).toHaveLength(3);
+  expect(state.requests.some(r => r.path === "/orgs/alpha/members/fixture-accepted-person")).toBe(false);
+  expect(state.requests.every(r => r.method === "GET")).toBe(true);
+});
+
 it("distinguishes an unavailable invitation list from a recognized empty list after Retry", async () => {
   state.inviteResponses.set("alpha", () => { throw { status: 503, code: "upstream_error", message: "Invitation directory temporarily unavailable" }; });
   await findText("Open members");
@@ -604,5 +633,5 @@ it("keeps every Members control and fact reachable after the simpler layout", as
   expect([...root.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual(["Person", "Role", "Status", ""]);
   await act(() => need([...root.querySelectorAll("button")].find((b) => (b.textContent ?? "").startsWith("Invited")), "Invited tab").click());
   await findText("guest@example.test");
-  expect([...root.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual(["Email", "Role", "Status", "Dates", ""]);
+  expect([...root.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual(["Email", "Invited role", "Status", "Dates", ""]);
 });

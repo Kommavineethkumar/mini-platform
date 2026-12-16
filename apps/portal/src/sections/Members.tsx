@@ -112,6 +112,7 @@ export function Members() {
     : pendingCount === undefined ? "Couldn’t check invitations"
     : pendingCount === 0 ? "No pending invitations shown"
     : `${pendingCount} pending invitation${pendingCount === 1 ? "" : "s"} shown`;
+  const hasAccepted = !inv.loading && !inv.error && inv.data?.countKnown && inv.data.rows.some(i => i.state === "accepted");
   const refresh = async () => {
     await Promise.all([(tab === "active" || removedTab) && !waiting ? list.reload() : undefined, inv.reload(), s.refreshBadges()]);
   };
@@ -257,12 +258,13 @@ export function Members() {
         <Async res={inv.data?.rows.length === 0 && (inv.loading || inv.error) ? { ...inv, data: undefined, loadedAt: undefined } : inv} isEmpty={(d) => d.rows.length === 0} empty={<EmptyState icon="mail" title="No invitations" sub="People you invite show up here until they join." action={<Button kind="primary" onClick={() => setInviting(true)}>Invite people</Button>} />}>
           {({ rows: rowsI }) => (<>
             {!!pendingCount && <p class="muted">Pending invitations haven’t been accepted. This list doesn’t show whether you shared the link or code.</p>}
+            {hasAccepted && <p class="muted">For current organisation roles, check People.</p>}
             <Table rows={rowsI} label="Invitations" columns={narrow ? [
               { key: "email", title: "Email", render: (i: Invite) => (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
                   <b style={{ fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{i.email}</b>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center" }}>
-                    <span>{ROLE_LABEL[i.role as OrgRole] ?? i.role}</span>
+                    <span>Invited role: {ROLE_LABEL[i.role as OrgRole] ?? i.role}</span>
                     <StatusPill status={i.state ?? "pending"} />
                     {inviteDates(i) && <span class="muted">{inviteDates(i)}</span>}
                     {revokeButton(i)}
@@ -270,7 +272,7 @@ export function Members() {
                 </div>) },
             ] : [
               { key: "email", title: "Email", render: (i) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{i.email}</b> },
-              { key: "role", title: "Role", width: 110, render: (i) => ROLE_LABEL[i.role as OrgRole] ?? i.role },
+              { key: "role", title: "Invited role", width: 110, render: (i) => ROLE_LABEL[i.role as OrgRole] ?? i.role },
               { key: "state", title: "Status", width: 120, render: (i) => <StatusPill status={i.state ?? "pending"} /> },
               { key: "dates", title: "Dates", width: 240, render: (i) => <span class="muted">{inviteDates(i)}</span> },
               { key: "act", title: "", width: 90, align: "right", render: revokeButton },
