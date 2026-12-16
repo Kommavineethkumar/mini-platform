@@ -485,3 +485,10 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **Why:** The command bar keeps what an action answered as a one-line summary (`answerOf`, `ANSWER_MAX` 600 characters, at most `ANSWER_LINES` 8 lines) and `answerCopy` copies that kept text. For a tab export the person asked for the whole markdown, so Copy gives them a cut-down version.
 - **Needs:** Shell frame (`ui/shell/src/frame/palette/barAnswers.ts`): when the action's output carries a `markdown` string (as `browser.tabs.export.v1` does), keep it whole for Copy only, apart from the card-number and secret checks `answerOf` already makes, and leave the shown summary as it is. Add a test beside the existing `barAnswers` tests.
 - **Status:** open
+
+## mcp-presets-DOCS — § 3.10 says what "Start from" offers, and which Vault references work
+
+- **From:** shell (branch `host/mcp-presets-docs`).
+- **Why:** Settings › Tools for the agent › Add server now has a "Start from" picker (By hand, Slack, Figma). A preset fills a stdio server with a pinned package version and the name of the environment variable that carries the token; the person picks the token from their Vault by title, and the shell writes `NAME=vault:<item id>`. The form also stops accepting a literal `vault:` or `vault:<item id>` for a secret-looking name, because the host (`crates/mini-host/src/mcp_client.rs`) resolves only `vault:<id>` as a whole value or `${vault:<id>}` inside one, with no whitespace in the id.
+- **Needs:** Integrator (`docs/CONTRACT.md` § 3.10): add one sentence after the `mcp.json` example: "Settings offers Slack and Figma as starting points; each pins an exact package version and takes its token from a Vault item by reference, never as a value." No host change is needed.
+- **Status:** open
