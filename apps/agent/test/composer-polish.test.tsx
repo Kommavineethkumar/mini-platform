@@ -258,6 +258,23 @@ describe("tabs that could not be read, and Try again", () => {
     expect(c.state.attachRetry).toBeUndefined();
   });
 
+  it("reads nothing into another chat when the person moves on while the open tabs are listed", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => { release = r; });
+    const reply = async (action: string, input: unknown) => {
+      if (action === "browser.tabs.list.v1") { await gate; return ok({ tabs: [row("g0")] }); }
+      return byCode({})(action, input);
+    };
+    const { c, inv } = start(reply);
+    c.set({ attachRetry: { tabs: [{ id: "g0", title: "G0" }], error: "Could not read “G0”." }, error: "Could not read “G0”." });
+    const pending = c.retryTabReads();
+    c.newChat();
+    release();
+    await pending;
+    expect(inv.mock.calls.some(([a]) => a === "browser.read.v1")).toBe(false);
+    expect(c.state.attachments).toEqual([]);
+  });
+
   it("does nothing with no failed tabs", async () => {
     const { c, inv } = start(byCode({}));
     await c.retryTabReads();

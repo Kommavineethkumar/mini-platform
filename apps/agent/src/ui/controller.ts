@@ -1744,8 +1744,10 @@ export class Controller {
     const src = this.attachSources().find((x) => x.kind === "page");
     if (!retry || !src || this.attachmentReads.size) return;
     this.set({ attachRetry: undefined });
+    // The tabs belong to the composer that offered "Try again": if the person moves on while the list is fetched, nothing is read into the next one.
+    const nav = this.navSeq, id = this.openId(), slot = this.state.newChatKey, scope = this.goalWorkspaceScope();
     const open = new Set((await this.openTabs()).map((t) => t.id));
-    if (this.disposed) return;
+    if (this.disposed || this.navSeq !== nav || this.openId() !== id || this.state.newChatKey !== slot || this.goalWorkspaceScope() !== scope || this.attachmentReads.size) return;
     const tabs = retry.tabs.filter((t) => open.has(t.id));
     if (!tabs.length) {
       this.set({ error: tabReadErrors(retry.tabs.map((t) => ({ ...t, status: "denied", code: "not_found" }))) });
