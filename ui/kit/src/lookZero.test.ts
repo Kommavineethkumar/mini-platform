@@ -88,6 +88,10 @@ const ADDED_RULES: readonly string[] = [
   "@media (max-resolution: 1.99dppx){:root, .mini{--pill-shadow:0 0 0 1px rgba(0,0,0,.12),0 1px 1.5px rgba(0,0,0,.07),inset 0 1px 0 var(--highlight);--hover-shadow:0 0 0 1px rgba(0,0,0,.11),0 2px 6px rgba(0,0,0,.07),inset 0 1px 0 var(--highlight);--ns-pill-shadow:0 0 0 1px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.04),inset 0 1px 0 rgba(255,255,255,.8)}}",
   // The setup card's step buttons share one width, so a short label lines up with the rest.
   ".mk-setup-item > .btn{flex: none;min-width: 48px;}",
+  // A menu row whose sub is a sentence puts the sub under the title, whole, instead of cutting it at the menu's edge.
+  ".mi.mi-stack{white-space: normal;align-items: flex-start;padding-block: var(--sp-1);}",
+  ".mi.mi-stack > .mi-ic, .mi.mi-stack > .mi-k{min-height: calc(var(--fs-body) * var(--lh-tight, 1.25));display: flex;align-items: center;}",
+  ".mi.mi-stack .mi-sub{display: block;margin-left: 0;}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

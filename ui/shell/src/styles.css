@@ -94,11 +94,6 @@ button { -webkit-tap-highlight-color: transparent; }
    the layout buttons (Panes, Layouts, Edit layout) and Controls with the agent read as four groups. */
 .tb-right > :is(.tb-inbox-wrap, .tb-layouts, .tb-ctl):not(:first-child) { margin-inline-start: calc(var(--sp-3) - var(--sp-1)); }
 .tb-ctl { position: relative; display: inline-flex; }
-/* The Controls menu explains each row ("Hide private details while you share your screen"): its menu is too narrow to keep
-   that on the title's line, where it was cut to "Hide private details…", so the line sits under the title, whole. */
-.mini-menu[aria-label="Controls"] .mi:has(.mi-sub) { white-space: normal; align-items: flex-start; padding-block: var(--sp-1); }
-.mini-menu[aria-label="Controls"] .mi:has(.mi-sub) .mi-ic { min-height: calc(var(--fs-body) * var(--lh-tight, 1.25)); align-items: center; }
-.mini-menu[aria-label="Controls"] .mi .mi-sub { display: block; margin-left: 0; }
 .tb-controls { position: relative; }
 .tb-ctl-dot { position: absolute; right: 4px; top: 4px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--agent); box-shadow: 0 0 0 1.5px var(--ground); }
 /* One chip shape on the band (offline, widgets, the status slot): a filled pill without a border and with small medium text.
