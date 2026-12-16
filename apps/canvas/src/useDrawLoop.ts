@@ -252,6 +252,18 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     }
     return out;
   };
+  // A shape that is new on the board and selected at the same paint is one I just made and was handed, as Duplicate
+  // or Add a connected shape do: it settles in like a shape just placed. A connector grows instead (`grow`), and a
+  // change that brings many at once puts them down plainly.
+  const lastSeen = useRef<{ doc: Layout["doc"] | null; sel: readonly ShapeId[] }>({ doc: null, sel: [] });
+  const welcome = (t: number, doc: Layout["doc"], sel: readonly ShapeId[]) => {
+    const seen = lastSeen.current;
+    lastSeen.current = { doc, sel };
+    if (!seen.doc || seen.doc === doc || seen.sel === sel || reducedMotion()) return;
+    const was = new Set(seen.sel), fresh = sel.filter((id) => !was.has(id) && !seen.doc!.has(id) && doc.has(id) && !isConnector(doc.get(id)) && !arrivals.current.has(id));
+    if (fresh.length > MAX_GLIDES) return;
+    for (const id of fresh) arrivals.current.set(id, t);
+  };
   /** The shapes still settling in, and how far along. */
   const arriving = (t: number, doc: Layout["doc"]) => {
     const out = new Map<ShapeId, { scale: number; alpha: number }>();
@@ -387,6 +399,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const inFlight = drafting(t, m, shown().zoom), readout = readoutNow(t, inFlight.readout, m);
     const placed = glidingNow?.size || inFlight.resized ? placedWith(glidingNow ?? undefined, inFlight.resized) : moved();
     placePins(placed);
+    welcome(t, doc, selRef.current);
     const growingNow = growing(t, doc), settling = arriving(t, doc), fadingIn = fading(t, selRef.current, m.kind === "idle" || m.kind === "editingText");
     const gone = ghosts(t, doc), guides = guidesNow(t, m.kind === "idle");
     const look = handleLook(t, m), group = groupBoxNow(t, selRef.current, placed, m.kind === "idle" || m.kind === "editingText");
