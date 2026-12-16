@@ -6,6 +6,7 @@
 | --- | --- |
 | `@mini/sdk` | `mini` (the singleton), `createMini`, `MiniApiError`, `isMiniError`, the SSE parser, `checkWidgetData`, and every type from `@mini/types` |
 | `@mini/sdk/worker` | `defineWorker`, `WorkerCtx`, `ActionMap`: for `src/worker.ts` |
+| `@mini/sdk/testing` | `createTestHost`: a stand-in host for your tests. See [The test host](test-host.md) |
 | `@mini/sdk/vite` | `defineMiniApp`, `checkManifest`: the Vite preset |
 | `@mini/types` | The manifest, actor, grant, request and event types, mirrored from `mini-contract` |
 

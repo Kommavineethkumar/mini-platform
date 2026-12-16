@@ -19,6 +19,7 @@ storage-and-settings.md
 # Build well
 ui-guidelines.md
 testing.md
+test-host.md
 cli.md
 publishing.md
 security.md

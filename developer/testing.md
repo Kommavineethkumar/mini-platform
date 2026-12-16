@@ -19,7 +19,7 @@ pnpm --filter @mini-app/water test
 
 ## 2. Worker actions with a fake ctx
 
-A worker is a plain object of async functions `(input, ctx)`, so you can call it directly. The only host-provided thing is `ctx`, and a small fake is enough. This one answers `storage.kv` from a `Map`:
+A worker is a plain object of async functions `(input, ctx)`, so you can call it directly. The only host-provided thing is `ctx`, and a small fake is enough. The SDK ships one that follows the host's rules for storage and permissions: see [The test host](test-host.md). You can also write your own. This one answers `storage.kv` from a `Map`:
 
 ```ts file=examples/water/test/worker.test.ts lines=7-15
 /** A fake ctx with an in-memory storage.kv: enough to test actions without the host. */
