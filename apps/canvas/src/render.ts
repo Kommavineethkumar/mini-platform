@@ -371,7 +371,8 @@ class DotBatch {
     const r = 1;
     g.beginPath();
     for (let k = 0; k < this.pts.length; k += 2) {
-      const x = this.pts[k]!, y = this.pts[k + 1]!;
+      const x = this.pts[k], y = this.pts[k + 1];
+      if (x === undefined || y === undefined) break;
       g.moveTo(x + r, y); g.arc(x, y, r, 0, Math.PI * 2);
     }
     g.fill();
