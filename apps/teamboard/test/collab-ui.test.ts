@@ -3368,7 +3368,12 @@ it.each([
 ])("labels the previous results while Team Board settles a replacement search for $next", async ({ next, shown, count }) => {
   tasks.push(mk("teammate-release", "Release acceptance", "todo", 9));
   tasks.push(...Array.from({ length: 95 }, (_, i) => mk(`fill-${i}`, `Fixture task ${i}`, "todo", i + 10)));
+  // The board starts the separately debounced My Tasks read after loading; don't count boot work as search.
+  const { resetSidebarState } = await import("../src/sidebar");
+  resetSidebarState();
   await mount();
+  await vi.waitFor(() => expect(sdk.mini.portal.request.mock.calls.some(([, method, path]) =>
+    method === "GET" && path === "orgs/org_1/tasks?assignee=me")).toBe(true));
   const search = must(host.querySelector<HTMLInputElement>('input[aria-label="Search tasks"]'));
   search.focus();
   await type(search, "login");
