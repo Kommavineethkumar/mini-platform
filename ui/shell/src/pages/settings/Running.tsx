@@ -49,7 +49,8 @@ export function Running(props: { toast: PageProps["toast"] }) {
       <SectionHead title="Background tasks" sub="Services and tasks that run in the background, and what they use." />
       {banner && <Banner tone="warn" role="status" attrs={{ "data-testid": "running-paused" }}>{banner}</Banner>}
       {list && !list.policy.allowThirdParty && <Banner tone="warn" role="status" attrs={{ "data-testid": "running-blocked" }}>Your organization does not allow services from outside Mini.</Banner>}
-      <SettingGroup id="running-list" title="Services and tasks" sub={summaryLine(list)}>
+      {/* With nothing in the list, the empty note below says so; the line above the table would only say it twice. */}
+      <SettingGroup id="running-list" title="Services and tasks" sub={list?.items.length ? summaryLine(list) : undefined}>
         <Setting id="running-how" title="When they run" sub="While Mini is running. Apps from outside Mini stay off until you turn them on."
           help="They run while Mini is running, even with no window open when you keep Mini in the background, and stop when you quit Mini." />
         {/* STA-14: a failed read is never drawn as "Loading…" or as an empty list; the page reads again every few seconds too. */}

@@ -1,5 +1,6 @@
 /* The Trust ledger (TRUST-SPEC.md 6.11). */
-.tl-bar { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding: var(--sp-2) 0; }
+/* One height across the bar: the search box and the sort list come down to the buttons' and the switch's height. */
+.tl-bar { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding: var(--sp-2) 0; --field-h: var(--hit); }
 .tl-bar > :nth-child(2) { flex: 1; min-width: 160px; }
 .tl-summary-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding-bottom: var(--sp-2); }
 .tl-summary { font-size: var(--fs-sm); overflow-wrap: anywhere; }
@@ -44,6 +45,8 @@
 /* The static Pi row: nothing to strike. */
 .tl-static { padding-bottom: var(--sp-2); }
 .tl-row.static { background: var(--fill); box-shadow: none; }
+/* A fixed note, not a line you can strike: it reads as a note, in the regular weight. */
+.tl-row.static .tl-sentence { font-weight: var(--fw-regular); color: var(--muted); }
 /* The row menu (TRUST-SPEC.md 6.11): a scoped renewal waits for one confirm; Details opens under the sentence. */
 .tl-renew { display: flex; flex-wrap: wrap; gap: var(--sp-1); justify-content: flex-end; }
 .tl-details { display: grid; grid-template-columns: max-content 1fr; gap: var(--sp-05) var(--sp-25); margin: var(--sp-1) 0 0; font-size: var(--fs-meta); }
