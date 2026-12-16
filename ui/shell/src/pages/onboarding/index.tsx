@@ -326,7 +326,7 @@ function Welcome(c: Ctx & { onPath: (s: Start) => void; onQuick: () => Promise<v
     <div class="onb-hello">
       <span class="onb-mark" aria-hidden="true">mi</span>
       <h1 class="t-head">Welcome to Mini</h1>
-      <p class="muted onb-desc">A calm browser, an agent that asks first, and apps that work together. How do you want to use it? For me with Quick start sets everything up in one step.</p>
+      <p class="muted onb-desc">A calm browser, an agent that asks first, and apps that work together. How do you want to use it? Most people pick For me, where Quick start sets everything up in one step.</p>
       <div class="onb-bento" role="radiogroup" aria-label="How do you want to use Mini" data-onb-paths>
         {WELCOME_PATHS.map((p, i) => {
           const on = sel === p.v, shown = on && open === p.v;

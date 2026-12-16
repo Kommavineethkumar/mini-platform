@@ -14,6 +14,9 @@
 
 /* Optical typography */
 .onb-wrap .onb-desc { text-wrap: pretty; }
+/* Inside a card the column is narrow, and WebKit (the Mac and Linux apps) balances pretty text there into three short lines with room
+   to spare: card text wraps the ordinary way and fills its column. */
+.onb-wrap :is(.onb-mode-tx, .onb-path-more) .onb-desc { text-wrap: wrap; }
 .onb-wrap .t-head { text-wrap: balance; }
 .onb-wrap .onb-count, .onb-wrap .onb-foot .num, .onb-dots { font-variant-numeric: tabular-nums; }
 .onb-eyebrow { font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
@@ -80,6 +83,8 @@
    one column when it is narrow. The chosen card opens in place below its own row. */
 .onb-bento { --i: 3; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--sp-2); width: 100%; max-width: 620px; align-items: start; text-align: left; margin-top: var(--sp-15); }
 .onb-bento > .lead { grid-row: span 2; align-self: stretch; }
+/* The two smaller cards stack at the top beside the tall one, rather than one at the top and one halfway down. */
+.onb-bento { grid-template-rows: auto 1fr; }
 .onb-path .onb-mode-hit { flex: none; }
 .onb-path.lead .onb-mode-hit { min-height: 96px; }
 .onb-path.lead .onb-mode-tx b { font-size: var(--fs-lead); }
@@ -88,7 +93,7 @@
 .onb-path-more > p { margin: 0; text-align: left; }
 .onb-path-more .onb-hello-acts { justify-content: flex-start; margin-top: 0; }
 :root[data-motion="reduced"] .onb-path-more { animation-name: mini-fade; }
-@media (max-width: 640px) { .onb-bento { grid-template-columns: minmax(0, 1fr); } .onb-bento > .lead { grid-row: auto; } }
+@media (max-width: 640px) { .onb-bento { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; } .onb-bento > .lead { grid-row: auto; } }
 
 /* ---------------------------------------------------------------- starter apps */
 .onb-app.onb-press:active:not([aria-disabled="true"]) { transform: scale(var(--press-scale)); }
