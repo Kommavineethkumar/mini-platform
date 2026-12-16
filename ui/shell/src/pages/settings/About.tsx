@@ -10,6 +10,7 @@ import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { useCoreSettings } from "./core";
 import { APP_UPDATE_SETTING, appUpdate, appUpdateLine, checkAppUpdate, downloadAction, downloadAppUpdate, refreshAppUpdate } from "../../state/appUpdate";
 import { DataLocation, realDeps as dataDeps } from "./AboutData";
+import { MiniMark } from "./MiniMark";
 import { NO_RELEASE_PAGE, UPDATES_MANUAL, buildLine, engineLine, hostLine, releasePage, versionLine, versionText } from "./aboutModel";
 import type { ShellOs } from "./dataLocationModel";
 
@@ -205,7 +206,7 @@ export function About() {
   const d = notices.data;
   return (
     <>
-      <SectionHead title="About" sub={st?.version ? `Mini ${st.version}` : "Mini"} />
+      <SectionHead title="About" sub={st?.version ? `Mini ${st.version}` : "Mini"} right={<MiniMark />} />
       <BuildRows />
       <SettingGroup id="licence-group" title="Licence">
         <Setting id="licence" title="Mini licence" sub="Mini is open software under the Apache License 2.0."

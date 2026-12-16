@@ -1,0 +1,88 @@
+{
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "extended-srgb:0.1294,0.0902,0.2588,1.0000",
+          "extended-srgb:0.0627,0.0667,0.1412,1.0000"
+        ]
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "extended-srgb:0.1294,0.0902,0.2588,1.0000",
+          "extended-srgb:0.0627,0.0667,0.1412,1.0000"
+        ]
+      }
+    }
+  ],
+  "groups": [
+    {
+      "layers": [
+        {
+          "glass": true,
+          "image-name": "7-centre.svg",
+          "name": "7-centre"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "layers": [
+        {
+          "glass": true,
+          "image-name": "6-petal.svg",
+          "name": "6-petal"
+        },
+        {
+          "glass": true,
+          "image-name": "5-petal.svg",
+          "name": "5-petal"
+        },
+        {
+          "glass": true,
+          "image-name": "4-petal.svg",
+          "name": "4-petal"
+        },
+        {
+          "glass": true,
+          "image-name": "3-petal.svg",
+          "name": "3-petal"
+        },
+        {
+          "glass": true,
+          "image-name": "2-petal.svg",
+          "name": "2-petal"
+        },
+        {
+          "glass": true,
+          "image-name": "1-petal.svg",
+          "name": "1-petal"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    }
+  ],
+  "supported-platforms": {
+    "circles": [
+      "watchOS"
+    ],
+    "squares": "shared"
+  }
+}
