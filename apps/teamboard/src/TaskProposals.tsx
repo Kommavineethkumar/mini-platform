@@ -127,7 +127,12 @@ export function TaskProposals({ id, actor, tools, writable, receiptStore, onClos
         [choices.left, choices.right].every(pick => found.proposals.filter(p => p.id === pick).length === 1)
         ? restorable : undefined;
       const present = new Set(found.proposals.map(proposal => proposal.id));
-      setPair({ left: present.has(choices.left) ? choices.left : "", right: present.has(choices.right) ? choices.right : "" });
+      const next = { left: present.has(choices.left) ? choices.left : "", right: present.has(choices.right) ? choices.right : "" };
+      const leftUnlisted = next.left !== choices.left, rightUnlisted = next.right !== choices.right;
+      if (visit === choiceVisit.current && (leftUnlisted || rightUnlisted)) {
+        setNotice(leftUnlisted && rightUnlisted ? "Neither selected proposal is still listed." : "A selected proposal is no longer listed.");
+      }
+      setPair(next);
       setItems(found.proposals);
       setSupportsReceipts(found.applyReceipts === true);
     } catch (e) {
