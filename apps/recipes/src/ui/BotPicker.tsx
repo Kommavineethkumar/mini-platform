@@ -43,7 +43,7 @@ export function BotPicker({ label, value, savedTitle, optional, onChange }: {
   const bots = state.kind === "ready" ? state.bots : [];
   const known = bots.some((b) => b.id === value);
   const missing = !!value && !known && state.kind !== "loading";
-  const note = state.kind === "loading" ? "Loading Bots…" : state.kind === "unavailable" ? "Agent not available, so Bots cannot be listed. A saved Bot is kept." : bots.length === 0 ? "No Bots yet. Create one in the Agent." : null;
+  const note = state.kind === "loading" ? "Loading bots…" : state.kind === "unavailable" ? "The Agent app isn't available, so bots can't be listed. A saved bot is kept." : bots.length === 0 ? "No bots yet. Create one in the Agent app." : null;
   const chosen = bots.find((b) => b.id === value);
   const choose = (id: string) => onChange(id, bots.find((b) => b.id === id)?.title ?? (id === value ? savedTitle ?? "" : ""));
   const face = (b: BotInfo) => <BotAvatar seed={b.look.seed} hue={b.look.hue} glyph={b.look.glyph} src={pictures[b.id]} size="sm" />;

@@ -58,7 +58,7 @@ try {
 
   await check("opens alive on a working blueprint: modes, templates, blocks, layers, preview, inspector hint", async () => {
     ({ page, frame } = await open());
-    for (const m of ["Build an App", "Teach a Skill", "Create a Bot"]) await frame.getByRole("button", { name: m }).waitFor();
+    for (const m of ["Build an app", "Teach a skill", "Create a bot"]) await frame.getByRole("button", { name: m }).waitFor();
     await frame.getByText("Team dashboard").waitFor();
     await frame.getByText("Select a block to change its content").waitFor();
     assert.deepEqual(await layers(frame), ["1. Hero · Make something useful", "2. Card · Card", "3. Button · Button"]);
@@ -105,13 +105,13 @@ try {
     assert.equal(d.name, "Habit tracker");
   });
 
-  await check("Teach a Skill and Create a Bot switch the canvas", async () => {
-    await frame.getByRole("button", { name: "Teach a Skill" }).click();
+  await check("Teach a skill and Create a bot switch the canvas", async () => {
+    await frame.getByRole("button", { name: "Teach a skill" }).click();
     await frame.getByText("Skill steps").waitFor();
     await frame.getByText("1 / Inputs").waitFor();
-    await frame.getByRole("button", { name: "Create a Bot" }).click();
+    await frame.getByRole("button", { name: "Create a bot" }).click();
     await frame.getByText("Flow canvas").waitFor();
-    await frame.getByRole("button", { name: "Build an App" }).click();
+    await frame.getByRole("button", { name: "Build an app" }).click();
     await frame.getByText("Skill steps").waitFor({ state: "detached" });
     await frame.getByText("Flow canvas").waitFor({ state: "detached" });
   });

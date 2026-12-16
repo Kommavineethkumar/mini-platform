@@ -152,9 +152,9 @@ export function VisualStudio({
       <div class="intent-start" aria-label="What do you want to make?">
         {(
           [
-            ["app", "Build an App", "Screens, dashboards and widgets"],
-            ["skill", "Teach a Skill", "Inputs, instructions and examples"],
-            ["bot", "Create a Bot", "Persona, triggers and handoffs"],
+            ["app", "Build an app", "Screens, dashboards and widgets"],
+            ["skill", "Teach a skill", "Inputs, instructions and examples"],
+            ["bot", "Create a bot", "Persona, triggers and handoffs"],
           ] as const
         ).map(([intent, title, sub]) => (
           <button type="button"
