@@ -275,7 +275,7 @@ mod tests {
         props.sort();
         known.sort();
         assert_eq!(props, known);
-        assert_eq!(known.len(), 39, "38 manifest fields plus $schema");
+        assert_eq!(known.len(), 40, "39 manifest fields plus $schema");
     }
 
     #[test]
