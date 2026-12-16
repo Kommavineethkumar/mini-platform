@@ -19,6 +19,8 @@ const engines = signal<EngineInfo[]>([builtIn]);
 const siteRules = signal<SiteRules>({});
 const currentEngine = signal<string | undefined>("system");
 let here = "system";
+const pages = signal<Record<string, { wvId: string; engine: string; loading: boolean }>>({ a: { wvId: "wv-a", engine: "system", loading:false } });
+const tabs = signal<{ tabs: Array<typeof tab & { profile?: string }> }>({ tabs: [] });
 const saveRule = vi.fn(async (host: string, engine: string | null) => {
   const { [host]: _drop, ...rest } = siteRules.value;
   siteRules.value = engine ? { ...rest, [host]: engine } : rest;
@@ -28,11 +30,11 @@ const quietToast = vi.fn();
 let sourceStill = true;
 let sourceUrl: string | undefined;
 
-vi.mock("../engines/registry", () => ({ engines, siteRules, currentEngine, saveRule, engineById: (id?: string | null) => engines.value.find((e) => e.id === id) }));
+vi.mock("../engines/registry", () => ({ engines, siteRules, currentEngine, saveRule, engineBusy: () => false, engineById: (id?: string | null) => engines.value.find((e) => e.id === id) }));
 vi.mock("../engines/switch", () => ({ requestEngine }));
-vi.mock("../pages", () => ({ engineOfTab: () => here }));
+vi.mock("../pages", () => ({ engineOfTab: () => here, pages }));
 vi.mock("../live", () => ({ quietToast }));
-vi.mock("../state", () => ({ settings: signal({ labsLens: true }) }));
+vi.mock("../state", () => ({ settings: signal({ labsLens: true }), tabs }));
 vi.mock("../integrations", () => ({
   capturePageActionSource: (tabId: string) => ({ tabId, url: sourceUrl ?? tab.url }),
   isCurrentPageActionSource: () => sourceStill,
@@ -54,6 +56,8 @@ const say = () => root.querySelector("[data-testid=lens-change]")!.textContent;
 beforeEach(() => {
   root = document.createElement("div");
   document.body.append(root);
+  tabs.value = { tabs: [tab] };
+  pages.value = { a: { wvId: "wv-a", engine: "system", loading:false } };
   engines.value = [builtIn]; siteRules.value = {}; currentEngine.value = "system"; here = "system"; sourceStill = true; sourceUrl = undefined;
   saveRule.mockClear(); requestEngine.mockClear(); quietToast.mockClear(); onDone.mockClear(); onMore.mockClear();
 });
@@ -111,6 +115,36 @@ describe("with two engines", () => {
     expect(onDone).toHaveBeenCalledOnce();
     expect(requestEngine).toHaveBeenCalledExactlyOnceWith("a", "chromium");
     expect(saveRule).not.toHaveBeenCalled();
+  });
+
+  it.each([{profile:"project-example"}, {agent:true}, {private:true}])("explains why a lens cannot serve this confirmed profile (%j)", async profile => {
+    engines.value = [builtIn, {...chromium, features:{ profiles:false }}];
+    const reviewed = {...tab, ...profile};
+    tabs.value = { tabs:[reviewed] };
+    await panel(reviewed);
+    const choice = opt("Chromium");
+    expect(choice.getAttribute("aria-disabled")).toBe("true");
+    expect(choice.textContent).toContain("Not for this profile.");
+    expect(opt("Built-in").getAttribute("aria-pressed")).toBe("true");
+    await act(() => { choice.focus(); choice.click(); });
+    expect(say()).toBe("Chromium: Not for this profile.");
+    expect(onDone).not.toHaveBeenCalled();
+    expect(requestEngine).not.toHaveBeenCalled();
+    expect(saveRule).not.toHaveBeenCalled();
+  });
+
+  it("does not claim eligibility when a project page has not been confirmed", async () => {
+    engines.value = [builtIn, {...chromium, features:{ profiles:false }}];
+    const reviewed = {...tab, profile:"project-example"};
+    tabs.value = { tabs:[reviewed] };
+    pages.value = {};
+    await panel(reviewed);
+    const choice = opt("Chromium");
+    expect(choice.getAttribute("aria-disabled")).toBe("true");
+    expect(choice.textContent).toContain("Not confirmed for this tab.");
+    expect(choice.textContent).not.toContain("Not for this profile.");
+    await act(() => { choice.click(); });
+    expect(requestEngine).not.toHaveBeenCalled();
   });
 
   it("restores the focused lens preview when the pointer leaves the engine choices", async () => {

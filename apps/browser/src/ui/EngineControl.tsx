@@ -6,27 +6,29 @@ import { cancelEngineSwitch, dismissEngineProgress, pendingSwitches, requestEngi
 import { engineOfTab, reopenTab } from "../pages";
 import { quietToast } from "../live";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged } from "../integrations";
-import type { Tab } from "../core/types";
 import { tabs } from "../state";
+import { currentEngineTab, profileIssue, type EngineTabContext } from "./engineTabPresentation";
 
 const bytes = (n?: number) => n == null ? "~197 MB" : `${Math.round(n / 1024 / 1024)} MB`;
 const report = (e: unknown) => quietToast((e as Error).message);
 
-export function EngineItems({ tab, onDone }: { tab: Pick<Tab, "id" | "url" | "private" | "agent" | "control">; onDone(): void }) {
+export function EngineItems({ tab, onDone }: { tab: EngineTabContext; onDone(): void }) {
   const host = siteOf(tab.url);
   const here = engineOfTab(tab.id);
   const driving = tab.agent && tab.control !== "person";
+  const currentTab = currentEngineTab(tab);
   const canEditSite = () => {
     const current = tabs.peek().tabs.find(item => item.id === tab.id);
     return !!current && !(current.agent && current.control !== "person");
   };
   const switchThisTab = (engine: string) => {
-    const current = tabs.peek().tabs.find(item => item.id === tab.id);
-    if (!current || current.url !== tab.url || !!current.private !== !!tab.private ||
-        (current.agent && current.control !== "person")) {
+    const current = currentEngineTab(tab);
+    if (!current || (current.agent && current.control !== "person")) {
       quietToast("The page or tab controls changed. Open How Mini browses again.");
       return;
     }
+    const choice = engines.peek().find(item => item.id === engine);
+    if (choice && profileIssue(choice, current)) return;
     void requestEngine(tab.id, engine).catch(report);
   };
   const setSiteEngine = (engine: string | null) => {
@@ -54,10 +56,15 @@ export function EngineItems({ tab, onDone }: { tab: Pick<Tab, "id" | "url" | "pr
   const usableEngines = engines.value.filter(usable);
   return <>
     <div class="sec-title">This tab · {shortName(engineById(here))}</div>
-    {engines.value.map((engine) => <MenuItem key={engine.id} icon="cpu" check={engine.id === here} disabled={!engine.available || driving}
-      onClick={() => { if (engine.id === here) onDone(); else switchThisTab(engine.id); }}>
-      {engineBusy(engine) ? `${shortName(engine)} · ${engine.download?.phase}` : usable(engine) ? `Switch to ${shortName(engine)}` : `Download ${shortName(engine)} (${bytes(engine.downloadBytes)}) and switch`}
-    </MenuItem>)}
+    {engines.value.map((engine) => {
+      const issue = engine.id === here ? undefined : profileIssue(engine, currentTab);
+      return <MenuItem key={engine.id} icon="cpu" check={engine.id === here} disabled={!engine.available || driving || !!issue}
+        sub={issue}
+        onClick={() => { if (engine.id === here) onDone(); else if (!issue) switchThisTab(engine.id); }}>
+        {issue ? shortName(engine) : engineBusy(engine) ? `${shortName(engine)} · ${engine.download?.phase}`
+          : usable(engine) ? `Switch to ${shortName(engine)}` : `Download ${shortName(engine)} (${bytes(engine.downloadBytes)}) and switch`}
+      </MenuItem>;
+    })}
     <EngineProgress tabId={tab.id} inline />
     {engines.value.filter(engineBusy).filter((e) => !pendingSwitches.value[tab.id] || pendingSwitches.value[tab.id].engineId !== e.id).map((e) => <div class="engine-progress" key={e.id}>
       <span>{shortName(e)} · {e.download?.phase} {bytes(e.download?.received ?? 0)}{e.download?.total ? ` / ${bytes(e.download.total)}` : ""}</span>
@@ -76,7 +83,7 @@ export function EngineItems({ tab, onDone }: { tab: Pick<Tab, "id" | "url" | "pr
       {usableEngines.map((engine) => <MenuItem key={`default:${engine.id}`} check={currentEngine.value === engine.id} onClick={() => {
         onDone();
         if (currentEngine.value !== engine.id) void engineAction({ action: "switch", engineId: engine.id, copyCookies: true }).catch(report);
-      }}>Use {shortName(engine)} for all new tabs</MenuItem>)}
+      }}>Use {shortName(engine)} for {engine.features?.profiles === false ? "new Personal tabs" : "all new tabs"}</MenuItem>)}
     </> : <MenuItem icon="more" onClick={() => { focusRevealed.current = true; setMore(true); }}>More…</MenuItem>)}
   </>;
 }
