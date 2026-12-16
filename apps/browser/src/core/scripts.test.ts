@@ -121,8 +121,8 @@ describe("readScript / findCountScript", () => {
     expect(r.text).toContain("Level two");
     expect(r.text).not.toContain("Never shown");
   });
-  it("reads a same-site frame under a Frame heading, and leaves out a frame it may not read or one that is not shown", () => {
-    document.body.innerHTML = `<p>Top words</p><iframe id="same" srcdoc=""></iframe><iframe id="other" srcdoc=""></iframe><iframe id="gone" srcdoc="" style="display:none"></iframe>`;
+  it("reads a same-origin frame under a Frame heading, and leaves out a frame it may not read or one that is not shown", () => {
+    document.body.innerHTML = `<p>Top words</p><iframe id="same" srcdoc=""></iframe><iframe id="other" srcdoc=""></iframe><iframe id="gone" srcdoc="" style="display:none"></iframe><iframe id="veiled" srcdoc="" style="visibility:hidden"></iframe>`;
     const frameDoc = (html: string, href: string) => {
       const d = document.implementation.createHTMLDocument("frame");
       d.body.innerHTML = html;
@@ -131,12 +131,14 @@ describe("readScript / findCountScript", () => {
     };
     const give = (id: string, doc: Document | null) => Object.defineProperty(byId(id), "contentDocument", { value: doc });
     give("same", frameDoc(`<p>Frame words</p><a href="https://app.example/doc">Frame link</a>`, "https://app.example/embed"));
-    give("other", null); // another site: the engine hands back nothing
+    give("other", null); // another origin: the engine hands back nothing
     give("gone", frameDoc("<p>Hidden frame words</p>", "https://app.example/x"));
+    give("veiled", frameDoc("<p>Invisible frame words</p>", "https://app.example/y"));
     const r = run(readScript());
     expect(r.text).toContain("Top words");
     expect(r.text).toContain("Frame: app.example\nFrame words");
     expect(r.text).not.toContain("Hidden frame words");
+    expect(r.text).not.toContain("Invisible frame words");
     expect(r.links).toEqual(expect.arrayContaining([{ text: "Frame link", href: "https://app.example/doc" }]));
   });
   it("reads a frame inside a shadow root, and a real srcdoc frame", () => {

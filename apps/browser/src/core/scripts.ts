@@ -5,8 +5,8 @@ const lit = (v: unknown) => JSON.stringify(v).replace(/\u2028/g, "\\u2028").repl
 
 /**
  * Text and links of the page, bounded. `body.innerText` comes first, exactly as the engine lays it out. It never looks inside a web
- * component's open shadow root or another document, so those follow it: each open shadow root's own text, and each same-site frame's
- * text under a `Frame: <host>` line (a frame of another site, a sandboxed one, a hidden one and a closed shadow root cannot or should
+ * component's open shadow root or another document, so those follow it: each open shadow root's own text, and each same-origin frame's
+ * text under a `Frame: <host>` line (a frame of another origin, a sandboxed one, a hidden or invisible one and a closed shadow root cannot or should
  * not be read and are left out). Links are taken from the same places. All of it shares the one `maxText` cap, and the walk stops
  * after a fixed number of elements, roots and nested frames, so a huge page cannot hold the tab.
  */
@@ -20,6 +20,7 @@ for(var i=0;i<as.length&&out.length<100;i++){var a=as[i];var h=a.href;if(!/^http
 var s=(a.innerText||a.getAttribute('aria-label')||a.title||'').replace(/\\s+/g,' ').trim();if(!s)continue;out.push({text:s.slice(0,200),href:h});}}
 function put(into,s){s=(s||'').trim();if(s){into.push(s);size+=s.length+2;}}
 function hidden(n){for(var g=0;n&&g<300;g++){if(n.nodeType===1){try{if(getComputedStyle(n).display==='none')return true;}catch(e){}}n=n.parentNode||n.host||null;}return false;}
+function veiled(n){try{return getComputedStyle(n).visibility==='hidden';}catch(e){return false;}}
 function shadowText(sr){var parts=[];for(var c=sr.firstChild;c;c=c.nextSibling){
 if(c.nodeType===3){parts.push(c.textContent);continue;}
 if(c.nodeType!==1||SKIP[c.tagName])continue;
@@ -28,7 +29,7 @@ try{if(getComputedStyle(c).display==='none')continue;}catch(e){}
 parts.push(c.innerText!==undefined?c.innerText:c.textContent);}
 return parts.filter(function(p){return p&&p.trim();}).join('\\n');}
 function frame(el,into,fd){var d=null;try{d=el.contentDocument;}catch(e){}
-if(!d||!d.body||hidden(el))return;
+if(!d||!d.body||hidden(el)||veiled(el))return;
 var sub=[];put(sub,d.body.innerText);links(d);walk(d,sub,0,fd+1);
 if(!sub.length)return;
 var h='';try{h=new URL(d.location.href).hostname;}catch(e){}
