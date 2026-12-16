@@ -1,7 +1,7 @@
 import { act } from "preact/test-utils";
 
 /** Folder actions live in the bar's More; file actions in the preview header's "More for <file>". */
-const FILE_ROWS = new Set(["Rename file", "Create checkpoint"]);
+const FILE_ROWS = new Set(["Rename file", "Create checkpoint", "Duplicate", "Copy to…", "Move to…", "Move to Trash"]);
 
 /** A row of an open menu by its name (the menu is portalled to the overlay host, outside the app root). */
 export function menuItem(text: string): HTMLButtonElement | null {
@@ -26,7 +26,7 @@ export async function closeMore(root: ParentNode): Promise<void> {
   for (const button of root.querySelectorAll<HTMLButtonElement>('[aria-haspopup="menu"][aria-expanded="true"]')) await act(() => { button.click(); });
 }
 
-const FOLDER_ROWS = new Set(["Open checkpoints", "Rename folder", "Bookmark this folder", "Remove folder bookmark"]);
+const FOLDER_ROWS = new Set(["Open checkpoints", "Rename folder", "Bookmark this folder", "Remove folder bookmark", "Sort by name", "Sort by date", "Sort by size", "Open Trash"]);
 
 /**
  * A folder or file action by its name, at once: opens the More that holds it (closing the other) and returns the row,

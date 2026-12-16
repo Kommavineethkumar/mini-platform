@@ -1,0 +1,283 @@
+// @vitest-environment happy-dom
+// Trash, copy, move, duplicate and sort, as a person meets them: the view runs against the real worker on a fake disk.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, expect, it, vi } from "vitest";
+import { App } from "../src/App";
+import { SORT_KEY, TRASH_DIR } from "../src/core";
+import worker from "../src/worker";
+import { fakeCtx } from "./fake-ctx";
+import { menuItem, moreRow, openMore, press } from "./menus";
+
+const disk = vi.hoisted(() => ({ fake: undefined as unknown as ReturnType<typeof import("./fake-ctx").fakeCtx> }));
+const calls = vi.hoisted(() => ({ emptyTrash: 0, trashItem: 0 }));
+vi.mock("../src/api", () => {
+  const ctx = () => disk.fake.ctx;
+  return {
+    explain: (e: unknown) => String((e as Error).message),
+    api: {
+      // The host lists folders first, then by lower-cased name (crates/mini-caps/src/fs.rs); the fake disk keeps no order.
+      list: async (path = "", includeHidden = false) => {
+        const reply = await worker["files.list.v1"]({ path, includeHidden }, ctx());
+        const lower = (name: string) => name.toLowerCase();
+        reply.entries.sort((a, b) => Number(b.kind === "dir") - Number(a.kind === "dir") || (lower(a.name) < lower(b.name) ? -1 : lower(a.name) > lower(b.name) ? 1 : 0));
+        return reply;
+      },
+      search: (query: string, path = "") => worker["files.search.v1"]({ query, path }, ctx()),
+      read: (path: string, options?: { trackRecent?: boolean }) => worker["files.read.v1"]({ path, ...options }, ctx()),
+      write: (path: string, content: string, expectedRevision: string) => worker["files.write.v1"]({ path, content, expectedRevision }, ctx()),
+      create: (path: string, content = "") => worker["files.create.v1"]({ path, content }, ctx()),
+      rename: (path: string, name: string) => worker["files.rename.v1"]({ path, name }, ctx()),
+      checkpoints: (path?: string) => worker["files.checkpoint.list.v1"](path ? { path } : {}, ctx()),
+      recent: () => worker["files.widget.recent.v1"]({ limit: 20 }, ctx()),
+      bookmarks: () => worker["files.bookmark.list.v1"](undefined, ctx()),
+      trashItem: (path: string) => { calls.trashItem++; return worker["files.trash.v1"]({ path }, ctx()); },
+      trash: () => worker["files.trash.list.v1"](undefined, ctx()),
+      restoreTrash: (id: string) => worker["files.trash.restore.v1"]({ id }, ctx()),
+      emptyTrash: () => { calls.emptyTrash++; return worker["files.trash.empty.v1"](undefined, ctx()); },
+      copy: (path: string, to?: string) => worker["files.copy.v1"](to === undefined ? { path } : { path, to }, ctx()),
+      move: (path: string, to: string) => worker["files.move.v1"]({ path, to }, ctx()),
+    },
+  };
+});
+const sdk = vi.hoisted(() => ({ saved: new Map<string, unknown>(), toast: vi.fn(), handlers: new Map<string, () => Promise<unknown>>(), kvSet: vi.fn() }));
+vi.mock("@mini/sdk", () => ({ mini: {
+  context: { workspace: "fixture" },
+  view: { params: {}, slot: "full-page" },
+  on: () => () => {},
+  handle: (id: string, fn: () => Promise<unknown>) => { sdk.handlers.set(id, fn); return () => { if (sdk.handlers.get(id) === fn) sdk.handlers.delete(id); }; },
+  ui: { setTitle: () => {}, toast: sdk.toast, toastError: () => {} },
+  kv: {
+    get: async (key: string, workspace?: string) => sdk.saved.get(`${workspace}:${key}`),
+    set: async (key: string, value: unknown, workspace?: string) => { sdk.kvSet(key, value, workspace); sdk.saved.set(`${workspace}:${key}`, value); },
+  },
+} }));
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
+
+const root = document.body.appendChild(document.createElement("div"));
+afterEach(async () => {
+  await act(() => render(null, root));
+  sdk.saved.clear(); sdk.toast.mockClear(); sdk.kvSet.mockClear();
+  calls.emptyTrash = 0; calls.trashItem = 0;
+});
+
+async function mount(files: Record<string, string>) {
+  disk.fake = fakeCtx(files);
+  await act(() => render(<App />, root));
+  await vi.waitFor(() => expect(root.querySelector('[role="listbox"][aria-label="Files and folders"]')).not.toBeNull());
+  await settle();
+}
+const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((done) => setTimeout(done, 0)); }); };
+const rows = () => [...root.querySelectorAll('[role="listbox"] [role="option"] .file-name')].map((el) => el.textContent);
+const modal = (label: string) => document.body.querySelector<HTMLElement>(`[aria-modal="true"][aria-label="${label}"]`);
+const buttonIn = (scope: ParentNode | null, text: string) =>
+  [...(scope?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === text || b.getAttribute("aria-label") === text) ?? null;
+const toasts = () => sdk.toast.mock.calls.map((c) => String(c[0]));
+const opened = async (name: string) => vi.waitFor(() => expect(root.querySelector(".preview-title strong")?.textContent).toBe(name));
+const enter = async (name: string) => {
+  const row = [...root.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((r) => r.querySelector(".file-name")?.textContent === name);
+  await press(row);
+  await settle();
+};
+
+it("moves a file to Trash from its More menu and puts it back from Trash", async () => {
+  await mount({ "README.md": "# Hello", "notes/a.md": "a" });
+  await opened("README.md");
+  await press(moreRow(root, "Move to Trash"));
+  await settle();
+  expect(rows()).toEqual(["notes"]);
+  expect(toasts()).toContain("Moved README.md to Trash. Open Trash from More to put it back.");
+  expect(root.querySelector(".preview-title strong")?.textContent).toBe("Preview");
+  expect(disk.fake.files.has("README.md")).toBe(false);
+
+  await press(moreRow(root, "Open Trash"));
+  await settle();
+  const sheet = modal("Trash") ?? document.body.querySelector<HTMLElement>('[role="dialog"][aria-label="Trash"]');
+  expect(sheet?.textContent).toContain("README.md");
+  expect(sheet?.textContent).toContain("From the workspace folder");
+  await press(buttonIn(sheet, "Put back README.md"));
+  await settle();
+  expect(disk.fake.files.get("README.md")?.content).toBe("# Hello");
+  expect(rows()).toEqual(["notes", "README.md"]);
+  expect(toasts()).toContain("Put back README.md");
+  expect(document.body.textContent).toContain("Trash is empty");
+});
+
+it("restoring over an existing name keeps both and says which name it got", async () => {
+  await mount({ "README.md": "old", "other.md": "x" });
+  await enter("README.md");
+  await opened("README.md");
+  await press(moreRow(root, "Move to Trash"));
+  await settle();
+  disk.fake.files.set("README.md", { content: "new", kind: "file", mtime: 5 });
+  await press(moreRow(root, "Open Trash"));
+  await settle();
+  await press(buttonIn(document.body, "Put back README.md"));
+  await settle();
+  expect(disk.fake.files.get("README.md")?.content).toBe("new");
+  expect(disk.fake.files.get("README 2.md")?.content).toBe("old");
+  expect(toasts()).toContain("Put back as README 2.md, because README.md is in use now");
+});
+
+it("empties Trash only after asking", async () => {
+  await mount({ "README.md": "# Hello", "keep.md": "k" });
+  await enter("README.md");
+  await opened("README.md");
+  await press(moreRow(root, "Move to Trash"));
+  await settle();
+  await press(moreRow(root, "Open Trash"));
+  await settle();
+  await press(buttonIn(document.body, "Empty Trash…"));
+  const ask = modal("Empty Trash?");
+  expect(ask?.textContent).toContain("1 item will be deleted for good. This cannot be undone.");
+  expect(calls.emptyTrash).toBe(0);
+  await press(buttonIn(ask, "Cancel"));
+  expect(modal("Empty Trash?")).toBeNull();
+  expect(calls.emptyTrash).toBe(0);
+  expect([...disk.fake.files.keys()].some((k) => k.startsWith(`${TRASH_DIR}/t_`))).toBe(true);
+
+  await press(buttonIn(document.body, "Empty Trash…"));
+  await press(buttonIn(modal("Empty Trash?"), "Empty Trash"));
+  await settle();
+  expect(calls.emptyTrash).toBe(1);
+  expect([...disk.fake.files.keys()].some((k) => k.startsWith(`${TRASH_DIR}/t_`))).toBe(false);
+  expect(disk.fake.files.get("keep.md")?.content).toBe("k");
+  expect(document.body.textContent).toContain("Trash is empty");
+  expect(buttonIn(document.body, "Empty Trash…")).toBeNull();
+});
+
+it("asks before moving a file with unsaved edits to Trash", async () => {
+  await mount({ "README.md": "# Hello" });
+  await opened("README.md");
+  await press(buttonIn(root, "Edit"));
+  const editor = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit README.md"]');
+  await act(() => { editor!.value = "# Changed"; editor!.dispatchEvent(new Event("input", { bubbles: true })); });
+  await press(moreRow(root, "Move to Trash"));
+  await settle();
+  expect(modal("Discard unsaved changes?")).not.toBeNull();
+  expect(calls.trashItem).toBe(0);
+  await press(buttonIn(modal("Discard unsaved changes?"), "Keep editing"));
+  expect(disk.fake.files.has("README.md")).toBe(true);
+  expect(root.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("# Changed");
+});
+
+it("duplicates the open file beside it without replacing anything", async () => {
+  await mount({ "README.md": "# Hello", "README 2.md": "taken" });
+  await enter("README.md");
+  await opened("README.md");
+  await press(moreRow(root, "Duplicate"));
+  await settle();
+  expect(rows()).toEqual(["README 2.md", "README 3.md", "README.md"]);
+  expect(disk.fake.files.get("README 2.md")?.content).toBe("taken");
+  expect(disk.fake.files.get("README 3.md")?.content).toBe("# Hello");
+  expect(toasts()).toContain("Duplicated as README 3.md.");
+});
+
+it("moves the open file into a chosen folder, keeping both when the name is taken there", async () => {
+  await mount({ "README.md": "mine", "archive/README.md": "theirs", "archive/old/x.md": "x" });
+  await opened("README.md");
+  await press(moreRow(root, "Move to…"));
+  await settle();
+  const picker = () => modal("Move README.md");
+  expect(picker()?.textContent).toContain("In Workspace");
+  expect(buttonIn(picker(), "Move here")?.disabled).toBe(true);
+  expect(picker()?.textContent).toContain("It is already in this folder.");
+  await press(buttonIn(picker(), "archive"));
+  await settle();
+  expect(picker()?.textContent).toContain("In archive");
+  expect(buttonIn(picker(), "old")).not.toBeNull();
+  await press(buttonIn(picker(), "Move here"));
+  await settle();
+  expect(picker()).toBeNull();
+  expect(disk.fake.files.has("README.md")).toBe(false);
+  expect(disk.fake.files.get("archive/README.md")?.content).toBe("theirs");
+  expect(disk.fake.files.get("archive/README 2.md")?.content).toBe("mine");
+  expect(toasts()).toContain("Moved to archive/README 2.md");
+  expect(rows()).toEqual(["archive"]);
+  await opened("README 2.md");
+});
+
+it("copies the open file into a chosen folder and leaves the original where it is", async () => {
+  await mount({ "README.md": "mine", "archive/k.md": "k" });
+  await opened("README.md");
+  await press(moreRow(root, "Copy to…"));
+  await settle();
+  await press(buttonIn(modal("Copy README.md"), "archive"));
+  await settle();
+  await press(buttonIn(modal("Copy README.md"), "Copy here"));
+  await settle();
+  expect(disk.fake.files.get("README.md")?.content).toBe("mine");
+  expect(disk.fake.files.get("archive/README.md")?.content).toBe("mine");
+  expect(toasts()).toContain("Copied to archive/README.md.");
+  expect(rows()).toEqual(["archive", "README.md"]);
+});
+
+it("shows a refusal inside the folder chooser and keeps it open", async () => {
+  await mount({ "README.md": "mine", "archive/k.md": "k" });
+  await opened("README.md");
+  await press(moreRow(root, "Move to…"));
+  await settle();
+  await press(buttonIn(modal("Move README.md"), "archive"));
+  await settle();
+  disk.fake.files.delete("README.md");
+  await press(buttonIn(modal("Move README.md"), "Move here"));
+  await settle();
+  expect(modal("Move README.md")?.querySelector('[role="alert"]')?.textContent).toContain("README.md no longer exists.");
+});
+
+it("keeps the folder's own actions behind More… and moves the open folder to Trash from there", async () => {
+  await mount({ "README.md": "r", "drafts/a.md": "a" });
+  await enter("drafts");
+  expect(rows()).toEqual(["a.md"]);
+  await openMore(root);
+  expect(menuItem("Move folder to Trash")).toBeNull();
+  expect(document.querySelectorAll('[role="menu"] [role="menuitem"]').length).toBeLessThanOrEqual(10);
+  await press(menuItem("More…"));
+  for (const label of ["Duplicate folder", "Copy folder to…", "Move folder to…", "Move folder to Trash"]) expect(menuItem(label), label).not.toBeNull();
+  await press(menuItem("Move folder to Trash"));
+  await settle();
+  expect(rows()).toEqual(["README.md"]);
+  expect([...disk.fake.files.keys()].some((k) => k.startsWith("drafts/"))).toBe(false);
+  expect([...disk.fake.files.keys()].some((k) => k.endsWith("/drafts/a.md") && k.startsWith(TRASH_DIR))).toBe(true);
+});
+
+it("opens Trash from its own action, so the command bar reaches it", async () => {
+  await mount({ "README.md": "r" });
+  const open = sdk.handlers.get("files.trash.open.v1");
+  expect(open).toBeDefined();
+  await act(async () => { await expect(open!()).resolves.toEqual({ opened: true }); });
+  await settle();
+  expect(document.body.textContent).toContain("Trash is empty");
+});
+
+it("sorts by name, date and size, folders first, and remembers the choice", async () => {
+  const files = { "b.md": "bb", "a.md": "aaaaaaaa", "c.md": "c", "zeta/x.md": "x", "alpha/y.md": "y" };
+  await mount(files);
+  disk.fake.files.get("c.md")!.mtime = 900;
+  disk.fake.files.get("b.md")!.mtime = 500;
+  disk.fake.files.get("a.md")!.mtime = 200;
+  expect(rows()).toEqual(["alpha", "zeta", "a.md", "b.md", "c.md"]);
+  expect(moreRow(root, "Sort by name")?.getAttribute("aria-current")).toBe("true");
+  expect(menuItem("Sort by size")?.getAttribute("aria-current")).toBeNull();
+
+  await press(moreRow(root, "Sort by size"));
+  expect(rows()).toEqual(["alpha", "zeta", "a.md", "b.md", "c.md"]);
+  expect(sdk.kvSet).toHaveBeenLastCalledWith(SORT_KEY, "size", "fixture");
+  await press(moreRow(root, "Sort by date"));
+  // The dates changed on disk after the first listing: a fresh listing shows them.
+  await enter("alpha");
+  await press(root.querySelector<HTMLButtonElement>('button[aria-label="Go to parent folder"]'));
+  await settle();
+  expect(rows()).toEqual(["alpha", "zeta", "c.md", "b.md", "a.md"]);
+  expect(sdk.kvSet).toHaveBeenLastCalledWith(SORT_KEY, "date", "fixture");
+
+  // A later visit starts from the remembered choice.
+  await act(() => render(null, root));
+  disk.fake = fakeCtx(files);
+  disk.fake.files.get("c.md")!.mtime = 900;
+  disk.fake.files.get("b.md")!.mtime = 500;
+  disk.fake.files.get("a.md")!.mtime = 200;
+  await act(() => render(<App />, root));
+  await vi.waitFor(() => expect(rows()).toEqual(["alpha", "zeta", "c.md", "b.md", "a.md"]));
+  expect(moreRow(root, "Sort by date")?.getAttribute("aria-current")).toBe("true");
+});
