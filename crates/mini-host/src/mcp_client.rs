@@ -814,6 +814,19 @@ struct Inner {
     kv_cache: McpKvCache,
     /// When each HTTP server's tool list was last re-listed in the background (success or not), so a server that is down is asked at most once an hour.
     relist_at: HashMap<String, i64>,
+    /// When each connection's sign-in was last renewed after a 401, so a server that keeps refusing is not sent a new token request on every call.
+    renewed_at: HashMap<String, i64>,
+}
+
+impl Inner {
+    /// True when a refused sign-in on `key` may be renewed now: once per cooldown.
+    fn claim_renewal(&mut self, key: &str, now: i64) -> bool {
+        if self.renewed_at.get(key).is_some_and(|t| now.saturating_sub(*t) < RENEW_COOLDOWN_MS) {
+            return false;
+        }
+        self.renewed_at.insert(key.to_string(), now);
+        true
+    }
 }
 
 pub struct McpHub {
@@ -1700,6 +1713,11 @@ impl McpHub {
         {
             let mut g = self.inner.lock().unwrap();
             if g.conns.get(&key).is_some_and(|c| Arc::ptr_eq(c, stale)) {
+                // Still the connection that was refused (not already replaced by a concurrent call): renew it, but
+                // not again within the cooldown, or a revoked credential would hit the token endpoint on every call.
+                if !g.claim_renewal(&key, now_ms()) {
+                    return None;
+                }
                 if let Some(old) = g.conns.remove(&key) {
                     old.kill_now();
                 }
@@ -1743,6 +1761,8 @@ impl McpHub {
 
 const TOOLS_STALE_MS: i64 = 24 * 60 * 60 * 1000;
 const RELIST_RETRY_MS: i64 = 60 * 60 * 1000;
+/// A refused sign-in is renewed at most once in this long per connection.
+const RENEW_COOLDOWN_MS: i64 = 30 * 1000;
 
 fn answered_401(r: &MiniResult<Value>) -> bool {
     r.as_ref().is_err_and(|e| e.detail.as_ref().and_then(|d| d["status"].as_u64()) == Some(401))
@@ -2209,5 +2229,14 @@ mod tests {
         assert!(!hub.claim_relist("s", 1_000, 1_000 + day + RELIST_RETRY_MS - 1), "a server that is down is not hammered");
         assert!(hub.claim_relist("s", 1_000, 1_000 + day + RELIST_RETRY_MS), "and is tried again an hour later");
         assert!(hub.claim_relist("other", 1_000, 1_000 + day), "each server has its own clock");
+    }
+
+    #[test]
+    fn a_refused_sign_in_is_renewed_once_per_cooldown() {
+        let mut inner = Inner::default();
+        assert!(inner.claim_renewal("s", 5_000), "the first refusal renews");
+        assert!(!inner.claim_renewal("s", 5_000 + RENEW_COOLDOWN_MS - 1), "a server that keeps refusing is not asked again at once");
+        assert!(inner.claim_renewal("s", 5_000 + RENEW_COOLDOWN_MS), "and may renew after the cooldown");
+        assert!(inner.claim_renewal("other", 5_000), "each connection has its own clock");
     }
 }
