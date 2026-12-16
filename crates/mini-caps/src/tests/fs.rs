@@ -927,6 +927,54 @@ async fn recursive_watch_is_bounded_on_a_huge_tree_and_says_so_instead_of_losing
     w.stop().await;
 }
 
+/// L3: all of one app's recursive watches together follow a bounded number of folders (each one is an inotify watch on
+/// Linux). A tree past the allowance is cut and says so in the answer; another app's allowance is its own.
+#[tokio::test]
+async fn recursive_watches_of_one_app_share_a_folder_allowance_and_say_when_it_runs_out() {
+    use crate::fs::watch_limits::MAX_TREE_FOLDERS_PER_APP as PER_APP;
+    let f = fx();
+    // More folders than one app may follow, in a few wide levels.
+    for n in 0..(PER_APP + 200) {
+        std::fs::create_dir_all(f.ws.join(format!("wide/g{}/d{n}", n % 64))).unwrap();
+    }
+    std::fs::create_dir_all(f.ws.join("small/one")).unwrap();
+    let big = tree_watch(&f, "dev.tree.folders", json!({"path": "wide"})).await;
+    assert_eq!(big.started["overflow"], "folders", "{}", big.started);
+    // What is left for the same app's next tree is the watched folder alone: it is cut too, and says so.
+    let next = tree_watch(&f, "dev.tree.folders", json!({"path": "small"})).await;
+    assert_eq!(next.started["overflow"], "folders", "{}", next.started);
+    // Another app is not held back by this one.
+    let other = tree_watch(&f, "dev.tree.folders.other", json!({"path": "small"})).await;
+    assert!(other.started.get("overflow").is_none(), "{}", other.started);
+    other.stop().await;
+    next.stop().await;
+    big.stop().await;
+    // With the big tree gone the allowance is back.
+    let again = tree_watch(&f, "dev.tree.folders", json!({"path": "small"})).await;
+    assert!(again.started.get("overflow").is_none(), "{}", again.started);
+    again.stop().await;
+}
+
+/// L3: the answer to `watch` says how often the path is rescanned when the OS cannot notify about it: more entries,
+/// longer between rescans.
+#[tokio::test]
+async fn the_poll_interval_a_watch_reports_grows_with_the_tree() {
+    use crate::fs::watch_limits::{POLL_ENTRIES_PER_STEP, POLL_MS};
+    let f = fx();
+    std::fs::create_dir_all(f.ws.join("few")).unwrap();
+    std::fs::create_dir_all(f.ws.join("many")).unwrap();
+    for n in 0..(POLL_ENTRIES_PER_STEP * 2 + 10) {
+        std::fs::write(f.ws.join(format!("many/f{n}")), "").unwrap();
+    }
+    let few = tree_watch(&f, "dev.tree.pace", json!({"path": "few"})).await;
+    let many = tree_watch(&f, "dev.tree.pace", json!({"path": "many"})).await;
+    let ms = |w: &TreeWatch| w.started["pollMs"].as_u64().unwrap();
+    assert!(ms(&few) >= POLL_MS && ms(&many) >= 3 * POLL_MS, "few {} many {}", ms(&few), ms(&many));
+    assert!(ms(&many) > ms(&few) || ms(&few) > POLL_MS, "few {} many {}", ms(&few), ms(&many));
+    few.stop().await;
+    many.stop().await;
+}
+
 #[tokio::test]
 async fn recursive_watch_ignores_build_and_trash_folders_and_only_takes_a_stricter_list() {
     let f = fx();

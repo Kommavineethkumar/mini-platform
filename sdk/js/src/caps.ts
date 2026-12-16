@@ -272,10 +272,11 @@ export interface FsStat { kind: FsEntry["kind"]; size: number; mtime: number; [k
 export interface FsChange { name?: string; kind: "created" | "modified" | "removed" }
 /**
  * Why a recursive watch could not list what changed: the tree has more `entries` than the watch follows, reaches
- * below the `depth` it reads, or too many `changes` came at once. `recovered`: the tree fits again. While `entries`
- * holds only part of the tree is followed: watch a subfolder or ignore more names.
+ * below the `depth` it reads, or too many `changes` came at once; or the app's recursive watches together (or every
+ * app's) reached the number of `folders` Mini follows. `recovered`: the tree fits again. While `entries` or `folders`
+ * holds only part of the tree is followed: watch a subfolder, ignore more names, or stop a watch you no longer need.
  */
-export type FsWatchOverflow = "entries" | "depth" | "changes" | "recovered";
+export type FsWatchOverflow = "entries" | "folders" | "depth" | "changes" | "recovered";
 export interface FsWatchOptions {
   /** Follow the whole folder tree below `path`, folders created later included. Counts as one watch. */
   recursive?: boolean;
@@ -314,7 +315,7 @@ const changesOf = (raw: unknown): FsChange[] => (Array.isArray(raw) ? raw : []).
   const name = (r as { name?: unknown }).name;
   return [typeof name === "string" ? { name, kind } : { kind }];
 });
-const OVERFLOWS: readonly unknown[] = ["entries", "depth", "changes", "recovered"];
+const OVERFLOWS: readonly unknown[] = ["entries", "folders", "depth", "changes", "recovered"];
 const overflowsOf = (raw: unknown): FsWatchOverflow[] => (Array.isArray(raw) ? raw : []).flatMap((r) => {
   const o = r as { kind?: unknown; reason?: unknown } | null;
   return o?.kind === "overflow" && OVERFLOWS.includes(o.reason) ? [o.reason as FsWatchOverflow] : [];
@@ -348,7 +349,7 @@ export const makeFs = (c: CapCaller, events: FsEventSource): Fs => {
       const r = await c.cap<{ watchId: string; overflow?: unknown }>("host.fs", "watch", { path, ...tree });
       id = r.watchId;
       // The tree was already too large or too deep when the watch started.
-      if (r.overflow === "entries" || r.overflow === "depth") opts?.onOverflow?.(r.overflow);
+      if (r.overflow === "entries" || r.overflow === "folders" || r.overflow === "depth") opts?.onOverflow?.(r.overflow);
     } catch (e) { off(); throw e; }
     for (const e of early) if (e.watchId === id) deliver(e);
     let ended = false;

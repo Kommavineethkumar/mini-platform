@@ -14,6 +14,10 @@ pub const MAX_WRITE: usize = 10 * 1024 * 1024;
 pub struct FsCap;
 
 mod watch;
+/// The bounds of `watch` that callers and tests may want by name.
+pub mod watch_limits {
+    pub use super::watch::{MAX_TREE_DEPTH, MAX_TREE_ENTRIES, MAX_TREE_FOLDERS, MAX_TREE_FOLDERS_PER_APP, MAX_WATCHES, POLL_ENTRIES_PER_STEP, POLL_MAX_MS, POLL_MS};
+}
 
 impl Capability for FsCap {
     fn id(&self) -> &'static str {
