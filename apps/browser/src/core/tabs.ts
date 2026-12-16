@@ -376,6 +376,7 @@ export type TabAction =
   | { type: "setGroup"; id: string; group: string | null }
   | { type: "createGroup"; id: string; name: string; tabId?: string; color?: string; ifMissing?: true; autoNamed?: true }
   | { type: "renameGroup"; id: string; name: string }
+  | { type: "setGroupColor"; id: string; color: string }
   | { type: "toggleGroup"; id: string }
   | { type: "removeGroup"; id: string }
   | { type: "move"; id: string; beforeId: string | null }
@@ -909,6 +910,10 @@ function reduce(s: TabsState, a: TabAction): TabsState {
     case "renameGroup":
       // A name the person gives is theirs: the group stops following its tabs, even when the text is the same.
       return bump(s, { groups: s.groups.map((g) => { if (g.id !== a.id) return g; const { autoNamed: _, ...rest } = g; return { ...rest, name: a.name.trim() || g.name }; }) });
+    case "setGroupColor": {
+      const g = s.groups.find((x) => x.id === a.id);
+      return !g || g.color === a.color ? s : bump(s, { groups: s.groups.map((x) => (x.id === a.id ? { ...x, color: a.color } : x)) });
+    }
     case "toggleGroup":
       return bump(s, { groups: s.groups.map((g) => (g.id === a.id ? { ...g, collapsed: !g.collapsed } : g)) });
     case "removeGroup":
