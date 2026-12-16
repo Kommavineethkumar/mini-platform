@@ -6742,3 +6742,114 @@ it.each(["same board", "board replaced"] as const)("waits for the shared mind-ma
     else Reflect.deleteProperty(navigator, "clipboard");
   }
 });
+
+// Batch 26: Chat and the Comments discard dialog hand focus back as Comments' own close does (BoardView's lostFocus),
+// and the bar's Chat count pops once (commentMotion.ts replay) when someone else writes while Chat is closed.
+describe("Canvas chat and Comments, focus and the count", () => {
+  const board = () => host.querySelector<HTMLCanvasElement>(".stage canvas");
+  const keyOn = async (el: Element | null, k: string) => {
+    await act(async () => { el?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+    await tick();
+  };
+  const openChat = async (chat: ReturnType<typeof chatNet>) => {
+    mocks.messages = chat.api("usr_me");
+    await mount(teamScope("member"));
+    await waitFor(() => expect(barChat()).not.toBeNull());
+    await click(await chatButton());
+    await waitFor(() => expect(composer()).not.toBeNull());
+  };
+
+  it.each(["Close chat", "Escape in the message box", "Escape on the close button"] as const)("hands focus to the board when Chat closes by %s and its bar button is gone", async (via) => {
+    const chat = chatNet();
+    const channel = chat.channel("canvas:canvas", ["usr_me", "usr_asha"]);
+    chat.store(channel.id, "usr_asha", "Hello");
+    await openChat(chat);
+    await waitFor(() => expect(channel.read.get("usr_me")).toBe(1));
+    const close = must(button("Close chat"));
+    if (via === "Escape in the message box") { must(composer()).focus(); await keyOn(composer(), "Escape"); }
+    else if (via === "Escape on the close button") { close.focus(); await keyOn(close, "Escape"); }
+    else { close.focus(); await click(close); }
+    expect(host.querySelector('aside.chat[data-mini-region="chat"]')).toBeNull();
+    expect(barChat()).toBeNull();
+    expect(document.activeElement).toBe(board());
+  });
+
+  it("hands focus to the bar's Chat button when messages still wait unread", async () => {
+    const chat = chatNet();
+    const channel = chat.channel("canvas:canvas", ["usr_me", "usr_asha"]);
+    chat.store(channel.id, "usr_asha", "Still unread");
+    chat.refuseNextRead();
+    await openChat(chat);
+    await waitFor(() => expect(chat.reads).toHaveLength(1));
+    must(composer()).focus();
+    await keyOn(composer(), "Escape");
+    expect(barChat()?.getAttribute("aria-label")).toBe("Chat, 1 unread");
+    expect(document.activeElement).toBe(barChat());
+  });
+
+  it("leaves focus alone when it was somewhere else as Chat closes", async () => {
+    const chat = chatNet();
+    const channel = chat.channel("canvas:canvas", ["usr_me", "usr_asha"]);
+    chat.store(channel.id, "usr_asha", "Hello");
+    await openChat(chat);
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    try {
+      outside.focus();
+      await click(button("Close chat"));
+      expect(document.activeElement).toBe(outside);
+    } finally { outside.remove(); }
+  });
+
+  it("pops the Chat count once when someone else writes while Chat is closed, and not for what was already unread", async () => {
+    const chat = chatNet();
+    const channel = chat.channel("canvas:canvas", ["usr_me", "usr_asha"]);
+    chat.store(channel.id, "usr_asha", "Waiting when the board opened");
+    mocks.messages = chat.api("usr_me");
+    await mount(teamScope("member"));
+    await waitFor(() => expect(barChat()?.getAttribute("aria-label")).toBe("Chat, 1 unread"));
+    await tick(40);
+    const count = () => barChat()?.querySelector(".fb-count");
+    expect(count()?.hasAttribute("data-pop"), "what was already unread is taken in quietly").toBe(false);
+    await act(() => { chat.store(channel.id, "usr_asha", "A new one"); });
+    await waitFor(() => expect(barChat()?.getAttribute("aria-label")).toBe("Chat, 2 unread"));
+    expect(count()?.hasAttribute("data-pop")).toBe(true);
+    // Once: after the pop ends, nothing starts it again until someone else writes.
+    count()?.removeAttribute("data-pop");
+    await tick(40);
+    expect(count()?.hasAttribute("data-pop")).toBe(false);
+  });
+
+  it("keeps the Chat count still with less motion", async () => {
+    document.documentElement.setAttribute("data-motion", "reduced");
+    try {
+      const chat = chatNet();
+      const channel = chat.channel("canvas:canvas", ["usr_me", "usr_asha"]);
+      mocks.messages = chat.api("usr_me");
+      await mount(teamScope("member"));
+      await tick(60);
+      await act(() => { chat.store(channel.id, "usr_asha", "A new one"); });
+      await waitFor(() => expect(barChat()?.getAttribute("aria-label")).toBe("Chat, 1 unread"));
+      expect(barChat()?.querySelector(".fb-count")?.hasAttribute("data-pop")).toBe(false);
+    } finally { document.documentElement.removeAttribute("data-motion"); }
+  });
+
+  it("hands focus to the Comments button after Discard drafts and close", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    await mount(teamScope("member")); // No local draft storage: the panel keeps the draft and asks before dropping it.
+    await pointer("pointerdown", 300, 230);
+    await pointer("pointerup", 300, 230);
+    await click(commentButton());
+    await waitFor(() => expect(field("Comment on Frame 1")?.readOnly).toBe(false));
+    const editor = must(field("Comment on Frame 1"));
+    await act(async () => { editor.value = "An unsent thought"; editor.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(button("Close comments"));
+    const discard = must(button("Discard drafts and close"));
+    discard.focus();
+    expect(document.activeElement).toBe(discard);
+    await click(discard);
+    expect(host.querySelector(".chat.feedback")).toBeNull();
+    expect(document.activeElement).toBe(host.querySelector('.bar button[aria-label^="Comments"]'));
+  });
+});

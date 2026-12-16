@@ -1,7 +1,7 @@
 // The canvas's chat panel: the room's channel (chat.ts), a composer with @ suggestions of the people here and in the
 // channel, sends that wait offline, and the read mark kept while the panel is open and the window is shown.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Icon, IconButton, Spinner, useScrollEdges } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Icon, IconButton, Spinner, motionLevel, useScrollEdges } from "@mini/kit";
 import type { Kv } from "@mini/sdk";
 import { addressParts, noticeText, userAddress, type Address } from "@mini/types";
 
@@ -216,21 +216,56 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
   const markReadAtEnd = () => {
     if (!closed.current && readingNow.current && followingLatest.current && document.visibilityState !== "hidden") chat.markRead();
   };
+  // A new message glides into view only for a reader already at the newest one; anyone reading further up keeps their
+  // place and gets a quiet "New messages" button at the bottom, gone once they reach the end. Opening the chat, showing
+  // it again and less motion all jump straight there. The log (role="log") already says new messages politely.
+  const [newBelow, setNewBelow] = useState(false);
+  const gliding = useRef(false);
+  const toLatest = (el: HTMLOListElement, glide: boolean) => {
+    gliding.current = glide && motionLevel() === "full" && typeof el.scrollTo === "function";
+    if (gliding.current) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    else el.scrollTop = el.scrollHeight;
+  };
   const updateFollowing = (el: HTMLOListElement) => {
     if (!readingNow.current) return;
+    const atEnd = el.scrollHeight - el.clientHeight - el.scrollTop <= 8;
+    // On its way down to the newest message, the glide is still following it.
+    if (gliding.current && !atEnd) return;
+    gliding.current = false;
     const wasFollowing = followingLatest.current;
-    followingLatest.current = el.scrollHeight - el.clientHeight - el.scrollTop <= 8;
-    if (!wasFollowing && followingLatest.current) markReadAtEnd();
+    followingLatest.current = atEnd;
+    if (atEnd) setNewBelow(false);
+    if (!wasFollowing && atEnd) markReadAtEnd();
+  };
+  /** The reader took the scroll in hand: a glide under way is theirs to stop. */
+  const readerScrolls = () => { gliding.current = false; };
+  const showNewest = () => {
+    const el = list.current;
+    if (!el || closed.current) return;
+    setNewBelow(false);
+    followingLatest.current = true;
+    toLatest(el, true);
+    markReadAtEnd();
+    // The button goes with the press: focus moves on to the message box (or the title) rather than to nothing.
+    const field = input.current;
+    (field && !field.disabled ? field : heading.current)?.focus({ preventScroll: true });
   };
   useEffect(() => {
     markReadAtEnd();
     document.addEventListener("visibilitychange", markReadAtEnd);
     return () => document.removeEventListener("visibilitychange", markReadAtEnd);
   }, [chat.items, chat.status, readingVisible]);
-  useLayoutEffect(() => { followingLatest.current = true; }, [chat.identity, chat.status]);
+  useLayoutEffect(() => { followingLatest.current = true; setNewBelow(false); }, [chat.identity, chat.status]);
+  const lastRow = useRef<{ view: string; key: string | undefined } | null>(null);
   useLayoutEffect(() => {
-    const el = list.current;
-    if (el && readingVisible && followingLatest.current) el.scrollTop = el.scrollHeight;
+    const el = list.current, last = chat.items.at(-1);
+    const before = lastRow.current;
+    lastRow.current = { view: JSON.stringify([chat.identity, chat.status, readingVisible]), key: last && rowKey(last) };
+    if (!el || !readingVisible) return;
+    // Only a row added at the end of the same open view is new; anything else is a fresh look at the chat.
+    const arrived = !!last && before?.view === lastRow.current.view && before.key !== lastRow.current.key;
+    if (followingLatest.current) toLatest(el, arrived);
+    else if (arrived && !last.pending && !last.notice && !!last.from && last.from !== chat.me) setNewBelow(true);
   }, [chat.identity, chat.status, chat.items, readingVisible]);
   // The log is the "ready" branch only, so the status is part of the key: the box is attached when the branch appears.
   useScrollEdges(list, `${chat.status}:${chat.items.length}`);
@@ -365,7 +400,13 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
   };
 
   return (
-    <aside class="chat" aria-label="Chat" data-mini-region="chat" data-mini-region-label="Chat">
+    <aside class="chat" aria-label="Chat" data-mini-region="chat" data-mini-region-label="Chat" onKeyDown={(e) => {
+      // Escape closes Chat (on a phone, the cover) as its close button does, unless a field, list or dialog used it.
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || composing.current || e.repeat || closeReview) return;
+      e.preventDefault();
+      e.stopPropagation();
+      requestClose();
+    }}>
       <header class="chat-head" data-mini-region="chat/header" data-mini-region-label="Chat header">
         <span ref={heading} class="chat-title" role="heading" aria-level={2} tabIndex={-1}>Chat</span>
         <IconButton icon="x" label="Close chat" onClick={requestClose} disabled={busy} />
@@ -410,26 +451,31 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
       {chat.status === "loading" && <p class="chat-note"><Spinner /> Opening the chat</p>}
       {chat.status === "outside" && <p class="chat-note">You can read this chat once someone who edits the canvas adds you or mentions you.</p>}
       {chat.status === "ready" && (
-        <div class="chat-log" role="log" aria-label="Messages" data-mini-region="chat/messages" data-mini-region-label="Chat messages">
-          {!chat.items.length && <p class="chat-note">No messages yet. Say something to the people on this canvas.</p>}
-          <ol ref={list} class="mini-scroll-fade" onScroll={(e) => updateFollowing(e.currentTarget)}>
-            {chat.items.filter(m => !m.pending || !chat.refusals.some(row => row.clientId === m.clientId)).map((m) => {
-              // The portal's own line ("not delivered"): not something anyone here wrote.
-              if (m.notice) return <li key={rowKey(m)} class="chat-note" role="note"><Icon name="warn" size={12} /> {noticeText(m.notice)}</li>;
-              const mine = m.from === chat.me, failed = m.pending ? chat.failed[m.clientId] : undefined;
-              return (
-                <li key={rowKey(m)} class="chat-msg" data-pending={m.pending ? "" : undefined} data-mine={mine ? "" : undefined}>
-                  <div class="chat-meta">
-                    <span class="chat-who">{mine ? "You" : (m.from && chat.names[m.from]) ?? "Someone"}</span>
-                    {m.pending
-                      ? <span class="chat-state">{failed ? <><Icon name="warn" size={12} /> Not sent: {failed}</> : <><Icon name="clock" size={12} /> Waiting to send</>}</span>
-                      : <time class="num">{time(m.at)}</time>}
-                  </div>
-                  <Body text={m.body} names={chat.names} me={chat.me} />
-                </li>
-              );
-            })}
-          </ol>
+        // The "New messages" button sits beside the log, not in it, so the log does not read it out as a message.
+        <div class="chat-log-wrap">
+          <div class="chat-log" role="log" aria-label="Messages" data-mini-region="chat/messages" data-mini-region-label="Chat messages">
+            {!chat.items.length && <p class="chat-note">No messages yet. Say something to the people on this canvas.</p>}
+            <ol ref={list} class="mini-scroll-fade" onScroll={(e) => updateFollowing(e.currentTarget)}
+              onWheel={readerScrolls} onPointerDown={readerScrolls} onTouchStart={readerScrolls} onKeyDown={readerScrolls}>
+              {chat.items.filter(m => !m.pending || !chat.refusals.some(row => row.clientId === m.clientId)).map((m) => {
+                // The portal's own line ("not delivered"): not something anyone here wrote.
+                if (m.notice) return <li key={rowKey(m)} class="chat-note" role="note"><Icon name="warn" size={12} /> {noticeText(m.notice)}</li>;
+                const mine = m.from === chat.me, failed = m.pending ? chat.failed[m.clientId] : undefined;
+                return (
+                  <li key={rowKey(m)} class="chat-msg" data-pending={m.pending ? "" : undefined} data-mine={mine ? "" : undefined}>
+                    <div class="chat-meta">
+                      <span class="chat-who">{mine ? "You" : (m.from && chat.names[m.from]) ?? "Someone"}</span>
+                      {m.pending
+                        ? <span class="chat-state">{failed ? <><Icon name="warn" size={12} /> Not sent: {failed}</> : <><Icon name="clock" size={12} /> Waiting to send</>}</span>
+                        : <time class="num">{time(m.at)}</time>}
+                    </div>
+                    <Body text={m.body} names={chat.names} me={chat.me} />
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+          {newBelow && <Button type="button" size="sm" icon="down" class="chat-new" onClick={showNewest}>New messages</Button>}
         </div>
       )}
       {chat.status === "ready" && chat.refusals.length > 0 && <section aria-label="Refused messages on this device">

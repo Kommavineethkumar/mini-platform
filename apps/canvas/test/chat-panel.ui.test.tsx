@@ -32,6 +32,8 @@ it("keeps earlier Canvas chat reading position and does not mark an unseen teamm
     clientHeight: { get: () => 200 },
     scrollHeight: { get: () => max() + 200 },
     scrollTop: { get: () => top, set: value => { top = Math.min(max(), Math.max(0, value)); } },
+    // A new message glides down for a reader at the end; the glide lands where the jump would.
+    scrollTo: { value: (o: ScrollToOptions) => { list.scrollTop = o.top ?? top; } },
   });
   const scrollTo = (where: number) => {
     list.scrollTop = where;

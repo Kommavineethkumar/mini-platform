@@ -284,6 +284,18 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     replay(markerOf(pinsRef.current, id), "data-pulse", "canvas-pin-pulse");
   };
   const chatCloseRequest = useRef<() => void>();
+  // The Chat count pops once, as the Comments count does, when someone else writes while the panel is closed. What is
+  // already unread when a chat opens is taken in quietly; another chat starts afresh. No sound, no announcement.
+  const chatCountRef = useRef<HTMLSpanElement>(null);
+  const seenUnread = useRef<{ key: string; n: number | null }>({ key: chat.identity, n: null });
+  useEffect(() => {
+    const seen = seenUnread.current;
+    if (seen.key !== chat.identity) { seen.key = chat.identity; seen.n = null; }
+    if (chat.status !== "ready") return;
+    const before = seen.n;
+    seen.n = chat.unread;
+    if (before !== null && chat.unread > before && !chatOpen) replay(chatCountRef.current, "data-pop", "canvas-count-pop");
+  }, [chat.unread, chat.status, chat.identity, chatOpen]);
   // The shape tab shows the shape tool in use, else the last one used (a key or the picker can choose any of them).
   const lastShape = useRef(FIRST_SHAPE);
   const [allNotes, setAllNotes] = useState(false);
@@ -359,17 +371,18 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     if (next) next.focus(); else canvasRef.current?.focus({ preventScroll: true });
   });
 
-  // A notice (the delete notice with Undo, a problem) or Comments can go while it has keyboard focus: its own button, a
-  // time-out, Escape. Remember the focused element before the DOM changes; if it went with them and focus fell to the
-  // page, hand it back to the board (or, for Comments, to its toolbar button), never to nothing. Focus moving inside a
-  // panel that stays is the panel's own business: this only acts once the whole notice or panel is gone.
-  const lostFocus = useRef<{ from: Element; to: "board" | "comments" } | null>(null);
+  // A notice (the delete notice with Undo, a problem), Comments or Chat can go while it has keyboard focus: its own
+  // button, a time-out, Escape, the "Close without keeping…" dialog inside it. Remember the focused element before the DOM
+  // changes; if it went with them and focus fell to the page, hand it back to the panel's toolbar button (Comments, or
+  // Chat while it shows), else to the board, never to nothing. Focus moving inside a panel that stays is the panel's own
+  // business: this only acts once the whole notice or panel is gone.
+  const lostFocus = useRef<{ from: Element; to: "board" | "comments" | "chat" } | null>(null);
   {
     const at = stageRef.current?.ownerDocument.activeElement;
     const app = stageRef.current?.closest(".canvas-app");
     const notice = at && app?.contains(at) ? at.closest(".mini-toast") : null;
-    const comments = at && app?.contains(at) && !notice ? at.closest(".chat.feedback") : null;
-    lostFocus.current = notice ? { from: notice, to: "board" } : comments ? { from: comments, to: "comments" } : null;
+    const panel = at && app?.contains(at) && !notice ? at.closest('.chat.feedback, .chat[data-mini-region="chat"]') : null;
+    lostFocus.current = notice ? { from: notice, to: "board" } : panel ? { from: panel, to: panel.classList.contains("feedback") ? "comments" : "chat" } : null;
   }
   useLayoutEffect(() => {
     const lost = lostFocus.current;
@@ -378,7 +391,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     const doc = lost.from.ownerDocument;
     if (doc.activeElement && doc.activeElement !== doc.body) return;
     const board = canvasRef.current;
-    const toggle = lost.to === "comments" ? board?.closest(".canvas-app")?.querySelector<HTMLButtonElement>('.bar button[aria-label^="Comments"]') : null;
+    const label = lost.to === "comments" ? "Comments" : lost.to === "chat" ? "Chat" : null;
+    const toggle = label ? board?.closest(".canvas-app")?.querySelector<HTMLButtonElement>(`.bar button[aria-label^="${label}"]`) : null;
     toggle?.focus({ preventScroll: true });
     if (doc.activeElement === toggle && toggle) return;
     if (board?.isConnected && !board.hidden) board.focus({ preventScroll: true });
@@ -510,7 +524,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           )}
           {chat.status !== "off" && chat.unread > 0 && !chatOpen && (
             <Button size="sm" kind="ghost" icon="users" pressed={false} label={`Chat, ${chat.unread} unread`} onClick={toggleChat}>
-              Chat<Badge kind="progress">{chat.unread}</Badge>
+              Chat<span ref={chatCountRef} class="fb-count"><Badge kind="progress">{chat.unread}</Badge></span>
             </Button>
           )}
         </span>

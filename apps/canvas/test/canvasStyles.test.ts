@@ -32,6 +32,23 @@ describe("the Canvas stylesheet", () => {
     expect(forced.slice(0, forced.indexOf("\n}") + 2)).not.toMatch(/var\(--/);
   });
 
+  it("keeps Chat's New messages button calm: an edge in forced colours, a finger-sized target, still with less motion", () => {
+    expect(forced).toMatch(/\.chat-new \{ border: 1px solid ButtonText; \}/);
+    const coarse = css.slice(css.indexOf("@media (pointer: coarse)"));
+    expect(coarse.slice(0, coarse.indexOf("\n}"))).toMatch(/\.chat-new \{ min-height: var\(--hit\); \}/);
+    const rule = /\.canvas-app \.chat-new \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(rule).toMatch(/transition: background-color var\(--dur-fast\) var\(--ease\)/);
+    expect(rule).not.toMatch(/\d(ms|s)\b|#[0-9a-f]{3}|z-index/i);
+    // Both switches for less motion: the person's setting and the system's.
+    expect(css).toMatch(/:root\[data-motion="reduced"\] \.canvas-app \.chat-new \{ animation: none; transition: none; \}/);
+    expect(css).toMatch(/:root\[data-motion="reduced"\] \.canvas-app \.chat-log ol \{ scroll-behavior: auto; \}/);
+    const media = css.slice(css.lastIndexOf("@media (prefers-reduced-motion: reduce)"));
+    const block = media.slice(0, media.indexOf("\n}"));
+    expect(block).toMatch(/\.canvas-app \.chat-new \{ animation: none; transition: none; \}/);
+    expect(block).toMatch(/\.canvas-app \.chat-log ol \{ scroll-behavior: auto; \}/);
+    expect(block).toMatch(/\.fb-count\[data-pop\] \{ animation: none; \}/);
+  });
+
   it("gives the colour chips and Layers rows a focus ring that is not drawn inside a clipping box", () => {
     expect(css).toMatch(/\.colour-chip:focus-visible \{ outline: 2px solid var\(--focus-ring\); outline-offset: 1px; \}/);
     expect(css).toMatch(/\.layers button:focus-visible \{ outline: 2px solid var\(--focus-ring\); outline-offset: -2px; \}/);
