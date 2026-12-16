@@ -29,6 +29,8 @@ export interface BriefingInput {
   bots: AppSource; focus: AppSource; due: AppSource; recipes: AppSource; meetings: AppSource;
   /** The store's clock when the sources were read; defaults to Date.now(). */
   now?: number;
+  /** UI lifetime of the existing Due soon read; never part of a widget, route or saved layout. */
+  boardScope?: string;
 }
 
 export type SectionId = "meetings" | "requests" | "runs" | "bots" | "focus" | "due" | "recipes";
