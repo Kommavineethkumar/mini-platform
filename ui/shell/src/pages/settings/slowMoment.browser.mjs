@@ -41,6 +41,7 @@ try {
   await page.clock.install({ time: new Date(2026, 11, 16, 14, 30, 0) });
   await record.click();
   await page.getByRole('button', { name: 'Stop and save' }).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent?.includes('Stop and save')), true, 'keyboard focus stays on the row\'s button after Record, so Stop is one key away');
   assert.match(await row.innerText(), /Recording\. Do the thing that feels slow\. \d+ seconds? left\./);
   // Each answer comes over a real connection, so the fake clock moves two seconds at a time and waits for the answer.
   const until = async (n) => { for (let i = 0; i < 200 && asked.length < n; i++) await page.waitForTimeout(25); };
@@ -62,6 +63,7 @@ try {
   assert.equal(file.suggestedFilename(), 'mini-slow-moment-2026-12-16-1430.json');
   await page.getByText('Saved mini-slow-moment-2026-12-16-1430.json to your downloads.').waitFor();
   assert.ok(await page.getByRole('button', { name: 'Record again' }).isVisible());
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent?.includes('Record again')), true, 'keyboard focus is still on the row\'s button after saving');
   const path = await file.path();
   const { readFileSync } = await import('node:fs');
   const saved = JSON.parse(readFileSync(path, 'utf8'));

@@ -12,7 +12,7 @@ import { slowMoment } from "./slowMomentLive";
 import { Setting } from "./SettingsUi";
 
 const FAILED: Record<FailReason, string> = {
-  denied: "Mini could not read its resource use because System Monitor is not allowed to. Allow it in Settings > Privacy and try again.",
+  denied: "Mini could not read its resource use because System Monitor is not allowed to. Check its permissions in the Library, then try again.",
   pending: "Waiting for your approval in Requests.",
   unreachable: "Mini could not reach its host, so nothing was recorded.",
   short: "That was too short to be useful. Try again for 30 seconds.",

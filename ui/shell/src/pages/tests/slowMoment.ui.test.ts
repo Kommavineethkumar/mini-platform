@@ -135,7 +135,7 @@ describe("the row", () => {
     vi.mocked(api.invoke).mockResolvedValue({ status: "denied", error: { code: "capability_not_granted", message: "no" }, invocation: "i2" } as never);
     draw(OPEN);
     press("Record 30 seconds"); await settle();
-    expect(row().textContent).toContain("Mini could not read its resource use because System Monitor is not allowed to. Allow it in Settings > Privacy and try again.");
+    expect(row().textContent).toContain("Mini could not read its resource use because System Monitor is not allowed to. Check its permissions in the Library, then try again.");
     expect(buttons()).toEqual(["Try again"]);
     expect(downloads).toHaveLength(0);
   });

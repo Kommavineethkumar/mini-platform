@@ -9,6 +9,8 @@ import { plain } from "./diagnosticsReport";
 export const SLOW_MOMENT_MS = 30_000;
 /** One sample this often (the host's own pace for System Monitor: it allows no more than one a second). */
 export const SLOW_MOMENT_EVERY_MS = 2000;
+/** A host that has not answered a snapshot after this long counts as a missed sample, so a silent host cannot stall a recording. */
+export const SLOW_MOMENT_ANSWER_MS = 5000;
 /** Whatever the timer does, a recording never goes past this. */
 export const SLOW_MOMENT_MAX_MS = 60_000;
 /** A file needs at least this many samples to say anything. */
@@ -123,9 +125,12 @@ function limited(detail: unknown): boolean {
 }
 
 /** Runs one call to the host and says what came of it. Never throws. */
-export async function snapshotOutcome(call: () => Promise<{ status: string; output?: unknown; error?: { code?: string; detail?: unknown } }>): Promise<SnapshotOutcome> {
+export async function snapshotOutcome(call: () => Promise<{ status: string; output?: unknown; error?: { code?: string; detail?: unknown } }>, waitMs = SLOW_MOMENT_ANSWER_MS): Promise<SnapshotOutcome> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const r = await call();
+    const silent = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), waitMs); });
+    const r = await Promise.race([call(), silent]);
+    if (r === null) return { kind: "failed" };
     if (r.status === "ok") return { kind: "ok", output: r.output };
     if (r.status === "pending") return { kind: "pending" };
     if (r.status === "denied") return limited(r.error?.detail) ? { kind: "limited" } : { kind: "denied" };
@@ -135,6 +140,8 @@ export async function snapshotOutcome(call: () => Promise<{ status: string; outp
     if (limited(err?.detail) || err?.status === 429) return { kind: "limited" };
     if (typeof err?.code === "string" && REFUSALS.has(err.code)) return { kind: "denied" };
     return { kind: "failed" };
+  } finally {
+    clearTimeout(timer);
   }
 }
 

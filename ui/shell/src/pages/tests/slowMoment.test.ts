@@ -107,6 +107,32 @@ function harness(answer: (n: number) => SnapshotOutcome | Promise<SnapshotOutcom
 }
 const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
 
+describe("a host that never answers", () => {
+  it("snapshotOutcome gives up after the wait and counts the sample as missed, and a late answer changes nothing", async () => {
+    vi.useFakeTimers();
+    try {
+      let late: (v: unknown) => void = () => {};
+      const p = snapshotOutcome(() => new Promise((r) => { late = r as never; }), 5000);
+      await vi.advanceTimersByTimeAsync(4999);
+      let settled = false;
+      void p.then(() => { settled = true; });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await p).toEqual({ kind: "failed" });
+      late({ status: "ok", output: {} });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+  it("an answer in time leaves no timer behind", async () => {
+    vi.useFakeTimers();
+    try {
+      expect(await snapshotOutcome(async () => ({ status: "ok", output: 1 }), 5000)).toEqual({ kind: "ok", output: 1 });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+});
+
 describe("the recorder", () => {
   it("recorder samples every 2 s and stops at 30 s", async () => {
     const h = harness();
