@@ -3,6 +3,6 @@
 export { gotoLine } from "@codemirror/search";
 export { EditorSelection, EditorState, Text, Transaction } from "@codemirror/state";
 export { EditorView } from "@codemirror/view";
-export { baseExtensions, langCompartment, wrapCompartment, wrapExtension } from "./cm";
+export { baseExtensions, langCompartment, replaceDocOnce, wrapCompartment, wrapExtension } from "./cm";
 export { endPlaceLitIn, placeLitEffect } from "./placeLitField";
 export { rewindGhostEffect, rewindGhostShows } from "./rewindGhostField";

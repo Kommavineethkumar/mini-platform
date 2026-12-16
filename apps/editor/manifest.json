@@ -444,6 +444,13 @@
       "title": "Wrap long lines",
       "description": "Long lines wrap at the edge of the editor instead of scrolling sideways.",
       "default": false
+    },
+    {
+      "key": "autosave",
+      "type": "boolean",
+      "title": "Save automatically",
+      "description": "Saves a file a moment after you stop typing. A file that changed on disk since you opened it, or a draft with no file name yet, is left for you to save.",
+      "default": false
     }
   ],
   "roles": [
