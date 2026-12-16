@@ -1138,7 +1138,7 @@ describe("registration", () => {
     // The top-bar strip actions (AK17) are answered by the main view itself (ui/Main.tsx), not by the agent registration.
     const strip = (manifest.topbar?.actions ?? []).map((a) => a.action);
     // The command bar actions are answered by the main view for a person only (ui/Main.tsx, paletteActions.ts), never by the agent registration.
-    const palette = ["browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.copyMarkdownLink.v1", "browser.tabs.reopenAll.v1"];
+    const palette = ["browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.copyMarkdownLink.v1", "browser.page.print.v1", "browser.page.savePdf.v1", "browser.tabs.reopenAll.v1"];
     const ui = manifest.actions.filter((a) => a.handler === "ui" && a.id !== "browser.open.v1" && !strip.includes(a.id) && !palette.includes(a.id)).map((a) => a.id);
     for (const id of palette) expect(handlers.has(id), id).toBe(false);
     for (const id of ui) expect(handlers.has(id), id).toBe(true);
