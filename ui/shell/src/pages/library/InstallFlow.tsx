@@ -391,7 +391,7 @@ export function ReviewDialog(props: {
       {review.search && (
         <div data-testid="search-review">
           <h3 class="cap" style={CAP_HEADING}>Search</h3>
-          <ul style={{ margin: "var(--sp-15) 0 0", paddingLeft: 18, fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: 3 }}>
+          <ul style={{ margin: "var(--sp-15) 0 0", paddingLeft: "var(--sp-4)", fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
             <li>{review.search.line}</li>
             {review.search.detail && <li>{review.search.detail}</li>}
           </ul>

@@ -533,7 +533,7 @@ async fn vault_use_is_asked_each_time_even_after_install() {
 /// Everyday basics round 2, lane 12: the full vault export (every login with its password, to a file that is not
 /// encrypted) is for the Vault app that comes with Mini alone. Another app, a package that names itself
 /// `dev.mini.vault`, an external agent and the CLI are refused outright, with no question raised, whatever rule or
-/// lasting yes they hold. The reuse report is asked about like any other vault read.
+/// lasting yes they hold. The reuse report is refused the same way (security review M2).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_full_vault_export_is_refused_for_everyone_but_the_bundled_vault() {
     let t = start().await;
@@ -541,23 +541,21 @@ async fn a_full_vault_export_is_refused_for_everyone_but_the_bundled_vault() {
     t.install(&pkg(&t.pkgs, "keys", manifest("dev.test.keys", "test", json!([]), vault_cap.clone())), &["vault"]).await;
     let app = t.app_token("dev.test.keys").await;
     let ext = t.external_token("Agent").await;
-    let mut events = t.ws().await;
 
-    // The reuse report for another app: asked per use, with a card that says what would be read.
-    let call = tokio::spawn(call_h("POST", t.url("/api/v1/cap/vault/reuseReport"), Some(app.clone()), Some(json!({})), vec![]));
-    let ev = tokio::time::timeout(Duration::from_secs(5), next_event(&mut events, |e| e["type"] == "request.created" && e["request"]["action"] == "cap:vault.reuseReport"))
-        .await
-        .expect("vault/reuseReport by another app must raise a request");
-    assert_eq!(ev["request"]["summary"], "dev.test.keys wants to check which of your saved logins share a password");
-    t.decide(ev["request"]["id"].as_str().unwrap(), "deny").await;
-    let (st, r) = call.await.unwrap();
-    assert_eq!((st, r["error"]["code"].as_str()), (403, Some("request_denied")), "{r}");
+    // The reuse report says which saved logins share a password: a map for trying one stolen password elsewhere. It is
+    // for the bundled Vault alone, so another app is refused outright: no card is raised that a person could allow.
+    let (st, r) = t.post("/api/v1/cap/vault/reuseReport", &app, json!({})).await;
+    assert_eq!((st, r["error"]["code"].as_str()), (403, Some("forbidden")), "{r}");
 
-    // A rule that allows every vault call changes nothing for the export.
+    // A rule that allows every vault call changes nothing for the export or the reuse report.
     let (st, _) = t.post("/api/v1/rules", &t.shell, json!({ "actorKind": "any", "actionPattern": "cap:vault.*", "decision": "allow" })).await;
     assert_eq!(st, 200);
     let (st, r) = t.post("/api/v1/cap/vault/list", &app, json!({})).await;
     assert_eq!(st, 200, "the rule covers an ordinary vault read: {r}");
+
+    let (st, r) = t.post("/api/v1/cap/vault/reuseReport", &app, json!({})).await;
+    assert_eq!((st, r["error"]["code"].as_str()), (403, Some("forbidden")), "an allow rule does not open the reuse report: {r}");
+    assert_ne!(r["op"], "reuseReport", "the reuse report reached the vault provider: {r}");
 
     let mut callers = vec![("another app", app.clone()), ("an external agent", ext), ("the cli", t.host.cli_token.clone())];
     // A sideloaded package that names itself Vault is not the Vault that comes with Mini.
