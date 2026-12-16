@@ -24,6 +24,9 @@ describe("copyText", () => {
     expect(copyText("Plain")).toBe("Copy of Plain");
     expect(copyText("")).toBe("Copy of Untitled");
     expect(copyText("  \n")).toBe("Copy of Untitled");
+    // CRLF line ends: the first line is still the one named, and its line end is kept.
+    expect(copyText("# Queue notes\r\nring buffers")).toBe("# Copy of Queue notes\r\nring buffers");
+    expect(copyText("\r\nPlan\r\nmore\r\n")).toBe("\r\nCopy of Plan\r\nmore\r\n");
   });
 });
 

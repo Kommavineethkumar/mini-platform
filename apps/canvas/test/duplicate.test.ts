@@ -57,6 +57,9 @@ describe("copy boards", () => {
     expect(copyTitle("Design")).toBe("Copy of Design");
     expect(copyTitle(undefined)).toBe("Copy of the board");
     expect(copyTitle("x".repeat(300)).length).toBeLessThanOrEqual(120);
+    // The cut lands inside the emoji's surrogate pair: no half character is left in the title.
+    const cut = copyTitle(`${"x".repeat(110)}\u{1F600}${"y".repeat(20)}`);
+    expect(cut).toBe(`Copy of ${"x".repeat(110)}…`);
   });
 
   it("writes the marker first and reads the same whatever the field order", () => {

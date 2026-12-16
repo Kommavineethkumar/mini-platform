@@ -93,6 +93,12 @@ describe("write", () => {
     expect(changeOf(Array.from({ length: 700 }, () => "x").join("\n"), "y")).toBeNull();
     expect(must(filesDryRun(ask("files.write.v1", { path: "docs/draft.md", content: "y" }), ctx({ text: Array.from({ length: 700 }, () => "x").join("\n") }))).run).toMatchObject({ state: "large" });
   });
+  it("says only lines added when the open file is empty", () => {
+    expect(changeOf("", "a\nb\n")).toMatchObject({ added: 2, removed: 0 });
+    expect(changeOf("", "a")).toEqual({ added: 1, removed: 0, lines: [{ sign: "+", text: "a" }], more: 0 });
+    expect(changeOf("a\nb", "")).toMatchObject({ added: 0, removed: 2 });
+    expect(must(filesDryRun(ask("files.write.v1", { path: "docs/draft.md", content: "a" }), ctx({ text: "" }))).label).toBe("“draft.md” would change: 1 line added");
+  });
   it("never reads a file that is not open: a binary or unread preview counts as not open", () => {
     expect(must(filesDryRun(ask("files.write.v1", { path: "docs/draft.md", content: "a" }), ctx({ text: undefined }))).run).toMatchObject({ state: "replace" });
   });

@@ -6,7 +6,9 @@ const SEP = new Set(["/", "-", "_", ".", " "]);
 
 function matchIn(query: string, text: string, offset: number): { score: number; positions: number[] } | null {
   const q = query.toLowerCase();
-  const t = text.toLowerCase();
+  // Lowercased letter by letter, so `t` keeps the indices of `text`: a whole-string lowercase lengthens "İ" and shifts every later position.
+  const whole = text.toLowerCase();
+  const t = whole.length === text.length ? whole : Array.from(text, (ch) => { const low = ch.toLowerCase(); return low.length === ch.length ? low : ch; }).join("");
   // Backward matching gives each query character its latest viable spot. A word-start bonus must not skip past it.
   const latest = new Array<number>(q.length);
   let end = t.length - 1;
