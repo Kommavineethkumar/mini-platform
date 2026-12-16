@@ -57,3 +57,5 @@ export function myOpenWidget(data: BoardData, input: { limit?: number } | undefi
 
 /** What a widget shows outside an organisation workspace. */
 export const notInOrganisation = (title: string, now = Date.now()): TaskWidget => ({ kind: "empty", title, updatedAt: now, empty: { text: "The team board lives in an organisation workspace. Switch to one to see its tasks." } });
+/** A personal board that could not be read (Mini locked, or storage not granted): it exists, so the widget does not send you to an organisation. */
+export const personalUnreadable = (title: string, now = Date.now()): TaskWidget => ({ kind: "empty", title, updatedAt: now, empty: { text: "Your board can't be read right now." } });
