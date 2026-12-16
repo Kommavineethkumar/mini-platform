@@ -75,16 +75,16 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .month-head span { padding: 0 var(--sp-15); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .schedule-app .month-weeks { flex: 1; display: grid; min-height: min-content; }
 .schedule-app .month-week { border-bottom: 1px solid var(--hair); }
-.schedule-app .month-day { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 2px; border-right: 1px solid var(--hair); }
+.schedule-app .month-day { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; padding: var(--sp-05); border-right: 1px solid var(--hair); }
 .schedule-app .month-day:last-child { border-right: 0; }
 .schedule-app .month-day.out { background: color-mix(in srgb, var(--muted) 5%, transparent); }
 .schedule-app .month-day.out .dom { color: var(--muted); }
 .schedule-app .month-day.today { background-color: color-mix(in srgb, var(--accent) 6%, transparent); }
-.schedule-app .month-day ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.schedule-app .month-day ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); }
 .schedule-app .month-open, .schedule-app .month-ev, .schedule-app .month-more { border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--r-sm); }
-.schedule-app .month-open { align-self: stretch; padding: 2px var(--sp-1); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.schedule-app .month-open { align-self: stretch; padding: var(--sp-05) var(--sp-1); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .schedule-app .month-day.today .dom { display: inline-block; min-width: 22px; padding: 1px var(--sp-15); border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); text-align: center; }
-.schedule-app .month-ev { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; padding: 1px var(--sp-1); font-size: var(--fs-sm); border-left: 3px solid var(--k); background: var(--k-wash); color: var(--k-ink); }
+.schedule-app .month-ev { display: flex; align-items: center; gap: var(--sp-1); width: 100%; min-width: 0; padding: 1px var(--sp-1); font-size: var(--fs-sm); border-left: 3px solid var(--k); background: var(--k-wash); color: var(--k-ink); }
 .schedule-app .month-ev.ov { border-left: 3px dashed var(--muted); background: none; color: var(--ink2); }
 .schedule-app .month-ev.past { background: color-mix(in srgb, var(--k-wash) 45%, transparent); border-left-color: color-mix(in srgb, var(--k) 40%, transparent); color: var(--ink2); }
 .schedule-app .month-ev .when { flex: none; font-variant-numeric: tabular-nums; }

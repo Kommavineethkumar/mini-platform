@@ -216,15 +216,15 @@ export const markdownHtml = (text: string): string => blocks(text.split(/\r\n|\r
 // Plain, readable on paper and on a phone, light or dark by the reader's own setting. No fonts, images or scripts to fetch.
 const PAGE_STYLE = [
   ":root{color-scheme:light dark}",
-  "body{font:16px/1.6 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;max-width:44rem;margin:2rem auto;padding:0 1rem}",
-  "h1,h2,h3,h4,h5,h6{line-height:1.25;margin:1.4em 0 .5em}",
-  "pre{overflow:auto;padding:.75rem;border:1px solid;border-radius:6px}",
-  "code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em}",
-  "blockquote{margin:1em 0;padding-left:1em;border-left:3px solid}",
-  "table{border-collapse:collapse}th,td{border:1px solid;padding:.3em .6em}",
-  "ul{padding-left:1.4em}li.task,li.num{list-style:none}li.task{margin-left:-1.4em}li.num{margin-left:-1.4em}",
+  "body{font:16px/1.6 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;max-width:44rem;margin:2rem auto;padding:0 1rem}", // style-ok: the exported page stands alone, without Mini's tokens
+  "h1,h2,h3,h4,h5,h6{line-height:1.25;margin:1.4em 0 .5em}", // style-ok: the exported page stands alone, without Mini's tokens
+  "pre{overflow:auto;padding:.75rem;border:1px solid;border-radius:6px}", // style-ok: the exported page stands alone, without Mini's tokens
+  "code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em}", // style-ok: the exported page stands alone, without Mini's tokens
+  "blockquote{margin:1em 0;padding-left:1em;border-left:3px solid}", // style-ok: the exported page stands alone, without Mini's tokens
+  "table{border-collapse:collapse}th,td{border:1px solid;padding:.3em .6em}", // style-ok: the exported page stands alone, without Mini's tokens
+  "ul{padding-left:1.4em}li.task,li.num{list-style:none}li.task{margin-left:-1.4em}li.num{margin-left:-1.4em}", // style-ok: the exported page stands alone, without Mini's tokens
   ".marker{font-variant-numeric:tabular-nums}.wiki{text-decoration:underline dotted}.tag,.tags{opacity:.75}",
-  "footer{margin-top:3em;font-size:.85em}",
+  "footer{margin-top:3em;font-size:.85em}", // style-ok: the exported page stands alone, without Mini's tokens
 ].join("");
 
 /** The note as one web page that needs nothing else: its title, its text drawn as the preview draws it, its tags. */
