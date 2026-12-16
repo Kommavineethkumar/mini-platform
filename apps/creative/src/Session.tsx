@@ -69,8 +69,9 @@ interface CardActions {
 type LaneOption = { value: string; label: string };
 
 /** The plain words for the card keys: on the card's own tooltip, and in the line under the board. */
-export const CARD_KEYS = "Arrow keys move between cards, V votes";
-const cardTitle = (readonly: boolean) => readonly ? "Arrow keys move between cards" : "Arrow keys move between cards. V votes, E edits";
+export const CARD_KEYS = "Arrow keys move between cards. V votes, E edits";
+const READ_KEYS = "Arrow keys move between cards";
+const cardTitle = (readonly: boolean) => readonly ? READ_KEYS : CARD_KEYS;
 
 /** Whether a menu or a dialog has the keyboard, so card keys leave it alone. */
 const overlayOpen = () => document.querySelector('[role="menu"], [role="dialog"]') !== null;
@@ -120,6 +121,48 @@ export interface Dragging { id: string; from: string }
 /** Whether a lane takes the card being dragged: a writable board, and a lane other than the one it is in. */
 export const dropsOn = (drag: Dragging | null, lane: string, readonly: boolean): boolean =>
   drag !== null && !readonly && drag.from !== lane;
+
+/**
+ * Where a card dropped on a lane will stand among its cards: how many come before it in the board's order (by when they
+ * were written, or by votes). The drop line is drawn there, so it shows where the card really goes.
+ */
+export function dropIndex(cards: readonly CardView[], c: CardView, byVotes: boolean): number {
+  let n = 0;
+  for (const o of cards) {
+    if (o.id === c.id) continue;
+    const first = byVotes && o.votes !== c.votes ? o.votes > c.votes : o.card.at !== c.card.at ? o.card.at < c.card.at : o.id < c.id;
+    if (first) n++;
+  }
+  return n;
+}
+
+/** Where, from the top of a lane's list, the drop line goes for a card that will stand at `index`: in the gap above
+ *  the card now there, or under the last one. */
+function dropLineY(ul: HTMLElement, index: number): number {
+  const cards = [...ul.children].filter((n): n is HTMLElement => n instanceof HTMLElement && n.classList.contains("card"));
+  const half = (parseFloat(getComputedStyle(ul).rowGap) || 0) / 2;
+  const at = cards[Math.min(index, cards.length)];
+  const last = cards[cards.length - 1];
+  const y = at ? at.offsetTop - half : last ? last.offsetTop + last.offsetHeight + half : 0;
+  return Math.max(0, Math.round(y - 1));
+}
+
+/** How near an edge the pointer has to be, while dragging, for a lane's list to scroll, and the most it scrolls a frame. */
+const EDGE_ZONE = 48;
+const EDGE_MAX = 14;
+/**
+ * How far to scroll a list this frame while a card is dragged near one of its edges: towards that edge, faster the
+ * closer the pointer is, never more than `max`; nothing away from the edges.
+ */
+export function edgeStep(pos: number, start: number, end: number, zone = EDGE_ZONE, max = EDGE_MAX): number {
+  const z = Math.min(zone, (end - start) / 4);
+  if (z <= 0 || pos < start - z || pos > end + z) return 0;
+  const intoTop = start + z - pos;
+  if (intoTop > 0) return -Math.min(max, Math.ceil((max * intoTop) / z));
+  const intoBottom = pos - (end - z);
+  if (intoBottom > 0) return Math.min(max, Math.ceil((max * intoBottom) / z));
+  return 0;
+}
 
 /**
  * Whether pressing here may start dragging the card: a mouse or a pen (touch keeps the card's menu), and never from
@@ -237,9 +280,23 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   };
   // A second way to move a card, beside its menu: pick it up with a mouse or pen and drop it on another lane.
   const canDrag = onDrag !== undefined && !readonly && draft === null && menu === null;
+  // Picked up, the card is drawn lifted for the picture under the pointer (the browser takes it just after dragstart);
+  // a frame later the place it left turns into a faint dashed outline, so the lane does not jump. If the drag is called
+  // off (Escape, or let go away from a lane), the card settles back into that place.
+  const [lift, setLift] = useState(false);
+  const [back, setBack] = useState(false);
+  const wasDragged = useRef(dragged);
+  useEffect(() => {
+    if (wasDragged.current === dragged) return;
+    wasDragged.current = dragged;
+    if (!dragged) setLift(false);
+    setBack(!dragged && motionLevel() === "full");
+  }, [dragged]);
   const onDragStart = (e: DragEvent) => {
     const self = el.current;
     if (!canDrag || !grab.current || !self || e.target !== self) { e.preventDefault(); return; }
+    setLift(true);
+    requestAnimationFrame(() => { if (alive.current) setLift(false); });
     const dt = e.dataTransfer;
     if (dt) {
       dt.effectAllowed = "move";
@@ -258,7 +315,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
 
   return (
     <li
-      ref={el} style={hold !== null ? { minHeight: `${hold}px` } : undefined} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${menu ? " menu-open" : ""}${dragged ? " dragging" : ""}`} data-card={view.id} data-flip-key={view.id}
+      ref={el} style={hold !== null ? { minHeight: `${hold}px` } : undefined} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${menu ? " menu-open" : ""}${dragged ? " dragging" : ""}${dragged && lift ? " lifting" : ""}${back ? " back" : ""}`} data-card={view.id} data-flip-key={view.id}
+      onAnimationEnd={back ? (e: AnimationEvent) => { if (e.target === e.currentTarget && e.animationName === "creative-back") setBack(false); } : undefined}
       tabIndex={current ? 0 : -1} title={cardTitle(readonly)} aria-keyshortcuts={readonly ? "ArrowUp ArrowDown ArrowLeft ArrowRight" : "ArrowUp ArrowDown ArrowLeft ArrowRight V E"}
       draggable={canDrag} onDragStart={onDragStart} onDragEnd={() => onDrag?.(null)}
       onPointerDown={(e) => { grab.current = grabbable(e.target, e.currentTarget, e.pointerType); act.look(view.id); }} onFocusIn={() => act.look(view.id)} onKeyDown={onKeyDown}
@@ -312,7 +370,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
             <MenuSep />
           </>}
           {canShow && (
-            <MenuItem icon={onScreen ? "eyeoff" : "eye"} onClick={pick(() => act.show(onScreen ? null : view.id))}>{onScreen ? "Take off screen" : "Show to everyone"}</MenuItem>
+            <MenuItem icon={onScreen ? "eyeoff" : "eye"} onClick={pick(() => act.show(onScreen ? null : view.id))}>{onScreen ? "Take off screen" : "Put on screen"}</MenuItem>
           )}
           <MenuItem icon="edit" onClick={pick(startEdit)}>Edit</MenuItem>
           {laneOptions.filter((o) => o.value !== lane.id).map((o) => (
@@ -342,6 +400,8 @@ interface LaneProps {
   drag?: Dragging | null;
   onDrag?: (c: CardView | null) => void;
   onDrop?: (lane: string) => void;
+  /** Where the dragged card would stand among this lane's cards (see dropIndex): the drop line is drawn there. */
+  dropAt?: number;
   /** The lane's id in the page, for the lane switch that names it; set while lanes show one at a time. */
   panel?: string;
   /** Another lane is the one shown (one lane at a time). */
@@ -354,7 +414,7 @@ interface LaneProps {
 const FOLD_MAX_MS = 1000;
 type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, panel, hidden = false, others = false }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, panel, hidden = false, others = false }: LaneProps) {
   const [text, setText] = useState("");
   const form = useRef<HTMLFormElement>(null);
   const { lane, cards } = view;
@@ -446,6 +506,13 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   // (transform only; under reduced motion they are simply there).
   const flipKeys = useMemo(() => visibleCards.map((c) => c.id), [visibleCards]);
   useFlip(flipKeys, list, { selector: ".card[data-flip-key]" });
+  // The lane under a dragged card draws a line where the card will go; it glides (transform only) if that place moves.
+  const lineAt = takes && over && dropAt !== undefined && visibleCards.length > 0 ? dropAt : null;
+  const [lineY, setLineY] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const ul = list.current;
+    setLineY(lineAt === null || !ul ? null : dropLineY(ul, lineAt));
+  }, [lineAt, visibleCards]);
   useEffect(() => {
     const before = seen.current;
     seen.current = new Set(cards.map((c) => c.id));
@@ -519,6 +586,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
               onDrag={readonly ? undefined : onDrag} dragged={drag?.id === c.id}
             />
           ))}
+          {lineY !== null && <li class="drop-line" aria-hidden="true" style={{ transform: `translateY(${lineY}px)` }} />}
           {chunk.hasMore && <li aria-hidden="true" style={{ listStyle: "none", padding: 0, margin: 0 }}><AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} /></li>}
         </ul>
       )}
@@ -683,6 +751,8 @@ function LiveHeader({ live, opening, onPeople, onStart }: { live: LiveSession; o
 
 interface StageView { id: string; text: string; lane: string; by: string }
 
+/** The label over the card on screen, on the stage and in Full view; the card menu says "Put on screen" and "Take off screen". */
+export const STAGE_LABEL = "On screen for everyone";
 /** The Full view button's hint: what it does and its key. */
 export const FULL_VIEW_TITLE = "Show the card on screen big (F)";
 /** The line shown when the host takes the card off screen while someone has it in Full view, and how long it stays. */
@@ -743,9 +813,9 @@ function Stage({ view, pending, canShow, onTakeOff, onFull, box }: {
   return (
     <section
       ref={ref} class={`stage${swap ? " swapping" : ""}`} style={swap?.hold ? { minHeight: `${swap.hold}px` } : undefined}
-      aria-label={pending ? "Spotlight update pending" : "On screen for everyone"}
+      aria-label={pending ? `${STAGE_LABEL}, edit waiting for confirmation` : STAGE_LABEL}
     >
-      <span class="stage-label"><Icon name="eye" size={12} />Shown to everyone</span>
+      <span class="stage-label"><Icon name="eye" size={12} />{STAGE_LABEL}</span>
       <div class="stage-swap">
         {/* Keyed by the card, so the new text fades in over the old one, which fades out and is only a picture. */}
         <p key={view.id} class={`stage-text${pending ? " pending" : ""}`}>{pending ? PENDING_TEXT : view.text}</p>
@@ -792,9 +862,9 @@ function FocusView({ view, card, pending, readonly, onVote, onClose }: {
       <div class="focus-body" aria-live="polite">
         {/* Keyed by the card, so another card put on screen settles in afresh, as on the stage. */}
         <div key={view.id} class="focus-swap">
-          <span class="stage-label"><Icon name="eye" size={14} />Shown to everyone</span>
+          <span class="stage-label"><Icon name="eye" size={14} />{STAGE_LABEL}</span>
           {pending ? <p class="focus-text pending">{PENDING_TEXT}</p> : <p class={`focus-text ${focusSize(view.text)}`}>{view.text}</p>}
-          <span class="muted focus-meta">Lane: {view.lane} · {view.by}</span>
+          <span class="muted focus-meta">{view.lane} · {view.by}</span>
         </div>
       </div>
     </Dialog>
@@ -803,7 +873,7 @@ function FocusView({ view, card, pending, readonly, onVote, onClose }: {
 
 /** How long a board may take to load before placeholder lanes show: a fast load never flashes them. */
 export const SKELETON_DELAY_MS = 250;
-export const OFFLINE_TEXT = "You are offline. Changes are kept on this device and sent when you are back.";
+export const OFFLINE_TEXT = "You are offline. Changes are kept on this device and sent when you are back online.";
 
 /** True once `on` has held for `ms` without a break; false again as soon as it stops. */
 function useLate(on: boolean, ms: number): boolean {
@@ -1189,6 +1259,8 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
     setSaid(`${c.mine ? "Voted for" : "Took back your vote for"} ${oneLine(c.card.text, 40)}, ${votes}`);
   }, [cards]);
 
+  const laneTitles = useRef(laneOptions);
+  laneTitles.current = laneOptions;
   const act = useMemo<CardActions>(() => ({
     vote(c, say) {
       const { room: r, entries, me: self } = ctxRef.current;
@@ -1202,7 +1274,10 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
     move(c, lane) {
       if (lane === c.card.lane) return;
       movedByMe.current = c.id;
-      void patchCard(c, { lane }, "The card was not moved");
+      // Dropped or picked from the menu, the move is said once in the status line.
+      const to = laneTitles.current.find((o) => o.value === lane)?.label;
+      setSaid("");
+      void patchCard(c, { lane }, "The card was not moved").then((ok) => { if (ok && to) setSaid(`Moved to ${to}.`); });
     },
     rewrite(c, text) {
       return patchCard(c, { text }, "The card was not changed").then((ok) => {
@@ -1251,6 +1326,11 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   }, [dragging]);
   // A card that leaves the board, or a board that turns read-only, ends the drag.
   useEffect(() => { if (dragging && (rs.readOnly || !cards.has(dragging.id))) setDragging(null); }, [dragging, cards, rs.readOnly]);
+  // Where the dragged card would stand in each lane, for the drop line.
+  const dropAt = useMemo(() => {
+    const c = dragging ? cards.get(dragging.id) : undefined;
+    return c ? new Map(board.lanes.map((l) => [l.lane.id, dropIndex(l.cards, c, order === "votes")] as const)) : null;
+  }, [dragging, cards, board, order]);
 
   // Keep failed adds apart from both the next draft and ordinary notices. The room can
   // regain access, or be replaced in place, before an earlier write settles.
@@ -1325,6 +1405,36 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
 
   // "/" anywhere outside a field puts the pointer in the first lane's add field, as search does elsewhere in Mini.
   const lanesRef = useRef<HTMLDivElement>(null);
+  // Dragging a card near the top or bottom of a lane's list scrolls it that way, a little faster nearer the edge, and
+  // stops with the drop. Under reduced motion lists do not scroll on their own.
+  useEffect(() => {
+    if (!dragging || motionLevel() !== "full") return;
+    let at: { x: number; y: number } | null = null;
+    let raf = 0;
+    const step = () => {
+      raf = 0;
+      const box = lanesRef.current;
+      if (!at || !box) return;
+      for (const ul of box.querySelectorAll<HTMLElement>(".lane > ul")) {
+        const r = ul.getBoundingClientRect();
+        if (at.x < r.left || at.x > r.right || ul.scrollHeight <= ul.clientHeight) continue;
+        const dy = edgeStep(at.y, r.top, r.bottom);
+        if (dy === 0) continue;
+        ul.scrollTop += dy;
+        raf = requestAnimationFrame(step);
+        return;
+      }
+    };
+    const onOver = (e: DragEvent) => { at = { x: e.clientX, y: e.clientY }; if (!raf) raf = requestAnimationFrame(step); };
+    const onLeave = (e: DragEvent) => { if (e.relatedTarget === null) at = null; };
+    document.addEventListener("dragover", onOver);
+    document.addEventListener("dragleave", onLeave);
+    return () => {
+      document.removeEventListener("dragover", onOver);
+      document.removeEventListener("dragleave", onLeave);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [dragging]);
   const writable = room !== null && !rs.readOnly;
   useEffect(() => {
     if (!writable) return;
@@ -1477,7 +1587,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
           )}
           {!stageView && stageLeaving && (
             <section class="stage leaving" aria-hidden="true">
-              <span class="stage-label"><Icon name="eye" size={12} />Shown to everyone</span>
+              <span class="stage-label"><Icon name="eye" size={12} />{STAGE_LABEL}</span>
               <p class="stage-text">{stageLeaving.text}</p>
               <span class="muted stage-meta">{stageLeaving.lane} · {stageLeaving.by}</span>
             </section>
@@ -1500,7 +1610,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
               <LaneColumn
                 key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={add}
                 starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} others={board.cards > 0} landed={landed.ids} follow={landed.follow} arrived={arrived}
-                drag={dragging} onDrag={onDrag} onDrop={onDrop}
+                drag={dragging} onDrag={onDrag} onDrop={onDrop} dropAt={dropAt?.get(l.lane.id)}
                 panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at}
               />
             ))}
@@ -1515,7 +1625,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
         </div>
       )}
       {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={copyRecap} ended={ended} session={opening.session} />}
-      {room && keysLine && <p class="keys-line muted">{rs.readOnly ? "Arrow keys move between cards" : CARD_KEYS}</p>}
+      {room && keysLine && <p class="keys-line muted">{rs.readOnly ? READ_KEYS : CARD_KEYS}</p>}
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
       <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>
     </main>

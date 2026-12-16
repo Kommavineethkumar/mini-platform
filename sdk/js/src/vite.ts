@@ -352,7 +352,7 @@ export function defineMiniApp(opts: MiniAppOptions): UserConfig {
   const base: UserConfig = {
     root,
     base: "./",
-    plugins: [miniBootScript(), ...(opts.sharedKitCss !== false ? [miniSharedKitCss()] : []), ...(opts.sharedFonts !== false ? [miniSharedFonts()] : []), preact(), pack],
+    plugins: [miniBootScript(), ...(opts.sharedKitCss !== false ? [miniSharedKitCss()] : []), ...(opts.sharedFonts !== false ? [miniSharedFonts()] : []), preact({ prefreshEnabled: !process.env.VITEST, devToolsEnabled: !process.env.VITEST }), pack],
     resolve: { dedupe: ["preact", "preact/hooks", "@preact/signals"] },
     build: { outDir, emptyOutDir: true, target: "es2022", sourcemap: false, reportCompressedSize: false, chunkSizeWarningLimit: 1600, assetsInlineLimit: 8192 },
     server: { host: "127.0.0.1" },

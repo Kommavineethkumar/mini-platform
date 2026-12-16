@@ -40,11 +40,11 @@ import { MENU_SHORTCUT } from "./navigation";
 import { FirstRunCard } from "./FirstRun";
 import { KeyboardHelpSheet, shortcutGroups, useKeyboardHelp } from "./KeyboardHelp";
 import { AnnotateLayer } from "./AnnotateLayer";
-import { ExportMenu } from "./ExportMenu";
+import { EXPORT_NOTICE_MS, ExportMenu } from "./ExportMenu";
 import { COLLAB_LIMITS } from "@mini/types";
 import { alsoOnLine, surfaceTargets } from "@mini/types/oneSurface";
 import { CANVAS_APP, NOTES_APP, openLabel } from "./surface";
-import { prefersLessMotion, revealLayerRow } from "./deleteNotice";
+import { revealLayerRow } from "./deleteNotice";
 import { PANE_EXIT_MS, leavingProps, useLeaving } from "./useLeaving";
 import { BoardOverview, type OverviewApi } from "./Overview";
 import { ColourBar } from "./ColourBar";
@@ -239,7 +239,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   } = p;
   const unavailable = rs.status === "closed" || rs.status === "access-removed";
   // The Layers pane slides out when closed; a canvas that has gone away takes it at once, and so does less motion.
-  const layersPane = useLeaving(!unavailable && layersOpen, unavailable || prefersLessMotion() ? 0 : PANE_EXIT_MS);
+  const layersPane = useLeaving(!unavailable && layersOpen, unavailable || reducedMotion() ? 0 : PANE_EXIT_MS);
   const closeLayers = (e: MouseEvent | KeyboardEvent) => {
     const button = e.currentTarget as HTMLElement;
     const focused = button.contains(button.ownerDocument.activeElement);
@@ -249,6 +249,27 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     const more = button.closest(".canvas-app")?.querySelector<HTMLButtonElement>('.bar button[aria-label="More"]');
     if (more?.isConnected) more.focus({ preventScroll: true });
     else canvasRef.current?.focus({ preventScroll: true });
+  };
+  // After an export: "Saved as canvas-board.png" in the notice at the bottom, which leaves by itself. It takes no focus, and
+  // its own status role is the one announcement (the shell's toast is not used for it). A problem goes to the warning toast.
+  const [exported, setExported] = useState<{ text: string; at: number } | null>(null);
+  useEffect(() => {
+    if (!exported) return;
+    const t = setTimeout(() => setExported(null), EXPORT_NOTICE_MS);
+    return () => clearTimeout(t);
+  }, [exported]);
+  const sayExport = (text: string, ok: boolean) => {
+    if (!ok) { setExported(null); setToast(text); return; }
+    // The person just asked for this, so it replaces an older warning rather than waiting behind it.
+    setToast(null);
+    setExported({ text, at: Date.now() });
+  };
+  const dismissExported = () => {
+    // Dismiss pressed from the keyboard: focus goes back to the board rather than being lost with the notice.
+    const canvas = canvasRef.current;
+    const focused = canvas?.ownerDocument.activeElement?.closest(".export-notice");
+    setExported(null);
+    if (canvas && focused) canvas.focus({ preventScroll: true });
   };
   // A pane the shell has parked keeps a visible document: chat must not mark messages read that nobody can see.
   const [shown, setShown] = useState(true);
@@ -284,6 +305,18 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     replay(markerOf(pinsRef.current, id), "data-pulse", "canvas-pin-pulse");
   };
   const chatCloseRequest = useRef<() => void>();
+  // The Chat count pops once, as the Comments count does, when someone else writes while the panel is closed. What is
+  // already unread when a chat opens is taken in quietly; another chat starts afresh. No sound, no announcement.
+  const chatCountRef = useRef<HTMLSpanElement>(null);
+  const seenUnread = useRef<{ key: string; n: number | null }>({ key: chat.identity, n: null });
+  useEffect(() => {
+    const seen = seenUnread.current;
+    if (seen.key !== chat.identity) { seen.key = chat.identity; seen.n = null; }
+    if (chat.status !== "ready") return;
+    const before = seen.n;
+    seen.n = chat.unread;
+    if (before !== null && chat.unread > before && !chatOpen) replay(chatCountRef.current, "data-pop", "canvas-count-pop");
+  }, [chat.unread, chat.status, chat.identity, chatOpen]);
   // The shape tab shows the shape tool in use, else the last one used (a key or the picker can choose any of them).
   const lastShape = useRef(FIRST_SHAPE);
   const [allNotes, setAllNotes] = useState(false);
@@ -359,17 +392,18 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     if (next) next.focus(); else canvasRef.current?.focus({ preventScroll: true });
   });
 
-  // A notice (the delete notice with Undo, a problem) or Comments can go while it has keyboard focus: its own button, a
-  // time-out, Escape. Remember the focused element before the DOM changes; if it went with them and focus fell to the
-  // page, hand it back to the board (or, for Comments, to its toolbar button), never to nothing. Focus moving inside a
-  // panel that stays is the panel's own business: this only acts once the whole notice or panel is gone.
-  const lostFocus = useRef<{ from: Element; to: "board" | "comments" } | null>(null);
+  // A notice (the delete notice with Undo, a problem), Comments or Chat can go while it has keyboard focus: its own
+  // button, a time-out, Escape, the "Close without keeping…" dialog inside it. Remember the focused element before the DOM
+  // changes; if it went with them and focus fell to the page, hand it back to the panel's toolbar button (Comments, or
+  // Chat while it shows), else to the board, never to nothing. Focus moving inside a panel that stays is the panel's own
+  // business: this only acts once the whole notice or panel is gone.
+  const lostFocus = useRef<{ from: Element; to: "board" | "comments" | "chat" } | null>(null);
   {
     const at = stageRef.current?.ownerDocument.activeElement;
     const app = stageRef.current?.closest(".canvas-app");
     const notice = at && app?.contains(at) ? at.closest(".mini-toast") : null;
-    const comments = at && app?.contains(at) && !notice ? at.closest(".chat.feedback") : null;
-    lostFocus.current = notice ? { from: notice, to: "board" } : comments ? { from: comments, to: "comments" } : null;
+    const panel = at && app?.contains(at) && !notice ? at.closest('.chat.feedback, .chat[data-mini-region="chat"]') : null;
+    lostFocus.current = notice ? { from: notice, to: "board" } : panel ? { from: panel, to: panel.classList.contains("feedback") ? "comments" : "chat" } : null;
   }
   useLayoutEffect(() => {
     const lost = lostFocus.current;
@@ -378,7 +412,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     const doc = lost.from.ownerDocument;
     if (doc.activeElement && doc.activeElement !== doc.body) return;
     const board = canvasRef.current;
-    const toggle = lost.to === "comments" ? board?.closest(".canvas-app")?.querySelector<HTMLButtonElement>('.bar button[aria-label^="Comments"]') : null;
+    const label = lost.to === "comments" ? "Comments" : lost.to === "chat" ? "Chat" : null;
+    const toggle = label ? board?.closest(".canvas-app")?.querySelector<HTMLButtonElement>(`.bar button[aria-label^="${label}"]`) : null;
     toggle?.focus({ preventScroll: true });
     if (doc.activeElement === toggle && toggle) return;
     if (board?.isConnected && !board.hidden) board.focus({ preventScroll: true });
@@ -411,7 +446,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   ) });
   if (cap.state !== "ok") notes.push({ key: "limit", node: (
     <p class="cap-note" role="status" data-mini-region="limit-note" data-mini-region-label="Limit note">
-      {cap.state === "full" ? fullMessage(cap.max) : `This canvas holds ${count} of ${cap.max} shapes and connectors. Start another canvas for more.`}
+      {cap.state === "full" ? fullMessage(cap.max) : `This board holds ${count} of ${cap.max} shapes and connectors. Start another board for more.`}
     </p>
   ) });
   if (surf.on && selectedLink && (selectedLink.elsewhere.length > 0 || selectedLink.pending)) notes.push({ key: "also-on", node: (
@@ -501,7 +536,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         )}
         <span class="group">
           <Button size="sm" kind="ghost" label={`Zoom to fit, now ${Math.round(vp.zoom * 100)}%`} onClick={fit}><span class="num zoom-readout" data-stirring={zoomStirring ? "" : undefined}>{Math.round(vp.zoom * 100)}%</span></Button>
-          {!unavailable && <ExportMenu room={room} boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} doc={() => store.current.doc} selection={selection} say={sayDone} onCopyMermaid={mermaid.copy}
+          {!unavailable && <ExportMenu room={room} boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} doc={() => store.current.doc} selection={selection} say={sayExport} onCopyMermaid={mermaid.copy}
             palette={() => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null)} />}
           {room && (
             <Button size="sm" kind="ghost" icon="pin" pressed={feedbackOpen} label={openThreads ? `Comments, ${openThreads} open` : "Comments"} onClick={toggleFeedback}>
@@ -510,7 +545,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           )}
           {chat.status !== "off" && chat.unread > 0 && !chatOpen && (
             <Button size="sm" kind="ghost" icon="users" pressed={false} label={`Chat, ${chat.unread} unread`} onClick={toggleChat}>
-              Chat<Badge kind="progress">{chat.unread}</Badge>
+              Chat<span ref={chatCountRef} class="fb-count"><Badge kind="progress">{chat.unread}</Badge></span>
             </Button>
           )}
         </span>
@@ -537,7 +572,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             onPointerDown={(e) => { setHeldLabel((was) => was ?? { label: boardLabel }); onPointerDown(e); }} onPointerMove={onPointerMove}
             onPointerUp={(e) => { onPointerUp(e); pressEnd(); }} onPointerCancel={(e) => { onPointerCancel(e); pressEnd(); }} onLostPointerCapture={(e) => { onPointerCancel(e); pressEnd(); }}
             onPointerLeave={() => sendCursor(null)} onDblClick={onDblClick} onWheel={onWheel} />
-          {unavailable ? <p class="hint" role="status">This canvas is no longer available.</p> : <>
+          {unavailable ? <p class="hint" role="status">This board is no longer available.</p> : <>
           {doorwayOn ? door.items.map((it) => {
             const p = it.peer, cx = p.cursor?.x, cy = p.cursor?.y;
             return typeof cx === "number" && typeof cy === "number" && Number.isFinite(cx) && Number.isFinite(cy)
@@ -607,7 +642,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             off={readOnly || nav.presenting || past.open || !!editing} commit={(ops) => commit(ops)} say={(text) => sayDone(text, true)} />
           {p.overview?.on && p.overview.needed && !nav.presenting && <BoardOverview ov={p.overview} />}
           <BoardLoading on={!!room && rs.status === "loading"} />
-          {room && readOnly && rs.status !== "loading" && !count && <div class="hint">Nothing on this canvas yet.</div>}
+          {room && readOnly && rs.status !== "loading" && !count && <div class="hint">Nothing on this board yet.</div>}
           {room && !readOnly && <FirstRunCard show={rs.status !== "loading" && !count} tools={TOOLS} menuShortcut={MENU_SHORTCUT} />}
           </>}
         </div>
@@ -668,7 +703,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {(toast || mind.pasteStatus) && <div class={mind.pasteStatus ? "toast-wrap with-paste-status" : "toast-wrap"}>
         {mind.pasteStatus && <div role="status" class="mini-toast mind-paste-status" data-mini-region="mind-paste-status" data-mini-region-label="Mind map paste">
           <span class="tt">
-            {mind.pasteStatus === "pending" ? "Waiting for the shared canvas to confirm this paste."
+            {mind.pasteStatus === "pending" ? "Waiting for the shared board to confirm this paste."
               : mind.pasteStatus === "unconfirmed" ? "This mind map paste couldn’t be confirmed."
                 : `Confirmed ${mind.pasteStatus.confirmed} of ${mind.pasteStatus.total} changes from this paste.`}
             {mind.pasteStatus !== "pending" && <span class="ts"> Check the board before pasting again.</span>}
@@ -682,8 +717,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         </div>}
         {toast && <Toast icon="warn" text={toast} onDismiss={() => setToast(null)} />}
       </div>}
-      {/* One notice at a time: a problem or a paste status outranks the note after a delete. */}
+      {/* One notice at a time: a problem or a paste status outranks the note after a delete, and that the note after an export. */}
       {!toast && !mind.pasteStatus && p.deleted && <div class="toast-wrap"><Toast icon="trash" text={p.deleted} action="Undo" onAction={p.undoDelete} onDismiss={p.dismissDeleted} /></div>}
+      {!toast && !mind.pasteStatus && !p.deleted && exported && <div class="toast-wrap export-notice"><Toast icon="check" text={exported.text} onDismiss={dismissExported} /></div>}
       <div class="sr-only" role="status" aria-live="polite">{said}</div>
       {nav.overlay}
       {mermaid.overlay}
@@ -718,7 +754,7 @@ function LayersList({
   const opened = useRef(false);
   const selKey = selection.join("\n");
   useEffect(() => {
-    if (picked.current === null) revealLayerRow(layersRef.current, selection.at(-1), prefersLessMotion(), opened.current);
+    if (picked.current === null) revealLayerRow(layersRef.current, selection.at(-1), reducedMotion(), opened.current);
     picked.current = null;
     opened.current = true;
   }, [selKey, layersRef]);

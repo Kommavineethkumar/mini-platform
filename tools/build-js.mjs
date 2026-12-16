@@ -477,26 +477,16 @@ async function defaultRunBuild(root, selectedPkgs, { verbose = false, onProgress
   // Schedule heaviest bundles first (ui/shell, apps/portal, ...) so they overlap with smaller apps.
   items.sort((a, b) => (HEAVY_PACKAGES.has(b.pkg.relDir) ? 1 : 0) - (HEAVY_PACKAGES.has(a.pkg.relDir) ? 1 : 0));
 
-  // For small incremental rebuilds (1-2 vite packages), run Vite programmatically in-process.
-  if (hasVite && items.length <= 2 && items.every((x) => x.parsed.kind === "vite")) {
-    let done = 0;
-    for (const item of items) {
-      onProgress?.({ phase: "js", done, total: items.length, active: [item.pkg.relDir] });
-      const ran = await runViteInProcess(root, item.pkg, item.parsed.configFile, verbose);
-      if (!ran) await runOnePackage(root, item.pkg, null, verbose);
-      done++;
-      onProgress?.({ phase: "js", done, total: items.length, active: [] });
-    }
-    return;
+  // Fast path: native-Go esbuild bundler over one shared esbuild service (10-15x faster than Rollup/Vite!).
+  let esbuildRunner = null;
+  if (hasVite && process.env.MINI_USE_VITE !== "1") {
+    try {
+      esbuildRunner = await import("./build-esbuild.mjs");
+    } catch {}
   }
 
-  const envConc = Number(process.env.MINI_BUILD_JS_CONCURRENCY);
-  const concurrency = Number.isSafeInteger(envConc) && envConc > 0
-    ? envConc
-    : Math.max(2, Math.min(6, availableParallelism()));
-
-  const viteItems = hasVite && existsSync(VITE_WORKER_PATH) ? items.filter((x) => x.parsed.kind === "vite") : [];
-  const shellItems = hasVite && existsSync(VITE_WORKER_PATH) ? items.filter((x) => x.parsed.kind !== "vite") : items;
+  const esbuildItems = esbuildRunner ? items.filter((x) => x.parsed.kind === "vite" && esbuildRunner.canBuildWithEsbuild(x.pkg)) : [];
+  const restItems = esbuildRunner ? items.filter((x) => !(x.parsed.kind === "vite" && esbuildRunner.canBuildWithEsbuild(x.pkg))) : items;
 
   const total = items.length;
   let completed = 0;
@@ -505,49 +495,89 @@ async function defaultRunBuild(root, selectedPkgs, { verbose = false, onProgress
   report();
 
   const tasks = [];
-  if (viteItems.length > 0) {
-    tasks.push(
-      runViteBatchInWorkers(root, viteItems, {
-        concurrency,
-        verbose,
-        onItemStart(pkg) {
-          active.add(pkg.relDir);
-          report();
-        },
-        onItemDone(pkg) {
-          active.delete(pkg.relDir);
-          completed++;
-          report();
-        },
-      }),
-    );
-  }
-  if (shellItems.length > 0) {
-    let idx = 0;
-    let firstError = null;
-    const worker = async () => {
-      while (!firstError) {
-        const i = idx++;
-        if (i >= shellItems.length) return;
-        const item = shellItems[i];
-        active.add(item.pkg.relDir);
+  if (esbuildItems.length > 0) {
+    // esbuild runs in native Go threads; saturate all cores across the shared esbuild service.
+    const esConc = Math.max(8, availableParallelism() * 4);
+    let eIdx = 0;
+    let eErr = null;
+    const eWorker = async () => {
+      while (!eErr) {
+        const i = eIdx++;
+        if (i >= esbuildItems.length) return;
+        const { pkg } = esbuildItems[i];
+        active.add(pkg.relDir);
         report();
         try {
-          await runOnePackage(root, item.pkg, item.parsed.script, verbose);
+          await esbuildRunner.buildPackageWithEsbuild(pkg);
           completed++;
         } catch (err) {
-          firstError = firstError ?? err;
+          eErr = eErr ?? err;
         } finally {
-          active.delete(item.pkg.relDir);
+          active.delete(pkg.relDir);
           report();
         }
       }
     };
     tasks.push(
-      Promise.all(Array.from({ length: Math.min(concurrency, shellItems.length) }, worker)).then(() => {
-        if (firstError) throw firstError;
+      Promise.all(Array.from({ length: Math.min(esConc, esbuildItems.length) }, eWorker)).then(() => {
+        if (eErr) throw eErr;
       }),
     );
+  }
+
+  if (restItems.length > 0) {
+    const envConc = Number(process.env.MINI_BUILD_JS_CONCURRENCY);
+    const concurrency = Number.isSafeInteger(envConc) && envConc > 0
+      ? envConc
+      : Math.max(2, Math.min(6, availableParallelism()));
+
+    const viteItems = hasVite && existsSync(VITE_WORKER_PATH) ? restItems.filter((x) => x.parsed.kind === "vite") : [];
+    const shellItems = hasVite && existsSync(VITE_WORKER_PATH) ? restItems.filter((x) => x.parsed.kind !== "vite") : restItems;
+
+    if (viteItems.length > 0) {
+      tasks.push(
+        runViteBatchInWorkers(root, viteItems, {
+          concurrency,
+          verbose,
+          onItemStart(pkg) {
+            active.add(pkg.relDir);
+            report();
+          },
+          onItemDone(pkg) {
+            active.delete(pkg.relDir);
+            completed++;
+            report();
+          },
+        }),
+      );
+    }
+    if (shellItems.length > 0) {
+      let idx = 0;
+      let firstError = null;
+      const worker = async () => {
+        while (!firstError) {
+          const i = idx++;
+          if (i >= shellItems.length) return;
+          const item = shellItems[i];
+          active.add(item.pkg.relDir);
+          report();
+          try {
+            await runOnePackage(root, item.pkg, item.parsed.script, verbose);
+            completed++;
+          } catch (err) {
+            firstError = firstError ?? err;
+          } finally {
+            active.delete(item.pkg.relDir);
+            report();
+          }
+        }
+      };
+      tasks.push(
+        Promise.all(Array.from({ length: Math.min(concurrency, shellItems.length) }, worker)).then(() => {
+          if (firstError) throw firstError;
+        }),
+      );
+    }
   }
   await Promise.all(tasks);
 }
@@ -646,13 +676,16 @@ export async function buildJs({
   const appsDir = join(root, "apps");
   const activeApps = pkgs.filter((p) => p.group === "apps" && existsSync(join(p.dir, "dist/manifest.json")));
 
+  const usePackCache = !force && runPack === packAll && process.env.MINI_NO_CACHE !== "1";
+  const packCacheDir = usePackCache ? join(getSharedCacheRoot(root), "js-pack-cache") : null;
   const nextPackInputs = new Map();
   const stalePackApps = [];
   for (const app of activeApps) {
     const manifest = JSON.parse(readFileSync(join(app.dir, "dist/manifest.json"), "utf8"));
     const distHash = outputHashes.get(app.relDir) ?? hashTree(join(app.dir, "dist"), root, new Set(), prevStats, nextStats, app.relDir, null, dirtyFlag);
     const listingHash = hashTree(join(app.dir, "listing"), root, new Set(), prevStats, nextStats, app.relDir, null, dirtyFlag) ?? "none";
-    const packInputHash = createHash("sha256").update(`${packerHash}\0${distHash}\0${listingHash}\0`).digest("hex");
+    const packLevel = process.env.MINI_PACK_LEVEL ?? "9";
+    const packInputHash = createHash("sha256").update(`${packerHash}\0${packLevel}\0${distHash}\0${listingHash}\0`).digest("hex");
     nextPackInputs.set(app.folder, { id: manifest.id, inputHash: packInputHash });
 
     const pkgPath = join(packagesDir, `${manifest.id}.minipkg`);
@@ -663,7 +696,18 @@ export async function buildJs({
       pkgSha = hashFileCached(pkgPath, toPosix(relative(root, pkgPath)), st, prevStats, nextStats, false, root, "", packagesDir, `${manifest.id}.minipkg`, dirtyFlag).sha;
     }
     const upToDate = !force && prev && prev.id === manifest.id && prev.inputHash === packInputHash && pkgSha !== null && prev.pkgSha256 === pkgSha;
-    if (!upToDate) stalePackApps.push(app.folder);
+    if (!upToDate) {
+      const cachedPkg = packCacheDir ? join(packCacheDir, `${manifest.id}-${packInputHash.slice(0, 24)}.minipkg`) : null;
+      if (cachedPkg && existsSync(cachedPkg)) {
+        try {
+          mkdirSync(packagesDir, { recursive: true });
+          rmSync(pkgPath, { force: true });
+          try { linkSync(cachedPkg, pkgPath); } catch { copyFileSync(cachedPkg, pkgPath); }
+          continue;
+        } catch {}
+      }
+      stalePackApps.push(app.folder);
+    }
   }
 
   const activeIds = new Set([...nextPackInputs.values()].map(({ id }) => id));
@@ -679,12 +723,26 @@ export async function buildJs({
     packed = res.packed.map((p) => p.name);
     const nextPacks = {};
     const prunedCatalogEntries = {};
+    const storePackDir = runPack === packAll && process.env.MINI_NO_CACHE !== "1" ? join(getSharedCacheRoot(root), "js-pack-cache") : null;
+    if (storePackDir) mkdirSync(storePackDir, { recursive: true });
     for (const [folder, info] of nextPackInputs) {
       const pkgPath = join(packagesDir, `${info.id}.minipkg`);
       if (existsSync(pkgPath)) {
         const st = lstatSync(pkgPath);
         const sha = hashFileCached(pkgPath, toPosix(relative(root, pkgPath)), st, {}, nextStats, false, root, "", packagesDir, `${info.id}.minipkg`).sha;
         nextPacks[folder] = { id: info.id, inputHash: info.inputHash, pkgSha256: sha };
+        if (storePackDir) {
+          const cachedPkg = join(storePackDir, `${info.id}-${info.inputHash.slice(0, 24)}.minipkg`);
+          if (!existsSync(cachedPkg)) {
+            const tmpPkg = `${cachedPkg}.${process.pid}.tmp`;
+            try {
+              try { linkSync(pkgPath, tmpPkg); } catch { copyFileSync(pkgPath, tmpPkg); }
+              renameSync(tmpPkg, cachedPkg);
+            } catch {
+              rmSync(tmpPkg, { force: true });
+            }
+          }
+        }
         const key = `${info.id}.minipkg:${sha}`;
         if (catalogCache[key]) prunedCatalogEntries[key] = catalogCache[key];
       }

@@ -110,7 +110,7 @@ export function useBoardRoom(host: BoardRoomHost): BoardRoomApi {
       setCanRetry(false);
       const gen = ++openGen.current;
       const h = hostRef.current;
-      if (!c) { h.setError("This version of Mini cannot open a shared canvas. Update Mini and try again."); return; }
+      if (!c) { h.setError("This version of Mini cannot open a shared board. Update Mini and try again."); return; }
       h.setError(null);
       const old = roomRef.current;
       // Withdraw the outgoing presentation while its presence callbacks still use the old room.

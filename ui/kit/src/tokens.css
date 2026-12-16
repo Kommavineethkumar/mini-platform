@@ -393,6 +393,9 @@ button, input, textarea, select {
 .btn.primary .kbd, .btn.danger .kbd{color:inherit;box-shadow:inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent)}
 .inp{height:var(--field-h);min-height:calc(var(--lh) * 1em + 6px);box-sizing:border-box;border:0;border-radius:var(--c-field-r, var(--r-md));background:var(--field);box-shadow:var(--c-field-sh, 0 0 0 .5px var(--hair3),inset 0 1px 1px rgba(0,0,0,.03));padding:0 10px;font-size:var(--field-fs);width:100%;color:var(--ink);letter-spacing:var(--track-body);transition:box-shadow var(--dur-fast) var(--ease)}
 .dark .inp{box-shadow:var(--c-field-sh, 0 0 0 1px var(--hair2),inset 0 1px 0 rgba(0,0,0,.25))}
+/* Below a 2x screen a half-pixel ring can lose an edge when the box sits on a half pixel (WebKit, so the Linux app):
+   there it is a whole pixel one step lighter, which reads the same weight. Dark mode already uses a whole pixel. */
+@media (max-resolution: 1.99dppx){.inp{box-shadow:var(--c-field-sh, 0 0 0 1px var(--hair2),inset 0 1px 1px rgba(0,0,0,.03))}}
 .inp::placeholder{color:var(--faint)}
 .lbl{font-size:var(--fs-sm);font-weight:600;color:var(--ink);display:block;margin-bottom:5px}
 .hint{font-size:var(--fs-sm);color:var(--muted);margin-top:4px}

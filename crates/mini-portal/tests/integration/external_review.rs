@@ -375,3 +375,25 @@ fn exact_completion_binds_the_visible_linked_review_without_fetching_the_provide
     assert_eq!(f.sim.reads(), reads);
     assert!(matches!(f.p.get(&path, &f.c.outsider).0, 403 | 404));
 }
+
+#[test]
+fn a_project_move_reports_review_sources_and_links_as_left_behind() {
+    let f = fx();
+    let link = f.link()["link"].clone();
+    let export = format!("/projects/{}/export", f.c.w.project);
+    let preview = f.p.ok(f.p.get(&export, &f.c.w.op));
+    let row = |what: &str| {
+        preview["excluded"].as_array().unwrap().iter().find(|e| e["what"] == what).cloned().unwrap_or_else(|| panic!("'{what}' is listed as left behind: {preview}"))
+    };
+    assert_eq!(row("External review sources")["count"], 1);
+    assert_eq!(row("Linked external reviews (links and their mirrored pull requests or issues)")["count"], 1);
+
+    // The bundle carries the review task as an ordinary task, and nothing of the source or the link.
+    let bundle = f.p.ok(f.p.post(&export, &f.c.w.op, json!({"artifactIds": []})));
+    assert_eq!(bundle["manifest"]["excluded"], preview["excluded"]);
+    let text = bundle.to_string();
+    for kept in [f.secret.as_str(), f.source.as_str(), link["id"].as_str().unwrap(), "PRIVATE-"] {
+        assert!(!text.contains(kept), "the bundle carries {kept}");
+    }
+    assert!(bundle["payload"]["tasks"].as_array().unwrap().iter().any(|t| t["id"] == link["taskId"]));
+}

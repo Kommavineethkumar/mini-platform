@@ -113,7 +113,7 @@ describe("the rows", () => {
   it("names Shift for drawing and resizing, and Shift does both", () => {
     const view = shortcutGroups({ tools: TOOL_ENTRIES, readOnly: false, comment: false }).at(-1);
     const shift = view?.rows.filter((r) => r.keys.includes(SHIFT)).map((r) => [r.label, r.hold]);
-    expect(shift).toEqual([["While drawing, a square or a straight line", true], ["While resizing, keep the proportions", true]]);
+    expect(shift).toEqual([["While drawing, keep a square or a straight line", true], ["While resizing, keep the proportions", true]]);
     const ctx = (tool: Ctx["tool"]): Ctx => ({ tool, selection: [], viewport: { x: 0, y: 0, zoom: 1 }, now: 0, readOnly: false, rectOf: () => undefined, within: () => [] });
     const down: Input = { type: "down", at: { x: 0, y: 0 }, screen: { x: 0, y: 0 }, hit: null, handle: null, shift: true, pan: false };
     let m = step({ kind: "idle" }, down, ctx("rect")).mode;
@@ -128,7 +128,7 @@ describe("the rows", () => {
   it("a view-only board lists no key that changes it", () => {
     const groups = shortcutGroups({ tools: TOOL_ENTRIES, readOnly: true, comment: true });
     expect(groups.map((g) => g.title)).toEqual(["Selection", "View"]);
-    expect(groups.flatMap((g) => g.rows.map((r) => r.label))).toEqual(["Select all", "Clear the selection", "Command menu", "Keyboard shortcuts", "Move around the board while dragging"]);
+    expect(groups.flatMap((g) => g.rows.map((r) => r.label))).toEqual(["Select all", "Clear the selection", "Command menu", "Keyboard shortcuts", "Drag to move around the board"]);
   });
 });
 

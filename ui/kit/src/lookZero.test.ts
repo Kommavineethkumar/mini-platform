@@ -82,6 +82,8 @@ const ADDED_RULES: readonly string[] = [
   ":is(button, a, [data-icon-host]):is(:hover, :focus-visible) .mini-icon-stack.is-still > .mini-app-icon{filter: brightness(1.08);}",
   ':root[data-motion="reduced"] :is(.mini-icon-stack, .mini-icon-layer){transition: none;animation: none;}',
   '@media (prefers-reduced-motion: reduce){:root:not([data-motion="full"]) :is(.mini-icon-stack, .mini-icon-layer){transition: none;animation: none;}}',
+  // Below a 2x screen the light text box ring is a whole pixel one step lighter: a half-pixel ring can lose an edge in WebKit.
+  "@media (max-resolution: 1.99dppx){.inp{box-shadow:0 0 0 1px var(--hair2),inset 0 1px 1px rgba(0,0,0,.03)}}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

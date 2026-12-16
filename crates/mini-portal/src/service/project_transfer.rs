@@ -596,6 +596,8 @@ fn collect(
     }
     let members = tx.scope_members(MemberScope::Project, &project.id)?.len();
     let doc_reviews = tx.dr_reviews_for_project(&project.id)?.len();
+    let review_sources = tx.review_sources(&project.id)?.len();
+    let review_links = tx.review_links(&project.id)?.len();
     let ex = |what: &str, count: Option<usize>, reason: &str| Excluded {
         what: what.into(),
         count,
@@ -616,6 +618,8 @@ fn collect(
         ex("Other projects, workspace and organization data", None, "Only the selected project moves."),
         ex("Decision reviews of work that does not move", Some(reviews_left), "A review only means something next to the work it reviewed."),
         ex("Document reviews (revisions, notes and replies)", Some(doc_reviews), "Each note is tied to the exact revision it was written on, so a review stays whole on the source portal."),
+        ex("External review sources", Some(review_sources), "A source's signing secret and provider access never travel; a project manager connects the scope again at the destination."),
+        ex("Linked external reviews (links and their mirrored pull requests or issues)", Some(review_links), "Each link and its read-only mirror stay with their source on the source portal; the review task travels as an ordinary task without the link."),
     ];
     let p = &project;
     let payload = Payload {

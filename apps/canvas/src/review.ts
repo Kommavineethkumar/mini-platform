@@ -5,14 +5,13 @@
 // Everything here is pure: what an Inspect edit may write, which frame holds a shape, and where comment markers sit.
 // Edits go through the canvas room like any other change, so they are undoable and everyone on the board sees them live.
 import { kindName } from "./kinds";
-import { KIND_NAME, MAX_TEXT, FILLS, hasField, type BoxShape, type Connector, type DocOp, type Doc, type Fill, type Line, type Shape, type ShapeId, type ShapeKind, type Tree, textOf } from "./model";
+import { MAX_TEXT, FILLS, hasField, type BoxShape, type Connector, type DocOp, type Doc, type Fill, type Line, type Shape, type ShapeId, type Tree, textOf } from "./model";
 import type { FrameTally, ThreadView } from "./feedback";
 
 /** The Canvas app's own Labs switch (manifest setting `labsReviewRound`, off by default; also in Settings › Labs). */
 export const LABS_REVIEW_ROUND = "labsReviewRound";
 export const reviewRoundOn = (settings: Record<string, unknown> | undefined): boolean => settings?.[LABS_REVIEW_ROUND] === true;
 
-export const KIND_LABEL: Record<ShapeKind, string> = KIND_NAME;
 export const FILL_LABEL: Record<Fill, string> = {
   neutral: "Neutral", accent: "Accent", ok: "Green", progress: "Blue", danger: "Red", private: "Purple", none: "None",
 };

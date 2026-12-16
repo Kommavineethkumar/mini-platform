@@ -159,4 +159,4 @@ export function capacity(count: number): { state: "ok" | "near" | "full"; max: n
   return { state: count >= max ? "full" : count >= Math.floor(max * 0.9) ? "near" : "ok", max };
 }
 /** What the app says when a change would not fit. One wording, wherever the change came from. */
-export const fullMessage = (max: number = ROOM_MAX) => `This canvas is full: it holds ${max} shapes and connectors. Delete some to add more.`;
+export const fullMessage = (max: number = ROOM_MAX) => `This board is full: it holds ${max} shapes and connectors. Delete some to add more.`;

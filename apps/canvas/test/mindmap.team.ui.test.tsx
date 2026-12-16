@@ -437,7 +437,7 @@ describe("two people editing one mind map at the same moment", () => {
         result, earlyAdded: announcedBeforeAck, oldNoticeCount, acceptedOps, undoOps, newNoticeCount, freshPasteOps,
         waiting, settledStatus, retiredBeforeReply, wireHash, recapLines: copiedLabels.length,
       }));
-      expect(waiting).toBe("Waiting for the shared canvas to confirm this paste.");
+      expect(waiting).toBe("Waiting for the shared board to confirm this paste.");
       if (retiredBeforeReply !== undefined) expect(retiredBeforeReply).toBe(true);
       if (result === "partial") expect(settledStatus).toContain(`Confirmed 50 of ${expectedOps} changes from this paste.`);
       else if (result === "refused" || result === "lost reply") expect(settledStatus).toContain("This mind map paste couldn’t be confirmed.");

@@ -62,7 +62,7 @@ export function describeBoard(b: Board): string {
 
 export function boardsWidget(boards: Board[], now = Date.now()): CanvasWidget {
   const used = boards.filter((b) => b.shapes > 0 || b.capped).sort((a, b) => (b.editedAt ?? 0) - (a.editedAt ?? 0));
-  if (!used.length) return { kind: "empty", title: "Canvas", updatedAt: now, private: true, empty: { text: "Nothing on the canvas yet. Draw a shape and it shows up here." }, glance: { text: "Empty", icon: "lay1" } };
+  if (!used.length) return { kind: "empty", title: "Canvas", updatedAt: now, private: true, empty: { text: "Nothing on the board yet. Draw a shape and it shows up here." }, glance: { text: "Empty", icon: "lay1" } };
   const total = used.reduce((n, b) => n + b.shapes, 0);
   const anyCapped = used.some((b) => b.capped);
   const items = used.slice(0, MAX_ROWS).map((b, i) => ({

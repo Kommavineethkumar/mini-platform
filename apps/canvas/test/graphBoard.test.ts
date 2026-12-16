@@ -196,7 +196,7 @@ describe("a graph onto the board", () => {
     const { target, minted } = onto(doc);
     const r = graphToBoard(graph, target);
     expect(r).toMatchObject({ ok: false, reason: "full", needed: 3, free: 2 });
-    expect(r.ok ? "" : r.message).toContain(`needs 3 shapes and the canvas has room for 2 (it holds ${full})`);
+    expect(r.ok ? "" : r.message).toContain(`needs 3 shapes and the board has room for 2 (it holds ${full})`);
     expect(minted()).toBe(0);
     // One fewer shape on the board and it fits exactly.
     const roomy = new Map(doc);

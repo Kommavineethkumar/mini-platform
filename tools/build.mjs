@@ -775,6 +775,25 @@ function hydrateFromSeed(profileTargetDir, seedDir) {
   return true;
 }
 
+/** Hydrate `<targetDir>/debug` from the shared cross-worktree zero-copy seed (~80ms, 0 extra bytes). */
+export function hydrateDebugTarget(root, targetDir, { headless = true } = {}) {
+  const cacheRoot = getCacheRoot(root);
+  const rustcInfo = getRustcInfo(root, cacheRoot);
+  const linker = detectFastLinkerEnv(root, rustcInfo);
+  const seedKey = computeSeedKey(root, { profileKey: "debug", headless, linkerLabel: linker.label, rustcVer: rustcInfo.rustcVer });
+  const seedDir = join(cacheRoot, "seeds", seedKey);
+  return hydrateFromSeed(join(targetDir, "debug"), seedDir);
+}
+
+/** Publish `<targetDir>/debug` as a shared zero-copy seed for other worktrees if missing or stale. */
+export function publishDebugTarget(root, targetDir, crateHashes, { headless = true } = {}) {
+  const cacheRoot = getCacheRoot(root);
+  const rustcInfo = getRustcInfo(root, cacheRoot);
+  const linker = detectFastLinkerEnv(root, rustcInfo);
+  const seedKey = computeSeedKey(root, { profileKey: "debug", headless, linkerLabel: linker.label, rustcVer: rustcInfo.rustcVer });
+  return publishSeed(cacheRoot, seedKey, "debug", headless, join(targetDir, "debug"), crateHashes, { force: false });
+}
+
 /** Publish a compact, incremental-free zero-copy seed so new worktrees hydrate in ~80ms at 0 extra physical bytes. */
 function publishSeed(cacheRoot, seedKey, profileKey, headless, profileTargetDir, crateHashes, { force = false } = {}) {
   const seedsRoot = join(cacheRoot, "seeds");
@@ -1086,6 +1105,9 @@ export async function runBuild(argv = process.argv.slice(2), root = REPO_ROOT) {
 
       // 2. Incremental JS workspace + app packing (imported after deps are installed)
       const jsStart = performance.now();
+      if (opts.mode !== "release-dist" && !process.env.MINI_PACK_LEVEL) {
+        process.env.MINI_PACK_LEVEL = "1";
+      }
       const cacheRootForJs = getCacheRoot(root);
       if (!opts.force) hydrateJsSeed(root, cacheRootForJs);
       reporter.spin("Checking JS workspace...");

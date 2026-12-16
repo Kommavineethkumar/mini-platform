@@ -235,7 +235,7 @@ describe("keyboard on cards", () => {
     await act(() => { card("First idea").blur(); });
     await focus(card("First idea"));
     expect(line()?.textContent).toBe(CARD_KEYS);
-    expect(CARD_KEYS).toBe("Arrow keys move between cards, V votes");
+    expect(CARD_KEYS).toBe("Arrow keys move between cards. V votes, E edits");
     await act(() => { document.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
     expect(line()).toBeNull();
   });

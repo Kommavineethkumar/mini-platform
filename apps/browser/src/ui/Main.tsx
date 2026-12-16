@@ -40,6 +40,7 @@ import { canPlace, type Owners } from "../core/ownership";
 import { IdentityChip } from "./IdentityChip";
 import { XraySection } from "./XraySection";
 import { AgentStorageSection } from "./AgentStorageSection";
+import { ForgetSite } from "./ClearData";
 import { AgentStorageView } from "./AgentStorageView";
 import { CutQuick } from "./CutQuick";
 import { historyFor, identityOf, labelOf, linkOfIntent, sameIdentity, type LinkPlan } from "../core/identity";
@@ -1878,9 +1879,11 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
           ))}
           <div class="muted" style={{ fontSize: textPx(11.5), paddingTop: "var(--sp-1)" }}>Mini asks again the next time this site wants it.</div>
           {/* Labs, Ask from where it asked: take back every answer for this site at once (browse.html#ask-where). */}
-          {askWhereOn.value && remembered.length > 1 && <Button size="sm" kind="ghost" label={`Forget every answer for ${host}`} onClick={() => forgetSiteAnswers(origin, tab.profile)}>Forget this site</Button>}
+          {askWhereOn.value && remembered.length > 1 && <Button size="sm" kind="ghost" label={`Forget every answer for ${host}`} onClick={() => forgetSiteAnswers(origin, tab.profile)}>Forget every answer</Button>}
         </div>
       )}
+      {/* PAR10: this site's cookies and site data in this tab's profile and engine, and its permission answers, after a confirm. */}
+      <ForgetSite tab={tab} engine={pages.value[tab.id]?.engine} />
       {/* Saved logins show only while Vault waits for the person's approval, when there is one to fill, or a problem to say; an
           empty list adds nothing. */}
       {native && ((listingLogins && !read) || !!logins?.length || (!!read && "problem" in read) || !!msg) && (

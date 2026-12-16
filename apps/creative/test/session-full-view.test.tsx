@@ -141,8 +141,8 @@ describe("Full view of the card on screen", () => {
     expect(d?.getAttribute("role")).toBe("dialog");
     expect(d?.querySelector(".focus-text")?.textContent).toBe("Hack week");
     expect(d?.querySelector(".focus-text")?.classList.contains("short")).toBe(true);
-    expect(d?.querySelector(".stage-label")?.textContent).toBe("Shown to everyone");
-    expect(d?.querySelector(".focus-meta")?.textContent).toBe("Lane: Ideas · Rico");
+    expect(d?.querySelector(".stage-label")?.textContent).toBe("On screen for everyone");
+    expect(d?.querySelector(".focus-meta")?.textContent).toBe("Ideas · Rico");
     await click(named(d as HTMLElement, "Close"));
     expect(dialog()).toBeNull();
   });

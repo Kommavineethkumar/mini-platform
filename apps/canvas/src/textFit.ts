@@ -6,7 +6,7 @@
 import { canvasTextMeasure } from "./exportImage";
 import { fitEase } from "./motion";
 import type { Pt } from "./tools";
-import { LINE, TEXT_SIZE, wrapLines } from "./textLayout";
+import { LINE, TEXT_SIZE, labelPad, wrapLines } from "./textLayout";
 import type { ShapeId } from "./model";
 
 /** The width of a piece of text at the board's text size. */
@@ -19,8 +19,8 @@ const TEXT_TAIL = 8;
 /** Whether typing into this kind of box grows it: only a sticky note and a text shape. */
 export const grows = (kind: string | undefined): kind is "sticky" | "text" => kind === "sticky" || kind === "text";
 
-/** How far a centred label sits in from the sides of its box, as render.ts draws it. */
-export const labelPad = (w: number): number => Math.min(12, w / 8);
+/** How far a centred label sits in from the sides of its box (textLayout.ts, shared with render.ts and the SVG export). */
+export { labelPad };
 
 /**
  * Where the editor's words go in a `w` by `h` box of `kind`, in board units: the side padding, the padding above the
