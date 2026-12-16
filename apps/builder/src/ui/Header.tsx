@@ -94,16 +94,16 @@ function AppName({ name, onRename }: { name: string; onRename: (name: string) =>
   const [editing, setEditing] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   // Enter (or Escape) closes the field, and a browser may then send blur as well: only the first close counts.
-  const open = useRef(false);
+  const editState = useRef<"closed" | "editing" | "restore">("closed");
   useEffect(() => {
     if (!editing) return;
-    open.current = true;
+    editState.current = "editing";
     field.current?.focus();
     field.current?.select();
   }, [editing]);
-  const close = (keep: boolean) => {
-    if (!open.current) return;
-    open.current = false;
+  const close = (keep: boolean, fromKey = false) => {
+    if (editState.current !== "editing") return;
+    editState.current = fromKey ? "restore" : "closed";
     const next = field.current?.value.trim() ?? "";
     setEditing(false);
     if (keep && next && next !== name) onRename(next);
@@ -112,14 +112,20 @@ function AppName({ name, onRename }: { name: string; onRename: (name: string) =>
     return (
       <input ref={field} class="inp bd-work-name bd-work-name-in" aria-label="App name" defaultValue={name} maxLength={MAX_NAME}
         onKeyDown={(e) => {
-          if (e.key === "Enter") { e.preventDefault(); close(true); }
-          else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(false); }
+          if (e.key === "Enter") { e.preventDefault(); close(true, true); }
+          else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(false, true); }
         }}
         onBlur={() => close(true)} />
     );
   }
   return (
-    <button type="button" class="bd-work-name ell" aria-label="App name" title={`Rename ${name}`} onClick={() => setEditing(true)}>
+    <button type="button" ref={(button) => {
+      // Only the keyboard close owns focus. A click or Tab away keeps its own destination.
+      if (button && editState.current === "restore") {
+        editState.current = "closed";
+        button.focus({ preventScroll: true });
+      }
+    }} class="bd-work-name ell" aria-label="App name" title={`Rename ${name}`} onClick={() => setEditing(true)}>
       {name}
     </button>
   );

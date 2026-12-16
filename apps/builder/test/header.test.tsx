@@ -110,6 +110,7 @@ describe("Working screen header", () => {
       field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
     expect(control("App name")?.textContent?.trim()).toBe("Score");
+    expect(document.activeElement).toBe(control("App name"));
 
     await act(async () => { control("App name")?.click(); });
     field = head()?.querySelector<HTMLInputElement>('input[aria-label="App name"]');
@@ -119,6 +120,22 @@ describe("Working screen header", () => {
       field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     });
     expect(control("App name")?.textContent?.trim()).toBe("Score");
+    expect(document.activeElement).toBe(control("App name"));
+  });
+  it("keeps the name on blur without taking focus from where the person went", async () => {
+    await mount();
+    await act(async () => { control("App name")?.click(); });
+    const field = head()?.querySelector<HTMLInputElement>('input[aria-label="App name"]');
+    const chat = root.querySelector<HTMLTextAreaElement>(".bd-thread-composer textarea");
+    expect(field).toBeTruthy();
+    expect(chat).toBeTruthy();
+    await act(async () => {
+      if (!field) return;
+      field.value = "Agenda board";
+      chat?.focus();
+    });
+    expect(control("App name")?.textContent?.trim()).toBe("Agenda board");
+    expect(document.activeElement).toBe(chat);
   });
 });
 
