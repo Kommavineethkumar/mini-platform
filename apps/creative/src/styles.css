@@ -134,6 +134,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .start-now .start-go-words > span.swap { animation: creative-fade var(--dur-fast) var(--ease); }
 @media (prefers-reduced-motion: reduce) { .creative-app .start-now .start-go-words > span.swap { transition: none; animation: none; } }
 :root[data-motion="reduced"] .creative-app .start-now .start-go-words > span.swap { transition: none; animation: none; }
+/* When a running session ends, the start section (with Start again) eases in; the recap below stays as it was. */
+.creative-app .start.start-in { animation: creative-in var(--dur-enter) var(--ease) both; }
+/* The time left changes its minutes with a quiet cross-fade, once a minute at most. */
+.creative-app .session-time-tick { animation: creative-fade var(--dur-base) var(--ease); }
+@media (prefers-reduced-motion: reduce) { .creative-app .start.start-in, .creative-app .session-time-tick { transition: none; animation: none; } }
+:root[data-motion="reduced"] .creative-app .start.start-in, :root[data-motion="reduced"] .creative-app .session-time-tick { transition: none; animation: none; }
 /* A scheduled session's time left, under the live bar: the words lead, a slim line echoes them and shrinks with the
    time. Under two minutes both take the warning ink and the words say so; at the end only "Time is up" stays, still. */
 .creative-app .session-time { flex: none; display: flex; flex-direction: column; gap: var(--sp-05); margin: var(--sp-1) var(--sp-3) 0; font-size: var(--fs-sm); color: var(--muted); }

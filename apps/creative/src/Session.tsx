@@ -613,9 +613,13 @@ function SessionTime({ starts, ends }: { starts: number; ends: number }) {
   const firstTone = useRef<string | null>(v.tone);
   if (firstTone.current !== null && firstTone.current !== v.tone) firstTone.current = null;
   const say = firstTone.current === null;
+  // The minutes cross-fade quietly when they change (once a minute at most), never on the first render.
+  const firstText = useRef<string | null>(v.text);
+  if (firstText.current !== null && firstText.current !== v.text) firstText.current = null;
+  const ticked = firstText.current === null;
   return (
     <div class="session-time" data-tone={v.tone} title={`Planned to end at ${at}`}>
-      <span class="session-time-text">{v.tone !== "ok" && <Icon name="clock" size={12} />}{v.text}</span>
+      <span class="session-time-text">{v.tone !== "ok" && <Icon name="clock" size={12} />}<span key={v.text} class={ticked ? "session-time-tick" : undefined}>{v.text}</span></span>
       {v.tone !== "up" && (
         <span class="session-time-line" aria-hidden="true"><span style={{ transform: `scaleX(${v.share})` }} /></span>
       )}
@@ -630,6 +634,9 @@ function LiveHeader({ live, opening, onPeople, onStart }: { live: LiveSession; o
   // labels share one slot (the unseen one is ::after), so the button keeps its width, and the new one fades in.
   const [starting, setStarting] = useState(false);
   const swapped = useRef(false);
+  // The start section eases in when a running session ends here, not when the page opens on an ended one.
+  const lastPhase = useRef<string | null>(null);
+  const eased = useRef(false);
   const begin = () => {
     if (starting) return;
     swapped.current = true;
@@ -637,6 +644,9 @@ function LiveHeader({ live, opening, onPeople, onStart }: { live: LiveSession; o
     void Promise.resolve(onStart()).finally(() => setStarting(false));
   };
   if (!snap) return null;
+  if (snap.phase === "live") eased.current = false;
+  else if (lastPhase.current === "live" && snap.phase === "ended") eased.current = true;
+  lastPhase.current = snap.phase;
   const running = snap.phase === "live" && snap.state !== null;
   return (
     <>
@@ -646,7 +656,7 @@ function LiveHeader({ live, opening, onPeople, onStart }: { live: LiveSession; o
       )}
       {/* After the end, someone who cannot start again already reads that in the bar's ended row. */}
       {snap.phase !== "live" && (snap.phase === "idle" || snap.canStart) && (
-        <section class="start" aria-label="Start the session">
+        <section class={eased.current ? "start start-in" : "start"} aria-label="Start the session">
           <div>
             <strong>{snap.phase === "ended" ? "This session has ended." : "This session has not started."}</strong>
             <span class="muted">
