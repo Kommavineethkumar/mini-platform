@@ -782,7 +782,7 @@ it.each([
   try {
     await act(() => { pages.value = { ...previous, [id]: { ...previous[id], wvId: "fixture-only" } }; });
     await call("toolbar.item", { id: "site" });
-    expect(list).toHaveBeenCalledExactlyOnceWith({ site: "login-fixture.invalid" });
+    await vi.waitFor(() => expect(list).toHaveBeenCalledExactlyOnceWith({ site: "login-fixture.invalid" }));
     await vi.waitFor(() => expect(popup()?.querySelector('[role="alert"]')?.textContent).toBe(notice));
     expect(must(popup()).textContent).not.toContain("No saved login");
     expect(fill).not.toHaveBeenCalled();
@@ -791,12 +791,46 @@ it.each([
     await dismiss();
     expect(popup()).toBeNull();
     await call("toolbar.item", { id: "site" });
-    expect(list).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(2));
     await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
     expect(must(popup()).textContent).not.toContain("Saved logins");
     expect(popup()?.querySelector('[role="alert"]')).toBeNull();
     expect(fill).not.toHaveBeenCalled();
   } finally { await dismiss(); list.mockRestore(); fill.mockRestore(); pages.value = previous; }
+});
+
+it("Site information says it waits while Vault asks to list (CR SEC2), and asks nothing when Vault's status says it is empty", async () => {
+  const { pages } = await import("../pages");
+  await call("toolbar.commit", { text: "https://login-fixture.invalid/", row: null, alt: false, meta: false });
+  const id = must(tabs.value.activeId);
+  const previous = pages.peek();
+  let listed: (v: { id: string; title: string }[]) => void = () => {};
+  const status = vi.spyOn(mini.vault, "status").mockResolvedValue({ locked: false, count: 1 });
+  const list = vi.spyOn(mini.vault, "list").mockReturnValueOnce(new Promise((r) => { listed = r; }));
+  const popup = () => document.querySelector('[role="menu"][aria-label="Site information"]');
+  const waiting = () => popup()?.querySelector('[role="status"][aria-live="polite"]')?.textContent;
+  const dismiss = () => act(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  try {
+    await act(() => { pages.value = { ...previous, [id]: { ...previous[id], wvId: "fixture-only" } }; });
+    await call("toolbar.item", { id: "site" });
+    await vi.waitFor(() => expect(waiting()).toBe("Looking in Vault. Waiting for your approval…"));
+    await act(async () => { listed([]); await new Promise((r) => setTimeout(r, 30)); });
+    expect(must(popup()).textContent).not.toContain("Saved logins");
+
+    // A denied list is said plainly.
+    await dismiss();
+    list.mockRejectedValueOnce(Object.assign(new Error("The request was denied."), { code: "request_denied" }));
+    await call("toolbar.item", { id: "site" });
+    await vi.waitFor(() => expect(popup()?.querySelector('[role="alert"]')?.textContent).toBe("The request to use Vault was declined, so Vault didn’t share saved logins."));
+
+    // An empty (or locked) vault is not listed: nobody is asked.
+    await dismiss();
+    status.mockResolvedValue({ locked: false, count: 0 });
+    await call("toolbar.item", { id: "site" });
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(must(popup()).textContent).not.toContain("Saved logins");
+  } finally { await dismiss(); list.mockRestore(); status.mockRestore(); pages.value = previous; }
 });
 
 it.each(["held Escape", "legacy composing Escape"] as const)("keeps Peek open after closing Find and receiving %s", async key => {

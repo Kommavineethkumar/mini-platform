@@ -24,6 +24,7 @@ import { wv, type AnchorArgs } from "../webview";
 import { mini } from "../mini";
 import { useOcclusion } from "../tabActions";
 import { signedInThrough } from "../signIns";
+import { VAULT_LOOKING, VAULT_WAITING, vaultGlance, vaultRefusal } from "../core/loginOffer";
 
 /** "Sam's task is waiting for you" line for a prompt an agent run handed to the person. */
 const waitingLine = (p: { waiting?: { label: string } }) => (p.waiting ? <span class="muted"> · {p.waiting.label} is waiting for your answer</span> : null);
@@ -462,13 +463,23 @@ export function AuthDialog({ prompt }: { prompt: AuthPrompt }) {
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [vaultWait, setVaultWait] = useState(false);
+  const [vaultLooking, setVaultLooking] = useState(false);
   const host = bareHost(prompt.host);
   const from = authFromFor(prompt.requestId);
   const fromLines = from ? authFromLines(from) : [];
   useOcclusion(true, "auth");
+  // Vault asks the person before it lists this site's logins and can wait up to 120 s (CR SEC2): say so meanwhile; typing stays
+  // open. An empty or locked vault (its status is never asked) is not listed. A declined or unanswered list is said plainly.
   useEffect(() => {
     let live = true;
-    mini.vault.list({ site: host }).then((arr) => { if (live) setLogins(arr.map((i) => ({ id: String(i.id), title: String(i.title ?? host), username: i.username ? String(i.username) : undefined }))); }).catch(() => {});
+    void vaultGlance(mini.vault).then((glance) => {
+      if (!live || glance !== "listable") return;
+      setVaultLooking(true);
+      return mini.vault.list({ site: host })
+        .then((arr) => { if (live) setLogins(arr.map((i) => ({ id: String(i.id), title: String(i.title ?? host), username: i.username ? String(i.username) : undefined }))); })
+        .catch((e) => { const said = vaultRefusal(e, "list"); if (live && said) setMsg(`${said} Type the password instead.`); })
+        .finally(() => { if (live) setVaultLooking(false); });
+    });
     return () => { live = false; };
   }, [host]);
   const send = async (cancel: boolean) => {
@@ -482,7 +493,11 @@ export function AuthDialog({ prompt }: { prompt: AuthPrompt }) {
   const useLogin = async (l: Login) => {
     setBusy(true); setMsg(null); setVaultWait(true);
     try { await mini.cap("vault", "fill", { webviewId: prompt.wvId, itemId: l.id, requestId: prompt.requestId, host: authHost(prompt.host) }); settlePrompt(prompt.requestId, "signed in from the vault"); if (!prompt.isProxy) signedInThrough(prompt.tabId, host); }
-    catch (e) { setBusy(false); setVaultWait(false); if (l.username) setUser(l.username); setMsg(`Mini couldn't sign in with “${l.title}” here (${(e as Error).message}). Type the password instead.`); }
+    catch (e) {
+      setBusy(false); setVaultWait(false); if (l.username) setUser(l.username);
+      const said = vaultRefusal(e, "fill");
+      setMsg(said ? `${said} Type the password instead.` : `Mini couldn't sign in with “${l.title}” here (${(e as Error).message}). Type the password instead.`);
+    }
   };
   const what = prompt.isProxy ? `the network proxy at ${originLabel(host)}` : originLabel(host);
   const sub = prompt.realm ? `${prompt.isProxy ? "The proxy" : "The site"} calls this “${prompt.realm}”.` : `${prompt.isProxy ? "The proxy" : "The site"} asks for a user name and password.`;
@@ -499,7 +514,7 @@ export function AuthDialog({ prompt }: { prompt: AuthPrompt }) {
       <Field label="User name" value={user} onInput={setUser} autoFocus onEnter={() => user && void send(false)} />
       <Field label="Password" type="password" value={pass} onInput={setPass} onEnter={() => user && void send(false)} hint="Sent only to this site. The Browser doesn't keep it." />
       {/* Vault asks the person to approve this use and waits for the answer: say so while it does. */}
-      <div role="status" aria-live="polite">{vaultWait && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-15)" }}>Waiting for your approval…</div>}</div>
+      <div role="status" aria-live="polite">{(vaultWait || vaultLooking) && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-15)" }}>{vaultWait ? VAULT_WAITING : VAULT_LOOKING}</div>}</div>
       {msg && <div role="status" style={{ fontSize: "var(--fs-sm)", color: "var(--danger-ink)", marginTop: "var(--sp-15)" }}>{msg}</div>}
     </Dialog>
   );

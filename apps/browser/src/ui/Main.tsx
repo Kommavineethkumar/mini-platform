@@ -89,6 +89,7 @@ import { crashedAgain } from "../core/pageFailure";
 import { blockedTabs, blockFor } from "../orgPolicy";
 import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
 import { LoginOfferChip, LoginOfferPanel } from "./LoginOffer";
+import { VAULT_LOOKING, VAULT_WAITING, vaultGlance, vaultRefusal } from "../core/loginOffer";
 import { loginOffer } from "../loginOffer";
 import { RegionLasso } from "./RegionLasso";
 import { startRegionLasso } from "../regionLasso";
@@ -1747,6 +1748,7 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
   const [storageOpen, setStorageOpen] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [fillingLogin, setFillingLogin] = useState(false);
+  const [listingLogins, setListingLogins] = useState(false);
   // Only this tab's view id: other tabs' page events must not re-render the panel.
   const wvId = useComputed(() => pages.value[tab.id]?.wvId).value;
   // X-ray (Labs) compares whole loads of the same page for "What your cut changed" (ui/XrayCutSaved.tsx).
@@ -1760,11 +1762,19 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
     if (!native) return;
     let live = true;
     setLoginRead(undefined);
-    mini.vault.list({ site: host }).then((arr) => {
-      if (live) setLoginRead({ host, rows: arr.map(i => ({ id: String(i.id), title: String(i.title ?? i.name ?? host), username: i.username ? String(i.username) : undefined })) });
-    }).catch((e: MiniApiError) => {
-      if (live) setLoginRead({ host, problem: e?.code === "capability_not_granted" ? "Browser can’t access saved logins."
-        : "Couldn’t check saved logins. Reopen Site information to try again." });
+    setListingLogins(false);
+    // Vault asks the person before each list and waits up to 120 s (CR SEC2). Its status is never asked: when the vault is empty
+    // or locked (which lists as empty), nobody is asked and nothing shows. An older host without status just lists.
+    void vaultGlance(mini.vault).then((glance) => {
+      if (!live) return;
+      if (glance !== "listable") { setLoginRead({ host, rows: [] }); return; }
+      setListingLogins(true);
+      return mini.vault.list({ site: host }).then((arr) => {
+        if (live) setLoginRead({ host, rows: arr.map(i => ({ id: String(i.id), title: String(i.title ?? i.name ?? host), username: i.username ? String(i.username) : undefined })) });
+      }).catch((e: MiniApiError) => {
+        if (live) setLoginRead({ host, problem: e?.code === "capability_not_granted" ? "Browser can’t access saved logins."
+          : vaultRefusal(e, "list") ?? "Couldn’t check saved logins. Reopen Site information to try again." });
+      }).finally(() => { if (live) setListingLogins(false); });
     });
     return () => { live = false; };
   }, [host, native]);
@@ -1774,7 +1784,7 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
     if (fillingLogin) return;
     // Vault asks the person to approve each fill and waits for the answer: say so while it does.
     setFillingLogin(true); setMsg(null);
-    try { await mini.vault.fill({ webviewId: wv, itemId: id }); signedInThrough(tab.id, host); mini.ui.toast("Login filled"); onClose(); } catch (e) { setMsg((e as Error).message); setFillingLogin(false); }
+    try { await mini.vault.fill({ webviewId: wv, itemId: id }); signedInThrough(tab.id, host); mini.ui.toast("Login filled"); onClose(); } catch (e) { setMsg(vaultRefusal(e, "fill") ?? ((e as Error)?.message || "Couldn’t fill the login.")); setFillingLogin(false); }
   };
   const status = sec === "secure" ? "Connection is secure" : sec === "insecure" ? "Connection is not secure" : sec === "local" ? "Local address on this device" : "Built-in page";
   if (storageOpen) return <AgentStorageView tab={tab} onClose={() => setStorageOpen(false)} />;
@@ -1808,13 +1818,14 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
           {askWhereOn.value && remembered.length > 1 && <Button size="sm" kind="ghost" label={`Forget every answer for ${host}`} onClick={() => forgetSiteAnswers(origin, tab.profile)}>Forget this site</Button>}
         </div>
       )}
-      {/* Saved logins show only when there is one to fill, or a problem to say; an empty list adds nothing. */}
-      {native && (!!logins?.length || (!!read && "problem" in read) || !!msg) && (
+      {/* Saved logins show only while Vault waits for the person's approval, when there is one to fill, or a problem to say; an
+          empty list adds nothing. */}
+      {native && ((listingLogins && !read) || !!logins?.length || (!!read && "problem" in read) || !!msg) && (
         <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-2) 0 var(--sp-15)" }}>
           <div class="sec-title">Saved logins</div>
           {read && "problem" in read && <div role="alert" style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>{read.problem}</div>}
           {logins?.map((l) => <MenuItem key={l.id} icon="key" sub={l.username} disabled={fillingLogin} onClick={() => void fill(l.id)}>{l.title}</MenuItem>)}
-          <div role="status" aria-live="polite">{fillingLogin && <div class="muted" style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: "var(--fs-sm)" }}>Waiting for your approval…</div>}</div>
+          <div role="status" aria-live="polite">{(fillingLogin || (listingLogins && !read)) && <div class="muted" style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: "var(--fs-sm)" }}>{fillingLogin ? VAULT_WAITING : VAULT_LOOKING}</div>}</div>
           {msg && <div style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>{msg}</div>}
         </div>
       )}

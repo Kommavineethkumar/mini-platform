@@ -7,11 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const list = vi.fn();
 const fill = vi.fn();
+const status = vi.fn();
 const toast = vi.fn();
 const pages = signal<Record<string, { wvId?: string }>>({ t1: { wvId: "wv1" } });
 const dismissLoginOffer = vi.fn();
 const release = vi.fn();
-vi.mock("../mini", () => ({ mini: { vault: { list, fill }, ui: { toast } } }));
+vi.mock("../mini", () => ({ mini: { vault: { list, fill, status }, ui: { toast } } }));
 vi.mock("../pages", () => ({ pages }));
 vi.mock("../loginOffer", () => ({ dismissLoginOffer, holdLoginOffer: () => release }));
 vi.mock("../shell", () => ({ occlude: () => () => {} }));
@@ -22,7 +23,7 @@ const offer = { tabId: "t1", url: "https://northwind.example/login", host: "nort
 let root: HTMLDivElement;
 const settle = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const button = (name: string) => [...document.body.querySelectorAll<HTMLElement>("button,[role=menuitem]")].find((b) => b.textContent?.includes(name));
-beforeEach(() => { root = document.createElement("div"); document.body.append(root); list.mockReset(); fill.mockReset(); toast.mockReset(); dismissLoginOffer.mockReset(); release.mockReset(); });
+beforeEach(() => { root = document.createElement("div"); document.body.append(root); list.mockReset(); fill.mockReset(); status.mockReset(); toast.mockReset(); dismissLoginOffer.mockReset(); release.mockReset(); });
 afterEach(() => { render(null, root); root.remove(); });
 
 describe("saved-login offer (BRW-31)", () => {
@@ -158,5 +159,57 @@ describe("saved-login offer (BRW-31)", () => {
     expect(dismissLoginOffer).toHaveBeenCalled();
     render(null, root);
     expect(release).toHaveBeenCalled();
+  });
+});
+
+describe("Vault asks the person each time (CR SEC2)", () => {
+  const alert = () => document.body.querySelector("[role=alert]")?.textContent;
+  const open = async () => { await act(async () => { render(h(LoginOfferPanel, { offer, x: 0, y: 0, onClose: vi.fn() }), root); }); await settle(); };
+
+  it("asks nobody when Vault's status says it is empty or locked", async () => {
+    status.mockResolvedValueOnce({ locked: false, count: 0 });
+    await open();
+    expect(list).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("No saved login for northwind.example");
+    render(null, root);
+    status.mockResolvedValueOnce({ locked: true, count: 0 });
+    await open();
+    expect(list).not.toHaveBeenCalled();
+    expect(alert()).toBe("Vault is locked. Unlock it in Vault to use a saved login.");
+    expect(document.body.textContent).not.toContain("No saved login");
+    expect(button("Retry saved logins")).toBeUndefined();
+  });
+
+  it("a declined list says so plainly; one nobody answered in time can be asked again", async () => {
+    status.mockResolvedValue({ locked: false, count: 2 });
+    list.mockRejectedValueOnce(Object.assign(new Error("The request was denied."), { code: "request_denied" }));
+    await open();
+    expect(alert()).toBe("The request to use Vault was declined, so Vault didn’t share saved logins.");
+    expect(button("Retry saved logins")).toBeUndefined();
+    render(null, root);
+    list.mockRejectedValueOnce(Object.assign(new Error("Nobody answered the request in time."), { code: "request_expired" }));
+    list.mockResolvedValueOnce([{ id: "v1", title: "Northwind" }]);
+    await open();
+    expect(alert()).toBe("Nobody answered Vault’s request in time, so Vault didn’t share saved logins.");
+    await act(async () => { button("Retry saved logins")?.click(); });
+    await settle();
+    expect(button("Northwind")).toBeDefined();
+    expect(alert()).toBeUndefined();
+  });
+
+  it("a fill for another site (forbidden) or a declined fill keeps the list open and says why, filling nothing", async () => {
+    list.mockResolvedValue([{ id: "v1", title: "Northwind" }]);
+    fill.mockRejectedValueOnce(Object.assign(new Error("This login is saved for harbour.example, not for the page that is open."), { code: "forbidden" }));
+    fill.mockRejectedValueOnce(Object.assign(new Error("The request was denied."), { code: "request_denied" }));
+    await open();
+    await act(async () => { button("Northwind")?.click(); });
+    await settle();
+    expect(alert()).toBe("This login is saved for harbour.example, not for the page that is open.");
+    await act(async () => { button("Northwind")?.click(); });
+    await settle();
+    expect(alert()).toBe("The request to use Vault was declined, so the login wasn’t filled.");
+    expect(document.body.querySelector("[role=status]")?.textContent).toBe("");
+    expect(toast).not.toHaveBeenCalled();
+    expect(button("Northwind")).toBeDefined();
   });
 });
