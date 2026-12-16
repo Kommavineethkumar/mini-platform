@@ -242,6 +242,26 @@ describe("2 · Composer: slash commands and templates", () => {
     expect(send.mock.calls[1]![0]).toContain("dark mode");
   });
 
+  it("/fill typed in the box is sent as the full fill prompt with the typed details, in the current mode and not as a command", async () => {
+    const { c } = await setup();
+    await show(c);
+    const send = vi.spyOn(c, "send").mockResolvedValue(true);
+    const modeBefore = c.state.interactionMode;
+    await type(input(), "/fill my company is Acme");
+    await key(input(), "Enter");
+    await settle();
+    expect(send).toHaveBeenCalledTimes(1);
+    const [text, opts] = send.mock.calls[0]!;
+    expect(opts).toEqual({ literal: true });
+    expect(text.startsWith("Fill in the empty boxes of a form")).toBe(true);
+    expect(text).toContain("Also use the details I typed at the end");
+    expect(text.trimEnd().endsWith("my company is Acme")).toBe(true);
+    expect(text).toContain("Never press Submit");
+    expect(text).not.toMatch(/\$[@0-9{]|undefined/);
+    expect(c.state.interactionMode).toBe(modeBefore);
+    expect(input().value).toBe("");
+  });
+
   it("/pin pins text to the chat and /export copies the chat as Markdown", async () => {
     const { c } = await setup();
     await seed(c, chat(), [run("r1")]);
@@ -530,7 +550,7 @@ describe("5 · Command palette and shortcuts", () => {
     const box = dlg.querySelector<HTMLInputElement>("input")!;
     expect(document.activeElement).toBe(box);
     const labels = () => [...dlg.querySelectorAll('[role="option"]')].map((o) => o.querySelector(".t")!.textContent);
-    expect(labels()).toEqual(expect.arrayContaining(["New chat", "Open Tasks", "Switch to Plan", "Keyboard shortcuts", "Use model: Deep", "Template: /bug-hunt"]));
+    expect(labels()).toEqual(expect.arrayContaining(["New chat", "Open Tasks", "Switch to Plan", "Keyboard shortcuts", "Use model: Deep", "Template: /bug-hunt", "Template: /fill"]));
     await type(box, "switch plan");
     expect(labels()).toEqual(["Switch to Plan"]);
     expect(box.getAttribute("aria-activedescendant")).toBe(dlg.querySelector('[role="option"]')!.id);
@@ -632,6 +652,11 @@ describe("5 · Command palette and shortcuts", () => {
     await click(root.querySelector(".ag-palette-item"));
     await settle();
     expect(input().value).toBe("/bug-hunt ");
+    await act(() => c.togglePalette(true));
+    await type(root.querySelector<HTMLInputElement>(".ag-palette-input")!, "/fill");
+    await click(root.querySelector(".ag-palette-item"));
+    await settle();
+    expect(input().value.trimEnd().endsWith("/fill")).toBe(true);
   });
 
   it("lists what applies now: Stop only while a run is going, chat commands only in a chat", async () => {
