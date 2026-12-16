@@ -1,10 +1,65 @@
 // The sessions of this workspace or project, and the form that starts a new one.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, Icon, IconButton, Select, Spinner, type CollabRoomState } from "@mini/kit";
-import { filterSessions, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type Opening, type SessionInfo } from "./model";
+import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, Icon, IconButton, rovingNext, Spinner, useFieldId, type CollabRoomState } from "@mini/kit";
+import { filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type Opening, type SessionInfo } from "./model";
 import { explain, ME, type Room } from "./rooms";
 
-const KIND_OPTIONS = KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }));
+const KIND_ITEMS = KINDS.map((k) => ({ value: k }));
+/** Where this device remembers the kind the person last chose for a new session. */
+export const KIND_KEY = "mini.creative.newKind";
+
+function rememberedKind(): Kind {
+  try {
+    const saved = localStorage.getItem(KIND_KEY);
+    if (isKind(saved)) return saved;
+  } catch { /* storage is off: the default does the work */ }
+  return "brainstorm";
+}
+
+function rememberKind(kind: Kind) {
+  try { localStorage.setItem(KIND_KEY, kind); } catch { /* storage is off: the choice lasts this visit */ }
+}
+
+/** The four kinds as one row of choices, each with its icon and word; arrow keys move the choice (one Tab stop), and the
+ *  chosen kind says what it is for underneath. A pointer choice hands the keyboard back to the title. */
+function KindChoice({ value, onChange, back }: { value: Kind; onChange: (k: Kind) => void; back: () => void }) {
+  const group = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState<{ x: number; y: number; w: number; h: number }>();
+  const [ready, setReady] = useState(false);
+  const hintId = useFieldId("kind-hint");
+  useLayoutEffect(() => {
+    const on = group.current?.querySelector<HTMLElement>('[aria-checked="true"]');
+    if (!on || on.offsetWidth === 0) { setBox(undefined); return; }
+    setBox({ x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight });
+  }, [value]);
+  // The indicator takes its first place without moving; only later choices slide it.
+  useEffect(() => { if (box && !ready) { const r = requestAnimationFrame(() => setReady(true)); return () => cancelAnimationFrame(r); } }, [box, ready]);
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const key = e.key === "ArrowDown" ? "ArrowRight" : e.key === "ArrowUp" ? "ArrowLeft" : e.key;
+    const next = rovingNext(KIND_ITEMS, value, key);
+    if (!next) return;
+    e.preventDefault();
+    onChange(next.value);
+    group.current?.querySelector<HTMLElement>(`[data-kind="${next.value}"]`)?.focus();
+  };
+  return (
+    <div class="kind-pick">
+      <div ref={group} role="radiogroup" aria-label="Kind of session" aria-describedby={hintId}
+        class={`kind-seg ${value}${box ? " measured" : ""}${ready ? " ready" : ""}`} onKeyDown={onKeyDown}>
+        {box && <span class="kind-thumb" aria-hidden="true" style={{ width: box.w, height: box.h, transform: `translate(${box.x}px, ${box.y}px)` }} />}
+        {KINDS.map((k) => (
+          <button key={k} type="button" role="radio" data-kind={k} aria-checked={k === value} tabIndex={k === value ? 0 : -1}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => { onChange(k); if (e.detail > 0) back(); }}>
+            <Icon name={KIND_ICON[k]} size={14} />{KIND_LABEL[k]}
+          </button>
+        ))}
+      </div>
+      <p id={hintId} class="kind-pick-hint">{KIND_HINT[value]}</p>
+    </div>
+  );
+}
 /** A long list shows this many rows a section until the person asks for the rest. */
 const ROW_CAP = 8;
 /** A search that leaves at most this many rows shows them all, whatever the cap. */
@@ -40,7 +95,8 @@ export interface HomeProps {
 
 export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps) {
   const [title, setTitle] = useState("");
-  const [kind, setKind] = useState<Kind>("brainstorm");
+  const [kind, setKind] = useState<Kind>(rememberedKind);
+  const chooseKind = (k: Kind) => { setKind(k); rememberKind(k); };
   const pending = useRef<{ room: Room<SessionInfo> }>();
   const [startingRoom, setStartingRoom] = useState<Room<SessionInfo>>();
   const busy = !!room && room === startingRoom;
@@ -191,8 +247,8 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
       ) : (
         <form ref={form} class="new" onSubmit={(e) => { e.preventDefault(); void start(); }}>
           <Field label="New session" value={title} onInput={(v) => setTitle(v.slice(0, LIMITS.title))} placeholder="What is it about?" />
-          <Select label="Kind" value={kind} options={KIND_OPTIONS} onChange={setKind} />
           <Button kind="primary" icon="plus" type="submit" disabled={busy || title.trim() === ""}>{busy ? "Starting…" : "Open session"}</Button>
+          <KindChoice value={kind} onChange={chooseKind} back={() => form.current?.querySelector<HTMLInputElement>("input")?.focus()} />
         </form>
       ))}
 

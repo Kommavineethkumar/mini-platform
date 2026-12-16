@@ -32,6 +32,21 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app.home { overflow-y: auto; }
 .creative-app .new { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-25); margin: var(--sp-3); padding: var(--sp-3); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
 .creative-app .new > :first-child { flex: 1 1 220px; min-width: 0; }
+/* The kind of a new session: one row of four choices under the title, a sliding indicator behind the chosen one, its one-line hint below. */
+.creative-app .kind-pick { flex: 1 1 100%; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.creative-app .kind-seg { position: relative; display: inline-flex; flex-wrap: wrap; align-self: flex-start; max-width: 100%; padding: 2px; gap: 2px; border-radius: var(--c-seg-r, var(--r-md)); background: var(--c-seg-c, var(--fill2)); isolation: isolate; }
+.creative-app .kind-seg > button { position: relative; z-index: 1; min-height: var(--seg-h); padding: 0 10px; border: 0; border-radius: var(--c-thumb-r, var(--r-sm)); display: inline-flex; align-items: center; gap: 5px; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: 500; white-space: nowrap; cursor: pointer; transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.creative-app .kind-seg > button:hover { color: var(--ink); }
+.creative-app .kind-seg > button[aria-checked="true"] { color: var(--ink); }
+.creative-app .kind-seg > button[aria-checked="true"] svg { color: var(--k-ink); }
+.creative-app .kind-seg > button:focus-visible { outline-offset: -1px; }
+.creative-app .kind-seg:not(.measured) > button[aria-checked="true"] { background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); }
+.creative-app .kind-thumb { position: absolute; z-index: 0; top: 0; left: 0; border-radius: var(--c-thumb-r, var(--r-sm)); background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); pointer-events: none; }
+.creative-app .kind-seg.ready .kind-thumb { transition: transform 160ms var(--ease, ease-out); }
+.creative-app .kind-pick-hint { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+@media (forced-colors: active) { .creative-app .kind-seg { border: 1px solid ButtonText; } .creative-app .kind-seg > button[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
+@media (prefers-reduced-motion: reduce) { .creative-app .kind-seg.ready .kind-thumb { transition: none; } }
+:root[data-motion="reduced"] .creative-app .kind-seg.ready .kind-thumb { transition: none; }
 .creative-app .sessions { margin: var(--sp-1) var(--sp-3) var(--sp-3); }
 .creative-app .sessions h2 { margin: var(--sp-2) 0 var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .creative-app .sessions ul { display: flex; flex-direction: column; gap: var(--sp-15); }
