@@ -155,6 +155,9 @@ export function topItems(calc: CalcResult | null, links: readonly QuicklinkMatch
   return out;
 }
 
+/** A row's second line is code (an action or view id, a path, a link) when it is one unbroken token with a dot, slash, colon or
+ * underscore in it, and is set in the mono face. Words (an app's name, a description, a hint) stay in the UI face. */
+export const subIsCode = (sub: string): boolean => !/\s/.test(sub) && /[./:_]/.test(sub);
 export const crossItems = (hits: readonly CrossHit[]): PaletteItem[] => hits.map((h) => ({ id: h.id, kind: h.kind, title: h.title, sub: h.sub, icon: CROSS_ICON[h.kind], data: h }));
 
 /** Rows that do something with the typed text: save it as a note, add it to the board. Only for apps that are installed. */
@@ -1623,7 +1626,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         <ItemMark it={cur} size={34} radius={10} />
         <div style={{ minWidth: 0 }}>
           <div style={{ fontWeight: "var(--fw-semibold)", fontSize: textPx(13.5) }}>{cur.title}</div>
-          <div class="mono muted" style={{ fontSize: textPx(11.5), overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cur.sub}</div>
+          <div class={subIsCode(cur.sub ?? "") ? "mono muted" : "muted"} style={{ fontSize: textPx(11.5), overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cur.sub}</div>
         </div>
       </div>
       {cur.kind === "action" && (() => {
@@ -1991,7 +1994,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                       {themeRow
                         ? <span class={`pal-reel-swatch${swatch ? "" : " mini"}`} aria-hidden="true">{(swatch ?? []).map((c, i) => <i key={i} style={{ background: c }} />)}</span>
                         : <ItemMark it={it} size={28} lead />}
-                      <span class="tl">{themeRow && <span class="pal-reel-owner">{themeRow.inUse ? `${themeRow.owner} · In use` : themeRow.owner}</span>}{card && <span class="pal-reel-owner"><AppIcon src={api.iconUrl(card.appId)} size={11} fallback={CROSS_ICON[card.kind]} />{reelOwner(card, actions)}</span>}<span class="a" title={longTip(it.title)}>{it.title}</span>{it.sub && <span class="b" title={longTip(it.sub, 40)}>{it.sub}</span>}
+                      <span class="tl">{themeRow && <span class="pal-reel-owner">{themeRow.inUse ? `${themeRow.owner} · In use` : themeRow.owner}</span>}{card && <span class="pal-reel-owner"><AppIcon src={api.iconUrl(card.appId)} size={11} fallback={CROSS_ICON[card.kind]} />{reelOwner(card, actions)}</span>}<span class="a" title={longTip(it.title)}>{it.title}</span>{it.sub && <span class={subIsCode(it.sub) ? "b code" : "b"} title={longTip(it.sub, 40)}>{it.sub}</span>}
                         {call && <span class="pal-call" id={descId} aria-hidden="true">{call}</span>}
                         {!call && descId && preview && <span class="sr-only" id={descId}>Preview: {preview.label}. Nothing changes until you press Return.</span>}
                         {!call && descId && !preview && appPreview && <span class="sr-only" id={descId}>Preview: {appPreview.filled.text}.{paneShownLine ? ` ${paneShownLine}` : ""} Nothing runs until you press Return.</span>}
