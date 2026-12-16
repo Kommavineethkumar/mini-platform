@@ -41,10 +41,16 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `GET /health` · `GET /ready` | Unauthenticated process liveness and database write readiness. `/ready` returns `{ok: true}` on success or `503` with `{ok: false}` if the write probe cannot complete within one second. A full database queue returns `429 rate_limited` with `detail.code: "database_busy"` and `Retry-After`. |
 | `POST /auth/register` | `{token, user, invite}` (`invite` = the accepted invite result, or null) |
 | `POST /auth/login` | `{token, user, device}` |
+| `GET /me/two-step` | `{enabled, pending, recoveryCodesLeft, available}` |
+| `POST /me/two-step/setup` | `{secret, otpauthUri, digits, period, algorithm}` (the only time the secret is returned) |
+| `POST /me/two-step/confirm` · `POST /me/two-step/recovery-codes` | `{ok: true, recoveryCodes}` (the only time they are returned) |
+| `POST /me/two-step/disable` | `{ok: true}` |
+| `POST /me/devices/{id}/revoke` | `{ok: true, device, sessionsRevoked}` |
+| `POST /orgs/{o}/members/{user}/reset-code` | `{code, expiresAt, email, twoStepOn}` (the only time the code is returned) |
 | `POST /auth/verify-password` | `{valid}` (`true` only for the caller's own password) |
 | `POST /me/password` · `POST /me/sessions/revoke-others` | `{ok: true, sessionsRevoked}` (how many other sessions were signed out) |
 | `POST /auth/logout`, `DELETE` on workspaces/projects/templates | `{ok: true}` |
-| `GET /me` | `{user, orgs:[…]}` (tree as in HOST_API contexts); `GET /me/devices` → `{devices}` |
+| `GET /me` | `{user, orgs:[…]}` (tree as in HOST_API contexts); `GET /me/devices` → `{devices, current}` (`current` = the id of the device this session belongs to, or null) |
 | `GET /orgs` · `GET/POST/PATCH /orgs/{o}` | `{orgs}` · `{org}` (`{id, slug, name, logoSvg, color, createdAt, createdBy, role}`) |
 | `GET /orgs/{o}/members` · `GET/PATCH/DELETE …/members/{u}` · `POST …/offboard` · `POST …/restore` | `{members, nextCursor?}` · `{member}` |
 | `GET /orgs/{o}/people?q=&cursor=&limit=` | `{people, nextCursor}` (§ Company structure) |
@@ -159,10 +165,13 @@ On upload: verify zip structure, manifest schema, path safety, size limits, sha2
 
 Auth and me
 * `POST /auth/register {email, name, password, inviteToken?}` → `{token, user}` (first user becomes operator)
-* `POST /auth/login {email, password, device?:{name, os, miniVersion}}` → `{token, user, device}`
+* `POST /auth/login {email, password, device?:{name, os, miniVersion}, code?}` → `{token, user, device}`. `code` is the second step for an account with two-step sign-in (§ Two-step sign-in and reset codes).
+* `POST /auth/recover {email, code, password}` (no token) → `{ok: true}`. Redeems a one-time reset code issued at the server console (`mini portal recover-account <email>`) or by an org admin (`POST /orgs/{org}/members/{user}/reset-code`): sets the new password, signs out every session of the account and turns two-step sign-in off, in one transaction. `401` for a wrong, used or expired code. It has its own attempt budget, so wrong codes never lock ordinary sign-in.
 * `POST /auth/verify-password {password}` (bearer token required) → `{valid: true|false}`. Answers whether `password` is the signed-in account's password, and nothing else. It creates no device or token and writes no audit row, and the password is never logged. A wrong password counts against the account's `login` failure budget (the same counter as `POST /auth/login`, so the two cannot be used to guess faster than one); a right one clears it. `400` when `password` is missing, `401` without a good token, `403 device_pending` for a pending device, `429` + `Retry-After` when the account or the client address is limited.
 * `POST /auth/logout`, `GET /me` → `{user, orgs:[{id,name,role, workspaces:[{id,name,role, projects:[…]}]}]}`
-* `GET /me/devices`
+* `GET /me/devices` → `{devices, current}`
+* `POST /me/devices/{id}/revoke` (bearer token required, no body) → `{ok: true, device, sessionsRevoked}`. The caller signs one of their own devices out: the device becomes `revoked`, its tokens are deleted (its live streams end), and it has to sign in again as a new device. The password does not change. Audit `device.revoke` (`detail: {userId, tokensRevoked, by: "self"}`). `400 invalid_input`, `detail.code: "current_device"` for the device that is asking (use `POST /auth/logout`); `404` for a device that is not the caller's, the same as one that does not exist; `401` without a good token; `403 device_pending` for a pending device.
+* `GET /me/two-step`, `POST /me/two-step/setup`, `POST /me/two-step/confirm`, `POST /me/two-step/disable`, `POST /me/two-step/recovery-codes`: § Two-step sign-in and reset codes.
 * `POST /me/password {currentPassword, newPassword}` (bearer token required) → `{ok: true, sessionsRevoked}`. The signed-in person replaces their own local password. `newPassword` follows the same rule as `POST /auth/register` (at least 8 characters, at most 256 bytes) and must differ from the current one. On success every other session of the account is signed out (their tokens are deleted, as `POST /auth/recover` does, and their live streams end); the session that made the call stays signed in, and `sessionsRevoked` counts the others. The new hash, the revocation and the audit row `auth.password_changed` (`detail: {sessionsRevoked}`) are one transaction, in which the caller's session and the stored password are checked again. Neither password is logged or audited. Refusals change nothing:
   * `403 forbidden`, `detail: {code: "wrong_password", field: "currentPassword"}` when `currentPassword` is not the account's password. It is `403`, not `401`, because the session is good: a client must not treat it as signed out. It counts against the account's `login` failure budget (the same counter as `POST /auth/login` and `POST /auth/verify-password`); a success clears it.
   * `400 invalid_input` for a `newPassword` that is too short or too long (the same body as `register`), for one equal to the current password (`detail.code: "same_password"`), for a missing field, and for an account with no local password, such as one that signs in through an identity provider (`detail.code: "no_local_password"`).
@@ -428,6 +437,49 @@ A token created by `POST /auth/login` with a `device` is bound to that device. W
 | `revoked` | `401 unauthenticated` (revoking also deletes the device's tokens) |
 
 An administrator approving the device (`POST /orgs/{org}/devices/{id}/approve`) unlocks tokens it already holds, with no new sign-in. A pending device cannot approve devices, its own included. Tokens without a device (plain `session` tokens, as the Portal web app uses) are not device-bound and are not affected.
+
+## Two-step sign-in and reset codes
+
+A person can add a second step to signing in with their local password: a 6-digit code from an authenticator app (TOTP, RFC 6238, HMAC-SHA-1, 30-second steps). Accounts that sign in through an identity provider have no local password and set this up there (`GET /me/two-step` answers `available: false`).
+
+**The rules.**
+
+* **Window.** A code is accepted for the step the server's clock is in and one step either side, so a phone up to 30 seconds out still signs in.
+* **No replay.** The account remembers the newest step it accepted. That step and every older one is refused afterwards, also inside the window. The code that confirmed the setup is used up too.
+* **One budget.** A wrong code at sign-in, and a wrong password or code on any `/me/two-step` write, counts against the account's `login` failure budget, the same counter as `POST /auth/login`, `POST /auth/verify-password` and `POST /me/password`. Being asked for the code (`two_step_required`) is not a failure and does not clear earlier ones. The `/me/two-step` writes are also charged to the client address's `login` bucket.
+* **The secret.** It is returned once, by `setup`, and by nothing afterwards. It is never written to the audit log or the server log. It is stored in the portal's database as it is (the server has to compute codes from it), not encrypted: the database file needs the same care as before.
+* **Recovery codes.** Ten codes of 16 letters and digits (`ABCD-EFGH-JKLM-NPQR`), returned once and stored only as SHA-256 hashes. Each works once, wherever a code is asked for.
+* **Never locked out.** A person who lost their authenticator signs in with a recovery code. A person who lost both asks the portal's operator (`mini portal recover-account <email>`) or an admin of their organisation (`reset-code` below) for a one-time reset code; redeeming it (`POST /auth/recover`) sets a new password and turns two-step sign-in off in the same transaction, so the new password alone signs in. A secret that was set up and never confirmed asks for nothing at sign-in. `crates/mini-portal/tests/two_step.rs` walks every state the routes can leave an account in and signs in from each.
+
+**Signing in.** `POST /auth/login` with the right password for an account that has two-step sign-in on:
+
+* without `code`: `401 unauthenticated`, `detail: {code: "two_step_required", field: "code"}`. No session is created. The client asks for the code and sends the same request again with it.
+* with a wrong, used or out-of-window `code`: `401 unauthenticated`, `detail: {code: "two_step_invalid", field: "code"}`.
+* with a good `code` (an app code, spaces allowed, or a recovery code, any case, with or without dashes): `{token, user, device}`. The code is checked and used up in the transaction that creates the session, so one code makes one session. Audit `auth.login` carries `detail.twoStep: "app" | "recovery_code"`.
+
+A wrong password answers as before and says nothing about two-step sign-in.
+
+**Routes** (bearer token required; `401` without a good one, including a session that ended while the request was in flight; `403 device_pending` for a pending device; `429 rate_limited` + `Retry-After` when the account's failure budget or the address bucket is spent):
+
+* `GET /me/two-step` → `{enabled, pending, recoveryCodesLeft, available}`. `pending`: a secret was set up and not confirmed yet.
+* `POST /me/two-step/setup {password}` → `{secret, otpauthUri, digits: 6, period: 30, algorithm: "SHA1"}`. `secret` is Base32, for typing into the app; `otpauthUri` is the same as an `otpauth://totp/…` address. Nothing is on yet. Asking again replaces the unconfirmed secret. `403`, `detail.code: "wrong_password"`; `409 conflict`, `detail.code: "two_step_on"` when it is already on; `400`, `detail.code: "no_local_password"`.
+* `POST /me/two-step/confirm {code}` → `{ok: true, recoveryCodes: [10 strings]}`. Two-step sign-in is on from here. Audit `auth.two_step_on`. `403`, `detail.code: "two_step_invalid"` for a wrong code (nothing changes); `409`, `detail.code: "two_step_not_started"` without a pending setup. The caller's other sessions stay signed in.
+* `POST /me/two-step/disable {password, code}` → `{ok: true}`. The secret and the recovery codes are deleted; the password alone signs in. Audit `auth.two_step_off` (`detail: {by: "self", recoveryCodeUsed}`). `403` `wrong_password` or `two_step_invalid` (nothing changes); `409`, `detail.code: "two_step_off"` when it is not on.
+* `POST /me/two-step/recovery-codes {password, code}` → `{ok: true, recoveryCodes}`. A new set replaces the old one. Audit `auth.two_step_recovery_codes`. Refusals as for `disable`.
+
+**A member's reset code.** `POST /orgs/{org}/members/{user}/reset-code` (org admin or owner, no body) → `{code, expiresAt, email, twoStepOn}`. It issues the same one-time code as the server console: 25 symbols, valid 15 minutes, stored only as a hash, replacing any earlier code for that account. The admin checks who is asking, as the operator does; the portal cannot. No password is ever shown or returned: the member chooses a new one when they redeem the code with `POST /auth/recover`. Until then nothing about their account changes: the password they have, their sessions and their two-step sign-in keep working, so a code that is never used or expires leaves the account as it was. Audit `auth.recovery_issued` in the org (`actor` = the admin, `target` = the member, `detail: {channel: "org_admin"}`; the console writes `channel: "server_console"`), then `auth.recovery_completed` (`detail: {sessionsRevoked, twoStepTurnedOff}`) when it is redeemed. The code is in neither.
+
+It is refused, and nothing is stored, for:
+
+* someone who is not a current member of `{org}`, the same `404 "Member not found."` as an unknown id, so it cannot be used on another organisation's member or to find out who exists;
+* a caller who is not an admin of `{org}` (`403`, or `404` when they are not in that organisation at all);
+* the caller's own account (`400`, `detail.code: "own_account"`);
+* the portal's operator (`403`, `detail.code: "operator_account"`);
+* an owner, unless an owner or the operator asks (`403`, `detail.code: "owner_account"`);
+* a member who also belongs to another organisation, unless the operator asks (`403`, `detail.code: "other_org_member"`): the code opens the whole account, and the other organisation did not agree to that;
+* an account with no local password (`400`, `detail.code: "no_local_password"`).
+
+**Apps.** The host refuses every method on `/me/two-step…`, `/me/devices/{id}/revoke`, `/me/password` and `/me/sessions/revoke-others` to every app and agent with `portal.api` (`403`, `detail.reason: "portal_account_route"`): a person changes their own sign-in in Settings, under Accounts. `/orgs/{org}/members/{user}/reset-code` is refused the same way to every app except Mini's own Portal app installed from Mini, where an admin manages members; an agent acting through that app is refused too (`portal::app_blocked_for`, `crates/mini-host/tests/security.rs`).
 
 ## Org events (live sync)
 

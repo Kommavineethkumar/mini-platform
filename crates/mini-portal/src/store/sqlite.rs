@@ -12,6 +12,7 @@ mod p59_escalation;
 mod workspace_access;
 mod project_access_request;
 mod webhook_inbox;
+mod two_step;
 
 use super::{Backend, BatchJobOut, CountTable, DirtyInfo, OrgTaskQuery, PacketReservation, PacketRevision, PreparedPacket, PlaybookRef, PlaybookRow, PlaybookSuccessor, PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, RolloutPromotionOutcome, Tx, WalkthroughShareReceipt};
 use crate::events::{MembershipDelta, StreamScopes};
@@ -1537,6 +1538,8 @@ CREATE INDEX IF NOT EXISTS collab_entries_tomb
   ON collab_entries(org_id, scope_kind, scope_id, app_id, room, at) WHERE tomb = 1;
 CREATE INDEX IF NOT EXISTS users_name_compact ON users(REPLACE(name, ' ', ''));
 "# },
+    // Two-step sign-in: one authenticator secret per account and its one-time recovery codes (`crate::two_step`).
+    Migration { name: "two_step_sign_in", hooks: &[], sql: two_step::SCHEMA },
 ];
 
 fn perf_collab_and_mentions_columns(c: &Connection) -> MiniResult<()> {
