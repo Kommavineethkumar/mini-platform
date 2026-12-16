@@ -137,7 +137,8 @@ export function App() {
     renderRename(draft);
   };
   const [bells, setBells] = useState<Set<string>>(new Set());
-  const [agent, setAgent] = useState<boolean | null>(null);
+  const [{ listed: agent, checked: agentCatalogueChecked }, setAgentCatalogue] =
+    useState<{ listed: boolean | null; checked: boolean | null }>({ listed: null, checked: null });
   const agentRef = useRef(agent);
   agentRef.current = agent;
   // The pill next to a selection depends on the Agent being there; show or hide it when the probe answers.
@@ -1071,7 +1072,14 @@ export function App() {
       ready = true;
       await update(initialList);
     })();
-    mini.actions.list().then((l) => setAgent(l.some((a: any) => a.appId === AGENT_APP))).catch(() => setAgent(null));
+    mini.actions.list().then((l) => {
+      if (dead) return;
+      const listed = l.some((a) => a.appId === AGENT_APP);
+      // This is the current action list, not an app installation or permission check.
+      const checked = Array.isArray(l) && l.every((a) => typeof a?.appId === "string" && a.appId.length > 0 &&
+        typeof a.id === "string" && a.id.length > 0);
+      setAgentCatalogue({ listed, checked });
+    }).catch(() => { if (!dead) setAgentCatalogue({ listed: null, checked: false }); });
     const offTheme = mini.on("theme", (t) => live.current.forEach((s) => { s.setTheme(t === "dark"); }));
     // A theme pack arrives as tokens on the root's style (sdk `pack`), not as a theme change: follow it, then repaint.
     const followPack = () => { if (followPackGround(document.documentElement.style)) live.current.forEach((s) => { s.refreshTheme(); }); };
@@ -1530,7 +1538,9 @@ export function App() {
       )}
 
       {menu && (
-        <TerminalMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} selected={!!selectionRef.current.trim()} agentMissing={agent === false} sk={sk}
+        <TerminalMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} selected={!!selectionRef.current.trim()}
+          agentNote={agentCatalogueChecked === false ? "Couldn’t check the action list" :
+            agentCatalogueChecked && agent === false ? "Agent actions aren’t listed here" : undefined} sk={sk}
           copy={doCopy} paste={doPaste} openCall={copyCall && selCall ? openSelectedCall : undefined}
           find={() => { setMenu(null); openFind(); }}
           ask={() => { setMenu(null); askAgent(); }}
@@ -1588,7 +1598,7 @@ function ProfileMenu({ x, y, profiles, onClose, open, manage }: {
 
 /** The right-click menu over a pane: the everyday rows first, the rest behind More… (which starts folded on every open). */
 function TerminalMenu(p: {
-  x: number; y: number; onClose: () => void; selected: boolean; agentMissing: boolean; sk: (sc: Shortcut) => string;
+  x: number; y: number; onClose: () => void; selected: boolean; agentNote?: string; sk: (sc: Shortcut) => string;
   copy: () => void; paste: () => void; find: () => void; ask: () => void; saveSnippet: () => void; openCall?: () => void;
   clear: () => void; history: () => void; snippets: () => void; splitRight: () => void; splitDown: () => void; exportOutput: () => void;
   closePane?: () => void;
@@ -1602,7 +1612,7 @@ function TerminalMenu(p: {
       <MenuItem icon="doc" onClick={p.paste} shortcut={OS === "mac" ? "⌘V" : "Ctrl+Shift+V"}>Paste</MenuItem>
       <MenuItem icon="search" onClick={p.find} shortcut={`${MOD}F`}>Find…</MenuItem>
       {p.selected && <>
-        <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentMissing ? "Agent app not installed" : undefined}>Ask the agent</MenuItem>
+        <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>Ask the agent</MenuItem>
         <MenuItem icon="plus" onClick={p.saveSnippet}>Save selection as snippet…</MenuItem>
       </>}
       {p.openCall && <MenuItem icon="term" onClick={p.openCall} sub="Nothing runs until you confirm there">Open in Mini's bar</MenuItem>}

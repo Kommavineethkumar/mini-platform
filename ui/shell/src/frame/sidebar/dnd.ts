@@ -418,15 +418,19 @@ function clearPaneDrag() {
   if (dragging.value?.startsWith(APP_DRAG)) dragging.value = null;
 }
 
+let paneDragActive = false;
+
 /**
  * A press on an app icon: once the pointer has moved `PANE_DRAG_THRESHOLD` px and left the sidebar it is a pane drag;
  * releasing on a slot places the app there. A plain click is left alone (the button's own `onClick` opens the app).
  */
 export function beginPaneDrag(e: PointerEvent, src: { appId: string; viewId?: string; params?: unknown; title: string }) {
-  if (e.button !== 0) return;
-  const sx = e.clientX, sy = e.clientY;
+  if (e.button !== 0 || paneDragActive) return;
+  paneDragActive = true;
+  const sx = e.clientX, sy = e.clientY, pointerId = e.pointerId;
   let moved = false;
   const move = (ev: PointerEvent) => {
+    if (ev.pointerId !== pointerId) return;
     if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < PANE_DRAG_THRESHOLD) return;
     moved = true;
     // Still inside the sidebar: nothing to show yet, unless the Pair lab finds another app's icon under the pointer.
@@ -436,12 +440,16 @@ export function beginPaneDrag(e: PointerEvent, src: { appId: string; viewId?: st
     externalPaneDrag.value = { ...src, x: ev.clientX, y: ev.clientY };
     externalPaneHover.value = slotUnder(ev.clientX, ev.clientY);
   };
-  const finish = (drop: boolean) => {
+  const finish = (release?: PointerEvent) => {
+    paneDragActive = false;
     window.removeEventListener("pointermove", move, true);
     window.removeEventListener("pointerup", up, true);
     window.removeEventListener("pointercancel", cancel, true);
     window.removeEventListener("keydown", key, true);
+    window.removeEventListener("blur", blur);
     const d = externalPaneDrag.value, k = externalPaneHover.value, pairWith = pairTarget.value;
+    // The workspace may have moved under a stationary pointer. Hit-test before clearing the drop zones.
+    const drop = release && d && k && slotUnder(release.clientX, release.clientY) === k;
     clearPaneDrag();
     pairTarget.value = null;
     if (!moved) return;
@@ -449,16 +457,20 @@ export function beginPaneDrag(e: PointerEvent, src: { appId: string; viewId?: st
     const eat = (ev: Event) => { ev.stopPropagation(); ev.preventDefault(); };
     window.addEventListener("click", eat, { capture: true, once: true });
     setTimeout(() => window.removeEventListener("click", eat, true), 0);
-    if (drop && d && k) placeExternal(d, k);
-    else if (drop && pairWith && labPair.value) pairApps(src.appId, pairWith);
+    if (drop) placeExternal(d, k);
+    // The last hover may no longer be under the pointer at the actual drop.
+    else if (release && pairWith && labPair.value && release.clientX <= sidebarRight() - 12
+      && appButtonUnder(release.clientX, release.clientY) === pairWith) pairApps(src.appId, pairWith);
   };
-  const up = () => finish(true);
-  const cancel = () => finish(false);
-  const key = (ev: KeyboardEvent) => { if (ev.key === "Escape") { ev.stopPropagation(); finish(false); } };
+  const up = (ev: PointerEvent) => { if (ev.pointerId === pointerId) finish(ev); };
+  const cancel = (ev: PointerEvent) => { if (ev.pointerId === pointerId) finish(); };
+  const blur = () => finish();
+  const key = (ev: KeyboardEvent) => { if (ev.key === "Escape") { ev.stopPropagation(); finish(); } };
   window.addEventListener("pointermove", move, true);
   window.addEventListener("pointerup", up, true);
   window.addEventListener("pointercancel", cancel, true);
   window.addEventListener("keydown", key, true);
+  window.addEventListener("blur", blur);
 }
 
 // A row's HTML5 drag, once it is over the workspace.

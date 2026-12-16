@@ -59,12 +59,19 @@ const twoCards = () => [
   { id: "v:c1:amy", value: { t: "vote", card: "c1", by: { id: "amy", name: "Amy" }, at: 3 } },
 ];
 
-function fakeRoom(entries: unknown[]) {
+type FixtureEntry = { id: string; value: unknown; pending?: boolean };
+function fakeRoom(entries: FixtureEntry[]) {
+  const watch = new Set<() => void>();
   return {
     scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by },
     status: "ready", readOnly: false,
-    entries: () => entries, arrangement: () => ({}), presence: () => [], subscribe: () => () => {},
-    get: () => undefined, close: vi.fn(),
+    entries: () => [...entries], arrangement: () => ({}), presence: () => [],
+    subscribe(event: string, cb: () => void) {
+      if (event === "change") watch.add(cb);
+      return () => { watch.delete(cb); };
+    },
+    change: () => { for (const cb of watch) cb(); },
+    get: (id: string) => entries.find(entry => entry.id === id), close: vi.fn(),
     patch: vi.fn(async () => {}), batch: vi.fn(async () => {}), update: vi.fn(async () => {}),
   };
 }
@@ -77,7 +84,7 @@ afterEach(async () => {
   for (const n of document.body.querySelectorAll("[role=menu]")) n.remove();
 });
 
-async function open(entries: unknown[] = twoCards()) {
+async function open(entries: FixtureEntry[] = twoCards()) {
   const room = fakeRoom(entries);
   fx.room = room;
   await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
@@ -153,6 +160,51 @@ it("offers to put a card on screen to the host of a running session", async () =
   expect(items().map((i) => i.textContent?.trim())).toEqual(["Show to everyone", "Edit", "Move to Shortlist", "Move to Decided", "Delete"]);
 });
 
+it("does not label a pending edit to the spotlighted card as what everyone sees", async () => {
+  const live = hosting();
+  fx.snap = { ...live, state: { ...(live.state as Record<string, unknown>), spotlight: "c2" } };
+  const entries = twoCards();
+  const room = await open(entries.map(row => row.id === "c2"
+    ? { ...row, pending: true, value: { ...row.value, text: "Pending customer day edit" } } : row));
+  expect(card("Pending customer day edit")).toBeTruthy();
+  const stage = root.querySelector("section.stage");
+  expect(stage?.getAttribute("aria-label")).toBe("Spotlight update pending");
+  expect(stage?.textContent).toContain("This edit is waiting for confirmation.");
+  expect(stage?.textContent).not.toContain("Pending customer day edit");
+  expect(named(stage ?? root, "Take off screen")).toBeTruthy();
+  expect(room.patch).not.toHaveBeenCalled();
+});
+
+it("shows the confirmed spotlight lane after a move settles without a new entry event", async () => {
+  const live = hosting();
+  fx.snap = { ...live, state: { ...(live.state as Record<string, unknown>), spotlight: "c2" } };
+  const [first] = twoCards();
+  if (!first) throw new Error("Expected the confirmed spotlight card");
+  const entries: FixtureEntry[] = twoCards();
+  const room = await open(entries);
+  let confirm: (() => void) | undefined;
+  room.patch.mockImplementationOnce(() => new Promise<void>(resolve => {
+    const moved = { ...first, pending: true, value: { ...first.value, lane: "shortlist" } };
+    entries[0] = moved;
+    room.change();
+    confirm = () => {
+      entries[0] = { ...moved, pending: false };
+      resolve(); // normal merged acknowledgement: it does not emit another entry event
+    };
+  }));
+  await click(named(cardOf("Customer day"), "More for Customer day"));
+  await click(item("Move to Shortlist"));
+  expect(root.querySelector('[aria-label="Spotlight update pending"]')).not.toBeNull();
+  expect(room.patch).toHaveBeenCalledTimes(1);
+  const settle = confirm;
+  if (!settle) throw new Error("Expected exactly one pending move");
+  await act(async () => { settle(); });
+  await vi.waitFor(() => expect(root.querySelector('[aria-label="On screen for everyone"]')?.textContent)
+    .toContain("On screen · Shortlist · Rico"));
+  expect(root.querySelector('[aria-label="Spotlight update pending"]')).toBeNull();
+  expect(room.patch).toHaveBeenCalledTimes(1);
+});
+
 it("draws an empty lane as its title and its add field", async () => {
   await open();
   const shortlist = lane("Shortlist");
@@ -171,4 +223,34 @@ it("has nothing to sort or copy on an empty board", async () => {
   expect(readout).toBe("Brainstorm");
   await click(named(header(), "More"));
   expect(items().map((i) => i.textContent?.trim())).toEqual(["Show people"]);
+});
+
+it("keeps a draft but cannot silently undo another person's card edit", async () => {
+  const entries = twoCards();
+  const room = await open(entries);
+  await click(named(cardOf("Customer day"), "More for Customer day"));
+  await click(item("Edit"));
+  const input = root.querySelector<HTMLInputElement>('input[aria-label="Card text"]');
+  if (!input?.form) throw new Error("Missing edit form");
+  const form = input.form;
+  await act(() => { input.value = "Local draft"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  const incoming = twoCards();
+  incoming[0].value.text = "Peer revision";
+  entries[0] = incoming[0];
+  await act(() => room.change());
+  await act(() => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  expect(room.patch).not.toHaveBeenCalled();
+  expect(named(root, "Save")?.hasAttribute("disabled")).toBe(true);
+  expect(root.querySelector(".card-edit [role=alert]")?.textContent).toContain("Peer revision");
+  expect(root.querySelector<HTMLInputElement>(".card-edit input")?.value).toBe("Local draft");
+  await click(named(root, "Cancel"));
+  await click(named(cardOf("Peer revision"), "More for Peer revision"));
+  await click(item("Edit"));
+  const next = root.querySelector<HTMLInputElement>(".card-edit input");
+  if (!next) throw new Error("Missing reopened editor");
+  expect(next.value).toBe("Peer revision");
+  await act(() => { next.value = "Agreed revision"; next.dispatchEvent(new Event("input", { bubbles: true })); });
+  await click(named(root, "Save"));
+  expect(room.patch).toHaveBeenCalledTimes(1);
+  expect(room.patch).toHaveBeenCalledWith("c2", { text: "Agreed revision" }, incoming[0].value);
 });

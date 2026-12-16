@@ -44,14 +44,17 @@ type LaneOption = { value: string; label: string };
 interface CardProps { view: CardView; laneOptions: LaneOption[]; lane: Lane; readonly: boolean; onScreen: boolean; canShow: boolean; act: CardActions }
 
 const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act }: CardProps) {
-  const [draft, setDraft] = useState<string | null>(null);
+  const [draft, setDraft] = useState<{ base: Card; text: string } | null>(null);
   // Kept here, not in the session, so opening one card's menu re-renders only that card.
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const { card } = view;
   const short = oneLine(card.text, 40);
+  // A room refresh must not turn a peer's newer text into the base of our older draft.
+  const changed = draft !== null && draft.base.text !== card.text;
   const save = () => {
-    const text = (draft ?? "").trim();
-    if (text !== "" && text !== card.text) act.rewrite(view, text);
+    if (!draft || changed || readonly) return;
+    const text = draft.text.trim();
+    if (text !== "" && text !== card.text) act.rewrite({ ...view, card: draft.base }, text);
     setDraft(null);
   };
   const votes = view.votes === 1 ? "1 vote" : `${view.votes} votes`;
@@ -64,8 +67,9 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
         <p class="card-text">{card.text}</p>
       ) : (
         <form class="card-edit" onSubmit={(e) => { e.preventDefault(); save(); }}>
-          <Field ariaLabel="Card text" value={draft} onInput={(v) => setDraft(v.slice(0, LIMITS.text))} />
-          <Button size="sm" kind="primary" type="submit" disabled={draft.trim() === ""}>Save</Button>
+          <Field ariaLabel="Card text" value={draft.text} onInput={(v) => setDraft({ ...draft, text: v.slice(0, LIMITS.text) })} />
+          {changed && <p class="card-text" role="alert">This card changed. Copy your draft before cancelling to review the new text: {card.text}</p>}
+          <Button size="sm" kind="primary" type="submit" disabled={readonly || changed || draft.text.trim() === ""}>Save</Button>
           <Button size="sm" onClick={() => setDraft(null)}>Cancel</Button>
         </form>
       )}
@@ -92,7 +96,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           {canShow && (
             <MenuItem icon={onScreen ? "eyeoff" : "eye"} onClick={pick(() => act.show(onScreen ? null : view.id))}>{onScreen ? "Take off screen" : "Show to everyone"}</MenuItem>
           )}
-          <MenuItem icon="edit" onClick={pick(() => setDraft(card.text))}>Edit</MenuItem>
+          <MenuItem icon="edit" onClick={pick(() => setDraft({ base: card, text: card.text }))}>Edit</MenuItem>
           {laneOptions.filter((o) => o.value !== lane.id).map((o) => (
             <MenuItem key={o.value} icon="move" onClick={pick(() => act.move(view, o.value))}>{`Move to ${o.label}`}</MenuItem>
           ))}
@@ -210,6 +214,7 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
   const rs = useCollabRoom<Item, unknown>(room);
   const peers = useMemo(() => sessionPeople(rs.peers), [rs.peers]);
   const [live, setLive] = useState<LiveSession | null>(null);
+  const [, repaintSpotlight] = useState(0);
   const [order, setOrder] = useState<Order>("written");
   // The person's own choice; until they make one, people show while the session runs or someone else is here.
   const [people, setPeople] = useState<boolean | null>(null);
@@ -237,7 +242,10 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
   const laneOptions = useMemo<LaneOption[]>(() => LANES[kind].map((l) => ({ value: l.id, label: l.title })), [kind]);
   const board = useMemo(() => boardOf(rs.entries, kind, me.id, order === "votes"), [rs.entries, kind, me.id, order]);
   const cards = useMemo(() => new Map(board.lanes.flatMap((l) => l.cards.map((c) => [c.id, c] as const))), [board]);
-  const shown = spot === null ? undefined : cards.get(spot);
+  // The lane can optimistically show my edit, but that view is not what teammates have on their stage.
+  const shown = spot !== null && cards.has(spot) ? room?.get(spot) : undefined;
+  const shownCard = shown?.value.t === "card" ? shown.value : undefined;
+  const shownPending = shown?.pending === true;
   const showPeople = people ?? (running || peers.length > 0);
   // The order only matters once a vote could change it; copying needs a card; the people list needs the live layer.
   const sortable = board.votes > 0 || order === "votes";
@@ -253,6 +261,15 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
   ctxRef.current = { room, entries: rs.entries, me, spot, canShow, live };
   const lastLookRef = useRef<{ live: LiveSession | null; id: string | null }>({ live: null, id: null });
 
+  const patchCard = useCallback((c: CardView, change: Partial<Pick<Card, "lane" | "text">>, failure: string) => {
+    const r = ctxRef.current.room;
+    if (!r) return;
+    void r.patch(c.id, change, c.card).catch(failed(failure)).finally(() => {
+      // An unchanged merge receipt clears pending without emitting a card change.
+      if (ctxRef.current.room === r && ctxRef.current.spot === c.id) repaintSpotlight(n => n + 1);
+    });
+  }, [failed]);
+
   const act = useMemo<CardActions>(() => ({
     vote(c) {
       const { room: r, entries, me: self } = ctxRef.current;
@@ -263,11 +280,9 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
       r.batch(mine.map((e) => ({ op: "del" as const, id: e.id }))).catch(failed("Your vote could not be taken back"));
     },
     move(c, lane) {
-      if (lane !== c.card.lane) ctxRef.current.room?.patch(c.id, { lane }, c.card).catch(failed("The card was not moved"));
+      if (lane !== c.card.lane) patchCard(c, { lane }, "The card was not moved");
     },
-    rewrite(c, text) {
-      ctxRef.current.room?.patch(c.id, { text }, c.card).catch(failed("The card was not changed"));
-    },
+    rewrite(c, text) { patchCard(c, { text }, "The card was not changed"); },
     remove(c) {
       const { room: r, entries, spot: sp, canShow: cs, live: lv } = ctxRef.current;
       if (!r) return;
@@ -283,7 +298,7 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
       lastLookRef.current = { live: lv, id };
       lv.lookAt(id);
     },
-  }), [failed, host]);
+  }), [failed, host, patchCard]);
 
   const add = useCallback((lane: string, text: string) => {
     const { room: r, me: self } = ctxRef.current;
@@ -337,10 +352,12 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
       {live && (
         <>
           <LiveHeader live={live} onPeople={() => setPeople(true)} onStart={start} />
-          {shown && (
-            <section class="stage" aria-label="On screen for everyone" aria-live="polite">
-              <p class="stage-text">{shown.card.text}</p>
-              <span class="muted stage-meta"><Icon name="eye" size={12} />On screen · {laneOf(shown.card, kind).title} · {shown.card.by.name}</span>
+          {shownCard && (
+            <section class="stage" aria-label={shownPending ? "Spotlight update pending" : "On screen for everyone"} aria-live="polite">
+              {shownPending ? <p class="stage-text">This edit is waiting for confirmation. Teammates may still see the previous version.</p> : <>
+                <p class="stage-text">{shownCard.text}</p>
+                <span class="muted stage-meta"><Icon name="eye" size={12} />On screen · {laneOf(shownCard, kind).title} · {shownCard.by.name}</span>
+              </>}
               {canShow && <Button size="sm" onClick={() => act.show(null)}>Take off screen</Button>}
             </section>
           )}

@@ -43,19 +43,19 @@ describe("composer focus", () => {
       await act(() => { opener.focus(); opener.click(); });
       expect(menu()?.contains(document.activeElement)).toBe(true);
     };
-    const escape = () => act(() => {
+    const pressEscape = () => act(() => {
       document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     });
     controls.saveDraft.mockClear();
 
     await open();
-    await escape();
+    await pressEscape();
     expect(menu()).toBeNull();
     expect(document.activeElement).toBe(opener);
 
     await open();
     textarea().focus();
-    await escape();
+    await pressEscape();
     expect(menu()).toBeNull();
     expect(document.activeElement).toBe(textarea());
 

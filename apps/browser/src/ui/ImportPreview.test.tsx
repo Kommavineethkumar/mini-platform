@@ -194,6 +194,32 @@ describe("ImportPreviewDialog", () => {
     expect(onImport).not.toHaveBeenCalled();
   });
 
+  it("keeps keyboard focus on the reviewed Import action while confirmation is pending and after refusal", async () => {
+    let refuse!: (reason: Error) => void;
+    onImport.mockImplementationOnce(() => new Promise<void>((_, reject) => { refuse = reject; }));
+    await untick("Work");
+    const reviewed = button("Import");
+    reviewed.focus();
+    await act(() => { reviewed.click(); });
+    expect(button("Importing…")).toBe(reviewed);
+    expect(reviewed.disabled).toBe(false);
+    expect(reviewed.getAttribute("aria-busy")).toBe("true");
+    expect(document.activeElement).toBe(reviewed);
+    await act(() => { reviewed.click(); reviewed.click(); });
+    expect(onImport).toHaveBeenCalledTimes(1);
+
+    await act(async () => { refuse(new Error("Fixture did not confirm the import")); });
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("Your folder selection is still here");
+    expect(button("Import")).toBe(reviewed);
+    expect(reviewed.getAttribute("aria-busy")).toBeNull();
+    expect(document.activeElement).toBe(reviewed);
+    expect(box("Work").checked).toBe(false);
+    expect(onImport).toHaveBeenCalledTimes(1);
+    await act(() => { reviewed.click(); });
+    expect(onImport).toHaveBeenCalledTimes(2);
+    expect(onImport.mock.calls[1]?.[0]).toEqual(onImport.mock.calls[0]?.[0]);
+  });
+
   it("Import is off with nothing ticked; Cancel and Escape import nothing", async () => {
     for (const f of ["Bookmarks bar", "Recipes", "Not in a folder"]) await untick(f);
     expect(button("Import").disabled).toBe(true);
