@@ -342,20 +342,27 @@ place on a pinch) without being granted `model`: it can only ask for a shorter v
 
 | op | args | result |
 | --- | --- | --- |
-| `create` | `{url, bounds:{x,y,w,h}, private?, agent?, viewInstance}` (bounds in window CSS px, from the app's `rect`) | `{id}` |
+| `create` | `{url?, bounds:{x,y,w,h}, visible?, private?, agent?, viewInstance}` (bounds in window CSS px, from the app's `rect`; no `url` or an empty one opens `about:blank`; `visible: false` creates the page hidden, default `true`) | `{id}` |
 | `navigate` | `{id, url}` | `{}` |
 | `setBounds` | `{id, bounds}` | `{}` |
 | `show` / `hide` | `{id}` | `{}` |
 | `back` / `forward` | `{id}` | `{navigated}` — boolean; `true` when a history entry exists in that direction and the engine accepts the navigation request, `false` when there is no entry (a no-op). It does not guarantee the page finished loading. Older hosts may return `{}`; treat a missing `navigated` as unknown, not `false`. |
 | `reload` / `stop` | `{id}` | `{}` |
 | `close` | `{id}` | `{}` |
-| `eval` | `{id, script}` (expression; result must be JSON-serializable) | `{result}` |
+| `closeAll` | `{viewInstance?}` | `{closed}`: closes the caller's pages of one view instance and answers how many closed. Over HTTP the view is always the token's own (the body's `viewInstance` is dropped, see *View identity*), so an app closes only its own view's pages; the Browser calls it when its view goes away |
+| `eval` | `{id, script}` (one synchronous expression; result must be JSON-serializable) | `{result}`. On the built-in engine a promise is not awaited (it comes back as `{}`); Chromium engine packs await it |
 | `find` | `{id, text, backwards?}` | `{found}` |
 | `fillCredentials` | `{id, username, password, appId, site}` (host-internal: only `Actor::System` via `vault/fill`; `appId` must own webview `id`; the page's host must be `site`'s host or a subdomain of it, else `forbidden`) | `{filled}` |
 | `zoom` | `{id, factor}` | `{}` |
 | `list` | `{}` | `{webviews:[{id, url, title, loading}]}` |
 
 Events on the events socket: `{type:"webview.event", appId, id, event:"navigated"|"title"|"loading"|"loaded"|"newWindow"|"download"|"closed", url?, title?}`. The `navigated` and `loaded` of one navigation can arrive in either order (`loaded` can come first, on a busy machine especially, since `navigated` waits for the page's history to be read); an app must not depend on their order, and should treat a page as arrived when it has seen both for the URL. `loaded` is sent once per document: a load that the engine ends with more than one signal (Chromium's load event and its stopped-loading notice), a load stopped before its load event and a page restored from the back/forward cache are each one `loaded`, so an app may count `loaded` events to tell one document from the next at the same URL. The Chromium engine holds a document's `loaded` until its `navigated` has been sent, so there the address always arrives first; the order rule above still stands for apps, because other engines make no such promise. Webviews are owned by the creating app instance and closed with it. Private webviews use a non-persistent data store; agent webviews use a separate persistent store from personal ones. `create` may also take `project: "<key>"` (1–32 of `a-z 0-9 -`; not with `private` or `agent`): the page uses the persistent store `project-<key>`, one per project profile, apart from personal and agent. On macOS before 14 such a `create` is refused (`unsupported_role`, `detail.reason: "store_unavailable"`) rather than sharing the default store. `clearStore {store: "project-<key>"}` (Browser only, never an agent actor) deletes all site data of that one store in every engine; other stores are refused. See `docs/design/browser-project-identities.md`.
+
+*Event fields (built-in engine).* `loaded` carries `url` and `title`. `download` carries `state` (`started`, `completed` or `failed`), `url` and `path` (in the downloads folder; `null` on a failed download where the engine gave none); the `started` event also carries `filename`. `closed` is sent for every close of a page: `close`, `closeAll`, its view or app going away, or its window closing.
+
+*URLs and limits.* `create` and `navigate` accept only `http` and `https` URLs with a host, and `about:blank` (at most 8192 bytes, no spaces or control characters); anything else is `invalid_input`. An app has at most 24 pages open and Mini at most 64 in all; one more `create` is `conflict`.
+
+*Which window.* A page goes into the window of the view instance it is created for. A frame in a pop-out window (§ 5, "Windows") has the instance `pop_<windowId>`, or `pop_<windowId>.<itemId>` when the window holds several views; that is the `view.instance` of its `init` and the instance its token is minted for, so its pages land in that window, and every other instance means the main window. The host takes the instance from the token, so an app that uses the token its frame was given needs nothing else; it never names a constant instance. A `create` for a pop-out that has closed is `not_found` (never the main window), and one for a pop-out that shows no view of the calling app is `forbidden`. Bounds are in that window's CSS pixels, and occlusion is per window: an overlay in one window turns only that window's pages into pictures.
 
 #### 3.1.1 Automation, prompts and inspection ops (v2, frozen 2026-11-07 for Wave 7)
 
@@ -1529,8 +1536,12 @@ The shell also reports its viewport to the desktop, `{type:"viewport", w, h}` (C
 - **Hidden frames stay quiet:** they should stop timers and animations. The shell also throttles them by marking the iframe `inert`.
 
 **Windows.** `openView({…, slot: "window"})` or the pane menu's "Open in new window" opens the view in its own native window. The desktop gets IPC `{type: "window.open", appId, viewId, params, title, nonce}` and opens a window whose shell runs as a runtime window (`/?pop=<appId>%2F<viewId>`, token injected like the main window).
-- **Pages follow the window:** native pages (`host.webview`) created by a frame in that window are placed in that window.
-- **Closing:** closing the window closes its views; the pane menu can also move a view back to the main window. See "Window lifecycle" below.
+- **What it shows:** the view with a slim title bar of its own (`ui/shell/src/frame/PopWindow.tsx`). The desktop answers the main shell with `__MINI_SHELL__.windowResult({nonce, ok, windowId?, reused?, error?})`; a request for an app and view that a pop-out already shows (with the same params, for the view the window opened with) focuses that window (`reused: true`) unless it asks `newInstance`.
+- **Pages follow the window:** native pages (`host.webview`) created by a frame in that window are placed in that window (§ 3.1, "Which window").
+- **Closing:** closing the window closes its views and their native pages; the pane menu can also move a view back to the main window. See "Window lifecycle" below.
+- **Move back to main window:** the pop-out sends `{type: "window", op: "moveBack"}`; the desktop closes it and the main shell opens the view again (`__MINI_SHELL__.popBack({appId, viewId, params?})`), so its frame reloads. In `mini serve` the opener does the same.
+- **Size and place:** remembered per app and view in `<profile>/windows.json`; a new pop-out opens a little below and to the right of the last one.
+- **Limit:** at most 12 pop-out windows at once; one more is refused with "Too many windows are open. Close one and try again."
 - **Platforms:** macOS, Linux and Windows each get a real window. In `mini serve` it is a browser popup.
 
 **Shell addresses.** Which shell an address is (`ui/shell/src/state/popWindows.ts`, `parseWindowMode`):
@@ -1541,7 +1552,7 @@ The shell also reports its viewport to the desktop, `{type:"viewport", w, h}` (C
 | `/?pop=<appId>%2F<viewId>[&params=<json>]` | a runtime window seeded with one view. App and view id are each URI-encoded and joined by an encoded `/`. `params` is JSON, at most 6000 characters; larger params do not fit in an address. |
 | `/?runtime=<rt_id>` | a runtime window seeded from a stored layout. `rt_id` is `rt_` and 10 characters of `a-z0-9`; anything else is ignored. |
 
-Both may be given: `pop` seeds the view and `runtime` names the stored layout. A `pop` with no app or no view, or a broken escape, is not a seed, and the address is the main window unless it has a valid `runtime`. The token is never in an address. On the desktop the window also gets `__MINI__.windowId` (`main` or `win_N`) and `__MINI__.runtimeId`.
+Both may be given: `pop` seeds the view and `runtime` names the stored layout. A `pop` with no app or no view, or a broken escape, is not a seed, and the address is the main window unless it has a valid `runtime`. The token is never in an address. On the desktop the window also gets `__MINI__.windowId` (`main` or `win_N`), `__MINI__.windows: true` (this desktop opens windows; an older one leaves it out) and `__MINI__.runtimeId`, and a pop-out's `<html>` gets the class `mini-pop`.
 
 **Window lifecycle (desktop; `crates/mini-desktop/src/background.rs`, `close_decision`).** Every window is independent: a runtime window keeps its views and its runtime whatever happens to the main window. "Background mode" means the person turned it on, the organization allows it (`background.allow`) and Mini's icon is on screen.
 
@@ -1755,7 +1766,7 @@ Server → client JSON: `{ "type": "...", "at": ms, ...payload }`.
 | `portal.status` | `{account, portalUrl?, status: online\|offline\|signed_out\|removed}` | |
 | `request.created` · `request.decided` · `request.updated` | `{request}` | `request.updated`: a pending request changed in place (a vouch count on a stained call). |
 | `activity.appended` | `{activity}` | |
-| `view.open` | `{appId, version, viewId, slot, params, by}`; for `appId: "core"`: `{appId, viewId, params, by}` | `slot: "window"` makes the shell open a pop-out window `/?pop=<appId>/<viewId>&params=<json>`: works in `mini serve` (any browser); the desktop shell's `window.open` is not handled yet (needs code in `mini-desktop`) |
+| `view.open` | `{appId, version, viewId, slot, params, by}`; for `appId: "core"`: `{appId, viewId, params, by}` | `slot: "window"` opens the view in a pop-out window: on the desktop the shell sends the desktop `{type: "window.open", …}` and gets a native window (§ 5, "Windows"); in `mini serve` it is a browser popup `/?pop=<appId>/<viewId>&params=<json>` |
 | `action.ui_invoke` | `{invocation, appId, action, input, actor, context, task?, view?}` | app-scoped; answer with `POST /api/v1/actions/ui-result` |
 | `island` | `{appId, state, text, progress}` | from `notify/island` (the old call, still supported: shown as the activity `@island`, § 3.11). The host takes any `state` of 1–32 chars and `progress` as a fraction 0..1 (or null). The shell understands `needs`, `listening`, `working`, `done`, `admin`, `rest` (clears the app's entry) plus a few aliases (`running`, `complete`, `idle` …); anything else shows as `working`. The shell also accepts `progress` as a percent (> 1) or `{done, total}` |
 | `island.activity` | `{v, appId, op: start\|update\|end, id, activity?, patch?, final?, dismissAfterMs?}` | from `notify/activity` (§ 3.11); app-scoped. The host validates and normalises; the shell keeps the registry |
