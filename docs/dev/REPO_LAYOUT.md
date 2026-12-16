@@ -90,6 +90,7 @@ Each app is a Vite project with `manifest.json`, `icon.svg`, `src/`, optional `s
 | `docs/CONTRACT.md` | The app contract: manifest, capabilities, actors, bridge, worker, events, errors. Source of truth with `mini-contract` |
 | `docs/HOST_API.md`, `docs/PORTAL_API.md` | The HTTP APIs of the host and the portal |
 | `docs/APPS.md` | Building a first-party app |
+| `docs/apps/` | Per-app guides: what an app does, its keys and its rules (`canvas.md`, `creative.md`, `agent.md`) |
 | `docs/EXTERNAL_AGENTS.md` | Connecting Claude Code, Codex, Cursor over MCP |
 | `docs/AGENTS.md` | Who owns what; build and quality rules |
 | `docs/CHANGE_REQUESTS.md` | The queue of changes asked of other owners |
