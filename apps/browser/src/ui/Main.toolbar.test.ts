@@ -207,6 +207,24 @@ it("disables Open in system browser on the internal New Tab page", async () => {
   } finally { outside.mockRestore(); }
 });
 
+it("greys Back and Forward only where the page's engine says there is nowhere to go (EUX2)", async () => {
+  await call("toolbar.hosted", { on: false, tabs: false });
+  const { openTab } = await import("../tabActions");
+  const { pages } = await import("../pages");
+  let id = "";
+  await act(async () => { id = await openTab("https://history-buttons.invalid/two"); });
+  const button = (label: string) => must(root.querySelector<HTMLButtonElement>(`.br-bar button[aria-label="${label}"]`));
+  const report = async (canBack: boolean | undefined, canForward: boolean | undefined) => {
+    // What `navigated {canGoBack, canGoForward}` leaves on the page (pages.engines.test.ts covers the event itself).
+    await act(async () => { pages.value = { ...pages.value, [id]: { ...pages.value[id], canBack, canForward } }; await new Promise((r) => setTimeout(r, 0)); });
+    return [button("Back").disabled, button("Forward").disabled];
+  };
+  expect(await report(true, false)).toEqual([false, true]);
+  expect(await report(false, true)).toEqual([true, false]);
+  // An engine that does not know (the built-in one today) leaves both usable, as before.
+  expect(await report(undefined, undefined)).toEqual([false, false]);
+});
+
 it.each(["same tab navigated", "selected another tab"] as const)("does not open an unreviewed address in the system browser (%s)", async change => {
   await call("toolbar.hosted", { on: false, tabs: false });
   const { openTab } = await import("../tabActions");
