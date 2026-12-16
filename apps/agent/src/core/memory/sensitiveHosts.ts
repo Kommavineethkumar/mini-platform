@@ -1,4 +1,4 @@
-// Sites Mini never remembers from, whatever the person has listed (docs/DECISIONS.md D17, "Memory skips sensitive sites").
+// Sites Mini never remembers from, whatever the person has listed (docs/DECISIONS.md D17).
 //
 // A run that read a bank, a health portal, a tax or insurance account or a government sign-in saves nothing: not quietly,
 // not as a proposal, and not as the short record of a finished task. The person's own "Sites to never remember from" list
