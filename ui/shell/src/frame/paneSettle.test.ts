@@ -106,6 +106,19 @@ describe("arriving, attaching and taking the window", () => {
     expect(arrivePane(el)).toBe(false);
     reseatPanes(stage);
     expect(el.style.transform).toBe("");
+    expect(settlePane(el, { scale: 0.97, opacity: 0 })).toBe(false);
+  });
+  it("a pane that holds a native page flies by translation alone: no turn, no scale, no fade", () => {
+    const el = pane("a");
+    const slot = document.createElement("div");
+    slot.className = "fl-slot";
+    slot.dataset.nativePage = "";
+    el.appendChild(slot);
+    const starts: string[] = [];
+    Object.defineProperty(el, "offsetWidth", { configurable: true, get: () => { starts.push(`${el.style.transform}|${el.style.opacity}`); return 400; } });
+    expect(settlePane(el, { dx: 30, dy: -10, rotate: -2, scale: 1.02, opacity: 0.6 })).toBe(true);
+    expect(starts).toContain("translate(30px, -10px)|");
+    expect(attachPane(el, 1)).toBe(true);
   });
   it("every pane on screen sits down again when one takes the window; hidden ones are left alone", () => {
     const a = pane("a");

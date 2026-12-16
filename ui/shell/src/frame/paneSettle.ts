@@ -5,7 +5,8 @@
 // The motion is an inline transform with a transition, not a CSS animation or WAAPI: the frame layer follows a pane
 // whose `style.transform` is set through the pane's own matrix (layer/FrameLayer.tsx `lift`), so the app frame over the
 // pane moves and fades with it as a compositor update and is never resized on the way. A native page cannot be
-// transformed, so a pane that holds one only moves when it was dragged (as before) and otherwise stays still.
+// transformed or faded, only moved: a pane that holds one flies by translation alone (the page follows its place,
+// as it follows the sidebar's glide), and where a flight has no travel (a pane opening, fill window) it stays still.
 //
 // Full motion only: reduced and off leave the pane where the layout put it. Nothing waits on a flight: the layout is
 // already final, the pane takes input from the first frame, and an interrupted flight (another one, the window hidden,
@@ -74,6 +75,19 @@ export function settlePane(el: HTMLElement, from: PaneFrom): boolean {
   const moves = Math.abs(dx) >= 1 || Math.abs(dy) >= 1 || rotate !== 0 || scale !== 1;
   if (!moves && opacity >= 1) return false;
   landPane(el);
+  // A native page can follow a pane's place but not its turn, size or opacity.
+  if (holdsNativePage(el)) return slidePane(el, dx, dy, from.raise);
+  return flyPane(el, dx, dy, rotate, scale, opacity, from.raise);
+}
+
+/** A flight by translation alone, for a pane whose page can only be moved. */
+function slidePane(el: HTMLElement, dx: number, dy: number, raise?: boolean): boolean {
+  if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return false;
+  return flyPane(el, dx, dy, 0, 1, 1, raise);
+}
+
+function flyPane(el: HTMLElement, dx: number, dy: number, rotate: number, scale: number, opacity: number, raise?: boolean): boolean {
+  const from = { raise };
   const st = el.style;
   st.transition = "none";
   st.transform = `translate(${round2(dx)}px, ${round2(dy)}px)${rotate ? ` rotate(${rotate}deg)` : ""}${scale !== 1 ? ` scale(${round2(scale * 1000) / 1000})` : ""}`;
@@ -119,7 +133,7 @@ export function arrivePane(el: HTMLElement): boolean {
 export const ATTACH_SHIFT = 14;
 /** A pane a drop just placed: it comes in a short way from `side` (-1 the left, 1 the right) and settles. */
 export function attachPane(el: HTMLElement, side: -1 | 1): boolean {
-  if (!paneMotionOn() || holdsNativePage(el)) return false;
+  if (!paneMotionOn()) return false;
   return settlePane(el, { dx: side * ATTACH_SHIFT, scale: tokenScale(el), opacity: 0.6 });
 }
 
@@ -176,7 +190,7 @@ export function shiftPanes(stage: HTMLElement, before: ReadonlyMap<string, PaneB
   for (const el of panesOf(stage)) {
     const id = el.dataset.pane;
     const was = id ? before.get(id) : undefined;
-    if (!id || !was || id === skip || !shown(el) || el.classList.contains("lifting") || el.classList.contains("attaching") || el.classList.contains("absorbing") || el.hasAttribute("data-slide-over") || holdsNativePage(el)) continue;
+    if (!id || !was || id === skip || !shown(el) || el.classList.contains("lifting") || el.classList.contains("attaching") || el.classList.contains("absorbing") || el.hasAttribute("data-slide-over")) continue;
     const r = el.getBoundingClientRect();
     const from = shiftFrom(was, { x: r.left, y: r.top, w: r.width, h: r.height });
     if (from) moves.push([el, from]);
