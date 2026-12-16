@@ -438,6 +438,37 @@ pub(crate) fn visible_window_rects(win: &str) -> Vec<(f64, f64, f64, f64)> {
     mac_impl::visible_window_rects(win)
 }
 
+/// The window a mounted CEF page is in (`main`, a pop-out's id), or `None` when it has no view.
+pub(crate) fn window_of(id: &str) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    return mac_impl::window_of(id);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = id;
+        None
+    }
+}
+
+/// The ids of `win`'s visible CEF pages.
+#[cfg(target_os = "macos")]
+pub(crate) fn visible_page_ids(win: &str) -> Vec<String> {
+    mac_impl::visible_page_ids(win)
+}
+
+/// Where visible CEF page `id` is, in its window's logical points.
+#[cfg(target_os = "macos")]
+pub(crate) fn visible_window_rect(id: &str) -> Option<(f64, f64, f64, f64)> {
+    mac_impl::visible_window_rect(id)
+}
+
+/// Take a picture of CEF page `id` as it is on screen (base64 JPEG, see `macos::snapshot_surface`), for the shell to
+/// show in the page's place under an overlay. `done` runs later on the main thread. `false` when `id` is not a
+/// mounted CEF page (`done` is dropped).
+#[cfg(target_os = "macos")]
+pub(crate) fn snapshot(id: &str, done: Box<dyn FnOnce(Result<String, String>) + 'static>) -> bool {
+    mac_impl::snapshot(id, done)
+}
+
 /// Hide or restore `win`'s CEF pages while an overlay that could not be lifted shows over hidden pages
 /// (`native/overlays.rs`, `Effect::Hide` / `Effect::Show`). Without this the CEF surfaces stay above the shell.
 #[cfg(target_os = "macos")]
@@ -645,6 +676,40 @@ pub(crate) mod mac_impl {
     }
     fn visible_rects_map() -> &'static Mutex<VisibleRects> {
         VISIBLE_RECTS.get_or_init(|| Mutex::new(HashMap::new()))
+    }
+
+    pub fn window_of(id: &str) -> Option<String> {
+        MOUNTED_VIEWS.with_borrow(|views| views.get(id).map(|(win, _)| win.clone()))
+    }
+
+    pub fn visible_page_ids(win: &str) -> Vec<String> {
+        let map = visible_rects_map().lock().unwrap_or_else(|e| e.into_inner());
+        map.iter().filter(|(_, (w, _))| w == win).map(|(id, _)| id.clone()).collect()
+    }
+
+    pub fn visible_window_rect(id: &str) -> Option<(f64, f64, f64, f64)> {
+        visible_rects_map().lock().unwrap_or_else(|e| e.into_inner()).get(id).map(|(_, r)| *r)
+    }
+
+    /// The page's picture is the frame on its layer: the same pixels the person is looking at, with the part of the
+    /// surface the layer shows (`contentsRect`).
+    pub fn snapshot(id: &str, done: Box<dyn FnOnce(Result<String, String>) + 'static>) -> bool {
+        let Some(view) = MOUNTED_VIEWS.with_borrow(|views| views.get(id).map(|(_, view)| (&**view as *const NSView) as usize)) else {
+            return false;
+        };
+        let Some(page_key) = LOCAL_TARGETS.with_borrow(|m| m.get(&view).map(|t| t.page_key)) else { return false };
+        let frame = ACTIVE_VIEWS.with_borrow(|views| {
+            let active = views.get(&page_key)?;
+            let last = active.last.as_ref()?;
+            let shown: NSRect = unsafe { msg_send![&*active.layer, contentsRect] };
+            Some((last.ptr, last.scale, [shown.origin.x, shown.origin.y, shown.size.width, shown.size.height]))
+        });
+        match frame {
+            // The layer keeps the surface alive for the length of this call (main thread, like every change to it).
+            Some((surface, scale, shown)) => crate::macos::snapshot_surface(surface as *mut c_void, shown, scale, done),
+            None => done(Err("the page has not painted yet".into())),
+        }
+        true
     }
 
     pub fn visible_window_rects(win: &str) -> Vec<(f64, f64, f64, f64)> {
