@@ -26,6 +26,8 @@ export interface MyRequest {
   /** The people named as decider, one name each, for "Message …" (PTL-18). Empty when no decider is shown. */
   deciders: string[];
   note: string;
+  /** Exact destination of a confirmed workspace approval. The current roster still decides whether it can be opened. */
+  approvedWorkspaceId?: string;
   /** What Withdraw needs; absent when the row cannot be withdrawn. */
   withdraw?: { kind: "workspace"; workspaceId: string; id: string } | { kind: "listing"; id: string };
 }
@@ -55,6 +57,7 @@ export function fromAccess(mine: MyAccessRequest[], approversOf: (workspaceId: s
       decider: state === "pending" ? eitherOf(approversOf(r.workspaceId)) : "",
       deciders: state === "pending" ? approversOf(r.workspaceId).slice() : [],
       note: "No reason needed",
+      ...(state === "approved" ? { approvedWorkspaceId: r.workspaceId } : {}),
       withdraw: state === "pending" ? { kind: "workspace", workspaceId: r.workspaceId, id: r.id } : undefined,
     };
   });

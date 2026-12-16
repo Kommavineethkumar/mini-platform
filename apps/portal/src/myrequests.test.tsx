@@ -8,10 +8,10 @@ import { ConfirmHost, ToastHost } from "./kitx";
 import { SessionProvider, useBoot } from "./session";
 import { eitherOf, followUpNames, fromAccess, fromDevices, fromListings, listingState, newestFirst, normDevices } from "./myRequests";
 import type { Listing } from "./types";
-import { setAccount } from "./portal";
+import { clearPortalGetCache, setAccount } from "./portal";
 
 const DAY = 86_400_000;
-const state = vi.hoisted(() => ({ mine: [] as any[], recentWithdrawals: [] as any[], devices: [] as any[], listings: [] as any[], posts: [] as string[], postedAccounts: [] as string[], reads: 0, failAccess: false, exactReads: [] as string[], exactReply: "legacy" as "legacy" | "approved" | "denied" | "withdrawn" | "absent" | "mismatch", loseWithdrawal: false, holdWithdrawal: null as Promise<void> | null }));
+const state = vi.hoisted(() => ({ mine: [] as any[], workspaces: [] as { id: string; name: string; role?: string }[], recentWithdrawals: [] as any[], devices: [] as any[], listings: [] as any[], posts: [] as string[], postedAccounts: [] as string[], reads: 0, failAccess: false, exactReads: [] as string[], exactReply: "legacy" as "legacy" | "approved" | "denied" | "withdrawn" | "absent" | "mismatch", loseWithdrawal: false, holdWithdrawal: null as Promise<void> | null }));
 vi.mock("./host", async (orig) => ({
   ...(await orig<typeof import("./host")>()),
   hostStatus: async () => ({ portals: [] }),
@@ -20,7 +20,7 @@ vi.mock("./host", async (orig) => ({
     onActive: (cb: (a: boolean) => void) => { cb(true); return () => {}; }, activeInterval: () => () => {},
     portal: {
       async request(account: string, method: string, path: string) {
-        if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "member", workspaces: [] }] };
+        if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "member", workspaces: state.workspaces }] };
         if (path === "/orgs/acme/workspace-access") { state.reads++; if (state.failAccess) throw { status: 503, message: "Fixture access unavailable" }; return { available: [{ workspaceId: "ws_p", name: "Platform", approvers: ["Priya Nair"] }], mine: state.mine, toDecide: [], recentWithdrawals: state.recentWithdrawals }; }
         if (method === "GET" && path === "/workspaces/ws_p/access-requests/war_1") {
           state.exactReads.push(path);
@@ -86,6 +86,7 @@ function Harness() {
 beforeEach(() => {
   state.mine = [{ id: "war_1", workspaceId: "ws_p", workspaceName: "Platform", status: "pending", createdAt: Date.now() - 2 * DAY }];
   state.recentWithdrawals = [];
+  state.workspaces = [];
   state.devices = [{ id: "d1", name: "New laptop", status: "approved", createdAt: Date.now() - 3 * DAY }];
   state.listings = [listing({})];
   state.posts.length = 0;
@@ -128,6 +129,30 @@ it("dismisses a listing withdrawal review when My submissions is left", async ()
 });
 
 describe("All requests", () => {
+  it.each(["current", "unlisted", "unknown role", "ambiguous", "pending"] as const)("only opens an approved workspace in the current roster (%s)", async (scope) => {
+    clearPortalGetCache("acct");
+    navs.length = 0;
+    state.listings = [];
+    state.mine = [{ ...state.mine[0], status: scope === "pending" ? "pending" : "approved" }];
+    state.workspaces = [
+      { id: "ws_q", name: "Platform", role: "member" },
+      ...(scope !== "unlisted" ? [{ id: "acct/ws_p", name: "Platform", role: scope === "unknown role" ? undefined : "member" }] : []),
+      ...(scope === "ambiguous" ? [{ id: "ws_p", name: "Platform", role: "member" }] : []),
+    ];
+    act(() => render(h(Harness, {}), root));
+    await findText("Access to Platform");
+    press("Access to Platform");
+    await findText("No reason needed");
+    const reads = state.reads;
+    if (scope === "current") {
+      await findText("Open workspace");
+      press("Open workspace");
+    } else expect(root.textContent).not.toContain("Open workspace");
+    expect(navs).toEqual(scope === "current" ? [{ section: "workspaces", params: { workspace: "ws_p" } }] : []);
+    expect(state.reads).toBe(reads);
+    expect(state.posts).toEqual([]);
+  });
+
   it("does not call unreadable requests empty and retries without sending anything", async () => {
     state.mine = [];
     state.devices = [];

@@ -69,7 +69,7 @@ function ScopedMyRequests() {
               {unavailable.length > 0 && <Banner tone="warn">
                 Could not load {unavailable.join(", ")}. <Button size="sm" disabled={loading} onClick={() => void reloadAll()}>Retry request lists</Button>
               </Banner>}
-              {rows.length > 0 ? <AllRequests rows={rows} account={s.account} org={org} withdrawalChecks={withdrawalChecks} rememberWithdrawal={rememberWithdrawal} onChanged={reloadAll} />
+              {rows.length > 0 ? <AllRequests rows={rows} account={s.account} org={org} accessReady={!!accessFresh} withdrawalChecks={withdrawalChecks} rememberWithdrawal={rememberWithdrawal} onChanged={reloadAll} />
                 : loading ? <p role="status">Loading request lists…</p>
                 : unavailable.length === 0 ? <EmptyState icon="send" title="Nothing asked yet" sub="Requests to join a workspace, apps you submit and devices waiting for approval show up here." />
                 : null}
@@ -144,7 +144,7 @@ function SubmissionWithdraw({ account, id, name, onChanged }: { account: string;
 }
 
 /** Everything the person asked, newest first; choosing one shows what is known about it and what they can do. */
-function AllRequests({ rows, account, org, withdrawalChecks, rememberWithdrawal, onChanged }: { rows: MyRequest[]; account: string; org: string; withdrawalChecks: Record<string, string>; rememberWithdrawal: (key: string, notice: string) => void; onChanged: () => Promise<void> }) {
+function AllRequests({ rows, account, org, accessReady, withdrawalChecks, rememberWithdrawal, onChanged }: { rows: MyRequest[]; account: string; org: string; accessReady: boolean; withdrawalChecks: Record<string, string>; rememberWithdrawal: (key: string, notice: string) => void; onChanged: () => Promise<void> }) {
   const [open, setOpen] = useState<string | null>(null);
   const chosen = rows.find((r) => r.key === open);
   const checkKey = chosen?.withdraw?.kind === "workspace" ? workspaceCheckKey(chosen.withdraw.workspaceId, chosen.withdraw.id) : "";
@@ -170,7 +170,7 @@ function AllRequests({ rows, account, org, withdrawalChecks, rememberWithdrawal,
         <ul class="portal-list gap">{closed.map(line)}</ul>
       </Fold>}
     </section>
-    {chosen && <RequestDetail key={JSON.stringify([chosen.key, chosen.state, chosen.title, chosen.withdraw])} r={chosen} account={account} org={org} uncertain={withdrawalChecks[checkKey] ?? ""} setUncertain={notice => rememberWithdrawal(checkKey, notice)} onChanged={async () => { setOpen(null); await onChanged(); }} />}
+    {chosen && <RequestDetail key={JSON.stringify([chosen.key, chosen.state, chosen.title, chosen.withdraw])} r={chosen} account={account} org={org} accessReady={accessReady} uncertain={withdrawalChecks[checkKey] ?? ""} setUncertain={notice => rememberWithdrawal(checkKey, notice)} onChanged={async () => { setOpen(null); await onChanged(); }} />}
   </>);
 }
 
@@ -186,7 +186,13 @@ function requestReceiptState(notice: string | undefined) {
   if (notice === REQUEST_DENIED) return "denied";
 }
 
-function RequestDetail({ r, account, org, uncertain, setUncertain, onChanged }: { r: MyRequest; account: string; org: string; uncertain: string; setUncertain: (notice: string) => void; onChanged: () => Promise<void> }) {
+function RequestDetail({ r, account, org, accessReady, uncertain, setUncertain, onChanged }: { r: MyRequest; account: string; org: string; accessReady: boolean; uncertain: string; setUncertain: (notice: string) => void; onChanged: () => Promise<void> }) {
+  const s = useSession();
+  const workspace = accessReady && !uncertain && r.approvedWorkspaceId ? bare(r.approvedWorkspaceId) : "";
+  const matches = workspace ? s.org.workspaces.filter(w => bare(w.id) === workspace) : [];
+  // The member's linked Workspaces route preserves the exact selection and checks its current directory.
+  const canOpen = !s.isAdmin && matches.length === 1 && ["admin", "member", "viewer"].includes(matches[0]?.role ?? "")
+    && canOpenSection("workspaces", s.role, s.isOperator);
   const [checking, setChecking] = useState(false);
   const terminal = !!requestReceiptState(uncertain);
   const terminalReceipt = useRef(terminal);
@@ -252,6 +258,9 @@ function RequestDetail({ r, account, org, uncertain, setUncertain, onChanged }: 
       {uncertain && <Banner tone="warn">{uncertain} {canCheck && <Button size="sm" disabled={checking} onClick={() => void check()}>Check request status</Button>}</Banner>}
       <KV keyWidth={96} rows={facts} />
       {!uncertain && r.state === "pending" && <p class="muted">The portal does not send reminders. {r.decider ? `If it is urgent, ask ${r.decider} directly.` : "If it is urgent, ask an admin directly."}</p>}
+      {canOpen && <Button size="sm" kind="primary" onClick={() => {
+        if (api.getAccount() === account) s.go("workspaces", { workspace });
+      }}>Open workspace</Button>}
       {!uncertain && <FollowUp r={r} />}
     </Section>
   );
