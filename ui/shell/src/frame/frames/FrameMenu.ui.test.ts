@@ -16,6 +16,7 @@ vi.mock("../../state/store", async () => {
     activeLabel: sig<{ workspace: string; project?: string }>({ workspace: "Personal" }),
     agentApp: sig({ id: "dev.mini.agent" }),
     agentPanelOpen: sig(false),
+    agentPanelLabel: sig("Open agent panel"),
     focused: sig({ id: "v1", appId: "dev.mini.dashboard" }),
     layout: sig({ mode: 1, items: [{ id: "v1", appId: "dev.mini.dashboard", slot: "pane" }] }),
     maxPanes: sig(3),
@@ -33,13 +34,15 @@ vi.mock("../sidebar/WorkspaceMenu", () => ({ WorkspaceMenu: () => h("div", { rol
 
 import { FRAME_MENU_LABEL, FrameMenuButton, anchorOf, type FrameMenuEntry } from "./FrameMenu";
 import type { Signal } from "@preact/signals";
-import { activeLabel as shellLabel } from "../../state/store";
+import { activeLabel as shellLabel, agentPanelLabel as shellAgentLabel } from "../../state/store";
 
 const activeLabel = shellLabel as Signal<typeof shellLabel.value>;
+const agentPanelLabel = shellAgentLabel as Signal<string>;
 
 let root: HTMLElement | undefined;
 beforeEach(() => {
   activeLabel.value = { workspace: "Personal", org: undefined, project: undefined, account: undefined };
+  agentPanelLabel.value = "Open agent panel";
   for (const f of Object.values(s)) f.mockClear();
 });
 afterEach(() => {
@@ -121,6 +124,16 @@ it("presses the same actions as the palette", () => {
   expect(s.toggleEditMode).toHaveBeenCalledTimes(1);
   open(b); act(() => item(/^Pop pane out/).click());
   expect(s.tearOff).toHaveBeenCalledWith(["v1"]);
+});
+
+it("uses the shared show action without marking the retained Agent panel visible", () => {
+  agentPanelLabel.value = "Show agent panel";
+  open(mount());
+  const show = item(/^Show agent panel$/);
+  expect(show.getAttribute("aria-current")).toBeNull();
+  act(() => show.click());
+  expect(s.toggleAgentPanel).toHaveBeenCalledTimes(1);
+  expect(items()).toHaveLength(0);
 });
 
 it("swaps itself for the workspace switcher or the layout picker", () => {

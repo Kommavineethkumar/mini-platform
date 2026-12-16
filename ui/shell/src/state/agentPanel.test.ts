@@ -27,6 +27,21 @@ it("closes the Agent wherever it is: the sidebar panel first, else its pane", ()
   expect(agentPanelStep(L([page, { id: "a2", appId: AG.id, viewId: "panel", slot: "pane" }], 2), AG, page, BROWSER)).toEqual({ kind: "close", id: "a2" });
 });
 
+it("returns to the exact retained companion only when the Browser is on stage and the companion is not", () => {
+  const panel = { id: "a1", appId: AG.id, viewId: "panel", slot: "pane" as const };
+  const both = L([page, panel], 2);
+  expect(agentPanelStep(both, AG, page, BROWSER, new Set([page.id]))).toEqual({ kind: "show", id: panel.id });
+  expect(agentPanelStep(both, AG, page, BROWSER, new Set([page.id, panel.id]))).toEqual({ kind: "close", id: panel.id });
+  expect(agentPanelStep(both, AG, panel, BROWSER, new Set([page.id]))).toEqual({ kind: "show", id: panel.id });
+  expect(agentPanelStep(both, AG, panel, BROWSER, new Set([panel.id]))).toEqual({ kind: "close", id: panel.id });
+  expect(agentPanelStep(both, AG, page, BROWSER, new Set())).toEqual({ kind: "close", id: panel.id });
+  expect(agentPanelStep(both, AG, notes, BROWSER, new Set([notes.id]))).toEqual({ kind: "close", id: panel.id });
+  expect(agentPanelStep(L([page]), AG, page, BROWSER, new Set([page.id]))).toEqual({ kind: "page", itemId: page.id });
+  expect(agentPanelStep(L([page, { ...panel, slot: "sidebar-panel" }]), AG, page, BROWSER, new Set([page.id]))).toEqual({ kind: "close", id: panel.id });
+  expect(agentPanelStep(L([page, panel]), AG, page, BROWSER, new Set([page.id]))).toEqual({ kind: "close", id: panel.id });
+  expect(agentPanelStep(L([page, { ...panel, viewId: "main" }], 2), AG, page, BROWSER, new Set([page.id]))).toEqual({ kind: "close", id: panel.id });
+});
+
 it("names the companion view: the one that fits a pane and the sidebar panel", () => {
   expect(agentPanelView(AG)).toBe("panel");
   expect(agentPanelView({ id: AG.id, views: [{ id: "main", slots: ["full-page", "pane"] }] })).toBeUndefined();

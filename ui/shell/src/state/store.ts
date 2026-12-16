@@ -52,6 +52,9 @@ import { layoutMode } from "./layoutModeModel";
 import { isTeamFrameReader } from "./teamFrameRoute";
 import { resolveContext, sameContext } from "./contextSwitch";
 import { frameIdentities, frameIdentity, setFrameReuseCheck } from "./frameLru";
+import { visibleFrames } from "./frames";
+import { audienceContext } from "./audience";
+import { lockedPanes } from "./paneLocks";
 import { hydrateSidebarPrefs, seedSidebar } from "./sidebar";
 import { firstRunAgent, firstRunChoices, firstRunForced, isTrueFirstRun, resumeSummary, type ResumeInfo } from "./resumeModel";
 import { noteRestore, retireLaunchRestore } from "./restoreFocus";
@@ -1301,22 +1304,38 @@ export function openBeside(id: string) {
   const params = it.appId === BROWSER_APP_ID && it.viewId === "main" ? undefined : it.params;
   openView({ appId: it.appId, viewId: it.viewId, placement: "beside", newInstance: true, params });
 }
-/**
- * The Agent button (flow SHL-07): open the Agent's panel view as a pane on the right of what is open; in front of a
- * Browser page, the Browser opens it with the page attached. Pressed again, close it wherever it is (state/agentPanel.ts).
- */
-export function toggleAgentPanel() {
+const currentAgentPanelStep = computed(() => {
   const ag = agentApp.value;
-  if (!ag) { toast("Install an agent app to use the side panel.", { icon: "agent" }); return; }
-  const step = agentPanelStep(layout.value, { id: ag.id, views: ag.manifest.views }, focused.peek(), BROWSER_APP_ID);
-  if (step.kind === "close") closeView(step.id);
+  const { locked, presenting } = audienceContext.value;
+  const shown = layoutMode.value === "shell" && !locked && !presenting ? visibleFrames.value : undefined;
+  return ag && agentPanelStep(layout.value, { id: ag.id, views: ag.manifest.views }, focused.value, BROWSER_APP_ID, shown);
+});
+
+/** The Agent button (flow SHL-07): open beside the page, bring the retained companion into view, or close it when visible. */
+export function toggleAgentPanel() {
+  const ag = agentApp.peek(), step = currentAgentPanelStep.peek();
+  if (!ag || !step) { toast("Install an agent app to use the side panel.", { icon: "agent" }); return; }
+  if (step.kind === "show") {
+    const ctx = activeContext.peek();
+    const front = focused.peek();
+    const browser = front && frameById(front.id), panel = frameById(step.id);
+    // A repeated press before the newly selected Agent is measured does nothing. Otherwise verify the retained document binding.
+    if (ctx && browser?.ready && browser.appId === BROWSER_APP_ID && sameContext(browser.context, ctx) &&
+        panel?.ready && panel.appId === ag.id && frameIdentities.get(panel) === frameIdentity(ctx, ag) &&
+        !lockedPanes.peek().has(step.id)) focusView(step.id);
+  } else if (step.kind === "close") closeView(step.id);
   else if (step.kind === "page") {
     const itemId = step.itemId;
     void import("../frame/appCommand").then((m) => m.notifyView(itemId, "browser.askAgent")).catch(() => {});
   } else openView({ appId: ag.id, ...(step.viewId ? { viewId: step.viewId } : {}), slot: "pane", placement: "beside" });
 }
-/** The Agent is on screen, in the sidebar panel or a column: the band's button reads it (pressed, "Close agent panel"). */
-export const agentPanelOpen = computed(() => { const ag = agentApp.value; return !!ag && agentShown(layout.value, ag.id); });
+/** The visible Agent is pressed; a retained companion can be shown without closing or launching it. */
+export const agentPanelOpen = computed(() => {
+  const ag = agentApp.value;
+  return !!ag && currentAgentPanelStep.value?.kind !== "show" && agentShown(layout.value, ag.id);
+});
+export const agentPanelLabel = computed(() => currentAgentPanelStep.value?.kind === "show"
+  ? "Show agent panel" : agentPanelOpen.value ? "Close agent panel" : "Open agent panel");
 export function setSidePanel(id: string) {
   const it = findItem(layout.value, id);
   if (!it) return;

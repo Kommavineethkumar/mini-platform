@@ -2,13 +2,13 @@
 // and the sidebar's Agent button open the Agent's panel view (the current task's steps, what it may do, a composer to steer
 // it) as a pane on the right of what is open, the way a browser's side assistant sits beside the page. In front of a
 // Browser page the Browser opens it instead (`browser.askAgent`), with the page attached, so the Agent can read what the
-// person is looking at. Pressed again, it closes wherever it is, the sidebar panel included (its header can still move it
-// there). Pure, so the choice is tested without a window.
-import { columns, sidePanelOf, type ShellLayout, type ViewItem } from "./layout";
+// person is looking at. It closes when shown (including in the sidebar panel), but an existing companion hidden
+// while the Browser occupies the stage is shown first. Pure, so the choice is tested without a window.
+import { columnSlots, columns, sidePanelOf, type ShellLayout, type ViewItem } from "./layout";
 
 export interface AgentLike { id: string; views: readonly { id: string; slots?: readonly string[] }[] }
 export interface FocusedLike { id: string; appId: string; viewId: string; slot: string }
-export type AgentPanelStep = { kind: "close"; id: string } | { kind: "page"; itemId: string } | { kind: "pane"; viewId?: string };
+export type AgentPanelStep = { kind: "close"; id: string } | { kind: "show"; id: string } | { kind: "page"; itemId: string } | { kind: "pane"; viewId?: string };
 
 /** The Agent's companion view: the one that can sit in the sidebar panel or a pane (its "panel"). */
 export function agentPanelView(agent: AgentLike): string | undefined {
@@ -16,11 +16,23 @@ export function agentPanelView(agent: AgentLike): string | undefined {
 }
 
 /** What the Agent button does now. `browserId`: the Browser app, whose page view attaches the page itself. */
-export function agentPanelStep(l: ShellLayout, agent: AgentLike, focused: FocusedLike | null, browserId: string): AgentPanelStep {
+export function agentPanelStep(l: ShellLayout, agent: AgentLike, focused: FocusedLike | null, browserId: string, shown?: ReadonlySet<string>): AgentPanelStep {
   const side = sidePanelOf(l);
   if (side?.appId === agent.id) return { kind: "close", id: side.id };
   const pane = l.items.find((i) => i.appId === agent.id && i.slot === "pane");
-  if (pane) return { kind: "close", id: pane.id };
+  if (pane) {
+    // A narrow stage can retain a companion and show only the Browser. Use its measured slots, not window size or menu coverage.
+    const slots = columnSlots(l);
+    if (shown && !shown.has(pane.id) && pane.viewId === agentPanelView(agent) &&
+        slots.some((i) => i?.id === pane.id) && !l.items.some((i) => i.appId === agent.id && i.slot === "pane" && i.id !== pane.id)) {
+      const browser = slots.filter((i) => i?.appId === browserId && i.viewId === "main" && shown.has(i.id));
+      // Keep Show through the focus change until placement sees the Agent, so a repeated press cannot close it before it appears.
+      if (browser.length === 1 && (focused?.id === browser[0]?.id || focused?.id === pane.id)) {
+        return { kind: "show", id: pane.id };
+      }
+    }
+    return { kind: "close", id: pane.id };
+  }
   if (focused && focused.slot === "pane" && focused.appId === browserId && focused.viewId === "main") return { kind: "page", itemId: focused.id };
   const viewId = agentPanelView(agent);
   return viewId ? { kind: "pane", viewId } : { kind: "pane" };

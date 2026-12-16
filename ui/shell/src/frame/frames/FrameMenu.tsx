@@ -11,7 +11,7 @@ import { useState } from "preact/hooks";
 import { formatShortcut, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { editShortcut, isEditing, toggleEditMode } from "../../state/layoutEdit";
 import { openOnStage } from "../../state/stageMode";
-import { activeLabel, agentPanelOpen, focused, layout, maxPanes, openCore, setMode, tearOff, toggleAgentPanel } from "../../state/store";
+import { activeLabel, agentPanelOpen, agentPanelLabel, focused, layout, maxPanes, openCore, setMode, tearOff, toggleAgentPanel } from "../../state/store";
 import { LayoutPicker } from "../LayoutPicker";
 import { folds } from "../menuFold";
 import { MoreFold } from "../MoreFold";
@@ -72,7 +72,7 @@ function MenuBody({ omit, close, to }: { omit: ReadonlySet<FrameMenuEntry>; clos
   if (has("editLayout")) panes.push(<MenuItem key="edit" icon="edit" disabled={isEditing.value} shortcut={editShortcut()} onClick={run(toggleEditMode)}>Edit layout</MenuItem>);
   if (has("popOut")) panes.push(<MenuItem key="pop" icon="popout" disabled={!f} sub={f ? undefined : "Nothing open to pop out"} onClick={run(() => { if (f) tearOff([f.id]); })}>Pop pane out</MenuItem>);
   const more: JSX.Element[] = [];
-  if (has("agent")) more.push(<MenuItem key="ag" icon="agent" agent check={agent} onClick={run(() => openOnStage(toggleAgentPanel))}>{agent ? "Close agent panel" : "Open agent panel"}</MenuItem>);
+  if (has("agent")) more.push(<MenuItem key="ag" icon="agent" agent check={agent} onClick={run(() => openOnStage(toggleAgentPanel))}>{agentPanelLabel.value}</MenuItem>);
   if (has("widget")) more.push(<MenuItem key="wd" icon="plus" onClick={run(() => openCore("widgets"))}>Add a widget…</MenuItem>);
   // The pane rows are the rest: in their place while the menu fits its budget, else behind More… at the end.
   const fold = folds(top.length + panes.length + more.length, counts.length);
