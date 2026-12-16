@@ -24,7 +24,7 @@ import { CardField, PASTE_CARDS, pastedCards } from "./CardField";
 import { SessionTitle, useSaveState } from "./SessionTitle";
 import { LaneSwitch, laneStep, useNarrow, useSwipe, useTouchOnly } from "./LaneSwitch";
 import { NoticeSlot, UndoNotice, useUndo } from "./undo";
-import { useKeepFocus } from "./keepFocus";
+import { focusLost, useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
 
 type Order = "written" | "votes";
@@ -769,7 +769,9 @@ const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart }
           <div>
             <strong>{snap.phase === "ended" ? "This session has ended." : "This session has not started."}</strong>
             <span class="muted">
-              {snap.canStart ? "Starting adds a timer, raised hands and reactions. Then use a card's More menu to put it on screen." : "Someone who can host has to start it."}
+              {!snap.canStart ? "Someone who can host has to start it."
+                : snap.phase === "ended" ? "The cards and the recap stay here."
+                : "Starting adds a timer, raised hands and reactions. Then use a card's More menu to put it on screen."}
             </span>
           </div>
           {snap.canStart && (() => {
@@ -1114,8 +1116,11 @@ const rowIn = (i: number) => ({ "--i": Math.min(i, RECAP_STAGGER_ROWS - 1) } as 
  * one action that copies it as text. It reads the board only, so it works the same for someone who can only look.
  * When the session ends it opens itself once, without taking the keyboard from someone who is busy elsewhere.
  */
-const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, ended = false, session }: { recap: Recap; canCopy: boolean; onCopy: () => Promise<boolean | null>; ended?: boolean; session: string }) {
+/** `arrive`: the board was empty on this screen, so the recap row eases in under the board with its first card instead of
+ *  pushing the lanes up at once; a board that opens with cards shows it as it is. */
+const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, ended = false, session, arrive = false }: { recap: Recap; canCopy: boolean; onCopy: () => Promise<boolean | null>; ended?: boolean; session: string; arrive?: boolean }) {
   const [open, setOpen] = useState(false);
+  const [arriving, setArriving] = useState(() => arrive && motionLevel() === "full");
   const [said, setSaid] = useState<{ ok: boolean } | null>(null);
   const [copiedWidth, setCopiedWidth] = useState<number | null>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
@@ -1148,7 +1153,8 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, ended = fa
   };
   const copied = !!said?.ok;
   return (
-    <section class={`recap${open ? " open" : ""}`} aria-label="Recap">
+    <section class={`recap${open ? " open" : ""}${arriving ? " arrive" : ""}`} aria-label="Recap"
+      onAnimationEnd={(e) => { if (e.target === e.currentTarget && e.animationName === "creative-recap-in") setArriving(false); }}>
       <button ref={toggleRef} type="button" class="recap-toggle" aria-expanded={open} aria-controls="creative-recap" onClick={() => setOpen(!open)}>
         <Icon name="right" size={12} />
         <span class="recap-name">Recap</span>
@@ -1298,6 +1304,9 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   const hasMenu = sortable || copyable || live !== null;
   // A board with nothing on it yet, once the room has loaded: it offers a few first cards.
   const fresh = board.cards === 0 && rs.status !== "loading" && rs.room === room;
+  // The board has been empty on this screen: its first card brings the recap row in (RecapPanel `arrive`).
+  const wasEmpty = useRef(false);
+  if (fresh) wasEmpty.current = true;
   // Opening the room and reading its cards are one wait for the person: placeholder lanes, only if it takes a while.
   const loading = !error && rs.status === "loading";
   const slowLoad = useLate(loading, SKELETON_DELAY_MS);
@@ -1708,11 +1717,33 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   const screen = useRef<HTMLElement | null>(null);
   const lastStage = useRef<string | null>(null);
   if (stageId !== null) lastStage.current = stageId;
+  // A card moved from its menu goes with the keyboard to its new lane; on a phone that lane is shown a render later,
+  // so the card is remembered until it can take the keyboard.
+  const followFocus = useRef<string | null>(null);
+  useEffect(() => {
+    const id = followFocus.current;
+    if (id === null) return;
+    if (!focusLost()) { followFocus.current = null; return; }
+    const el = lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(id)}"]`);
+    if (!el) { followFocus.current = null; return; }
+    if (el.closest("[hidden]")) return;
+    followFocus.current = null;
+    el.focus();
+  });
   useKeepFocus(screen, (lost) => {
     const lanes = lanesRef.current;
     const open = (el: HTMLElement | null | undefined) => (el && !el.closest("[hidden]") ? el : null);
+    // Ending the session from the live bar: the keyboard goes to the recap, which opens for the end.
+    if (lost.closest(".live-bar, .live-bar-group") && ctxRef.current.live?.snapshot()?.phase === "ended") {
+      const recap = screen.current?.querySelector<HTMLElement>(".recap-toggle");
+      if (recap) { recap.focus({ preventScroll: true }); return; }
+    }
+    const moved = (lost.closest(".card[data-card]") as HTMLElement | null)?.dataset.card;
+    const home = moved ? lanes?.querySelector<HTMLElement>(`[data-card="${CSS.escape(moved)}"]`) : null;
+    if (home?.closest("[hidden]")) { followFocus.current = moved ?? null; return; }
     const was = lost.closest(".stage, .creative-focus") && lastStage.current;
-    const to = (was ? open(lanes?.querySelector<HTMLElement>(`[data-card="${CSS.escape(was)}"]`)) : null)
+    const to = home
+      ?? (was ? open(lanes?.querySelector<HTMLElement>(`[data-card="${CSS.escape(was)}"]`)) : null)
       ?? open(lanes?.querySelector<HTMLElement>('section.lane:not([hidden]) .card[tabindex="0"]'))
       ?? open(lanes?.querySelector<HTMLElement>("section.lane:not([hidden]) .lane-add textarea"));
     to?.focus();
@@ -1827,7 +1858,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
           )}
         </div>
       )}
-      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} ended={ended} session={opening.session} />}
+      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} ended={ended} session={opening.session} arrive={wasEmpty.current} />}
       {room && keysLine && <p class="keys-line muted">{rs.readOnly ? READ_KEYS : CARD_KEYS}</p>}
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
       <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>

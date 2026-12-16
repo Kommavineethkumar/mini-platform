@@ -434,18 +434,18 @@ export function Home({ room, state: rs, error, now, onOpen, refused, back, backT
         <Empty
           icon="zap"
           title="No sessions yet"
-          sub={rs.readOnly ? "Choose Join in Mini on a live event in the Schedule." : "Choose a kind below to start one. To name it, type a title above first."}
+          sub={rs.readOnly ? "Choose Join in Mini on a live event in the Schedule." : "Choose a kind below to open one. To name it, type a title above first."}
           action={rs.readOnly ? undefined : (
             <ul class="kinds-guide" aria-label="Kinds of session">
               {/* One press starts a session of that kind, through the same path as the form: with the title typed above,
                   else a plain default one. */}
               {KINDS.map((k) => (
                 <li key={k} class={`kind-guide ${k}`}>
-                  <button type="button" class="kind-start" data-kind={k} disabled={busy} aria-label={`Start ${KIND_LABEL[k]}`}
+                  <button type="button" class="kind-start" data-kind={k} disabled={busy} aria-label={`Open ${KIND_LABEL[k]}`}
                     aria-describedby={`kind-start-hint-${k}`} onClick={() => { const typed = title.trim(); void start(typed || defaultTitle(k, Date.now()), k, typed !== ""); }}>
                     <span class="kind-chip"><Icon name={KIND_ICON[k]} size={12} />{KIND_LABEL[k]}</span>
                     <span id={`kind-start-hint-${k}`} class="kind-hint">{KIND_HINT[k]}</span>
-                    <span class="kind-start-go" aria-hidden="true">Start<Icon name="right" size={12} /></span>
+                    <span class="kind-start-go" aria-hidden="true">Open<Icon name="right" size={12} /></span>
                   </button>
                 </li>
               ))}

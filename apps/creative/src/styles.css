@@ -387,6 +387,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .vote-n > span { display: inline-block; }
 
 .creative-app .people { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
+/* When the session goes live the people column fades in beside the board rather than snapping into place. */
+.creative-app .people { animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
+@media (prefers-reduced-motion: reduce) { .creative-app .people { animation: none; } }
+:root[data-motion="reduced"] .creative-app .people { animation: none; }
 /* Long names take a second line before they are cut, and a "Make host" that wraps under a raised hand keeps to the row's end. */
 .creative-app .people .live-person-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: break-word; }
 .creative-app .people .live-people > li > button:last-child { margin-inline-start: auto; }
@@ -394,6 +398,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The recap: folded under the board, one quiet row until it is opened. It never takes the board's place: open, it
    keeps to a share of the height and scrolls on its own. */
 .creative-app .recap { flex: none; margin: 0 var(--sp-3) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
+/* With the board's first card, the recap row eases in under it: the lanes give it room over the same moment instead of
+   their add fields jumping up. A board that opens with cards shows it as it is. */
+.creative-app .recap.arrive { overflow: hidden; animation: creative-recap-in var(--dur-enter) var(--ease, ease-out) backwards; }
+@keyframes creative-recap-in { from { max-height: 0; margin-bottom: 0; opacity: 0; } to { max-height: calc(var(--sp-15) * 2 + var(--fs-sm) * 2); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .creative-app .recap.arrive { animation: none; } }
+:root[data-motion="reduced"] .creative-app .recap.arrive { animation: none; }
 .creative-app .recap-toggle { display: flex; align-items: center; gap: var(--sp-15); width: 100%; padding: var(--sp-15) var(--sp-25); border: 0; border-radius: inherit; background: none; color: inherit; font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
 .creative-app .recap-toggle:hover { background: var(--sel); }
 .creative-app .recap-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
