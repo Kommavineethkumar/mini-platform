@@ -41,6 +41,10 @@ interface Notice { text: string; tone: "ok" | "error" }
 export const LANDED_MS = 1600;
 /** How long the card taken off screen takes to leave; the CSS exit is a little shorter. */
 export const STAGE_EXIT_MS = 200;
+/** How long the old card's text stays on the stage while the new one fades in over it (CSS: --dur-enter). */
+export const STAGE_SWAP_MS = 200;
+/** The quiet line read out to people who are not the host when the host puts another card on screen. */
+export const ON_SCREEN_SAID = "The host put a card on screen.";
 /** How long a card someone else just added stays marked as new. */
 export const ARRIVED_MS = 3000;
 /** How long the quiet "Saved" tick stays on a card after its new text is saved (its CSS fade is --dur-loop-fast). */
@@ -177,6 +181,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   }, [landed, follow]);
   // Kept here, not in the session, so opening one card's menu re-renders only that card.
   const [menu, setMenu] = useState<MenuAt | null>(null);
+  // The "On screen" tag fades out for a moment when the card is taken off screen (or another card replaces it).
+  const tagLeaving = useLeaving(onScreen);
   const { card } = view;
   const short = oneLine(card.text, 40);
   // A room refresh must not turn a peer's newer text into the base of our older draft.
@@ -251,7 +257,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
       <div class="card-foot">
         <span class="by">{card.by.name}</span>
         {saved > 0 && <span key={saved} class="saved-mark"><Icon name="check" size={12} />Saved</span>}
-        {onScreen && <span class="on-screen"><Icon name="eye" size={12} />On screen</span>}
+        {onScreen ? <span class="on-screen"><Icon name="eye" size={12} />On screen</span>
+          : tagLeaving && <span class="on-screen leaving" aria-hidden="true"><Icon name="eye" size={12} />On screen</span>}
         {arrived && <span class="new-mark" title={`Just added by ${card.by.name}`}><span class="new-dot" aria-hidden="true" />New</span>}
         {landed && <span class="landed-mark"><Icon name="move" size={12} />Moved here</span>}
         {top && <span class="top-mark" title="Most votes in this lane"><Icon name="star" size={12} />Top</span>}
@@ -621,15 +628,65 @@ const PENDING_TEXT = "This edit is waiting for confirmation. Teammates may still
 /** How big Full view draws a card's text: the shorter the text, the larger the type (styles.css, `.focus-text`). */
 export const focusSize = (text: string): "short" | "medium" | "long" => text.length <= 60 ? "short" : text.length <= 200 ? "medium" : "long";
 
-/** The card on screen for everyone: the moment the room looks at together. A new card settles in; see `.stage`. */
-function Stage({ view, pending, canShow, onTakeOff, onFull }: { view: StageView; pending: boolean; canShow: boolean; onTakeOff: () => void; onFull: () => void }) {
+/**
+ * True for a moment after `on` turns false, so a mark can fade out instead of vanishing; never under reduced motion,
+ * and never for something that was not on to begin with.
+ */
+function useLeaving(on: boolean): boolean {
+  const was = useRef(on);
+  const [leaving, setLeaving] = useState(false);
+  useLayoutEffect(() => {
+    const before = was.current;
+    was.current = on;
+    if (on) { setLeaving(false); return; }
+    if (!before || motionLevel() !== "full") return;
+    setLeaving(true);
+    const t = setTimeout(() => setLeaving(false), STAGE_EXIT_MS);
+    return () => clearTimeout(t);
+  }, [on]);
+  return leaving && !on;
+}
+
+interface StageSwap { text: string; pending: boolean; hold: number | null }
+
+/**
+ * The card on screen for everyone: the moment the room looks at together. The stage settles in when a card is first
+ * put on screen; when the host puts another card there, the old text fades out under the new one in the same box, and
+ * the box keeps its height until the new text has settled (see `.stage-swap`). Under reduced motion the new card is
+ * simply there.
+ */
+function Stage({ view, pending, canShow, onTakeOff, onFull, box }: {
+  view: StageView; pending: boolean; canShow: boolean; onTakeOff: () => void; onFull: () => void; box?: { current: HTMLElement | null };
+}) {
+  const own = useRef<HTMLElement | null>(null);
+  const last = useRef({ view, pending, height: null as number | null });
+  const [swap, setSwap] = useState<StageSwap | null>(null);
+  useLayoutEffect(() => {
+    const before = last.current;
+    if (before.view.id === view.id) return;
+    if (motionLevel() !== "full") { setSwap(null); return; }
+    setSwap({ text: before.pending ? PENDING_TEXT : before.view.text, pending: before.pending, hold: before.height });
+    const t = setTimeout(() => setSwap(null), STAGE_SWAP_MS);
+    return () => clearTimeout(t);
+  }, [view.id]);
+  // Remembered after every paint, so a swap knows what was there and how tall the box was just before it.
+  useLayoutEffect(() => {
+    const h = own.current?.getBoundingClientRect().height;
+    last.current = { view, pending, height: swap ? last.current.height : h ? Math.round(h) : null };
+  });
+  const ref = (el: HTMLElement | null) => { own.current = el; if (box) box.current = el; };
   return (
-    <section class="stage" aria-label={pending ? "Spotlight update pending" : "On screen for everyone"} aria-live="polite">
+    <section
+      ref={ref} class={`stage${swap ? " swapping" : ""}`} style={swap?.hold ? { minHeight: `${swap.hold}px` } : undefined}
+      aria-label={pending ? "Spotlight update pending" : "On screen for everyone"} aria-live="polite"
+    >
       <span class="stage-label"><Icon name="eye" size={12} />Shown to everyone</span>
-      {pending ? <p class="stage-text pending">{PENDING_TEXT}</p> : <>
-        <p class="stage-text">{view.text}</p>
-        <span class="muted stage-meta">{view.lane} · {view.by}</span>
-      </>}
+      <div class="stage-swap">
+        {/* Keyed by the card, so the new text fades in over the old one, which fades out and is only a picture. */}
+        <p key={view.id} class={`stage-text${pending ? " pending" : ""}`}>{pending ? PENDING_TEXT : view.text}</p>
+        {swap && <p class={`stage-text from${swap.pending ? " pending" : ""}`} aria-hidden="true">{swap.text}</p>}
+      </div>
+      {!pending && <span key={view.id} class="muted stage-meta">{view.lane} · {view.by}</span>}
       <span class="stage-actions">
         <Button size="sm" icon="window" class="stage-full" title={FULL_VIEW_TITLE} haspopup="dialog" onClick={onFull}>Full view</Button>
         {canShow && <Button size="sm" icon="eyeoff" onClick={onTakeOff}>Take off screen</Button>}
@@ -1245,6 +1302,26 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   }, [landed.follow, narrow]);
   const [laneUid] = useState(() => `creative-lanes-${++laneSeq}`);
 
+  // For people who are not the host: when the host puts another card on screen, say so once in the status line, and
+  // on a narrow screen bring the stage into sight if it has scrolled away. Focus stays where it was (the add field).
+  const stageBox = useRef<HTMLElement | null>(null);
+  const heardSpot = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (!ready || !running) { heardSpot.current = undefined; return; }
+    const before = heardSpot.current;
+    heardSpot.current = stageId;
+    // What was already on screen when the board loaded is not news, nor is the stage going quiet.
+    if (before === undefined || stageId === null || stageId === before || canShow) return;
+    setSaid("");
+    const t = setTimeout(() => setSaid(ON_SCREEN_SAID), 0);
+    const el = stageBox.current;
+    if (narrow && el) {
+      const r = el.getBoundingClientRect();
+      if (r.top < 0 || r.bottom > window.innerHeight) el.scrollIntoView?.({ block: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
+    }
+    return () => clearTimeout(t);
+  }, [stageId, ready, running]);
+
   const start = useCallback(() => host(ctxRef.current.live?.start({ title: opening.title, kind: opening.kind })), [host, opening.title, opening.kind]);
   const focusLabel = useCallback((id: string): string | null => {
     const c = cards.get(id);
@@ -1298,8 +1375,8 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
       {live && (
         <>
           <LiveHeader live={live} opening={opening} onPeople={() => setPeople(true)} onStart={start} />
-          {/* Keyed by the card, so another card put on screen settles in afresh. */}
-          {stageView && <Stage key={stageView.id} view={stageView} pending={shownPending} canShow={canShow} onTakeOff={() => act.show(null)} onFull={() => setFull(true)} />}
+          {/* One stage for as long as a card is on screen: another card cross-fades into it (see Stage). */}
+          {stageView && <Stage view={stageView} pending={shownPending} canShow={canShow} onTakeOff={() => act.show(null)} onFull={() => setFull(true)} box={stageBox} />}
           {fullOpen && stageView && (
             <FocusView view={stageView} card={cards.get(stageView.id)} pending={shownPending} readonly={rs.readOnly} onVote={act.vote} onClose={() => setFull(false)} />
           )}
