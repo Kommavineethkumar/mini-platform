@@ -1079,7 +1079,7 @@ export interface RunHooks {
   onApprovePlan?: (run: Run, mode?: Mode) => boolean | Promise<boolean>;
   onRevisePlan?: (run: Run, feedback: string) => boolean | Promise<boolean>;
   onApplyFix?: (run: Run, prompt: string) => ReviewFixOutcome | Promise<ReviewFixOutcome>;
-  /** The ⋯ menu under a finished run (Copy, Fork from here), given the run and its reply as text. */
+  /** The ⋯ menu under a finished run (Save to Notes, Fork from here; the copy icon is beside it), given the run and its reply as text. */
   menu?: (run: Run, reply: string) => ComponentChildren;
 }
 
