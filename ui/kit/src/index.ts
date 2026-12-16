@@ -18,6 +18,7 @@ export * from "./overlay";
 export * from "./motion";
 export * from "./exit";
 export * from "./bump";
+export * from "./settle";
 export * from "./spring";
 export * from "./platform";
 export * from "./popup";

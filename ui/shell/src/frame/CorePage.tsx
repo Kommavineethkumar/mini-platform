@@ -1,6 +1,7 @@
 // Hosts a core page (src/pages, owned by shell-pages). Pages are isolated by an error boundary.
 import { Component } from "preact";
-import { Button, Empty, ErrorCard } from "@mini/kit";
+import { useRef } from "preact/hooks";
+import { Button, Empty, ErrorCard, SETTLE_SM, useSettle } from "@mini/kit";
 import { navigate } from "../state/store";
 import { resolvePage, type PageProps } from "../state/pages";
 
@@ -42,6 +43,10 @@ export function CorePage({ pageId, params }: { pageId: string; params?: unknown 
   const p = (params && typeof params === "object" ? params : {}) as Record<string, unknown>;
   const sub = typeof p.sub === "string" ? p.sub : "";
   const { def } = resolvePage(pageId);
+  // Another page in the same pane (Library to an app's settings, a link from one page to another) settles into place. A page's
+  // own sections are its own to settle (pages/settings), and a pane that opens settles as a pane (paneSettle.ts).
+  const box = useRef<HTMLDivElement>(null);
+  useSettle(box, `${pageId}|${typeof p.appId === "string" ? p.appId : ""}`, SETTLE_SM);
   if (!def?.component) {
     // The id stays out of the words; it is kept as the screen's tooltip for anyone reporting it.
     return (
@@ -55,7 +60,7 @@ export function CorePage({ pageId, params }: { pageId: string; params?: unknown 
   const Page = def.component;
   const props: PageProps = { route: sub ? `${pageId}/${sub}` : pageId, sub, params: p, navigate };
   return (
-    <div style={{ height: "100%", overflow: "auto" }}>
+    <div ref={box} style={{ height: "100%", overflow: "auto" }}>
       <Boundary id={pageId}><Page {...props} /></Boundary>
     </div>
   );

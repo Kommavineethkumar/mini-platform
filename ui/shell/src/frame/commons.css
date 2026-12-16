@@ -80,3 +80,7 @@
   .cm-card[data-front] { border-color: Highlight; }
   .cm-card-pic { forced-color-adjust: none; }
 }
+
+/* Reduced motion (docs/design/design-system/motion.md § 2): no travel and no scale; colour and opacity still ease. Both forms: Mini's own setting, and the system's unless the person picked Full. */
+:root[data-motion="reduced"] .cm-card { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .cm-card { transition: none; } }

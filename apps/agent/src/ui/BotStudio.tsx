@@ -2,7 +2,7 @@
 // found nothing, and the calm banner that shows only when something is stuck. Kit sheets, plain words, safe defaults.
 // The Studio itself is a master-detail view: every bot on the left, the picked bot's Profile, Behaviour, Automation,
 // Test and Activity on the right.
-import { Banner, Button, Checkbox, Chip, EmptyPanel, Icon, IconButton, LinkButton, Radio, Segmented, Select, Sheet, Spinner, NumberField, Tabs, Tile, TimeField, Toggle, useFieldId } from "@mini/kit";
+import { Banner, Button, Checkbox, Chip, EmptyPanel, Icon, IconButton, LinkButton, Radio, Segmented, Select, Sheet, Spinner, NumberField, Tabs, Tile, TimeField, Toggle, useFieldId, useSettle, SETTLE_SM } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { BOT_BOUNDS, BOT_LIMITS, DEFAULT_CIRCUIT_THRESHOLD, type BotBound } from "../core/bot-limits";
 import { personaPrompt } from "../core/prompt";
@@ -1128,7 +1128,12 @@ function StudioPanels({ c, s, conv, tab, onTab, reload }: { c: Controller; s: Ui
   const [unsaved, setUnsaved] = useState<Partial<Record<BotStudioTab, boolean>>>({});
   const mark = (t: BotStudioTab) => (on: boolean) => setUnsaved((u) => (!!u[t] === on ? u : { ...u, [t]: on }));
   const items = STUDIO_TABS.map((t) => ({ value: t.value, label: unsaved[t.value] ? <>{t.label}<span class="bs-tab-mark" aria-hidden="true">•</span><span class="visually-hidden">, unsaved changes</span></> : t.label }));
-  const panel = (t: BotStudioTab) => ({ role: "tabpanel" as const, class: "bs-panel", "aria-label": STUDIO_TABS.find((x) => x.value === t)!.label, hidden: tab !== t, "data-tab": t });
+  // The panels stay mounted (each keeps what was typed in it); the one picked settles into place.
+  const panels = useRef<Partial<Record<BotStudioTab, HTMLDivElement | null>>>({});
+  const shown = useRef<HTMLDivElement | null>(null);
+  shown.current = panels.current[tab] ?? null;
+  useSettle(shown, tab, SETTLE_SM);
+  const panel = (t: BotStudioTab) => ({ role: "tabpanel" as const, class: "bs-panel", "aria-label": STUDIO_TABS.find((x) => x.value === t)!.label, hidden: tab !== t, "data-tab": t, ref: (el: HTMLDivElement | null) => { panels.current[t] = el; } });
   return (
     <>
       <div class="bs-tabs"><Tabs label={`${conv.title}: Bot Studio sections`} items={items} value={tab} onChange={onTab} /></div>
@@ -1151,6 +1156,9 @@ function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Contr
   const [home, setHome] = useState(true);
   const startNew = (id: string) => { setBp(id); setHome(false); onSelect(undefined); };
   const goHome = () => { setHome(true); onSelect(undefined); };
+  // Another bot, the fleet or the create flow picked: the right side settles into place.
+  const main = useRef<HTMLDivElement>(null);
+  useSettle(main, botId ?? (home ? "" : "new"), SETTLE_SM);
   return (
     <div class="bs-studio">
       <nav class="bs-sidebar" aria-label="Bots and templates" data-bot={botId ? "" : undefined}>
@@ -1182,7 +1190,7 @@ function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Contr
           ))}
         </div>
       </nav>
-      <div class="bs-main">
+      <div ref={main} class="bs-main">
         {!botId ? (home ? <FleetHome c={c} s={s} onSelect={onSelect} onStart={startNew} /> : <div class="bs-panel"><BotCreate c={c} s={s} template={bp} onTemplate={setBp} onCreated={onSelect} onCancel={goHome} /></div>)
           : conv ? <StudioPanels key={conv.id} c={c} s={s} conv={conv} tab={tab} onTab={onTab} reload={reload} />
             : unavailable ? <div class="bs-panel"><LoadFailed what="this bot" reason="" onRetry={retry} /></div>

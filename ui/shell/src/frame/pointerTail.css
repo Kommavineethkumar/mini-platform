@@ -54,3 +54,7 @@
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .ptail { transition: none; } :root:not([data-motion="full"]) .ptail-steer-box { animation: none; } }
 :root[data-motion="reduced"] .ptail-steer-box { animation: none; }
 @media (forced-colors: active) { .ptail-pill, .ptail-steer-box { border-color: CanvasText; } .ptail-braid i, .ptail-row-head i, .ptail-mark { background: CanvasText; } }
+
+/* Reduced motion (docs/design/design-system/motion.md § 2): no travel and no scale; colour and opacity still ease. Both forms: Mini's own setting, and the system's unless the person picked Full. */
+:root[data-motion="reduced"] .ptail, :root[data-motion="reduced"] .ptail[data-parked] { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .ptail, :root:not([data-motion="full"]) .ptail[data-parked] { transition: none; } }

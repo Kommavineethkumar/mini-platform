@@ -3,7 +3,7 @@
 // the person's typing and a drafted description all write to one form state (`draft.ts`); nothing is saved until
 // "Create bot". A description can draft the fields and the instructions can be written with one model call each; a
 // call that fails says so in one sentence and leaves the form as it was.
-import { Button, Dialog, Radio, Segmented, Select, Sheet, Tabs, useFieldId } from "@mini/kit";
+import { Button, Dialog, Radio, Segmented, Select, Sheet, Tabs, useFieldId, useSettle, SETTLE_SM } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { DESCRIPTION_MAX, type DraftedBot } from "../../core/bot-drafting";
 import { BOT_LIMITS } from "../../core/bot-limits";
@@ -48,6 +48,9 @@ interface DraftNote { filled: string[]; left: string[]; kept: DraftField[]; valu
 export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: { c: Controller; s: UiState; template?: string | undefined; onTemplate?: ((id: string) => void) | undefined; onCreated: (id: string) => void; onCancel: () => void }) {
   const [d, setD] = useState<BotDraft>(() => (template ? pickTemplate(newDraft(newBotSeed()), template) : newDraft(newBotSeed())));
   const [step, setStep] = useState<Step>("start");
+  // Another step picked: its fields settle into place (the step body stays, so the Tabs and preview do not move).
+  const stepBody = useRef<HTMLDivElement>(null);
+  useSettle(stepBody, step, SETTLE_SM);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const creating = useRef(false);
@@ -182,7 +185,7 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
     <div class="bot-create">
       <form class="bot-create-form" onSubmit={submit}>
         <Tabs label="Steps" items={STEPS} value={step} onChange={setStep} />
-        <div class="bot-create-step">
+        <div ref={stepBody} class="bot-create-step">
           {step === "start" && (
             <>
               <div class="bot-create-field">

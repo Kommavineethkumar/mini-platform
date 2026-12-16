@@ -14,7 +14,7 @@ import { sayGlow } from "../state/saylandStore";
 import { signal } from "@preact/signals";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PlaneDragPhase, planeEligible, trackPlane } from "./agentPlane";
-import { AppIcon, Button, Icon, MenuItem, Popover, formatShortcut, longTip } from "@mini/kit";
+import { AppIcon, Button, Icon, MenuItem, Popover, formatShortcut, longTip, reducedMotion as kitReducedMotion } from "@mini/kit";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
 import { createArrangeOps, type ArrangeAction } from "../state/arrange";
@@ -78,6 +78,7 @@ import { entries as sidebarRows } from "../state/sidebar";
 import { paneAsking } from "../state/askPulse";
 import { paneEnvironment } from "../state/environments";
 import "./magnet.css";
+import { arrivePane, attachPane, measurePanes, reseatPanes, settlePane, shiftPanes, type PaneBox } from "./paneSettle";
 import "./tabDrop.css";
 
 export { PaneBandActions, ViewActions } from "./ViewActions";
@@ -110,7 +111,7 @@ export function paneAnchorRect(id: string): PaneAnchorRect | null {
   const bodyTop = body && body.top >= r.top && body.top < r.bottom ? body.top : r.top;
   return { left: r.left, top: r.top, width: r.width, height: r.height, bodyTop };
 }
-const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+const reducedMotion = () => kitReducedMotion();
 
 // ---------------------------------------------------------------- arrange (keyboard + menu paths)
 const paneEl = (id: string) => document.querySelector(`[data-pane="${id}"]`) as HTMLElement | null;
@@ -220,19 +221,11 @@ function runSettle(el: HTMLElement, id: string) {
   const s = settleInfo;
   if (!s || s.id !== id) return;
   settleInfo = null;
-  if (reducedMotion()) return;
+  // From where the pointer let go of it, still tilted, to its place: the long soft landing every pane shares (paneSettle.ts).
   const r = el.getBoundingClientRect();
   const dx = s.x - r.left, dy = s.y - r.top;
   if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
-  el.style.transition = "none";
-  el.style.transform = `translate(${dx}px,${dy}px) rotate(-2deg) scale(1.02)`;
-  el.style.zIndex = "50";
-  void el.offsetWidth;
-  el.style.transition = "transform var(--t-settle) var(--e-settle)";
-  el.style.transform = "";
-  const done = () => { el.style.transition = ""; el.style.zIndex = ""; el.removeEventListener("transitionend", done); };
-  el.addEventListener("transitionend", done);
-  setTimeout(done, 400);
+  settlePane(el, { dx, dy, rotate: -2, scale: 1.02, raise: true });
 }
 
 /** A view being moved by the pointer: `move` with each point (window coordinates), `finish` once on release or cancel. */
@@ -354,6 +347,18 @@ export function startSoloMove(e: PointerEvent, item: ViewItem) {
 export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver, edge }: { item: ViewItem; style: Record<string, string | number>; focusedPane: boolean; multi: boolean; pos?: "first" | "mid" | "last"; /** Alone on the stage: the band names it, so it draws no header; under a frame there is no band, so the frame's head is still drawn. */ bare?: boolean; /** Rooms on a tablet (labs.tabletrooms): this pane waits as the slide-over, out or in. */ slideOver?: "open" | "shut"; /** The pane just before the Agent panel on the plane: it keeps the page card's rounded right corners (styles.css). */ edge?: boolean }) {
   const ref = useRef<HTMLElement>(null);
   const onDown = (e: PointerEvent) => startPaneMove(e, item, ref.current);
+  // A pane that opens settles into its place (paneSettle.ts). Not the tablet slide-over, a pane a sidebar drop snaps in or one
+  // another window handed over (their own motion, magnet.css), nor the pane just dropped from a drag (`runSettle`).
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || slideOver || settleInfo?.id === item.id || lastAttached.peek() === item.id || lastAbsorbed.peek()?.ids.includes(item.id)) return;
+    arrivePane(el);
+  }, []);
+  // A pane a sidebar drop just placed comes in from its neighbour's side (magnet.css flashes the seam they now share).
+  const attached = lastAttached.value === item.id && !lastAbsorbed.value?.ids.includes(item.id);
+  useLayoutEffect(() => {
+    if (attached && ref.current && !slideOver) attachPane(ref.current, pos === "first" ? -1 : 1);
+  }, [attached]);
   // The Agent panel as the rightmost column sits on the plane, not on a card (agentPlane.ts, design brief D5).
   const onPlane = planeEligible(item, pos, !!slideOver);
   const def = frameDef(packFrame.value);
@@ -374,7 +379,7 @@ export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver, ed
   const came = lastAbsorbed.value;
   const absorbing = !!came && came.ids.includes(item.id);
   const skin = skinTarget.value;
-  // A pane a sidebar drop just placed snaps in once (magnet.css `pane-magnet-snap`).
+  // A pane a sidebar drop just placed: the seam it now shares flashes once (magnet.css); the pane itself settles in (above).
   const attaching = !absorbing && lastAttached.value === item.id;
   const dimmed = paneDimmed(item.id, focusDimmed.value, focusLit.value, focusOnePane.value, focusDimActive.value);
   const lit = focusDimActive.value && focusLit.value === item.id;
@@ -611,6 +616,20 @@ export function Panes() {
   }, [applyStageWidth]);
   useLayoutEffect(() => {
     if (resize.current && !resize.current.grip.isConnected) resize.current.cancel();
+  });
+  // Panes settle when the arrangement changes or one of them takes the whole window (paneSettle.ts). Where they were is read
+  // here, while the old arrangement is still drawn, and only on the render that changes it.
+  const arrangement = `${lm}|${l.mode}|${columnSlots(l, l.mode).map((c) => c?.id ?? "").join(",")}|${dockOf(l)?.id ?? ""}|${l.dockSpan ?? ""}`;
+  const filled = skinTarget.value?.kind === "view" ? skinTarget.value.id : null;
+  const seated = useRef<{ arrangement: string; filled: string | null; before: Map<string, PaneBox> | null }>({ arrangement, filled, before: null });
+  if (seated.current.arrangement !== arrangement && !seated.current.before) seated.current.before = measurePanes(stageElRef.current);
+  useLayoutEffect(() => {
+    const was = seated.current;
+    seated.current = { arrangement, filled, before: null };
+    const stage = stageElRef.current;
+    if (!stage) return;
+    if (was.filled !== filled) reseatPanes(stage);
+    else if (was.before) shiftPanes(stage, was.before, settleInfo?.id);
   });
   useLayoutEffect(() => () => resize.current?.cancel(), []);
   // Escape leaves a focused mode, unless something else owns the key (a dialog, a menu, a field, a drag).

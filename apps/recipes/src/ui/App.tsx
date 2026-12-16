@@ -1,5 +1,5 @@
 // A6 Recipes: gallery with categories, recipe detail (inputs, run), editor, routines with next run and history.
-import { Button, Card, Dialog, Empty, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, PageHead, Popover, Segmented, Skeleton, Tabs, Toggle, inShell } from "@mini/kit";
+import { Button, Card, Dialog, Empty, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, PageHead, Popover, Segmented, Skeleton, Tabs, Toggle, inShell, useSettle, SETTLE_SM } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Mode, type Recipe, CATEGORIES, KEY, appInfo, isHeartbeat, describeSchedule, deviceTzOffset, deviceZone, formatWhen, isZoned, runFailure } from "../core";
@@ -36,6 +36,9 @@ export function App() {
   refresh.current = d.refresh;
   const params = (mini.view.params ?? {}) as Params;
   const [tab, setTab] = useState<Tab>(params.tab === "routines" ? "routines" : "recipes");
+  // Another tab picked: its panel settles into place below the tabs.
+  const tabPanel = useRef<HTMLDivElement>(null);
+  useSettle(tabPanel, tab, SETTLE_SM);
   const [cat, setCat] = useState<string>("all");
   const [q, setQ] = useState("");
   const [headMenu, setHeadMenu] = useState<{ x: number; y: number } | null>(null);
@@ -193,6 +196,7 @@ export function App() {
             </Popover>
           )}
 
+          <div ref={tabPanel} class="rc-tab">
           {tab === "recipes" ? (
             <>
               <div class="rc-bar" data-mini-region="toolbar" data-mini-region-label="Category and search">
@@ -223,6 +227,7 @@ export function App() {
               onNew={() => setTab("recipes")}
               onDeleted={(d) => { deleted.current = d; mini.ui.toast(`Deleted “${d.routine.label}”`, UNDO); }} />
           )}
+          </div>
         </div>
       </div>
 

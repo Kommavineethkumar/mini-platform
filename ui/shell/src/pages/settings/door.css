@@ -36,3 +36,7 @@
 .door-ptext { fill: var(--on-ink); font: var(--fw-bold) var(--fs-micro) var(--font); }
 .door-guest { font-weight: var(--fw-regular); }
 @media (prefers-reduced-motion: reduce) { .door-leaf { transition: none; } }
+
+/* Reduced motion (docs/design/design-system/motion.md § 2): no travel and no scale. Both forms: Mini's own setting, and the system's unless the person picked Full. */
+:root[data-motion="reduced"] .door-leaf { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .door-leaf { transition: none; } }

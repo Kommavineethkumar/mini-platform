@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Banner, EmptyPanel, SubNav, Tabs, formatShortcut } from "@mini/kit";
 import { api } from "../../api/client";
-import { useLoad } from "../common/hooks";
+import { useLoad, useSettleSm } from "../common/hooks";
 import { Body, Page } from "../common/ui";
 import { Icon } from "@mini/kit";
 import type { PageProps } from "../common/shell";
@@ -133,6 +133,8 @@ export function SettingsPage(props: PageProps) {
   }, [fromRoute, routeRow]);
   const body = useRef<HTMLDivElement>(null);
   useNavScrollCue(body);
+  const sectionBox = useRef<HTMLDivElement>(null);
+  useSettleSm(sectionBox, section);
   /** Open a section (and a row in it). A tab press keeps the keyboard on the tab strip; any other way in, a narrow Settings moves it to "‹ Settings".
    *  `focus` (a search pick) then moves the keyboard on to the row's first control once the row is there. */
   const go = (s: string, row?: string, { fromTab = false, focus = false }: { fromTab?: boolean; focus?: boolean } = {}) => {
@@ -250,7 +252,11 @@ export function SettingsPage(props: PageProps) {
                   )}
                 </div>
               )}
-              {picked ? (page ? <SurfacePage key={section} page={page} /> : <div class="muted" style={{ fontSize: "var(--fs-body)" }}>That page is not available. The app may be off, or its page switched off in the Library.</div>) : <TitledByLayout.Provider value={true}><View key={section} {...props} /></TitledByLayout.Provider>}
+              {/* Another section picked (side list, tab, search, link) replaces the body under the page head: it settles into place while
+                  the side list and the head stay still (useSettleSm; never on the page's first paint). */}
+              <div ref={sectionBox} class="set-section">
+                {picked ? (page ? <SurfacePage key={section} page={page} /> : <div class="muted" style={{ fontSize: "var(--fs-body)" }}>That page is not available. The app may be off, or its page switched off in the Library.</div>) : <TitledByLayout.Provider value={true}><View key={section} {...props} /></TitledByLayout.Provider>}
+              </div>
             </Body>
           </div>
         </div>

@@ -198,3 +198,8 @@
 /* Sidebar colour (Appearance): the shell's tint (styles.css --shell-tint) washes this frame's own ruler, not the whole window. */
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 :root[data-frame="ruler"] .ruler { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); --muted: var(--muted-washed); --faint: var(--faint-washed); }
+
+/* Reduced motion (docs/design/design-system/motion.md § 2): no travel and no scale; colour and opacity still ease. Both forms: Mini's own setting, and the system's unless the person picked Full. */
+/* biome-ignore lint/style/noDescendingSpecificity: a reduced-motion form sits after the rule it reduces; an earlier state rule of higher specificity does not set transition */
+:root[data-frame="ruler"][data-motion="reduced"] .ruler-av, :root[data-frame="ruler"][data-motion="reduced"] :is(.ruler-ib, .ruler-key, .ruler-add, .ruler-x) svg { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root[data-frame="ruler"]:not([data-motion="full"]) .ruler-av, :root[data-frame="ruler"]:not([data-motion="full"]) :is(.ruler-ib, .ruler-key, .ruler-add, .ruler-x) svg { transition: none; } }

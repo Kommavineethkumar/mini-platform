@@ -165,3 +165,7 @@
 .th-hour { display: flex; flex-direction: column; }
 .th-hour-h .grow { flex: 1; min-width: 0; }
 .th-hour-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); }
+
+/* Reduced motion (docs/design/design-system/motion.md § 2): no travel and no scale; colour and opacity still ease. Both forms: Mini's own setting, and the system's unless the person picked Full. */
+:root[data-motion="reduced"] .th-card > svg, :root[data-motion="reduced"] .th-day .th-now .ln::after, :root[data-motion="reduced"] .th-ghead > svg { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .th-card > svg, :root:not([data-motion="full"]) .th-day .th-now .ln::after, :root:not([data-motion="full"]) .th-ghead > svg { transition: none; } }

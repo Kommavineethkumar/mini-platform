@@ -165,11 +165,12 @@ People open an app to do one thing. Show that thing clearly and keep the rest cl
 
 ## Motion
 
-Mini's motion is quick and quiet: 120 ms for hover and colour, 150 ms for small state changes, 280 ms for things that move (panes, sheets), 400 ms for an entrance, one easing curve (`--ease`). Nothing bounces except a small overshoot on pop-ups.
+Mini's motion is quick and quiet: 70 ms for hover and colour (`--dur-fast`), 100 ms for small state changes (`--dur-base`), 140 ms for things that move (`--dur-layout`: sheets, indicators, rows), 170 ms for an entrance (`--dur-enter`), and a slower 320 ms for a surface settling into place (`--dur-settle`). One easing family (`--ease`, and `--ease-settle` for settling). Nothing bounces except a small overshoot on a tick or a count.
 
 * Animate **opacity and transform** only; do not animate width, height or top/left.
 * Use the duration and easing tokens in CSS (`transition: opacity var(--dur-base) var(--ease)`).
 * Do not animate what is not visible: stop loops when `visibility` is `false`.
+* **Replaced content settles; it does not slide.** When the person switches a tab, a section or the item shown in a detail area, let the new content settle into place around its own centre: put `class="mini-settle-sm"` on a keyed element that mounts with the new content (`mini-settle` for a whole page), or call `useSettle(ref, key, SETTLE_SM)` from `@mini/kit` on an element that stays mounted (leave `SETTLE_SM` out for a whole page). Never on first paint, on a refresh, while the person types, or for anything that updates by itself. The kit handles reduced motion and off.
 * **Reduced motion is a rule, not a feature.** When the person turns Reduce Motion on in Mini (or in the system), movement becomes a short fade and loops stop. The kit does this for its own parts. For yours:
 
 ```tsx file=examples/cap-tour/src/kit.tsx region=motion

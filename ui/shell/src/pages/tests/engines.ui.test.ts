@@ -5,6 +5,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { EngineInfo, SwitchResult } from "../../api/client";
 import { api } from "../../api/client";
+import { apps } from "../../state/store";
 import { Engine, EngineRow, SwitchDialog } from "../settings/engine";
 import { EngineChoice } from "../onboarding/EngineStep";
 import { BrowserEngine } from "../onboarding";
@@ -295,11 +296,16 @@ describe("Settings › Browser engine", () => {
 
   it("saves the ask option into the Browser's settings", async () => {
     mockApi([system()], { browser: { searchEngine: "google" } });
-    await act(() => { render(h(Engine, page()), root); });
-    await settle();
-    await click(root.querySelector('[role="switch"]') as HTMLElement);
-    await settle();
-    expect(api.saveSettings).toHaveBeenCalledWith("dev.mini.browser", { searchEngine: "google", askBeforeEngineSwitch: false });
+    // The option is the Browser's own setting: it can only be changed while the Browser is installed.
+    const before = apps.value;
+    apps.value = [...before, { id: "dev.mini.browser", name: "Browser", enabled: true } as unknown as (typeof before)[number]];
+    try {
+      await act(() => { render(h(Engine, page()), root); });
+      await settle();
+      await click(root.querySelector('[role="switch"]') as HTMLElement);
+      await settle();
+      expect(api.saveSettings).toHaveBeenCalledWith("dev.mini.browser", { searchEngine: "google", askBeforeEngineSwitch: false });
+    } finally { apps.value = before; }
   });
 
   it("explains a listing failure instead of showing an empty page", async () => {

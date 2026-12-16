@@ -1,4 +1,6 @@
+import type { RefObject } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { SETTLE_SM, useSettle } from "@mini/kit";
 import { effect, untracked } from "@preact/signals";
 import { humanError } from "./errors";
 import { visibleInterval } from "../../state/visibleInterval";
@@ -201,4 +203,13 @@ export function useVisiblePoll(fn: () => unknown, ms: number, active = true): vo
       try { void Promise.resolve(latest.current()).then(done, done); } catch { done(); }
     }, ms);
   }, [ms, active]);
+}
+
+/**
+ * Content replaced inside a surface that stays (a settings section, a tab's panel, a detail pane) settles into place when `key`
+ * changes after the first render: the kit's `useSettle` with the smaller step. Key it on the person's own choice (a tab, a
+ * section, a picked item), never on live data or typing.
+ */
+export function useSettleSm(ref: RefObject<HTMLElement | null>, key: unknown): void {
+  useSettle(ref, key, SETTLE_SM);
 }

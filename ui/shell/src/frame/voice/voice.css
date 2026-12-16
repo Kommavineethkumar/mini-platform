@@ -61,3 +61,7 @@
 :root[data-motion="reduced"] .voice-rim { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .voice-rim { animation: none; } }
 @media (forced-colors: active) { .voice-rim { box-shadow: none; border: 2px solid Highlight; forced-color-adjust: none; animation: none; } }
+
+/* Reduced motion (docs/design/design-system/motion.md § 2): no travel and no scale; colour and opacity still ease. Both forms: Mini's own setting, and the system's unless the person picked Full. */
+:root[data-motion="reduced"] .vi-mic { transition: background-color var(--dur-fast) var(--ease); }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .vi-mic { transition: background-color var(--dur-fast) var(--ease); } }

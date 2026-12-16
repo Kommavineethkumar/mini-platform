@@ -32,3 +32,7 @@
 .tb-st-bar > i { display: block; height: 100%; background: currentColor; transition: width var(--t-quick) var(--e-quick); }
 .tb-st-img { width: 15px; height: 15px; flex: none; }
 @media (prefers-reduced-motion: reduce) { .tb-st-bar > i { transition: none; } }
+
+/* Reduced motion (docs/design/design-system/motion.md § 2): no travel and no scale; colour and opacity still ease. Both forms: Mini's own setting, and the system's unless the person picked Full. */
+:root[data-motion="reduced"] .tb-st-bar > i { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .tb-st-bar > i { transition: none; } }

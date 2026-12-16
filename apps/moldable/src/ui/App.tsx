@@ -1,6 +1,6 @@
 // The shell: surface navigation, the shared inspector dock, global shortcuts and announcements.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Icon, IconButton, Tabs } from "@mini/kit";
+import { Icon, IconButton, Tabs, useSettle } from "@mini/kit";
 import { preview } from "../core/views";
 import type { Labs, Services, SurfaceProps } from "../services";
 import type { DockLayout } from "./Inspector";
@@ -115,6 +115,9 @@ export function App({ services, labs, open }: { services: Services; labs?: Labs;
   const root = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const [surface, setSurface] = useState<SurfaceId>("play");
+  // Another section picked: the page settles into place (the surface stays mounted, so the Playground keeps its state).
+  const page = useRef<HTMLElement>(null);
+  useSettle(page, surface);
   const [dock, setDock] = useState<DockState>({ panes: [], open: false, grab: null });
   const [size, setSize] = useState({ right: 56, bottom: 45 });
   const [layout, setLayout] = useState<DockLayout>(() => layoutFor(1280));
@@ -191,7 +194,7 @@ export function App({ services, labs, open }: { services: Services; labs?: Labs;
       </header>
       {services.folder && <TakenNote taken={taken} openLibrary={services.folder.openLibrary} />}
       <div class="mo-body" ref={body} data-layout={layout} style={`--dock:${pct}%`}>
-        <main class="mo-surface" role="tabpanel" aria-label={label} tabIndex={-1} data-region="surface" data-mini-region="surface" data-mini-region-label="Content" hidden={shown && layout === "full"}>
+        <main ref={page} class="mo-surface" role="tabpanel" aria-label={label} tabIndex={-1} data-region="surface" data-mini-region="surface" data-mini-region-label="Content" hidden={shown && layout === "full"}>
           <div class="mo-fill" hidden={surface !== "play"}>
             <Playground {...props} incoming={incoming} announce={setMessage} onOpenSurface={go} />
           </div>

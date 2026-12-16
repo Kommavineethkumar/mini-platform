@@ -7,7 +7,7 @@ import { downloadText } from "./export";
 // The inspector beside the thread: the open run, the plan, changed files, what is in the model's context (with pinned
 // context and permission rules), the rules that applied in the run (AGT-17), the agent's health as this view knows it,
 // and the open bot's health.
-import { Button, Dialog, Icon, IconButton, LinkButton, MenuItem, Pill, Popover, Tabs, ago } from "@mini/kit";
+import { Button, Dialog, Icon, IconButton, LinkButton, MenuItem, Pill, Popover, Tabs, ago, useSettle, SETTLE_SM } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ContextBreakdown, Conversation, Goal, PermissionDecision, RewindReviewedFile, Run, StepDiff } from "../core/types";
@@ -873,6 +873,9 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
   const visit = useRef(0);
   const restorePending = useRef(false);
   const [restoreBusy, setRestoreBusy] = useState(false);
+  // Another section picked: its content settles into the body (the body stays, so its scroll and the tabs do not move).
+  const body = useRef<HTMLDivElement>(null);
+  useSettle(body, s.inspectorTab, SETTLE_SM);
   if (!s.inspectorOpen) return null;
   const conv = s.conv;
   const runId = inspectorRunId(s);
@@ -926,7 +929,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
           <InspectorMore items={moreSections} attention={open > 0 && tab !== "issues" ? issuesTabLabel(open) : undefined} onPick={(t) => { if (t !== tab) visit.current++; c.toggleInspector(true, t); }} />
           <IconButton icon="x" size={13} label="Close inspector" onClick={close} />
         </div>
-        <div class="ag-inspector-body" data-mini-region="inspector/body" data-mini-region-label="Inspector content" role="tabpanel" aria-label={panelName}>
+        <div ref={body} class="ag-inspector-body" data-mini-region="inspector/body" data-mini-region-label="Inspector content" role="tabpanel" aria-label={panelName}>
           {run?.bgTasks?.length ? <BackgroundTasks c={c} run={run} /> : null}
           {tab === "run" ? <RunTab key={reviewKey} c={c} s={s} run={run} conv={conv} actions={actions} /> : tab === "agents" ? (
             <>
