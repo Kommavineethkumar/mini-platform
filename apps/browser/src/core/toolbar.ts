@@ -101,6 +101,7 @@ const MENU_SHARE_ON: ToolbarMenuEntry = { id: "menu:share", label: "Share page�
 const MENU_SHARE_OFF: ToolbarMenuEntry = { id: "menu:share", label: "Share page…", icon: "send", disabled: true };
 const MENU_WT_ON: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users" };
 const MENU_WT_OFF: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users", disabled: true };
+export const PRIVATE_PAGE_NOTICE = "Page sharing is off in private tabs.";
 const MENU_OPEN_SYSTEM: ToolbarMenuEntry = { id: "menu:openSystem", label: "Open in system browser", icon: "popout" };
 const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Pop out part of page…", icon: "popout" };
 const MENU_DESIGN_PICK: ToolbarMenuEntry = { id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "send" };
@@ -197,11 +198,12 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (!i.standalone) {
     m.push(i.canShare ? MENU_SHARE_ON : MENU_SHARE_OFF, i.walkthroughOn ? MENU_WT_OFF : MENU_WT_ON);
   }
+  if (i.web && i.isPrivate) m.push({ id: "privatePage", kind: "title", label: PRIVATE_PAGE_NOTICE });
   m.push(MENU_OPEN_SYSTEM);
-  if (i.web && !i.standalone) m.push(MENU_POP_ELEMENT);
+  if (i.web && !i.standalone && !i.isPrivate) m.push(MENU_POP_ELEMENT);
   if (i.web && !i.standalone && i.designPick) m.push(MENU_DESIGN_PICK);
   if (i.web && i.lassoRegion) m.push(MENU_LASSO_REGION);
-  if (i.web) {
+  if (i.web && !i.isPrivate) {
     for (const entry of MENU_PAGE_ENTRIES) m.push(entry);
   }
   if (i.inspectable) {

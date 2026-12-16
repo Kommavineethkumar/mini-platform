@@ -2,6 +2,7 @@ import { useRef } from "preact/hooks";
 import { MenuItem, MenuSep } from "@mini/kit";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
 import { quietToast } from "../live";
+import { PRIVATE_PAGE_NOTICE } from "../core/toolbar";
 import { KEPT_ABOUT_LABEL, openKeptAbout } from "../keptAbout";
 import { tabs } from "../state";
 import { siteKey, tabGetsLayout } from "../siteLayout";
@@ -39,6 +40,10 @@ export function PageActions({ tabId, selection, source, at, part = "all", onDone
   const used = useRef(false);
   const toolbarSource = useRef(source ? undefined : capturePageActionSource(tabId));
   const reviewed = source ?? toolbarSource.current;
+  // All of these actions require a non-private page. Show the reason once, not again in the expanded menu.
+  if (source?.private || tabs.value.tabs.find((t) => t.id === tabId)?.private) {
+    return part === "rest" ? null : <div class="sec-title" role="note">{PRIVATE_PAGE_NOTICE}</div>;
+  }
   const claim = () => {
     // A right-click menu already owns the claim; it can be replaced without unmounting.
     if (!source) {

@@ -103,6 +103,41 @@ it.each(["read rejected", "malformed reply"] as const)("does not stage an unread
   } });
 });
 
+it("replaces the private page actions with one explanation, without reading or sending the page", () => {
+  tabs.value = { activeId: "a", tabs: [tab({ private: true })] };
+  act(() => render(h(PageActions, { tabId: "a", onDone: () => true }), root));
+  expect(labels()).toEqual([]);
+  expect(root.textContent).toBe("Page sharing is off in private tabs.");
+  expect(evalIn).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+  expect(posted).toEqual([]);
+});
+
+it("keeps private Copy, skips an empty More, and focuses the local split action when a link is present", () => {
+  tabs.value = { activeId: "a", tabs: [tab({ private: true })] };
+  const current = pages.peek();
+  try {
+    pages.value = {};
+    const source = capturePageActionSource("a");
+    if (!source) throw new Error("Expected a private tab");
+    const show = (linkUrl?: string) => act(() => render(h(PageContextMenu, {
+      menu: { tabId: "a", source, x: 120, y: 150, pageX: 120, pageY: 150, hit: { selectionText: "Private words", linkUrl } },
+      onClose: vi.fn(),
+    }), root));
+    show();
+    expect(labels()).toEqual(["Back", "Forward", "Reload", "Copy"]);
+    expect(root.textContent).toContain("Page sharing is off in private tabs.");
+    show("https://harbourline.example/docks");
+    act(() => item("More…").click());
+    expect(document.activeElement).toBe(item("Open link in split pane"));
+    expect(root.querySelectorAll('[role="note"]')).toHaveLength(1);
+    expect(labels()).toEqual(["Back", "Forward", "Reload", "Preview link", "Open link in new tab", "Copy link address", "Copy", "Open link in split pane"]);
+    expect(evalIn).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(posted).toEqual([]);
+  } finally { pages.value = current; }
+});
+
 it("BRW-21: no shortcuts without a selection, nor on a private or agent tab", () => {
   contextMenu();
   expect(labels()).not.toContain("Summarize selection");

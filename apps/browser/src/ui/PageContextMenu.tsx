@@ -50,6 +50,8 @@ export function PageContextMenu({ menu, onClose, onAgentStorage }: { menu: PageM
   const inspectable = !!tab && isWebUrl(tab.url) && !!info?.wvId && !reportsUnsupported(automationOf(info?.engine), "inspect");
   // What agents saved for this site. Never offered on a private tab, where agents keep nothing, or without a way to open it.
   const offerAgentStorage = !!onAgentStorage && agentSiteOf(tab).kind === "site";
+  // A private page has no share actions to reveal. Keep More only when it has a local action to show.
+  const hasMore = !privateTab || (hit.linkUrl && isWebUrl(hit.linkUrl)) || offerBuiltIn || inspectable || offerAgentStorage;
   const current = () => isCurrentPageActionSource(menu.source);
   const run = (fn: () => unknown) => {
     if (!claim()) return;
@@ -88,7 +90,7 @@ export function PageContextMenu({ menu, onClose, onAgentStorage }: { menu: PageM
     </>}
     <MenuSep />
     <PageActions part="daily" tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} at={{ x: menu.x, y: menu.y }} onDone={claim} />
-    {!more ? <MenuItem icon="more" onClick={() => { focusRevealed.current = true; setMoreFor(menu); }}>More…</MenuItem> : <>
+    {!more ? hasMore && <MenuItem icon="more" onClick={() => { focusRevealed.current = true; setMoreFor(menu); }}>More…</MenuItem> : <>
     <span ref={revealed} hidden />
     {hit.linkUrl && isWebUrl(hit.linkUrl) && <MenuItem onClick={() => run(async () => {
         if (tabs.peek().activeId !== tabId) return;

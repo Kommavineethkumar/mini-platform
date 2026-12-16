@@ -197,6 +197,14 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, web: false })).not.toContain("zoom");
     expect(ids({ ...base, web: false }).some((x) => x.startsWith("page:"))).toBe(false);
   });
+  it("replaces unavailable private page actions with one note in the hosted menu", () => {
+    const state = toolbarState({ ...base, isPrivate: true, canShare: false, agentStorage: false, canSnooze: false, hasPrivateTabs: true });
+    const menu = must(parseToolbarState(state)).menu;
+    expect(menu.filter(e => e.kind === "title")).toEqual([expect.objectContaining({ label: "Page sharing is off in private tabs." })]);
+    expect(menu.some(e => e.id.startsWith("page:") || e.id === KEPT_ABOUT_ITEM || e.id === "menu:popElement")).toBe(false);
+    expect(menu.map(e => e.id)).toEqual(expect.arrayContaining(["menu:copyLink", "menu:find", "menu:inspect", "menu:closePrivate"]));
+    expect(ids(base)).toEqual(expect.arrayContaining(["page:askPage", "page:askSelection", KEPT_ABOUT_ITEM, "menu:popElement"]));
+  });
   it("carries Kept About This Page beside the page's actions, as the Browser's own menu does, on a web page only", () => {
     const m = toolbarMenu(base);
     const at = m.findIndex((x) => x.id === KEPT_ABOUT_ITEM);
