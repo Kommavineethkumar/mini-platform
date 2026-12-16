@@ -18,6 +18,8 @@ export interface PreviewOptions {
   workspace?: string;
   /** Only the existing generated suggestion review wants keyboard Back from its sandbox. */
   suggestionEscape?: boolean;
+  /** Only the modal for an exact generated draft needs Escape from its plain preview buttons. */
+  generatedButtonEscape?: boolean;
 }
 
 /** Everything the iframe needs to behave like the installed app, taken from the draft. */
@@ -55,7 +57,7 @@ export function buildPreviewDoc(d: Draft, o: PreviewOptions, channel = ""): stri
   if (cfg.externalActions?.length && d.visual?.intent === "app" && d.surfaces.includes("main") && canReplaceVisualLayout(d)) {
     cfg.plainVisualActionResult = true;
   }
-  return buildFixtureDoc(cfg, channel, d.files.styles, o.suggestionEscape);
+  return buildFixtureDoc(cfg, channel, d.files.styles, o.suggestionEscape, o.generatedButtonEscape);
 }
 
 /** Serialized into srcdoc alongside the runtime. Draft source is assigned as script text inside that document. */
@@ -93,7 +95,7 @@ function bootPreview(createRuntime: typeof createPreviewRuntime, channel: string
   addEventListener("unhandledrejection", (e) => post({ type: "error", where: "view", message: String(e.reason?.message || e.reason) }));
 }
 
-export function buildFixtureDoc(cfg: PreviewConfig, channel: string, styles = "", suggestionEscape = false): string {
+export function buildFixtureDoc(cfg: PreviewConfig, channel: string, styles = "", suggestionEscape = false, generatedButtonEscape = false): string {
   const theme = cfg.theme === "dark" ? "dark" : "light";
   return [
     "<!doctype html>",
@@ -108,8 +110,27 @@ export function buildFixtureDoc(cfg: PreviewConfig, channel: string, styles = ""
     `<script>${inScript(preactSrc)}</script>`,
     `<script>${inScript(hooksSrc)}</script>`,
     `<script>(${inScript(bootPreview.toString())})(${inScript(createPreviewRuntime.toString())}, ${asJson(channel)}${suggestionEscape ? ", true" : ""});</script>`,
+    ...(generatedButtonEscape
+      ? [`<script>(${inScript(installGeneratedPreviewDismissal.toString())})(${asJson(channel)});</script>`]
+      : []),
     "</body></html>",
   ].join("\n");
+}
+
+/** Loaded only after the generated app mounts, in the modal that can return to editing. */
+function installGeneratedPreviewDismissal(channel: string) {
+  addEventListener("keydown", event => {
+    const target = event.target;
+    if (event.key !== "Escape" || !event.isTrusted || event.isComposing || event.keyCode === 229 ||
+        event.repeat || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey ||
+        !(target instanceof HTMLButtonElement) || target.form || !document.getElementById("app")?.contains(target)) return;
+    // Do not take Escape from edits, form controls, the browser, or handlers that consume it.
+    // Decide after dispatch, and let the parent check the ready, current frame still owns focus.
+    setTimeout(() => {
+      if (event.defaultPrevented || document.activeElement !== target) return;
+      parent.postMessage({ miniPreview: 1, channel, payload: JSON.stringify({ type: "suggestion-escape" }) }, "*");
+    }, 0);
+  });
 }
 
 /** What the preview tabs offer for this draft, in order. */

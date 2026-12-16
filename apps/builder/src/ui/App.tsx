@@ -516,7 +516,10 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
             </details>}
             {previewMod
               ? <previewMod.PreviewPane draft={visualPreview} theme={theme} onTheme={setTheme}
-                  only={visualPreview.visual?.intent === "bot" ? "simulator" : visualPreview.visual?.intent === "skill" ? "skill" : "view"} />
+                  only={visualPreview.visual?.intent === "bot" ? "simulator" : visualPreview.visual?.intent === "skill" ? "skill" : "view"}
+                  onDraftPreviewEscape={reviewDraft ? () => {
+                    if (currentDraft.current === preview?.source) setPreview(current => current === preview ? undefined : current);
+                  } : undefined} />
               : <p role="status">Loading preview…</p>}
           </Dialog>}
 

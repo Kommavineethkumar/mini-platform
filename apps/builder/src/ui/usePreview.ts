@@ -119,12 +119,13 @@ export async function runFixtureInFrame(config: PreviewConfig, fixture: Fixture,
 }
 
 /** Owns the preview iframe's document and talks to it: rebuilds after a short pause in typing, runs actions, keeps the call log. */
-export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: boolean, active = true, saves = 0, onSuggestionEscape?: () => void) {
+export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: boolean, active = true, saves = 0, onSuggestionEscape?: () => void, onDraftPreviewEscape?: () => void) {
   const frame = useRef<HTMLIFrameElement>(null);
   const connection = useRef<ReturnType<typeof connectPreview> | null>(null);
   const suggestionEscape = !!onSuggestionEscape;
-  const returnToSuggestion = useRef(onSuggestionEscape);
-  returnToSuggestion.current = active ? onSuggestionEscape : undefined;
+  const generatedButtonEscape = !!onDraftPreviewEscape;
+  const returnFromModal = useRef(onSuggestionEscape ?? onDraftPreviewEscape);
+  returnFromModal.current = active ? onSuggestionEscape ?? onDraftPreviewEscape : undefined;
   const [calls, setCalls] = useState<Call[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
   const [title, setTitle] = useState("");
@@ -149,7 +150,7 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
   const lastSaves = useRef(saves);
   const buildDoc = () => {
     const channel = previewChannel();
-    return { channel, html: buildPreviewDoc(draft, { theme, endpointUp, suggestionEscape }, channel) };
+    return { channel, html: buildPreviewDoc(draft, { theme, endpointUp, suggestionEscape, generatedButtonEscape }, channel) };
   };
   const [doc, setDoc] = useState(() => (active ? buildDoc() : { channel: "", html: "" }));
   const first = useRef(true);
@@ -184,7 +185,7 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
       swap();
     }, 180);
     return () => clearTimeout(t);
-  }, [draft.id, draft.version, draft.surfaces, draft.capabilities, draft.blueprint, draft.tailor, draft.visual, draft.files.view, draft.files.worker, nonce, active, saves, suggestionEscape]);
+  }, [draft.id, draft.version, draft.surfaces, draft.capabilities, draft.blueprint, draft.tailor, draft.visual, draft.files.view, draft.files.worker, nonce, active, saves, suggestionEscape, generatedButtonEscape]);
 
   // Instant <1ms postMessage hot-updates for theme, CSS styles, and endpoint toggle on the already-warm preview iframe.
   useEffect(() => {
@@ -210,7 +211,7 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
     if (!element || !doc.channel) return;
     const client = connectPreview(element, doc.channel, ({ type, kind, what, detail, message, title, text }) => {
       // An iframe can request Back only while it still owns focus. Never treat it as a host command.
-      if (type === "suggestion-escape" && element.ownerDocument.activeElement === element) returnToSuggestion.current?.();
+      if (type === "suggestion-escape" && element.ownerDocument.activeElement === element) returnFromModal.current?.();
       else if (type === "call" && typeof kind === "string" && typeof what === "string") {
         const call = { n: ++seq.current, kind, what, detail };
         setCalls((c) => [...c.slice(-39), call]);

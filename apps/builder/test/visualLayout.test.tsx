@@ -530,6 +530,61 @@ it("honors Back from only the focused, ready suggestion frame and ignores retire
   } finally { act(() => render(null, root)); root.remove(); }
 });
 
+it("returns from the current generated draft preview without changing its selection or saving", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const store = new Store(null), save = vi.spyOn(store, "save");
+  const host: Host = { store, fs: null, fsState: Promise.resolve("standalone"), theme: () => "light",
+    onTheme: () => {}, setTitle: () => {} };
+  const start = draftOf("focus");
+  const visual = { ...visualOf(start), blocks: [{ ...block("Button"), text: "Try a note", action: "notes.create.v1" }] };
+  const initial = applyVisual(start, visual);
+  const button = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
+  const click = (text: string) => act(async () => { const b = button(text); b.focus(); b.click(); });
+  const frame = () => root.querySelector<HTMLIFrameElement>('[role="dialog"] iframe');
+  const signal = (source: Window, channel: string, type: string) => act(async () => {
+    window.dispatchEvent(new MessageEvent("message", { source, origin: "null",
+      data: { miniPreview: 1, channel, payload: JSON.stringify({ type }) } }));
+  });
+  const sourceOf = async () => {
+    await vi.waitFor(() => expect(frame()?.srcdoc).toContain("<!doctype html>"));
+    const element = frame()!;
+    const source = { postMessage: vi.fn() } as unknown as Window;
+    Object.defineProperty(element, "contentWindow", { value: source });
+    const channel = /"(\d+(?:-\d+){3})"\);<\/script>/.exec(element.srcdoc)?.[1];
+    if (!channel) throw new Error("Preview channel not found");
+    return { element, source, channel };
+  };
+  try {
+    await act(async () => render(<App initial={initial} host={host} />, root));
+    await click("Visual");
+    await click("1. Button · Try a note");
+    await click("Live interactive preview");
+    const first = await sourceOf();
+    first.element.focus();
+    await signal(first.source, first.channel, "suggestion-escape"); // not ready
+    expect(frame()).toBe(first.element);
+    await signal(first.source, first.channel, "ready");
+    button("Back to editing").focus();
+    await signal(first.source, first.channel, "suggestion-escape"); // focus already returned to parent
+    expect(frame()).toBe(first.element);
+    first.element.focus();
+    await signal(first.source, first.channel, "suggestion-escape");
+    expect(frame()).toBeNull();
+    expect(document.activeElement).toBe(button("Live interactive preview"));
+    expect(button("1. Button · Try a note").getAttribute("aria-pressed")).toBe("true");
+
+    await click("Live interactive preview");
+    const second = await sourceOf();
+    await signal(second.source, second.channel, "ready");
+    second.element.focus();
+    await signal(first.source, second.channel, "suggestion-escape");
+    await signal(second.source, first.channel, "suggestion-escape");
+    expect(frame()).toBe(second.element);
+    expect(save).not.toHaveBeenCalled();
+    expect(button("Undo").disabled).toBe(true);
+  } finally { act(() => render(null, root)); root.remove(); }
+});
+
 it("carries the Compose description into the current Visual project once, without running or overwriting anything", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const store = new Store(null), save = vi.spyOn(store, "save"), ask = vi.fn();

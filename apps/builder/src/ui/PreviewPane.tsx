@@ -11,17 +11,18 @@ import { WidgetSimulator } from "./WidgetTile";
 const TAB_LABEL: Record<PreviewTab, string> = { view: "View", widget: "Widget Preview", command: "Command", alert: "Alert", skill: "Skill", simulator: "Bot conversation & flow simulator" };
 
 /** `only` shows that one tab and no tab bar: the Widget and Bot sections of the side nav each own one stage of the preview. */
-export function PreviewPane({ draft, theme, onTheme, active = true, only, saves = 0, onSaveReload, onSuggestionEscape }: {
+export function PreviewPane({ draft, theme, onTheme, active = true, only, saves = 0, onSaveReload, onSuggestionEscape, onDraftPreviewEscape }: {
   draft: Draft; theme: "light" | "dark"; onTheme: (t: "light" | "dark") => void; active?: boolean; only?: PreviewTab; saves?: number;
   /** Told when the rebuild a save asked for has loaded: which save (the `saves` count) and how long it took. */
   onSaveReload?: (r: { saves: number; ms: number }) => void;
   onSuggestionEscape?: () => void;
+  onDraftPreviewEscape?: () => void;
 }) {
   const [endpointUp, setEndpointUp] = useState(true);
   const tabs = previewTabs(draft).filter((t) => !only || t === only);
   const [tab, setTab] = useState<PreviewTab>(tabs[0] ?? "skill");
   useEffect(() => { if (!tabs.includes(tab)) setTab(tabs[0] ?? "skill"); }, [tabs.join(",")]);
-  const p = usePreview(draft, theme, endpointUp, active, saves, onSuggestionEscape);
+  const p = usePreview(draft, theme, endpointUp, active, saves, onSuggestionEscape, onDraftPreviewEscape);
   useEffect(() => { if (p.saveReload) onSaveReload?.(p.saveReload); }, [p.saveReload]);
   const usesNet = draft.capabilities.some((c) => c.id === "net.fetch");
   const visualView = only === "view" ? draft.visual : undefined;
