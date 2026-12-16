@@ -225,6 +225,9 @@ dialog {
 }
 dialog::backdrop { background: var(--scrim); }
 dialog form { align-items: start; }
+/* A form with a tall field (Agent queue's instructions): labels line up along the top, and the button sits level with the field's foot. */
+form.top-form { align-items: start; }
+form.top-form > button { align-self: end; }
 
 /* Capital in plain sentences (Labs): the week as a few sentences above the numbers; each number opens what it rests on. */
 .cw { margin: var(--sp-3) 0 var(--sp-4); padding: var(--sp-3) var(--sp-35); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); }
