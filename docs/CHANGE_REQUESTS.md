@@ -426,3 +426,16 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **Why:** the Library's app settings card (`ui/shell/src/pages/library/AppSettings.tsx`, `SettingField`) lists every `settings` row of a manifest in one flat card, in manifest order. The Agent declares about sixty, about fifteen of them for memory, so one more plain row ("Sites to never remember from") lands in a card already far over the six-row budget in `docs/dev/SIMPLE_FIRST.md`. The Agent cannot hide it itself: a manifest setting has no `advanced` or `group` field, and the shell is not the Agent's area.
 - **Needs:** Shell (library page): an optional field on a manifest setting (for example `"advanced": true`, additive in `crates/mini-contract`, `sdk/types`, `docs/CONTRACT.md`) that puts the row under a `MoreOptions` fold ("More options") in `AppSettings.tsx`, rows still in the DOM so settings search finds them. Then the Agent marks its rarely changed memory rows (`memoryNeverHosts`, `memoryMaxSavesPerRun`, `memoryEpisodeDays`, `memoryKeptDays`, `memoryFactDays`, `memoryFading`, `memoryDreamModel`, `memoryOnePagerTokens`, `memoryDigestWeeklyDays`) with it.
 - **Status:** open
+
+## dia-print-and-pdf — Print and Save as PDF need a key, native menu rows and contract rows
+
+- **From:** browser (branch `browser/print-to-pdf`).
+- **Why:** the Browser now has "Print…" and "Save as PDF" in More and in the palette. They run through two new person-only `host.webview` ops, `print {id}` and `printToPdf {id, name?}`. They only work for the Browser app (`dev.mini.browser`) and never for an agent. The shell owns the keys and the native menu, so ⌘P does nothing while a native page has focus.
+- **Needs:**
+  - Shell (`ui/shell/src/frame/browserKeys.ts`, `browserShortcutCommand`): map Mod+P to the Browser command `menu:print`.
+  - Shell (`ui/shell/src/state/nativeAppMenu.ts`, `BROWSER_MENU_ITEMS`): add "Print…" (Mod+P) and "Save as PDF" rows. Check `MAX_MENU_ITEMS` (32) and `browserMoreFold.ui.test.ts`.
+  - Integrator (`docs/CONTRACT.md` §3.1.1): add rows for `print` and `printToPdf`. `printToPdf` replies `{path, name, bytes, truncated}`. Errors: `forbidden` (agent or another app), `unsupported` (this view or engine cannot), `timeout` (60 s, Chromium pack).
+  - Integrator (`docs/CONTRACT.md`, `sdk/types`): add the page flags `features.page.print` and `features.page.savePdf`. A missing flag means true. Only an explicit `false` hides the control.
+  - Integrator (`docs/design/default-surface.md`): the More menu gains two rows, each shown only when the page can do it.
+- **Not part of this row:** Linux and Windows PDF save, and an agent tool that saves a page as a PDF.
+- **Status:** open
