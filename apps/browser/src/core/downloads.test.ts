@@ -148,9 +148,9 @@ it("keeps the desktop's word that it took hidden characters out of a name, to th
   let rows = applyDownload([], { state: "started", url: "https://files.example/x", path, filename: "photogpj.exe", nameCleaned: true }, ctx);
   rows = applyDownload(rows, { state: "completed", url: "https://files.example/x", path }, ctx);
   expect(rows[0]).toMatchObject({ name: "photogpj.exe", state: "completed" });
-  expect(nameWarning({ name: "", ...rows[0] })).toBe("Hidden characters were taken out of the name.");
+  expect(nameWarning({ ...rows[0], name: rows[0]?.name ?? "" })).toBe("Hidden characters were taken out of the name.");
   const plain = applyDownload([], { state: "started", url: "https://files.example/y", path: "/Users/me/Downloads/y.jpg", filename: "y.jpg" }, ctx);
-  expect(nameWarning({ name: "", ...plain[0] })).toBe("");
+  expect(nameWarning({ ...plain[0], name: plain[0]?.name ?? "" })).toBe("");
 });
 
 it("says which host a download came from, never for a private one", () => {
