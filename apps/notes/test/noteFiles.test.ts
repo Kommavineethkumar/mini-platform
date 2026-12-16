@@ -117,6 +117,13 @@ describe("running an import", () => {
     const out = await runImport([picked("a.md", "# A"), picked("b.png", "x")], send);
     expect(out.duplicates).toEqual([{ name: "a.md", text: "# A" }]);
   });
+
+  it("offers no copy of a name two picked files share when only one of them was already here", async () => {
+    const send = vi.fn(async (): Promise<ImportReport> => ({ imported: [{ file: "a.md", id: "n_2", title: "New" }], skipped: [{ file: "a.md", code: "duplicate", reason: "Already in Notes as “A”", existing: { id: "n_1", title: "A" } }] }));
+    const out = await runImport([picked("a.md", "# A"), picked("a.md", "# New")], send);
+    expect(out.report.skipped).toHaveLength(1);
+    expect(out.duplicates).toEqual([]);
+  });
 });
 
 describe("what an import says it did", () => {

@@ -91,6 +91,7 @@ function batches(files: ImportFile[]): ImportFile[][] {
  */
 export async function importFiles(files: ImportFile[], send: SendImport, opts: { duplicates?: "keep"; explain?: (e: unknown) => string } = {}): Promise<{ report: ImportReport; duplicates: ImportFile[] }> {
   const report: ImportReport = { imported: [], skipped: [] };
+  const duplicates: ImportFile[] = [];
   let failed: string | null = null;
   for (const batch of batches(files)) {
     if (failed === null) {
@@ -98,6 +99,11 @@ export async function importFiles(files: ImportFile[], send: SendImport, opts: {
         const r = await send(batch, ...(opts.duplicates ? [opts.duplicates] as const : []));
         report.imported.push(...r.imported);
         report.skipped.push(...r.skipped);
+        // The report names files, so two picked files of one name can only be told apart when they ended the same way:
+        // a copy is offered for a name only when every file of that name in the call was skipped as already here.
+        const already = new Map<string, number>();
+        for (const s of r.skipped) if (s.code === "duplicate") already.set(s.file, (already.get(s.file) ?? 0) + 1);
+        for (const f of batch) if (already.get(f.name) === batch.filter((x) => x.name === f.name).length) duplicates.push(f);
         continue;
       } catch (e) {
         failed = (opts.explain ?? ((x: unknown) => String((x as Error)?.message ?? x)))(e);
@@ -105,8 +111,7 @@ export async function importFiles(files: ImportFile[], send: SendImport, opts: {
     }
     for (const f of batch) report.skipped.push(skip(f.name, "not_saved", `Not saved: ${failed}`));
   }
-  const again = new Set(report.skipped.filter((s) => s.code === "duplicate").map((s) => s.file));
-  return { report, duplicates: files.filter((f) => again.has(f.name)) };
+  return { report, duplicates };
 }
 
 /** Read picked files and import them (`readPicked`, then `importFiles`), as one report in the order things happened. */
