@@ -273,6 +273,9 @@ export type SkipCode = "not_markdown" | "empty" | "too_long" | "not_text" | "unr
 export interface SkippedFile { file: string; code: SkipCode; reason: string; existing?: { id: string; title: string } }
 export type ReadFile = { ok: true; file: string; title: string; text: string } | ({ ok: false } & SkippedFile);
 
+/** What an import did with every file it was given: each one is a new note or is listed with why it is not. */
+export interface ImportReport { imported: { file: string; id: string; title: string }[]; skipped: SkippedFile[] }
+
 /** Files one import call takes. More is a mistake or a flood: the view sends a long pick in several calls. */
 export const IMPORT_MAX_FILES = 50;
 export const SKIP_REASON: Record<Exclude<SkipCode, "duplicate">, string> = {

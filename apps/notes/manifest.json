@@ -710,6 +710,133 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "notes.export.v1",
+      "title": "Export a note as a file",
+      "description": "Gives a note as a file to save: Markdown (the note's text under a short header with its title and tags) or a web page that stands alone, with every character of the note escaped. Answers the file's name and its text. Changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "markdown",
+              "html"
+            ],
+            "description": "markdown (the default) or html, a web page that needs no other file"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "fileName": {
+            "type": "string",
+            "description": "A name for the file, made from the note's title"
+          },
+          "mime": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "description": "The whole file"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fileName",
+          "mime",
+          "text"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.import.v1",
+      "title": "Import Markdown files as notes",
+      "description": "Adds each .md file as a new plain note. The title is the heading the file opens with; a file that opens with anything else gets its file name on top as a heading. No note is changed or replaced. A file whose text is already a note here is skipped unless duplicates is keep. Answers the notes it made and every file it skipped, each with the reason.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "description": "The files, at most 50 at a time",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "The file's name, ending in .md or .markdown"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "The file's text, at most 200,000 characters"
+                }
+              },
+              "required": [
+                "name",
+                "text"
+              ]
+            }
+          },
+          "duplicates": {
+            "type": "string",
+            "enum": [
+              "skip",
+              "keep"
+            ],
+            "description": "skip (the default) leaves out a file whose text is already a note and says so; keep adds it as another note"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "files"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "imported": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "One per new note: the file it came from, the note's id and its title"
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "One per file left out: the file, a code (not_markdown, empty, too_long, not_text, unreadable, duplicate, not_saved), the reason in words and, for a duplicate, the note that already holds the text"
+          }
+        },
+        "required": [
+          "imported",
+          "skipped"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds each Markdown file as a new note. No note is changed or replaced"
+      }
     }
   ],
   "widgets": [
