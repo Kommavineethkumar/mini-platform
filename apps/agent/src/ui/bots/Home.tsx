@@ -15,7 +15,9 @@ const WHAT_A_BOT_IS = "A bot is an assistant with its own name, instructions and
 
 /**
  * The templates a new bot can start from, each name once; starting blank is the New bot button. Each row's face is the
- * one the bot it makes starts with: the orb drawn from the template's seed, which a bot made from it keeps (draft.ts).
+ * one the bot it makes starts with: the orb drawn from the template's seed, which a bot made from it keeps (draft.ts),
+ * unless a bot that exists already wears a hue near it: then the new bot takes the seed's next variant (`distinctSeed`).
+ * Under the tagline, a ready-to-run template says what it brings in plain words, the quietest line of the row.
  */
 const TEMPLATES = templateChoices().filter((t) => t.kind !== "blank");
 
@@ -93,7 +95,7 @@ export function BotsHome({ c, s, onOpen, onNew }: { c: Controller; s: UiState; o
                 <span class="bots-template-text">
                   <b>{t.title}</b>
                   <span>{t.tagline}</span>
-                  {t.brings && <span class="bots-template-brings">Comes with {t.brings}</span>}
+                  {t.brings && <span class="bots-template-brings" title={t.bringsDetail}>{t.brings}</span>}
                 </span>
               </button>
             ))}

@@ -22,7 +22,7 @@ import { crewOn } from "../core/crew";
 import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview, isAttachmentRejection } from "../core/resilience";
 import { CrewCard, leadRunOf } from "./CrewCard";
 import { AgentFace } from "./agents/AgentFace";
-import { AGENT_STATE_WORD, agentName, agentStateWord, fanoutChildId, fanoutLine, plainLine, roleName, withoutEngineIds } from "./agents/family";
+import { AGENT_STATE_WORD, agentName, agentStateWord, failReason, fanoutChildId, fanoutLine, plainLine, roleName, withoutEngineIds } from "./agents/family";
 import { AgentTime, AgentViewContext, familyRootId } from "./agents/view";
 import { answeredLine, childAskLine, childRequests, heldStep, shownRunStatus, stepHeldOnPerson, withoutHeldStep, type ChildRequest } from "./childRequests";
 import { DiffView } from "./DiffView";
@@ -45,7 +45,7 @@ import { LiveDur, RunClock, isLiveRun } from "./run/RunClock";
 import { useFlowedText } from "./flow";
 import { runSummaryLine } from "./run/summary";
 import { ledgerParams, markWords, useTrustMarks, type TrustMark } from "./trustMark";
-import { appIconSrc, appOfAction, batchGlyph, StepLead, stepGlyph } from "./stepIcons";
+import { appIconSrc, batchGlyph, StepLead, stepAppId, stepGlyph } from "./stepIcons";
 
 export { TodoList, TodoStrip, attIcon, dur, kTokens, openInEditor, openModelSettings, openRequests, openRun, openView, toast, todoProgress, useCtl } from "./common";
 export { chatMarkdown, runMarkdown } from "./export";
@@ -84,12 +84,13 @@ export const CardBelow = createContext<ReadonlySet<string>>(NO_STEPS);
 
 /**
  * A step's leading icon (stepIcons.tsx): the app's own icon when the step belongs to an installed app that has one, else
- * the glyph of what it did, with its state as a mark on the corner. `small` is the size of the side panel's and a
+ * the glyph of what it did, with its state as a mark on the corner. A step that deletes, sends or publishes always shows
+ * its glyph (`stepAppId`). `small` is the size of the side panel's and a
  * sub-agent card's rows. The colours are the stylesheet's (`.sicon[data-s]`, `.smark`).
  */
 export function StepIcon({ s, step, c, small }: { s: Step["status"]; step?: Step; c?: Controller; small?: boolean }) {
   const quiet = useContext(QuietLiveSteps);
-  const appId = step && step.kind === "tool" && !step.virtual ? appOfAction(step.action, c?.state?.actions) : undefined;
+  const appId = step ? stepAppId(step, c?.state?.actions) : undefined;
   const host = c?.init?.hostUrl;
   return <StepLead glyph={step ? stepGlyph(step) : "tool"} status={s} quiet={quiet} small={small} src={appId && host ? appIconSrc(host, appId) : undefined} />;
 }
@@ -427,8 +428,13 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
   const name = masked ? (sub?.title !== undefined ? titleMasked(sub.title, rec(step.input).task) : stepTitleMasked(step)) : sub?.title ?? step.title;
   const t = sub?.tokens;
   const tokens = t ? t.inputTokens + t.outputTokens : 0;
-  // Counts a screen reader still reads; on screen they wait behind Open trace.
-  const counts = [steps.length ? `${steps.length} step${steps.length === 1 ? "" : "s"}` : "", tokens > 0 ? `${kTokens(tokens)} tokens` : ""].filter(Boolean).join(", ");
+  // The step count is drawn as a fan-out child's is ("2 steps", none at zero); tokens a screen reader still reads, on
+  // screen they wait behind Open trace.
+  const stepCount = steps.length ? `${steps.length} step${steps.length === 1 ? "" : "s"}` : "";
+  const counts = tokens > 0 ? `${kTokens(tokens)} tokens` : "";
+  // Earlier steps are those before the window of last steps. The step a request card shows is left out before the
+  // window is taken, so it neither takes a place in the window nor counts as an earlier one.
+  const earlier = all ? 0 : Math.max(0, withoutHeldStep(steps, sub).length - SUB_SHOWN);
   const subRunId = step.subRunId;
   // Who it is, as a person reads it: the bot's name, else the role's. A role is also named only beside a bot's name.
   const who = agentName(c?.state?.convs, step.subRole, step.subBotId, step.subBotTitle);
@@ -454,6 +460,7 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
           {unconfirmed ? unavailable ? "Status unconfirmed" : "Checking status…" : AGENT_STATE_WORD[state]}
         </span>
         {visibleState && <AgentTime class="run-clock" node={{ state: visibleState, startedAt: sub?.startedAt ?? step.startedAt, endedAt: sub?.endedAt ?? step.endedAt ?? (going ? undefined : starter?.endedAt) }} />}
+        {stepCount && <span class="sub-count num">{stepCount}</span>}
         {counts && <span class="visually-hidden">{counts}</span>}
         {/* In the order they are drawn, so Tab reads them left to right: Cancel sub-agent and Open trace, then View at the end. */}
         <span class="sub-acts">
@@ -469,7 +476,7 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
       </div>
       {said && <div class="muted sub-said" title={said.length > SAID_TIP_CHARS ? `${said.slice(0, SAID_TIP_CHARS - 1)}…` : said}>{said}</div>}
       {state === "lost" && <div class="muted sub-lost">{SUB_LOST}</div>}
-      {steps.length > shown.length && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{steps.length - shown.length} earlier step{steps.length - shown.length === 1 ? "" : "s"}</div>}
+      {earlier > 0 && <div class="muted sub-earlier">{earlier} earlier step{earlier === 1 ? "" : "s"}</div>}
       {shown.length > 0 && (
         <div class="sub-steps" role="group" aria-label={`Steps of the sub-task: ${name}`}>
           <QuietLiveSteps.Provider value={true}>{shown.map((x) => <StepRow key={x.id} step={x} compact c={c} runId={sub?.id} />)}</QuietLiveSteps.Provider>
@@ -541,11 +548,13 @@ function FanoutChildCard({ child: given, stepId, c, rootId }: { child: FanoutChi
       <div class="fan-task" title={child.task}>{child.task}</div>
       <div class="fan-meta muted num">
         <AgentTime class="run-clock" node={{ state, queued, startedAt: child.startedAt, endedAt: child.endedAt }} />
-        {steps !== undefined && <span>{steps} step{steps === 1 ? "" : "s"}</span>}
+        {/* Counted as a single sub-agent's card counts: "2 steps", none at zero. */}
+        {!!steps && <span>{steps} step{steps === 1 ? "" : "s"}</span>}
         {tokens > 0 && <span class="fan-tok">{kTokens(tokens)} tokens</span>}
       </div>
       {child.status === "error"
-        ? <div class="fan-report error">{childLine(child.summary ?? subError) || "The sub-agent failed."}</div>
+        // The state word beside the name says it failed: the reason line says why, without a "Failed:" of its own.
+        ? <div class="fan-report error">{failReason(childLine(child.summary ?? subError)) || "The sub-agent failed."}</div>
         : report ? <div class="fan-report">{report}</div>
         : live && child.lastAction ? <div class="fan-report muted">{child.lastAction}</div> : null}
       {/* The model and the links are the card's last row in every card, so the header is one line and the task starts at one height across a row of cards. */}
@@ -746,7 +755,9 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
   const listedIn = useContext(ReplayRunContext);
   const stepRun = runId ?? listedIn;
   const family = stepFamily(step);
-  const fanout = step.virtualKind === "fanout" || !!step.children?.length;
+  const fanout = isFanout(step);
+  // The block's head counts this fan-out's sub-tasks: the row names it without counting them again.
+  const headCounts = useContext(HeadCounts) && fanout && !compact;
   const detail = !compact && (step.input !== undefined || step.output !== undefined || !!step.error || !!step.diff || !!step.outputRef);
   // Replay (labs): a step of a run in the open chat opens to "See the world here" and "Rewind to here".
   const replayAt = useReplayStep(compact ? undefined : c, step);
@@ -760,7 +771,7 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
   // sub-agent's task is cut on a word. Round two hundred and thirty-six: in the thread too (`StepsBlock`).
   const masked = useContext(NumbersMasked);
   const named = masked ? namedMasked(step) : step;
-  const title = step.status === "waiting" ? (asking ? `Asking you: ${named.title}` : `Wants to: ${named.title}`) : nested ? subTaskOnly(named) : subTaskTitle(named);
+  const title = step.status === "waiting" ? (asking ? `Asking you: ${named.title}` : `Wants to: ${named.title}`) : nested ? subTaskOnly(named) : headCounts ? fanRowTitle(named.title) : subTaskTitle(named);
   // A step that hands work to a sub-agent held on the person waits for them, not works: no spinner, and it says so.
   const held = !compact && stepHeldOnPerson(step, c?.state?.runs, Date.now());
   const shownStatus = held ? "waiting" : step.status;
@@ -864,6 +875,32 @@ export function StepList({ steps, groups, c, compact, trace, marks }: { steps: S
   );
 }
 
+const isFanout = (st: Pick<Step, "virtualKind" | "children">): boolean => st.virtualKind === "fanout" || !!st.children?.length;
+
+/**
+ * Set by a block whose only step is a fan-out: its head counts the sub-tasks, so the fan-out's row says what it is
+ * ("Parallel sub-agents") without its own count (`fanRowTitle`). The count is said once.
+ */
+export const HeadCounts = createContext(false);
+
+/** A fan-out's title without its count: "Parallel sub-agents · 4 tasks" reads "Parallel sub-agents". */
+export function fanRowTitle(title: string): string {
+  return title.replace(/\s*·\s*\d+ tasks?$/, "") || title;
+}
+
+/**
+ * How a fan-out's children ended, for the head of a block that holds only it, where that adds to "4 sub-tasks": while
+ * any goes, only failures so far ("1 failed"); once all are through, each outcome ("3 done · 1 failed"), and nothing
+ * when every one is done (the count says it all).
+ */
+export function fanHeadTally(kids: readonly Pick<FanoutChild, "status">[]): string {
+  if (kids.some((k) => k.status === "running" || k.status === "waiting")) {
+    const n = kids.filter((k) => k.status === "error").length;
+    return n ? `${n} failed` : "";
+  }
+  return kids.every((k) => k.status === "done") ? "" : fanoutLine(kids);
+}
+
 /**
  * The steps counted by kind for a block's head, parted by the head's one separator: "2 searches · 3 sub-tasks". Reads are
  * counted in the words their own row uses ("Explored 2 searches", `exploreCounts`: files, searches, pages), so the head
@@ -913,7 +950,12 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
   const families = headFamilies(steps);
   const live = steps.some((s) => s.status === "running" || s.status === "waiting");
   const marks = useTrustMarks(c.mini?.activity, run.id, steps);
-  const failed = steps.filter((s) => s.status === "error").length;
+  // A block whose only step is a fan-out: the head counts its sub-tasks ("4 sub-tasks") and, once they are all through,
+  // how they ended where that is news ("3 done · 1 failed"); the row under it then does not count them again.
+  const only = steps.length === 1 ? steps[0] : undefined;
+  const fan = only && isFanout(only) ? only : undefined;
+  const tally = fan ? fanHeadTally(fan.children ?? []) : "";
+  const failed = fan ? 0 : steps.filter((s) => s.status === "error").length;
   // Folded while the run works, the head is the live line: the step at work, with the one spinner in the chevron's place.
   const running = live && !open ? [...steps].reverse().find((s) => s.status === "running") : undefined;
   // Round two hundred and thirty-six: the thread's steps show a card or routing number masked, as the Inspector and the run
@@ -934,14 +976,15 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
             <span class="steps-sum">
               <span class="steps-label">{families || `${steps.length} step${steps.length === 1 ? "" : "s"}`}</span>
               {failed > 0 && <>{" "}<span class="steps-failed">· {failed} failed</span></>}
-              {running && <>{" "}<span class="steps-now">· {subTaskTitle(namedMasked(running))}</span></>}
+              {tally && <>{" "}<span class="steps-tally">· {tally}</span></>}
+              {running && <>{" "}<span class="steps-now">· {running === fan ? fanRowTitle(namedMasked(running).title) : subTaskTitle(namedMasked(running))}</span></>}
             </span>
           </button>
           {live && <LinkButton tone="muted" class="steps-trace" label="Open trace of this run" onClick={() => openRun(c, run.id)}>Open trace</LinkButton>}
         </div>
       )}
       {open
-        ? <div class="steps-list" id={listId}><ReplayRunContext.Provider value={run.id}><StepList steps={steps} groups={groups} c={c} compact={compact} marks={marks} /></ReplayRunContext.Provider></div>
+        ? <div class="steps-list" id={listId}><ReplayRunContext.Provider value={run.id}><HeadCounts.Provider value={!compact && !!fan}><StepList steps={steps} groups={groups} c={c} compact={compact} marks={marks} /></HeadCounts.Provider></ReplayRunContext.Provider></div>
         // Closed, a picture the agent made still shows: it is the result, not a detail.
         : steps.filter((s) => s.status === "ok" && isImage(s.output)).map((s) => <div key={s.id} class="step-detail"><ResultView value={s.output} /></div>)}
     </div>

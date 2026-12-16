@@ -205,13 +205,19 @@ export function Activity({ c, run, open: shown, onOpen, omit }: { c: Controller;
   // it stands (stopped, interrupted, failed, waiting), as a line that does not open.
   if (!tools.length && run.status === "done") return null;
   const waits = status === "waiting";
-  const text = going ? liveLine({ status }, tools) : tools.length ? activitySummary(run, tools) : (STATUS_LABEL[run.status] ?? run.status);
+  const now = going ? liveLine({ status }, tools) : "";
   const named = live ? [...tools].reverse().find((t) => t.status === "running") : undefined;
   // Nor, while the run waits, the step its handoff card shows: "Wants to: Create a note" would only repeat the card.
   const carded = waits && view?.session ? handoffStep(view, run) : undefined;
-  const listed = tools.filter((t) => t !== named && t !== carded && !omit?.has(t.id));
+  // What there is to open besides the step the live line names.
+  const others = tools.filter((t) => t !== named && t !== carded && !omit?.has(t.id));
+  // Opened while it works, the line sums the work up ("Working · 2 steps") and the list is every step in the order they
+  // were taken, the one in hand last, as the ended run's opened list reads: never the step in hand above the earlier ones.
+  const summed = !!named && open && others.length > 0;
+  const listed = summed ? tools.filter((t) => t !== carded && !omit?.has(t.id)) : others;
+  const text = summed ? `Working · ${steps(tools.length)}` : going ? now : tools.length ? activitySummary(run, tools) : (STATUS_LABEL[run.status] ?? run.status);
   const held = waits && view?.runs ? childRequest(view, run)?.run : undefined;
-  const since = going ? liveSince(view, run, status, tools, held) : run.startedAt;
+  const since = summed ? run.startedAt : going ? liveSince(view, run, status, tools, held) : run.startedAt;
   const inner = (
     <>
       {/* Work that ended well needs no mark: the words say it. */}
@@ -223,15 +229,15 @@ export function Activity({ c, run, open: shown, onOpen, omit }: { c: Controller;
   );
   return (
     <div class="pn-act" data-live={live ? "" : undefined} data-going={going ? "" : undefined} data-waiting={waits ? "" : undefined} data-open={open && listed.length ? "" : undefined}>
-      {listed.length ? (
-        <button type="button" class="pn-act-line" aria-expanded={open} aria-controls={open ? id : undefined} title={going ? `${text} · ${steps(tools.length)} so far` : undefined} onClick={() => setOpen(!open)}>
+      {others.length ? (
+        <button type="button" class="pn-act-line" aria-expanded={open} aria-controls={open ? id : undefined} title={going ? `${now} · ${steps(tools.length)} so far` : undefined} onClick={() => setOpen(!open)}>
           {inner}
           <Icon name={open ? "down" : "right"} size={9} color="var(--faint)" />
         </button>
       ) : (
         <div class="pn-act-line">{inner}</div>
       )}
-      {live && <span class="visually-hidden" role="status">{text}</span>}
+      {live && <span class="visually-hidden" role="status">{now}</span>}
       {/* The line above holds the one spinner: a call in hand in the opened list is a static dot (`QuietLiveSteps`). */}
       {open && listed.length > 0 && <div id={id} class="pn-act-steps"><QuietLiveSteps.Provider value={true}><StepsBlock steps={listed} run={run} c={c} compact /></QuietLiveSteps.Provider></div>}
     </div>

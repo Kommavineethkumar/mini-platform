@@ -8,6 +8,7 @@ import type { ConversationSummary, Run } from "../core/types";
 import { AgentsStrip } from "./agents/AgentsStrip";
 import { agentGoing, flatFamily, runFamily } from "./agents/family";
 import { BotFace } from "./BotFace";
+import { botRowsInRosterOrder } from "./bots/roster";
 import { childRequest } from "./childRequests";
 import { CommandPalette } from "./CommandPalette";
 import { CustomsCarryingLine } from "./CustomsCarrying";
@@ -27,14 +28,14 @@ import { relayPlaneDrag } from "./planeDrag";
 const PANEL_MORE_WIDTH = 220;
 const recent = (a: ConversationSummary, b: ConversationSummary) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt;
 
-/** The header's switcher: the open chat or bot, and a menu of your bots (pinned first) and recent chats. */
+/** The header's switcher: the open chat or bot, and a menu of your bots (in the Bots page's order) and recent chats. */
 export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
   const [open, setOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const cur = s.conv;
   const active = s.convs.filter((x) => !x.archived);
-  const bots = active.filter((x) => x.bot).sort(recent).slice(0, 6);
+  const bots = botRowsInRosterOrder(s, active).slice(0, 6);
   const chats = active.filter((x) => !x.bot).sort(recent).slice(0, 8);
   const listRead = s.convs.length === 0 ? s.chatListRead : undefined;
   const imode = s.interactionMode ?? "act";

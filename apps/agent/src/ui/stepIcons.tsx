@@ -1,5 +1,6 @@
 // The leading icon of a tool step: what the step did (search, read, write, send …) or, when the step belongs to an
-// installed app that has an icon, that app's own icon, so a person sees "Notes" or "Browser" at a glance. Its state is a
+// installed app that has an icon, that app's own icon, so a person sees "Notes" or "Browser" at a glance. A step that
+// deletes or sends keeps its glyph (a bin, a paper plane) over the app's icon, so a risky step is known at a glance. Its state is a
 // small mark on the icon's corner (a spinner while it works, a dot while it waits on the person, a triangle when it
 // failed, a barred circle when it was denied, a square when it stopped); a finished step is the plain icon. The mark is
 // cut out of the icon, so it reads on any background. Every icon is decorative (`aria-hidden`): the row's text names the
@@ -134,6 +135,25 @@ export function stepGlyph(step: Pick<Step, "kind" | "action" | "virtual" | "virt
   const risky = step.risk && RISK[step.risk];
   if (risky) return risky;
   return stepFamily(step as Step) === "read" ? "file" : "tool";
+}
+
+/** Risks a person must recognise at a glance: a step classed as one keeps its glyph over its app's icon. */
+const LOUD_RISKS: ReadonlySet<string> = new Set(["destructive", "send_publish"]);
+/** Glyphs that say "this deletes" or "this sends": they win over the app's icon too, whatever the step's risk. */
+const LOUD_GLYPHS: ReadonlySet<StepGlyph> = new Set(["trash", "send"]);
+
+/** Whether a step's glyph leads its row even where its app has an icon: it destroys, or it sends or publishes. */
+export function glyphOverApp(step: Parameters<typeof stepGlyph>[0]): boolean {
+  return (step.risk !== undefined && LOUD_RISKS.has(step.risk)) || LOUD_GLYPHS.has(stepGlyph(step));
+}
+
+/**
+ * The installed app whose icon leads a step's row (`appOfAction`), or `undefined` when the glyph leads: a step that is
+ * not an app's tool call, and one that deletes, sends or publishes (`glyphOverApp`).
+ */
+export function stepAppId(step: Parameters<typeof stepGlyph>[0], actions: readonly ActionInfo[] | undefined): string | undefined {
+  if (step.kind !== "tool" || step.virtual || glyphOverApp(step)) return undefined;
+  return appOfAction(step.action, actions);
 }
 
 /** The glyph of a batch of reads: the one they share ("search" for searches alone), else a stack. */

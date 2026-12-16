@@ -215,12 +215,15 @@ export function preciseDur(ms: number): string {
 
 /**
  * A token count as people read it everywhere in the Agent: "850", "1.2k", "18k". One helper, always a lowercase "k", so
- * a sub-agent's card, the run's foot and the Agents list never disagree ("3.2K" beside "7.7k"); a whole thousand drops
- * its ".0" ("1k", not "1.0k").
+ * a sub-agent's card, the run's foot, the Agents list, the context review and the night crew never disagree ("3.2K"
+ * beside "7.7k", "12.4k" beside "12k"): a tenth of a thousand under 10k, whole thousands from there, and a whole
+ * thousand drops its ".0" ("1k", not "1.0k"). An average or an estimate is rounded to a whole token first; anything
+ * below zero, or not a number, is 0.
  */
 export function kTokens(n: number): string {
-  if (n < 1000) return String(n);
-  return `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1).replace(/\.0$/, "")}k`;
+  const t = Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0;
+  if (t < 1000) return String(t);
+  return `${(t / 1000).toFixed(t >= 10_000 ? 0 : 1).replace(/\.0$/, "")}k`;
 }
 
 export const attIcon = (kind: string) => (kind === "page" ? "doc" : kind === "terminal" ? "term" : kind === "skill" ? "wand" : kind === "image" ? "eye" : "file");

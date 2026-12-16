@@ -419,8 +419,8 @@ export const BLUEPRINTS: readonly BotBlueprint[] = [
     },
   },
   {
-    id: "watcher", name: "Repo and build watcher", title: "Repo and build watcher", icon: "term", mode: "read", scopes: ["files.*"],
-    blurb: "Checks workspace changes, terminal output and MCP status.",
+    id: "watcher", name: "Workspace health check", title: "Workspace health check", icon: "term", mode: "read", scopes: ["files.*"],
+    blurb: "Checks workspace changes, terminal output and connected tools.",
     role: "Workspace watcher",
     instructions: "Check what changed in the workspace files, the last terminal output and the status of connected MCP servers. Report failures, new errors and anything that stopped working, with where to look. Stay quiet when everything is fine.",
     checkIn: { when: "Every hour", prompt: "Check the workspace, the terminal and MCP status." },
@@ -465,7 +465,7 @@ export const EXTRA_BLUEPRINTS: readonly BotBlueprint[] = [
     },
   },
   {
-    id: "watchdog", name: "PR and test watchdog", title: "PR and test watchdog", icon: "term", mode: "read", scopes: ["files.*", "terminal.*"], persona: "concise",
+    id: "watchdog", name: "Build and test watchdog", title: "Build and test watchdog", icon: "term", mode: "read", scopes: ["files.*", "terminal.*"], persona: "concise",
     blurb: "Watches test runs and open changes; reports what broke and where.",
     role: "Test and change watchdog",
     instructions: "Check the latest test and build output in the terminal and the files that changed since your last check. Report each new failure with the test or command, the error and the change most likely behind it. Never change a file or run a command that changes anything. Stay quiet when everything passes.",

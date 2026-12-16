@@ -12,6 +12,7 @@ import type { ContextAttachment } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
 import { ConsumedContextView, ContextReviewPanel } from "../src/ui/ContextReviewPanel";
 import { Controller } from "../src/ui/controller";
+import { kTokens } from "../src/ui/common";
 import { REVIEW_REGION_ID, kTok, runSummary, sentTokens, summaryDetail, summaryHeadline, tokenText } from "../src/ui/contextSummary";
 import { goToReview, RunSummaryCard } from "../src/ui/RunSummaryCard";
 import type { ContextReviewState } from "../src/ui/uiState";
@@ -86,25 +87,28 @@ describe("token sizes of reviewed items", () => {
 });
 
 describe("the summary model", () => {
-  it("writes token counts the way the vision does, always as an estimate", () => {
+  it("writes token counts the way the rest of the Agent does (kTokens), always as an estimate", () => {
     expect(kTok(40)).toBe("40");
     expect(kTok(9_100)).toBe("9.1k");
-    expect(kTok(12_400)).toBe("12.4k");
+    expect(kTok(12_400)).toBe("12k");
     expect(kTok(2_000)).toBe("2k");
     expect(kTok(130_400)).toBe("130k");
+    expect(kTok(39.6)).toBe("40");
+    expect(kTok(-5)).toBe("0");
+    for (const n of [0, 40, 999, 1_000, 9_100, 9_960, 12_400, 99_500, 130_400]) expect(kTok(n)).toBe(kTokens(n));
     expect(tokenText(1)).toBe("about 1 token");
-    expect(tokenText(12_400)).toBe("about 12.4k tokens");
+    expect(tokenText(12_400)).toBe("about 12k tokens");
   });
 
   it("sums the kept items, says what kinds they are and what was removed", () => {
     const all = runSummary(review());
     expect(all).toMatchObject({ total: 5, kept: 5, removed: 0, tokens: 12_240, bytes: 500, stale: false });
-    expect(summaryHeadline(all)).toBe("This run will receive 5 items · about 12.2k tokens");
+    expect(summaryHeadline(all)).toBe("This run will receive 5 items · about 12k tokens");
     expect(summaryDetail(all)).toBe("2 attachments · 2 pinned items · 1 memory note");
 
     const less = runSummary(review({ removed: [ITEMS[3].id] }));
     expect(less).toMatchObject({ kept: 4, removed: 1, tokens: 10_840 });
-    expect(summaryHeadline(less)).toBe("This run will receive 4 items · about 10.8k tokens");
+    expect(summaryHeadline(less)).toBe("This run will receive 4 items · about 11k tokens");
     expect(summaryDetail(less)).toBe("1 attachment · 2 pinned items · 1 memory note · 1 removed, not sent");
   });
 
@@ -132,7 +136,7 @@ describe("sizes in the review panel", () => {
     await act(() => { render(<ContextReviewPanel c={controller() as never} s={{ contextReview: review() } as never} />, root); });
     const region = must(document.getElementById(REVIEW_REGION_ID));
     expect(region.getAttribute("role")).toBe("region");
-    expect(region.querySelector("header")?.textContent).toContain("5 of 5 items · about 12.2k tokens");
+    expect(region.querySelector("header")?.textContent).toContain("5 of 5 items · about 12k tokens");
     const rows = [...region.querySelectorAll('[aria-label="Items"] > li')].map((li) => li.textContent ?? "");
     expect(rows[0]).toContain("q3-invoices.csv");
     expect(rows[0]).toContain("about 9.1k tokens");
@@ -140,7 +144,7 @@ describe("sizes in the review panel", () => {
     expect(region.textContent).not.toContain("Removed items are not sent");
 
     await act(() => { render(<ContextReviewPanel c={controller() as never} s={{ contextReview: review({ removed: [ITEMS[3].id] }) } as never} />, root); });
-    expect(root.querySelector("header")?.textContent).toContain("4 of 5 items · about 10.8k tokens");
+    expect(root.querySelector("header")?.textContent).toContain("4 of 5 items · about 11k tokens");
     expect(root.textContent).toContain("Removed items are not sent. Saved memory, notes and files are unchanged.");
   });
 
@@ -159,7 +163,7 @@ describe("the in-thread summary card", () => {
   it("says what the run will receive and takes the person to the review", async () => {
     await act(() => { render(<><RunSummaryCard review={review({ removed: [ITEMS[3].id] })} /><ContextReviewPanel c={controller() as never} s={{ contextReview: review({ removed: [ITEMS[3].id] }) } as never} /></>, root); });
     const card = must(root.querySelector('[aria-label="Run summary"]'));
-    expect(card.textContent).toContain("This run will receive 4 items · about 10.8k tokens");
+    expect(card.textContent).toContain("This run will receive 4 items · about 11k tokens");
     expect(card.textContent).toContain("1 removed, not sent");
     const region = must(document.getElementById(REVIEW_REGION_ID));
     const scrolled = vi.fn();

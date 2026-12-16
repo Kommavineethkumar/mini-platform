@@ -5,7 +5,7 @@ import { runTurn } from "../src/core/engine-entry";
 import {
   BOARD_KEY, CREW, DEFAULT_BUDGET, MAX_CARDS, STALE_MS, addCard, clampBudget, crewHooks, crewMember, crewPlatform, crewPrompt, crewRunOptions,
   crewTools, emptyBoard, kindOf, narrowRules, nightCrewOn, readBoard, reassign, removeCard, requeue, runNight, settleInterrupted, shareOf,
-  splitQuestions, standup, standupLine, stopNight, type CrewBase, type CrewBoard, type HeldCall, type NightHost,
+  splitQuestions, standup, standupLine, stopNight, boardColumns, clearDone, usedExact, usedWords, type CrewBase, type CrewBoard, type CrewCard, type HeldCall, type NightHost,
 } from "../src/core/nightcrew";
 import { readSettings } from "../src/core/settings";
 import type { PermissionRule, Run } from "../src/core/types";
@@ -240,7 +240,8 @@ describe("night crew: running the night through the real loop", () => {
     expect(p.modes).toEqual(["read"]);
     const questions = b.cards.filter((c) => c.kind === "question").map((c) => c.title);
     expect(questions).toEqual(["Wren wanted to use agent.delegate.v1, which needs your yes. It was not done.", "Should I hold A for the 12th?"]);
-    expect(b.cards.filter((c) => c.kind === "review").map((c) => c.title)).toEqual(["Read the draft: Write the invite for 12 people"]);
+    expect(b.cards.filter((c) => c.kind === "review").map((c) => c.title)).toEqual(["Write the invite for 12 people"]);
+    expect(b.cards.find((c) => c.kind === "review")?.why).toBe("Ode wrote a draft for you to review. Nothing was sent; sending it is yours.");
     // Each card ran in a chat of its own, on this device; the person can open it.
     const chats = b.cards.filter((c) => c.kind === "task").map((c) => c.chatId);
     expect(new Set(chats).size).toBe(3);
@@ -250,7 +251,8 @@ describe("night crew: running the night through the real loop", () => {
     const s = must(standup(b));
     expect(s.headline).toBe("Overnight: 3 done, 3 need you.");
     expect(s.needs.map((c) => c.kind)).toEqual(["question", "question", "review"]);
-    expect(s.lines.map(standupLine)[0]).toMatch(/^Wren \(researcher\): finished 1, used \d+ of 100k tokens\.$/);
+    expect(s.lines.map(standupLine)[0]).toMatch(/^Wren \(researcher\): finished 1, used (none|under 1%|\d+%) of its share\.$/);
+    expect(s.spend).toMatch(/^Used (none|under 1%|\d+%) of the budget\.$/);
     expect(b.night).toMatchObject({ n: 1, on: ["wren", "tally", "ode"], share: 100_000 });
     expect(must(b.night).endedAt).toBeTypeOf("number");
     expect(h.saves).toBeGreaterThan(3);
@@ -273,8 +275,8 @@ describe("night crew: running the night through the real loop", () => {
     addCard(b, "Find three", 3);
     await runNight(host(p), b);
     expect(b.cards.map((c) => [c.title, c.state, !!c.capped])).toEqual([["Find one", "done", false], ["Find two", "need", true], ["Find three", "need", true]]);
-    expect(must(b.cards[1]).why).toMatch(/^Stopped at a checkpoint: Wren's share of 30 tokens ran out/);
-    expect(must(b.cards[2]).why).toMatch(/^Not started: Wren's share of 30 tokens is used/);
+    expect(must(b.cards[1]).why).toBe("Stopped at a checkpoint: Wren ran out of its share of the budget on this card. What it had so far is below.");
+    expect(must(b.cards[2]).why).toBe("Not started: Wren ran out of its share of the budget. Raise the budget or leave it for the next night.");
     expect(must(b.night).spent.wren).toBe(30);
     expect(p.requests).toHaveLength(2);
     // The next night they go again, with a fresh share.
@@ -326,5 +328,39 @@ describe("night crew: running the night through the real loop", () => {
   it("refuses to start a second night while one runs", async () => {
     const b: CrewBoard = { ...emptyBoard(), night: { n: 1, startedAt: 0, budget: 1, share: 1, spent: {}, on: [] } };
     await expect(runNight(host(new FakePlatform()), b)).rejects.toThrow(/already running/);
+  });
+});
+
+describe("night crew: one column per card", () => {
+  const card = (id: string, state: CrewCard["state"], more: Partial<CrewCard> = {}): CrewCard => ({ id, title: id, member: "ode", state, kind: "task", createdAt: 0, night: 1, ...more });
+
+  it("shows a done task whose draft waits for review once, under Needs you, and back under Done once the review is dismissed", () => {
+    const b = emptyBoard();
+    b.cards = [card("a", "done"), card("c", "done", { result: "Draft" }), card("r", "need", { kind: "review", from: "c", title: "c" }), card("q", "need", { kind: "question", from: "a" })];
+    const cols = boardColumns(b);
+    expect(cols.done.map((c) => c.id)).toEqual(["a"]);
+    expect(cols.need.map((c) => c.id)).toEqual(["r", "q"]);
+    // No card stands in two columns.
+    const ids = Object.values(cols).flat().map((c) => c.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    // Clear keeps the task whose draft still waits; dismissing the review puts it back under Done.
+    expect(clearDone(b)).toBe(1);
+    expect(b.cards.map((c) => c.id)).toEqual(["c", "r", "q"]);
+    expect(removeCard(b, "r")).toBe(true);
+    expect(boardColumns(b).done.map((c) => c.id)).toEqual(["c"]);
+  });
+
+  it("names an old saved review card after its task", () => {
+    const b = readBoard({ cards: [{ id: "r", title: "Read the draft: Draft the release announcement", member: "ode", state: "need", kind: "review" }, { id: "t", title: "Read the draft: keep", member: "ode", state: "queue", kind: "task" }] });
+    expect(b.cards.map((c) => c.title)).toEqual(["Draft the release announcement", "Read the draft: keep"]);
+  });
+
+  it("says how much was used in words", () => {
+    expect(usedWords(0, 100)).toBe("none");
+    expect(usedWords(1, 1000)).toBe("under 1%");
+    expect(usedWords(7_700, 100_000)).toBe("8%");
+    expect(usedWords(99_900, 100_000)).toBe("99%");
+    expect(usedWords(100_000, 100_000)).toBe("all");
+    expect(usedExact(7_700, 100_000)).toBe("8k of 100k tokens");
   });
 });

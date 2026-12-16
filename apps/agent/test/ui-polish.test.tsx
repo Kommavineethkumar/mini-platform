@@ -113,7 +113,7 @@ describe("Bot Studio: blueprints", () => {
     const cards = () => [...sheet.querySelectorAll<HTMLElement>('[role="radiogroup"] [role="radio"]')];
     const card = (id: string) => sheet.querySelector<HTMLElement>(`[role="radio"][data-template="${id}"]`)!;
     expect(cards().map((b) => b.querySelector("b")?.textContent)).toEqual(templateChoices().map((t) => t.title));
-    expect(cards().slice(0, 5).map((b) => b.querySelector("b")?.textContent)).toEqual(["Blank", "Morning briefing", "Board triage", "Repo and build watcher", "Research digest"]);
+    expect(cards().slice(0, 5).map((b) => b.querySelector("b")?.textContent)).toEqual(["Blank", "Morning briefing", "Board triage", "Workspace health check", "Research digest"]);
     expect(cards().find((b) => b.getAttribute("aria-checked") === "true")?.textContent).toContain("Blank");
     await act(() => { card("morning").click(); });
     await step("Identity");
@@ -418,7 +418,7 @@ describe("Responsibilities and quiet checks", () => {
   });
 });
 
-describe("Ensemble (2×2 verify)", () => {
+describe("Double-check (built as Ensemble, a 2×2 verify)", () => {
   it("a row in the Mode menu turns the next message into team: and says so; it is one message only", async () => {
     const sent: string[] = [];
     let ensemble = false;
@@ -430,19 +430,21 @@ describe("Ensemble (2×2 verify)", () => {
     const state = () => ({ conv: { id: "x" }, session: { running: false, queue: [] }, skills: [], models: [{ id: "m" }], modelsLoaded: true, attachments: [], mode: "ask", thinking: "off", ensemble, research: false, model: "", slots: { running: 0, limit: 2 } });
     const draw = async () => { await act(async () => { render(<Composer c={c as never} s={state() as never} />, root); }); };
     await draw();
-    // Ensemble is a checkbox row in the Mode menu, not a toolbar chip.
-    expect([...root.querySelectorAll<HTMLButtonElement>("button.pick")].some((b) => b.textContent?.includes("Ensemble"))).toBe(false);
+    // Double-check is a checkbox row in the Mode menu, not a toolbar chip. Plain words on the screen: the retired
+    // codename and the "2×2" are not shown (SIMPLE_FIRST, Words to retire).
+    expect([...root.querySelectorAll<HTMLButtonElement>("button.pick")].some((b) => /Double-check|Ensemble/.test(b.textContent ?? ""))).toBe(false);
+    expect(root.textContent).not.toMatch(/Ensemble|2×2/);
     const modeButton = () => root.querySelector<HTMLButtonElement>('button[aria-label^="Mode:"]');
     await act(() => { modeButton()?.click(); });
-    const row = () => [...root.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="Mode"] [role="menuitemcheckbox"]')].find((b) => b.textContent?.includes("Ensemble"))!;
+    const row = () => [...root.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="Mode"] [role="menuitemcheckbox"]')].find((b) => /Double-check|Ensemble/.test(b.textContent ?? ""))!;
     expect(row().getAttribute("aria-checked")).toBe("false");
-    expect(row().textContent).toContain("2×2 verify");
+    expect(row().textContent).toContain("Double-check");
     expect(root.textContent).not.toContain("start with team:");
     await act(() => { row().click(); });
     await draw();
     expect(row().getAttribute("aria-checked")).toBe("true");
-    expect(modeButton()?.getAttribute("aria-label")).toBe("Mode: Ask, Ensemble on");
-    expect(root.querySelector(".ensemble-badge")!.textContent).toContain("Ensemble on");
+    expect(modeButton()?.getAttribute("aria-label")).toMatch(/^Mode: Ask, (Double-check|Ensemble) on$/);
+    expect(root.querySelector(".ensemble-badge")!.textContent).toContain("Double-check on");
     await act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
     const input = root.querySelector<HTMLTextAreaElement>("#ag-input")!;
     await type(input, "Explain tides");

@@ -921,7 +921,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
     <NumbersMasked.Provider value={true}>
       {sheet && <div class="ag-list-scrim" aria-hidden="true" style={{ display: "block" }} onClick={close} />}
       <aside class={`ag-inspector${sheet ? " ag-inspector-sheet" : ""}`} aria-label="Inspector" data-mini-region="inspector" data-mini-region-label="Inspector" onKeyDown={(e) => { if (e.key === "Escape" && sheet) { e.stopPropagation(); close(); } }}>
-        <div data-mini-region="inspector/tabs" data-mini-region-label="Inspector tabs" style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", padding: "var(--sp-15) var(--sp-2) 0 var(--sp-25)", flex: "none" }}>
+        <div class="ag-insp-head" data-mini-region="inspector/tabs" data-mini-region-label="Inspector tabs" style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", padding: "var(--sp-15) var(--sp-2) 0 var(--sp-25)", flex: "none" }}>
           <InspectorTabs tabs={shownTabs} tab={tab} onChange={(t) => { if (t !== tab) visit.current++; c.toggleInspector(true, t); }} />
           <InspectorMore items={moreSections} attention={open > 0 && tab !== "issues" ? issuesTabLabel(open) : undefined} onPick={(t) => { if (t !== tab) visit.current++; c.toggleInspector(true, t); }} />
           <IconButton icon="x" size={13} label="Close inspector" onClick={close} />

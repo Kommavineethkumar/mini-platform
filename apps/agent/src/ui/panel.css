@@ -34,6 +34,12 @@
 .ag-panel button:is(.pn-past-row, .pn-act-line, .pn-allowed-line):hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
 .ag-panel :is(.pn-past-row, .pn-act-line, .pn-allowed-line)[aria-expanded="true"] { color: var(--ink); }
 .ag-panel :is(.pn-past-t, .pn-act-t, .pn-allowed-t) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* One column for every leading mark down the thread, and one edge for the words after them: each mark is --sp-4 wide
+   and starts on the reply's edge, and the words follow one --sp-15 later (the activity line, its steps, the sub-agents
+   line, the handoff's dot and the waiting dot alike). The earlier turns' and the allowed line's rows keep their side
+   padding for their hover fill and stand out by it, so their marks land in that column too. */
+.ag-panel :is(.pn-past-row, .pn-allowed-line) { width: calc(100% + 2 * var(--sp-15)); margin-inline: calc(var(--sp-15) * -1); gap: var(--sp-15); }
+.ag-panel .pn-allowed-line > svg:first-child { flex: none; margin-inline: var(--sp-05); }
 
 /* How something ended, or that it is going. */
 .ag-panel .pn-mark { width: var(--sp-4); height: var(--sp-4); flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--faint); }
@@ -84,9 +90,8 @@
 .ag-panel .pn-act[data-going] .pn-act-line { color: var(--ink2); font-size: var(--fs-body); font-weight: var(--fw-medium); }
 .ag-panel .pn-act[data-going] button.pn-act-line:hover { color: var(--ink); }
 .ag-panel .pn-act[data-waiting] .pn-act-line { color: var(--muted); }
-/* Its dot stands on the text edge, as the handoff title's dot under it does: the two dots share one column and the
-   words after them one edge (both a dot's width and the same gap in). */
-.ag-panel .pn-act[data-waiting] .pn-act-line > .sicon { width: var(--sp-15); }
+/* Its dot is centred in the marks' column (.sicon is --sp-4 wide), as the handoff title's dot under it is: the two dots
+   share one column with every other mark, and the words after them one edge. */
 .ag-panel .pn-act[data-going] .pn-act-line [role="timer"] { flex: none; font-size: var(--fs-meta); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; color: var(--muted); }
 .ag-panel .pn-act[data-live] .pn-act-t { animation: pn-breathe var(--dur-loop) var(--ease-in-out) infinite alternate; }
 /* Opened: plain rows of a small icon and a quiet label. No panel behind the list and no rule down its side. */
@@ -135,7 +140,7 @@
 /* What the task was allowed: a line, not a card. */
 .ag-panel .pn-allowed { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .ag-panel .pn-allowed-n { flex: none; font-size: var(--fs-meta); color: var(--faint); }
-.ag-panel .pn-allowed-body { display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 var(--sp-15) var(--sp-1) var(--sp-6); animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+.ag-panel .pn-allowed-body { display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 var(--sp-15) var(--sp-1) calc(var(--sp-4) + var(--sp-15)); animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
 
 /* Handoff: the task is paused on the person. One surface only: the head (who needs you, and why) is plain text on the
    panel's ground, with the agent's colour only the small dot beside its title, and the question or request under it is
@@ -143,9 +148,9 @@
 .ag-panel .pn-handoff { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; padding: 0; border-radius: 0; background: transparent; box-shadow: none; animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
 .ag-panel .pn-handoff-head { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
 .ag-panel .pn-handoff-title { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
-.ag-panel .pn-handoff-title .pn-dot { flex: none; }
+.ag-panel .pn-handoff-title .pn-dot { flex: none; margin-inline: calc((var(--sp-4) - var(--sp-15)) / 2); }
 .ag-panel .pn-handoff-t { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-title); font-weight: var(--fw-medium); line-height: var(--lh-tight); overflow-wrap: anywhere; }
-.ag-panel .pn-handoff-s { margin: 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.ag-panel .pn-handoff-s { margin: 0; padding-inline-start: calc(var(--sp-4) + var(--sp-15)); font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 .ag-panel .pn-handoff .req { padding: var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 /* One attention dot, the card title's: the question inside does not carry its own. */
 .ag-panel .pn-handoff .ask-card > span:first-child { display: none; }

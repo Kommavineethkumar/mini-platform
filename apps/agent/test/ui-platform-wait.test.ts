@@ -129,6 +129,22 @@ describe("UI platform waitRequest: a missing or inaccessible request is not an e
     expect((await p.waitRequest("req_1")).execution).toBeUndefined();
   });
 
+  it("names who decided from the request record's decidedBy: the person, an organization admin, or nobody it can tell", async () => {
+    const result = { status: "ok", invocation: "inv_1", output: {} };
+    globalThis.fetch = scriptedFetch([
+      { status: 200, body: { request: { status: "allowed", decidedBy: "user" }, result } },
+      { status: 200, body: { request: { status: "denied", decidedBy: "org:acme" } } },
+      { status: 200, body: { request: { status: "allowed" }, result } },
+      { status: 200, body: { request: { status: "allowed", decidedBy: "someone" }, result } },
+      { status: 200, body: { request: { status: "allowed", decidedBy: "org:" }, result } },
+      { status: 200, body: { request: { status: "expired", decidedBy: "user" } } },
+    ]).fn as never;
+    const p = uiPlatform();
+    expect((await p.waitRequest("req_1")).decidedBy).toBe("person");
+    expect((await p.waitRequest("req_1")).decidedBy).toBe("admin");
+    for (let i = 0; i < 4; i++) expect(await p.waitRequest("req_1")).not.toHaveProperty("decidedBy");
+  });
+
   it("a question keeps waiting through 404s and ends only when the host confirms the expiry", async () => {
     const f = scriptedFetch([{ status: 404 }, { status: 404 }, { status: 200, body: { request: { status: "expired" } } }]);
     globalThis.fetch = f.fn as never;

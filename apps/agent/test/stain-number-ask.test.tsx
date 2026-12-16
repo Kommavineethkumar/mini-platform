@@ -117,7 +117,7 @@ describe("the quiet line once it is answered", () => {
     expect(answeredLine(question({ status: "ok", summary: "Take 4242 4242 4242 4242" }))).toBe("You answered: Take 4242 4242 4242 4242");
     expect(answeredLine(question({ status: "denied", error: "You cancelled the question." }))).toBe("You cancelled: Pay the ferry with the company card •••• 4242 or yours?");
     const call = { id: "r1", kind: "tool" as const, action: "pay.v1", title: "Pay card 4242 4242 4242 4242 · Shop", status: "ok" as const, request: "req_2", startedAt: 1 };
-    expect(answeredLine(call)).toBe("You allowed: Pay card •••• 4242");
+    expect(answeredLine(call)).toBe("Allowed: Pay card •••• 4242");
     expect(answeredLine({ ...call, status: "denied", error: "The person denied it." })).toBe("Request declined: Pay card •••• 4242");
   });
 

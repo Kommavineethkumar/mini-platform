@@ -717,18 +717,10 @@ try {
     approving = true;
     const t = await open("bots", "main", "wide");
     const button = (label) => t.f.getByRole("button", { name: label, exact: true }).first();
+    // Bots is under the header's More at every width.
     const openBots = async (x = t) => {
-      const b = x.f.getByRole("button", { name: "Bots", exact: true }).first();
-      const show = x.f.getByRole("button", { name: "Show chats", exact: true }).first();
-      const more = x.f.getByRole("button", { name: "More", exact: true }).first();
-      if (!(await b.isVisible()) && !(await more.isVisible()) && (await show.isVisible())) await show.click({ timeout: 8000 });
-      if (!(await b.isVisible())) {
-        // A narrow header keeps Bots under More.
-        await more.click({ timeout: 8000 });
-        await x.f.getByRole("menuitem", { name: /^Bots/ }).first().click({ timeout: 8000 });
-        return;
-      }
-      await b.click({ timeout: 8000 });
+      await x.f.locator('header [aria-label="More"]').first().click({ timeout: 8000 });
+      await x.f.getByRole("menuitem", { name: /^Bots/ }).first().click({ timeout: 8000 });
     };
     const create = async (name, tagline, role) => {
       await openBots();

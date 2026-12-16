@@ -112,6 +112,8 @@ describe("runTurn", () => {
     expect(r.run.grantsUsed).toEqual(["mail.send.v1"]);
     const st = r.run.steps.find((s) => s.kind === "tool")!;
     expect(st).toMatchObject({ status: "ok", request: "req_1" });
+    // The wait did not say who decided, so the step names nobody.
+    expect(st.resolvedBy).toBeUndefined();
     // a waiting snapshot was emitted with the island in "needs"
     expect(p.events.some((e) => e.type === "run" && e.run.status === "waiting")).toBe(true);
     expect(p.events.some((e) => e.type === "island" && e.state === "needs")).toBe(true);
@@ -163,6 +165,30 @@ describe("runTurn", () => {
     expect(res.content).toMatch(/Do not retry mail\.send\.v1 on your own/);
     expect(res.content).toMatch(/If the person later asks for it again, call it again and they will be asked again/);
     expect(r.run.grantsUsed).toEqual([]);
+  });
+
+  it("records who settled a request the run waited on, as the host's record names them", async () => {
+    for (const [decidedBy, status] of [["person", "allowed"], ["admin", "allowed"], ["admin", "denied"]] as const) {
+      const p = new FakePlatform({
+        actions: [action("mail.send.v1", "external")],
+        script: [[tool("tu1", "mail__send__v1", {}), done("tool_use")], [text("ok"), done()]],
+        invoke: (_a, _i, n) => (n === 1 ? { status: "pending", request: "req_1", expiresAt: 9e12, invocation: "inv_1" } : { status: "ok", output: "unused", invocation: "x" }),
+      });
+      p.waitImpl = () => (status === "allowed" ? { status, decidedBy, result: { status: "ok", output: { sent: true }, invocation: "inv_1" } } : { status, decidedBy });
+      const r = await runTurn(p, { text: "Send it", options: opts({ mode: "ask" }) });
+      expect(r.run.steps.find((s) => s.kind === "tool")).toMatchObject({ request: "req_1", status: status === "allowed" ? "ok" : "denied", resolvedBy: decidedBy });
+    }
+  });
+
+  it("names nobody for a request that expired", async () => {
+    const p = new FakePlatform({
+      actions: [action("mail.send.v1", "external")],
+      script: [[tool("tu1", "mail__send__v1", {}), done("tool_use")], [text("ok"), done()]],
+      invoke: () => ({ status: "pending", request: "req_1", expiresAt: 9e12, invocation: "inv" }),
+    });
+    p.waitImpl = () => ({ status: "expired", decidedBy: "person" });
+    const r = await runTurn(p, { text: "Send", options: opts() });
+    expect(r.run.steps.find((s) => s.kind === "tool")?.resolvedBy).toBeUndefined();
   });
 
   it("read mode offers only side-effect-free tools", async () => {
