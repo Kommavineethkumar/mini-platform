@@ -259,7 +259,7 @@ describe("the cited report under the answer", () => {
     const { c } = await setup();
     await act(() => render(<RunBody run={run({ research: false })} c={c} />, root));
     expect(root.querySelector(".research-report")).toBeNull();
-    expect(root.querySelector("[aria-label=Sources]")?.textContent).toContain("Sources · 4");
+    expect(root.querySelector("[aria-label=Sources]")?.textContent).toContain("Sources (4)");
   });
 });
 

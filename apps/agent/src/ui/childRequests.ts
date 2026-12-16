@@ -106,7 +106,9 @@ export function childAskLine(req: Pick<ChildRequest, "name" | "step">): string {
 const askedFor = (step: Pick<Step, "title">): string => (step.title.split(" · ")[0] ?? step.title).replace(/\s+/g, " ").trim();
 
 /** Who said yes or no to a request, as the thread's line names them (`Step.resolvedBy`); nobody named when the record does not say. */
-const DECIDER_ALLOWED: Record<NonNullable<Step["resolvedBy"]> | "unknown", string> = { person: "You allowed", admin: "An admin allowed", unknown: "Allowed" };
+const DECIDER_ALLOWED: Record<NonNullable<Step["resolvedBy"]> | "unknown", string> = { person: "You allowed", admin: "An admin allowed", unknown: "Approved" };
+/** Whether a line from `answeredLine` says a request was approved (by whoever the record names), not declined or answered. */
+export const isApprovedLine = (line: string): boolean => Object.values(DECIDER_ALLOWED).some((who) => line.startsWith(`${who}: `));
 const DECIDER_DECLINED: Record<NonNullable<Step["resolvedBy"]> | "unknown", string> = { person: "You declined", admin: "An admin declined", unknown: "Request declined" };
 
 /**

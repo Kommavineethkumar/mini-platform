@@ -635,6 +635,13 @@ button.bot-working-open:hover { background: var(--wash); }
 .ask-note.ask-warn { color: var(--warn-ink); }
 /* What the person answered a question or request with, once its card went away (`answeredLine`): one muted line. */
 .ask-answered { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh); }
+/* Several answered requests in a row: one line that opens to every one of them. */
+.ask-fold-head { cursor: pointer; list-style: none; width: fit-content; max-width: 100%; }
+.ask-fold-head::-webkit-details-marker { display: none; }
+.ask-fold-head:hover, .ask-fold[open] > .ask-fold-head { color: var(--ink); }
+.ask-fold-line { padding-left: var(--sp-3); }
+/* The sources under a reply: a plain label, the pages as chips, and how many more there are. */
+.sources-label, .sources-more { align-self: center; font-size: var(--fs-meta); }
 .run-limit { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25) var(--sp-2) var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); box-shadow: var(--canvas-shadow); font-size: 12.5px; flex-wrap: wrap; }
 .run-limit > svg { color: var(--muted); flex: none; }
 .run-failed { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }

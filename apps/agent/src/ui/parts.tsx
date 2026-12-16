@@ -2,7 +2,7 @@ import { costNote, costTip } from "../core/pricing";
 // Shared pieces of the Agent UI: run bodies (steps, requests, streaming text, sources, retry and continue). The composer
 // lives in Composer.tsx, the question and request cards in AskCard.tsx, the small helpers in common.tsx; all are
 // re-exported here so older imports keep working.
-import { Banner, Button, Chip, Condensed, Empty, ErrorNote, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner, useZoomLevel } from "@mini/kit";
+import { Banner, Button, Condensed, Empty, ErrorNote, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner, useZoomLevel } from "@mini/kit";
 import { replyForZoom } from "./zoomModel";
 import { createContext, type ComponentChildren, type JSX } from "preact";
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
@@ -24,7 +24,7 @@ import { CrewCard, leadRunOf } from "./CrewCard";
 import { AgentFace } from "./agents/AgentFace";
 import { AGENT_STATE_WORD, agentName, agentStateWord, failReason, fanoutChildId, fanoutLine, plainLine, roleName, withoutEngineIds } from "./agents/family";
 import { AgentTime, AgentViewContext, familyRootId } from "./agents/view";
-import { answeredLine, childAskLine, childRequests, heldStep, shownRunStatus, stepHeldOnPerson, withoutHeldStep, type ChildRequest } from "./childRequests";
+import { answeredLine, childAskLine, childRequests, heldStep, isApprovedLine, shownRunStatus, stepHeldOnPerson, withoutHeldStep, type ChildRequest } from "./childRequests";
 import { DiffView } from "./DiffView";
 import { NumbersMasked, childMasked, linesMasked, shownMasked, stepTitleMasked, titleMasked, valueMasked } from "./numbersShown";
 import { HaltedCard } from "./HaltedCard";
@@ -1014,8 +1014,8 @@ export function ThreadNote({ kind, text }: { kind: "steer" | "guard" | "info"; t
 export function Sources({ sources }: { sources: Source[] }) {
   if (!sources.length) return null;
   return (
-    <div class="chips" aria-label="Sources">
-      <Chip icon="book">Sources · {sources.length}</Chip>
+    <div class="chips sources" aria-label="Sources">
+      <span class="sources-label muted">Sources ({sources.length})</span>
       {sources.slice(0, 8).map((s) => {
         let host = s.url;
         try {
@@ -1029,6 +1029,7 @@ export function Sources({ sources }: { sources: Source[] }) {
           </a>
         );
       })}
+      {sources.length > 8 && <span class="sources-more muted">+{sources.length - 8} more</span>}
     </div>
   );
 }
@@ -1039,12 +1040,13 @@ export function Sources({ sources }: { sources: Source[] }) {
  */
 export function Reasoning({ text, live, ms }: { text: string; live?: boolean; ms?: number }) {
   const took = !live && ms !== undefined && ms > 0 ? dur(ms) : "";
+  // How long the summary is waits in the tooltip, not on the line.
+  const length = text.length > 400 ? `${Math.round(text.length / 100) / 10}k characters` : "Short summary";
   return (
     <details class="think">
-      <summary>
+      <summary title={live ? undefined : length}>
         {live ? <Spinner size={10} /> : <Icon name="zap" size={12} />}
         <span class={live ? "mini-shimmer" : undefined}>{live ? "Thinking…" : took ? `Thought for ${took}` : "Reasoning"}</span>
-        <span class="muted">{text.length > 400 ? `${Math.round(text.length / 100) / 10}k characters` : "short"}</span>
       </summary>
       <div class="think-body">{text}</div>
     </details>
@@ -1274,6 +1276,24 @@ function HeldStepsBlock({ steps, groups, run, c, compact, asking, below, now }: 
   return <CardBelow.Provider value={ids}><StepsBlock steps={shown} groups={shownGroups} run={run} c={c} compact={compact} /></CardBelow.Provider>;
 }
 
+/**
+ * What was answered in a block of steps, as the one quiet line it leaves: a single answer is its own muted line; several in a
+ * row fold into one disclosure ("Approved 3 actions") that keeps every line, so the trail of who allowed what stays one click away.
+ */
+function AnsweredLines({ lines }: { lines: readonly string[] }) {
+  if (!lines.length) return null;
+  const line = (t: string, i: number, own = false) => <div key={i} class={own ? "ask-answered" : "ask-answered ask-fold-line"} title={t}>{t}</div>;
+  if (lines.length === 1) return line(lines[0] ?? "", 0, true);
+  // "Approved" only when every line is one; a refusal or an answer in the row makes it requests answered.
+  const head = lines.every(isApprovedLine) ? `Approved ${lines.length} actions` : `${lines.length} requests answered`;
+  return (
+    <details class="ask-fold">
+      <summary class="ask-answered ask-fold-head">{head}</summary>
+      {lines.map((t, i) => line(t, i))}
+    </details>
+  );
+}
+
 export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onApplyFix, menu, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
   const groups = groupSegments(run);
   const live = isLiveRun(run);
@@ -1317,7 +1337,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
             {g.steps.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : null))}
             {waiting && g.steps.includes(waiting) && <OwnAskCard key={waiting.id} step={waiting} run={run} c={c} by={by} />}
             {heldIn(g.steps).map((r) => <ChildAskCard key={`${r.run.id}:${r.step.id}`} req={r} c={c} />)}
-            {g.steps.map((st) => { const said = answeredLine(st); return said ? <div key={`ans:${st.id}`} class="ask-answered" title={said}>{said}</div> : null; })}
+            <AnsweredLines lines={g.steps.flatMap((st) => answeredLine(st) ?? [])} />
           </>
         ),
       )}
@@ -1355,10 +1375,12 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
           {acts.latest && run.status === "done" && <IconButton icon="refresh" size={14} label="Retry: send this message again" onClick={retry} />}
         </div>
       )}
+      {/* The sources sit directly under the reply, above the footer; a research report carries its own, below. */}
+      {!compact && !isResearchReport(run, reply) && <Sources sources={run.sources} />}
       {!compact && !live && <Noticed run={run} c={c} />}
       {!compact && !live && <AgentSaid run={run} c={c} />}
       {!compact && !live && <RunFooter run={run} c={c} menu={menu?.(run, reply)} />}
-      {!compact && (isResearchReport(run, reply) ? <ResearchReport run={run} reply={reply} c={c} /> : <Sources sources={run.sources} />)}
+      {!compact && isResearchReport(run, reply) && <ResearchReport run={run} reply={reply} c={c} />}
     </>
   );
 }
