@@ -157,8 +157,8 @@ export function parseUrl(raw: string): ParsedUrl | null {
 }
 
 export const INTERNAL_SCHEME = "mini://";
-export type InternalPage = "newtab" | "history" | "bookmarks" | "extensions";
-const INTERNAL_PAGES: InternalPage[] = ["newtab", "history", "bookmarks", "extensions"];
+export type InternalPage = "newtab" | "history" | "bookmarks" | "extensions" | "permissions";
+const INTERNAL_PAGES: InternalPage[] = ["newtab", "history", "bookmarks", "extensions", "permissions"];
 
 export const SEARCH_URLS: Record<SearchEngine, string> = {
   duckduckgo: "https://duckduckgo.com/?q=",
@@ -452,7 +452,7 @@ export function pageTitle(t: { title: string; url: string; name?: string }): str
   if (t.name) return t.name;
   if (t.url.startsWith(INTERNAL_SCHEME)) {
     const p = t.url.slice(INTERNAL_SCHEME.length);
-    return p === "history" ? "History" : p === "bookmarks" ? "Bookmarks" : p === "extensions" ? "Extensions" : "New tab";
+    return p === "history" ? "History" : p === "bookmarks" ? "Bookmarks" : p === "extensions" ? "Extensions" : p === "permissions" ? "Site permissions" : "New tab";
   }
   return t.title || hostOf(t.url) || t.url;
 }
