@@ -418,6 +418,7 @@ pub fn router(state: PortalState) -> Router {
         )
         .route("/orgs/{org}/members/{user}/offboard", post(offboard_member))
         .route("/orgs/{org}/members/{user}/restore", post(restore_member))
+        .route("/orgs/{org}/members/{user}/password-reset", post(member_password_reset))
         .route("/orgs/{org}/invites", get(list_invites).post(create_invite))
         .route("/orgs/{org}/invites/operations/{operation}", get(get_invite_operation))
         .route("/orgs/{org}/invites/{id}/replacement", get(get_invite_replacement).post(replace_invite))
@@ -1498,6 +1499,14 @@ async fn restore_member(
     Path((org, user)): Path<(String, String)>,
 ) -> ApiResult {
     write!(s, c, |tx, u| orgs::restore_member(tx, u, &org, &user))
+}
+
+async fn member_password_reset(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, user)): Path<(String, String)>,
+) -> ApiResult {
+    write!(s, c, |tx, u| orgs::issue_member_password_reset(tx, u, &org, &user))
 }
 
 async fn delete_member(

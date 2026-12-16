@@ -444,6 +444,74 @@ pub fn remove_member(
     Ok(json!({"member": member_json(&m, &u, true)}))
 }
 
+/// An owner issues a one-time password-reset code for a member who forgot their password. The
+/// owner hands the code over by another channel and the member redeems it with
+/// `POST /auth/recover`, exactly like a server-console code. Nothing changes until it is redeemed.
+///
+/// Guards against using this to take over an account:
+/// - only an active owner of this org (or the portal operator) may issue one;
+/// - the member must be active here, not the caller, and not the portal operator;
+/// - every other org the person is active in must also be owned by the caller, so an owner of one
+///   org can never reach into another org's data through a shared account;
+/// - the account must have a local password (identity-provider accounts reset there).
+pub fn issue_member_password_reset(
+    tx: &mut dyn Tx,
+    user: &User,
+    key: &str,
+    member_id: &str,
+) -> MiniResult<Value> {
+    let org = find_org(tx, key)?;
+    if !caller_is_owner(tx, user, &org.id)? {
+        return Err(MiniError::forbidden(
+            "Only an owner can reset a member's password.",
+        ));
+    }
+    if member_id == user.id {
+        return Err(MiniError::invalid(
+            "Change your own password from Settings instead.",
+        ));
+    }
+    tx.org_member(&org.id, member_id)?
+        .filter(|m| m.status == MemberStatus::Active)
+        .ok_or_else(|| MiniError::not_found("Member not found."))?;
+    let target = find_user(tx, member_id)?;
+    if target.is_operator {
+        return Err(MiniError::forbidden(
+            "The portal operator's password can only be reset from the server console.",
+        ));
+    }
+    for (other, m) in tx.orgs_for_user(member_id)? {
+        if other.id != org.id
+            && m.status == MemberStatus::Active
+            && !caller_is_owner(tx, user, &other.id)?
+        {
+            return Err(MiniError::forbidden(
+                "This person also belongs to another organization. Ask the portal operator to reset their password.",
+            ));
+        }
+    }
+    let has_local_password = tx
+        .user_by_email(&target.email)?
+        .is_some_and(|(_, hash)| hash.starts_with("$argon2"));
+    if !has_local_password {
+        return Err(MiniError::invalid(
+            "This account signs in with an identity provider. Reset the password there.",
+        ));
+    }
+    let (code, expires_at) =
+        crate::recovery::put_code(tx, member_id, crate::recovery::OWNER_TTL_MS)?;
+    audit(
+        tx,
+        Some(&org.id),
+        Some(user),
+        "auth.recovery_issued",
+        "user",
+        member_id,
+        json!({"channel": "org_owner"}),
+    )?;
+    Ok(json!({"code": code, "expiresAt": expires_at, "email": target.email}))
+}
+
 /// How long after a removal the person can be brought back.
 pub const RESTORE_WINDOW_DAYS: i64 = 30;
 const DAY_MS: i64 = 86_400_000;
