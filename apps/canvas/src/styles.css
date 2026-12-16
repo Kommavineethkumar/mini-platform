@@ -318,8 +318,37 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-keys dt { color: var(--ink); }
 .canvas-keys dd { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--sp-05); margin: 0; }
 .canvas-keys .canvas-keys-or { margin: 0 var(--sp-05); color: var(--muted); font-size: var(--fs-meta); }
+/* ---------------------------------------------------------------- touch
+   A phone-sized pane: Layers and Comments open as a sheet that slides up from the bottom edge over the board, and Layers
+   slides back down as it closes (useLeaving.ts). Escape or the close button closes either one. */
+@keyframes canvas-sheet-in { from { opacity: 0; transform: translateY(100%); } to { opacity: 1; transform: none; } }
+@keyframes canvas-sheet-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(100%); } }
+@media (max-width: 560px) {
+  .canvas-app .layers-pane, .canvas-app .chat.feedback { position: absolute; inset: auto 0 0 0; width: auto; max-width: none; max-height: 70%; border-left: 0; border-top: 1px solid var(--hair); border-radius: var(--r-xl) var(--r-xl) 0 0; box-shadow: var(--pop-shadow); animation-name: canvas-sheet-in; z-index: 6; } /* style-ok: the narrow chat's layer (6), over the board's markers and colour bar, under the notices (10) */
+  .canvas-app .layers-pane { padding-bottom: var(--safe-bottom, 0px); }
+  .canvas-app .chat.feedback { height: 70%; }
+  .canvas-app .layers-pane[data-leaving] { animation-name: canvas-sheet-out; }
+}
+/* A finger (pointer: coarse, unless the host marked html[data-pointer="fine"]): every toolbar button, colour swatch and
+   panel close button is at least 44 px square (--hit is 44 px there), and a press answers at once by easing the control a
+   little smaller. A mouse keeps the sizes above. The colour bar's finger size is BAR_TOUCH_SIZE in recolour.ts: keep the two in step. */
+@media (pointer: coarse) {
+  :root:not([data-pointer="fine"]) .canvas-app .bar :is(.btn, .ib, .mini-seg > button), :root:not([data-pointer="fine"]) .canvas-app :is(.layers-head, .chat-head, .annot-head) .ib { min-width: var(--hit); min-height: var(--hit); }
+  :root:not([data-pointer="fine"]) .canvas-app .colour-bar { height: calc(var(--hit) + 8px); }
+  :root:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch) { width: var(--hit); height: var(--hit); transition: transform var(--dur-fast) var(--ease); }
+  :root:not([data-pointer="fine"]) .canvas-app .review-fills { flex-wrap: wrap; }
+  :root:not([data-pointer="fine"]) .canvas-app .bar .mini-seg > button { transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+  :root:not([data-pointer="fine"]) .canvas-app .bar :is(.btn, .ib):active:not(:disabled), :root:not([data-pointer="fine"]) .canvas-app .bar .mini-seg > button:active:not([aria-selected="true"]), :root:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch):active { transform: scale(.96); transition-duration: var(--dur-fast); }
+}
+:root[data-motion="reduced"] .canvas-app :is(.layers-pane, .chat, .chat.feedback, .colour-bar), :root[data-motion="reduced"] .canvas-app .layers-pane[data-leaving] { animation: none; }
+:root[data-motion="reduced"] .canvas-app .layers-pane[data-leaving] { visibility: hidden; }
+:root[data-motion="reduced"]:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch) { transition: none; }
+:root[data-motion="reduced"]:not([data-pointer="fine"]) .canvas-app .bar :is(.btn, .ib):active:not(:disabled), :root[data-motion="reduced"]:not([data-pointer="fine"]) .canvas-app .bar .mini-seg > button:active:not([aria-selected="true"]), :root[data-motion="reduced"]:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch):active { transform: none; }
 @media (prefers-reduced-motion: reduce) {
   .mini-dialog.canvas-keys { animation: none; }
+  .canvas-app .layers-pane, .canvas-app .chat.feedback { animation: none; }
+  :root:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch) { transition: none; }
+  :root:not([data-pointer="fine"]) .canvas-app .bar :is(.btn, .ib):active:not(:disabled), :root:not([data-pointer="fine"]) .canvas-app .bar .mini-seg > button:active:not([aria-selected="true"]), :root:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch):active { transform: none; }
   .canvas-app .layers-pane[data-leaving] { animation: none; visibility: hidden; }
   .canvas-app .hint.first-run { animation: none; }
   .canvas-app .hint.first-run[data-leaving] { animation: none; visibility: hidden; }

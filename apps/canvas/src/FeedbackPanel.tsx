@@ -346,7 +346,13 @@ export function FeedbackPanel(p: FeedbackProps) {
   const title = focus ? `Comments on ${p.frameName(focus)}` : "Comments";
 
   return (
-    <aside class="chat feedback" aria-label={title} data-mini-region="feedback" data-mini-region-label="Comments">
+    <aside class="chat feedback" aria-label={title} data-mini-region="feedback" data-mini-region-label="Comments" onKeyDown={(e) => {
+      // Escape closes Comments (on a phone, the sheet) as its close button does, unless a field, menu or dialog used it.
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.repeat || closeReview) return;
+      e.preventDefault();
+      e.stopPropagation();
+      requestClose();
+    }}>
       <header class="chat-head">
         <h2 class="chat-title" tabIndex={-1} ref={heading}>{title}</h2>
         <span class="group">

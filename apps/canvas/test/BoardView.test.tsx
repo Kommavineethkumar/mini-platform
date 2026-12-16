@@ -160,6 +160,26 @@ describe("the board view", () => {
     await vi.waitFor(() => expect(el.querySelector(".layers-pane")).toBeNull());
   });
 
+  it("closes the Layers pane on Escape once nothing is selected, as its close button does", async () => {
+    await open({ "me1:1": rect() });
+    await boardAction("Layers", el);
+    await tick();
+    const row = el.querySelector<HTMLButtonElement>("ul.layers button");
+    if (!row) throw new Error("no Layers row");
+    row.focus();
+    // A selected shape: the first Escape lets go of it and the pane stays.
+    await act(() => row.click());
+    expect(el.querySelector("canvas")?.getAttribute("aria-label")).toContain("1 selected");
+    const press = () => act(() => { row.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await press();
+    expect(el.querySelector("canvas")?.getAttribute("aria-label")).not.toContain("selected");
+    expect(el.querySelector(".layers-pane")?.hasAttribute("data-leaving")).toBe(false);
+    await press();
+    expect(el.querySelector(".layers-pane")?.hasAttribute("data-leaving")).toBe(true);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("More");
+    await vi.waitFor(() => expect(el.querySelector(".layers-pane")).toBeNull());
+  });
+
   it("preserves focused Layers below the first chunk when the room adds and removes a shape", async () => {
     const collab = mocks.collab as MiniCollab;
     const original = collab.room;

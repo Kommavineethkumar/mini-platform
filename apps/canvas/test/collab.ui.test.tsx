@@ -2848,6 +2848,20 @@ describe("Comments on frames", () => {
     await act(async () => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
   };
 
+  it("closes Comments on Escape, as its close button does", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    mocks.kv = fakeKv();
+    await mount(teamScope("member"));
+    await tick(40);
+    await pickFrame(1);
+    await click(commentButton());
+    await waitFor(() => expect(field("Comment on Frame 1")?.readOnly).toBe(false));
+    const heading = must(host.querySelector<HTMLElement>(".feedback .chat-title"), "Comments heading");
+    await act(async () => { heading.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await waitFor(() => expect(host.querySelector(".feedback")).toBeNull());
+  });
+
   it.each([
     { detail: "composing Escape", eventKey: "Escape", isComposing: true, keyCode: 0, repeat: false },
     { detail: "fallback composition Enter", eventKey: "Enter", isComposing: false, keyCode: 229, repeat: false },

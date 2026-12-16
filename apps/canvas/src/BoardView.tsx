@@ -225,9 +225,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const unavailable = rs.status === "closed" || rs.status === "access-removed";
   // The Layers pane slides out when closed; a canvas that has gone away takes it at once, and so does less motion.
   const layersPane = useLeaving(!unavailable && layersOpen, unavailable || prefersLessMotion() ? 0 : PANE_EXIT_MS);
-  const closeLayers = (e: MouseEvent) => {
+  const closeLayers = (e: MouseEvent | KeyboardEvent) => {
     const button = e.currentTarget as HTMLElement;
-    const focused = button.ownerDocument.activeElement === button;
+    const focused = button.contains(button.ownerDocument.activeElement);
     setLayersOpen(false);
     if (!focused) return;
     // Focus goes back to More, which opened the pane, rather than being lost with the pane.
@@ -534,7 +534,14 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           </>}
         </div>
         {layersPane.mounted && (
-          <div class="layers-pane" {...leavingProps(layersPane.leaving)}>
+          <div class="layers-pane" {...leavingProps(layersPane.leaving)} onKeyDown={(e) => {
+            // Escape first lets go of the selection (keymap.ts); with nothing selected it closes the pane (on a phone,
+            // the sheet) as its close button does, unless something inside used it.
+            if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.repeat || layersPane.leaving || selection.length) return;
+            e.preventDefault();
+            e.stopPropagation();
+            closeLayers(e);
+          }}>
             <div class="layers-head"><span>Layers</span><IconButton icon="x" label="Close layers" onClick={closeLayers} /></div>
             <LayersList boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} layersRef={layersRef} order={order} selection={selection} store={store} selectLayer={p.selectLayer} />
           </div>

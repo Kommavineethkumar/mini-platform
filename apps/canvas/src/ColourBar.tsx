@@ -8,7 +8,7 @@ import type { Doc, DocOp, Rect, ShapeId } from "./model";
 import type { Viewport } from "./tools";
 import { FILL_LABEL } from "./review";
 import { ZOOM_EASE_MS } from "./motion";
-import { BAR_FILLS, BAR_SIZE, colourOps, colourable, currentColour, placeBar, screenBounds, type BarFill } from "./recolour";
+import { BAR_FILLS, BAR_SIZE, BAR_TOUCH_SIZE, colourOps, colourable, currentColour, fingerSized, placeBar, screenBounds, type BarFill } from "./recolour";
 
 /** How long after the last wheel tick the bar waits before it comes back. */
 const WHEEL_REST_MS = 250;
@@ -74,7 +74,7 @@ export function ColourBar(p: ColourBarProps) {
   const sel = screenBounds(ids.map((id) => p.bounds(id)).filter((r): r is Rect => !!r), p.vp);
   const stage = p.stageRef.current;
   if (!sel || !stage) return null;
-  const at = placeBar(sel, BAR_SIZE, { w: stage.clientWidth, h: stage.clientHeight });
+  const at = placeBar(sel, fingerSized() ? BAR_TOUCH_SIZE : BAR_SIZE, { w: stage.clientWidth, h: stage.clientHeight });
   const now = currentColour(p.doc, ids);
   const pick = (fill: BarFill) => {
     const ops = colourOps(p.doc, ids, fill);
