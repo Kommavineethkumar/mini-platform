@@ -55,6 +55,13 @@ describe("formatNumber", () => {
     expect(formatNumber(-0)).toBe("0");
     expect(formatNumber(1e20)).toBe("1e+20");
   });
+  it("keeps every digit of a whole number longer than ten digits", () => {
+    expect(formatNumber(12345678901)).toBe("12,345,678,901");
+    expect(formatNumber(123456789012345, false)).toBe("123456789012345");
+    expect(calculate("12345678901 + 1")?.copy).toBe("12345678902");
+    expect(calculate("99999999999 * 3")?.display).toBe("299,999,999,997");
+    expect(formatNumber(12345678901.25)).toBe("12,345,678,901");
+  });
 });
 
 describe("convert and calculate units", () => {
