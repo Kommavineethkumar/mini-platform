@@ -377,7 +377,7 @@ pub enum MembershipDelta {
 /// Number of staggered keepalive phase buckets across all live streams (1 shared timer task total).
 const KEEPALIVE_PHASES: usize = 64;
 /// Bounded per-stream push queue capacity; slower readers mark `lagged` and resume from replay.
-const CONN_QUEUE_CAPACITY: usize = 64;
+pub(crate) const CONN_QUEUE_CAPACITY: usize = 64;
 /// Bounded per-stream newest-wins ring for ephemeral presence frames; never overflows or lags durable events.
 const EPHEMERAL_QUEUE_CAPACITY: usize = 32;
 
