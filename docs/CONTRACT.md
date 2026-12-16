@@ -761,7 +761,7 @@ Standard intents and their `data`:
 | `share.text` | `{text, title?}` |
 | `share.url` | `{url, title?, excerpt?}` |
 | `share.file` | `{path}` (host.fs path) or `{name, mime, base64}` (≤ 2 MB) |
-| `open.url` | `{url, kinFrom?}` (`kinFrom`: Kin, the sender's own entry the link was followed from; the Browser's new tab names it) |
+| `open.url` | `{url, kinFrom?, peek?}` (`kinFrom`: Kin, the sender's own entry the link was followed from; the Browser's new tab names it. `peek: true` asks for a temporary preview over the page the Browser is showing; only honoured for a personal profile and a live web page in front, otherwise a normal tab opens in front) |
 | `open.file` | `{path, mime?, page?}` |
 | `create.note` | `{text, title?, kinFrom?, kinPage?}` (`kinFrom`: Kin, the sender's own entry the text came from, by id; Notes cites it when the sender is the Browser, § 3.4; `kinPage`: the page that entry showed, origin and path, kept on the `cites` link as `page` under the same conditions. The Browser's "Save page to Notes", "Save selection to Notes" and the Highlights rail's "Send all highlights to Notes" and "Save to Notes" open Notes' capture sheet with them instead (`openView` params, the Highlights only for that page and only while the tab in front still shows it), § 3.4) |
 | `create.task` | `{title, notes?, due?}` |

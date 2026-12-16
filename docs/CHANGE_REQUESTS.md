@@ -432,6 +432,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **From:** agent + browser (branch `agent/chat-links-peek`).
 - **Why:** a link in an Agent answer now opens in the Browser, and Shift-click shows it as a temporary preview over the page in front. The Agent sends the existing `open.url` intent with `peek: true`; the Browser's handler (`apps/browser/src/openUrlIntent.ts`) reads it, and ignores any value but `true`. No new action, permission or manifest row. The Agent builds the data as its own typed value, so the code compiles without the type change.
 - **Needs:** Integrator: add `peek?: boolean` to `IntentDataMap["open.url"]` in `sdk/types/index.ts`; update the `open.url` row of `docs/CONTRACT.md` § 3.8 ("`peek: true` asks for a temporary preview over the page the Browser is showing; only honoured for a personal profile and a live web page in front, otherwise a normal tab opens in front"); add one line to `docs/DECISIONS.md`: "Web links in Agent answers open in Browser (`open.url`); Shift previews; Cmd/Ctrl/Alt-click and middle-click keep the system browser."
+- **Status:** the `peek` field and the `docs/CONTRACT.md` § 3.8 row are done on `dia/integration`. The `docs/DECISIONS.md` line is left for the owner, because that file records the owner's own decisions.
 
 ## import-bookmarks-host-IB1 — Moving day reads a chosen bookmarks file from Chrome, Firefox and Safari
 
