@@ -14,7 +14,7 @@ import {
 } from "@mini/kit";
 import {
   boardOf, cardIdsOf, endsView, isKind, KIND_ICON, KIND_LABEL, laneOf, LANES, lanesOf, LIMITS, movedCards, newCards, nextEndsTick, oneLine, recapDay, recapOf, recapText, removalOf, roomOf, STARTERS, tallyOf, topOf, validItem, voteId,
-  cardCount, voteCount, type Board, type Card, type CardView, type Item, type Kind, type Lane, type LaneView, type Opening, type Recap,
+  cardCount, voteCount, votedBy, type Board, type Card, type CardView, type Item, type Kind, type Lane, type LaneView, type Opening, type Recap,
 } from "./model";
 import { copyText, explain, ME, sessionPeople, useRoom, type Room } from "./rooms";
 import { HandsUp, ReactionFloat } from "./liveSignals";
@@ -260,6 +260,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           type="button" class="vote" aria-pressed={view.mine} disabled={readonly}
           aria-label={`${view.mine ? "Take back your vote for" : "Vote for"} ${short}, ${votes}`}
           title={view.voters.length ? `Voted by ${view.voters.join(", ")}` : "No votes yet"}
+          aria-description={votedBy(view.voters) || undefined}
           onClick={() => act.vote(view)}
         >
           <Icon name="up" size={12} /><span class="vote-n"><span key={view.votes} class={tick.current ? `tick-${tick.current}` : undefined}>{view.votes}</span></span>
@@ -272,6 +273,11 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
       </div>
       {menu && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="Card options" onClose={() => setMenu(null)}>
+          {view.voters.length > 0 && <>
+            {/* Who voted, for people who cannot hover the vote button: read out in the menu, but no stop and no action. */}
+            <div role="menuitem" aria-disabled="true" tabIndex={-1} class="voted-by"><span class="voted-by-ic" aria-hidden="true"><Icon name="up" size={14} /></span>{votedBy(view.voters)}</div>
+            <MenuSep />
+          </>}
           {canShow && (
             <MenuItem icon={onScreen ? "eyeoff" : "eye"} onClick={pick(() => act.show(onScreen ? null : view.id))}>{onScreen ? "Take off screen" : "Show to everyone"}</MenuItem>
           )}
@@ -651,6 +657,7 @@ function FocusView({ view, card, pending, readonly, onVote, onClose }: {
             type="button" class="vote focus-vote" aria-pressed={card.mine} disabled={readonly}
             aria-label={`${card.mine ? "Take back your vote for" : "Vote for"} ${short}, ${votes}`}
             title={card.voters.length ? `Voted by ${card.voters.join(", ")}` : "No votes yet"}
+            aria-description={votedBy(card.voters) || undefined}
             onClick={() => onVote(card)}
           >
             <Icon name="up" size={14} /><span class="vote-n">{card.votes}</span>

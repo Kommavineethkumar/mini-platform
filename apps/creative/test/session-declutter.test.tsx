@@ -181,7 +181,7 @@ it("offers to put a card on screen to the host of a running session", async () =
   await open();
   expect(root.querySelector('aside[aria-label="People"]')).not.toBeNull();
   await click(named(cardOf("Hack week"), "More for Hack week"));
-  expect(items().map((i) => i.textContent?.trim())).toEqual(["Show to everyone", "Edit", "Move to Shortlist", "Move to Decided", "Delete"]);
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Voted by Amy", "Show to everyone", "Edit", "Move to Shortlist", "Move to Decided", "Delete"]);
 });
 
 it("does not label a pending edit to the spotlighted card as what everyone sees", async () => {

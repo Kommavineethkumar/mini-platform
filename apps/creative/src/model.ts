@@ -384,6 +384,19 @@ export function recapOf(board: Board, max = RECAP_TOP): Recap {
 export const cardCount = (n: number): string => n === 0 ? "No cards" : n === 1 ? "1 card" : `${n} cards`;
 export const voteCount = (n: number): string => n === 1 ? "1 vote" : `${n} votes`;
 
+/**
+ * Who voted for a card, in a short line for the card menu and for screen readers: every name when there are five or
+ * fewer ("Voted by Asha, Ben and Cy"), else the first two and a count ("Voted by Asha, Ben and 4 others"). Empty when
+ * nobody voted, so nothing extra shows.
+ */
+export function votedBy(voters: readonly string[]): string {
+  const n = voters.length;
+  if (n === 0) return "";
+  if (n === 1) return `Voted by ${voters[0]}`;
+  if (n <= 5) return `Voted by ${voters.slice(0, -1).join(", ")} and ${voters[n - 1]}`;
+  return `Voted by ${voters[0]}, ${voters[1]} and ${n - 2} others`;
+}
+
 /** The day a recap is for, in the person's own words for dates: "16 December 2026" or "December 16, 2026". */
 export function recapDay(at: number, locale?: string): string {
   try { return new Date(at).toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" }); } catch { return new Date(at).toDateString(); }
