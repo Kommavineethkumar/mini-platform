@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, Icon, Radio } from "@mini/kit";
 import { PRINT_WARN_PAGES, pagesFor, type PrintChoice } from "./print";
 import type { PrintState } from "./usePrint";
@@ -71,14 +71,21 @@ export function PrintDialog({ page, pages, state, onPrint, onCancel, onClose, on
     onRetry();
   };
 
-  // Each phase replaces the body, and the button that had focus goes with it: put focus back inside the dialog.
+  // Capture only the control this phase is about to replace. Kit still owns focus on first open.
   const body = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const dialog = body.current?.closest<HTMLElement>('[role="dialog"]');
-    if (!dialog || dialog.contains(document.activeElement)) return;
+  const paintedPhase = useRef(state.phase);
+  const dialog = paintedPhase.current === state.phase ? null : body.current?.closest<HTMLElement>('[role="dialog"]');
+  const active = dialog?.ownerDocument.activeElement;
+  const focusedBefore = active?.closest('[role="dialog"]') === dialog ? active : null;
+  useLayoutEffect(() => {
+    paintedPhase.current = state.phase;
+    if (!dialog?.isConnected || !focusedBefore || focusedBefore.isConnected) return;
+    const doc = dialog.ownerDocument;
+    // BODY alone isn't evidence of ownership; the removed control must have had focus before this commit.
+    if (!doc.hasFocus() || doc.activeElement !== doc.body) return;
     const next = dialog.querySelector<HTMLElement>(".df .btn.primary:not([disabled]), .db input:checked, .df button");
     (next ?? dialog).focus({ preventScroll: true });
-  }, [state.phase]);
+  }, [dialog, focusedBefore, state.phase]);
 
   let content, footer;
   if (state.phase === "preparing") {
