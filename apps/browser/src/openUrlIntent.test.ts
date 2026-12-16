@@ -53,6 +53,11 @@ describe("with peek", () => {
     await handleOpenUrlIntent(intent({ peek: true, kinFrom: "chat-1" }, "dev.mini.agent"), deps);
     expect(deps.peekFromIntent).toHaveBeenCalledWith(url, { appId: "dev.mini.agent", id: "chat-1" });
   });
+  it("opens a normal tab when the preview step throws", async () => {
+    deps.peekFromIntent = vi.fn(async () => { throw new Error("boom"); });
+    await handleOpenUrlIntent(intent({ peek: true }), deps);
+    expect(deps.openIn).toHaveBeenCalledTimes(1);
+  });
   it("falls back to a tab in front when no preview could be shown", async () => {
     vi.mocked(deps.peekFromIntent).mockResolvedValue(false);
     await handleOpenUrlIntent(intent({ peek: true }), deps);

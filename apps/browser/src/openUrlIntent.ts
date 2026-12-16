@@ -27,7 +27,8 @@ export async function handleOpenUrlIntent(i: { intent: string; data: unknown }, 
   const openedBy = openedByOf(i, deps.appId);
   if ("open" in plan) {
     const peek = (data as { peek?: unknown } | null)?.peek === true;
-    if (peek && plan.open.kind === "personal" && await deps.peekFromIntent(url, openedBy)) return;
+    // A preview that fails for any reason is not a reason to lose the link: fall through to a normal tab.
+    if (peek && plan.open.kind === "personal" && await deps.peekFromIntent(url, openedBy).catch(() => false)) return;
     await (openedBy ? deps.openIn(url, plan.open, { openedBy }) : deps.openIn(url, plan.open));
   } else deps.ask({ kind: "ask", url, ask: plan.ask, ...(openedBy ? { openedBy } : {}) });
 }
