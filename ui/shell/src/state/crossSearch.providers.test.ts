@@ -113,10 +113,10 @@ describe("the rows of a provider", () => {
 
   it("open in the app's view with the row's id in the declared param", () => {
     const [a] = hitsFromProvider({ results: [{ path: "docs/a.pdf", title: "A" }] }, reader);
-    expect(hitTarget(a!, () => true)).toEqual({ appId: READER, viewId: "main", params: { path: "docs/a.pdf" } });
+    expect(a && hitTarget(a, () => true)).toEqual({ appId: READER, viewId: "main", params: { path: "docs/a.pdf" } });
     const [b] = hitsFromProvider({ pages: [{ id: "home", title: "Home" }] }, acme);
     // No `open`: the app's main view, with nothing passed.
-    expect(hitTarget(b!, () => true)).toEqual({ appId: ACME, params: {} });
+    expect(b && hitTarget(b, () => true)).toEqual({ appId: ACME, params: {} });
   });
 });
 
@@ -130,7 +130,7 @@ describe("searching with providers", () => {
     "browser.tabs.list.v1": { tabs: [{ id: "t1", title: "Plan board", url: "https://plan.example" }] },
   };
   const host = (over: Record<string, (r: InvokeRequest) => Promise<InvokeResponse>> = {}) =>
-    vi.fn(async (r: InvokeRequest): Promise<InvokeResponse> => (over[r.action] ? over[r.action]!(r) : ok(OUT[r.action])));
+    vi.fn(async (r: InvokeRequest): Promise<InvokeResponse> => (over[r.action]?.(r) ?? ok(OUT[r.action])));
 
   it("asks every provider beside the built-in sources, with the typed text where each wants it", async () => {
     const invoke = host();

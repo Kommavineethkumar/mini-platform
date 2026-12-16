@@ -182,6 +182,7 @@ export interface SearchSource {
 /** An installed app as far as this reads it (a row of the shell's `apps` list). */
 export interface SearchApp { id: string; enabled?: boolean; manifest: { name?: string; search?: unknown } }
 
+const hasControl = (t: string) => [...t].some((c) => c < " " || c === "\u007f");
 const key = (v: unknown, fallback: string): string | null => (v === undefined ? fallback : typeof v === "string" && KEY.test(v) ? v : null);
 const optKey = (v: unknown): string | null | undefined => (v === undefined ? undefined : typeof v === "string" && KEY.test(v) ? v : null);
 
@@ -200,7 +201,7 @@ export function searchSources(apps: readonly SearchApp[], actions: readonly Acti
     if (BUILT_IN.has(actionId) || BUILT_IN_CHAT.test(actionId)) continue;
     const a = actions.find((x) => x.id === actionId && x.appId === app.id);
     // A slim catalog row may not say who handles it; the host refused anything but a worker at install.
-    if (!a || a.sideEffect !== "none" || (a.handler !== undefined && a.handler !== "worker")) continue;
+    if (a?.sideEffect !== "none" || (a.handler !== undefined && a.handler !== "worker")) continue;
     const fields = p.fields && typeof p.fields === "object" && !Array.isArray(p.fields) ? (p.fields as Record<string, unknown>) : {};
     const open = p.open && typeof p.open === "object" && !Array.isArray(p.open) ? (p.open as Record<string, unknown>) : undefined;
     const query = key(p.query, "query"), results = key(p.results, "results"), id = key(fields.id, "id"), title = key(fields.title, "title");
@@ -208,7 +209,7 @@ export function searchSources(apps: readonly SearchApp[], actions: readonly Acti
     if (!query || !results || !id || !title || limit === null || snippet === null || openParam === null || limit === query) continue;
     const appName = str(app.manifest.name) || a.appName || app.id;
     const said = str(p.label).trim();
-    const label = said && said.length <= 40 && !/[\u0000-\u001f\u007f]/.test(said) ? said : appName;
+    const label = said && said.length <= 40 && !hasControl(said) ? said : appName;
     const openView = open && typeof open.view === "string" && open.view.length <= 100 ? open.view : undefined;
     out.push({ appId: app.id, appName, label, action: actionId, query, ...(limit ? { limit } : {}), results, id, title, ...(snippet ? { snippet } : {}), ...(openParam ? { openParam } : {}), ...(openParam && openView ? { openView } : {}) });
   }
