@@ -48,7 +48,10 @@ const headingDay = dateWords({ weekday: "short", day: "numeric", month: "short" 
 /** Group heading for a timestamp: Today, Yesterday, or "Mon 3 Nov". */
 export function dayHeading(ms: number, now = Date.now()): string {
   if (sameDay(ms, now)) return "Today";
-  if (sameDay(ms, now - 86_400_000)) return "Yesterday";
+  // The calendar day before today, not 24 hours back: after a 23-hour day (clocks forward) those differ just after midnight.
+  const before = new Date(now);
+  before.setDate(before.getDate() - 1);
+  if (sameDay(ms, before.getTime())) return "Yesterday";
   return headingDay(ms);
 }
 
