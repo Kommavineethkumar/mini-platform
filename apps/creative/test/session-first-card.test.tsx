@@ -64,8 +64,9 @@ afterEach(async () => {
   document.documentElement.removeAttribute("data-motion-off");
 });
 
-async function open() {
+async function open(readOnly = false) {
   const room = fakeRoom();
+  room.readOnly = readOnly;
   fx.room = room;
   await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
@@ -110,6 +111,12 @@ it("says what belongs in an empty lane only once the board has cards elsewhere",
   expect(lane("Ideas").querySelector(".lane-hint")).toBeNull();
   expect(lane("Shortlist").querySelector(".lane-hint")?.textContent).toBe("The ideas worth keeping.");
   expect(lane("Decided").querySelector(".lane-hint")?.textContent).toBe("What the group agreed on.");
+});
+
+it("says what belongs in an empty lane on a board the person can only read", async () => {
+  await open(true);
+  expect(lane("Ideas").querySelector(".lane-starters")).toBeNull();
+  expect(lane("Shortlist").querySelector(".lane-empty")?.textContent).toBe("Nothing here yet. The ideas worth keeping.");
 });
 
 it("keeps every lane line short, plain and calm", () => {

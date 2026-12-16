@@ -205,6 +205,15 @@ describe("Full view of the card on screen", () => {
     await click(fullButton());
     expect(dialog()?.querySelector(".focus-text")?.textContent).toBe("Hack week");
     expect(dialog()?.querySelector<HTMLButtonElement>(".focus-vote")?.disabled).toBe(true);
+    expect(dialog()?.querySelector(".focus-vote")?.getAttribute("title")).toBe("No votes yet");
+  });
+
+  it("asks for a vote in the vote's hint, as the card does, where the board can be written to", async () => {
+    await open([cardRow("a", "Hack week")]);
+    await live(viewer("a"));
+    await click(fullButton());
+    expect(dialog()?.querySelector(".focus-vote")?.getAttribute("title")).toBe("Vote for this card");
+    expect(root.querySelector(".card .vote")?.getAttribute("title")).toBe("Vote for this card");
   });
 
   it("F toggles it, but not while typing, with a modifier, or with another dialog or menu open", async () => {
