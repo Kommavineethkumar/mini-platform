@@ -9,8 +9,10 @@
 // What the Browser cannot know. Vault never tells an app a password, so whether a typed password differs from the saved one is
 // decided by Vault when the person presses the offer (it answers created, updated or unchanged). Until then "update" means: the
 // Browser knows Vault has a login for this site and name, and the person typed a password instead of filling it.
+//
+// Plain http. A page that came over `http://` from another computer is never asked and never offered (`savesOverSafeLink`).
 import { canOfferLogin, type LoginOfferPage, type LoginOfferTab } from "./loginOffer";
-import { hostOf } from "./url";
+import { hostOf, parseUrl } from "./url";
 
 export const MAX_PASSWORD = 4096;
 export const MAX_USERNAME = 500;
@@ -112,12 +114,27 @@ export function readSubmit(raw: unknown): SubmitRead {
 export interface SaveTab extends LoginOfferTab { private?: boolean }
 
 /**
+ * Whether a login typed on this page may be offered to Vault. Vault keeps one login per site and name, whatever the page's scheme,
+ * and the Browser cannot ask it which scheme a login came from. So a plain `http://` page is never offered: anyone on the network
+ * can change such a page, and a save from it would replace the password saved from the site's `https://` pages. A page this
+ * computer serves itself (`localhost`, `127.x.x.x`, `[::1]`) crosses no network and is offered as before.
+ */
+export function savesOverSafeLink(url: string): boolean {
+  const u = parseUrl(url);
+  if (!u) return false;
+  if (u.protocol === "https:") return true;
+  if (u.protocol !== "http:") return false;
+  const host = u.host.toLowerCase().replace(/:\d*$/, "");
+  return host === "localhost" || host.endsWith(".localhost") || host === "[::1]" || /^127(\.\d{1,3}){3}$/.test(host);
+}
+
+/**
  * Whether the page may be asked about a sent sign-in form at all. Never a private tab, an agent's tab, or a site the person marked
  * "never": there the script does not run, so nothing typed is read. A loading page is still asked, because a form that was just
  * sent leaves through one.
  */
 export function canReadSubmit(tab: SaveTab | null | undefined, page: LoginOfferPage | undefined, never: readonly string[]): boolean {
-  if (!tab || tab.private) return false;
+  if (!tab || tab.private || !savesOverSafeLink(tab.url)) return false;
   if (!canOfferLogin(tab, page ? { ...page, loading: false } : page)) return false;
   const host = hostOf(tab.url);
   return !!host && !never.includes(host);
