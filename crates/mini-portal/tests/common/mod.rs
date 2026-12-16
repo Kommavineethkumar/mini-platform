@@ -141,6 +141,22 @@ impl Drop for TestPortal {
 
 pub type Resp = (u16, Value);
 
+/// Sends a request, sending it again when the kept-alive connection it went out on was already closed. The server may
+/// answer an early error (a 401 before it reads the body) on a kept-alive connection and close it just after, when the
+/// body had not yet arrived; a request already on its way over that connection is never processed, so sending it again
+/// is safe.
+fn send_retrying(
+    send: impl Fn() -> Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+) -> ureq::http::Response<ureq::Body> {
+    let mut res = send();
+    for _ in 0..3 {
+        if matches!(&res, Err(ureq::Error::Io(_))) {
+            res = send();
+        }
+    }
+    res.expect("request")
+}
+
 impl TestPortal {
     pub fn call(&self, method: &str, path: &str, token: Option<&str>, body: Option<Value>) -> Resp {
         let url = format!("{}{}", self.base, path);
@@ -169,14 +185,7 @@ impl TestPortal {
                 r.send_json(body.clone().unwrap_or(json!({})))
             }
         };
-        // A kept-alive connection the server closed after an early error was never processed: retry is safe.
-        let mut res = send();
-        for _ in 0..3 {
-            if matches!(&res, Err(ureq::Error::Io(_))) {
-                res = send();
-            }
-        }
-        let res = res.expect("request");
+        let res = send_retrying(send);
         let status = res.status().as_u16();
         let bytes = res.into_body().read_to_vec().unwrap();
         (
@@ -561,14 +570,16 @@ impl TestPortal {
         token: Option<&str>,
         headers: &[(&str, &str)],
     ) -> (u16, Vec<(String, String)>, Value) {
-        let mut req = self.agent.get(&format!("{}{}", self.base, path));
-        if let Some(t) = token {
-            req = req.header("Authorization", &format!("Bearer {t}"));
-        }
-        for (k, v) in headers {
-            req = req.header(*k, *v);
-        }
-        let res = req.call().expect("request");
+        let res = send_retrying(|| {
+            let mut req = self.agent.get(&format!("{}{}", self.base, path));
+            if let Some(t) = token {
+                req = req.header("Authorization", &format!("Bearer {t}"));
+            }
+            for (k, v) in headers {
+                req = req.header(*k, *v);
+            }
+            req.call()
+        });
         let status = res.status().as_u16();
         let hs = res
             .headers()
@@ -590,11 +601,13 @@ impl TestPortal {
         token: Option<&str>,
         body: Value,
     ) -> (u16, Vec<(String, String)>, Value) {
-        let mut req = self.agent.post(&format!("{}{}", self.base, path));
-        if let Some(t) = token {
-            req = req.header("Authorization", &format!("Bearer {t}"));
-        }
-        let res = req.send_json(body).expect("request");
+        let res = send_retrying(|| {
+            let mut req = self.agent.post(&format!("{}{}", self.base, path));
+            if let Some(t) = token {
+                req = req.header("Authorization", &format!("Bearer {t}"));
+            }
+            req.send_json(body.clone())
+        });
         let status = res.status().as_u16();
         let hs = res
             .headers()

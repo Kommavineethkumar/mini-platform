@@ -391,18 +391,22 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
     <>
       <div ref={pinsRef} class="annot-pins">
         {queue.map((a) => (
-          <button key={a.id} type="button" class="annot-pin" data-shape={a.shape} aria-label={`Annotation #${a.n}: ${a.text}`} onClick={() => setTrayOpen(true)}>{a.n}</button>
+          <div key={a.id} class="pin-at" data-shape={a.shape}>
+            <button type="button" class="annot-pin" data-shape={a.shape} aria-label={`Annotation #${a.n}: ${a.text}`} onClick={() => setTrayOpen(true)}>{a.n}</button>
+          </div>
         ))}
         {[...sent].map(([shape, list]) => {
           const newest = list[0] as Sent;
           const label = newest.items.find((i) => i.shape === shape)?.label ?? "this shape";
           return (
-            <button key={`sent:${shape}`} type="button" class="annot-sent" data-shape={shape} data-state={newest.state} aria-expanded={answerFor === shape}
+            <div key={`sent:${shape}`} class="pin-at" data-shape={shape}>
+            <button type="button" class="annot-sent" data-shape={shape} data-state={newest.state} aria-expanded={answerFor === shape}
               aria-label={`The Agent on ${label}: ${sentLine(newest)}`} title={sentLine(newest)}
               onMouseDown={e => { if (composeFor !== null && composing.current) e.preventDefault(); }}
               onClick={() => openAnswers(shape)}>
               <Icon name={SENT_ICON[newest.state]} size={14} />
             </button>
+            </div>
           );
         })}
       </div>

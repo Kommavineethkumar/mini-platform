@@ -435,15 +435,40 @@ mod tests {
                 assert_eq!(b, a, "{text}");
                 assert!(ctx.eval::<bool, _>("({}).polluted === undefined").unwrap(), "{text} reached Object.prototype");
             }
-            // Deeper than any value serde itself would have read: refused, not a native stack overflow.
-            let mut deep = json!(1);
-            for _ in 0..2000 {
-                deep = json!([deep]);
-            }
+            // Deeper than any value serde itself would have read: refused, not a native stack overflow. The deepest
+            // value it still takes arrives whole.
+            let deep = nested(MAX_INPUT_DEPTH);
+            let direct = json_to_js(&ctx, &deep).unwrap();
+            let depth: usize = ctx
+                .eval::<Function, _>("(v) => { let n = 0; while (Array.isArray(v)) { v = v[0]; n++; } return n; }")
+                .unwrap()
+                .call((direct,))
+                .unwrap();
+            assert_eq!(depth, MAX_INPUT_DEPTH);
+            drop_nested(deep);
+            let deep = nested(2000);
             assert!(json_to_js(&ctx, &deep).is_err());
             let _ = ctx.catch();
-            std::mem::forget(deep); // serde's own drop recurses just as deep; the test thread's stack is small.
+            drop_nested(deep);
         });
+    }
+
+    /// `1` inside `levels` arrays, built by moving each level in. Not `deep = json!([deep])`: that copies `deep`
+    /// through serde's serializer, which recurses once per level (and drops the old copy, which recurses too), so
+    /// 2000 levels of it overflow a test thread's stack before the code under test runs.
+    fn nested(levels: usize) -> Value {
+        let mut v = json!(1);
+        for _ in 0..levels {
+            v = Value::Array(vec![v]);
+        }
+        v
+    }
+
+    /// Drops what [`nested`] built one level at a time: `Value`'s own drop recurses once per level.
+    fn drop_nested(mut v: Value) {
+        while let Value::Array(mut items) = v {
+            v = items.pop().unwrap_or(Value::Null);
+        }
     }
 
     #[test]

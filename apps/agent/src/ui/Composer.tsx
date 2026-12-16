@@ -290,7 +290,7 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
   return (
     <span class="pick-model" style={{ position: "relative" }}>
       <button type="button" class="pick" aria-haspopup="dialog" aria-expanded={open} aria-label={`Model: ${cur || unavailable ? label : "none"}, effort ${info.label}`} title={cur || unavailable ? `${fullName}${unavailable ? " · unavailable" : ""} · effort ${info.label}` : undefined} onClick={() => setOpen(!open)}>
-        {hero && <Spark />}
+        {hero ? <Spark /> : <span class="pick-model-ic" aria-hidden="true"><Icon name="cpu" size={12} /></span>}
         <span class="pick-label">{label}</span>
         {effort !== usual && (hero ? <span class="pick-k">({info.label})</span> : <><span class="pick-sep" aria-hidden="true" /><Icon name="zap" size={12} />{info.label}</>)}
         <Icon name="down" size={hero ? 13 : 11} />

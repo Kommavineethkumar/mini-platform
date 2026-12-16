@@ -2825,7 +2825,8 @@ const twoFrames = (asha: CanvasRoom) => asha.batch([
   { op: "set", id: "asha1:2", value: rect({ kind: "frame", x: 500, y: 100, w: 200, h: 200 }), ifSeq: 0 },
 ]);
 const pins = () => [...host.querySelectorAll<HTMLButtonElement>(".fb-pin")];
-const pinAt = (frame: string) => need(pins().find((p) => p.dataset.frame === frame), "pins().find((p) => p.dataset.frame === frame)").style.transform;
+// A marker is placed by its wrapper (.pin-at), not by the button itself.
+const pinAt = (frame: string) => need(pins().find((p) => p.dataset.frame === frame)?.parentElement, "pins().find((p) => p.dataset.frame === frame)").style.transform;
 const commentButton = () => [...host.querySelectorAll<HTMLButtonElement>(".bar button")].find((b) => b.textContent === "Comment") ?? null;
 const shownThreads = () => [...host.querySelectorAll(".fb-thread")];
 const field = (label: string) => host.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${label}"]`);

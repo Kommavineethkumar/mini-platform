@@ -1248,8 +1248,10 @@ export function MenuItem({ icon, children, shortcut, onClick, danger, agent, sel
   // Two names that differ only at the end ("… 2026 Q1 v1" / "… v2") read the same once cut: the tooltip tells them apart.
   const tip = longTip(plainLabel(children));
   const keys = shortcut ? ariaKeyShortcuts(shortcut) : undefined;
+  // A sub that is a sentence goes under the title (tokens.css, .mi-stack); a short one (a count, a host) stays beside it.
+  const stack = typeof sub === "string" && sub.length > 24;
   return (
-    <button type="button" role="menuitem" class={`mi${danger ? " danger" : ""}${agent ? " agent" : ""}${selected ? " sel" : ""}`} onClick={onClick} disabled={disabled} aria-current={check ? "true" : undefined}
+    <button type="button" role="menuitem" class={`mi${stack ? " mi-stack" : ""}${danger ? " danger" : ""}${agent ? " agent" : ""}${selected ? " sel" : ""}`} onClick={onClick} disabled={disabled} aria-current={check ? "true" : undefined}
       aria-keyshortcuts={keys} style={{ paddingLeft: indent ? 8 + indent : undefined, color: c }}>
       <span class="mi-ic" style={{ color: danger ? c : agent ? "var(--agent)" : undefined }}>{icon && <Icon name={icon} size={14} />}</span>
       <span class="t" title={tip}>{children}{sub && <span class="mi-sub"><span class="sr-only">, </span>{sub}</span>}</span>

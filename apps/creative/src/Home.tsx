@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, Icon, IconButton, motionLevel, rovingNext, Spinner, useFieldId, type CollabRoomState } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
-import { defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type Opening, type SessionInfo } from "./model";
+import { dateText, defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type Opening, type SessionInfo } from "./model";
 import { useFlipSettled } from "./flipSettled";
 import { explain, ME, type Room } from "./rooms";
 import { fadeOutRow } from "./slide";
@@ -95,11 +95,13 @@ function typingIn(target: EventTarget | null): boolean {
 }
 
 const SHORT: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
+const DAY: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
+const TIME: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
 
 function whenText(row: Listed): string {
-  if (row.starts === undefined || row.ends === undefined) return `Started here ${new Date(row.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
-  const end = new Date(row.ends).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  return `${new Date(row.starts).toLocaleString(undefined, SHORT)} – ${end}`;
+  if (row.starts === undefined || row.ends === undefined) return `Started here ${dateText(row.at, DAY)}`;
+  const end = dateText(row.ends, TIME);
+  return `${dateText(row.starts, SHORT)} – ${end}`;
 }
 
 /** Brings a session's row into view when it is off screen: smoothly, or at once under reduced motion. */
@@ -432,18 +434,18 @@ export function Home({ room, state: rs, error, now, onOpen, refused, back, backT
         <Empty
           icon="zap"
           title="No sessions yet"
-          sub={rs.readOnly ? "Choose Join in Mini on a live event in the Schedule." : "Choose a kind below to start one. To name it, type a title above first."}
+          sub={rs.readOnly ? "Choose Join in Mini on a live event in the Schedule." : "Choose a kind below to open one. To name it, type a title above first."}
           action={rs.readOnly ? undefined : (
             <ul class="kinds-guide" aria-label="Kinds of session">
               {/* One press starts a session of that kind, through the same path as the form: with the title typed above,
                   else a plain default one. */}
               {KINDS.map((k) => (
                 <li key={k} class={`kind-guide ${k}`}>
-                  <button type="button" class="kind-start" data-kind={k} disabled={busy} aria-label={`Start ${KIND_LABEL[k]}`}
+                  <button type="button" class="kind-start" data-kind={k} disabled={busy} aria-label={`Open ${KIND_LABEL[k]}`}
                     aria-describedby={`kind-start-hint-${k}`} onClick={() => { const typed = title.trim(); void start(typed || defaultTitle(k, Date.now()), k, typed !== ""); }}>
                     <span class="kind-chip"><Icon name={KIND_ICON[k]} size={12} />{KIND_LABEL[k]}</span>
                     <span id={`kind-start-hint-${k}`} class="kind-hint">{KIND_HINT[k]}</span>
-                    <span class="kind-start-go" aria-hidden="true">Start<Icon name="right" size={12} /></span>
+                    <span class="kind-start-go" aria-hidden="true">Open<Icon name="right" size={12} /></span>
                   </button>
                 </li>
               ))}

@@ -38,7 +38,7 @@ it("starts one session of the chosen kind through the form's path and opens it",
   const onOpen = await show(update);
   const cards = KINDS.map(card);
   expect(cards.every((c) => c && c.type === "button" && !c.disabled)).toBe(true);
-  expect(card("review").getAttribute("aria-label")).toBe(`Start ${KIND_LABEL.review}`);
+  expect(card("review").getAttribute("aria-label")).toBe(`Open ${KIND_LABEL.review}`);
   // Still one primary action: the form's.
   expect([...root.querySelectorAll("button")].filter((b) => /primary/.test(b.className)).map((b) => b.textContent?.trim())).toEqual(["Open session"]);
   await act(async () => { card("review").click(); });

@@ -66,7 +66,7 @@ function NoOrganisation() {
           <div><b style={{ color: "var(--ink)" }}>Set up a portal:</b> start one for your team, then add its address under Settings › Accounts.</div>
           {tried && <div style={{ color: "var(--ink)" }}>If Settings did not open, choose the account menu in the sidebar, then Settings, then Accounts.</div>}
         </div>
-        <Disclosure title="For the person setting up the server">
+        <Disclosure class="pt-flush-disc" title="For the person setting up the server">
           <div style={{ fontSize: "var(--fs-sm)", color: "var(--muted)", display: "flex", flexDirection: "column", gap: "var(--sp-15)", paddingTop: "var(--sp-2)" }}>
             <div>Run this command on the server, then give your team its address:</div>
             <code class="mono" style={{ overflowWrap: "anywhere", color: "var(--ink)" }}>mini portal --data ./portal --listen 127.0.0.1:7420</code>

@@ -1,6 +1,6 @@
 // The board view: everything Canvas puts on screen, laid out from what `App` hands it. Nothing here
 // holds board state or talks to the room; it is the markup and the few helpers only the markup uses.
-import { Fragment, type JSX, type RefObject } from "preact";
+import { Component, Fragment, type JSX, type RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type MutableRef, type StateUpdater } from "preact/hooks";
 import type { SurfaceState, SurfaceView } from "@mini/types/oneSurface";
 import type { BoardBotsView } from "./useBoardBots";
@@ -659,12 +659,15 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             return b ? <PeerCursor key={`agent:${c.task}`} peer={{ id: `agent:${c.task}`, name: "Agent", role: "member", hue: AGENT_HUE }} x={(b.x + b.w - vp.x) * vp.zoom} y={(b.y + b.h / 2 - vp.y) * vp.zoom} /> : null;
           })}
           <div ref={pinsRef} class="fb-pins">
+            {/* Each marker is placed by a plain wrapper: moving a styled button restyles it in full every frame of a pan or zoom. */}
             {[...pins].map(([id, t]) => (
-              <button key={id} type="button" class="fb-pin" data-frame={id} data-resolved={t.open ? undefined : ""} data-arrive={seenPins.current.arrived.has(id) ? "" : undefined} aria-pressed={feedbackOpen && focus === id}
+              <div key={id} class="pin-at" data-frame={id}>
+              <button type="button" class="fb-pin" data-frame={id} data-resolved={t.open ? undefined : ""} data-arrive={seenPins.current.arrived.has(id) ? "" : undefined} aria-pressed={feedbackOpen && focus === id}
                 aria-label={`${pinName(id)}: ${t.open ? `${t.open} open ${t.open === 1 ? "thread" : "threads"}` : `${t.total} resolved ${t.total === 1 ? "thread" : "threads"}`}`}
                 onClick={() => { setSelection([id]); if (reviewOn && !frameNo.has(id)) setReviewOpen(true); else setFeedbackOpen(true); }}>
                 {t.open || t.total}
               </button>
+              </div>
             ))}
           </div>
           {canAnnotate && annotateKey && (
@@ -803,6 +806,10 @@ function LayersList({
   // A shape picked on the board brings its row into view with a short highlight; a row picked here is already in view.
   const picked = useRef<ShapeId | null>(null);
   const opened = useRef(false);
+  // One function for every row, so a row whose shape, selection and depth did not change is left as it is.
+  const selectRef = useRef(selectLayer);
+  selectRef.current = selectLayer;
+  const pick = useRef((id: ShapeId, additive: boolean) => { picked.current = id; selectRef.current(id, additive); }).current;
   const selKey = selection.join("\n");
   useEffect(() => {
     if (picked.current === null) revealLayerRow(layersRef.current, selection.at(-1), reducedMotion(), opened.current);
@@ -814,16 +821,30 @@ function LayersList({
       {visible.map((id) => {
         const s = store.current.doc.get(id);
         if (!s) return null;
-        const on = selectedSet.has(id);
-        return (
-          <li key={id} style={{ paddingLeft: 8 + depth(store.current.tree, id) * 12 }}>
-            <button type="button" data-layer-id={id} aria-pressed={on} onClick={(e) => { picked.current = id; selectLayer(id, e.shiftKey); }}>{layerName(s)}</button>
-          </li>
-        );
+        return <LayerRow key={id} id={id} shape={s} on={selectedSet.has(id)} depth={depth(store.current.tree, id)} pick={pick} />;
       })}
       {chunk.hasMore && <li aria-hidden="true" style={{ listStyle: "none", padding: 0, margin: 0 }}><AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} /></li>}
     </ul>
   );
+}
+
+interface LayerRowProps { id: ShapeId; shape: { kind: string; text?: unknown }; on: boolean; depth: number; pick: (id: ShapeId, additive: boolean) => void }
+/**
+ * One row of Layers. With thousands of rows shown, a change of selection or one shape re-renders only the rows it
+ * changed: the others keep their shape (the doc's own object), selection and depth, and are skipped.
+ */
+class LayerRow extends Component<LayerRowProps> {
+  override shouldComponentUpdate(next: LayerRowProps): boolean {
+    const was = this.props;
+    return next.id !== was.id || next.shape !== was.shape || next.on !== was.on || next.depth !== was.depth;
+  }
+  override render({ id, shape, on, depth }: LayerRowProps) {
+    return (
+      <li style={{ paddingLeft: 8 + depth * 12 }}>
+        <button type="button" data-layer-id={id} aria-pressed={on} onClick={(e) => this.props.pick(id, e.shiftKey)}>{layerName(shape)}</button>
+      </li>
+    );
+  }
 }
 
 function depth(tree: Tree, id: ShapeId): number {

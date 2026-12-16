@@ -1919,8 +1919,12 @@ impl Store {
             .read(move |tx| crate::service::authenticate_hash(tx, &hash_owned))
             .await?;
         let caller = Arc::new(caller);
-        if wseq == self.auth_version() && gver == self.global_auth_version() {
-            if let Ok(mut wg) = self.0.caches.auth[idx].write() {
+        if let Ok(mut wg) = self.0.caches.auth[idx].write() {
+            // Fill only when no auth write landed since this lookup began. A revocation bumps the auth sequence and
+            // then evicts its tokens under this shard's lock, so the check is made while holding that lock: made before
+            // taking it, a revocation could land in between and this would put back the entry it had just evicted,
+            // keeping a signed-out session signed in.
+            if wseq == self.auth_version() && gver == self.global_auth_version() {
                 if wg.len() >= AUTH_SHARD_MAX {
                     wg.retain(|_, e| e.auth_ver == gver && e.expires_at > now);
                     if wg.len() >= AUTH_SHARD_MAX {

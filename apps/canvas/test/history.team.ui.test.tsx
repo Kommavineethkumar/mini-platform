@@ -98,7 +98,7 @@ function person(scope: CollabScope) {
     close() { render(null, el); el.remove(); },
     button,
     pinTransform(frame: string) {
-      return [...el.querySelectorAll<HTMLButtonElement>(".fb-pin")].find(pin => pin.dataset.frame === frame)?.style.transform;
+      return [...el.querySelectorAll<HTMLButtonElement>(".fb-pin")].find(pin => pin.dataset.frame === frame)?.parentElement?.style.transform;
     },
     async selectLayer(id: string) {
       const row = () => [...el.querySelectorAll<HTMLButtonElement>("button[data-layer-id]")].find(button => button.dataset.layerId === id);

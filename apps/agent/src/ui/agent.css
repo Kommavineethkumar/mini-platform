@@ -214,6 +214,8 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .composer:not(.hero) .bar > .pick-model { flex: 0 1 auto; min-width: 0; display: inline-flex; }
 .pick-model > .pick { max-width: 100%; min-width: 0; }
 .pick-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The model's chip icon shows only where its name is hidden for room, so a narrow composer's model button is never a bare chevron. */
+.pick-model-ic { display: none; }
 /* "Review context" (there only while a draft is typed and nothing runs) is a quiet text button. In the compact composer
    it is pushed to the right end of the chips row above the box, and takes that row's height, so a first keystroke adds no line. */
 .composer .btn.composer-review { min-width: 0; padding: 0 var(--sp-15); color: var(--muted); font-weight: var(--fw-regular); }
@@ -236,10 +238,12 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
   .composer:not(.hero) .bar .meter-bar { display: none; }
   .composer:not(.hero) .bar:has(> .send.stop) > .pick-model { flex: none; min-width: 0; }
   .composer:not(.hero) .bar:has(> .send.stop) > .pick-model :is(.pick-label, .pick-sep) { display: none; }
+  .composer:not(.hero) .bar:has(> .send.stop) > .pick-model .pick-model-ic { display: inline-flex; }
 }
 @container ag-composer (max-width: 325px) {
   .composer:not(.hero) .bar > .pick-model { flex: none; min-width: 0; }
   .composer:not(.hero) .bar > .pick-model :is(.pick-label, .pick-sep) { display: none; }
+  .composer:not(.hero) .bar > .pick-model .pick-model-ic { display: inline-flex; }
 }
 /* The hero's Send is anchored at the end of the last tool row with its room reserved, so it never wraps to a row of
    its own; Review context sits beside the agent's line above, so typing changes no row. */
