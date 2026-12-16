@@ -353,3 +353,85 @@ it.each(["reply tail", "reply before thinking", "owner heartbeat"] as const)(
     }
   },
 );
+
+it.each(["same chat", "another chat", "another chat while re-reading the interrupted run"] as const)("keeps a failed resume with its original draft when showing %s", async destination => {
+  const kv = new Map<string, unknown>();
+  const mini = host(kv, Promise.resolve());
+  const provider = vi.spyOn(mini, "capStream");
+  const c = new Controller(mini as never, init("main"));
+  const tokens = { inputTokens: 0, outputTokens: 0 };
+  const initial = run({
+    status: "interrupted", title: "Interrupted fixture", prompt: "Summarize notes", origin: "ui", mode: "read", research: false,
+    maxSteps: 1, steps: [], tokens, sources: [], grantsUsed: [],
+    segments: [{ type: "text", text: "Saved first words." }],
+    resume: { runId: "r1", conversationId: "c1", ownerId: "previous-view", generation: 3, ownerView: "panel",
+      heartbeatAt: 1, historyLength: 0, stepIndex: 0, segmentIndex: 1, tokens },
+  });
+  const first = conv({ title: "First chat", lastStatus: "interrupted", items: [{ id: "fixture-item", kind: "run", runId: "r1", at: 1 }] });
+  const second = conv({ id: "c2", title: "Second chat", lastRunId: undefined, lastStatus: undefined });
+  let fail!: (err: Error) => void;
+  const held = new Promise<never>((_ok, reject) => { fail = reject; });
+  void held.catch(() => {});
+  const failure = "Resume preflight lost its connection.";
+  let finishRecord!: (run: Run | undefined) => void;
+  const heldRecord = new Promise<Run | undefined>(resolve => { finishRecord = resolve; });
+  const resume = vi.spyOn(c, "resumeInterrupted");
+  const field = () => root.querySelector("textarea")?.value;
+  const control = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent === label);
+  const words = "My private first draft.";
+  const other = "My separate second draft.";
+  async function switchDraft() {
+    await act(async () => { expect(await c.open(second.id)).toBe(true); });
+    await vi.waitFor(() => expect(field()).toBe(""));
+    await type(other);
+    expect(root.textContent).not.toContain(failure);
+    await act(() => c.set({ error: "This chat’s own message." }));
+  }
+  try {
+    await c.store.saveConversation(first);
+    await c.store.saveConversation(second);
+    await c.store.saveRun(initial);
+    await c.load({ openLast: false });
+    await c.open(first.id);
+    await act(() => render(<Chat c={c} />, root));
+    await vi.waitFor(() => expect(control("Resume")).toBeDefined());
+    await type(words);
+    const cap = mini.cap.bind(mini);
+    let preflight = 0;
+    vi.spyOn(mini, "cap").mockImplementation((c, op, arg) =>
+      c === "actions.invoke" && op === "list" ? Promise.reject(new Error("Use the Host action list")) : cap(c, op, arg));
+    vi.spyOn(mini.actions, "list").mockImplementation(() => {
+      preflight++;
+      return held;
+    });
+    await act(() => control("Resume")?.click());
+    await vi.waitFor(() => expect(preflight).toBe(1));
+    expect(c.state.session.running).toBe(true);
+    expect(field()).toBe(words);
+    if (destination === "another chat") await switchDraft();
+    if (destination === "another chat while re-reading the interrupted run") {
+      const record = vi.spyOn(c.store, "getRun").mockReturnValueOnce(heldRecord);
+      await act(() => fail(new Error(failure)));
+      await vi.waitFor(() => expect(record).toHaveBeenCalledWith("r1"));
+      await switchDraft();
+      await act(async () => { finishRecord(initial); expect(await resume.mock.results[0]?.value).toBe("unconfirmed"); });
+    } else await act(async () => { fail(new Error(failure)); expect(await resume.mock.results[0]?.value).toBe("unconfirmed"); });
+    expect(resume).toHaveBeenCalledExactlyOnceWith("r1");
+    expect(provider).not.toHaveBeenCalled();
+    expect((await c.store.getRun("r1"))?.status).toBe("interrupted");
+    if (destination === "same chat") {
+      expect(root.textContent).toContain(failure);
+      expect(control("Resume")).toBeDefined();
+      expect(field()).toBe(words);
+    } else {
+      expect(c.state.conv?.id).toBe(second.id);
+      expect(field()).toBe(other);
+      expect(root.textContent).not.toContain(failure);
+      expect(root.textContent).toContain("This chat’s own message.");
+      await act(async () => { expect(await c.open(first.id)).toBe(true); });
+      await vi.waitFor(() => expect(field()).toBe(words));
+      expect(control("Resume")).toBeDefined();
+      expect(await c.draftOf(second.id)).toBe(other);
+    }
+  } finally { finishRecord(initial); fail(new Error(failure)); c.dispose(); }
+});

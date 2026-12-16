@@ -8973,6 +8973,8 @@ export class Controller {
   }
 
   async resumeInterrupted(runId: string): Promise<void | "unconfirmed"> {
+    const navigation = this.navSeq, scope = this.goalWorkspaceScope();
+    const visible = () => !this.disposed && navigation === this.navSeq && scope === this.goalWorkspaceScope();
     try {
       const run = await this.store.getRun(runId);
       if (run?.status !== "interrupted") throw new Error("This run is not interrupted.");
@@ -8980,8 +8982,11 @@ export class Controller {
       if (!session) this.sessionMap.set(run.conversationId, (session = this.makeSession(run.conversationId)));
       await session.resumeInterrupted(runId);
     } catch (error) {
+      // The recovery belongs to the opening that requested it, not a composer the person has moved to.
+      if (!visible()) return "unconfirmed";
       const run = await this.store.getRun(runId).catch(() => undefined);
       const conv = run ? await this.store.getConversation(run.conversationId).catch(() => undefined) : undefined;
+      if (!visible()) return "unconfirmed";
       this.set({ error: errMessage(error), ...(run ? { runs: { ...this.state.runs, [run.id]: run } } : {}), ...(conv && this.state.conv?.id === conv.id ? { conv } : {}) });
       await this.refreshList();
       return "unconfirmed";
