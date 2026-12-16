@@ -10,6 +10,7 @@ import { relayedSource } from "./capture/relay";
 import { aboutLookup, aboutTerms } from "./about/match";
 import { aboutSource } from "./about/source";
 import { FOLDERS_KEY, addFolder, changeFolder, dropFolder, folderOf, folderTree, inFolder, readFolders, requireFolder, requireFolderId, withDescendants, type Folder, type FolderView } from "./folders";
+import { MAX_NOTE_IMAGES, checkImage, imageKey, imageMarkdown, imagePrefix, imageRefs, newImageId, readImage, requireImageId, type StoredImage } from "./images";
 import { IMPORT_MAX_FILES, SKIP_REASON, exportFormat, exportNote, readMarkdownFile, sameTextKey, type ImportReport, type SkippedFile } from "./portable";
 
 /** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
@@ -448,6 +449,21 @@ function withFolder(note: Note, folder: string | undefined): Note {
   return rest;
 }
 
+/** The keys of the images kept with a note (images.ts). */
+async function imageKeysOf(ctx: WorkerCtx, noteId: string, expectedWorkspace?: string): Promise<string[]> {
+  const r = await ctx.cap<{ keys?: unknown }>("storage.kv", expectedWorkspace === undefined ? "list" : "listGuarded", { prefix: imagePrefix(noteId), expectedWorkspace });
+  return Array.isArray(r?.keys) ? r.keys.filter((k): k is string => typeof k === "string") : [];
+}
+
+/** A note deleted for good takes its images with it. Never fails the delete: what is left is only unreachable bytes, and is logged. */
+async function forgetImages(ctx: WorkerCtx, noteId: string, expectedWorkspace?: string) {
+  try {
+    for (const key of await imageKeysOf(ctx, noteId, expectedWorkspace)) {
+      await ctx.cap("storage.kv", expectedWorkspace === undefined ? "delete" : "deleteGuarded", { key, expectedWorkspace });
+    }
+  } catch (e) { ctx.log("images not removed", String((e as Error)?.message ?? e)); }
+}
+
 const IN_TRASH = "That note is in Trash. Restore it to change it.";
 /** Entries `sidebarEntries` keeps. */
 const SIDEBAR_LIMIT = 50;
@@ -639,7 +655,7 @@ export default defineWorker<NotesActions>({
         if (unsupported(e)) throw new Error("Update Mini before permanently deleting a reviewed note.");
         throw e;
       });
-      if (result?.swapped === true) { await forgetSpot(ctx, id); await forgetHeld(ctx, id); }
+      if (result?.swapped === true) { await forgetSpot(ctx, id); await forgetHeld(ctx, id); await forgetImages(ctx, id, input.expectedWorkspace); }
       return { deleted: result?.swapped === true };
     }
     if (input.permanent !== true) {
@@ -656,6 +672,7 @@ export default defineWorker<NotesActions>({
     catch (e) { ctx.log("revisions not removed", String((e as Error)?.message ?? e)); }
     await forgetSpot(ctx, id);
     await forgetHeld(ctx, id);
+    await forgetImages(ctx, id, input.expectedWorkspace);
     ctx.log("deleted", id);
     if (!isTrashed(cur)) await publishSidebar(ctx);
     return { deleted: true };
@@ -765,7 +782,51 @@ export default defineWorker<NotesActions>({
     const format = exportFormat(input?.format);
     const note = await kv.get(ctx, id);
     if (!note) throw new Error(`No note with id ${id}`);
-    return exportNote(note, format);
+    // The note's own images go into the file (images.ts): each one its text names is read once, and one that cannot be
+    // read is counted as not included, never a reason to fail the export.
+    const images = new Map<string, StoredImage>();
+    for (const imageId of imageRefs(typeof note.text === "string" ? note.text : "").slice(0, MAX_NOTE_IMAGES)) {
+      try {
+        const image = readImage((await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: imageKey(id, imageId) }))?.value);
+        if (image) images.set(imageId, image);
+      } catch (e) { ctx.log("image not read", String((e as Error)?.message ?? e)); }
+    }
+    return exportNote(note, format, (imageId) => images.get(imageId));
+  },
+
+  // An image kept with a note (images.ts): one storage value per image, beside the note. The note's text is not touched
+  // here; the caller writes the Markdown this answers into the note. Refused for a note in Trash, as an edit is.
+  async "notes.images.add.v1"(input, ctx) {
+    if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error(WS_CHANGED);
+    const id = requireId(input?.id);
+    const imageId = input.imageId === undefined ? newImageId() : requireImageId(input.imageId);
+    const image = checkImage(input);
+    const ws = input.expectedWorkspace;
+    const note = await kv.get(ctx, id, ws);
+    if (!note) throw new Error(`No note with id ${id}`);
+    if (isTrashed(note)) throw new Error(IN_TRASH);
+    const key = imageKey(id, imageId);
+    const keys = await imageKeysOf(ctx, id, ws);
+    if (keys.includes(key)) throw new Error("That image is already kept.");
+    if (keys.length >= MAX_NOTE_IMAGES) {
+      // Full: images that neither the note's text nor any of its kept versions names any more make room.
+      const named = new Set(imageRefs(note.text));
+      for (const rev of await revs.get(ctx, id, ws)) for (const ref of imageRefs(rev.text)) named.add(ref);
+      const spare = keys.filter((k) => !named.has(k.slice(imagePrefix(id).length)));
+      if (!spare.length) throw new Error(`This note already keeps ${MAX_NOTE_IMAGES} images. Take one out of the note first.`);
+      for (const k of spare) await ctx.cap("storage.kv", ws === undefined ? "delete" : "deleteGuarded", { key: k, expectedWorkspace: ws });
+    }
+    await ctx.cap("storage.kv", ws === undefined ? "set" : "setGuarded", { key, value: image, expectedWorkspace: ws });
+    ctx.log("image kept", id, imageId, image.bytes);
+    return { imageId, markdown: imageMarkdown(imageId, image.name ?? "Image"), mime: image.mime, bytes: image.bytes };
+  },
+
+  async "notes.images.get.v1"(input, ctx) {
+    const id = requireId(input?.id);
+    const imageId = requireImageId(input?.imageId);
+    const image = readImage((await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: imageKey(id, imageId) }))?.value);
+    if (!image) throw new Error("That image is no longer kept with this note.");
+    return { imageId, mime: image.mime, data: image.data, bytes: image.bytes, ...(image.name ? { name: image.name } : {}) };
   },
 
   // `.md` files as new plain notes (portable.ts). Every file ends as a note or in `skipped` with a reason; no note is

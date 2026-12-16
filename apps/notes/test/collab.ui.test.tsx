@@ -21,6 +21,8 @@ const folderMocks = vi.hoisted(() => ({
   list: vi.fn(async () => [{ id: "f_work", name: "Work", path: "Work", depth: 1 }]), create: vi.fn(), change: vi.fn(), remove: vi.fn(), moveNote: vi.fn(), search: vi.fn(async () => []),
 }));
 vi.mock("../src/ui/folderApi", () => ({ folderApi: folderMocks }));
+const imageMocks = vi.hoisted(() => ({ add: vi.fn(), get: vi.fn(), toastError: vi.fn() }));
+vi.mock("../src/ui/imageApi", () => ({ imageApi: { add: imageMocks.add, get: imageMocks.get } }));
 vi.mock("../src/api", () => ({ api: mocks.api, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<typeof import("@mini/sdk")>()),
@@ -33,7 +35,7 @@ vi.mock("@mini/sdk", async (actual) => ({
       mocks.sidebar.set(name, cb);
       return () => { mocks.sidebar.delete(name); };
     } },
-    ui: { setTitle: vi.fn(), toast: mocks.toast, openView: mocks.openView },
+    ui: { setTitle: vi.fn(), toast: mocks.toast, toastError: imageMocks.toastError, openView: mocks.openView },
   },
 }));
 import { createCollabRoom, type CollabDriver, type CollabDriverContext, type CollabDriverEvent, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
@@ -1076,7 +1078,7 @@ describe("Notes for a view-only role", () => {
   });
 });
 
-describe("Folders are for this device's own notes", () => {
+describe("Folders and images are for this device's own notes", () => {
   for (const role of ["member", "viewer"] as const) {
     it(`${role} in a team workspace: no folders row, no New folder, no Move to folder, and no folder is written`, async () => {
       const asha = await teammate();
@@ -1091,6 +1093,29 @@ describe("Folders are for this device's own notes", () => {
       expect(moreRow("Copy as Markdown")).toBeTruthy();
       expect(moreRow("Move to folder…")).toBeUndefined();
       for (const write of [folderMocks.create, folderMocks.change, folderMocks.remove, folderMocks.moveNote]) expect(write).not.toHaveBeenCalled();
+    });
+  }
+
+  for (const [role, words] of [["member", "Images can be kept only in notes on this device, not in a shared space."], ["viewer", "View only: you can't add images here."]] as const) {
+    it(`${role} in a team workspace: a pasted image is refused in words, nothing is kept and the shared text is not touched`, async () => {
+      const asha = await teammate();
+      await asha.batch([{ op: "set", id: "n_a", value: note("n_a", "Beta\n![kept elsewhere](note-image:i_abc)", false, 2) }]);
+      await mount(teamScope(role));
+      await click(host.querySelector(".item"));
+      const sent = net.log.length;
+      const png = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])], "shot.png", { type: "image/png" });
+      const e = new Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(e, "clipboardData", { value: { files: [png], items: [], types: ["Files"] } });
+      await act(async () => { textarea().dispatchEvent(e); });
+      await tick(40);
+      expect(imageMocks.toastError).toHaveBeenCalledWith(words);
+      expect(imageMocks.add).not.toHaveBeenCalled();
+      expect(textarea().value).toBe("Beta\n![kept elsewhere](note-image:i_abc)");
+      expect(net.log.length).toBe(sent);
+      // A shared note that names an image shows the words, and nothing is read from this device's storage for it.
+      await click([...host.querySelectorAll<HTMLButtonElement>(".mini-seg button")].find((b) => b.textContent?.trim() === "Preview"));
+      expect(host.querySelector(".preview")?.textContent).toContain("[Image: kept elsewhere]");
+      expect(imageMocks.get).not.toHaveBeenCalled();
     });
   }
 

@@ -3,6 +3,7 @@
 import { Component, type ComponentChildren } from "preact";
 import { Checkbox } from "@mini/kit";
 import { TAG_BODY, TASK_LINE, WIKI_LINK, safeUrl } from "./core";
+import { IMAGE_INLINE } from "./images";
 import { trimBareLinkTail } from "./kinLinks";
 import { showStain, stainParts, stainPressWords, stainWords, type StainMark } from "./stainMarks";
 
@@ -27,6 +28,11 @@ export interface MarkdownProps {
    * where it came from; the text itself is never changed. Without it nothing is marked.
    */
   stain?: readonly StainMark[];
+  /**
+   * Draws one of the note's own images, `![words](note-image:id)` (images.ts). Without it (a shared note, a note in Trash)
+   * the words are shown in its place. No other image is ever drawn: the preview fetches nothing from the web.
+   */
+  image?: (id: string, alt: string) => ComponentChildren;
 }
 
 type Line = { text: string; n: number };
@@ -49,6 +55,7 @@ const INLINE = [
   "\\*([^*\\s](?:[^*\\n]*[^*\\s])?)\\*", // 9: emphasis
   "(https?:\\/\\/[^\\s<>\\]]+)", // 10: bare link
   `(^|[^\\w&/#])#(${TAG_BODY})`, // 11 12: #tag
+  IMAGE_INLINE, // 13 14: ![words](note-image:id), one of the note's own images
 ].join("|");
 const INLINE_RE = new RegExp(INLINE, "g");
 const TAG_TRAIL = /[/-]+$/;
@@ -116,6 +123,9 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
       if (m[11]) out.push(m[11]);
       out.push(<button type="button" class="md-tag" title={`Show notes tagged #${tag.toLowerCase()}`} onClick={() => c.onTag?.(tag.toLowerCase())}>#{tag}</button>);
       if (tag.length < m[12].length) out.push(m[12].slice(tag.length));
+    } else if (m[14] !== undefined) {
+      const alt = (m[13] ?? "").trim() || "Image";
+      out.push(c.image ? c.image(m[14], alt) : <span class="md-image-words" role="img" aria-label={`Image: ${alt}`}>[Image: {alt}]</span>);
     }
   }
   if (at < text.length) out.push(marked(text.slice(at), c));
@@ -241,7 +251,8 @@ export class Markdown extends Component<MarkdownProps> {
       next.hasNote !== p.hasNote ||
       next.readOnly !== p.readOnly ||
       next.onLink !== p.onLink ||
-      next.stain !== p.stain
+      next.stain !== p.stain ||
+      next.image !== p.image
     );
   }
   render({ text, ...c }: MarkdownProps) {

@@ -91,6 +91,8 @@ export type NotesActions = {
   "notes.folders.create.v1": { input: { name: string; parent?: string; expectedWorkspace?: string }; output: { folder: import("./folders").FolderView } };
   "notes.folders.update.v1": { input: { id: string; name?: string; parent?: string | null; expectedWorkspace?: string }; output: { folder: import("./folders").FolderView } };
   "notes.folders.delete.v1": { input: { id: string; expectedWorkspace?: string }; output: { deleted: boolean; folders: number; trashed: number } };
+  "notes.images.add.v1": { input: { id: string; data: string; mime?: string; name?: string; imageId?: string; expectedWorkspace?: string }; output: { imageId: string; markdown: string; mime: string; bytes: number } };
+  "notes.images.get.v1": { input: { id: string; imageId: string }; output: { imageId: string; mime: string; data: string; bytes: number; name?: string } };
   "notes.import.v1": { input: { files: import("./portable").ImportFile[]; duplicates?: "skip" | "keep"; expectedWorkspace?: string }; output: import("./portable").ImportReport };
 };
 

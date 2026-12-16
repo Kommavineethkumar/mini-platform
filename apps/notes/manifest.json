@@ -935,9 +935,124 @@
       "handler": "worker"
     },
     {
+      "id": "notes.images.add.v1",
+      "title": "Keep an image with a note",
+      "description": "Keeps one image with a note on this device and answers the Markdown that shows it; write that Markdown into the note's text to place the image. PNG, JPEG, GIF or WebP, told from the file's own bytes, at most 750 KB each and 20 per note. The note's text is not changed by this. The image is deleted when the note is deleted for good.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The note's id"
+          },
+          "data": {
+            "type": "string",
+            "description": "The image file as base64, at most 750 KB of image"
+          },
+          "mime": {
+            "type": "string",
+            "description": "What the file says it is, for example image/png. Refused when the bytes are something else"
+          },
+          "name": {
+            "type": "string",
+            "description": "The file's name; it becomes the words that describe the image"
+          },
+          "imageId": {
+            "type": "string",
+            "description": "An id for the image like i_abc123, when the caller has already written it into the text. Left out, one is made"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "id",
+          "data"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "imageId": {
+            "type": "string"
+          },
+          "markdown": {
+            "type": "string",
+            "description": "What to write into the note to show the image: ![words](note-image:id)"
+          },
+          "mime": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "imageId",
+          "markdown",
+          "mime",
+          "bytes"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.images.get.v1",
+      "title": "Read an image kept with a note",
+      "description": "Answers one image a note keeps, as base64 with its kind. Changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The note's id"
+          },
+          "imageId": {
+            "type": "string",
+            "description": "The image's id, as written in the note: ![words](note-image:id)"
+          }
+        },
+        "required": [
+          "id",
+          "imageId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "imageId": {
+            "type": "string"
+          },
+          "mime": {
+            "type": "string"
+          },
+          "data": {
+            "type": "string",
+            "description": "The image file as base64"
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "imageId",
+          "mime",
+          "data",
+          "bytes"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "notes.export.v1",
       "title": "Export a note as a file",
-      "description": "Gives a note as a file to save: Markdown (the note's text under a short header with its title and tags) or a web page that stands alone, with every character of the note escaped. Answers the file's name and its text. Changes nothing.",
+      "description": "Gives a note as a file to save: Markdown (the note's text under a short header with its title and tags) or a web page that stands alone, with every character of the note escaped. Answers the file's name and its text. Changes nothing. Images kept with the note are written into the file itself (as data: addresses); images says how many the file carries and how many it could not (not found, or over about 4.5 MB of images in one file).",
       "input": {
         "type": "object",
         "properties": {
@@ -973,6 +1088,21 @@
           },
           "title": {
             "type": "string"
+          },
+          "images": {
+            "type": "object",
+            "description": "Only for a note that names images of its own: included, missing and tooLarge counts",
+            "properties": {
+              "included": {
+                "type": "integer"
+              },
+              "missing": {
+                "type": "integer"
+              },
+              "tooLarge": {
+                "type": "integer"
+              }
+            }
           }
         },
         "required": [

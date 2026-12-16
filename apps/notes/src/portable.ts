@@ -2,11 +2,16 @@
 // exports the text on screen. A note leaves as a Markdown file (its text under a small header naming its title and tags) or
 // as a web page that stands alone (every character of the note escaped, nothing loaded, nothing run). A `.md` file comes in
 // as a plain note, or is skipped with a reason a person can read. Nothing here touches storage or the disk.
-import { MAX_TEXT, TAG_BODY, TASK_LINE, WIKI_LINK, extractTags, safeUrl, titleOf, type Note } from "./core";
+import { MAX_TEXT, TAG_BODY, TASK_LINE, WIKI_LINK, extractTags, safeUrl, scanLines, titleOf, type Note } from "./core";
+import { IMAGE_INLINE, dataUrl, imageLeftOut, imagePlan, imageRefs, type ImageLookup, type ImageTally, type StoredImage } from "./images";
 
 export type ExportFormat = "markdown" | "html";
 /** A note as a file: what to call it, what it is, and its whole text. */
-export interface ExportedFile { fileName: string; mime: string; text: string; title: string }
+export interface ExportedFile {
+  fileName: string; mime: string; text: string; title: string;
+  /** Only for a note that names images of its own (images.ts): how many the file carries, and how many it could not. */
+  images?: ImageTally;
+}
 type Exportable = Pick<Note, "text" | "createdAt" | "updatedAt">;
 
 /** The `format` an export was asked for: Markdown when left out. */
@@ -38,7 +43,7 @@ const isoOf = (ms: number): string | undefined => {
  * The note as a Markdown file: a header other tools read (title, the note's `#tags`, when it was made and last edited), a
  * blank line, then the text exactly as written. `readMarkdownFile` takes the header off again.
  */
-export function noteMarkdown(note: Exportable): string {
+export function noteMarkdown(note: Exportable, images?: ImageUse): string {
   const created = isoOf(note.createdAt);
   const updated = isoOf(note.updatedAt);
   const head = [
@@ -49,7 +54,24 @@ export function noteMarkdown(note: Exportable): string {
     ...(updated ? [`updated: ${updated}`] : []),
     "---",
   ];
-  return `${head.join("\n")}\n\n${note.text}${note.text.endsWith("\n") ? "" : "\n"}`;
+  const text = imageRefs(note.text).length ? markdownWithImages(note.text, images) : note.text;
+  return `${head.join("\n")}\n\n${text}${text.endsWith("\n") ? "" : "\n"}`;
+}
+
+/** The images a file carries, by id (`imagePlan`). */
+type ImageUse = ReadonlyMap<string, Pick<StoredImage, "mime" | "data">>;
+
+/**
+ * The text with each of the note's own images written into it: `![words](note-image:id)` becomes `![words](data:…)`, which
+ * other Markdown tools draw, so the file stands alone. One the file does not carry becomes a line of words saying so. Code
+ * blocks are left exactly as written.
+ */
+function markdownWithImages(text: string, images: ImageUse | undefined): string {
+  const re = new RegExp(IMAGE_INLINE, "g");
+  return scanLines(text).map((l) => (l.code ? l.text : l.text.replace(re, (_all, alt: string, id: string) => {
+    const image = images?.get(id);
+    return image ? `![${alt}](${dataUrl(image)})` : `*(${imageLeftOut(alt)})*`;
+  }))).join("\n");
 }
 
 // ---------------------------------------------------------------- the note as a web page
@@ -74,7 +96,11 @@ const INLINE_RE = new RegExp([
   "\\*([^*\\s](?:[^*\\n]*[^*\\s])?)\\*", // 9: emphasis
   "(https?:\\/\\/[^\\s<>\\]]+)", // 10: bare link
   `(^|[^\\w&/#])#(${TAG_BODY})`, // 11 12: #tag
+  IMAGE_INLINE, // 13 14: ![words](note-image:id), one of the note's own images
 ].join("|"), "g");
+
+/** The images the page being written carries. Set for the length of one `markdownHtml` call, which runs to its end at once. */
+let pageImages: ImageUse | undefined;
 
 /**
  * A bare address without the punctuation that ends its sentence, and without a closing `)` it never opened: the preview's
@@ -124,6 +150,11 @@ function inline(text: string): string {
     } else if (m[12] !== undefined) {
       const tag = m[12].replace(/[/-]+$/, "");
       out += `${escapeHtml(m[11] ?? "")}<span class="tag">#${escapeHtml(tag)}</span>${escapeHtml(m[12].slice(tag.length))}`;
+    } else if (m[14] !== undefined) {
+      // The image's bytes are base64 and its kind one of four fixed words (images.ts), so the address cannot hold markup.
+      const image = pageImages?.get(m[14]);
+      const alt = (m[13] ?? "").trim() || "Image";
+      out += image ? `<img src="${escapeHtml(dataUrl(image))}" alt="${escapeHtml(alt)}">` : `<span class="left-out">[${escapeHtml(imageLeftOut(alt))}]</span>`;
     }
   }
   return out + escapeHtml(text.slice(at));
@@ -211,7 +242,11 @@ function blocks(lines: string[]): string[] {
 }
 
 /** A note's Markdown as HTML text, block by block as the preview draws it. Whatever the note says is escaped. */
-export const markdownHtml = (text: string): string => blocks(text.split(/\r\n|\r|\n/)).join("\n");
+export function markdownHtml(text: string, images?: ImageUse): string {
+  pageImages = images;
+  try { return blocks(text.split(/\r\n|\r|\n/)).join("\n"); }
+  finally { pageImages = undefined; }
+}
 
 // Plain, readable on paper and on a phone, light or dark by the reader's own setting. No fonts, images or scripts to fetch.
 const PAGE_STYLE = [
@@ -223,12 +258,13 @@ const PAGE_STYLE = [
   "blockquote{margin:1em 0;padding-left:1em;border-left:3px solid}", // style-ok: the exported page stands alone, without Mini's tokens
   "table{border-collapse:collapse}th,td{border:1px solid;padding:.3em .6em}", // style-ok: the exported page stands alone, without Mini's tokens
   "ul{padding-left:1.4em}li.task,li.num{list-style:none}li.task{margin-left:-1.4em}li.num{margin-left:-1.4em}", // style-ok: the exported page stands alone, without Mini's tokens
-  ".marker{font-variant-numeric:tabular-nums}.wiki{text-decoration:underline dotted}.tag,.tags{opacity:.75}",
+  ".marker{font-variant-numeric:tabular-nums}.wiki{text-decoration:underline dotted}.tag,.tags,.left-out{opacity:.75}",
+  "img{max-width:100%;height:auto}",
   "footer{margin-top:3em;font-size:.85em}", // style-ok: the exported page stands alone, without Mini's tokens
 ].join("");
 
 /** The note as one web page that needs nothing else: its title, its text drawn as the preview draws it, its tags. */
-export function noteHtml(note: Exportable): string {
+export function noteHtml(note: Exportable, images?: ImageUse): string {
   const title = escapeHtml(titleOf(note.text));
   const tags = extractTags(note.text);
   const updated = isoOf(note.updatedAt);
@@ -244,7 +280,7 @@ export function noteHtml(note: Exportable): string {
     "</head>",
     "<body>",
     "<article>",
-    markdownHtml(note.text),
+    markdownHtml(note.text, images),
     "</article>",
     ...(tags.length || updated ? [
       "<footer>",
@@ -259,11 +295,14 @@ export function noteHtml(note: Exportable): string {
 }
 
 /** The note as a file in `format`, named after its title. */
-export function exportNote(note: Exportable, format: ExportFormat): ExportedFile {
+export function exportNote(note: Exportable, format: ExportFormat, images?: ImageLookup): ExportedFile {
   const title = titleOf(note.text);
-  return format === "html"
-    ? { fileName: exportFileName(title, "html"), mime: "text/html;charset=utf-8", text: noteHtml(note), title }
-    : { fileName: exportFileName(title, "md"), mime: "text/markdown;charset=utf-8", text: noteMarkdown(note), title };
+  // A note that names images of its own: the file carries each one it can (`imagePlan`) and `images` counts the rest.
+  const plan = imageRefs(note.text).length ? imagePlan(note.text, images) : undefined;
+  const file: ExportedFile = format === "html"
+    ? { fileName: exportFileName(title, "html"), mime: "text/html;charset=utf-8", text: noteHtml(note, plan?.use), title }
+    : { fileName: exportFileName(title, "md"), mime: "text/markdown;charset=utf-8", text: noteMarkdown(note, plan?.use), title };
+  return plan ? { ...file, images: plan.tally } : file;
 }
 
 // ---------------------------------------------------------------- a .md file as a note

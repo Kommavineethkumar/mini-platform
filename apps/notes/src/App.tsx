@@ -33,6 +33,7 @@ import { CollabHeader } from "./ui/CollabHeader";
 import { NoteDialogs } from "./ui/NoteDialogs";
 import { useNoteFiles } from "./ui/NoteFiles";
 import { useFolders, type FoldersUi } from "./ui/Folders";
+import { useNoteImages } from "./ui/NoteImages";
 import { folderApi } from "./ui/folderApi";
 import { inFolder } from "./folders";
 import { NoteEditor } from "./ui/NoteEditor";
@@ -1213,7 +1214,12 @@ export function App() {
     }
   });
   // Notes as files: importing writes to this device's own notes, so it is not offered in a shared space or a view-only one.
-  const files = useNoteFiles({ current, draft, canImport: !room && !readOnly, load, workspace, announce });
+  // Images in a note: kept with this device's own notes only, so a shared space or a view-only one refuses a pasted image in words.
+  const images = useNoteImages({
+    refs, enabled: !room && !team && !readOnly, noteId: sel.kind === "note" || sel.kind === "trash" ? sel.id : undefined, flush, announce,
+    type: (text) => { baton.batonTyped(); onInput(text); },
+  });
+  const files = useNoteFiles({ current, draft, canImport: !room && !readOnly, load, workspace, announce, readImage: images.read });
   const list: NoteListProps = {
     folders,
     inTrash, notes, trash, shown, sections, sel, query, setQuery, hits, setHits, retryableSearch, setSearchAttempt, tags, tag, setTag, pickTag, kinds, kind, setKind,
@@ -1259,6 +1265,7 @@ export function App() {
           startKind={startKind}
           current={current} draft={draft} draftTitle={draftTitle} previewDraft={previewDraft} mode={mode} setMode={setMode} peerEditing={peerEditing}
           togglePin={togglePin} changeKind={changeKind} deleting={deleting} copy={copy} files={files}
+          images={images}
           moveToFolder={folders.on && current ? { ask: () => folders.askMoveNote(current), where: folders.whereOf(current) ?? (current.folder ? folders.currentName : undefined) } : undefined}
           onDelete={() => { if (current) setConfirmDelete({ id: current.id, workspace: workspace.current, room: roomRef.current, navigation: navigation.current }); }}
           onShareBrief={() => { setBriefShare({ title: draftTitle || "Untitled", text: draft }); setBriefOwner(briefIdentity); }}
