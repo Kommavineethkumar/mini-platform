@@ -256,6 +256,17 @@ function CheckIns({ row, onChanged }: { row: ProjectRow; onChanged: () => Promis
   const signal = useProjectConfirmationScope();
   const may = canPostUpdate(row, s.role);
   const missing = res.error && api.isMissingRoute(res.error);
+  // Showing a check-in here counts as seeing it (CR P34-1), so a recurring check's "seen by" includes Portal readers.
+  // Each check-in is recorded once per open list; a failed record stays silent and is tried again on the next read,
+  // unless this portal has no such route.
+  const seenSent = useRef(new Set<string>());
+  useEffect(() => {
+    for (const u of visible.data ?? []) {
+      if (!u.id || u.authorId === s.me.user.id || seenSent.current.has(u.id)) continue;
+      seenSent.current.add(u.id);
+      void api.markProjectUpdateSeen(u.id).catch((e) => { if (!api.isMissingRoute(e)) seenSent.current.delete(u.id); });
+    }
+  }, [visible.data, s.me.user.id]);
 
   const remove = async (u: ProjectUpdate) => {
     if (!(await confirmDialog({ title: "Delete this check-in?", body: `${u.title || "The update"} from ${fmtTime(u.createdAt)} is removed for everyone. This cannot be undone.`, confirmLabel: "Delete check-in", signal })) || signal.aborted) return;
