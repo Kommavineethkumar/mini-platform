@@ -63,9 +63,11 @@ function quietSearchSnapshot(): RemoteSnapshot {
 }
 
 function stubSearchHistory() {
+  // A no-op push must not inherit a Pocket entry from a previous test in the shared document.
+  const state = vi.spyOn(history, "state", "get").mockReturnValue(null);
   const pushHistory = vi.spyOn(history, "pushState").mockImplementation(() => {});
   const back = vi.spyOn(history, "back").mockImplementation(() => {});
-  return { back, restore: () => { pushHistory.mockRestore(); back.mockRestore(); } };
+  return { back, restore: () => { pushHistory.mockRestore(); back.mockRestore(); state.mockRestore(); } };
 }
 
 beforeEach(() => { sent = []; try { localStorage.clear(); } catch { /* ignore */ } });
@@ -174,6 +176,33 @@ describe("Pocket Mini on the phone remote", () => {
     await click(must(rows.find((r) => r.textContent?.includes("Create a note")), "Create a note row"));
     expect(document.querySelector('[role="dialog"][aria-label="Create a note"]')).not.toBeNull();
     expect(sent.filter((c) => c.op === "invoke_action")).toHaveLength(1);
+  });
+
+  it.each(["Enter", "Escape"])("lets the input method handle %s in Search before a deliberate key press", async (k) => {
+    const mockHistory = stubSearchHistory();
+    try {
+      await mountWith(quietSearchSnapshot());
+      await click(kk());
+      await click(must(stops().at(-1), "Search stop"));
+      const field = must($<HTMLInputElement>('.pocket-sheet input[type="search"]'), "Search field");
+      await act(() => {
+        field.value = "sync";
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      expect($(".pocket-row-t")?.textContent).toBe("Sync notes");
+      for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
+        const ev = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...ime });
+        await act(() => { field.dispatchEvent(ev); });
+        await flush();
+        expect(sent).toEqual([]);
+        expect(ev.defaultPrevented).toBe(false);
+        expect(document.activeElement).toBe(field);
+        expect(localStorage.getItem(POCKET_USE_KEY)).toBeNull();
+      }
+      await key(field, k);
+      expect($(".pocket-sheet")).toBeNull();
+      expect(sent).toEqual(k === "Enter" ? [expect.objectContaining({ op: "invoke_action", action: "notes.sync.v1" })] : []);
+    } finally { mockHistory.restore(); }
   });
 
   it.each([false, true])("closes Search when the followed app changes without losing or stealing focus (focus outside: %s)", async (outside) => {

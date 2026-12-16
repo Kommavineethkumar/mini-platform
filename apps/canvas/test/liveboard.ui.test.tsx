@@ -37,13 +37,13 @@ vi.mock("@mini/sdk", async (actual) => {
 });
 import type { MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
-import type { CanvasRoom } from "../src/collab";
+import { readRoom, type CanvasRoom } from "../src/collab";
 import {
-  APPLY_ACTION, EDITS_ACTION, LIVEBOARD_ROOM, READ_ACTION, taskKey,
+  APPLY_ACTION, EDITS_ACTION, LIVEBOARD_ROOM, READ_ACTION, focusKey, taskKey,
   type ApplyOutput, type BoardEdit, type LiveBoardDoc, type LiveEntry, type ReadOutput, type TaskEntry,
 } from "../src/liveboard";
 import type { BoxShape, ShapeId } from "../src/model";
-import { LiveboardEngine, QUIET_MS, type LiveboardRoom } from "../src/useLiveboard";
+import { FOCUS_FRESH_MS, LiveboardEngine, QUIET_MS, agentCursors, type LiveboardRoom } from "../src/useLiveboard";
 import { linkParams } from "../src/links";
 import { fakeCollab, relay, teamScope } from "./teamNet";
 
@@ -126,6 +126,53 @@ const hers = async () => {
 describe("the live board in the app", () => {
   it("answers both actions while the app is up", () => {
     expect([...mocks.handlers.keys()].filter((key) => key.startsWith("canvas.liveboard.")).sort()).toEqual([APPLY_ACTION, READ_ACTION].sort());
+  });
+
+  it("ignores malformed cursor timestamps rather than scheduling a non-finite timeout", async () => {
+    expect((await invoke<ApplyOutput>(APPLY_ACTION, { doc: doc() })).applied).toBe(true);
+    const asha = await hers();
+    const task = asha.entry();
+    if (!task) throw new Error("the team task is not ready");
+    const board = readRoom(asha.board).doc;
+    const cursors = (at: number) => agentCursors([
+      { id: taskKey("run_1"), value: task },
+      { id: focusKey("run_1"), value: { v: 1, kind: "focus", step: "b", at } },
+    ], board, Date.now());
+    expect(cursors(Date.now())).toHaveLength(1);
+    expect(cursors(Number.NaN)).toEqual([]);
+    expect(cursors(Infinity)).toEqual([]);
+    asha.board.close();
+  });
+
+  it("retires stale Agent cursors independently on a quiet board, without changing the tasks", async () => {
+    for (const task of ["run_1", "run_2"]) {
+      expect((await invoke<ApplyOutput>(APPLY_ACTION, { doc: doc({ task }) })).applied).toBe(true);
+    }
+    const books = liveBooks;
+    if (!books) throw new Error("the live board did not open");
+    const visible = () => [...el.querySelectorAll(".peer-cursor")].filter((c) => c.textContent?.includes("Agent")).length;
+    vi.useFakeTimers();
+    try {
+      const focus = async (task: string, remaining: number) => {
+        const at = Date.now() - FOCUS_FRESH_MS + remaining;
+        await act(async () => { await books.update(focusKey(task), { v: 1, kind: "focus", step: "b", at }); });
+      };
+      const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+      await focus("run_1", 100);
+      await focus("run_2", 200);
+      expect(visible()).toBe(2);
+      await advance(50);
+      await focus("run_1", 300); // A fresh signal on the same step supersedes its old deadline.
+      const writes = net.room(LIVEBOARD_ROOM).log.length;
+      await advance(100);
+      expect(visible()).toBe(2);
+      await advance(100);
+      expect(visible()).toBe(1);
+      await advance(150);
+      expect(visible()).toBe(0);
+      expect(net.room(LIVEBOARD_ROOM).log).toHaveLength(writes);
+      expect(sent()).toEqual([]);
+    } finally { vi.useRealTimers(); }
   });
 
   it("draws the doc for everyone, tells the Agent of a person's edit once, and a decline puts the step back", { timeout: 30_000 }, async () => {

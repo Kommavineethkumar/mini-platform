@@ -79,7 +79,7 @@ export function agentCursors(entries: Iterable<{ id: string; value: LiveEntry }>
   const out: AgentCursor[] = [];
   for (const [task, f] of focus) {
     const t = tasks.get(task), shape = t?.steps[f.step]?.[0];
-    if (t?.status !== "active" || !shape || !board.has(shape) || now - f.at > FOCUS_FRESH_MS) continue;
+    if (t?.status !== "active" || !shape || !board.has(shape) || !Number.isFinite(f.at) || now - f.at > FOCUS_FRESH_MS) continue;
     out.push({ task, shape, title: t.title });
   }
   return out;
@@ -354,8 +354,19 @@ export function useLiveboard(
   }, [room, canvas]);
 
   useEffect(() => {
-    const next = room && canvas ? agentCursors(room.entries(), hostRef.current.board(), hostRef.current.now?.() ?? Date.now()) : [];
+    const now = hostRef.current.now?.() ?? Date.now();
+    const next = room && canvas ? agentCursors(room.entries(), hostRef.current.board(), now) : [];
     setCursors((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
+    // A quiet board may receive no more changes after an Agent goes away. Wake at the
+    // first visible cursor's expiry, even when a refresh leaves it on the same step.
+    if (!room || !next.length) return;
+    let delay = FOCUS_FRESH_MS + 1; // Bound the wait even if a teammate's clock is ahead.
+    for (const cursor of next) {
+      const focus = room.get(focusKey(cursor.task))?.value;
+      if (isFocusEntry(focus) && Number.isFinite(focus.at)) delay = Math.min(delay, focus.at + FOCUS_FRESH_MS + 1 - now);
+    }
+    const timer = setTimeout(() => setRev((n) => n + 1), delay);
+    return () => clearTimeout(timer);
   }, [room, canvas, rev, drawn]);
 
   useEffect(() => {

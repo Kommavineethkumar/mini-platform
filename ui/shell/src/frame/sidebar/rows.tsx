@@ -4,7 +4,7 @@ import { memo } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Chip, Icon, MenuItem, MenuSep, Popover, Spinner, listStep } from "@mini/kit";
 import { api, hostUrl } from "../../api/client";
-import { folded, now, rowShow, sidebarLayoutEntries, toggleFold } from "../../state/sidebar";
+import { entries, folded, now, rowShow, sidebarLayoutEntries, toggleFold } from "../../state/sidebar";
 import { keyOf, snoozeChoices, type Node, type SbEntry } from "../../state/sidebarModel";
 import { otherMarks, primaryMark, rowFacts, rowLabel, rowView, type RowShow, type RowView } from "../../state/rowFacts";
 import type { PaneName } from "../../state/threadModel";
@@ -317,6 +317,13 @@ const repeatsShellRow = (a: { id: string; label: string }, snooze: boolean, clos
   (snooze && (a.id === "snooze" || a.id.startsWith("snooze:") || a.label === "Snooze" || a.label === "Snooze…"))
   || (close && (a.id === "close" || a.label === "Close"));
 
+/** A menu may outlive its tab or its page. Never attach an old snapshot or silently switch the page being shared. */
+function agentPairSource(e: SbEntry): SbEntry | null {
+  if (!labPair.value || e.kind !== "tab" || e.appId !== BROWSER_APP || e.redacted || e.private || !canPair(AGENT_APP)) return null;
+  const current = entries.value.find((x) => keyOf(x) === keyOf(e) && x.ownerInstance === e.ownerInstance);
+  return current?.kind === "tab" && !current.private && !current.redacted && current.url === e.url ? current : null;
+}
+
 /**
  * Right-click menu (docs/dev/SIMPLE_FIRST.md): what to do with the row, then how to organise it, then the app's own rows (behind
  * More… when the menu would run long), then Close and the app's destructive rows last. An app row that repeats Snooze… or Close
@@ -330,7 +337,7 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
   const runActs = run?.actions ?? [];
   // Pair lab: the menu does what a tab's drag onto the Agent's icon or onto another tab does, so the keyboard can too. Never a private tab.
   const pairTab = labPair.value && e.kind === "tab" && e.appId === BROWSER_APP && !e.redacted && !e.private;
-  const toAgent = pairTab && canPair(AGENT_APP);
+  const toAgent = agentPairSource(e);
   const front = pairTab ? pairMenuTabs(e)?.target : null;
   const stackLabel = stackMenuLabel(e, sidebarLayoutEntries.value, pickedRows.value);
   const linksLabel = copyLinksLabel(e, sidebarLayoutEntries.value, pickedRows.value);
@@ -398,7 +405,12 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
         onClose();
         pairTabs(current.source, current.target);
       }}>Split with {front.title}</MenuItem>}
-      {toAgent && <MenuItem icon="agent" onClick={() => { onClose(); pairTabWithAgent(tabOf(e), e); }}>Ask the Agent beside it</MenuItem>}
+      {toAgent && <MenuItem icon="agent" onClick={() => {
+        const current = agentPairSource(e);
+        if (!current) return;
+        onClose();
+        pairTabWithAgent(tabOf(current), current);
+      }}>Ask the Agent beside it</MenuItem>}
       {stackLabel && <MenuItem icon="layers" onClick={() => { onClose(); makeStackAsk.value = askFor(e, sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{stackLabel}</MenuItem>}
       {linksLabel && <MenuItem icon="copy" onClick={() => { onClose(); void copyPickedLinks(sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{linksLabel}</MenuItem>}
       {canSnooze && <><MenuSep /><MenuItem icon="clock" onClick={() => { onClose(); onSnooze({ ...m, snooze: true }); }}>Snooze…</MenuItem></>}

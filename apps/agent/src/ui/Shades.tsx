@@ -267,7 +267,7 @@ export interface Dictation {
  * heard so far is shown after it through `onText`, and stop keeps them. Where the device has no speech recognition,
  * `supported` is false and nothing is offered.
  */
-export function useDictation(onText: (text: string) => void, ctor: RecognitionCtor | null = recognitionCtor()): Dictation & { begin(base: string): void } {
+export function useDictation(onText: (text: string) => void, ctor: RecognitionCtor | null = recognitionCtor(), target?: object): Dictation & { begin(base: string): void } {
   const [listening, setListening] = useState(false);
   const [started, setStarted] = useState(0);
   const [now, setNow] = useState(0);
@@ -280,7 +280,18 @@ export function useDictation(onText: (text: string) => void, ctor: RecognitionCt
     const t = setInterval(() => setNow(Date.now()), 500);
     return () => clearInterval(t);
   }, [listening]);
-  useEffect(() => () => { try { rec.current?.abort(); } catch { /* not started */ } }, []);
+  // Capture belongs to one writable draft while its Stop control is offered. Invalidate the
+  // recognizer before aborting: some devices deliver results or end long after the control goes.
+  const drop = () => {
+    const r = rec.current;
+    rec.current = null;
+    try { r?.abort(); } catch { /* not started */ }
+  };
+  useLayoutEffect(() => {
+    setListening(false);
+    setError(undefined);
+    return drop;
+  }, [target, !!ctor]);
   const begin = (base: string) => {
     if (!ctor || rec.current) return;
     let r: Recognition;
@@ -303,7 +314,8 @@ export function useDictation(onText: (text: string) => void, ctor: RecognitionCt
     };
     r.onerror = (e) => { if (e.error !== "aborted") code = e.error; };
     r.onend = () => {
-      if (rec.current === r) rec.current = null;
+      if (rec.current !== r) return;
+      rec.current = null;
       setListening(false);
       if (code && code !== "no-speech") setError(dictationError(code));
     };
@@ -315,12 +327,7 @@ export function useDictation(onText: (text: string) => void, ctor: RecognitionCt
     try { r.start(); } catch { rec.current = null; setListening(false); setError(dictationError("")); }
   };
   const stop = () => { try { rec.current?.stop(); } catch { /* not started */ } };
-  const abort = () => {
-    const r = rec.current;
-    rec.current = null;
-    setListening(false);
-    try { r?.abort(); } catch { /* not started */ }
-  };
+  const abort = () => { drop(); setListening(false); };
   return { supported: !!ctor, listening, seconds: listening ? Math.max(0, Math.floor((now - started) / 1000)) : 0, error, begin, start: () => begin(""), stop, abort };
 }
 

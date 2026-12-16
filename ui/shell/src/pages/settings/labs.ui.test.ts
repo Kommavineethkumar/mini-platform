@@ -207,6 +207,30 @@ describe("Settings › Labs", () => {
     expect(toggle("pointlive").getAttribute("aria-checked")).toBe("true");
   });
 
+  it.each(["disabled", "removed"])("skips a queued app save when its owner is %s, then saves the next row", async (change) => {
+    let release: () => void = () => undefined;
+    vi.mocked(api.saveSettings).mockImplementationOnce((id, patch) => new Promise((resolve) => {
+      release = () => { Object.assign(perApp[id] ?? {}, patch); resolve({} as never); };
+    }));
+    await mount();
+    await press("copilot");
+    await press("pond");
+    await press("paper");
+    act(() => { apps.value = change === "disabled" ? [app(TERMINAL_APP), app(SYSMON_APP, false)] : [app(TERMINAL_APP)]; });
+    await settle();
+    expect(toggle("pond").disabled).toBe(true);
+    release();
+    await settle();
+    expect(api.saveSettings).toHaveBeenCalledTimes(1);
+    expect(perApp[SYSMON_APP]).toEqual({});
+    expect(toggle("paper").getAttribute("aria-checked")).toBe("true");
+    expect(props.toast).toHaveBeenCalledTimes(2);
+    act(() => { apps.value = [app(TERMINAL_APP), app(SYSMON_APP)]; });
+    await settle();
+    await press("pond");
+    expect(toggle("pond").getAttribute("aria-checked")).toBe("true");
+  });
+
   it("still saves the next switch and leaves the error on the one that failed", async () => {
     let fail!: () => void;
     vi.mocked(api.saveSettings).mockImplementationOnce(() => new Promise((_, reject) => {
