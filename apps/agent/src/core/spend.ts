@@ -93,7 +93,7 @@ function addRow(into: SpendRow, row: SpendRow): void {
 function capped(rows: SpendRow[], rest: string): SpendRow[] {
   if (rows.length <= MAX_SPEND_ROWS) return rows;
   const other = emptyRow("\u0000rest", rest);
-  for (let i = MAX_SPEND_ROWS; i < rows.length; i++) addRow(other, rows[i]!);
+  for (const row of rows.slice(MAX_SPEND_ROWS)) addRow(other, row);
   return [...rows.slice(0, MAX_SPEND_ROWS), other];
 }
 
@@ -118,9 +118,11 @@ export function spendOverview(runs: readonly SpendRun[], o: { period: SpendPerio
   const models = new Map<string, SpendRow>();
   const chats = new Map<string, SpendRow>();
   const row = (map: Map<string, SpendRow>, key: string, name: () => string) => {
-    let r = map.get(key);
-    if (!r) map.set(key, (r = emptyRow(key, name())));
-    return r;
+    const have = map.get(key);
+    if (have) return have;
+    const made = emptyRow(key, name());
+    map.set(key, made);
+    return made;
   };
   const scanned = Math.min(runs.length, MAX_SPEND_RUNS);
   for (let i = 0; i < scanned; i++) {

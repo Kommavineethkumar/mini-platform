@@ -94,7 +94,7 @@ describe("runs with no recorded cost", () => {
     expect(o.total.usd).toBeUndefined();
     expect(o.total.unrecorded).toBe(2);
     expect(costText(o.total)).toBe("not recorded");
-    expect(costText(o.byDay[0]!)).toBe("not recorded");
+    expect(o.byDay.map(costText)).toEqual(["not recorded"]);
   });
   it("a row with some recorded and some not shows the recorded sum and says how many are missing", () => {
     const o = spendOverview([run({ usd: 1.5 }), run(), run({ cost: { usd: Number.NaN, unpriced: false } })], { period: "all", now: NOW });

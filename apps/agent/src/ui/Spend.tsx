@@ -105,7 +105,7 @@ export function Spend({ source }: { source: SpendSource }) {
   const overview = useMemo(() => (data ? spendOverview(data.runs, { period, now, chatTitles: data.chatTitles, modelNames: data.modelNames }) : undefined), [data, period, now]);
   const hosted = inShell();
   const periodLabel = SPEND_PERIODS.find((p) => p.value === period)?.label ?? "";
-  const groupInfo = SPEND_GROUPS.find((g) => g.value === group) ?? SPEND_GROUPS[0]!;
+  const groupInfo = SPEND_GROUPS.find((g) => g.value === group) ?? { value: group, label: "By day", column: "Day" };
   const rows = overview ? spendRows(overview, group) : [];
   const shown = all ? rows : rows.slice(0, ROWS_AT_FIRST);
   const exportCsv = () => {
