@@ -1113,3 +1113,81 @@ async fn vault_status_says_locked_and_how_many_and_nothing_about_an_item() {
     let r = call_cap(&env, &VaultCap, Some("dev.widget"), "w", "status", json!({}), cons()).await.unwrap();
     assert_eq!(r, json!({"locked": true, "count": 0}), "a locked vault says only that it is locked");
 }
+
+/// Everyday basics round 2, lane 12: the reuse report names which logins share a password as groups of ids, and holds
+/// no password. It changes nothing, needs an unlocked vault, and is not for agents.
+#[tokio::test]
+async fn vault_capability_reports_reused_passwords_by_id_only() {
+    let env = FakeEnv::temp();
+    let vault = Vault::open(&env.profile).unwrap();
+    let mail = vault.create(login("mail.example", "ava", "Tr0ub4dor-shared")).unwrap().id;
+    vault.create(login("bank.example", "ava", "bank-only")).unwrap();
+    let shop = vault.create(login("shop.example", "ava", "Tr0ub4dor-shared")).unwrap().id;
+    let report = call_cap(&env, &VaultCap, Some("dev.vault"), "w", "reuseReport", json!({}), json!({})).await.unwrap();
+    assert_eq!(report, json!({ "groups": [[mail, shop]] }));
+    assert_eq!(VaultCap.op_side_effect("reuseReport"), SideEffect::None);
+
+    let as_actor = |actor: Actor, op: &str| {
+        let env: std::sync::Arc<dyn HostEnv> = env.clone();
+        VaultCap.call(CapCall { actor, app_id: Some("dev.mini.vault".into()), context: ctx("w"), op: op.into(), args: json!({}), constraints: json!({}), env })
+    };
+    for actor in [Actor::Agent { run_id: "run-1".into(), app_id: "dev.mini.vault".into() }, Actor::External { agent_id: "ext-1".into(), name: "cli".into() }] {
+        assert_eq!(as_actor(actor, "reuseReport").await.err().map(|e| e.code), Some(ErrorCode::Forbidden));
+    }
+
+    vault.set_passphrase(Some("a long passphrase")).unwrap();
+    vault.lock();
+    let locked = call_cap(&env, &VaultCap, Some("dev.vault"), "w", "reuseReport", json!({}), json!({})).await.unwrap_err();
+    assert_eq!(locked.code, ErrorCode::Forbidden);
+}
+
+/// Everyday basics round 2, lane 12: the full export is written by the host to the Downloads folder; the app's answer
+/// is a file name and a count. Only the Vault app itself may ask: never an agent, another app, or another app acting
+/// through Vault. A locked vault writes nothing.
+#[tokio::test]
+async fn vault_capability_exports_logins_to_a_file_and_never_to_the_caller() {
+    let env = FakeEnv::temp();
+    let downloads = tempfile::tempdir().unwrap();
+    // The only test in this crate that reads this variable.
+    std::env::set_var("XDG_DOWNLOAD_DIR", downloads.path());
+    let vault = Vault::open(&env.profile).unwrap();
+    vault.create(login("mail.example", "ava", "export-secret-1")).unwrap();
+    vault.create(login("bank.example", "ava", "export-secret-2")).unwrap();
+    let files = || std::fs::read_dir(downloads.path()).unwrap().count();
+    let as_actor = |actor: Actor, app: &str| {
+        let env: std::sync::Arc<dyn HostEnv> = env.clone();
+        VaultCap.call(CapCall { actor, app_id: Some(app.into()), context: ctx("w"), op: "exportLogins".into(), args: json!({}), constraints: json!({}), env })
+    };
+    let vault_app = || Actor::App { app_id: "dev.mini.vault".into() };
+
+    for (actor, app) in [
+        (Actor::Agent { run_id: "run-1".into(), app_id: "dev.mini.vault".into() }, "dev.mini.vault"),
+        (Actor::External { agent_id: "ext-1".into(), name: "cli".into() }, "dev.mini.vault"),
+        (Actor::App { app_id: "dev.other".into() }, "dev.other"),
+        // Another app reaching the op through one of Vault's actions.
+        (Actor::App { app_id: "dev.other".into() }, "dev.mini.vault"),
+        (Actor::User, "dev.mini.vault"),
+    ] {
+        let refused = as_actor(actor.clone(), app).await;
+        assert_eq!(refused.err().map(|e| e.code), Some(ErrorCode::Forbidden), "{actor:?} as {app}");
+    }
+    assert_eq!(files(), 0);
+
+    let CapOutput::Json(done) = as_actor(vault_app(), "dev.mini.vault").await.unwrap() else { panic!("unexpected stream") };
+    assert_eq!(done["ok"], true);
+    assert_eq!(done["count"], 2);
+    assert_eq!(done["folder"], downloads.path().to_string_lossy().as_ref());
+    let name = done["fileName"].as_str().unwrap();
+    assert!(name.starts_with("vault-logins-") && name.ends_with(".csv"), "{name}");
+    assert!(!done.to_string().contains("export-secret"));
+    let text = std::fs::read_to_string(downloads.path().join(name)).unwrap();
+    assert!(text.contains("mail.example,mail.example,ava,export-secret-1,,\r\n") && text.contains("export-secret-2"), "{text}");
+    assert!(env.events.lock().unwrap().iter().all(|e| !serde_json::to_string(&e.payload).unwrap().contains("export-secret")));
+    assert_eq!(VaultCap.op_side_effect("exportLogins"), SideEffect::External);
+
+    vault.set_passphrase(Some("a long passphrase")).unwrap();
+    vault.lock();
+    assert_eq!(as_actor(vault_app(), "dev.mini.vault").await.err().map(|e| e.code), Some(ErrorCode::Forbidden));
+    assert_eq!(files(), 1);
+    std::env::remove_var("XDG_DOWNLOAD_DIR");
+}

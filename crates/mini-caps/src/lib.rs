@@ -32,6 +32,7 @@ pub mod speech;
 pub mod vault;
 pub mod totp;
 mod vault_cap;
+pub mod vault_export;
 
 use mini_contract::Capability;
 use std::sync::Arc;
