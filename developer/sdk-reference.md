@@ -259,6 +259,7 @@ Needs the `condense` capability. Shortens text for display only (developer/capab
 <!-- sdk:begin mini.vault -->
 | Member | What it does |
 | --- | --- |
+| `mini.vault.status(): Promise<{ locked: boolean; count: number; }>` | Whether the vault is locked and how many items it holds, nothing about any item. Never asked per use (host 2026-12-16 or later). |
 | `mini.vault.list(opts?: { site?: string; kind?: string; }): Promise<VaultItemMeta[]>` | Metadata only — secrets never reach apps. |
 | `mini.vault.listStatus(opts?: { site?: string; kind?: string; }): Promise<{ items: VaultItemMeta[]; locked: boolean; }>` |  |
 | `mini.vault.create(item: NewVaultItemInput): Promise<VaultItemMeta>` |  |

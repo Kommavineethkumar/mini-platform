@@ -416,6 +416,8 @@ export interface TotpCodeResult { code: string; digits: number; period: number; 
 export interface GeneratePasswordOptions { passphrase?: boolean; words?: number; length?: number; uppercase?: boolean; lowercase?: boolean; digits?: boolean; symbols?: boolean }
 export interface PasswordStrengthResult { entropyBits: number; score: number; label: string; suggestions: string[] }
 export const makeVault = (c: CapCaller) => ({
+  /** Whether the vault is locked and how many items it holds, nothing about any item. Never asked per use (host 2026-12-16 or later). */
+  status: () => c.cap<{ locked: boolean; count: number }>("vault", "status", {}),
   /** Metadata only — secrets never reach apps. */
   list: (opts: { site?: string; kind?: string } = {}) => c.cap<VaultItemMeta[] | { items: VaultItemMeta[] }>("vault", "list", opts).then((r) => (Array.isArray(r) ? r : r?.items ?? [])),
   listStatus: (opts?: { site?: string; kind?: string }) => c.cap<{ items: VaultItemMeta[]; locked: boolean }>("vault", "list", opts ?? {}),

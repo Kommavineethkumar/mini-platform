@@ -2420,6 +2420,34 @@ mod express_install_tests {
         task.abort();
     }
 
+    #[tokio::test]
+    async fn vault_status_by_an_app_is_never_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let state = &host.state;
+        let scope = Scope { kind: ScopeKind::User, id: None };
+        let InstallOutcome::Installed(mut app) = begin_install(state, local_package_bytes("dev.mini.notes").unwrap(), scope.clone(), "local", false, true).unwrap() else { panic!("install") };
+        app.manifest.capabilities.push(serde_json::from_value(json!({"id": "vault", "reason": "A glance"})).unwrap());
+        state.store.app_upsert(&app).unwrap();
+        let call = |state: std::sync::Arc<crate::state::HostState>| { let app_id = app.id.clone(); async move {
+            crate::caps::call(&state, Actor::App { app_id: app_id.clone() }, app_id, None, "vault", "status", json!({})).await
+        } };
+        // Declared but not granted: refused, as every vault op but the per-use ones is.
+        assert!(matches!(call(state.clone()).await, Err(e) if e.code == ErrorCode::CapabilityNotGranted));
+        state.store.grant_insert(&Grant {
+            id: "grant_vault".into(), app_id: app.id.clone(), capability: "vault".into(), constraints: json!({}),
+            scope, decision: RuleDecision::Allow, granted_by: "install".into(), created_at: 1, expires_at: None,
+        }).unwrap();
+        let mut events = state.events.subscribe();
+        // Granted: the call goes straight past every gate to the provider (this test host registers none, so it
+        // answers that the provider is missing; the answer's shape is tested in mini-caps), with no question on the way.
+        let out = tokio::time::timeout(std::time::Duration::from_secs(5), call(state.clone())).await.expect("status must not wait for a question");
+        assert!(matches!(out, Err(e) if e.code == ErrorCode::UnsupportedRole));
+        while let Ok(event) = events.try_recv() {
+            assert_ne!(event.kind, "request.created", "status raised a request");
+        }
+    }
+
     #[test]
     fn refresh_bundled_installs_updates_stale_same_version_local_app() {
         let dir = tempfile::tempdir().unwrap();
