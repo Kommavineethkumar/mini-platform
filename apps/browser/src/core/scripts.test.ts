@@ -161,6 +161,7 @@ describe("readScript / findCountScript", () => {
     expect(run(readScript()).text).toContain("Plain page");
   });
   it("counts case-insensitive matches", () => {
+    // biome-ignore lint/performance/useDomNodeTextContent: jsdom has no layout, so this stands in for the reading of rendered text the script under test does
     (document.body as any).innerText = document.body.textContent;
     expect(run(findCountScript("WORLD"))).toEqual({ count: 2 });
     expect(run(findCountScript(""))).toEqual({ count: 0 });

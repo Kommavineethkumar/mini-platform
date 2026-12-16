@@ -42,11 +42,13 @@ try {
   await record.click();
   await page.getByRole('button', { name: 'Stop and save' }).waitFor();
   assert.equal(await page.evaluate(() => document.activeElement?.textContent?.includes('Stop and save')), true, 'keyboard focus stays on the row\'s button after Record, so Stop is one key away');
+  // biome-ignore lint/performance/useDomNodeTextContent: Playwright's locator innerText reads the rendered text, which is what the person sees
   assert.match(await row.innerText(), /Recording\. Do the thing that feels slow\. \d+ seconds? left\./);
   // Each answer comes over a real connection, so the fake clock moves two seconds at a time and waits for the answer.
   const until = async (n) => { for (let i = 0; i < 200 && asked.length < n; i++) await page.waitForTimeout(25); };
   await until(1);
   for (let n = 2; n <= 6; n++) { await page.clock.runFor(2000); await until(n); }
+  // biome-ignore lint/performance/useDomNodeTextContent: Playwright's locator innerText reads the rendered text, which is what the person sees
   assert.match(await row.innerText(), /\b(19|20|21) seconds left/, 'the countdown follows the clock');
   assert.ok(asked.length === 6 && asked.every((a) => a === 'sysmon.snapshot.v1'), `System Monitor was asked every 2 seconds: ${asked.length}`);
 
