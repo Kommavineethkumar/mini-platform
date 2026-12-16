@@ -145,6 +145,8 @@
 .onb-pill .muted { font-weight: var(--fw-regular); }
 .onb-pill.ok { box-shadow: var(--pill-shadow); color: var(--ok-ink, var(--ok)); cursor: default; }
 .onb-pill:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* A plain button sitting in the pill row takes the pill's shape and height, so the row reads as one set. */
+.onb-pills > .btn { min-height: var(--onb-hit); padding: 0 var(--sp-35) 0 var(--sp-3); border-radius: var(--r-pill); }
 
 /* Reduce motion, in both forms (Mini's setting, or the system's unless the person chose Full): icon swaps and found rows appear
    in place, and nothing eases. The press itself needs no rule here: --press-scale is 1 under either form. */

@@ -1329,7 +1329,7 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
   };
   const steps = c.info.total - 1;
   return (
-    <Frame title={busy ? "Setting up Mini" : "You are set"} sub={busy ? "Installing your starter apps. This takes a few seconds." : "Mini is ready. Everything here can be changed in Settings."}
+    <Frame title={busy ? "Setting up Mini" : "You're all set"} sub={busy ? "Installing your starter apps. This takes a few seconds." : "Mini is ready. Everything here can be changed in Settings."}
       left={busy ? <span class="onb-count">{settled} of {total} apps</span> : <span class="onb-count">{c.express || steps <= 0 ? "Quick start done" : `${steps} of ${steps} done`}</span>}
       lead={busy ? <span class="onb-mark busy" aria-hidden="true"><Spinner size={18} color="var(--on-accent)" /></span> : <Tile icon="check" size={44} radius={13} color="var(--ok-ink)" bg="var(--ok-wash)" />}
       right={busy ? <Button kind="ghost" onClick={c.back} disabled>Back</Button>
@@ -1344,12 +1344,13 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
               return (
                 <div class="onb-row" data-state={st} data-app={e.packageId}>
                   <AppIcon icon={e.icon} name={e.name} category={e.category} size={24} />
-                  <span class="onb-row-nm">{e.name}</span>
+                  <span class="onb-row-nm" title={e.name}>{e.name}</span>
                   <span class="onb-st">
                     {st === "installing" ? <Breath size={6} />
                       : st === "installed" ? <span style={{ color: "var(--ok)", display: "flex" }}><SwapIcon k="ok" name="check" size={12} /></span>
                       : null}
-                    <span class={st === "waiting" || st === "skipped" ? "faint" : st === "review" ? "onb-st-review" : st === "failed" ? "onb-st-fail" : undefined}>{ROW_TEXT[st]}</span>
+                    {/* Once every app is in, twelve "Ready" words say nothing the check marks do not, and they cut long names short: the word stays for screen readers. */}
+                    <span class={st === "waiting" || st === "skipped" ? "faint" : st === "review" ? "onb-st-review" : st === "failed" ? "onb-st-fail" : st === "installed" && !busy ? "sr-only" : undefined}>{ROW_TEXT[st]}</span>
                   </span>
                 </div>
               );

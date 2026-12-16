@@ -159,7 +159,7 @@ await check("onboarding continues through every step to the last one", async () 
   await button("Continue").click();                 // starter apps
   await page.getByRole("button", { name: /^Continue with \d+/ }).first().click();
   await button("Continue").click();                 // model (nothing found: skipped by Continue)
-  await page.getByRole("heading", { name: "You are set" }).waitFor();
+  await page.getByRole("heading", { name: "You're all set" }).waitFor();
 });
 
 await check("the last step shows the recovery key with Copy, Download and Print", async () => {
