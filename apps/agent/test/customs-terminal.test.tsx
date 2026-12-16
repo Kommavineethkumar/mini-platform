@@ -8,7 +8,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { describe, expect, it, vi } from "vitest";
-import { carryingSummary, keptOut } from "../src/core/customs-carried";
+import { carryingNotice, keptOut } from "../src/core/customs-carried";
 import { FILES_ROOMS_KEY, roomsByFile } from "../src/core/customs-files";
 import {
   TERMINAL_APP, TERMINAL_ROOMS_KEY, UNKNOWN_TERMINAL_ROOM, commandWords, isTerminalAction, namedWalledFile, readSessionRooms, readTerminalRooms,
@@ -174,8 +174,8 @@ describe("walls on the Terminal (pure)", () => {
     expect(customsChipText(stop)).toBe("2 terminal sessions used in Client Atlas stay there. The agent did not see them.");
     expect(customsChipText({ ...stop, count: 1 })).toBe("1 terminal session used in Client Atlas stays there. The agent did not see it.");
     expect(keptOut([stop])).toEqual([expect.objectContaining({ room: ATLAS.id, sessions: 2, notes: 0 })]);
-    expect(carryingSummary({ room: BIRCH.id, roomName: BIRCH.name, here: { notes: 1, results: 0, replies: 0, messages: 0 }, shared: { notes: 0, results: 0, replies: 0, messages: 0 }, brought: [] }, [stop]))
-      .toBe("Carrying Client Birch and no room: 1 note. 2 terminal sessions stayed in Client Atlas.");
+    expect(carryingNotice({ room: BIRCH.id, roomName: BIRCH.name, here: { notes: 1, results: 0, replies: 0, messages: 0 }, shared: { notes: 0, results: 0, replies: 0, messages: 0 }, brought: [] }, [stop]))
+      .toBe("Kept out: 2 terminal sessions from Client Atlas. The agent did not see them. This run is using only Client Birch and things not in any room.");
     expect(terminalCustomsNote(stop)).toContain("2 terminal sessions used in another room (Client Atlas) were left out");
     expect(terminalCustomsNote(stop, { refused: true })).toContain("so the call was not made");
   });

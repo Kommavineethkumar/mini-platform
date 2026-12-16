@@ -5,7 +5,7 @@
 // A run with no Room (the lab off) has no record and shows nothing.
 import { LinkButton } from "@mini/kit";
 import { arrivalLine, type Arrival } from "../core/customs-arrival";
-import { carryingLines, carryingSummary, cleanCarrying } from "../core/customs-carried";
+import { carryingLines, carryingNotice, cleanCarrying } from "../core/customs-carried";
 import type { Run } from "../core/types";
 
 const stopsOf = (run: Pick<Run, "steps">): unknown[] => run.steps.flatMap((s) => (s.customs ? [s.customs] : []));
@@ -27,17 +27,19 @@ export function CustomsCarrying({ run }: { run: Pick<Run, "carrying" | "steps"> 
 }
 
 /**
- * Round thirty-two: the same record as one line in the chat, beside the composer, for the chat's latest run. It grows as
- * the run's tools return. Its one press, "What it carries", opens the run page with the full panel; nothing else.
+ * Round thirty-two: the same record as one notice in the chat, beside the composer, for the chat's latest run. It grows as
+ * the run's tools return, and shows only when it matters (`carryingNotice`: a real Room, something kept out, a crossing or
+ * something brought in); the run page's panel always has the full record. Its one press, "Details", opens that page.
  */
 export function CustomsCarryingLine({ run, onOpen }: { run: Pick<Run, "carrying" | "steps" | "status">; onOpen?: () => void }) {
   const carrying = cleanCarrying(run.carrying);
   if (!carrying) return null;
-  const line = carryingSummary(carrying, stopsOf(run), run.status !== "running");
+  const line = carryingNotice(carrying, stopsOf(run), run.status !== "running");
+  if (!line) return null;
   return (
     <div class="customs-carrying-line muted" data-customs-carrying="" style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "var(--sp-2)", padding: "var(--sp-1) var(--sp-3)", fontSize: "var(--fs-meta)", lineHeight: 1.45 }}>
       <span>{line}</span>
-      {onOpen && <LinkButton tone="muted" onClick={onOpen}>What it carries</LinkButton>}
+      {onOpen && <LinkButton tone="muted" label="Details of what this run used" onClick={onOpen}>Details</LinkButton>}
     </div>
   );
 }

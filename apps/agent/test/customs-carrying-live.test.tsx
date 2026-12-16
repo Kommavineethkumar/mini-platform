@@ -2,12 +2,12 @@
 // Customs (moonshots.html#customs; LABS-BUILT.md "Customs"), round thirty-two: what a run carries, as it works. Round
 // twenty-nine counted what a run in a Room was given as it started; now each tool result its own calls return is counted
 // too (kept where the run writes: its Room, or no room in the hallway), and the chat shows the record in one line beside
-// the composer, for the chat's latest run, with "What it carries" opening the run page. Counts and Room names only,
+// the composer, for the chat's latest run, with "Details" opening the run page. It shows only when it matters. Counts and Room names only,
 // never content; it changes nothing a run reads; a run with no Room (the lab off) records nothing and the line is gone.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { carriedRead, carryingLines, carryingSummary, cleanCarrying, MAX_CARRIED_READ, type Carrying } from "../src/core/customs-carried";
+import { carriedRead, carryingLines, carryingMatters, carryingNotice, cleanCarrying, MAX_CARRIED_READ, type Carrying } from "../src/core/customs-carried";
 import { runTurn } from "../src/core/loop";
 import { HALLWAY } from "../src/core/memory";
 import type { Run, Step } from "../src/core/types";
@@ -57,14 +57,42 @@ describe("the words", () => {
     expect(hall.lines.map((l) => l.text)).toEqual(["Read as it worked: 1 tool result, kept in no room."]);
   });
 
-  it("the composer's line: where, how many in all, and what stayed at the border", () => {
+  it("the composer's notice speaks in plain words, with no counts list, and says what stayed out", () => {
     const c = atlas({ read: { ...NONE, results: 3 } });
-    expect(carryingSummary(c)).toBe("Carrying Client Atlas and no room: 3 notes, 3 tool results and 1 of your messages.");
-    expect(carryingSummary(c, [stopNote(BIRCH)])).toBe("Carrying Client Atlas and no room: 3 notes, 3 tool results and 1 of your messages. 1 note stayed in Client Birch.");
-    expect(carryingSummary(c, [stopNote(BIRCH), stopNote(CEDAR)], true)).toBe("The last run carried Client Atlas and no room: 3 notes, 3 tool results and 1 of your messages. Things in 2 other rooms stayed there.");
+    expect(carryingNotice(c)).toBe("This run is using only Client Atlas and things not in any room.");
+    expect(carryingNotice(c, [], true)).toBe("This run used only Client Atlas and things not in any room.");
+    expect(carryingNotice(c, [stopNote(BIRCH)], true)).toBe("Kept out: 1 note from Client Birch. The agent did not see it. This run used only Client Atlas and things not in any room.");
+    expect(carryingNotice(c, [stopNote(BIRCH), stopNote(CEDAR)], true)).toBe("Kept out: things from 2 other rooms. The agent did not see them. This run used only Client Atlas and things not in any room.");
     const brought = atlas({ brought: [{ room: BIRCH.id, roomName: BIRCH.name, ...NONE, results: 2 }] });
-    expect(carryingSummary(brought)).toBe("Carrying Client Atlas, no room and what you brought in: 3 notes, 2 tool results and 1 of your messages.");
-    expect(carryingSummary({ room: HALLWAY, here: NONE, shared: NONE, brought: [] })).toBe("Carrying only what belongs to no room: nothing yet.");
+    expect(carryingNotice(brought, [], true)).toBe("This run used only Client Atlas, things not in any room and what you brought in from Client Birch.");
+    const crossed = atlas({ crossed: { from: "Client Birch", chars: 51, fresh: false } });
+    expect(carryingNotice(crossed, [], true)).toBe("This run used only Client Atlas and things not in any room. This chat started with only your note from Client Birch.");
+    expect(carryingNotice(atlas({ crossed: { from: "Client Birch", chars: 0, fresh: true } }), [], true)).toContain("This chat started fresh from Client Birch. Nothing came across.");
+  });
+
+  it("the notice never uses the panel's codenames or the counts the run page keeps", () => {
+    const loud = atlas({ read: { ...NONE, results: 19 }, brought: [{ room: BIRCH.id, roomName: BIRCH.name, ...NONE, results: 2 }], crossed: { chars: 9, fresh: false } });
+    for (const text of [carryingNotice(loud, [stopNote(BIRCH)], true), carryingNotice(loud, [stopNote(BIRCH)])]) {
+      expect(text).not.toMatch(/hallway|belongs to no room|carried|carrying|\d+ tool results?/i);
+    }
+  });
+
+  it("says nothing for a run in no room with nothing kept out, crossed or brought in", () => {
+    const hall: Carrying = { room: HALLWAY, here: NONE, shared: { ...NONE, notes: 6, results: 19, replies: 5, messages: 2 }, brought: [] };
+    expect(carryingMatters(hall, [])).toBe(false);
+    expect(carryingNotice(hall, [], true)).toBeNull();
+    expect(carryingNotice({ ...hall, read: { ...NONE, results: 4 } }, [])).toBeNull();
+  });
+
+  it("matters for a real room, anything kept out, a crossing, or something brought in", () => {
+    const hall: Carrying = { room: HALLWAY, here: NONE, shared: NONE, brought: [] };
+    expect(carryingMatters(atlas(), [])).toBe(true);
+    expect(carryingMatters(hall, [stopNote(BIRCH)])).toBe(true);
+    expect(carryingMatters({ ...hall, crossed: { from: "Client Atlas", chars: 5, fresh: false } }, [])).toBe(true);
+    expect(carryingMatters({ ...hall, brought: [{ room: BIRCH.id, roomName: BIRCH.name, ...NONE, notes: 1 }] }, [])).toBe(true);
+    expect(carryingNotice(hall, [stopNote(BIRCH)], true)).toBe("Kept out: 1 note from Client Birch. The agent did not see it.");
+    expect(carryingNotice({ ...hall, crossed: { chars: 5, fresh: false } }, [], true)).toBe("This chat started with only your note.");
+    expect(carryingNotice({ ...hall, brought: [{ room: BIRCH.id, roomName: BIRCH.name, ...NONE, notes: 1 }] }, [], true)).toBe("This run used only things not in any room and what you brought in from Client Birch.");
   });
 });
 
@@ -106,22 +134,36 @@ describe("the line beside the composer", () => {
   afterEach(() => { if (el) { render(null, el); el.remove(); el = undefined; } });
   const host = () => { el = document.createElement("div"); document.body.append(el); return el; };
 
-  it("shows the record with one press that opens the run page, and nothing without a Room", () => {
+  it("shows the notice with one Details press that opens the run page, and nothing without a Room", () => {
     const at = host();
     const opened = vi.fn();
     const steps = [{ id: "s1", kind: "model", action: "customs", title: "Kept at the border", status: "ok", startedAt: 1, customs: stopNote(BIRCH) }] as unknown as Step[];
     render(<CustomsCarryingLine run={{ carrying: atlas({ read: { ...NONE, results: 1 } }), steps, status: "running" }} onOpen={opened} />, at);
-    expect(at.textContent).toContain("Carrying Client Atlas and no room: 3 notes, 1 tool result and 1 of your messages. 1 note stayed in Client Birch.");
+    expect(at.textContent).toContain("Kept out: 1 note from Client Birch. The agent did not see it. This run is using only Client Atlas and things not in any room.");
+    expect(at.textContent).not.toContain("tool result");
     const buttons = at.querySelectorAll("button");
     expect(buttons).toHaveLength(1);
-    expect(buttons[0]?.textContent).toBe("What it carries");
+    expect(buttons[0]?.textContent).toBe("Details");
+    expect(buttons[0]?.getAttribute("aria-label")).toBe("Details of what this run used");
     buttons[0]?.click();
     expect(opened).toHaveBeenCalledTimes(1);
     render(<CustomsCarryingLine run={{ carrying: atlas(), steps: [], status: "done" }} />, at);
-    expect(at.textContent).toContain("The last run carried Client Atlas");
+    expect(at.textContent).toContain("This run used only Client Atlas and things not in any room.");
     expect(at.querySelectorAll("button")).toHaveLength(0);
     render(<CustomsCarryingLine run={{ steps: [], status: "done" }} />, at);
     expect(at.textContent).toBe("");
+  });
+
+  it("renders nothing for a run in no room with nothing kept out, but the run page's panel still says it", () => {
+    const at = host();
+    const hall: Carrying = { room: HALLWAY, here: NONE, shared: { ...NONE, notes: 6, results: 19, replies: 5, messages: 2 }, brought: [] };
+    render(<CustomsCarryingLine run={{ carrying: hall, steps: [], status: "done" }} onOpen={() => {}} />, at);
+    expect(at.textContent).toBe("");
+    expect(at.querySelector("[data-customs-carrying]")).toBeNull();
+    expect(carryingLines(hall).lines.map((l) => l.text)).toEqual(["In no room: 6 notes, 19 tool results, 5 replies and 2 of your messages."]);
+    const kept = [{ id: "s1", kind: "model", action: "customs", title: "Kept at the border", status: "ok", startedAt: 1, customs: stopNote(BIRCH) }] as unknown as Step[];
+    render(<CustomsCarryingLine run={{ carrying: hall, steps: kept, status: "done" }} onOpen={() => {}} />, at);
+    expect(at.textContent).toContain("Kept out: 1 note from Client Birch. The agent did not see it.");
   });
 
   it("sits in the chat while the shell tells the window a Room, and is gone when the lab is off", async () => {
@@ -148,7 +190,7 @@ describe("the line beside the composer", () => {
       await c.load();
       await act(async () => { render(<Chat c={c} />, at); });
       await act(async () => { await c.send("How many seats does Atlas have?"); });
-      await vi.waitFor(() => expect(line()?.textContent).toContain("Client Atlas and no room"), { timeout: 5000 });
+      await vi.waitFor(() => expect(line()?.textContent).toContain("only Client Atlas and things not in any room"), { timeout: 5000 });
       expect(line()?.textContent).not.toContain("400");
       await act(async () => { onRoom?.(null); });
       await vi.waitFor(() => expect(line()).toBeNull());

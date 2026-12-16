@@ -13,7 +13,7 @@
 //
 // Round thirty-two: what a run reads as it goes is counted too (`carriedRead`, where the loop keeps a turn's tool results):
 // each tool result its own calls return is kept where the run writes (its Room, or no room in the hallway), so `read`
-// grows as it works. The chat shows the same record in one line beside the composer (`carryingSummary`).
+// grows as it works. The chat shows the same record in one notice beside the composer when it matters (`carryingNotice`).
 //
 // Counts only: never a note's text, a result or a reply, so the record says nothing a Room keeps. It is a picture of the
 // wall; it changes nothing a run reads, and nothing here widens what a run may see or do. A run with no Room (the lab off)
@@ -305,23 +305,43 @@ export function carryingLines(c: Carrying, stops: readonly unknown[] = []): { le
   return { lead, lines };
 }
 
+/** Names for a sentence: "A", "A and B", "A, B and C". */
+const listed = (parts: readonly string[]): string => (parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : (parts[0] ?? ""));
+
 /**
- * The chat's one line beside the composer: where the run's things are kept, how many in all, and what stayed at the
- * border. `ended`: the run is over, so the line speaks of it in the past. Counts and Room names only. For example "Carrying Client Atlas and no room: 2 notes and 3 tool results.
- * 1 note stayed in Client Birch."
+ * Whether the chat's one notice beside the composer has anything to say: the run was in a real Room, something stayed out,
+ * the chat crossed over, or the person brought something in. A run in no room with none of those has nothing to tell, so
+ * the chat stays quiet; the run page's panel (`carryingLines`) still says what it read.
  */
-export function carryingSummary(c: Carrying, stops: readonly unknown[] = [], ended = false): string {
-  const hall = isHallway(c.room);
-  const places = hall ? "only what belongs to no room" : c.brought.length ? `${named(c)}, no room and what you brought in` : `${named(c)} and no room`;
-  const all = NONE();
-  for (const part of [c.here, c.shared, ...c.brought, ...(c.read ? [c.read] : []), ...(c.helpers ? [c.helpers.read] : [])]) for (const k of ["notes", "results", "replies", "messages"] as const) all[k] = Math.min(all[k] + part[k], MAX_CARRIED_READ);
-  const helpers = c.helpers && carriedWords(c.helpers.read) ? `, with what ${c.helpers.runs === 1 ? "1 helper" : `${c.helpers.runs} helpers`} read` : "";
-  const held = `${carriedWords(all) || "nothing yet"}${helpers}`;
-  const kept = keptOut(stops);
-  const first = kept[0];
-  const border = !first ? "" : kept.length === 1 ? ` ${cap(carriedWords(first))} stayed in ${named(first)}.` : ` Things in ${kept.length} other rooms stayed there.`;
-  const crossed = !c.crossed ? "" : c.crossed.fresh ? ` This chat began fresh from ${c.crossed.from ?? "the hallway"}.` : ` This chat began with only your note from ${c.crossed.from ?? "the hallway"}.`;
-  return `${ended ? "The last run carried" : "Carrying"} ${places}: ${held}.${border}${crossed}`;
+export function carryingMatters(c: Carrying, stops: readonly unknown[] = []): boolean {
+  return !isHallway(c.room) || keptOut(stops).length > 0 || !!c.crossed || c.brought.length > 0;
 }
 
-const cap = (s: string): string => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+/**
+ * The chat's one notice beside the composer, in plain words and without a count of everything read (the run page keeps
+ * those): what stayed out and that the agent did not see it, what the run was limited to, and how the chat began. `null`
+ * when none of it matters (`carryingMatters`). `ended`: the run is over, so it speaks of it in the past. For example
+ * "Kept out: 1 note from Client Birch. The agent did not see it. This run used only Client Atlas and things not in any room."
+ */
+export function carryingNotice(c: Carrying, stops: readonly unknown[] = [], ended = false): string | null {
+  if (!carryingMatters(c, stops)) return null;
+  const hall = isHallway(c.room);
+  const sentences: string[] = [];
+  const kept = keptOut(stops);
+  const first = kept[0];
+  if (first) {
+    const one = kept.length === 1 && total(first) === 1;
+    const what = kept.length === 1 ? `${carriedWords(first)} from ${named(first)}` : `things from ${kept.length} other rooms`;
+    sentences.push(`Kept out: ${what}. The agent did not see ${one ? "it" : "them"}.`);
+  }
+  if (!hall || c.brought.length) {
+    const [b] = c.brought;
+    const brought = b ? [`what you brought in from ${c.brought.length === 1 ? named(b) : `${c.brought.length} other rooms`}`] : [];
+    sentences.push(`This run ${ended ? "used" : "is using"} only ${listed([...(hall ? [] : [named(c)]), "things not in any room", ...brought])}.`);
+  }
+  if (c.crossed) {
+    const from = c.crossed.from ? ` from ${c.crossed.from}` : "";
+    sentences.push(c.crossed.fresh ? `This chat started fresh${from}. Nothing came across.` : `This chat started with only your note${from}.`);
+  }
+  return sentences.join(" ");
+}

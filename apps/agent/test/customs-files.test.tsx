@@ -7,7 +7,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { describe, expect, it, vi } from "vitest";
-import { carryingSummary, keptOut } from "../src/core/customs-carried";
+import { carryingNotice, keptOut } from "../src/core/customs-carried";
 import {
   EDITOR_APP, FILES_APP, FILES_ROOMS_KEY, UNKNOWN_FILES_ROOM, cleanFilePath, fileItemId, filesCallStop, filesCustomsNote, isFilesAction,
   moveFileRooms, readFileRooms, readFilesRooms, recordFileWrite, roomsByFile, wallFilesOutput,
@@ -163,8 +163,8 @@ describe("walls on workspace files (pure)", () => {
     expect(customsChipText(stop)).toBe("2 workspace files written in Client Atlas stay there. The agent did not see them.");
     expect(customsChipText({ ...stop, count: 1 })).toBe("1 workspace file written in Client Atlas stays there. The agent did not see it.");
     expect(keptOut([stop])).toEqual([expect.objectContaining({ room: ATLAS.id, files: 2, notes: 0 })]);
-    expect(carryingSummary({ room: BIRCH.id, roomName: BIRCH.name, here: { notes: 1, results: 0, replies: 0, messages: 0 }, shared: { notes: 0, results: 0, replies: 0, messages: 0 }, brought: [] }, [stop]))
-      .toBe("Carrying Client Birch and no room: 1 note. 2 workspace files stayed in Client Atlas.");
+    expect(carryingNotice({ room: BIRCH.id, roomName: BIRCH.name, here: { notes: 1, results: 0, replies: 0, messages: 0 }, shared: { notes: 0, results: 0, replies: 0, messages: 0 }, brought: [] }, [stop]))
+      .toBe("Kept out: 2 workspace files from Client Atlas. The agent did not see them. This run is using only Client Birch and things not in any room.");
     expect(filesCustomsNote(stop)).toContain("2 files written in another room (Client Atlas) were left out");
     expect(filesCustomsNote(stop, { refused: true })).toContain("so the call was not made");
   });

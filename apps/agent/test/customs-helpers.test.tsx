@@ -6,7 +6,7 @@
 // changes nothing a run reads; with no Room (the lab off) nothing is recorded.
 import { render } from "preact";
 import { describe, expect, it } from "vitest";
-import { carryingLines, carryingSummary, cleanCarrying, type Carrying } from "../src/core/customs-carried";
+import { carryingLines, carryingNotice, cleanCarrying, type Carrying } from "../src/core/customs-carried";
 import { helperBorderWords, helperCarry, helperStops } from "../src/core/customs-helpers";
 import { runTurn } from "../src/core/loop";
 import { HALLWAY } from "../src/core/memory";
@@ -87,10 +87,11 @@ describe("the words", () => {
     expect(carryingLines(atlas()).lines.some((l) => l.kind === "helpers")).toBe(false);
   });
 
-  it("the composer's line counts what helpers read", () => {
+  it("the composer's notice leaves the helpers' counts to the run page", () => {
     const c = helperCarry(atlas({ read: { ...NONE, results: 1 } }), childIn(ATLAS, 3));
-    expect(carryingSummary(c)).toBe("Carrying Client Atlas and no room: 1 note and 4 tool results, with what 1 helper read.");
-    expect(carryingSummary(helperCarry(atlas(), childIn(ATLAS, 0)))).toBe("Carrying Client Atlas and no room: 1 note.");
+    expect(carryingLines(c).lines.some((l) => l.kind === "helpers")).toBe(true);
+    expect(carryingNotice(c)).toBe("This run is using only Client Atlas and things not in any room.");
+    expect(carryingNotice(helperCarry(atlas(), childIn(ATLAS, 0)))).toBe("This run is using only Client Atlas and things not in any room.");
   });
 
   it("the run page shows the helpers' line and the lifted stop", () => {
@@ -148,8 +149,8 @@ describe("a run that delegates", () => {
     expect(border).toHaveLength(1);
     expect(border[0]?.customs).toMatchObject({ room: BIRCH.id, roomName: BIRCH.name, kind: "notes", count: 1 });
     expect(border[0]?.summary).toBe("A helper reached for 1 note kept in Client Birch");
-    expect(carryingSummary(r.run.carrying as Carrying, r.run.steps.map((s) => s.customs).filter(Boolean), true)).toBe(
-      "The last run carried Client Atlas and no room: 3 tool results and 1 of your messages, with what 1 helper read. 1 note stayed in Client Birch.",
+    expect(carryingNotice(r.run.carrying as Carrying, r.run.steps.map((s) => s.customs).filter(Boolean), true)).toBe(
+      "Kept out: 1 note from Client Birch. The agent did not see it. This run used only Client Atlas and things not in any room.",
     );
     // Nothing of Birch's note reached the helper's model, the parent's, or the record.
     const sent = JSON.stringify(p.requests.slice(from).map((q) => [q.system, q.messages]));
