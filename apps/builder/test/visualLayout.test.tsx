@@ -195,13 +195,16 @@ it("ignores a layout request and any retired approval while a different project 
     });
     await submit();
     expect(review()).not.toBeNull();
+    await click("Preview suggestion");
+    await vi.waitFor(() => expect(review()?.querySelector<HTMLIFrameElement>("iframe")?.srcdoc).toContain("Welcome page"));
     const retired = button("Replace layout");
+    const retiredPreview = button("Back to proposed blocks");
     await click("New project");
     expect(button("Suggest layout").disabled).toBe(true);
     expect(button("Team dashboard").disabled).toBe(true);
     expect(review()).toBeNull();
     await submit();
-    await act(async () => retired.click());
+    await act(async () => { retired.click(); retiredPreview.click(); });
     expect(review()).toBeNull();
     expect(root.querySelector('[aria-label="Hero: Make something useful"]')).not.toBeNull();
 
@@ -379,4 +382,140 @@ it.each(["disconnect", "change"] as const)("does not overwrite handwritten sourc
     vi.useRealTimers();
     root.remove();
   }
+});
+
+it("tries only the exact suggested layout in the sandbox without applying it or changing the draft", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const store = new Store(null), save = vi.spyOn(store, "save");
+  const ask = vi.fn();
+  const host: Host = { store, fs: null, fsState: Promise.resolve("standalone"), theme: () => "light",
+    onTheme: () => {}, setTitle: () => {}, ask };
+  const start = draftOf("focus");
+  const initial = applyVisual(start, { ...visualOf(start), blocks: [{ ...block("Hero"), text: "Current draft" }] });
+  const button = (word: string, base: ParentNode = root) => [...base.querySelectorAll("button")].find(b => b.textContent?.trim() === word)!;
+  const click = (word: string, base?: ParentNode) => act(async () => { const b = button(word, base); b.focus(); b.click(); });
+  const review = () => root.querySelector<HTMLElement>('[role="dialog"][aria-label="Review suggested layout"]')!;
+  const frame = () => review()?.querySelector<HTMLIFrameElement>('iframe[title="Preview of the app\'s main view"]');
+  const hero = (text: string) => root.querySelector(`[aria-label="Hero: ${text}"]`);
+  const enter = async (phrase: string) => act(async () => {
+    const field = root.querySelector<HTMLInputElement>(".studio-helper input")!;
+    field.value = phrase;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const openSuggestion = async (phrase: string) => {
+    await enter(phrase);
+    await click("Suggest layout");
+    await click("Preview suggestion", review());
+    await vi.waitFor(() => expect(frame()?.srcdoc).toContain("Check in"));
+  };
+  try {
+    await act(async () => render(<App initial={initial} host={host} />, root));
+    await click("Visual");
+    await openSuggestion("A studio dashboard with a check-in button");
+    expect(root.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    expect(review().textContent).toContain("Not applied");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Suggested layout preview");
+    expect(frame()?.getAttribute("sandbox")).toBe("allow-scripts");
+    expect(frame()?.srcdoc).toContain("Studio dashboard");
+    expect(frame()?.srcdoc).not.toContain("Current draft");
+    expect(hero("Current draft")).not.toBeNull();
+    expect(button("Undo").disabled).toBe(true);
+    expect(save).not.toHaveBeenCalled();
+    expect(ask).not.toHaveBeenCalled();
+    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(frame()).toBeNull();
+    expect(review().querySelector('ol[aria-label="Proposed blocks"]')).not.toBeNull();
+    expect(document.activeElement).toBe(button("Preview suggestion", review()));
+
+    await click("Preview suggestion", review());
+    await vi.waitFor(() => expect(frame()?.srcdoc).toContain("Studio dashboard"));
+    await click("Back to editing", review());
+    expect(review()).toBeNull();
+    expect(document.activeElement).toBe(button("Suggest layout"));
+    expect(save).not.toHaveBeenCalled();
+
+    await openSuggestion("A studio dashboard with a check-in button");
+    const apply = button("Replace layout", review());
+    await act(async () => { apply.focus(); apply.click(); apply.click(); });
+    expect(review()).toBeNull();
+    expect(hero("Studio dashboard")).not.toBeNull();
+    await openSuggestion("A review dashboard with a check-in button");
+    const staleApply = button("Replace layout", review());
+    // Simulate another legitimate edit replacing the source while the preview is open.
+    await click("Undo");
+    expect(review()).toBeNull();
+    expect(hero("Current draft")).not.toBeNull();
+    await act(async () => staleApply.click());
+    expect(hero("Review dashboard")).toBeNull();
+    expect(button("Undo").disabled).toBe(true);
+  } finally { act(() => render(null, root)); root.remove(); }
+});
+
+it("honors Back from only the focused, ready suggestion frame and ignores retired and unrelated frames", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const store = new Store(null), save = vi.spyOn(store, "save");
+  const host: Host = { store, fs: null, fsState: Promise.resolve("standalone"), theme: () => "light",
+    onTheme: () => {}, setTitle: () => {} };
+  const button = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
+  const click = (text: string) => act(async () => { const b = button(text); b.focus(); b.click(); });
+  const mounted = () => root.querySelector<HTMLIFrameElement>('[role="dialog"] iframe');
+  const sourceOf = async () => {
+    await vi.waitFor(() => expect(mounted()?.srcdoc).toContain("<!doctype html>"));
+    const frame = mounted()!;
+    const source = { postMessage: vi.fn() } as unknown as Window;
+    Object.defineProperty(frame, "contentWindow", { value: source });
+    const channel = /"(\d+(?:-\d+){3})"(?:, true)?\);<\/script>/.exec(frame.srcdoc)?.[1];
+    if (!channel) throw new Error("Preview channel not found");
+    return { frame, source, channel };
+  };
+  const signal = (source: Window, channel: string, type: string, origin = "null") => act(async () => {
+    window.dispatchEvent(new MessageEvent("message", { source, origin, data: { miniPreview: 1, channel, payload: JSON.stringify({ type }) } }));
+  });
+  try {
+    await act(async () => render(<App initial={draftOf("focus")} host={host} />, root));
+    await click("Visual");
+    await act(async () => {
+      const field = root.querySelector<HTMLInputElement>(".studio-helper input")!;
+      field.value = "A welcome page with a check-in button";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click("Suggest layout");
+    await click("Preview suggestion");
+    const first = await sourceOf();
+    first.frame.focus();
+    expect(document.activeElement).toBe(first.frame);
+    await signal(first.source, first.channel, "suggestion-escape");
+    expect(mounted()).toBe(first.frame); // before ready
+    await signal(first.source, first.channel, "ready");
+    button("Back to proposed blocks").focus();
+    await signal(first.source, first.channel, "suggestion-escape");
+    expect(mounted()).toBe(first.frame); // focus already moved to parent
+    first.frame.focus();
+    await signal(first.source, first.channel, "suggestion-escape", "https://unrelated.example");
+    expect(mounted()).toBe(first.frame);
+    await signal(first.source, first.channel, "suggestion-escape");
+    expect(mounted()).toBeNull();
+    expect(document.activeElement).toBe(button("Preview suggestion"));
+
+    await click("Preview suggestion");
+    const second = await sourceOf();
+    expect(second.channel).not.toBe(first.channel);
+    await signal(second.source, second.channel, "ready");
+    second.frame.focus();
+    await signal(first.source, second.channel, "suggestion-escape"); // retired / different frame
+    await signal(second.source, first.channel, "suggestion-escape"); // stale document in current frame
+    expect(mounted()).toBe(second.frame);
+    await signal(second.source, second.channel, "suggestion-escape");
+    expect(mounted()).toBeNull();
+
+    await click("Back to editing");
+    await click("Live interactive preview");
+    const normal = await sourceOf();
+    normal.frame.focus();
+    await signal(normal.source, normal.channel, "ready");
+    await signal(normal.source, normal.channel, "suggestion-escape");
+    expect(mounted()).toBe(normal.frame);
+    expect(save).not.toHaveBeenCalled();
+    expect(button("Undo").disabled).toBe(true);
+  } finally { act(() => render(null, root)); root.remove(); }
 });

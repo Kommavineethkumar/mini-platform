@@ -278,7 +278,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const showCode = pane === "code";
   const showWidget = pane === "widget";
   const showBot = pane === "bot";
-  const showPreview = showCompose || showCode || showWidget || showBot || !!visualPreview;
+  const showPreview = showCompose || showCode || showWidget || showBot || pane === "visual";
   const showReadiness = pane === "readiness";
   const showShip = pane === "ship";
 
@@ -458,7 +458,13 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
           )}
 
           {pane === "visual" && <VisualStudio draft={draft} set={update} store={host.store} actions={loadedActions}
-            onPreview={(snapshot) => setPreview({ source: draft, snapshot })} onEditCode={() => { setLens("build"); setPane("code"); }} />}
+            onPreview={(snapshot) => setPreview({ source: draft, snapshot })}
+            renderSuggestionPreview={(snapshot, back) => previewMod
+              ? <previewMod.PreviewPane draft={snapshot} theme={theme} onTheme={setTheme} only="view" onSuggestionEscape={() => {
+                  if (currentDraft.current === draft) back();
+                }} />
+              : <p role="status">Loading preview…</p>}
+            onEditCode={() => { setLens("build"); setPane("code"); }} />}
           {visualPreview && <Dialog title="Preview draft" width={840}
             sub={draft.visual ? "Try it with sample data. Connected actions are simulated." : "Sample layout only. Your project is unchanged."}
             onClose={closePreview} footer={<Button onClick={closePreview}>Back to editing</Button>}>

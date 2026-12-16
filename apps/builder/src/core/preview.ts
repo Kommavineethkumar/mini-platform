@@ -15,6 +15,8 @@ export interface PreviewOptions {
   /** Pretend storage.kv at start (the preview's "sample data"). */
   kv?: Record<string, unknown>;
   workspace?: string;
+  /** Only the existing generated suggestion review wants keyboard Back from its sandbox. */
+  suggestionEscape?: boolean;
 }
 
 /** Everything the iframe needs to behave like the installed app, taken from the draft. */
@@ -47,12 +49,17 @@ const inStyle = (s: string) => s.replace(/<\/(style)/gi, "<\\/$1");
 const asJson = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 
 export function buildPreviewDoc(d: Draft, o: PreviewOptions, channel = ""): string {
-  return buildFixtureDoc(previewConfig(d, o), channel, d.files.styles);
+  return buildFixtureDoc(previewConfig(d, o), channel, d.files.styles, o.suggestionEscape);
 }
 
 /** Serialized into srcdoc alongside the runtime. Draft source is assigned as script text inside that document. */
-function bootPreview(createRuntime: typeof createPreviewRuntime, channel: string) {
+function bootPreview(createRuntime: typeof createPreviewRuntime, channel: string, suggestionEscape = false) {
   const post = (message: Record<string, unknown>) => parent.postMessage({ miniPreview: 1, channel, payload: JSON.stringify(message) }, "*");
+  if (suggestionEscape) addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !event.isTrusted || event.isComposing || event.keyCode === 229 || event.repeat || event.defaultPrevented) return;
+    event.preventDefault();
+    post({ type: "suggestion-escape" });
+  });
   const execute = (body: string, scope: Record<string, unknown>) => {
     let executeSource: ((...args: unknown[]) => unknown) | undefined;
     const script = document.createElement("script");
@@ -80,7 +87,7 @@ function bootPreview(createRuntime: typeof createPreviewRuntime, channel: string
   addEventListener("unhandledrejection", (e) => post({ type: "error", where: "view", message: String(e.reason?.message || e.reason) }));
 }
 
-export function buildFixtureDoc(cfg: PreviewConfig, channel: string, styles = ""): string {
+export function buildFixtureDoc(cfg: PreviewConfig, channel: string, styles = "", suggestionEscape = false): string {
   const theme = cfg.theme === "dark" ? "dark" : "light";
   return [
     "<!doctype html>",
@@ -94,7 +101,7 @@ export function buildFixtureDoc(cfg: PreviewConfig, channel: string, styles = ""
     `<script type="application/json" id="cfg">${asJson(cfg)}</script>`,
     `<script>${inScript(preactSrc)}</script>`,
     `<script>${inScript(hooksSrc)}</script>`,
-    `<script>(${inScript(bootPreview.toString())})(${inScript(createPreviewRuntime.toString())}, ${asJson(channel)});</script>`,
+    `<script>(${inScript(bootPreview.toString())})(${inScript(createPreviewRuntime.toString())}, ${asJson(channel)}${suggestionEscape ? ", true" : ""});</script>`,
     "</body></html>",
   ].join("\n");
 }

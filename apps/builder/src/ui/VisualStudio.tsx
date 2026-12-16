@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { Inspector } from "./Inspector";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useEdgeCue } from "./edgeCue";
@@ -25,6 +26,7 @@ export function VisualStudio({
   store,
   actions = [],
   onPreview,
+  renderSuggestionPreview,
   onEditCode,
 }: {
   draft: Draft;
@@ -32,6 +34,7 @@ export function VisualStudio({
   store: Store;
   actions?: InstalledAction[];
   onPreview(snapshot: Draft): void;
+  renderSuggestionPreview?(snapshot: Draft, back: () => void): ComponentChildren;
   onEditCode?(): void;
 }) {
   const visual = useMemo(() => visualOf(draft), [draft]);
@@ -43,9 +46,24 @@ export function VisualStudio({
   const [switching, setSwitching] = useState(false);
   const projectPending = useRef(false);
   const layoutSequence = useRef(0);
-  const [layout, setLayout] = useState<{ source: Draft; blocks: VisualBlock[]; sequence: number } | null>(null);
+  const [layout, setLayout] = useState<{ source: Draft; blocks: VisualBlock[]; snapshot: Draft; sequence: number } | null>(null);
+  const [previewSequence, setPreviewSequence] = useState<number | null>(null);
+  const previewToggle = useRef<HTMLButtonElement>(null);
+  const suggestionRegion = useRef<HTMLDivElement>(null);
   const pending = !switching && draft === layout?.source ? layout : null;
-  const closeLayout = () => { layoutSequence.current += 1; setLayout(null); };
+  const showingSuggestion = !!pending && pending.sequence === previewSequence;
+  // The dialog's keyboard listener keeps its first close handler for the lifetime of this review.
+  const showingSuggestionRef = useRef(false);
+  showingSuggestionRef.current = showingSuggestion;
+  useLayoutEffect(() => {
+    if (showingSuggestion) suggestionRegion.current?.focus({ preventScroll: true });
+  }, [showingSuggestion]);
+  const showProposedBlocks = () => {
+    showingSuggestionRef.current = false;
+    setPreviewSequence(null);
+    previewToggle.current?.focus({ preventScroll: true });
+  };
+  const closeLayout = () => { layoutSequence.current += 1; setPreviewSequence(null); setLayout(null); };
   useEffect(() => { if (layout && !pending) closeLayout(); }, [layout, pending]);
   const [pan, setPan] = useState(false);
   // BLD-06: the generated code beside the canvas, and which of its files is shown.
@@ -76,7 +94,10 @@ export function VisualStudio({
     }
     setError("");
     const blocks = makeBlocks();
-    if (blocks.length) setLayout({ source: draft, blocks, sequence: ++layoutSequence.current });
+    if (blocks.length) {
+      const snapshot = applyVisual(draft, { ...visual, blocks });
+      setLayout({ source: draft, blocks, snapshot, sequence: ++layoutSequence.current });
+    }
   };
   const change = (patch: Partial<VisualProject>) =>
     set(applyVisual(draft, { ...visual, ...patch }));
@@ -238,19 +259,38 @@ export function VisualStudio({
         </div>
       </form>
       {pending && <Dialog title="Review suggested layout" sub="Local template, not AI. None of these blocks has a connected action."
-        onClose={closeLayout} footer={<>
+        width={showingSuggestion ? 840 : 560}
+        onClose={() => { if (showingSuggestionRef.current) showProposedBlocks(); else closeLayout(); }} footer={<>
           <Button onClick={closeLayout}>Back to editing</Button>
+          {renderSuggestionPreview && pending.snapshot.visual?.intent === "app" && (
+            <button type="button" class="btn" aria-expanded={showingSuggestion} ref={previewToggle} onClick={() => {
+              if (projectPending.current || pending.sequence !== layoutSequence.current) return;
+              if (showingSuggestion) showProposedBlocks();
+              else setPreviewSequence(pending.sequence);
+            }}>
+              {showingSuggestion ? "Back to proposed blocks" : "Preview suggestion"}
+            </button>
+          )}
           <Button kind="danger" onClick={() => {
             if (projectPending.current || pending.sequence !== layoutSequence.current) return;
             closeLayout();
-            set(applyVisual(pending.source, { ...visual, blocks: pending.blocks }), pending.source);
+            set(pending.snapshot, pending.source);
             select(null);
           }}>Replace layout</Button>
         </>}>
         <p>Applying this replaces your current blocks and their connections, and rebuilds the draft’s generated view, worker, skill and bot files. You can undo it in one step.</p>
-        <ol class="stack" aria-label="Proposed blocks">
-          {pending.blocks.map(b => <li key={b.id} style={{ overflowWrap: "anywhere" }}><b>{b.kind}:</b> {b.text}</li>)}
-        </ol>
+        {showingSuggestion ? (
+          <div ref={suggestionRegion} tabIndex={-1} role="region" aria-label="Suggested layout preview">
+            <p class="muted">Not applied. This preview uses sample data only.</p>
+            {renderSuggestionPreview?.(pending.snapshot, () => {
+              if (!projectPending.current && pending.sequence === layoutSequence.current && showingSuggestionRef.current) showProposedBlocks();
+            })}
+          </div>
+        ) : (
+          <ol class="stack" aria-label="Proposed blocks">
+            {pending.blocks.map(b => <li key={b.id} style={{ overflowWrap: "anywhere" }}><b>{b.kind}:</b> {b.text}</li>)}
+          </ol>
+        )}
       </Dialog>}
       {error && <p role="alert">{error}</p>}
       <div class="studio-panes">
