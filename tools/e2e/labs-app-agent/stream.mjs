@@ -24,7 +24,7 @@ export default async function stream(t) {
     // The way in is the Agent's command palette, and only while the lab is on.
     const palette = async () => {
       await openAgent();
-      await agent.getByRole("button", { name: "Command palette", exact: true }).first().click();
+      await agent.getByRole("button", { name: "Search", exact: true }).first().click();
       const box = agent.locator('[role="dialog"] input, [role="combobox"]').first();
       await box.waitFor();
       await box.fill("Open Stream");

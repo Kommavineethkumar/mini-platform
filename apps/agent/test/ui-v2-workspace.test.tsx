@@ -591,7 +591,7 @@ describe("5 · Command palette and shortcuts", () => {
     const { c } = await setup();
     await seed(c, chat({ id: "conv_2", title: "Launch plan" }), [], false);
     await show(c);
-    await click(byLabel("Command palette", root.querySelector(".ag-head")!));
+    await click(byLabel("Search", root.querySelector(".ag-head")!));
     expect(root.querySelector(".ag-palette")).not.toBeNull();
     await key(document, "Escape");
     expect(c.state.paletteOpen).toBe(false);
@@ -686,7 +686,7 @@ describe("6 · Inspector", () => {
     await seed(r.c, full(), [run("r1", { steps: [diffStep], segments: [{ type: "step", stepId: "st1" }, { type: "text", text: "Edited." }], model: "fake", files: [{ action: "notes.create.v1", app: "dev.mini.notes", title: "Summary note", existed: false, at: 1 }] })]);
     vi.spyOn(r.c, "contextMeter").mockReturnValue({ used: 1000, window: 10000, ratio: 0.1, estimated: false, near: false, breakdown: { system: 100, tools: 200, memory: 50, pinned: 50, history: 500, toolResults: 100 } });
     await show(r.c);
-    await click(await headerAction("Inspector"));
+    await click(await headerAction("Details"));
     return r;
   };
   const pane = () => root.querySelector<HTMLElement>("aside.ag-inspector")!;
@@ -742,7 +742,7 @@ describe("6 · Inspector", () => {
     assert(close && stale, "Missing inspector close or restore button");
     await act(() => { close.click(); stale.click(); });
     expect(restore).not.toHaveBeenCalled();
-    await click(await headerAction("Inspector"));
+    await click(await headerAction("Details"));
     await click(byLabel("Restore files of checkpoint Before the edit", pane()));
     expect(restore).toHaveBeenCalledExactlyOnceWith("cp_1");
   });
@@ -850,7 +850,7 @@ describe("6 · Inspector", () => {
   it("Context pin: an earlier visit cannot clear the field after closing and reopening Inspector", async () => {
     const { pin, save, finish } = await startContextPin();
     await click(byLabel("Close inspector", pane()));
-    await click(byLabel("Inspector", root.querySelector(".ag-head")!));
+    await click(byLabel("Details", root.querySelector(".ag-head")!));
     await click(tab("Context"));
     const field = pin();
     const newer = "Remember the visual examples";

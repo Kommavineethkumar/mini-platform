@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
-import { TURN_RAIL_PANE_MIN } from "../src/ui/TurnRail";
+import { TURN_RAIL_PANE_MIN, TURN_RAIL_SHOWS_AT } from "../src/ui/TurnRail";
 import type { UiState } from "../src/ui/uiState";
 
 function stub(withGit: boolean) {
@@ -115,7 +115,8 @@ async function threadChat() {
   await act(async () => { await c.createBot("Scout", "Researcher"); });
   const open = c.state.conv;
   await act(async () => {
-    if (open) c.set({ conv: { ...open, items: [{ kind: "user", id: "u1", text: "First", at: 1 }, { kind: "user", id: "u2", text: "Second", at: 2 }] } });
+    // Long enough for the turn rail, which a short chat does not draw.
+    if (open) c.set({ conv: { ...open, items: Array.from({ length: TURN_RAIL_SHOWS_AT }, (_, i) => ({ kind: "user" as const, id: `u${i + 1}`, text: `Message ${i + 1}`, at: i + 1 })) } });
   });
   await act(() => render(<Chat c={c} />, root));
   return root.querySelector<HTMLElement>(".ag-scroll") as HTMLElement;

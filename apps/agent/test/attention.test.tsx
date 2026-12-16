@@ -21,6 +21,12 @@ describe("attention in the chat list", () => {
     expect(attention(s)).toEqual({ needs: 1, unread: 1 });
   });
 
+  it("leaves the open chat out of the waiting count when asked: its own approval card already asks", () => {
+    const waitingOpen = { convs: [...convs, conv("open2", { lastStatus: "waiting" })], conv: { id: "open2" }, sessions: {} } as never;
+    expect(attention(waitingOpen)).toEqual({ needs: 2, unread: 2 });
+    expect(attention(waitingOpen, { openChat: false })).toEqual({ needs: 1, unread: 2 });
+  });
+
   it("lists only chats that wait on the person under Needs you, and keeps them under Running", () => {
     const pass = (f: "running" | "needs" | "unread") => convs.filter((x) => matchesFilter(s, x, f)).map((x) => x.id);
     expect(pass("needs")).toEqual(["ask"]);

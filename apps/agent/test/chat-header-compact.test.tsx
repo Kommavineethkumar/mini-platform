@@ -1,12 +1,15 @@
 // @vitest-environment happy-dom
 // The chat's header at a narrow width (a phone, a third-width pane): one row holding the list toggle, the run's state,
-// Stop, Following, More and New chat; every other button of the wide bar is under More, under its own name, as a menu
-// the keyboard can use. At a wide width the bar is as it was, with no More.
+// Stop, Search, Details, More and New chat; every other button of the wide bar is under More, under its own name, as a menu
+// the keyboard can use. Following another device's chats is one of those rows, never a button of the bar. The run's state
+// is shown when it says something new: not for a stopped run, which the thread's own card already says.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Chat, HEADER_COMPACT_MAX } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
+import { filterCommands, paletteCommands } from "../src/ui/CommandPalette";
+import { moreOn, pickMore } from "./headerMore";
 
 function stub() {
   const data = new Map<string, unknown>();
@@ -86,6 +89,121 @@ describe("the chat's header", () => {
     await act(() => { menuItems().find((b) => b.textContent?.trim() === "More…")?.click(); });
     expect(labels()).toEqual(expect.arrayContaining(["Playbooks", "Bots", "Memory", "Side question", "Bot mail", "Bot work", "Appearance"]));
     expect(labels()).not.toContain("More…");
+  });
+
+  it("names the search and details buttons in plain words, and they still open the palette and the inspector", async () => {
+    setWidth(1280);
+    const c = await setup();
+    await act(() => render(<Chat c={c} />, root));
+    const n = names();
+    expect(n).toEqual(expect.arrayContaining(["Search", "Details"]));
+    for (const old of ["Command palette", "Inspector", "Following", "Follow"]) expect(n).not.toContain(old);
+    const button = (name: string) => [...header().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === name);
+    await act(() => { button("Search")?.click(); });
+    expect(c.state.paletteOpen).toBe(true);
+    await act(() => { button("Details")?.click(); });
+    expect(c.state.inspectorOpen).toBe(true);
+  });
+
+  it("lets the palette find Details by its old name, Inspector, and by its shortcut", async () => {
+    const c = await setup();
+    const cmds = paletteCommands(c, c.state);
+    expect(cmds.find((x) => x.id === "inspector")).toMatchObject({ label: "Show details", keys: "mod+i" });
+    expect(filterCommands(cmds, "inspector").map((x) => x.id)).toContain("inspector");
+  });
+
+  describe("Following chats started from another device", () => {
+    const ROW = "Switch to chats started from another device";
+    afterEach(() => localStorage.removeItem("mini.agent.followRemote"));
+
+    it("is a checked row of More, not a button of the bar, and the row flips the setting", async () => {
+      setWidth(1280);
+      const c = await setup();
+      await act(() => render(<Chat c={c} />, root));
+      expect(header().querySelector(".ag-follow")).toBeNull();
+      expect(names().some((x) => /^Follow/.test(x))).toBe(false);
+      expect(c.state.followRemote).toBe(true);
+      expect(await moreOn(ROW)).toBe(true);
+      await pickMore(ROW);
+      expect(c.state.followRemote).toBe(false);
+      expect(menu()).toBeNull();
+      expect(await moreOn(ROW)).toBe(false);
+      await pickMore(ROW);
+      expect(c.state.followRemote).toBe(true);
+      expect(await moreOn(ROW)).toBe(true);
+    });
+
+    it("is also a command of the palette, named for what it does now, and flips the same setting", async () => {
+      const c = await setup();
+      const cmd = () => paletteCommands(c, c.state).find((x) => x.id === "remote.follow");
+      expect(cmd()?.label).toBe("Stop following chats started from another device");
+      expect(filterCommands(paletteCommands(c, c.state), "another device").map((x) => x.id)).toContain("remote.follow");
+      cmd()?.run();
+      expect(c.state.followRemote).toBe(false);
+      expect(cmd()?.label).toBe("Follow chats started from another device");
+    });
+  });
+
+  describe("the run's state pill", () => {
+    const withRun = async (status: string) => {
+      const c = await setup();
+      const conv = c.state.conv;
+      if (!conv) throw new Error("no chat");
+      await act(() => c.set({ conv: { ...conv, lastRunId: "r1" }, runs: { r1: { id: "r1", status, steps: [], segments: [] } as never } }));
+      await act(() => render(<Chat c={c} />, root));
+      return c;
+    };
+    // The kit's Pill has no class of its own: the header's words are what a person reads.
+    const said = (label: string) => (header().textContent ?? "").includes(label);
+
+    it("is left out for a stopped run: the card in the thread already says it", async () => {
+      setWidth(1280);
+      await withRun("stopped");
+      expect(said("Stopped")).toBe(false);
+    });
+
+    for (const [status, label] of [["running", "Working"], ["waiting", "Waiting for you"], ["interrupted", "Interrupted"], ["error", "Failed"]] as const) {
+      it(`stays for a ${status} run`, async () => {
+        setWidth(1280);
+        await withRun(status);
+        expect(said(label)).toBe(true);
+      });
+    }
+  });
+
+  describe("the count on the chat list toggle", () => {
+    const withChats = async (open: Record<string, unknown>, others: Record<string, unknown>[]) => {
+      const c = await setup();
+      const conv = c.state.conv;
+      if (!conv) throw new Error("no chat");
+      const mine = { id: conv.id, title: conv.title, updatedAt: 0, ...open };
+      await act(() => c.set({ convs: [mine, ...others.map((o, i) => ({ id: `other${i}`, title: `Other ${i}`, updatedAt: 0, ...o }))] as never }));
+      await act(() => render(<Chat c={c} />, root));
+      const toggle = header().querySelector<HTMLButtonElement>("button");
+      if (toggle?.getAttribute("aria-label") === "Hide chats") await act(() => { toggle.click(); });
+    };
+    const badge = () => header().querySelector<HTMLElement>(".ag-attn");
+
+    it("says in words what it counts: the title is the same as the label read aloud", async () => {
+      setWidth(360);
+      await withChats({}, [{ lastStatus: "waiting" }, { unread: true }]);
+      expect(badge()?.textContent).toBe("2");
+      expect(badge()?.getAttribute("aria-label")).toBe("1 waiting on you, 1 unread");
+      expect(badge()?.getAttribute("title")).toBe("1 waiting on you, 1 unread");
+    });
+
+    it("never counts the chat that is open: its own approval card already asks", async () => {
+      setWidth(360);
+      await withChats({ lastStatus: "waiting", unread: true }, []);
+      expect(badge()).toBeNull();
+    });
+
+    it("counts the other chats that wait on the person, whether or not the open one does", async () => {
+      setWidth(360);
+      await withChats({ lastStatus: "waiting" }, [{ lastStatus: "waiting" }]);
+      expect(badge()?.textContent).toBe("1");
+      expect(badge()?.getAttribute("aria-label")).toBe("1 waiting on you");
+    });
   });
 
   it("keeps its essentials on one row at 360px and puts the rest under More", async () => {

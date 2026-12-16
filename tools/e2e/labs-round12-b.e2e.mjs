@@ -159,7 +159,7 @@ try {
   const openAgent = () => openApp(AGENT, "Agent", "main");
   /** The Agent's command palette, searched for `q`: the option labels it lists. */
   const palette = async (frame, q) => {
-    await frame.getByRole("button", { name: "Command palette" }).first().click();
+    await frame.getByRole("button", { name: "Search", exact: true }).first().click();
     const dlg = frame.getByRole("dialog", { name: "Command palette" });
     await dlg.getByRole("combobox").or(dlg.locator("input")).first().fill(q);
     await delay(400);

@@ -7,8 +7,10 @@ import { scrollToItem } from "./scrollItem";
 
 /** The rail keeps the latest turns only: more dashes than this stop being individually pointable. */
 export const TURN_RAIL_MAX = 25;
-/** Fewer turns than this need no map. */
+/** The component's own floor: fewer turns than this need no map at all. */
 export const TURN_RAIL_MIN = 2;
+/** The chat shows the rail from this many messages up: two or three grey dashes beside a short chat read as a glitch. */
+export const TURN_RAIL_SHOWS_AT = 6;
 /** Dash widths in px by distance from the pointed one (the rest sit at the last). */
 export const TURN_DASH_WIDTHS = [26, 20, 15, 11] as const;
 /** The pane width below which the rail would sit over the thread's text: the 760px column, the rail and its gutter on both sides. */
@@ -22,6 +24,13 @@ export function railTurns(items: readonly ConvItem[]): { turns: RailTurn[]; tota
   const all: RailTurn[] = [];
   for (const it of items) if (it.kind === "user") all.push({ id: it.id, n: all.length + 1, text: it.text });
   return { turns: all.slice(-TURN_RAIL_MAX), total: all.length };
+}
+
+/** Is this chat long enough for the chat to draw the rail? Counts without building the turns, as it is asked on every render. */
+export function longEnoughForRail(items: readonly ConvItem[]): boolean {
+  let n = 0;
+  for (const it of items) if (it.kind === "user" && ++n >= TURN_RAIL_SHOWS_AT) return true;
+  return false;
 }
 
 export const dashWidth = (distance: number) => TURN_DASH_WIDTHS[Math.min(distance, TURN_DASH_WIDTHS.length - 1)] ?? 11;

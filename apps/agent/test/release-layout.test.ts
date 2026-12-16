@@ -12,17 +12,6 @@ const rule = (selector: string) => {
 };
 
 describe("Agent release layout", () => {
-  it("draws the Following toggle in the agent ink on a solid plate (the orange --agent was under 4.5:1 in light packs)", () => {
-    const on = rule(".ag-topbar .ag-follow.on");
-    expect(on).toContain("var(--agent-ink)");
-    expect(on).not.toMatch(/color: var\(--agent\)/);
-    expect(on).toContain("var(--raised)");
-  });
-
-  it("gives Following the same glass plate as the icon buttons over the artwork", () => {
-    expect(css).toContain(".ag-hero .ag-head .ib, .ag-hero .ag-head .ag-follow {");
-  });
-
   it("keeps attempts left-aligned under their caption", () => {
     expect(rule(".run-attempts li")).not.toContain("align-items: center");
   });

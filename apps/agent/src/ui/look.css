@@ -52,14 +52,11 @@
   --hero-glass: var(--sheet); --hero-glass-filter: none; --hero-chip: var(--raised); --hero-rim: var(--hair); --hero-top: transparent; }
 .ag-hero.ag-plain .pick.hero-ib, .ag-hero.ag-plain .hero-skills-h, .ag-hero.ag-plain .ag-head .crumb,
 .ag-hero.ag-plain .ag-head .crumb-sep, .ag-hero.ag-plain .ag-head .title { filter: none; text-shadow: none; }
-.ag-hero.ag-plain .ag-head .ib, .ag-hero.ag-plain .ag-head .ib:hover:not(:disabled),
-.ag-hero.ag-plain .ag-head .ag-follow, .ag-hero.ag-plain .ag-head .ag-follow:hover:not(:disabled) { background: transparent; }
+.ag-hero.ag-plain .ag-head .ib, .ag-hero.ag-plain .ag-head .ib:hover:not(:disabled) { background: transparent; }
 /* Under a look the plain page's header buttons take the hover wash, so hover differs from rest (no look: stays transparent). */
 @media not ((forced-colors: active) or (prefers-contrast: more)) {
-  :where(:root[data-look]:not([data-contrast="more"])) .ag-hero.ag-plain .ag-head .ib:hover:not(:disabled),
-  :where(:root[data-look]:not([data-contrast="more"])) .ag-hero.ag-plain .ag-head .ag-follow:hover:not(:disabled) { background: var(--hover); }
+  :where(:root[data-look]:not([data-contrast="more"])) .ag-hero.ag-plain .ag-head .ib:hover:not(:disabled) { background: var(--hover); }
 }
-.ag-hero.ag-plain .ag-head .ag-follow.on { color: var(--agent-ink); }
 .ag-hero.ag-plain .composer.hero { box-shadow: 0 0 0 1px var(--hair), var(--card-shadow); }
 .ag-hero.ag-plain .composer.hero:focus-within { box-shadow: 0 0 0 1.5px var(--agent-line), var(--card-shadow); } /* style-ok: the focus ring width is hairline-specific, no ring token */
 

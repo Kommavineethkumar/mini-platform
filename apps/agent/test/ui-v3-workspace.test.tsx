@@ -13,7 +13,7 @@ import { Controller } from "../src/ui/controller";
 import { exportFileName } from "../src/ui/export";
 import { DiffView, ExploreBatch, OutputNote, Queue, StepList, StepRow, TodoList, chatMarkdown, exploreCounts, groupSegments, groupSteps, openInEditor, runMarkdown, truncationLabel, unknownSlash } from "../src/ui/parts";
 import { turnBranches } from "../src/ui/run/branches";
-// The header keeps Inspector under More (SIMPLE_FIRST's toolbar budget), a row under the same name.
+// The header's Details button opens the inspector; where the bar has no such button, it is a row under More.
 import { headerAction } from "./headerMore";
 
 function stub() {
@@ -570,7 +570,7 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
       ? { restored: 1, errors: [] }
       : { checkpointId: id, plan: [], restored: 0, deleted: 0, skipped: 1, errors: [], conflicts: [{ path: "src/a.ts", action: "editor.write.v1", reason: "modified_since_run" }], reviewedFiles: [seen], steps: [] }));
     await show(c);
-    await click(await headerAction("Inspector"));
+    await click(await headerAction("Details"));
     const pane = () => root.querySelector<HTMLElement>("aside.ag-inspector")!;
     const tab = (name: string) => [...pane().querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((t) => t.textContent === name)!;
     await click(tab("Changes"));
@@ -602,7 +602,7 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
       ? { restored:1, errors:[] }
       : { checkpointId:id, plan:[], restored:0, deleted:0, skipped:1, errors:[], conflicts:[], reviewedFiles:[seen], steps:[] });
     await show(c);
-    await click(await headerAction("Inspector"));
+    await click(await headerAction("Details"));
     const pane = () => need(root.querySelector<HTMLElement>("aside.ag-inspector"), "Inspector");
     const tab = (name: string) => need([...pane().querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(t => t.textContent === name), name);
     await click(tab("Changes"));
@@ -632,7 +632,7 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     const restore = vi.spyOn(c, "restoreCheckpointFiles").mockImplementationOnce(() => pending)
       .mockResolvedValue({ restored:1, errors:[] });
     await show(c);
-    await click(await headerAction("Inspector"));
+    await click(await headerAction("Details"));
     const pane = () => need(root.querySelector<HTMLElement>("aside.ag-inspector"), "Inspector");
     const tab = (name: string) => need([...pane().querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(t => t.textContent === name), name);
     try {
