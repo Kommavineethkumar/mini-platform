@@ -2,19 +2,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = new Map<string, unknown>();
-let evHandler: ((e: any) => void) | null = null;
+let evHandler: ((e: unknown) => void) | null = null;
 let n = 0;
 const wv = {
-  create: vi.fn(async (_a: any): Promise<any> => ({ id: `cef_${++n}`, loading: false })),
-  navigate: vi.fn(async () => ({})), setBounds: vi.fn(async (..._a: any[]) => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})),
+  create: vi.fn(async (_a: unknown): Promise<object> => ({ id: `cef_${++n}`, loading: false })),
+  navigate: vi.fn(async () => ({})), setBounds: vi.fn(async (..._a: unknown[]) => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})),
   back: vi.fn(async () => ({})), forward: vi.fn(async () => ({})), reload: vi.fn(async () => ({})), stop: vi.fn(async () => ({})),
-  syncCookies: vi.fn(async () => ({})), adopt: vi.fn(async (_id?: string): Promise<any> => ({ adopted: false })),
+  syncCookies: vi.fn(async () => ({})), adopt: vi.fn(async (_id?: string): Promise<object> => ({ adopted: false })),
   setMuted: vi.fn(async (_id: string, muted: boolean) => ({ ok: true, muted })), setKeepAlive: vi.fn(async () => ({})),
   close: vi.fn(async () => ({})), zoom: vi.fn(async () => ({})), find: vi.fn(async () => ({ found: true })),
-  eval: vi.fn(async (_id: string, _s: string): Promise<any> => ({})),
-  capture: vi.fn(), list: vi.fn(async (): Promise<any> => ({ webviews: [] })),
+  eval: vi.fn(async (_id: string, _s: string): Promise<unknown> => ({})),
+  capture: vi.fn(), list: vi.fn(async (): Promise<object> => ({ webviews: [] })),
   frameAck: vi.fn(async () => ({})), input: vi.fn(async () => ({})),
-  onEvent: vi.fn((fn: any) => { evHandler = fn; return () => {}; }),
+  onEvent: vi.fn((fn: (e: unknown) => void) => { evHandler = fn; return () => {}; }),
 };
 
 vi.mock("./webview", () => ({ wv }));
@@ -52,15 +52,19 @@ import type { EngineInfo } from "./engines/model";
 
 const chr: EngineInfo = { id: "dev.mini.engine.chromium", family: "chromium", label: "Chromium", builtIn: false, installed: true, downloaded: true, available: true };
 const sys: EngineInfo = { id: "system", family: "webkit", label: "System", builtIn: true, installed: true, downloaded: true, available: true };
-const open = (id: string, url: string) => S.dispatch({ type: "open", id, url, now: Date.now() } as any);
+type Action = Parameters<typeof S.dispatch>[0];
+/** The page leases the view keeps under browser.owners, as the tests read them back. */
+type Owners = Record<string, { at: number } & Record<string, unknown>>;
+const open = (id: string, url: string) => S.dispatch({ type: "open", id, url, now: Date.now() } as Action);
 const tab = (id: string) => S.tabs.value.tabs.find((t) => t.id === id)!;
 
 let stop: (() => void)[] = [];
 beforeEach(async () => {
-  stop.forEach((s) => s()); stop = [];
+  for (const s of stop) s();
+  stop = [];
   await new Promise((r) => setTimeout(r, 120));
   store.clear(); n = 0; evHandler = null;
-  Object.values(wv).forEach((f) => (f as any).mockClear?.());
+  for (const f of Object.values(wv)) f.mockClear();
   wv.create.mockImplementation(async () => ({ id: `cef_${++n}`, loading: false }));
   wv.list.mockImplementation(async () => ({ webviews: [] }));
   wv.adopt.mockImplementation(async () => ({ adopted: false }));
@@ -69,7 +73,7 @@ beforeEach(async () => {
   R.engines.value = [sys, chr]; R.currentEngine.value = chr.id; R.siteRules.value = {}; R.alwaysRules.value = {};
   P.mode.value = "unknown"; P.visible.value = true; P.cover.value = false;
   const el = document.createElement("div");
-  (el as any).getBoundingClientRect = () => ({ left: 10, top: 40, width: 800, height: 600, right: 810, bottom: 640 });
+  el.getBoundingClientRect = () => ({ left: 10, top: 40, width: 800, height: 600, right: 810, bottom: 640 }) as DOMRect;
   P.setContainer(el);
   stop = P.startPageEffects();
 });
@@ -77,7 +81,7 @@ beforeEach(async () => {
 
 const settle = () => new Promise((r) => setTimeout(r, 30));
 const live = (id: string) => P.pages.value[id]?.wvId;
-const openBg = (id: string, url: string, title?: string) => S.dispatch({ type: "open", id, url, ...(title ? { title } : {}), activate: false, now: Date.now() } as any);
+const openBg = (id: string, url: string, title?: string) => S.dispatch({ type: "open", id, url, ...(title ? { title } : {}), activate: false, now: Date.now() } as Action);
 
 describe("background tabs are lazy", () => {
   it("opens a background tab (pop-up, middle-click) as a record with no engine page until it is first selected", async () => {
@@ -97,7 +101,7 @@ describe("background tabs are lazy", () => {
 
   it("restored non-active tabs create nothing at start", async () => {
     S.tabs.value = {
-      tabs: ["r1", "r2", "r3"].map((id) => ({ id, url: `https://${id}.example/`, title: id, createdAt: 1, lastActive: 1 })) as any,
+      tabs: ["r1", "r2", "r3"].map((id) => ({ id, url: `https://${id}.example/`, title: id, createdAt: 1, lastActive: 1 })) as unknown as typeof S.tabs.value.tabs,
       groups: [], activeId: "r1", rev: 1,
     };
     await vi.waitFor(() => expect(live("r1")).toBeTruthy());
@@ -138,7 +142,7 @@ describe("a reopened tab keeps its scroll only for the same address", () => {
     await openBg("gone", "https://gone.example/");
     P.restoreScrollOnLoad("gone", { x: 0, y: 900 });
     expect(P.perTabStateForTests().scrollRestore).toBe(1);
-    await S.dispatch({ type: "close", id: "gone" } as any);
+    await S.dispatch({ type: "close", id: "gone" } as Action);
     await settle();
     expect(P.perTabStateForTests().scrollRestore).toBe(0);
   });
@@ -147,7 +151,7 @@ describe("a reopened tab keeps its scroll only for the same address", () => {
 describe("closing tabs leaves no per-tab state behind", () => {
   it("returns every per-tab table to empty after many tabs open, wake, sleep, hide and close", async () => {
     const ids = Array.from({ length: 40 }, (_, i) => `t${i}`);
-    for (const id of ids) await S.dispatch({ type: "open", id, url: `https://${id}.example/`, activate: id === "t0", now: Date.now() } as any);
+    for (const id of ids) await S.dispatch({ type: "open", id, url: `https://${id}.example/`, activate: id === "t0", now: Date.now() } as Action);
     for (const id of ids.slice(0, 12)) {
       await S.dispatch({ type: "activate", id, now: Date.now() });
       await vi.waitFor(() => expect(live(id)).toBeTruthy());
@@ -159,7 +163,7 @@ describe("closing tabs leaves no per-tab state behind", () => {
     P.restoreScrollOnLoad("t30", { x: 0, y: 100 });
     for (const id of ids.slice(0, 12)) evHandler!({ type: "webview.event", id: live(id)!, event: "audible", audible: true });
     await settle();
-    for (const id of ids) await S.dispatch({ type: "close", id } as any);
+    for (const id of ids) await S.dispatch({ type: "close", id } as Action);
     await vi.waitFor(() => expect(Object.keys(P.pages.value)).toEqual([]));
     await vi.waitFor(() => {
       const state = P.perTabStateForTests();
@@ -200,13 +204,13 @@ describe("a window that comes back never re-makes a live tab", () => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(live("a")).toBeTruthy());
     const id = live("a")!;
-    await vi.waitFor(() => expect((store.get("browser.owners") as any)?.a?.at).toBeGreaterThan(0));
+    await vi.waitFor(() => expect((store.get("browser.owners") as Owners | undefined)?.a?.at).toBeGreaterThan(0));
     docState("hidden");
-    const stale = { ...(store.get("browser.owners") as any) };
+    const stale = { ...(store.get("browser.owners") as Owners) };
     stale.a = { ...stale.a, at: 1 };
     store.set("browser.owners", stale);
     docState("visible");
-    await vi.waitFor(() => expect((store.get("browser.owners") as any).a.at).toBeGreaterThan(1));
+    await vi.waitFor(() => expect((store.get("browser.owners") as Owners).a?.at).toBeGreaterThan(1));
     expect(live("a")).toBe(id);
     quiet();
   });
