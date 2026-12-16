@@ -65,6 +65,8 @@ export function runBinding(cmd: string): void {
  */
 export function shortcutKey(e: KeyboardEvent): "run" | "pass" | "default" {
   if (recordingChord.peek() || e.isComposing || e.defaultPrevented || isModifierKey(e)) return "default";
+  // AltGr types a character on many keyboards (Windows reports it as Ctrl+Alt): never a chord, so the character is typed.
+  if (e.getModifierState?.("AltGraph")) return "default";
   const chord = chordFromEvent(e, shortcutOs, capsIsHyper.peek() && capsDown.peek());
   const d = dispatchFor(chord, activeBindings.peek(), shortcutOs);
   if (d.kind === "run") {
