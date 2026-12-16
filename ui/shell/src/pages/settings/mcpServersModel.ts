@@ -79,6 +79,14 @@ export function splitArgs(line: string): string[] {
 }
 
 const PLAIN_SECRET = /(key|token|secret|password|auth)/i;
+/** The two spellings the host can resolve (mcp_client.rs): a whole value `vault:<item id>`, or `${vault:<item id>}` inside one. */
+const VAULT_REF = /^vault:[^\s<>${}]+$/;
+const VAULT_INLINE = /\$\{vault:[^\s<>${}]+\}/;
+export const isVaultRef = (v: string): boolean => VAULT_REF.test(v) || VAULT_INLINE.test(v);
+const secretProblem = (name: string, value: string): string =>
+  value.includes("vault:")
+    ? `${name} names no real Vault item. Pick your token from the list, or write vault: and the item's id.`
+    : `${name} looks like a secret. Save it in the Vault and write vault:<item id> instead.`;
 
 export function validateMcp(d: McpDraft, existing: string[], editing: boolean): Record<string, string> {
   const e: Record<string, string> = {};
@@ -91,8 +99,8 @@ export function validateMcp(d: McpDraft, existing: string[], editing: boolean): 
   }
   const env = parsePairs(d.env, "variable"); if (env.problem) e.env = env.problem;
   const hd = parsePairs(d.headers, "header"); if (hd.problem) e.headers = hd.problem;
-  if (!e.env) { const k = Object.entries(env.value).find(([n, v]) => PLAIN_SECRET.test(n) && v && !v.includes("vault:")); if (k) e.env = `${k[0]} looks like a secret. Save it in the Vault and write vault:<item id> instead.`; }
-  if (!e.headers) { const k = Object.entries(hd.value).find(([n, v]) => PLAIN_SECRET.test(n) && v && !v.includes("vault:")); if (k) e.headers = `${k[0]} looks like a secret. Save it in the Vault and write vault:<item id> instead.`; }
+  if (!e.env) { const k = Object.entries(env.value).find(([n, v]) => PLAIN_SECRET.test(n) && v && !isVaultRef(v)); if (k) e.env = secretProblem(k[0], k[1]); }
+  if (!e.headers) { const k = Object.entries(hd.value).find(([n, v]) => PLAIN_SECRET.test(n) && v && !isVaultRef(v)); if (k) e.headers = secretProblem(k[0], k[1]); }
   if (d.transport === "http" && d.wag) {
     if (!e.url && !httpsOnly(d.url)) e.url = "Agent IDs need an https address.";
     if (!httpsOnly(d.wagTokenUrl)) e.wagTokenUrl = "Enter the server's https token address.";
@@ -125,4 +133,90 @@ export function draftOfServer(s: McpServer): McpDraft {
     env: pairs(s.env ?? {}, "="), headers: pairs(s.headers ?? {}, ": "), sideEffect: s.sideEffect ?? "",
     wag: !!s.wag, wagTokenUrl: s.wag?.tokenUrl ?? "", wagAudience: s.wag?.audience ?? "", wagScope: s.wag?.scope ?? "", wagWorkspaces: s.wag?.workspaces ?? [],
   };
+}
+
+export type McpPresetId = "slack" | "figma";
+export interface McpPreset {
+  id: McpPresetId;
+  /** "Slack", "Figma". */
+  name: string;
+  /** One line on what the agent gets, and its honest limit. */
+  blurb: string;
+  /** Three to four plain steps, shown above the token picker. */
+  steps: string[];
+  command: string;
+  args: string[];
+  /** The environment name the server reads its token from. */
+  tokenEnv: string;
+  /** "Slack token", "Figma token". */
+  tokenLabel: string;
+  sideEffect: McpEffect;
+}
+
+/**
+ * Starting points for third-party servers (Settings > Tools for the agent > Add server). Each pins an exact version so a later
+ * release cannot change what runs after the person has said yes (consent is per command and arguments). Checked on npm on
+ * 2026-12-17: figma-developer-mcp 0.13.2 (`--stdio`, `FIGMA_API_KEY`) and slack-mcp-server 1.3.0 (`--transport stdio`,
+ * `SLACK_MCP_XOXP_TOKEN`). Both run through npx, so the person needs Node.js on this computer.
+ */
+export const MCP_PRESETS: readonly McpPreset[] = [
+  {
+    id: "slack", name: "Slack", tokenEnv: "SLACK_MCP_XOXP_TOKEN", tokenLabel: "Slack token", sideEffect: "external",
+    blurb: "Lets the agent read your Slack channels and messages. It cannot post unless you turn that on yourself.",
+    steps: [
+      "Create a Slack app for your workspace and copy its user token.",
+      "Save that token in the Vault.",
+      "Pick it below.",
+      "Needs Node.js on this computer. The first start downloads the server.",
+    ],
+    command: "npx", args: ["-y", "slack-mcp-server@1.3.0", "--transport", "stdio"],
+  },
+  {
+    id: "figma", name: "Figma", tokenEnv: "FIGMA_API_KEY", tokenLabel: "Figma token", sideEffect: "external",
+    blurb: "Lets the agent read a Figma file or frame when you give it the link. It does not search or change your designs.",
+    steps: [
+      "In Figma, open your account settings and create a personal access token that can read files.",
+      "Save that token in the Vault.",
+      "Pick it below.",
+      "Needs Node.js on this computer. The first start downloads the server.",
+    ],
+    command: "npx", args: ["-y", "figma-developer-mcp@0.13.2", "--stdio"],
+  },
+];
+
+/** A name for a preset's server that no other server has: `slack`, then `slack-2`, `slack-3`, all within 32 characters. */
+export function uniquePresetName(base: string, taken: readonly string[]): string {
+  if (!taken.includes(base)) return base;
+  for (let n = 2; ; n++) {
+    const name = `${base.slice(0, 32 - String(n).length - 1)}-${n}`;
+    if (!taken.includes(name)) return name;
+  }
+}
+
+/**
+ * The draft a preset starts from. The token is only ever a Vault reference, never a value: with no item picked yet the
+ * variable is named and left empty, and `presetProblems` stops the save.
+ */
+export function presetDraft(p: McpPreset, tokenItemId: string, taken: readonly string[]): McpDraft {
+  return {
+    ...emptyMcpDraft(), name: uniquePresetName(p.id, taken), transport: "stdio", command: p.command,
+    args: p.args.join(" "), sideEffect: p.sideEffect,
+    env: envWithToken(p, "", tokenItemId),
+  };
+}
+
+/** `env` with the preset's token line set to the picked Vault item (or emptied), every other line kept as the person wrote it. */
+export function envWithToken(p: McpPreset, env: string, tokenItemId: string): string {
+  const line = `${p.tokenEnv}=${tokenItemId ? `vault:${tokenItemId}` : ""}`;
+  const lines = env.split("\n").filter((l) => l.trim() !== "");
+  const at = lines.findIndex((l) => l.trim().startsWith(`${p.tokenEnv}=`));
+  if (at >= 0) lines[at] = line; else lines.unshift(line);
+  return lines.join("\n");
+}
+
+/** What a preset still needs before it can be saved. Not part of `validateMcp`, so editing a saved server is unaffected. */
+export function presetProblems(p: McpPreset, d: McpDraft): Record<string, string> {
+  const line = d.env.split("\n").map((l) => l.trim()).find((l) => l.startsWith(`${p.tokenEnv}=`));
+  const value = line ? line.slice(p.tokenEnv.length + 1).trim() : "";
+  return value ? {} : { token: `Pick the ${p.tokenLabel} from your Vault.` };
 }
