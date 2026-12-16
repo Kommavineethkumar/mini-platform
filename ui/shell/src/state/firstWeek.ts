@@ -67,6 +67,8 @@ export function noteBookmarksMoved(): void {
 /** Open the page of the step, and close the bar. */
 export function doWeekStep(id: WeekStepId): void {
   paletteOpen.value = false;
+  // The person is off to connect a model: the next look at the host must be a fresh one, not the minute-old "none".
+  if (id === "model") modelCheck = null;
   openOnStage(() => { if (id === "import") openCore("moving"); else openCore("settings", "models"); });
 }
 

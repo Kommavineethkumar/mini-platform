@@ -137,4 +137,17 @@ describe("the first week in the bar", () => {
     await refreshWeek();
     for (const c of firstWeekPaletteCommands()) expect(`${c.title} ${c.sub}`).not.toMatch(/firstWeek|dev\.mini|labs\./);
   });
+
+  it("looks at the host again after the person went to connect a model, not at the minute-old answer", async () => {
+    ready = false;
+    model([]);
+    wire();
+    await refreshWeek();
+    expect(theWeekStep.value).toBe("model");
+    doWeekStep("model");
+    model([{ id: "p", kind: "ollama", models: [] }]);
+    await refreshWeek();
+    expect(theWeekStep.value).toBeNull();
+    expect(weekMemory.value.done).toContain("model");
+  });
 });
