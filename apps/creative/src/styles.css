@@ -20,6 +20,18 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .heading { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .creative-app .heading h1 { font-size: var(--fs-lead); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .creative-app .heading .muted { font-size: var(--fs-sm); }
+/* The title, renamed in place by people who can write; a quiet word beside it only while a change saves or failed. */
+.creative-app .title-line { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; }
+.creative-app .title-line h1 { min-width: 0; }
+.creative-app .title-button { max-width: 100%; padding: 0 var(--sp-05); margin: 0 calc(-1 * var(--sp-05)); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background-color var(--dur-fast) var(--ease); }
+.creative-app .title-button:hover { background: var(--sel); }
+.creative-app .title-button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.creative-app .title-edit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; }
+.creative-app .title-input { min-width: 12em; max-width: 32em; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+.creative-app .title-changed { flex-basis: 100%; font-size: var(--fs-sm); color: var(--danger-ink); }
+.creative-app .save-word:empty { display: none; }
+.creative-app .save-state { flex: none; font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; animation: creative-fade 150ms var(--ease, ease-out) both; }
+.creative-app .save-state[data-state="failed"], .creative-app .save-state[data-state="offline"] { color: var(--warn-ink); }
 .creative-app .kind-item { display: inline-flex; align-items: center; gap: 5px; }
 /* Raised hands, in words, beside the people in the header. */
 .creative-app .hands-up { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); padding: 1px var(--sp-15); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); color: var(--ink); font-size: var(--fs-sm); white-space: nowrap; }
@@ -250,6 +262,15 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .vote-n > .tick-up { animation: creative-tick-up 160ms var(--ease, ease-out); }
 .creative-app .vote-n > .tick-down { animation: creative-tick-down 160ms var(--ease, ease-out); }
 .creative-app .landed-mark { animation: creative-in 200ms var(--ease, ease-out) both; }
+/* Opening a session from the list slides it in from the side; going back slides a still copy of it out (slide.ts). */
+@keyframes creative-slide-in { from { opacity: 0; transform: translateX(calc(24px * var(--creative-slide-dir, 1))); } to { opacity: 1; transform: none; } }
+@keyframes creative-slide-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(calc(24px * var(--creative-slide-dir, 1))); } }
+.creative-app.session.slide-in { animation: creative-slide-in 180ms var(--ease, ease-out) both; }
+.creative-app.session.slide-out { animation: creative-slide-out 180ms var(--ease-exit, ease-in) both; }
+:dir(rtl) .creative-app.session.slide-in, :dir(rtl) .creative-app.session.slide-out { --creative-slide-dir: -1; }
+@media (prefers-reduced-motion: reduce) { .creative-app.session.slide-in, .creative-app .save-state { animation: none; } .creative-app.session.slide-out { display: none; } }
+:root[data-motion="reduced"] .creative-app.session.slide-in, :root[data-motion="reduced"] .creative-app .save-state { animation: none; }
+:root[data-motion="reduced"] .creative-app.session.slide-out { display: none; }
 /* The one slow loop: a live session's dot breathes out a soft ring, every two and a half seconds. */
 @keyframes creative-live { 0% { opacity: .5; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(2.6); } }
 .creative-app .live-dot::after { animation: creative-live 2500ms var(--ease, ease-out) infinite; }

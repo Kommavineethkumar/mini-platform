@@ -18,6 +18,7 @@ import {
 import { copyText, explain, ME, sessionPeople, useRoom, type Room } from "./rooms";
 import { HandsUp, ReactionFloat } from "./liveSignals";
 import { CardField, PASTE_CARDS, pastedCards } from "./CardField";
+import { SessionTitle, useSaveState } from "./SessionTitle";
 
 type Order = "written" | "votes";
 const ORDERS: { value: Order; label: string }[] = [{ value: "written", label: "Oldest first" }, { value: "votes", label: "Most votes first" }];
@@ -622,9 +623,21 @@ function RecapPanel({ recap, canCopy, onCopy }: { recap: Recap; canCopy: boolean
   );
 }
 
-export function Session({ opening, onBack }: { opening: Opening; onBack: () => void }) {
+interface SessionProps {
+  opening: Opening;
+  onBack: () => void;
+  /** Renames the session in the list; absent where the person cannot write. `base` is the title the edit started from. */
+  rename?: (title: string, base: string) => Promise<unknown>;
+  /** Opened from the list: the screen slides in from the side. */
+  enter?: boolean;
+}
+
+export function Session({ opening, onBack, rename, enter = false }: SessionProps) {
   const { room, error } = useRoom<Item>(roomOf(opening.session), validItem);
   const rs = useCollabRoom<Item, unknown>(room);
+  // The word beside the title follows this person's writes, and the room's own status while offline.
+  const waiting = rs.status === "offline" && rs.entries.some((e) => (e as { pending?: boolean }).pending === true);
+  const { state: saveState, track } = useSaveState(rs.status === "offline", waiting);
   const peers = useMemo(() => sessionPeople(rs.peers), [rs.peers]);
   const [live, setLive] = useState<LiveSession | null>(null);
   const [, repaintSpotlight] = useState(0);
@@ -723,6 +736,8 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
   }, [board, ready, me.id]);
 
   const failed = useCallback((what: string) => (e: unknown) => setNotice({ text: `${what}: ${explain(e)}`, tone: "error" }), []);
+  const renameTo = useMemo(() => rename && ((title: string, base: string) => track(rename(title, base))), [rename, track]);
+  const renameFailed = useCallback((e: unknown) => failed("The title was not changed")(e), [failed]);
   const host = useCallback((p: Promise<{ ok: true } | { ok: false; reason: string }> | undefined) => {
     void p?.then((r) => { if (!r.ok) setNotice({ text: liveRefusalText(r.reason), tone: "error" }); });
   }, []);
@@ -741,11 +756,11 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
   const patchCard = useCallback((c: CardView, change: Partial<Pick<Card, "lane" | "text">>, failure: string) => {
     const r = ctxRef.current.room;
     if (!r) return;
-    void r.patch(c.id, change, c.card).catch(failed(failure)).finally(() => {
+    void track(r.patch(c.id, change, c.card)).catch(failed(failure)).finally(() => {
       // An unchanged merge receipt clears pending without emitting a card change.
       if (ctxRef.current.room === r && ctxRef.current.spot === c.id) repaintSpotlight(n => n + 1);
     });
-  }, [failed]);
+  }, [failed, track]);
 
   // A vote pressed with V is read out once the board shows it: the card keeps focus, so its button's label is not.
   const sayVote = useRef<{ id: string; mine: boolean } | null>(null);
@@ -766,10 +781,10 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
       const { room: r, entries, me: self } = ctxRef.current;
       if (!r) return;
       sayVote.current = say ? { id: c.id, mine: c.mine } : null;
-      if (!c.mine) { r.update(voteId(c.id, self.id), { t: "vote", card: c.id, by: self, at: Date.now() }).catch(failed("Your vote was not counted")); return; }
+      if (!c.mine) { track(r.update(voteId(c.id, self.id), { t: "vote", card: c.id, by: self, at: Date.now() })).catch(failed("Your vote was not counted")); return; }
       // Every vote of mine for the card, in case another client stored one under a different id.
       const mine = entries.filter((e) => e.value.t === "vote" && e.value.card === c.id && e.value.by.id === self.id);
-      r.batch(mine.map((e) => ({ op: "del" as const, id: e.id }))).catch(failed("Your vote could not be taken back"));
+      track(r.batch(mine.map((e) => ({ op: "del" as const, id: e.id })))).catch(failed("Your vote could not be taken back"));
     },
     move(c, lane) {
       if (lane === c.card.lane) return;
@@ -781,14 +796,14 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
       const { room: r, entries, spot: sp, canShow: cs, live: lv } = ctxRef.current;
       if (!r) return;
       if (sp === c.id && cs) host(lv?.spotlight(null));
-      r.batch(removalOf(entries, c.id)).catch(failed("The card was not deleted"));
+      track(r.batch(removalOf(entries, c.id))).catch(failed("The card was not deleted"));
     },
     show(id) { host(ctxRef.current.live?.spotlight(id)); },
     look(id) {
       // The live session deduplicates focus and clears it on stop; an idle gesture does not publish.
       ctxRef.current.live?.lookAt(id);
     },
-  }), [failed, host, patchCard]);
+  }), [failed, host, patchCard, track]);
 
   // Dragging a card to another lane: the drop goes through act.move, as the menu's "Move to" does. Escape puts it back.
   const [dragging, setDragging] = useState<Dragging | null>(null);
@@ -831,7 +846,7 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
     if (!r) return;
     const epoch = addEpoch.current, scope = r.scope.key, id = crypto.randomUUID();
     const card: Card = { t: "card", text, lane, by: self, at: Date.now() };
-    void r.update(id, card).catch((e: unknown) => {
+    void track(r.update(id, card)).catch((e: unknown) => {
       if (addEpoch.current !== epoch || ctxRef.current.room !== r || ctxRef.current.session !== session ||
         ctxRef.current.me.id !== self.id || r.readOnly || !r.capabilities.canRead ||
         (r.status !== "live" && r.status !== "offline") || mini.collab.scope().key !== scope) return;
@@ -845,7 +860,7 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
         : "Could not confirm this card was added. Check the board before adding it again.";
       setDrafts(previous => [...previous, { id, text, reason }]);
     });
-  }, []);
+  }, [track]);
   const draft = drafts[0];
 
   // The menu's Copy summary and the recap's Copy as text copy the same outline. Says whether it got to the clipboard,
@@ -906,11 +921,11 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
   }, [cards]);
 
   return (
-    <main class={`creative-app session ${kind}`}>
+    <main class={`creative-app session ${kind}${enter ? " slide-in" : ""}`}>
       <header class="bar">
         <IconButton icon="left" label="All sessions" onClick={onBack} />
         <div class="heading">
-          <h1>{opening.title}</h1>
+          <SessionTitle title={opening.title} rename={rs.readOnly ? undefined : renameTo} onError={renameFailed} save={room ? saveState : null} />
           <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && <span class="tally"> · {tallyOf(board)}</span>}</p>
         </div>
         <span class="grow" />

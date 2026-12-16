@@ -204,7 +204,7 @@ it("eases the field's height only with full motion", async () => {
   const { resolve } = await import("node:path");
   const css = readFileSync(resolve(__dirname, "../src/styles.css"), "utf8");
   expect(css).toMatch(/\.card-input \{[^}]*transition: height var\(--dur-fast\) var\(--ease\)/);
-  const reduced = css.split("\n").find((l) => l.startsWith("@media (prefers-reduced-motion: reduce)")) ?? "";
+  const reduced = css.split("\n").filter((l) => l.startsWith("@media (prefers-reduced-motion: reduce)")).join("\n");
   expect(reduced).toMatch(/\.creative-app \.card-input \{ transition: none; \}/);
   expect(css).toContain(':root[data-motion="reduced"] .creative-app .card-input { transition: none; }');
 });
