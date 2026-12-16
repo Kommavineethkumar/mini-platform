@@ -935,7 +935,7 @@ describe("StartPage", () => {
     };
     await choose('{"hello":"world"}', "notes.json");
     await flush();
-    expect(q(".imp-status")!.textContent).toBe("No bookmarks found in that file");
+    expect(q(".imp-status")?.textContent).toBe("No bookmarks found in that file");
     const chrome = JSON.stringify({ roots: { bookmark_bar: { type: "folder", name: "Bookmarks bar", children: [
       { type: "url", name: "Chrome one", url: "https://chrome-one.example/" },
       { type: "folder", name: "Trips", children: [{ type: "url", name: "Chrome two", url: "https://chrome-two.example/" }] },

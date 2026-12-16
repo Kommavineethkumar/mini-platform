@@ -35,10 +35,10 @@ describe("parseBookmarkJson: Chrome", () => {
     expect(imp.items.map((i) => i.url)).toEqual(["https://kept.example/", "https://read.example/a", "https://loose.example/", "https://phone.example/"]);
     expect(imp.items.map((i) => i.folder)).toEqual([null, "Reading", null, null]);
     expect(imp.folders).toEqual(["Reading"]);
-    expect(imp.items[1]!.path).toEqual(["Bookmarks bar", "Reading"]);
+    expect(imp.items[1]?.path).toEqual(["Bookmarks bar", "Reading"]);
   });
   it("converts the added date from Chrome's 1601 microseconds", () => {
-    expect(imp.items[0]!.addedAt).toBe(1700000000000);
+    expect(imp.items[0]?.addedAt).toBe(1700000000000);
   });
   it("skips unsafe addresses and duplicates, and counts them", () => {
     const r = parseBookmarkJson(chrome({ bookmark_bar: folder("Bookmarks bar", [
@@ -54,27 +54,27 @@ describe("parseBookmarkJson: Chrome", () => {
     expect(r.skipped.duplicate).toBe(1);
   });
   it("caps at the limit and counts the rest", () => {
-    const many = Array.from({ length: IMPORT_MAX + 5 }, (_, i) => url("n" + i, `https://e${i}.example/`));
+    const many = Array.from({ length: IMPORT_MAX + 5 }, (_, i) => url(`n${i}`, `https://e${i}.example/`));
     const r = parseBookmarkJson(chrome({ bookmark_bar: folder("Bookmarks bar", many) }));
     expect(r.items).toHaveLength(IMPORT_MAX);
     expect(r.skipped.overCap).toBe(5);
   });
   it("falls back to the host for an empty title and clips and cleans long ones", () => {
-    const r = parseBookmarkJson(chrome({ bookmark_bar: folder("Bookmarks bar", [url("", "https://host.example/x"), url("<b>Bold</b>\n" + "x".repeat(400), "https://long.example/")]) }));
-    expect(r.items[0]!.title).toBe("host.example");
-    expect(r.items[1]!.title.startsWith("Bold x")).toBe(true);
-    expect(r.items[1]!.title.length).toBe(300);
+    const r = parseBookmarkJson(chrome({ bookmark_bar: folder("Bookmarks bar", [url("", "https://host.example/x"), url(`<b>Bold</b>\n${"x".repeat(400)}`, "https://long.example/")]) }));
+    expect(r.items[0]?.title).toBe("host.example");
+    expect(r.items[1]?.title.startsWith("Bold x")).toBe(true);
+    expect(r.items[1]?.title.length).toBe(300);
   });
   it("ignores a date it cannot read", () => {
     const r = parseBookmarkJson(chrome({ bookmark_bar: folder("Bookmarks bar", [url("a", "https://a.example/", { date_added: "soon" })]) }));
     expect(r.items[0]).not.toHaveProperty("addedAt");
   });
   it("accepts a leading byte-order mark", () => {
-    expect(parseBookmarkJson("﻿" + CHROME).recognized).toBe(true);
+    expect(parseBookmarkJson(`\uFEFF${CHROME}`).recognized).toBe(true);
   });
   it("stops at a depth of 64 folders without failing", () => {
     let node: unknown = folder("deep", [url("bottom", "https://bottom.example/")]);
-    for (let i = 0; i < 200; i++) node = folder("f" + i, [node]);
+    for (let i = 0; i < 200; i++) node = folder(`f${i}`, [node]);
     const r = parseBookmarkJson(chrome({ bookmark_bar: node, other: folder("Other bookmarks", [url("ok", "https://ok.example/")]) }));
     expect(r.items.map((i) => i.url)).toEqual(["https://ok.example/"]);
   });
@@ -91,11 +91,11 @@ describe("parseBookmarkJson: Firefox", () => {
   it("reads the menu, toolbar and unfiled folders, skipping separators and the tag folder", () => {
     expect(imp.items.map((i) => i.url)).toEqual(["https://menu.example/", "https://daily.example/", "https://unfiled.example/"]);
     expect(imp.items.map((i) => i.folder)).toEqual([null, "News", null]);
-    expect(imp.items[1]!.path).toEqual(["Bookmarks Toolbar", "News"]);
+    expect(imp.items[1]?.path).toEqual(["Bookmarks Toolbar", "News"]);
     expect(imp.skipped.duplicate).toBe(0);
   });
   it("converts the added date from microseconds", () => {
-    expect(imp.items[0]!.addedAt).toBe(1700000000000);
+    expect(imp.items[0]?.addedAt).toBe(1700000000000);
   });
   it("counts a place: query as an unsafe address", () => {
     const r = parseBookmarkJson(JSON.stringify({ root: "placesRoot", children: [box("toolbarFolder", "Bookmarks Toolbar", [place("Recent", "place:sort=14"), place("Ok", "https://ok.example/")])] }));
@@ -120,11 +120,11 @@ describe("parseBookmarkFile", () => {
   const HTML = `<DL><p><DT><H3>Reading</H3><DL><p><DT><A HREF="https://h.example/">Html one</A></DL><p></DL><p>`;
   it("reads JSON by its content", () => {
     expect(parseBookmarkFile(CHROME).items).toHaveLength(4);
-    expect(parseBookmarkFile("﻿  " + FIREFOX).items).toHaveLength(3);
+    expect(parseBookmarkFile(`\uFEFF  ${FIREFOX}`).items).toHaveLength(3);
   });
   it("reads HTML as before, identically to the HTML reader", () => {
     expect(parseBookmarkFile(HTML)).toEqual(parseBookmarkHtml(HTML));
-    expect(parseBookmarkFile(HTML).items[0]!.folder).toBe("Reading");
+    expect(parseBookmarkFile(HTML).items[0]?.folder).toBe("Reading");
   });
   it("gives JSON that is neither shape a not-recognised result, never an error", () => {
     expect(parseBookmarkFile('{"a":1}').recognized).toBe(false);

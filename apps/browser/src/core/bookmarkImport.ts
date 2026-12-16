@@ -97,7 +97,7 @@ function collector(opts: { existing?: Iterable<string>; max?: number }) {
       items.push({
         url,
         title: title || hostOf(url) || url,
-        folder: folder ? folders.find((f) => f.toLowerCase() === folder.toLowerCase())! : null,
+        folder: folder ? (folders.find((f) => f.toLowerCase() === folder.toLowerCase()) ?? folder) : null,
         path,
         ...(addedAt !== undefined && Number.isFinite(addedAt) && addedAt > 0 ? { addedAt } : {}),
       });
@@ -178,7 +178,7 @@ function walkTree(root: unknown[], kind: "chrome" | "firefox", out: ReturnType<t
   const pathFor = () => stack.map((f) => f.name || UNTITLED);
   const folderFor = (): string | null => {
     let i = 0;
-    while (i < stack.length && stack[i]!.container) i++;
+    while (i < stack.length && stack[i]?.container) i++;
     return stack[i]?.name || null;
   };
   const visit = (node: unknown, top: boolean): void => {
