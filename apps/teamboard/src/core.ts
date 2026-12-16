@@ -71,6 +71,10 @@ export interface Task extends TaskAssignee {
   assignedBy?: Address | null;
   /** The task a lead bot split this one from. */
   parentId?: string | null;
+  /** A personal board's task only: how it repeats (src/repeat.ts). Finishing it adds the next one and takes the rule off this one. */
+  repeat?: import("./repeat").TaskRepeat | null;
+  /** Only in the answer to the change that finished a repeating task, never stored: the next task that change added. */
+  repeatNext?: Task;
 }
 export type WorkState = "queued" | "claimed" | "running" | "waiting_owner" | "done" | "failed";
 /** `error`: why it failed or waits, as the portal says it to every board reader (a fixed message for `errorCode` or `wait`). */
@@ -423,6 +427,8 @@ export interface SlimTask {
   comments: number;
   createdBy: string;
   updatedAt: number;
+  /** How a personal board's task repeats (daily, weekly, monthly, yearly); left out when it does not. */
+  repeat?: string;
 }
 
 /** A task as the list action returns it: a person's name, a bot's address, `agent:<name>` for a free-text agent. */
@@ -441,6 +447,8 @@ export function slimTask(t: Task, columns: Column[], notesMax = 600, defs: Field
     updatedAt: t.updatedAt,
   };
   if (t.notes) out.notes = t.notes.length > notesMax ? `${t.notes.slice(0, notesMax)}…` : t.notes;
+  const rule = t.repeat?.every;
+  if (typeof rule === "string" && t.repeat?.anchor) out.repeat = rule;
   return out;
 }
 
