@@ -221,6 +221,24 @@ test("a build repairs a stale icon.svg and --brand repairs the Mini document", (
   assert.equal(run(root, "--check").status, 0);
 });
 
+test("the pack's lists import every icon and layer by name, and a stale list fails --check", () => {
+  const { files } = build(appRoot());
+  assert.match(files[`${PACK_DIR}/icons.ts`], /import f0 from "\.\/dev\.example\.demo\/icon\.svg\?raw";\n[\s\S]*"dev\.example\.demo": f0,/);
+  assert.match(
+    files[`${PACK_DIR}/layers.ts`],
+    /import f0 from "\.\/dev\.example\.demo\/1-back\.svg\?raw";\nimport f1 from "\.\/dev\.example\.demo\/2-body\.svg\?raw";\n[\s\S]*"dev\.example\.demo": \[f0, f1\],/,
+  );
+
+  const root = repoCopy();
+  const list = join(root, PACK_DIR, "layers.ts");
+  writeFileSync(list, readFileSync(list, "utf8").replace(/^import f0 .*\n/m, ""));
+  const result = run(root, "--check");
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /jelly\/layers\.ts: is not what its layers produce/);
+  assert.equal(run(root).status, 0);
+  assert.equal(readFileSync(list, "utf8"), readFileSync(join(REPO, PACK_DIR, "layers.ts"), "utf8"));
+});
+
 test("--ramp prints four tones and rejects a bad hue", () => {
   const ok = run(REPO, "--ramp", "250");
   assert.equal(ok.status, 0);

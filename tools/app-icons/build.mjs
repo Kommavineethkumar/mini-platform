@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Owns the Jelly icon files: flattens each icon's layers into its `icon.svg`, checks the layer rules, writes the
-// Mini mark's brand files, and prints the tones for a hue.
+// Owns the Jelly icon files: flattens each icon's layers into its `icon.svg`, lists the pack's files for the shell,
+// checks the layer rules, writes the Mini mark's brand files, and prints the tones for a hue.
 //
-//   node tools/app-icons/build.mjs            rewrite every icon.svg from its layers
+//   node tools/app-icons/build.mjs            rewrite every icon.svg from its layers, and the pack's two lists
 //   node tools/app-icons/build.mjs --check    write nothing; exit 1 naming each file and rule that fails
 //   node tools/app-icons/build.mjs --brand    write the Mini mark's brand files from its layers: assets/brand/Mini.icon/,
 //                                             the brand SVGs, the About page's two SVGs, and (on a Mac with Icon
@@ -14,7 +14,9 @@
 //   --root DIR                                work on another copy of the repository (the tests do)
 //
 // Layers live in ui/shell/src/iconPacks/jelly/<app id>/ (apps) and assets/brand/mini/ (the Mini mark).
-// Nothing here writes under apps/.
+// Beside the app folders sit icons.ts and layers.ts: every file of the pack as a plain import, which is how the shell
+// reaches them. They are written here because a bundler has to be told each file by name (only Vite can be handed a
+// pattern, and Mini is also built with esbuild). Nothing here writes under apps/.
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,19 +47,62 @@ export function sources(root) {
   return [...apps, ...mark];
 }
 
+const LIST_HEAD = [
+  "// Written by `node tools/app-icons/build.mjs` from the folders beside this file; `--check` fails when it is stale.",
+  "// Do not edit it by hand.",
+  '/// <reference types="vite/client" />',
+];
+
+/** A module that imports `files` (each `{ id, file }`, a path under the pack) as text and exports them by app id. */
+function listModule(about, name, type, files, value) {
+  const names = new Map(files.map((entry, i) => [entry, `f${i}`]));
+  const ids = [...new Set(files.map((entry) => entry.id))];
+  return [
+    ...LIST_HEAD,
+    ...files.map((entry) => `import ${names.get(entry)} from "./${entry.id}/${entry.file}?raw";`),
+    "",
+    `/** ${about} */`,
+    `export const ${name}: Readonly<Record<string, ${type}>> = {`,
+    ...ids.map((id) => `  ${JSON.stringify(id)}: ${value(files.filter((entry) => entry.id === id).map((entry) => names.get(entry)))},`),
+    "};",
+    "",
+  ].join("\n");
+}
+
+/** The pack's two lists, by repo-relative path: each app's icon, and each app's layers, back first. */
+function packLists(apps) {
+  const icons = apps.map(({ id }) => ({ id, file: "icon.svg" }));
+  const layers = apps.flatMap(({ id, layers }) => layers.map(({ file }) => ({ id, file })));
+  return {
+    [`${PACK_DIR}/icons.ts`]: listModule("Each app's icon in this pack, as SVG text, by app id.", "ICONS", "string", icons, ([icon]) => icon),
+    [`${PACK_DIR}/layers.ts`]: listModule(
+      "Each app's icon in this pack cut into layers, back first, as SVG text, by app id.",
+      "LAYERS",
+      "readonly string[]",
+      layers,
+      (ofApp) => `[${ofApp.join(", ")}]`,
+    ),
+  };
+}
+
 /**
  * Checks every folder of layers and flattens the clean ones.
- * Returns the problems found and the `icon.svg` each clean folder should hold, by repo-relative path.
+ * Returns the problems found and what each generated file should hold, by repo-relative path: the `icon.svg` of every
+ * clean folder, and the pack's lists of its clean apps.
  */
 export function build(root) {
   const problems = [];
   const files = {};
+  const apps = [];
   for (const { dir, rules } of sources(root)) {
     const layers = readLayers(join(root, dir));
     const found = checkLayers(dir, layers, rules);
     problems.push(...found);
-    if (!found.length) files[`${dir}/icon.svg`] = flatten(layers);
+    if (found.length) continue;
+    files[`${dir}/icon.svg`] = flatten(layers);
+    if (dir.startsWith(`${PACK_DIR}/`)) apps.push({ id: dir.slice(PACK_DIR.length + 1), layers });
   }
+  if (apps.length) Object.assign(files, packLists(apps));
   return { problems, files };
 }
 
@@ -198,7 +243,7 @@ function main(argv) {
     return 0;
   }
 
-  console.log(`icon.svg: ${write(root, files)} of ${Object.keys(files).length} written.`);
+  console.log(`Icon files: ${write(root, files)} of ${Object.keys(files).length} written.`);
   return 0;
 }
 

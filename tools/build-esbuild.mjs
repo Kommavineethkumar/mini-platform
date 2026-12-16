@@ -149,7 +149,7 @@ async function renderShellBootPacks(shellDir) {
       {
         name: "mini-boot-packs-ignore-assets",
         setup(build) {
-          build.onResolve({ filter: /\.(?:css|woff2?|png|jpe?g|webp|avif)$/ }, (args) => ({
+          build.onResolve({ filter: /\.(?:css|woff2?|png|jpe?g|webp|avif|svg\?raw)$/ }, (args) => ({
             path: args.path,
             namespace: "empty-asset",
           }));
