@@ -18,7 +18,7 @@ import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner,
 import { api, type ShellApp } from "../api/client";
 import { sidePanelOf } from "../state/layout";
 import {
-  activeLabel, badges, sidebarFocused, closeRuntimeWindow, contexts, isRuntimeWindow, dragging, focusView, focused, island, islands, layout, openCore,
+  activeLabel, activeWorkspaceId, badges, sidebarFocused, closeRuntimeWindow, contexts, isRuntimeWindow, dragging, focusView, focused, island, islands, layout, openCore,
   paletteOpen, phoneMode, SIDEBAR_WIDTH_DEFAULT, setSidebarCollapsed, sidebarHidden, sidebarMode, sidebarResizing, sidebarSheet, sidebarTint, sidebarWidth, slotsOf, toggleAgentPanel as toAgent, winH,
 } from "../state/store";
 import { appSlots, categoryIcon, launcher, launcherApps, launcherOpen, openLauncher, wireLauncher } from "../state/launcher";
@@ -53,6 +53,8 @@ import { currentLanes } from "../state/lanesStore";
 import { askingOf } from "../state/askPulse";
 import { keyFor } from "../state/shortcuts";
 import { RailLanes } from "./sidebar/Lanes";
+import { CurrentTabChip } from "./sidebar/CurrentTabChip";
+import { useNewTabReveal } from "./sidebar/useNewTabReveal";
 import { EntryIcon, onListKey, tileLabel } from "./sidebar/rows";
 import { sidebarCommand } from "./sidebar/commands";
 import { useAttentionHold } from "./sidebar/attentionHold";
@@ -320,6 +322,8 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const previousFocus = useRef(document.activeElement as HTMLElement | null);
   // The list is cut by the widgets below it: the row at a cut edge fades, so the list reads as longer than it shows.
   const listRef = useRef<HTMLElement>(null);
+  // A tab that opens in the background scrolls into view; what the list shows (workspace, window scope, tab scope) re-takes the baseline.
+  useNewTabReveal(listRef, `${activeWorkspaceId.value}\n${scopeKey}\n${tabScope ?? ""}`);
   useScrollEdges(listRef, entries.value.length);
   // What needs you, first (lab): the order holds while the pointer, the focus or a drag is on the list, whichever layout draws it.
   useAttentionHold(listRef);
@@ -515,9 +519,12 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
 
       {!rail && !tabScope && <PinnedLayouts />}
 
-      <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} onKeyDown={!rail && ARROW_LISTS.has(lay) ? onListKey : undefined} aria-label={lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Stacks" : "Tabs and items"}>
-        {rail ? (railLanes ? <RailLanes button={railBtn} rest={railTabs} /> : railTabs.map(railBtn)) : lay === "thread" ? <ThreadList key={tabScope} onMenu={onMenu} tabScope={tabScope} search={tabSearch} /> : lay === "rooms" ? <RoomsList onMenu={onMenu} /> : lay === "journal" ? <JournalList /> : lay === "tape" ? <TapeList /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
-      </nav>
+      <div class="sb-listwrap">
+        <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} onKeyDown={!rail && ARROW_LISTS.has(lay) ? onListKey : undefined} aria-label={lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Stacks" : "Tabs and items"}>
+          {rail ? (railLanes ? <RailLanes button={railBtn} rest={railTabs} /> : railTabs.map(railBtn)) : lay === "thread" ? <ThreadList key={tabScope} onMenu={onMenu} tabScope={tabScope} search={tabSearch} /> : lay === "rooms" ? <RoomsList onMenu={onMenu} /> : lay === "journal" ? <JournalList /> : lay === "tape" ? <TapeList /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
+        </nav>
+        <CurrentTabChip list={listRef} rail={rail} />
+      </div>
 
       {tabScope && tabDrag.value ? (
         <RovingStrip count={row.shown.length} class="sb-apps" label="Apps">
