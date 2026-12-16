@@ -239,7 +239,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .creative-reconnect[data-shown="true"] { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .creative-app .creative-reconnect { transition: none; animation: none; } }
 :root[data-motion="reduced"] .creative-app .creative-reconnect { transition: none; animation: none; }
-.creative-app .work.with-people { grid-template-columns: minmax(0, 1fr) 240px; }
+.creative-app .work.with-people { grid-template-columns: minmax(0, 1fr) 288px; }
 .creative-app .lanes { position: relative; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); }
 /* Someone's reaction, near the bottom of the board: the mark rises a little and fades. It sits in the board's bottom
    margin, over the add fields at most and never over a card, and it takes no presses. Under reduced motion a still
@@ -375,6 +375,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .vote-n > span { display: inline-block; }
 
 .creative-app .people { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
+/* Long names take a second line before they are cut, and a "Make host" that wraps under a raised hand keeps to the row's end. */
+.creative-app .people .live-person-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: break-word; }
+.creative-app .people .live-people > li > button:last-child { margin-inline-start: auto; }
 
 /* The recap: folded under the board, one quiet row until it is opened. It never takes the board's place: open, it
    keeps to a share of the height and scrolls on its own. */

@@ -1155,6 +1155,22 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   const [order, setOrder] = useState<Order>("written");
   // The person's own choice; until they make one, people show while the session runs or someone else is here.
   const [people, setPeople] = useState<boolean | null>(null);
+  // "+N" and the raised-hands count show the list and take the keyboard to it (it can be below the board on a phone);
+  // Escape in the list hands the keyboard back to what opened it.
+  const peopleList = useRef<HTMLElement>(null);
+  const peopleFrom = useRef<HTMLElement | null>(null);
+  const [peopleAsked, setPeopleAsked] = useState(0);
+  const showPeopleList = useCallback(() => {
+    peopleFrom.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setPeople(true);
+    setPeopleAsked((n) => n + 1);
+  }, []);
+  useEffect(() => {
+    const list = peopleList.current;
+    if (!peopleAsked || !list) return;
+    list.scrollIntoView({ block: "nearest" });
+    list.focus({ preventScroll: true });
+  }, [peopleAsked]);
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   // Doorway (Labs): Creative's own `labsDoorway` setting, followed live; off, people come and go as before.
@@ -1610,7 +1626,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
           <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && <span class="tally"> · {tallyOf(board)}</span>}</p>
         </div>
         <span class="grow" />
-        {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={() => setPeople(true)} /> : <PeopleHere peers={peers} onOverflow={() => setPeople(true)} />)}
+        {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={showPeopleList} /> : <PeopleHere peers={peers} onOverflow={showPeopleList} />)}
         {room && live && <HandsUp live={live} />}
         {room && <CollabStatusPill scope={room.scope} peers={peers} status={rs.status} compact />}
         {room && hasMenu && <IconButton icon="more" label="More" haspopup="menu" expanded={menu !== null} onClick={(e) => setMenu(menu ? null : menuAt(e))} />}
@@ -1649,7 +1665,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
 
       {live && (
         <>
-          <LiveHeader live={live} opening={opening} onPeople={() => setPeople(true)} onStart={start} />
+          <LiveHeader live={live} opening={opening} onPeople={showPeopleList} onStart={start} />
           {/* One stage for as long as a card is on screen: another card cross-fades into it (see Stage). */}
           {/* The slot opens to the stage's height as it arrives, and closes under the picture of it as it leaves, so the
               board below glides rather than jumps. */}
@@ -1698,7 +1714,8 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
             {live && <ReactionFloat live={live} />}
           </div>
           {showPeople && live && (
-            <aside class="people" aria-label="People">
+            <aside ref={peopleList} class="people" aria-label="People" tabIndex={-1}
+              onKeyDown={(e) => { const from = peopleFrom.current; if (e.key === "Escape" && !e.defaultPrevented && from?.isConnected) { e.preventDefault(); peopleFrom.current = null; from.focus(); } }}>
               <h2>People</h2>
               <LivePeople session={live} focusLabel={focusLabel} doorway={doorway} />
             </aside>
