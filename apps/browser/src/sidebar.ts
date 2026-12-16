@@ -8,6 +8,8 @@ import { computed, effect } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
 import { buildEntries, closedEntries, CommandError, groupNameLine, MAX_ENTRIES, PIN_GROUP_NOTICE, REOPEN_ACTION, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, planCommand, type Effect, type ReopenGroupOffer, type SentEntry, type SidebarEntry } from "./core/sidebar";
 import { KV } from "./core/types";
+import { defaultFolderName, planTabBookmarks, undoTabBookmarks, type TabBookmarkPlan } from "./core/bookmarks";
+import { shareableTabs } from "./core/tabLinks";
 import { canPlace, OWNER_TTL, type Owners } from "./core/ownership";
 import { tidyList } from "./core/tidy";
 import { snoozeLabel } from "./core/snooze";
@@ -21,7 +23,7 @@ import { shortName, siteOf } from "./engines/model";
 import { siteIcons } from "./icons";
 import { mini, standalone, viewInstance } from "./mini";
 import { sidebarCap } from "./shell";
-import { activeTab, dispatch, noteSnoozed, refreshTabs, settings, tabs, uid } from "./state";
+import { activeTab, dispatch, mutateBookmarks, noteSnoozed, refreshTabs, settings, tabs, uid } from "./state";
 import { closableGroups, closedList, closeGroupTabs, closeTab, copyAndToast, duplicateTab, groupToClose, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, reopenSessionClosed, reopenSessionGroup, sleepNow, splitTab, tidyTabs, trackSidebarClose, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
 import { CLOSED_CAP, closedGroups, closedToday, isClosedId } from "./core/closed";
 import { closedTabsOn } from "./closedTabsLab";
@@ -264,6 +266,69 @@ let lastTidy: string[] = [];
 /** True while a tidy is running: a second press (double click) is ignored rather than answered with a false "nothing closed". */
 let tidying = false;
 
+/** The label of the toast button after "Bookmark all tabs" or "Bookmark this group". Not "Undo" or "Bring back": the page-place and tidy toasts listen for those. */
+const BOOKMARK_UNDO = "Remove folder";
+/** What the last bookmark press saved, for "Remove folder"; cleared by the first press of that button. */
+let lastBookmarkSave: { workspace: string | undefined; folderId: string; ids: string[] } | null = null;
+/** True while a press is saving: a second press (double click) is ignored. */
+let bookmarking = false;
+
+const pagesWord = (n: number) => `${n} ${n === 1 ? "page" : "pages"}`;
+
+/**
+ * Save the open tabs (the group's, or all of them) into one new folder: worked out now from the live tabs, written once.
+ * A page that is already bookmarked stays where it is. One toast says what happened; "Remove folder" takes it back.
+ */
+export async function bookmarkOpenTabs(groupId?: string): Promise<void> {
+  if (bookmarking) return;
+  bookmarking = true;
+  try {
+    const state = tabs.peek();
+    const groupName = groupId ? state.groups.find((g) => g.id === groupId)?.name : undefined;
+    const pages = shareableTabs(state, groupId ? { group: groupId } : "window").map(({ tab, url }) => ({ url, title: pageTitle(tab) }));
+    if (!pages.length) { mini.ui.toast(groupId ? "There are no pages to bookmark in this group." : "There are no pages to bookmark."); return; }
+    const folderId = uid("f");
+    const workspace = mini.context?.workspace;
+    let plan: TabBookmarkPlan | undefined;
+    let name = "";
+    try {
+      // The list is read fresh and compared on write, so the pages already saved are the ones on disk right now (a retry plans again).
+      await mutateBookmarks((cur) => {
+        plan = planTabBookmarks(cur, pages, { folderName: defaultFolderName(groupName, new Date()), folderId, newId: () => uid("b"), at: Date.now() });
+        name = plan.state.folders.find((f) => f.id === folderId)?.name ?? "";
+        return plan.state;
+      });
+    } catch {
+      mini.ui.toastError("Couldn't save the bookmarks. Nothing was saved.");
+      return;
+    }
+    if (!plan || plan.added === 0) { mini.ui.toast("Those pages are already bookmarked."); return; }
+    lastBookmarkSave = { workspace, folderId, ids: plan.ids };
+    let words = `Saved ${pagesWord(plan.added)} to “${groupNameLine(name, 24)}”.`;
+    if (plan.alreadyHad > 0) words += ` ${plan.alreadyHad} ${plan.alreadyHad === 1 ? "was" : "were"} already bookmarked and stayed where ${plan.alreadyHad === 1 ? "it was" : "they were"}.`;
+    if (plan.left > 0) words += ` ${pagesWord(plan.left)} ${plan.left === 1 ? "was" : "were"} left out: a folder holds up to 200.`;
+    mini.ui.toast(words, BOOKMARK_UNDO);
+  } finally {
+    bookmarking = false;
+  }
+}
+
+/** "Remove folder": takes back the last press's pages, and the folder if nothing else is in it. */
+async function removeSavedFolder(): Promise<void> {
+  // Taken before any await: a second press finds nothing to remove.
+  const save = lastBookmarkSave;
+  lastBookmarkSave = null;
+  if (!save) return;
+  if (save.workspace !== mini.context?.workspace) { mini.ui.toast("Those bookmarks were saved in another workspace, so nothing was removed."); return; }
+  try {
+    let changed = false;
+    await mutateBookmarks((cur) => { const next = undoTabBookmarks(cur, save); changed = next !== cur; return next; });
+    mini.ui.toast(changed ? "Removed the folder." : "Those bookmarks are already gone.");
+  } catch {
+    mini.ui.toastError("Couldn't remove the folder just now. Nothing was changed.");
+  }
+}
+
 /** Run one effect of a planned command. A close the person can undo answers `undo` for the command's result (flow TAB-03). */
 async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
   const tab = tabs.value.tabs.find((t) => t.id === e.id);
@@ -355,6 +420,7 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
       mini.ui.toast(words, TIDY_UNDO);
       break;
     }
+    case "bookmarkTabs": await bookmarkOpenTabs(e.groupId); break;
     case "sleep": await sleepNow(e.id); break;
     case "takeover": await takeOver(e.id); break;
     case "pause": await pauseAgent(e.id); break;
@@ -488,8 +554,12 @@ function stopSidebarCommands() {
 export function registerSidebarCommands() {
   for (const name of SIDEBAR_COMMANDS) mini.handle(name, (args: unknown) => handleSidebarCommand(name, args));
   stopSidebarCommands();
+  // One listener for both toast buttons ("Bring back" after a tidy or a close, "Remove folder" after a bookmark press).
   stopTidyUndo = mini.on("command", (cmd: { name: string; args?: unknown }) => {
-    if (cmd?.name !== "toast.action" || (cmd.args as { action?: unknown } | undefined)?.action !== TIDY_UNDO) return;
+    if (cmd?.name !== "toast.action") return;
+    const action = (cmd.args as { action?: unknown } | undefined)?.action;
+    if (action === BOOKMARK_UNDO) { void removeSavedFolder(); return; }
+    if (action !== TIDY_UNDO) return;
     // Taken before any await: a second press finds nothing to bring back.
     const ids = lastTidy;
     lastTidy = [];
