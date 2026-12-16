@@ -31,6 +31,8 @@ const world = vi.hoisted(() => ({
   readMark: null as (() => Promise<void>) | null,
   createGate: null as Promise<void> | null,
   liveMessages: null as import("@mini/sdk").MiniMessages | null,
+  shareOpen: null as null | ((reference: string) => Promise<unknown>),
+  workspace: "acct/ws1",
 }));
 
 vi.mock("./portal", async (orig) => ({
@@ -41,6 +43,10 @@ vi.mock("./portal", async (orig) => ({
     { userId: "cal", name: "Cal", email: "cal@acme.test" },
     ...(world.similarNames ? [{ userId: "cameron", name: "Cameron", email: "cameron@acme.test" }] : []),
   ],
+  openPartnerShare: async (reference: string, account?: string) => {
+    world.calls.push(["partnerOpen", reference, account]);
+    return await world.shareOpen?.(reference);
+  },
   orgFederation: async () => ({ portal: { enabled: world.outside, host: "acme.example" }, policy: { enabled: world.outside, allow: world.outside ? ["*"] : [], deny: [] }, canEdit: false }),
 }));
 
@@ -115,17 +121,23 @@ vi.mock("./host", async (orig) => {
   };
   const mini = {
     get messages() { return world.liveMessages ?? messages; },
-    context: { account: "acct", org: "org1", workspace: "acct/ws1" },
+    get context() { return { account: "acct", org: "org1", workspace: world.workspace }; },
     on(type: string, cb: Listener) { const s = world.listeners.get(type) ?? new Set(); s.add(cb); world.listeners.set(type, s); return () => s.delete(cb); },
   };
   return { ...real, mini };
 });
 
+// The browser replay uses the real Shared body. Here keep the Messages lifecycle test independent of loading that section.
+vi.mock("./sections/Shared", () => ({
+  MessagePartnerArtifact: ({ opened }: { opened: { content: string } }) => h("p", {}, opened.content),
+  openedPartnerShareError: (error: Error) => error.message,
+}));
+
 const me = "user:amy" as Address;
 const stored = (conversation: string, seq: number, o: Partial<Message> = {}): Message => ({ id: `${conversation}-m${seq}`, conversation, seq, from: "user:bea" as Address, body: `message ${seq}`, mentions: [], hops: 0, at: Date.UTC(2026, 10, 19, 9, 0, seq), ...o } as Message);
 
 function reset() {
-  world.similarNames = false;
+  world.similarNames = false; world.workspace = "acct/ws1"; world.shareOpen = null;
   world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.linkHistoryGate = null; world.linkHistoryFailure = false; world.listError = null; world.blockedList = null; world.previewGate = null; world.readMark = null; world.createGate = null; world.liveMessages = null;
   world.convs = [
     { id: "c1", org: "org1", kind: "channel", title: "design", scope: { kind: "workspace", id: "ws1" }, members: ["user:amy", "user:bea", "user:cal", "bot:bea/scout"], createdBy: "amy", createdAt: 1, head: 60, lastAt: 3000, mine: [{ address: me, readSeq: 57, unread: 3 }], unread: 3 },
@@ -1191,4 +1203,70 @@ it.skipIf(!liveChannel)("creates the exact project channel once on a real dispos
   expect(author.conversations).toHaveLength(1);
   expect(peer.conversations.map(c => [c.id, c.title, c.scope])).toEqual([[author.conversations[0]!.id, "Exact fixture channel", { kind: "project", id: f.project, workspaceId: f.workspace }]]);
   expect(control.conversations).toHaveLength(0);
+});
+
+describe("a partner artifact in its originating conversation", () => {
+  const reference = "mini-share:partner.invalid/psh_fixture";
+  const receipt = { id: "psh_fixture", origin: "partner.invalid", title: "Shared note", kind: "note",
+    content: "Synthetic handoff artifact contents", sharedBy: null, sharedAt: null, readOnly: true, cannotRecall: "" };
+  const dialog = () => root.querySelector('[role="dialog"][aria-label="Shared artifact"]');
+  const artifact = () => must(button(/^Open shared artifact \(read-only\)$/), "artifact button");
+  const shareCalls = () => world.calls.filter(([name]) => name === "partnerOpen");
+  async function prepare() {
+    const s = session();
+    world.messages.c2 = [stored("c2", 1, { body: "Review this: " + reference })];
+    await mount(s);
+    await open(/^Direct message: Bea Lund/);
+    const box = must(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+    await type(box, "Keep this unsent reply");
+    return { s, box };
+  }
+
+  it("opens only on deliberate press, preserving the exact composer without another Messages request", async () => {
+    const api = await import("./portal");
+    const restore = api.getAccount();
+    api.setAccount("acct");
+    try {
+      world.shareOpen = async () => receipt;
+      const { s, box } = await prepare();
+      expect(shareCalls()).toEqual([]);
+      const sent = world.calls.length;
+      const trigger = artifact();
+      trigger.focus();
+      await act(() => { trigger.click(); trigger.click(); });
+      await vi.waitFor(() => expect(dialog()?.textContent).toContain(receipt.content), { timeout: 5000 });
+      expect(world.calls.slice(sent)).toEqual([["partnerOpen", reference, "acct"]]);
+      expect(s.go).not.toHaveBeenCalled();
+      expect(box.value).toBe("Keep this unsent reply");
+      await key(must(dialog()), "Escape");
+      await vi.waitFor(() => expect(dialog()).toBeNull());
+      expect(root.querySelector('textarea[aria-label="Message"]')).toBe(box);
+      expect(box.value).toBe("Keep this unsent reply");
+      expect(root.textContent).not.toContain(receipt.content);
+    } finally { api.setAccount(restore); }
+  });
+
+  it.each(["close", "workspace changes"] as const)("dismisses an unanswered open without reviving it (%s)", async move => {
+    const api = await import("./portal");
+    const restore = api.getAccount();
+    api.setAccount("acct");
+    let resolve!: (r: typeof receipt) => void;
+    world.shareOpen = () => new Promise(r => { resolve = r; });
+    try {
+      const { box } = await prepare();
+      await act(() => artifact().click());
+      await vi.waitFor(() => expect(shareCalls()).toEqual([["partnerOpen", reference, "acct"]]), { timeout: 5000 });
+      if (move === "close") await key(must(dialog()), "Escape");
+      else await act(() => {
+        world.workspace = "acct/ws2"; emitPortal("context", {});
+        world.workspace = "acct/ws1";
+        for (const listener of world.listeners.get("context") ?? []) listener({});
+      });
+      await act(async () => { resolve(receipt); await Promise.resolve(); });
+      expect(dialog()).toBeNull();
+      expect(root.textContent).not.toContain(receipt.content);
+      expect(box.value).toBe("Keep this unsent reply");
+      expect(shareCalls()).toHaveLength(1);
+    } finally { api.setAccount(restore); }
+  });
 });

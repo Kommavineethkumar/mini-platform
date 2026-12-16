@@ -12,7 +12,8 @@ import { mini, plainText, toPortalError } from "../host";
 import { confirmDialog, toast, useWidth } from "../kitx";
 import { useSession, type Session } from "../session";
 import { bare } from "../util";
-import { findReference } from "../partnerShare";
+import { findReference, type OpenedShare } from "../partnerShare";
+import { canOpenSection } from "../perms";
 import { ReceivedPartnerProposal } from "./ReceivedPartnerProposal";
 import "./messages.css";
 import {
@@ -406,6 +407,7 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
   // What is held now, for paging back several times in a row (a link to an old message) without a render in between.
   const held = useRef<ChatMessage[]>([]);
   held.current = items;
+  const artifact = useMessageArtifact(id, held, status === "ready" && conv?.id === id);
   const olderFlight = useRef<{ handle: ConversationHandle; page: Promise<ChatMessage[] | null> }>();
   const loadOlder = (retry = false): Promise<ChatMessage[] | null> => {
     const h = handle.current;
@@ -593,7 +595,7 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
         )}
         {status === "ready" && !items.length && <p class="msg-note">No messages yet. {member ? "Write the first one below." : ""}</p>}
         <ol class="msg-items">
-          {items.map((m) => <Row key={rowKey(m)} m={m} conversationId={id} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined} highlight={!m.pending && m.id === highlight} onDm={onDm} />)}
+          {items.map((m) => <Row key={rowKey(m)} m={m} conversationId={id} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined} highlight={!m.pending && m.id === highlight} onDm={onDm} onOpenArtifact={artifact.open} />)}
         </ol>
       </div>
       {status === "ready" && linkFailure?.focus === focus && <div class="msg-note" role="status">
@@ -607,11 +609,12 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
         : <p class="msg-note msg-readonly" role="note">{bots.length ? `You read this through ${bots.join(", ")}; it answers from the Agent. ` : ""}You are not a member, so you cannot write here.</p>)}
       {membersOpen && conv && <MembersPanel conv={conv} msgs={msgs} me={me} names={names} directory={directory}
         onClose={() => setMembersOpen(false)} onChanged={(c) => { learn(c.names); setConv(c); onChanged(); }} onLeft={() => { setMembersOpen(false); onLeft(); }} />}
+      {artifact.sheet}
     </section>
   );
 }
 
-function Row({ m, conversationId, me, names, kind, failed, highlight, onDm }: { m: ChatMessage; conversationId: string; me: Address; names: Names; kind?: ConversationKind; failed?: string; highlight: boolean; onDm: (a: Address) => void }) {
+function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, onOpenArtifact }: { m: ChatMessage; conversationId: string; me: Address; names: Names; kind?: ConversationKind; failed?: string; highlight: boolean; onDm: (a: Address) => void; onOpenArtifact: (message: string, reference: string) => void }) {
   // The portal's own line ("not delivered"): never shown as something a person wrote.
   if (m.notice) {
     return (
@@ -636,7 +639,7 @@ function Row({ m, conversationId, me, names, kind, failed, highlight, onDm }: { 
       </div>
       {kind === "mail" && m.subject && <div class="msg-subject">{m.subject}</div>}
       <Body text={m.body} names={names} me={me} onDm={onDm} />
-      {!m.pending && <ShareRef text={m.body} />}
+      {!m.pending && <ShareRef text={m.body} onOpen={ref => onOpenArtifact(m.id, ref)} />}
       <ReceivedPartnerProposal message={m} conversationId={conversationId} kind={kind} me={me} />
     </li>
   );
@@ -658,12 +661,69 @@ function Body({ text, names, me, onDm }: { text: string; names: Names; me: Addre
   );
 }
 
-/** A message carrying a partner share reference (Prompt 40) gets an "Open" action; the origin checks every open. */
-function ShareRef({ text }: { text: string }) {
-  const s = useSession();
+/** The origin still checks every explicit open (Prompt 40). Keep its conversation mounted underneath. */
+function ShareRef({ text, onOpen }: { text: string; onOpen: (reference: string) => void }) {
   const ref = findReference(text);
-  if (!ref) return null;
-  return <div><Button icon="eye" onClick={() => s.go("shared", { tab: "partners", ref })}>Open shared artifact (read-only)</Button></div>;
+  return ref && <div><Button icon="eye" haspopup="dialog" onClick={() => onOpen(ref)}>Open shared artifact (read-only)</Button></div>;
+}
+
+type ArtifactAttempt = { scope: string; context: string; message: string; reference: string; unlisten?: () => void };
+type ArtifactResult = { opened: OpenedShare; Body: (p: { opened: OpenedShare }) => ComponentChildren };
+function useMessageArtifact(thread: string, messages: { current: ChatMessage[] }, ready: boolean) {
+  const s = useSession(), { account } = s;
+  const scope = JSON.stringify([account, s.org.id, s.me.user.id, s.role, s.isOperator, s.nav, thread]);
+  const hostScope = () => {
+    const c = mini.context;
+    return c?.account === account ? JSON.stringify([c.account, c.org, c.workspace, c.project]) : "";
+  };
+  const now = useRef({ scope, ready });
+  now.current = { scope, ready };
+  const current = useRef<ArtifactAttempt>();
+  const [view, show] = useState<{ check: ArtifactAttempt; result?: ArtifactResult; error?: string }>();
+  const retire = () => {
+    const check = current.current;
+    current.current = undefined;
+    check?.unlisten?.();
+  };
+  const close = () => { retire(); show(undefined); };
+  const owns = (check: ArtifactAttempt) => current.current === check && now.current.ready && now.current.scope === check.scope
+    && api.getAccount() === account && hostScope() === check.context
+    && messages.current.some(m => !m.pending && !m.notice && m.conversation === thread && m.id === check.message && findReference(m.body) === check.reference);
+  useLayoutEffect(() => retire, []);
+  useLayoutEffect(() => { if (view && !owns(view.check)) close(); });
+
+  const visible = () => mini.visible !== false;
+  const open = async (message: string, reference: string) => {
+    if (current.current || !ready || !visible() || !canOpenSection("shared", s.role, s.isOperator)) return;
+    const context = hostScope();
+    if (!context) return;
+    const check: ArtifactAttempt = { scope, context, message, reference };
+    current.current = check;
+    if (!owns(check)) { retire(); return; }
+    try { check.unlisten = mini.on("context", () => { if (!owns(check)) close(); }); }
+    catch { retire(); toast("Could not open the shared artifact here.", "error"); return; }
+    show({ check });
+    try {
+      const { MessagePartnerArtifact: Body, openedPartnerShareError } = await import("./Shared");
+      if (!owns(check) || !visible()) { if (current.current === check) close(); return; }
+      try {
+        const opened = await api.openPartnerShare(reference, account);
+        if (!owns(check)) return;
+        if (`mini-share:${opened.origin.toLowerCase()}/${opened.id}` !== reference) throw new Error("Portal did not confirm the selected artifact.");
+        show({ check, result: { opened, Body } });
+      } catch (error) {
+        if (owns(check)) show({ check, error: openedPartnerShareError(error) });
+      }
+    } catch {
+      if (owns(check)) show({ check, error: "Could not load the shared artifact viewer." });
+    }
+  };
+  const result = view?.result;
+  return { open, sheet: view && owns(view.check) &&
+    <div class="msg-artifact"><Sheet title="Shared artifact" width={520} scrim onClose={close}>
+      {view.error ? <ErrorNote error={view.error} /> : result ? <result.Body opened={result.opened} />
+        : <p role="status">Opening the shared artifact…</p>}
+    </Sheet></div> };
 }
 
 // ---------------------------------------------------------------- composer

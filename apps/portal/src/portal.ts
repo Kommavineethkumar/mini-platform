@@ -2232,7 +2232,7 @@ export const revokePartnerShare = async (o: string, id: string) => {
   return { share: normRecord(r?.share), alreadyRevoked: r?.alreadyRevoked === true };
 };
 /** Opens a share someone on another portal sent the signed-in person; the origin checks it on every call. */
-export const openPartnerShare = async (reference: string) => normOpened(await req("POST", "/me/partner-shares/open", { reference }));
+export const openPartnerShare = async (reference: string, targetAccount?: string) => normOpened(await req("POST", "/me/partner-shares/open", { reference }, targetAccount));
 
 /** Mentions and assignments (docs/PORTAL_API.md § Team board). */
 // Inbox refreshes must not join a list request that started before the live signal.

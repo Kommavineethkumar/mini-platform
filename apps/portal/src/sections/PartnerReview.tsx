@@ -349,6 +349,20 @@ function PartnerReplies({ conversationId, recipient, since }: { conversationId: 
 
 // ---------------------------------------------------------------- recipient: open a reference
 
+export function openedPartnerShareError(error: unknown): string {
+  return openErrorText(shareCode(error), (error as Error).message);
+}
+
+export function OpenedPartnerShare({ opened, Body }: { opened: OpenedShare; Body: BodyView }) {
+  return (
+    <Section title={opened.title} sub={`${snapshotLabel(opened.kind)} · from ${opened.origin}${opened.sharedBy ? ` · shared by ${opened.sharedBy}` : ""}${opened.sharedAt ? ` · ${fmtTime(opened.sharedAt)}` : ""}`}>
+      <Note icon="eye">Read-only and shared with you alone. Nothing is kept on this portal: each open asks the sender's portal again, and it stops working if they revoke it.</Note>
+      <Body view={contentView(opened.content)} />
+      <Note icon="warn">{opened.cannotRecall}</Note>
+    </Section>
+  );
+}
+
 export function OpenPartnerShare({ initial, Body }: { initial?: string; Body: BodyView }) {
   const [ref, setRef] = useState(initial ?? "");
   const [opened, setOpened] = useState<OpenedShare | null>(null);
@@ -383,7 +397,7 @@ export function OpenPartnerShare({ initial, Body }: { initial?: string; Body: Bo
       const result = await api.openPartnerShare(reference);
       if (isCurrent()) setOpened(result);
     } catch (e) {
-      if (isCurrent()) setError(openErrorText(shareCode(e), (e as Error).message));
+      if (isCurrent()) setError(openedPartnerShareError(e));
     } finally {
       if (attempt.current === id) { pending.current = false; setBusy(false); }
     }
@@ -405,13 +419,7 @@ export function OpenPartnerShare({ initial, Body }: { initial?: string; Body: Bo
         </div>
       </Section>
       {error && <ErrorState error={error} />}
-      {opened && (
-        <Section title={opened.title} sub={`${snapshotLabel(opened.kind)} · from ${opened.origin}${opened.sharedBy ? ` · shared by ${opened.sharedBy}` : ""}${opened.sharedAt ? ` · ${fmtTime(opened.sharedAt)}` : ""}`}>
-          <Note icon="eye">Read-only and shared with you alone. Nothing is kept on this portal: each open asks the sender's portal again, and it stops working if they revoke it.</Note>
-          <Body view={contentView(opened.content)} />
-          <Note icon="warn">{opened.cannotRecall}</Note>
-        </Section>
-      )}
+      {opened && <OpenedPartnerShare opened={opened} Body={Body} />}
     </div>
   );
 }

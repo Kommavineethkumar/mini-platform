@@ -16,7 +16,9 @@ import { PacketCorrections } from "./PacketCorrections";
 import { mini, PortalError } from "../host";
 import { evidenceIsCurrent, ofProject } from "../projectHome";
 import { checkProjectReadScope, takeProjectPin, type ProjectPinEntry, type ProjectReadReceipt, type ProjectReadScope } from "../projectScope";
-import { OpenPartnerShare, PartnerShares, ShareWithPartner } from "./PartnerReview";
+import { OpenedPartnerShare, OpenPartnerShare, PartnerShares, ShareWithPartner } from "./PartnerReview";
+import type { OpenedShare } from "../partnerShare";
+export { openedPartnerShareError } from "./PartnerReview";
 import { PartnerWorkOrders } from "./PartnerWorkOrders";
 import { Fold } from "../fold";
 
@@ -112,6 +114,11 @@ function Partners({ initial }: { initial?: string }) {
       <PartnerWorkOrders />
     </div>
   );
+}
+
+/** A read-only result we can render without navigating away from its originating conversation. */
+export function MessagePartnerArtifact({ opened }: { opened: OpenedShare }) {
+  return <OpenedPartnerShare opened={opened} Body={SnapshotBody} />;
 }
 
 // ---------------------------------------------------------------- snapshots

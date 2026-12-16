@@ -112,3 +112,6 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 .msg-route i { color: var(--muted); font-style: normal; }
 /* A stop is a pill on the raised surface, not a card: it reads no card slot, so a look that restyles cards cannot change its fill and leave its pill radius behind. */
 .msg-route-stop { padding: 1px var(--sp-15); border-radius: var(--r-pill); background: var(--raised); border: 1px solid var(--hair2); overflow-wrap: anywhere; }
+
+/* A closed read-only artifact must not leave Kit’s fading content copy behind. */
+.msg-artifact .mini-sheet, .msg-artifact .mini-sheet-scrim { --exit: off; }
