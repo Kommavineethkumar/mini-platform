@@ -40,7 +40,8 @@ type NewEvent = { mode: "new"; id: string; draft: Draft };
 type TimingReview = { id: string; scope: string; occurrence?: Span };
 /** A calendar file that was read and is waiting for a yes: the room it would be written to is the one it was planned against. */
 type ImportReview = { fileName: string; read: IcsRead; plan: ImportPlan; target: Room; private: boolean };
-type Open = NewEvent | { mode: "edit"; reviewed: Stored; day: string; seq: number; timing?: TimingReview };
+/** `day` names the occurrence in the series (a day in the event's zone when it has one); `shown` is the day it starts on for this person. */
+type Open = NewEvent | { mode: "edit"; reviewed: Stored; day: string; shown: string; seq: number; timing?: TimingReview };
 
 const eventFingerprint = (event: ScheduleEvent): string =>
   JSON.stringify(event, (_key, value) => value && typeof value === "object" && !Array.isArray(value)
@@ -592,7 +593,7 @@ export function App() {
   const editing = open?.mode === "edit" && viewingRoom && viewingRoom.capabilities?.canRead !== false
     ? { ...open.reviewed, readOnly: (open.reviewed.private ? ps : rs).readOnly }
     : undefined;
-  const occurrenceDay = open?.mode === "edit" ? dayFromKeyLabel(open.day) : "";
+  const occurrenceDay = open?.mode === "edit" ? dayFromKeyLabel(open.shown) : "";
   const timingScope = () => {
     const active = collabApi()?.scope?.();
     const identity = projectTimingScope(room.scope);
@@ -644,7 +645,7 @@ export function App() {
       watch.review = timing;
       watch.edit = timing && !viewSeries && !o.readOnly && room.scope.workspaceId ? timing : undefined;
     }
-    setOpen({ mode: "edit", day: o.day, seq: entry.seq,
+    setOpen({ mode: "edit", day: o.day, shown: dayKey(o.value.start), seq: entry.seq,
       reviewed: { id: entry.id, value: entry.value, private: o.private, readOnly: o.readOnly }, ...(timing ? { timing } : {}) });
   };
 

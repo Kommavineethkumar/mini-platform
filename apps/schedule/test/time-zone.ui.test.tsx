@@ -22,17 +22,20 @@ const berlin: ScheduleEvent = { title: "Standup", kind: "meeting", start: utc(20
 const show = (props: Partial<EventDialogProps>) => act(() => render(<EventDialog
   mode="edit" initial={draftOf(berlin)} base={berlin} host={host} known={[]} audienceOf={() => "Everyone in fixture workspace"}
   chooseVisibility={false} readOnly={false} hour12 onSave={async () => {}} onClose={() => {}} {...props} />, root));
-const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label)!;
+const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label) as HTMLButtonElement;
 const field = (label: string) => {
   const l = [...root.querySelectorAll("label")].find((x) => x.textContent?.trim() === label);
   if (!l) throw new Error(`No field ${label}`);
-  return root.querySelector<HTMLInputElement | HTMLSelectElement>(`#${CSS.escape(l.getAttribute("for") ?? "")}`)!;
+  return root.querySelector(`#${CSS.escape(l.getAttribute("for") ?? "")}`) as HTMLInputElement | HTMLSelectElement;
 };
 const type = (el: HTMLInputElement | HTMLSelectElement, value: string) => act(() => {
   el.value = value;
   el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
 });
-const openMore = () => act(() => { if (!root.querySelector('select')) button("More options")?.click(); });
+const openMore = () => act(() => {
+  const head = root.querySelector<HTMLButtonElement>(".mini-disc-head");
+  if (head?.getAttribute("aria-expanded") === "false") head.click();
+});
 
 it("shows an event from another zone in that zone's clock time, and says when it is for the reader", async () => {
   await show({});
@@ -69,6 +72,14 @@ it("offers the zone under More options; choosing another keeps the clock time an
   await act(() => button("Save").click());
   // 09:00 on Lord Howe in June (+10:30) is 22:30 UTC the day before.
   expect(onSave).toHaveBeenCalledExactlyOnceWith({ ...berlin, start: utc(2025, 6, 9, 22, 30), end: utc(2025, 6, 9, 23, 30), zone: "Australia/Lord_Howe" }, "everyone");
+});
+
+it("shows the zone and does not let it be changed where the schedule is view-only", async () => {
+  await show({ readOnly: true });
+  await openMore();
+  const zone = field("Time zone") as HTMLSelectElement;
+  expect([zone.value, zone.disabled]).toEqual(["Europe/Berlin", true]);
+  expect(button("Save")).toBeUndefined();
 });
 
 it("gives a new event this device's zone and says nothing extra about it", async () => {

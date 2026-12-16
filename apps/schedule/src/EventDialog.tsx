@@ -1,7 +1,7 @@
 // One event, to read or to change. The dialog holds a draft of text fields; the event it would save is worked out
 // from that draft on every keystroke, so what is wrong is said next to the field before anything is written.
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError } from "@mini/sdk";
 import { Button, Checkbox, Dialog, Disclosure, ErrorNote, Field, Icon, Segmented, Select, TextArea } from "@mini/kit";
 import { countProblem, endsNextDay, eventOf, everyProblem, minuteOfInput, untilProblem, type Draft, type Visibility } from "./form";
@@ -320,6 +320,12 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   const zoneHint = !draft.zone ? (draft.repeat !== "none" ? "Without a zone it keeps the clock time each person's own device shows. Choose a zone to keep its clock time there." : undefined)
     : draft.repeat !== "none" ? `It keeps its clock time in ${zoneLabel(draft.zone)} when clocks change.`
       : there ? "The date and times above are clock times in this zone." : undefined;
+  // The list of zones is long. The same element is handed back until one of these changes, so typing elsewhere does not redraw it.
+  // `patch` only reads refs, so the one from any render does the same.
+  // It is only built once More options is open.
+  const zoneField = useMemo(() => moreOpen && (
+    <Select label="Time zone" value={draft.zone} options={zoneOptions(initial.zone, draft.zone)} onChange={(zone) => patch({ zone })} disabled={readOnly} hint={zoneHint} />
+  ), [moreOpen, draft.zone, initial.zone, readOnly, zoneHint]);
 
   return (
     <Dialog
@@ -434,7 +440,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
             {leavesSkippedDates && <p class="when-said" role="status" aria-label="Weekly cancellations">
               Previously skipped dates stay on their original dates. They won’t move to the new weekday.
             </p>}
-            <Select label="Time zone" value={draft.zone} options={zoneOptions(initial.zone, draft.zone)} onChange={(zone) => patch({ zone })} disabled={readOnly} hint={zoneHint} />
+            {zoneField}
             <Field label="People" name="schedule-people" value={draft.people} onInput={(people) => patch({ people })} placeholder="Names, separated by commas" hint={`Hosted by ${host.name}`} disabled={readOnly} />
             <Field label="Join link" name="schedule-link" value={draft.link} onInput={(link) => patch({ link })} placeholder="https://" icon="link" error={linkProblem} disabled={readOnly} />
             <div class="live-row">

@@ -96,7 +96,8 @@ describe("the days of a series with a zone are days in that zone", () => {
   it("names an occurrence by its day there, and deleting that day removes it for every viewer", () => {
     const seen = inZone("America/New_York", () => expandEvents([stored(kolkata)], { start: utc(2025, 3, 9), end: utc(2025, 3, 12) }));
     expect(seen.map((o) => [o.day, o.value.start])).toEqual([["2025-03-11", utc(2025, 3, 10, 19, 30)]]);
-    const without = skipDay(kolkata, seen[0]!.day)!;
+    const without = skipDay(kolkata, seen[0]?.day ?? "");
+    if (!without) throw new Error("No room to skip a day");
     for (const viewer of VIEWERS) inZone(viewer, () => {
       expect(starts(without, utc(2025, 3, 1), utc(2025, 3, 20))).toEqual([utc(2025, 3, 3, 19, 30), utc(2025, 3, 17, 19, 30)]);
     });
@@ -192,9 +193,9 @@ describe("the event form", () => {
       const old = event({ start: utc(2025, 6, 10, 13), end: utc(2025, 6, 10, 14) });
       const draft = draftOf(old);
       expect([draft.date, draft.start, draft.end, draft.zone]).toEqual(["2025-06-10", "09:00", "10:00", ""]);
-      const saved = eventOf(draft, rico, [], old)!;
+      const saved = eventOf(draft, rico, [], old);
       expect(saved).toEqual(old);
-      expect("zone" in saved).toBe(false);
+      expect(saved && "zone" in saved).toBe(false);
     });
   });
 
