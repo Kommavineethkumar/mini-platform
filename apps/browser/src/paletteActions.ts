@@ -1,5 +1,5 @@
 // Command bar actions for the Browser's tab menus: Close unpinned tabs, Tidy inactive tabs, Mute or unmute this site, Copy page
-// link as Markdown, Reopen closed tabs. They are
+// link as Markdown, Reopen closed tabs, Switch to your last tab. They are
 // manifest actions answered by the Browser view (ui/Main.tsx) and run what the menu rows run, so the Undo and Bring back toasts, the
 // planner's refusals for private and agent tabs, and the double-press guards are the same. Nothing here reads or names a page.
 import { MiniApiError, type UiHandlerCtx } from "@mini/sdk";
@@ -8,10 +8,13 @@ import { closedTabsOn } from "./closedTabsLab";
 import { canCloseUnpinned, closeUnpinnedWithUndo } from "./closeUndo";
 import { handleSidebarCommand } from "./sidebar";
 import { siteMutedFor, siteMutes } from "./siteMute";
-import { activeTab, settings } from "./state";
+import { recentTabs } from "./core/recentTabs";
+import { activeTab, settings, tabs } from "./state";
+import { activate, switchableTabs } from "./tabActions";
 
 export const PALETTE_ACTION_IDS = [
   "browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.copyMarkdownLink.v1", "browser.tabs.reopenAll.v1",
+  "browser.tabs.recent.v1",
 ] as const;
 type PaletteActionId = (typeof PALETTE_ACTION_IDS)[number];
 
@@ -50,5 +53,12 @@ export async function runPaletteAction(id: PaletteActionId, ctx?: UiHandlerCtx):
       if (!closedTabsOn.peek()) throw refuse("Turn on Closed tabs in the sidebar in Labs first.");
       await handleSidebarCommand("sidebar.action", { id: tab.id, action: REOPEN_ALL_ACTION });
       return { ok: true };
+    case "browser.tabs.recent.v1": {
+      // The tab in front just before this one, among the tabs the keyboard may switch to (the same rule as Ctrl+Tab).
+      const [, last] = recentTabs(switchableTabs(), tabs.peek().activeId);
+      if (!last) throw refuse("There's no other tab to switch to.");
+      await activate(last.id);
+      return { ok: true };
+    }
   }
 }

@@ -25,6 +25,7 @@ import manifest from "../../manifest.json";
 const IDS = {
   close: "browser.tabs.closeUnpinned.v1", tidy: "browser.tabs.tidy.v1", mute: "browser.site.mute.v1",
   markdown: "browser.page.copyMarkdownLink.v1", reopen: "browser.tabs.reopenAll.v1",
+  recent: "browser.tabs.recent.v1",
 } as const;
 const DAY = 86_400_000;
 type Handler = (input: unknown, ctx?: UiHandlerCtx) => Promise<unknown>;
@@ -117,6 +118,7 @@ describe("the manifest and the registration", () => {
     expect(entry(IDS.mute)?.title).toBe("Mute or unmute this site");
     expect(entry(IDS.markdown)?.title).toBe("Copy page link as Markdown");
     expect(entry(IDS.reopen)?.title).toBe("Reopen closed tabs");
+    expect(entry(IDS.recent)?.title).toBe("Switch to your last tab");
     for (const id of PALETTE_ACTION_IDS) {
       const a = entry(id);
       if (!a) throw new Error(`${id} is not in the manifest`);
@@ -131,6 +133,7 @@ describe("the manifest and the registration", () => {
     expect(entry(IDS.mute)?.output.properties).toEqual({ muted: { type: "boolean" } });
     expect(entry(IDS.markdown)?.sideEffect).toBe("local");
     expect(entry(IDS.reopen)?.sideEffect).toBe("local");
+    expect(entry(IDS.recent)?.sideEffect).toBe("local");
     expect(entry(IDS.tidy)?.description).toContain("Count tabs as inactive after (days)");
     expect((manifest as { version: string }).version).toBe("1.9.4");
     // Export is already a command bar action.
@@ -298,6 +301,30 @@ describe("Reopen closed tabs", () => {
     await fresh(() => open("hush", { private: true }));
     await front("hush");
     expect(await refusal(IDS.reopen, ctxOf(user))).toMatchObject({ code: "conflict" });
+  });
+});
+
+describe("Switch to your last tab", () => {
+  it("goes to the tab that was in front before this one", async () => {
+    await fresh(() => open("a"), () => open("b"), () => open("c"));
+    await front("a"); await front("c");
+    expect(await run(IDS.recent, ctxOf(user))).toEqual({ ok: true });
+    expect(tabs.peek().activeId).toBe("a");
+    expect(await run(IDS.recent)).toEqual({ ok: true });
+    expect(tabs.peek().activeId).toBe("c");
+  });
+
+  it("with one tab it says there is no other tab, and stays put", async () => {
+    await fresh(() => open("a"));
+    expect(await refusal(IDS.recent, ctxOf(user))).toMatchObject({ code: "conflict", message: "There's no other tab to switch to." });
+    expect(tabs.peek().activeId).toBe("a");
+  });
+
+  it("never lands on a private tab from an ordinary one", async () => {
+    await fresh(() => open("a"), () => open("hush", { private: true }));
+    await front("a");
+    expect(await refusal(IDS.recent, ctxOf(user))).toMatchObject({ code: "conflict" });
+    expect(tabs.peek().activeId).toBe("a");
   });
 });
 
