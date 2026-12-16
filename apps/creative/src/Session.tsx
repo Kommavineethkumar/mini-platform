@@ -39,7 +39,8 @@ export const ARRIVED_MS = 3000;
 const NONE: ReadonlySet<string> = new Set();
 
 interface CardActions {
-  vote(c: CardView): void;
+  /** `said`: pressed from the keyboard on the card, so the result is read out once it lands. */
+  vote(c: CardView, said?: boolean): void;
   move(c: CardView, lane: string): void;
   rewrite(c: CardView, text: string): void;
   remove(c: CardView): void;
@@ -48,6 +49,49 @@ interface CardActions {
 }
 
 type LaneOption = { value: string; label: string };
+
+/** The plain words for the card keys: on the card's own tooltip, and in the line under the board. */
+export const CARD_KEYS = "Arrow keys move between cards, V votes";
+const cardTitle = (readonly: boolean) => readonly ? "Arrow keys move between cards" : "Arrow keys move between cards. V votes, E edits";
+
+/** Whether a menu or a dialog has the keyboard, so card keys leave it alone. */
+const overlayOpen = () => document.querySelector('[role="menu"], [role="dialog"]') !== null;
+
+const cardsIn = (parent: Element | null | undefined): HTMLElement[] =>
+  parent ? [...parent.children].filter((c): c is HTMLElement => c instanceof HTMLElement && c.classList.contains("card")) : [];
+
+/**
+ * Where an arrow key goes from a card: up and down within its lane, left and right to the nearest card of the next lane
+ * that has cards (nearest by height on screen, then by place in the list). `null`: nowhere further; `undefined`: not an
+ * arrow key.
+ */
+export function cardStep(from: HTMLElement, key: string): HTMLElement | null | undefined {
+  if (key === "ArrowUp" || key === "ArrowDown") {
+    const list = cardsIn(from.parentElement);
+    return list[list.indexOf(from) + (key === "ArrowUp" ? -1 : 1)] ?? null;
+  }
+  if (key !== "ArrowLeft" && key !== "ArrowRight") return undefined;
+  const lanes = [...(from.closest(".lanes")?.querySelectorAll<HTMLElement>("section.lane") ?? [])];
+  const here = from.closest<HTMLElement>("section.lane");
+  if (!here) return null;
+  const rtl = getComputedStyle(here).direction === "rtl";
+  const step = (key === "ArrowRight") !== rtl ? 1 : -1;
+  const index = cardsIn(from.parentElement).indexOf(from);
+  const r = from.getBoundingClientRect();
+  const mid = r.top + r.height / 2;
+  for (let i = lanes.indexOf(here) + step; i >= 0 && i < lanes.length; i += step) {
+    const list = cardsIn(lanes[i]!.querySelector("ul"));
+    if (list.length === 0) continue;
+    let best = list[0]!, bestScore = [Infinity, Infinity];
+    list.forEach((c, j) => {
+      const b = c.getBoundingClientRect();
+      const score = [Math.abs(b.top + b.height / 2 - mid), Math.abs(j - index)];
+      if (score[0]! < bestScore[0]! || (score[0] === bestScore[0] && score[1]! < bestScore[1]!)) { best = c; bestScore = score; }
+    });
+    return best;
+  }
+  return null;
+}
 
 interface CardProps {
   view: CardView; laneOptions: LaneOption[]; lane: Lane; readonly: boolean; onScreen: boolean; canShow: boolean; act: CardActions;
@@ -59,11 +103,21 @@ interface CardProps {
   follow?: boolean;
   /** Someone else has just added it: marked as new for a moment, without moving focus or scrolling. */
   arrived?: boolean;
+  /** The lane's one card that Tab stops on; the arrow keys reach the others. */
+  current?: boolean;
 }
 
-const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, top = false, landed = false, follow = false, arrived = false }: CardProps) {
+const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, top = false, landed = false, follow = false, arrived = false, current = false }: CardProps) {
   const [draft, setDraft] = useState<{ base: Card; text: string } | null>(null);
   const el = useRef<HTMLLIElement>(null);
+  // Editing started with E puts the pointer in the field, and Save, Cancel or Escape hands the keyboard back to the card.
+  const keyEdit = useRef(false);
+  const editing = draft !== null;
+  useEffect(() => {
+    if (!keyEdit.current) return;
+    if (editing) el.current?.querySelector<HTMLInputElement>(".card-edit input")?.focus();
+    else { keyEdit.current = false; el.current?.focus(); }
+  }, [editing]);
   // The count rolls the way it changed, once per change; a card drawn for the first time does not roll.
   const seenVotes = useRef(view.votes);
   const tick = useRef<"up" | "down" | null>(null);
@@ -87,13 +141,34 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   const votes = view.votes === 1 ? "1 vote" : `${view.votes} votes`;
   // Each row closes the menu first, then acts.
   const pick = (run: () => void) => () => { setMenu(null); run(); };
+  // Card keys work only on the card itself: never in its field or buttons, with a menu open, or with a modifier held.
+  const onKeyDown = (e: KeyboardEvent) => {
+    const self = el.current;
+    if (!self || e.target !== self || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || menu || draft !== null || overlayOpen()) return;
+    const next = cardStep(self, e.key);
+    if (next !== undefined) { e.preventDefault(); next?.focus(); return; }
+    if (readonly || e.repeat) return;
+    const k = e.key.toLowerCase();
+    if (k === "v") { e.preventDefault(); act.vote(view, true); }
+    else if (k === "e") { e.preventDefault(); keyEdit.current = true; setDraft({ base: card, text: card.text }); }
+  };
+  const onEditKey = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+    e.preventDefault();
+    keyEdit.current = true;
+    setDraft(null);
+  };
 
   return (
-    <li ref={el} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${menu ? " menu-open" : ""}`} onPointerDown={() => act.look(view.id)} onFocusIn={() => act.look(view.id)}>
+    <li
+      ref={el} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${menu ? " menu-open" : ""}`} data-card={view.id}
+      tabIndex={current ? 0 : -1} title={cardTitle(readonly)} aria-keyshortcuts={readonly ? "ArrowUp ArrowDown ArrowLeft ArrowRight" : "ArrowUp ArrowDown ArrowLeft ArrowRight V E"}
+      onPointerDown={() => act.look(view.id)} onFocusIn={() => act.look(view.id)} onKeyDown={onKeyDown}
+    >
       {draft === null ? (
         <p class="card-text">{card.text}</p>
       ) : (
-        <form class="card-edit" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <form class="card-edit" onSubmit={(e) => { e.preventDefault(); save(); }} onKeyDown={onEditKey}>
           <Field ariaLabel="Card text" value={draft.text} onInput={(v) => setDraft({ ...draft, text: v.slice(0, LIMITS.text) })} />
           {changed && <p class="card-text" role="alert">This card changed. Copy your draft before cancelling to review the new text: {card.text}</p>}
           <Button size="sm" kind="primary" type="submit" disabled={readonly || changed || draft.text.trim() === ""}>Save</Button>
@@ -159,6 +234,13 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   const chunk = useAutoChunk(cards.length, { initial: 40, step: 40, resetKey: lane.id });
   const visibleCards = chunk.hasMore ? cards.slice(0, chunk.shown) : cards;
   const top = useMemo(() => topOf(cards), [cards]);
+  // The card Tab stops on in this lane: the last one focused while it is still here, else the first.
+  const [focused, setFocused] = useState<string | null>(null);
+  const current = focused !== null && visibleCards.some((c) => c.id === focused) ? focused : visibleCards[0]?.id ?? null;
+  const onCardFocus = (e: FocusEvent) => {
+    const id = (e.target as HTMLElement | null)?.dataset?.card;
+    if (id && (e.target as HTMLElement).classList.contains("card")) setFocused(id);
+  };
   const field = () => form.current?.querySelector<HTMLInputElement>("input") ?? null;
   useEffect(() => {
     const input = field();
@@ -202,11 +284,11 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
       ) : (
         <div class="lane-well" aria-hidden="true" onClick={() => field()?.focus()}><Icon name="plus" size={16} /></div>
       )) : (
-        <ul>
+        <ul onFocusIn={onCardFocus}>
           {visibleCards.map((c) => (
             <CardItem
               key={c.id} view={c} laneOptions={laneOptions} lane={lane} readonly={readonly} onScreen={spot === c.id} canShow={canShow} act={act}
-              top={top === c.id} landed={landed.has(c.id)} follow={follow === c.id} arrived={arrived.has(c.id)}
+              top={top === c.id} landed={landed.has(c.id)} follow={follow === c.id} arrived={arrived.has(c.id)} current={current === c.id}
             />
           ))}
           {chunk.hasMore && <li aria-hidden="true" style={{ listStyle: "none", padding: 0, margin: 0 }}><AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} /></li>}
@@ -463,10 +545,25 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
     });
   }, [failed]);
 
+  // A vote pressed with V is read out once the board shows it: the card keeps focus, so its button's label is not.
+  const sayVote = useRef<{ id: string; mine: boolean } | null>(null);
+  const [said, setSaid] = useState("");
+  useEffect(() => {
+    const w = sayVote.current;
+    if (!w) return;
+    const c = cards.get(w.id);
+    if (!c) { sayVote.current = null; return; }
+    if (c.mine === w.mine) return;
+    sayVote.current = null;
+    const votes = c.votes === 1 ? "1 vote" : `${c.votes} votes`;
+    setSaid(`${c.mine ? "Voted for" : "Took back your vote for"} ${oneLine(c.card.text, 40)}, ${votes}`);
+  }, [cards]);
+
   const act = useMemo<CardActions>(() => ({
-    vote(c) {
+    vote(c, say) {
       const { room: r, entries, me: self } = ctxRef.current;
       if (!r) return;
+      sayVote.current = say ? { id: c.id, mine: c.mine } : null;
       if (!c.mine) { r.update(voteId(c.id, self.id), { t: "vote", card: c.id, by: self, at: Date.now() }).catch(failed("Your vote was not counted")); return; }
       // Every vote of mine for the card, in case another client stored one under a different id.
       const mine = entries.filter((e) => e.value.t === "vote" && e.value.card === c.id && e.value.by.id === self.id);
@@ -526,6 +623,20 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
     return () => document.removeEventListener("keydown", onKey);
   }, [writable]);
 
+  // The card keys are told once someone reaches a card from the keyboard; using the pointer puts the line away.
+  const keyed = useRef(false);
+  const [keysLine, setKeysLine] = useState(false);
+  useEffect(() => {
+    const onKey = () => { keyed.current = true; };
+    const onPointer = () => { keyed.current = false; setKeysLine(false); };
+    document.addEventListener("keydown", onKey, true);
+    document.addEventListener("pointerdown", onPointer, true);
+    return () => { document.removeEventListener("keydown", onKey, true); document.removeEventListener("pointerdown", onPointer, true); };
+  }, []);
+  const onLanesFocus = (e: FocusEvent) => {
+    if (keyed.current && (e.target as HTMLElement | null)?.classList?.contains("card")) setKeysLine(true);
+  };
+
   const start = useCallback(() => host(ctxRef.current.live?.start({ title: opening.title, kind: opening.kind })), [host, opening.title, opening.kind]);
   const focusLabel = useCallback((id: string): string | null => {
     const c = cards.get(id);
@@ -581,7 +692,7 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
 
       {room && (
         <div class={`work${showPeople && live ? " with-people" : ""}`}>
-          <div class="lanes" ref={lanesRef}>
+          <div class="lanes" ref={lanesRef} onFocusIn={onLanesFocus}>
             {board.lanes.map((l, i) => (
               <LaneColumn
                 key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={add}
@@ -597,6 +708,8 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
           )}
         </div>
       )}
+      {room && keysLine && <p class="keys-line muted">{rs.readOnly ? "Arrow keys move between cards" : CARD_KEYS}</p>}
+      <span class="sr-only" role="status">{said}</span>
     </main>
   );
 }
