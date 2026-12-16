@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.19.3",
+  "version": "1.19.4",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -4145,6 +4145,13 @@
       "title": "Deleting a chat forgets what only it taught",
       "description": "When you delete a chat, notes that only that chat taught are forgotten too.",
       "default": true
+    },
+    {
+      "key": "memoryNeverHosts",
+      "type": "string",
+      "title": "Sites to never remember from",
+      "description": "Website names, separated by commas or spaces (for example news.example.com). Nothing is remembered from a task that read one of them. Banks, health, tax, insurance and government sign-in sites, and tasks in Incognito, are never remembered anyway.",
+      "default": ""
     },
     {
       "key": "memoryDream",
