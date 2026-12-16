@@ -814,3 +814,8 @@
 /* A fold in a page's text column (the "not in an organisation" page): the kit insets its row by --sp-2 for the hover wash,
    so pull it back out and its chevron lines up with the heading and paragraphs above it. */
 .pt-flush-disc { margin-inline: calc(-1 * var(--sp-2)); }
+
+/* The server command on the empty page: one boxed line with its Copy button, wrapping inside the box on a narrow pane. */
+.pt-cmd { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--fill); }
+.pt-cmd > code { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--ink); }
+.pt-cmd > .btn { flex: none; }

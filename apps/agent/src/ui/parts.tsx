@@ -1390,7 +1390,7 @@ export function NoModels({ c }: { c: Controller }) {
     <Empty
       icon="cpu"
       title="Choose a model to start"
-      sub="The agent talks to a model you set up in Settings › Models. Keys stay in Mini's vault and never reach the agent."
+      sub="The agent talks to a model you set up in Settings › Models. Keys stay in Mini's vault and never reach the agent."
       action={<Button kind="primary" icon="gear" onClick={() => openModelSettings(c)}>Open Settings › Models</Button>}
     />
   );

@@ -8,7 +8,7 @@ import { mini } from "./host";
 import { answerLaunch, type AnswerLaunch } from "./answerLaunch";
 import { SessionEnded } from "./SessionEnded";
 import { LiveUpdated } from "./LiveUpdated";
-import { ConfirmHost, ErrorState, LoadingRows, ToastHost, useWidth } from "./kitx";
+import { ConfirmHost, CopyButton, ErrorState, LoadingRows, ToastHost, useWidth } from "./kitx";
 import { usePremended } from "./premended";
 import { PremendedSectionFailed } from "./premendedCard";
 import { AdminFold, FindPage, NarrowSectionBar, NarrowSectionList } from "./NarrowNav";
@@ -39,6 +39,8 @@ export function App({ initialSection, initialParams }: { initialSection?: string
 
 // ---------------------------------------------------------------- no organisation
 
+const SERVER_COMMAND = "mini portal --data ./portal --listen 127.0.0.1:7420";
+
 function NoOrganisation() {
   const [tried, setTried] = useState(false);
   // With no portal account there is no section to show. Answer at once, so a caller (the agent) learns why instead of
@@ -62,14 +64,17 @@ function NoOrganisation() {
           <Button size="lg" onClick={open}>Set up a portal</Button>
         </div>
         <div style={{ fontSize: textPx(12.5), color: "var(--muted)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
-          <div><b style={{ color: "var(--ink)" }}>Join:</b> open the invitation link you were sent, or enter the address your organisation gave you, in Settings › Accounts › Add account.</div>
-          <div><b style={{ color: "var(--ink)" }}>Set up a portal:</b> start one for your team, then add its address under Settings › Accounts.</div>
+          <div><b style={{ color: "var(--ink)" }}>Join:</b> open the invitation link you were sent, or enter the address your organisation gave you, in Settings › Accounts › Add account.</div>
+          <div><b style={{ color: "var(--ink)" }}>Set up a portal:</b> start one for your team, then add its address under Settings › Accounts.</div>
           {tried && <div style={{ color: "var(--ink)" }}>If Settings did not open, choose the account menu in the sidebar, then Settings, then Accounts.</div>}
         </div>
         <Disclosure class="pt-flush-disc" title="For the person setting up the server">
           <div style={{ fontSize: "var(--fs-sm)", color: "var(--muted)", display: "flex", flexDirection: "column", gap: "var(--sp-15)", paddingTop: "var(--sp-2)" }}>
             <div>Run this command on the server, then give your team its address:</div>
-            <code class="mono" style={{ overflowWrap: "anywhere", color: "var(--ink)" }}>mini portal --data ./portal --listen 127.0.0.1:7420</code>
+            <div class="pt-cmd">
+              <code class="mono">{SERVER_COMMAND}</code>
+              <CopyButton text={SERVER_COMMAND} />
+            </div>
           </div>
         </Disclosure>
       </div>

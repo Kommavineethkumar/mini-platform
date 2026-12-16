@@ -358,7 +358,7 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
             {days.map((d, i) => (
               <div
                 key={d}
-                class={`col${d === today ? " today" : ""}`}
+                class={`col${d === today && days.length > 1 ? " today" : ""}`}
                 role="group"
                 aria-label={dayLabel(d)}
                 onPointerDown={(e) => {

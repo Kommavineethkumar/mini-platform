@@ -827,6 +827,9 @@ export function App() {
     const r = roomRef.current;
     const no = quoteUndoRefusal(l, { board: r && r.status !== "loading" && r.status !== "closed" ? boardKey(r) : null, readOnly: !r || r.readOnly, past: past.open, text: textOfShape(store.current.doc, l.id) });
     if (no) return { ok: false, reason: no };
+    // The board still holds the original words until the editor closes. Do not remove an active draft.
+    const m = mode.current;
+    if (m.kind === "editingText" && m.id === l.id) return { ok: false, reason: "Finish editing this sticky note, then try again." };
     if (!commit(removeOps(store.current.doc, store.current.tree, [l.id]))) return { ok: false, reason: "The board did not take it back off." };
     quoteLandings.current.drop(token);
     setSelection(selRef.current.filter((x) => x !== l.id));

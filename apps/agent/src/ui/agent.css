@@ -749,7 +749,8 @@ button.bot-working-open:hover { background: var(--wash); }
    dot on its corner. The button's tooltip and name say why. */
 .ag-more-wrap { position: relative; display: inline-flex; flex: none; }
 .ag-more-wrap .ag-more-dot { position: absolute; top: var(--sp-1); right: var(--sp-1); pointer-events: none; }
-.ag-filter-bar { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-15) var(--sp-2); overflow-x: auto; scrollbar-width: none; }
+/* Wraps rather than scrolls: in a narrow sidebar every filter stays in view, with no scrollbar under the row. */
+.ag-filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); padding: var(--sp-15) var(--sp-2); }
 .ag-filter-bar button { flex: none; height: 24px; padding: 0 9px; border: 0; border-radius: var(--c-chip-r, var(--r-pill)); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); }
 .ag-filter-bar button:hover { background: var(--hover); color: var(--ink); }
 .ag-filter-bar button[aria-pressed="true"], .ag-filter-bar button[aria-selected="true"] { background: var(--sel); color: var(--ink); }

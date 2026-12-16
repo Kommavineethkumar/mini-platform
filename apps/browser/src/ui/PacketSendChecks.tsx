@@ -167,10 +167,10 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
       <Button disabled={busy} onClick={e => void check(e.currentTarget, "close", reviewClosure)}>Confirm closing send</Button>
     </> : <button ref={reviewButton} type="button" class="btn" disabled={busy} onClick={e => setReviewClosure(true, e.currentTarget)}>Review closing send</button>)}
   </>;
-  const content = <>
-    <p>Check a saved packet send or preparation from this {project ? "project" : "workspace"} without opening the composer or sending it again.</p>
+  const content = <div class="psc-body">
+    <p>Check a packet you sent or prepared in this {project ? "project" : "workspace"}, without opening the composer or sending it again.</p>
     {loading && <p role="status">Looking for a saved packet check…</p>}
-    {!loading && !status && !pending && !preparation && revision === undefined && !closed && <p ref={noSavedCheck} tabIndex={-1}>No saved packet send to check here.</p>}
+    {!loading && !status && !pending && !preparation && revision === undefined && !closed && <p ref={noSavedCheck} tabIndex={-1}>No sent packets to check here.</p>}
     {preparation && <p>{!prepared && "A saved packet preparation needs a check. "}To review the private draft, reopen the packet composer in its original project.</p>}
     {prepared && <p role="status">Portal confirmed the preparation. Nothing was sent.</p>}
     {revision !== undefined && <p ref={confirmed} tabIndex={-1} role="status">Portal confirmed packet revision {revision}. Nothing was sent again.</p>}
@@ -178,12 +178,12 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
     {reviewClosure && <p role="status">Portal can close only this send, and only after its confirmation window ends. An already published packet stays shared. Your private draft stays on this device.</p>}
     {status && <p role="status">{status}</p>}
     {loadFailed && <button ref={retryDiscovery} type="button" class="btn sm" onClick={e => retry.current?.(e.currentTarget)}>Retry packet send checks</button>}
-  </>;
-  if (!onClose) return <section aria-label="Browser packet send checks" style={{ padding: "var(--sp-4)", overflow: "auto" }}>
-    <h1>Browser packet send checks</h1>
+  </div>;
+  if (!onClose) return <section aria-label="Check a sent packet" style={{ padding: "var(--sp-4)", overflow: "auto" }}>
+    <h1>Check a sent packet</h1>
     {content}{actions}
   </section>;
-  return <Dialog title="Browser packet send checks" width={460} {...(busy ? {} : { onClose: dismiss })}
+  return <Dialog title="Check a sent packet" width={460} {...(busy ? {} : { onClose: dismiss })}
     footer={<><button ref={close} type="button" class="btn" disabled={busy} onClick={dismiss}>Close</button>{actions}</>}>
     {content}
   </Dialog>;
