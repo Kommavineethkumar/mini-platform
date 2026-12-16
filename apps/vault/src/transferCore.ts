@@ -4,13 +4,14 @@
 // What Mini lets an app do decides the shape of this module (crates/mini-caps/src/vault_cap.rs): an app can list
 // names, sites and usernames and can create an item, and it is never handed a saved password. So:
 //  * a login already in the vault is recognised by its site and username, because its password cannot be compared;
-//  * an export lists what Vault can read (no passwords);
-//  * nothing here returns a password except `ImportPlan.logins` (what is about to be saved) and `ImportOutcome.created`
-//    (for the reused-password marker). Skip lists, summaries and reports carry line numbers and names only.
+//  * the export made here lists what Vault can read (no passwords). The export with passwords is written by Mini
+//    itself (`vault/exportLogins`), never by this app; `readLoginCsv` reads that file back;
+//  * nothing here returns a password except `ImportPlan.logins` (what is about to be saved). Skip lists, summaries,
+//    reports and `ImportOutcome` carry line numbers, names and item ids only.
 import { kindLabel, type Item } from "./core";
 import { parseCsv, toCsv } from "./csv";
 
-export type ImportFormat = "chrome" | "firefox" | "bitwarden" | "1password" | "other";
+export type ImportFormat = "mini" | "chrome" | "firefox" | "bitwarden" | "1password" | "other";
 export type SkipReason = "no_password" | "no_site" | "not_login" | "repeat" | "in_vault" | "too_long" | "unreadable" | "refused" | "not_tried";
 export interface ImportLogin { line: number; name: string; site: string; username: string; password: string; totpSecret?: string; notes?: string }
 /** A row that is not imported: where it is in the file, a name to recognise it by (never a secret), and why. */
@@ -41,7 +42,7 @@ export function fileProblem(name: string, size: number): string | null {
   return null;
 }
 
-const FORMAT_LABEL: Record<ImportFormat, string> = { chrome: "Chrome", firefox: "Firefox", bitwarden: "Bitwarden", "1password": "1Password", other: "a CSV file" };
+const FORMAT_LABEL: Record<ImportFormat, string> = { mini: "Mini Vault", chrome: "Chrome", firefox: "Firefox", bitwarden: "Bitwarden", "1password": "1Password", other: "a CSV file" };
 export const formatLabel = (format: ImportFormat): string => FORMAT_LABEL[format];
 
 // Column names each export uses, lower case. The first one present wins.
@@ -55,6 +56,12 @@ const COLUMNS = {
   type: ["type"],
 } as const;
 type Column = keyof typeof COLUMNS;
+
+// The header row of the file Mini writes for "Export logins with passwords" (crates/mini-caps/src/vault_export.rs).
+// In that file a cell a spreadsheet would run as a formula, or that starts with an apostrophe, has one apostrophe put
+// in front. Only for exactly this header is it taken off again, so a password is read back as it was saved.
+const OWN_HEADER = ["name", "url", "username", "password", "totp", "note"];
+const unprefixed = (value: string) => (/^'[=+\-@\t\r']/.test(value) ? value.slice(1) : value);
 
 function hostOf(site: string): string {
   let s = site.trim().toLowerCase();
@@ -81,7 +88,9 @@ export function readLoginCsv(text: string, existing: Item[]): ReadResult {
   if (at.site < 0 || at.password < 0) {
     return { ok: false, error: "This does not look like a password export. Vault needs a CSV file from Chrome, Firefox, Bitwarden or 1Password, with a column for the site and one for the password." };
   }
-  const format: ImportFormat = has("login_uri") || has("login_password") ? "bitwarden"
+  const own = names.length === OWN_HEADER.length && OWN_HEADER.every((name, i) => names[i] === name);
+  const format: ImportFormat = own ? "mini"
+    : has("login_uri") || has("login_password") ? "bitwarden"
     : has("httprealm") || has("formactionorigin") ? "firefox"
     : has("title") ? "1password"
     : has("name") && has("url") ? "chrome"
@@ -95,7 +104,8 @@ export function readLoginCsv(text: string, existing: Item[]): ReadResult {
   for (const [r, row] of csv.rows.entries()) {
     if (r === 0) continue;
     const line = csv.lines[r] ?? r + 1;
-    const cell = (column: Column) => (at[column] >= 0 ? row[at[column]] ?? "" : "");
+    const raw = (column: Column) => (at[column] >= 0 ? row[at[column]] ?? "" : "");
+    const cell = own ? (column: Column) => unprefixed(raw(column)) : raw;
     let site = cell("site").trim();
     // Bitwarden writes every address of a login into one cell, separated by commas. The first is the main one.
     if (format === "bitwarden") site = (site.split(",")[0] ?? "").trim();
@@ -155,8 +165,8 @@ export interface ImportOutcome {
   withoutTotp: string[];
   /** Why the import ended early (the vault locked, the person said no, the vault is full): the error as thrown. */
   stopped?: unknown;
-  /** What was saved, for the reused-password marker. The caller fingerprints these and lets them go. */
-  created: { id: string; password: string }[];
+  /** The ids of what was saved, so the caller can say how many of them share a password. Never a password. */
+  created: string[];
 }
 
 const isInvalid = (error: unknown) => typeof error === "object" && error !== null && (error as { code?: unknown }).code === "invalid_input";
@@ -181,7 +191,7 @@ export async function runImport(plan: ImportPlan, create: (item: NewLogin) => Pr
         out.withoutTotp.push(shortLabel(name));
       }
       out.added++;
-      out.created.push({ id: made.id, password });
+      out.created.push(made.id);
     } catch (error) {
       if (!isInvalid(error)) {
         out.stopped = error;

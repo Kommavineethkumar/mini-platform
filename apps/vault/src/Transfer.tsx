@@ -1,6 +1,8 @@
-// The two cards behind More → "Import logins…" and "Export list…". The reading, planning and writing rules are in
+// The two cards behind More → "Import logins…" and "Export…". The reading, planning and writing rules are in
 // transferCore.ts; this file is the steps a person sees. A password read from a file lives in this component's state only
 // between "here is what I found" and the end of the import, is never drawn, and is dropped when the app is hidden.
+// An export with passwords is not made here: Mini writes that file itself after asking the person, and this card only
+// learns the file's name and how many logins it holds.
 import { Banner, Button, IconButton } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { refusalMessage } from "./approval";
@@ -27,15 +29,15 @@ function SkipList({ skipped }: { skipped: Skipped[] }) {
   return <ul class="transfer-list">{skipSummary(skipped).map(s => <li key={s.reason}>{s.text}</li>)}</ul>;
 }
 
-type ImportStage = { step: "choose"; error?: string } | { step: "review"; plan: ImportPlan } | { step: "running"; done: number; of: number } | { step: "done"; outcome: Omit<ImportOutcome, "created">; reused: number };
+type ImportStage = { step: "choose"; error?: string } | { step: "review"; plan: ImportPlan } | { step: "running"; done: number; of: number } | { step: "done"; outcome: Omit<ImportOutcome, "created">; reused: number | null };
 
 export function ImportCard({ items, hideSignal, create, onAdded, onClose }: {
   items: Item[];
   /** Changes each time the app is hidden: a file waiting for review is dropped then. */
   hideSignal: number;
   create: (item: NewLogin) => Promise<{ id: string }>;
-  /** Called once with what was saved; answers how many of them share a password with another login. */
-  onAdded: (created: ImportOutcome["created"]) => Promise<number> | number;
+  /** Called once with the ids of what was saved; answers how many of them share a password with another login, or null when Mini could not say. */
+  onAdded: (created: string[]) => Promise<number | null> | number | null;
   onClose: () => void;
 }) {
   const [stage, setStage] = useState<ImportStage>({ step: "choose" });
@@ -76,7 +78,7 @@ export function ImportCard({ items, hideSignal, create, onAdded, onClose }: {
     if (current.current.step !== "review") return;
     setStage({ step: "running", done: 0, of: plan.logins.length });
     const { created, ...outcome } = await runImport(plan, create, (done, of) => setStage({ step: "running", done, of }));
-    let reused = 0;
+    let reused: number | null = null;
     try { reused = await onAdded(created); } catch { /* the list is read again on the next refresh */ }
     setStage({ step: "done", outcome, reused });
   }
@@ -119,9 +121,9 @@ export function ImportCard({ items, hideSignal, create, onAdded, onClose }: {
         <SkippedRows skipped={stage.outcome.skipped} />
       </>}
       {stage.outcome.withoutTotp.length > 0 && <p class="transfer-text">{count(stage.outcome.withoutTotp.length, "login was", "logins were")} saved without a 2FA setup key, because Mini could not read the key in the file: {stage.outcome.withoutTotp.slice(0, 10).join(", ")}{stage.outcome.withoutTotp.length > 10 ? " and more" : ""}.</p>}
-      {stage.outcome.added > 0 && <p class="transfer-text">{stage.reused > 0
-        ? `${stage.reused} of the added logins share a password with another one. They are marked “Reused password” in the list while Vault stays open.`
-        : "None of the added logins share a password with each other."} Mini never hands saved passwords back to Vault, so logins saved earlier are not checked.</p>}
+      {stage.outcome.added > 0 && stage.reused !== null && <p class="transfer-text">{stage.reused > 0
+        ? `${count(stage.reused, "of the added logins shares", "of the added logins share")} a password with another login in your vault. Look for “Reused password” in the list.`
+        : "None of the added logins share a password with another login in your vault."} Mini compares the passwords inside the vault; Vault never sees them.</p>}
       <p class="transfer-note">The CSV file still holds your passwords in plain text. Delete it once you have checked the import.</p>
       <div class="form-actions"><Button kind="primary" onClick={onClose}>Done</Button></div>
     </div>}
@@ -147,29 +149,71 @@ function downloadText(name: string, text: string): boolean {
   }
 }
 
-export function ExportCard({ items, onClose }: { items: Item[]; onClose: () => void }) {
-  const [result, setResult] = useState<{ ok: boolean; name: string; count: number } | null>(null);
-  function exportNow() {
+/** What Mini says after it wrote an export with passwords: the file's name, its folder and how many logins. */
+export interface LoginExport { count: number; fileName: string; folder: string }
+type ExportResult = { what: "list"; ok: boolean; name: string; count: number } | { what: "logins"; done: LoginExport } | { what: "logins"; error: string };
+
+export function ExportCard({ items, exportLogins, onClose }: {
+  items: Item[];
+  /** Asks Mini to write every login with its password to a file. Mini asks the person first, every time. */
+  exportLogins: () => Promise<LoginExport>;
+  onClose: () => void;
+}) {
+  const logins = items.filter(item => item.kind === "login").length;
+  const [withPasswords, setWithPasswords] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<ExportResult | null>(null);
+  function exportList() {
     const name = exportFileName();
-    setResult({ ok: downloadText(name, exportCsv(items)), name, count: items.length });
+    setResult({ what: "list", ok: downloadText(name, exportCsv(items)), name, count: items.length });
   }
-  return <section class="create-card transfer-card" aria-labelledby="export-title" onKeyDown={e => { if (e.key === "Escape") onClose(); }}>
+  async function exportWithPasswords() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      setResult({ what: "logins", done: await exportLogins() });
+    } catch (error) {
+      const said = error instanceof Error && error.message ? ` Mini said: ${error.message}` : "";
+      setResult({ what: "logins", error: refusalMessage(error, `Mini did not export your logins. No file was written.${said}`) });
+    } finally { setBusy(false); }
+  }
+  return <section class="create-card transfer-card" aria-labelledby="export-title" onKeyDown={e => { if (e.key === "Escape" && !busy) onClose(); }}>
     <div class="card-head">
-      <h2 id="export-title">Export list</h2>
-      <IconButton icon="x" label="Close export" onClick={onClose} />
+      <h2 id="export-title">Export</h2>
+      {!busy && <IconButton icon="x" label="Close export" onClick={onClose} />}
     </div>
     {result ? <>
-      {result.ok
+      {result.what === "list" && (result.ok
         ? <p class="transfer-text" role="status">Mini was asked to save {count(result.count, "item", "items")} as {result.name}. Look for it in your downloads; if no file appears, this window could not save it. The file is not encrypted: keep it private and delete it when you are done.</p>
-        : <p class="error" role="alert">Could not save the file from this window.</p>}
+        : <p class="error" role="alert">Could not save the file from this window.</p>)}
+      {result.what === "logins" && ("done" in result
+        ? <div role="status">
+          <p class="transfer-lead">Mini saved {count(result.done.count, "login", "logins")} with {result.done.count === 1 ? "its password" : "their passwords"}</p>
+          <p class="transfer-text">The file is {result.done.fileName}, in {result.done.folder}. It is not encrypted: anyone who can open it can read every password. Delete it as soon as you are done.</p>
+          <p class="transfer-note">Vault can import this file again. A value that starts with = + - @ or an apostrophe has an apostrophe in front, so a spreadsheet does not run it; Vault takes it off on import, and other apps may not.</p>
+        </div>
+        : <p class="error" role="alert">{result.error}</p>)}
       <div class="form-actions"><Button kind="primary" onClick={onClose}>Done</Button></div>
     </> : <>
       <Banner tone="warn" role="note" icon="warn" title="This file is not encrypted">Anyone who can open the file can read it. Keep it somewhere private and delete it when you are done.</Banner>
-      <p class="transfer-text">The file lists the name, kind, site and username of your {count(items.length, "item", "items")}, as a CSV file a spreadsheet can open.</p>
-      <p class="transfer-note">It does not hold passwords, keys, note text or 2FA setup keys. Mini keeps those inside the vault and never hands them to apps, so Vault cannot export them.</p>
+      {logins > 0 && <fieldset class="transfer-choice">
+        <legend class="sr-only">What to export</legend>
+        <label><input type="radio" name="export-what" checked={!withPasswords} disabled={busy} onChange={() => setWithPasswords(false)} /><span>List only, no passwords</span></label>
+        <label><input type="radio" name="export-what" checked={withPasswords} disabled={busy} onChange={() => setWithPasswords(true)} /><span>Logins with passwords</span></label>
+      </fieldset>}
+      {withPasswords ? <>
+        <p class="transfer-text">Mini writes your {count(logins, "login", "logins")} with {logins === 1 ? "its password" : "their passwords"}, 2FA setup keys and notes to a CSV file in your Downloads folder. API keys and secure notes are not in it.</p>
+        <p class="transfer-note">Mini asks you first, every time, and writes the file itself: Vault never sees the passwords.</p>
+      </> : <>
+        <p class="transfer-text">The file lists the name, kind, site and username of your {count(items.length, "item", "items")}, as a CSV file a spreadsheet can open.</p>
+        <p class="transfer-note">It does not hold passwords, keys, note text or 2FA setup keys.</p>
+      </>}
+      {busy && <p class="transfer-text" role="status" aria-live="polite">Waiting for your answer in Mini. Open Requests in Mini and choose Allow once.</p>}
       <div class="form-actions">
-        <Button kind="ghost" onClick={onClose}>Cancel</Button>
-        <Button kind="primary" onClick={exportNow}>Export unencrypted file</Button>
+        <Button kind="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
+        {withPasswords
+          ? <Button kind="primary" disabled={busy} onClick={() => void exportWithPasswords()}>Export logins with passwords</Button>
+          : <Button kind="primary" onClick={exportList}>Export unencrypted file</Button>}
       </div>
     </>}
   </section>;
