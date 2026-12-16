@@ -860,3 +860,15 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .region-acts { display: flex; gap: var(--sp-1); flex-wrap: wrap; }
 .region-hint { margin: var(--sp-15) 0 0; font-size: var(--fs-micro); }
 .region-notice { margin: var(--sp-15) 0 0; font-size: var(--fs-sm); color: var(--ink); }
+
+/* Everyday basics, round two: Search tabs, Site permissions (mini://permissions) and Watch this page. */
+.tab-search-list { display: grid; gap: var(--sp-05); margin-top: var(--sp-2); max-height: 50vh; overflow: auto; }
+.tab-search-note { min-height: var(--sp-4); padding: var(--sp-15) var(--sp-1) 0; font-size: var(--fs-sm); }
+.sp-search { flex: 1; max-width: calc(var(--sp-10) * 8); }
+.sp-lead { margin: 0; padding: var(--sp-2); font-size: var(--fs-sm); line-height: var(--lh); }
+.sp-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+.sp-site { display: grid; gap: var(--sp-05); margin: 0 var(--sp-2); padding: var(--sp-2); border: var(--bw) solid var(--hair2); border-radius: var(--c-card-r, var(--r-md)); }
+.sp-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); min-height: var(--sp-6); }
+.sp-host { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.sp-grow { flex: 1; }
+.watch-p { margin: 0 0 var(--sp-2); font-size: var(--fs-body); line-height: var(--lh); }

@@ -25,6 +25,7 @@ import manifest from "../../manifest.json";
 const IDS = {
   close: "browser.tabs.closeUnpinned.v1", tidy: "browser.tabs.tidy.v1", mute: "browser.site.mute.v1",
   markdown: "browser.page.copyMarkdownLink.v1", reopen: "browser.tabs.reopenAll.v1",
+  search: "browser.tabs.search.v1", permissions: "browser.site.permissions.v1", watch: "browser.page.watch.v1",
 } as const;
 const DAY = 86_400_000;
 type Handler = (input: unknown, ctx?: UiHandlerCtx) => Promise<unknown>;
@@ -117,6 +118,12 @@ describe("the manifest and the registration", () => {
     expect(entry(IDS.mute)?.title).toBe("Mute or unmute this site");
     expect(entry(IDS.markdown)?.title).toBe("Copy page link as Markdown");
     expect(entry(IDS.reopen)?.title).toBe("Reopen closed tabs");
+    expect(entry(IDS.search)?.title).toBe("Search tabs");
+    expect(entry(IDS.permissions)?.title).toBe("Site permissions");
+    expect(entry(IDS.watch)?.title).toBe("Watch this page");
+    // These three only open something for the person to use; the watch is started by the dialog's own button.
+    for (const id of [IDS.search, IDS.permissions, IDS.watch]) expect(entry(id)?.sideEffect).toBe("none");
+    expect(entry(IDS.watch)?.description).toContain("only while Mini is open");
     for (const id of PALETTE_ACTION_IDS) {
       const a = entry(id);
       if (!a) throw new Error(`${id} is not in the manifest`);
@@ -132,7 +139,7 @@ describe("the manifest and the registration", () => {
     expect(entry(IDS.markdown)?.sideEffect).toBe("local");
     expect(entry(IDS.reopen)?.sideEffect).toBe("local");
     expect(entry(IDS.tidy)?.description).toContain("Count tabs as inactive after (days)");
-    expect((manifest as { version: string }).version).toBe("1.10.0");
+    expect((manifest as { version: string }).version).toBe("1.11.0");
     // Export is already a command bar action.
     expect(entry("browser.tabs.export.v1")?.handler).toBe("worker");
   });

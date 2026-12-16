@@ -1,5 +1,5 @@
 // Command bar actions for the Browser's tab menus: Close unpinned tabs, Tidy inactive tabs, Mute or unmute this site, Copy page
-// link as Markdown, Reopen closed tabs. They are
+// link as Markdown, Reopen closed tabs, Search tabs, Site permissions, Watch this page. They are
 // manifest actions answered by the Browser view (ui/Main.tsx) and run what the menu rows run, so the Undo and Bring back toasts, the
 // planner's refusals for private and agent tabs, and the double-press guards are the same. Nothing here reads or names a page.
 import { MiniApiError, type UiHandlerCtx } from "@mini/sdk";
@@ -9,9 +9,12 @@ import { canCloseUnpinned, closeUnpinnedWithUndo } from "./closeUndo";
 import { handleSidebarCommand } from "./sidebar";
 import { siteMutedFor, siteMutes } from "./siteMute";
 import { activeTab, settings } from "./state";
+import { canWatch } from "./core/watchPage";
+import { openOwnPage, tabSearchOpen, watchAsk } from "./quick";
 
 export const PALETTE_ACTION_IDS = [
   "browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.copyMarkdownLink.v1", "browser.tabs.reopenAll.v1",
+  "browser.tabs.search.v1", "browser.site.permissions.v1", "browser.page.watch.v1",
 ] as const;
 type PaletteActionId = (typeof PALETTE_ACTION_IDS)[number];
 
@@ -49,6 +52,19 @@ export async function runPaletteAction(id: PaletteActionId, ctx?: UiHandlerCtx):
       // The menu row only shows with this lab on; without it the row would always say there is nothing to reopen.
       if (!closedTabsOn.peek()) throw refuse("Turn on Closed tabs in the sidebar in Labs first.");
       await handleSidebarCommand("sidebar.action", { id: tab.id, action: REOPEN_ALL_ACTION });
+      return { ok: true };
+    // Everyday basics, round two. Each only opens something for the person to use: nothing is switched, changed or started here.
+    case "browser.tabs.search.v1":
+      tabSearchOpen.value = true;
+      return { ok: true };
+    case "browser.site.permissions.v1":
+      await openOwnPage("permissions");
+      return { ok: true };
+    case "browser.page.watch.v1":
+      if (tab?.private) throw refuse("Private tabs can't be watched.");
+      if (tab?.agent) throw refuse("The agent's tabs can't be watched.");
+      if (!tab || !canWatch(tab)) throw refuse("Open a web page first.");
+      watchAsk.value = tab.id;
       return { ok: true };
   }
 }

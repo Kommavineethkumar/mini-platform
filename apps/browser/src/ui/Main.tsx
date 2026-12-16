@@ -27,6 +27,9 @@ import { accessRequests } from "../access";
 import { quietToast } from "../live";
 import { canCloseDuplicateTabs, canCloseUnpinned, closeDuplicatesWithUndo, closeTabWithUndo, closeUnpinnedWithUndo } from "../closeUndo";
 import { PALETTE_ACTION_IDS, runPaletteAction } from "../paletteActions";
+import { openOwnPage, tabSearchOpen, watchAsk } from "../quick";
+import { WATCH_LABEL, canWatch } from "../core/watchPage";
+import { permissionName } from "../core/sitePermissions";
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
 import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, searchChoice, settings, tabs, uid, wakeSnoozed } from "../state";
@@ -69,6 +72,10 @@ const LazyWalkthroughBar = lazyModule(() => import("./Walkthrough").then((m) => 
 const LazyWalkthroughDialog = lazyModule(() => import("./Walkthrough").then((m) => m.WalkthroughDialog));
 // BRW-19: mini://extensions, the v1 answer to "add an extension".
 const LazyExtensionsPage = lazyModule(() => import("./ExtensionsPage").then((m) => m.ExtensionsPage));
+// Everyday basics, round two: mini://permissions, Search tabs and Watch this page load when first opened.
+const LazySitePermissionsPage = lazyModule(() => import("./SitePermissionsPage").then((m) => m.SitePermissionsPage));
+const LazyTabSearch = lazyModule(() => import("./TabSearch").then((m) => m.TabSearch));
+const LazyWatchPageDialog = lazyModule(() => import("./WatchPageDialog").then((m) => m.WatchPageDialog));
 const LazyReaderView = lazyModule(() => import("./Reader").then((m) => m.ReaderView));
 const LazyReaderControls = lazyModule(() => import("./Reader").then((m) => m.ReaderControls));
 const LazyTypesetView = lazyModule(() => import("./Typeset").then((m) => m.TypesetView));
@@ -366,6 +373,9 @@ export function Main() {
   }, []);
   const [walkthroughOpen, setWalkthroughOpen] = useState(false);
   const [agentStorageOpen, setAgentStorageOpen] = useState(false);
+  // Watch this page: the tab as it was when the person asked, so the page named in the dialog is the one that is watched.
+  const watchId = watchAsk.value;
+  const watchTab = useMemo(() => { const t = watchId ? tabs.peek().tabs.find((x) => x.id === watchId) : undefined; return t ? { id: t.id, url: t.url, private: t.private, agent: t.agent } : null; }, [watchId]);
   const [find, setFind] = useState<{ open: boolean; text: string; idx: number; count: number; pending?: boolean; composing?: boolean; msg?: string }>({ open: false, text: "", idx: 0, count: 0 });
   const [prefs, setPrefsState] = useState<ReaderPrefs>(DEFAULT_READER);
   const readerPrefsEdited = useRef(false);
@@ -744,6 +754,10 @@ export function Main() {
       case "browser.zoomOut": changePageZoom("out"); break;
       case "browser.zoomReset": changePageZoom("reset"); break;
       case "browser.pinTab": void pinCurrentTab(); break;
+      // Everyday basics, round two. Each closes any open menu first, so a dialog never sits under one.
+      case "browser.searchTabs": setMenu(null); setPageMenu(null); tabSearchOpen.value = true; break;
+      case "browser.sitePermissions": setMenu(null); setPageMenu(null); void openInternal("permissions").catch(toastErr); break;
+      case "browser.watchPage": { const t = activeTab.peek(); setMenu(null); setPageMenu(null); if (t && canWatch(t)) watchAsk.value = t.id; break; }
     }
   }
   // The keyboard pins through the sidebar's own plan, so the saved spot and Undo for a place work as they do from the menu.
@@ -824,6 +838,8 @@ export function Main() {
     else if ((k === "p" || e.code === "KeyP") && !e.shiftKey && !e.altKey) { const t = activeTab.peek(); if (t && canSavePdf(activeEngine.peek(), t, pages.peek()[t.id])) { e.preventDefault(); if (!e.repeat) runCommand("browser.savePdf"); } }
     else if (k === "t" && e.shiftKey) { e.preventDefault(); if (!e.repeat) runCommand("browser.reopenClosedTab"); }
     else if (k === "t") { e.preventDefault(); runCommand("browser.newTab"); }
+    // Search tabs: Mod+Shift+S (Mod+Shift+A, its key in other browsers, is Mini's All apps).
+    else if ((k === "s" || e.code === "KeyS") && e.shiftKey && !e.altKey) { e.preventDefault(); if (!e.repeat) runCommand("browser.searchTabs"); }
     else if (k === "n" && e.shiftKey) { e.preventDefault(); if (!e.repeat) runCommand("browser.newPrivateTab"); }
     else if (k === "w" && !e.shiftKey) { e.preventDefault(); if (!e.repeat) runCommand("browser.closeTab"); }
     else if (k === "l") { e.preventDefault(); runCommand("browser.focusAddress"); }
@@ -1168,6 +1184,7 @@ export function Main() {
     hasPrivateTabs: summary.hasPrivate,
     canCloseUnpinned: canCloseUnpinned(),
     canCloseDuplicates: canCloseDuplicateTabs(),
+    canWatch: canWatch(tab),
     hosted: hosted.on, hostedTabs: hosted.tabs, tabStrip: stripMode,
     identity: labelOf(tab ? identityOf(tab) : newTabIdentity.value, profiles.value),
     lookAgain: !!tab && web && hasKeptReading(tab),
@@ -1272,6 +1289,9 @@ export function Main() {
         case "menu:lassoRegion": if (tab && canLassoRegion(tab)) void startRegionLasso(tab.id); break;
         case KEPT_ABOUT_ITEM: if (tab) openKeptAbout(tab.id); break;
         case "menu:find": openFind(); break;
+        case "menu:searchTabs": runCommand("browser.searchTabs"); break;
+        case "menu:sitePermissions": runCommand("browser.sitePermissions"); break;
+        case "menu:watchPage": runCommand("browser.watchPage"); break;
         case "menu:inspect": runCommand("browser.inspect"); break;
         case "menu:inspectPick": runCommand("browser.inspectPick"); break;
         case "menu:agentStorage": runCommand("browser.agentStorage"); break;
@@ -1502,6 +1522,7 @@ export function Main() {
             onOpenBackground={(u, after) => openTab(u, { after: after ?? tab?.id, activate: false })}
             onOpenAtChange={(u) => void openNewTabAtChange(u, tab?.profile, () => openTab(u, { after: tab?.id })).catch(toastErr)} />}
           {internal === "extensions" && <LazyExtensionsPage />}
+          {internal === "permissions" && <LazySitePermissionsPage />}
           {/* Gathered highlights (Labs): marking passages in Reader, never on a private tab. Nothing changes with the switch off. */}
           {/* Typeset Reader (Labs): the same article set as a typeset page with notes in the margin; never marks a private tab. It scales
               with the tab's zoom, and Pinch to shorten works in it as in the plain Reader. */}
@@ -1632,11 +1653,15 @@ export function Main() {
             <span ref={moreRevealed} hidden />
             <MenuItem icon="x" shortcut={isApplePlatform() ? "⌘W" : "Ctrl+W"} disabled={!tab} onClick={() => { setMenu(null); runCommand("browser.closeTab"); }}>Close tab</MenuItem>
             <MenuItem icon="history" shortcut={formatShortcut("Mod+Shift+T")} disabled={closedCount.value === 0} onClick={() => { setMenu(null); runCommand("browser.reopenClosedTab"); }}>Reopen closed tab</MenuItem>
+            <MenuItem icon="search" shortcut={formatShortcut("Mod+Shift+S")} onClick={() => runCommand("browser.searchTabs")}>Search tabs…</MenuItem>
             <MenuItem icon="reader" shortcut={formatShortcut("Mod+Shift+R")} disabled={!web} onClick={() => { setMenu(null); void toggleReader(); }}>{rd ? "Leave reader mode" : "Reader mode"}</MenuItem>
             {/* Shown only where the page's engine says it can save a PDF (printPage.ts); hidden, not greyed, everywhere else. */}
             {canSavePdf(engInfo, tab, info) && <MenuItem icon="download" shortcut={formatShortcut("Mod+P")} onClick={() => { setMenu(null); runCommand("browser.savePdf"); }}>{PRINT_LABEL}</MenuItem>}
             <MenuItem icon="user" shortcut={formatShortcut("Mod+Alt+P")} onClick={() => openAtBar("identity", ".br-bar .id-chip", 300)}>Profile…</MenuItem>
             {engineRowInMore && <MenuItem icon="cpu" onClick={() => openAtBar("engine", ".br-bar .eng-chip", 280)}>How Mini browses…</MenuItem>}
+            <MenuItem icon="lock" onClick={() => runCommand("browser.sitePermissions")}>Site permissions</MenuItem>
+            {/* Only for a page that can be watched (a web page in the person's own tab): hidden, not greyed, everywhere else. */}
+            {canWatch(tab) && <MenuItem icon="eye" onClick={() => runCommand("browser.watchPage")}>{WATCH_LABEL}</MenuItem>}
             {!standalone && <>
               <MenuSep />
               <MenuItem icon="send" disabled={!menu.pageSource || !shareData(tab)} onClick={() => { setMenu(null); if (menu.pageSource) void sharePage(menu.pageSource); }}>Share page…</MenuItem>
@@ -1683,6 +1708,9 @@ export function Main() {
       )}
       {pageMenu && <PageContextMenu menu={pageMenu} onClose={() => setPageMenu(null)} onAgentStorage={() => runCommand("browser.agentStorage")} />}
       {agentStorageOpen && <AgentStorageView tab={tab} onClose={() => setAgentStorageOpen(false)} />}
+      {tabSearchOpen.value && <LazyTabSearch onClose={() => { tabSearchOpen.value = false; }}
+        onPick={(id) => { tabSearchOpen.value = false; void activate(id).catch(toastErr); }} />}
+      {watchTab && <LazyWatchPageDialog key={watchTab.id} tab={watchTab} onClose={() => { watchAsk.value = null; }} />}
       {menu?.kind === "engine" && tab && (
         <Popup label="How Mini browses" x={menu.x} y={menu.y} width={280} onClose={() => setMenu(null)}>
           <div class="sec-title">{badge?.title}</div>
@@ -1765,12 +1793,7 @@ export function Main() {
     if (id) readerJump.value = { tabId, url, started: false, at: Date.now() };
   }
 
-  async function openInternal(page: "history" | "bookmarks") {
-    const url = `mini://${page}`;
-    // Opening the tool is not a request to bring a snoozed tab back early.
-    const existing = tabs.value.tabs.find((t) => t.url === url && !t.private && !t.snoozedUntil);
-    if (existing) await activate(existing.id); else await openTab(url, { after: tab?.id });
-  }
+  function openInternal(page: "history" | "bookmarks" | "permissions") { return openOwnPage(page); }
 }
 
 /**
@@ -1802,11 +1825,6 @@ function demoFromQuery() {
     if (want.includes("auth")) queuePrompt({ kind: "auth", requestId: "demo2", wvId: "demo", tabId: id, host: "intranet.example.com", realm: "Staging", scheme: "basic", isProxy: false, at: Date.now() });
   }, 200);
 }
-
-const permissionName = (p: string) => {
-  const names: Record<string, string> = { geolocation: "Location", camera: "Camera", microphone: "Microphone", notifications: "Notifications", "clipboard-read": "Clipboard", midi: "MIDI devices", screen: "Screen sharing" };
-  return names[p] ?? p.replace(/[-_]/g, " ").replace(/^./, (c) => c.toUpperCase());
-};
 
 function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: string; title: string; private: boolean; agent: boolean; profile?: string }; x: number; y: number; onClose(): void; onEngine(): void }) {
   const host = hostOf(tab.url);

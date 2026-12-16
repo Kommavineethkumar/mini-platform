@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2226,6 +2226,66 @@
       "handler": "ui"
     },
     {
+      "id": "browser.tabs.search.v1",
+      "title": "Search tabs",
+      "description": "Opens Search tabs in the Browser: type part of an open tab's title or address and switch to it. It only opens the search; nothing is read from a page. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Opens Search tabs in the Browser" },
+      "sideEffect": "none",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.site.permissions.v1",
+      "title": "Site permissions",
+      "description": "Opens the Browser's Site permissions page: every site with a remembered answer (camera, location, notifications and the like, and sites never offered a saved login), where you change or forget each. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Opens Site permissions in the Browser" },
+      "sideEffect": "none",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.page.watch.v1",
+      "title": "Watch this page",
+      "description": "Asks whether to watch the front tab's page for changes. Saying yes starts the Watch a web page recipe in Recipes as a daily routine, which runs only while Mini is open. Private tabs and the agent's tabs are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Asks before watching this page for changes" },
+      "sideEffect": "none",
+      "handler": "ui"
+    },
+    {
       "id": "browser.tabs.reopenAll.v1",
       "title": "Reopen closed tabs",
       "description": "Reopens the tabs you closed today. Needs Closed tabs in the sidebar turned on in Labs. A private tab in front is refused. Only a person can run this, from the command bar.",
@@ -2934,7 +2994,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Read selected page text aloud with Voice when you ask, show a few of your Dashboard widgets on the new tab page, and save a login you typed to Vault when you press Save login."
+      "reason": "Read selected page text aloud with Voice when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, and start a page watch in Recipes when you press Start watching."
     },
     {
       "id": "host.webview",
