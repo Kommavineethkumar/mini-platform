@@ -111,6 +111,8 @@ import "./palette/reel.css";
 type PaletteScope = Scope | "clipboard" | "windows" | "snippets" | "emoji";
 /** The field's placeholder, longest first: the longest that fits the field is shown (paletteFit.ts). */
 const PLACEHOLDERS = ["Search apps, actions, clipboard, or ask", "Search apps, actions, or ask", "Search or ask"] as const;
+/** With a pane in focus the anchor pill already names it, so the hint only says what the field does, in the longest words that fit. */
+const PLACE_PLACEHOLDERS = ["Do something here, or search everything", "Act here, or search everything", "Act here or search"] as const;
 
 const SCOPES: { value: PaletteScope; label: string }[] = [
   { value: "all", label: "All" },
@@ -395,6 +397,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const input = useRef<HTMLInputElement>(null);
   const scopesRef = useRef<HTMLDivElement>(null);
   const placeholder = useFittingPlaceholder(input, PLACEHOLDERS);
+  const placePlaceholder = useFittingPlaceholder(input, PLACE_PLACEHOLDERS);
   useScrollCue(scopesRef, 'button[aria-selected="true"]', scope);
   const listRef = useRef<HTMLDivElement>(null);
   useVScrollCue(listRef);
@@ -1888,7 +1891,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
               <button type="button" class="pal-seed-x" aria-label="Remove the selected text" onClick={() => { setSeedSel(null); setSaid("Removed the selected text."); input.current?.focus(); }}><Icon name="x" size={11} /></button>
             </span>
           )}
-          <input ref={input} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={onKey as any} placeholder={scopedOn ? `Search ${wsName || "this workspace"}` : place ? `Do something in ${anchor}, or search everything` : placeholder} aria-label="Search, open or ask"
+          <input ref={input} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={onKey as any} placeholder={scopedOn ? `Search ${wsName || "this workspace"}` : place ? placePlaceholder : placeholder} aria-label="Search, open or ask"
             role="combobox" aria-haspopup="listbox" aria-expanded={flat.length > 0} aria-controls="pal-list" aria-activedescendant={cur ? optionId(cur.id) : undefined} aria-autocomplete="list" aria-describedby={seedSel ? "pal-seed pal-hints" : "pal-hints"} autocomplete="off" spellcheck={false} />
           {/* Say it, see it (labs.sayit): speak the command instead; the bar shows what Mini understood before anything runs. */}
           {!standalone && !locked && labSayIt.value && voiceAvailable() && <IconButton icon="mic" label="Say a command" onClick={() => { close(); openSayIt(); }} />}
