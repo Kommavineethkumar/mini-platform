@@ -7,7 +7,7 @@ import { swapOnce } from "../core/seam-box";
 // hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
 import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, useFieldId, type EffortLevel, type ModelOption } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { expandSlashTemplate, skillByPlainName, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
 import { withSkill } from "../core/paletteSkills";
@@ -46,7 +46,7 @@ const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").t
 
 // ---------------------------------------------------------------- menus
 
-function Menu({ children, onClose, label, align = "left", width = 280, below }: { children: ComponentChildren; onClose: () => void; label: string; align?: "left" | "right"; width?: number; below?: boolean }) {
+function Menu({ children, onClose, opener, label, align = "left", width = 280, below }: { children: ComponentChildren; onClose: () => void; opener: RefObject<HTMLButtonElement>; label: string; align?: "left" | "right"; width?: number; below?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   // Keep the whole menu inside the pane: the trigger can sit near either edge of a narrow window.
   useLayoutEffect(() => {
@@ -62,7 +62,14 @@ function Menu({ children, onClose, label, align = "left", width = 280, below }: 
     const el = ref.current;
     (el?.querySelector("button") as HTMLButtonElement | null)?.focus();
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        // Return only the focus held by this menu. Outside dismissal keeps its own focus.
+        const trigger = opener.current;
+        if (el?.contains(el.ownerDocument.activeElement) && trigger?.isConnected && !trigger.disabled) {
+          trigger.focus({ preventScroll: true });
+        }
+        onClose();
+      }
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         const items = [...(el?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
         const i = items.indexOf(document.activeElement as HTMLButtonElement);
@@ -93,15 +100,16 @@ const RESEARCH_TITLE = "Research: read more sources, cite them, allow more steps
 
 function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean }) {
   const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
   // Outside the hero, Research and Ensemble live in this menu; the button's name says when either is on.
   const extras = hero ? "" : `${s.research ? ", Research on" : ""}${s.ensemble ? ", Ensemble on" : ""}`;
   return (
     <span style={{ position: "relative" }}>
-      <button type="button" class="pick" aria-haspopup="menu" aria-expanded={open} aria-label={`Mode: ${MODE_INFO[s.mode].label}${extras}`} onClick={() => setOpen(!open)}>
+      <button type="button" ref={opener} class="pick" aria-haspopup="menu" aria-expanded={open} aria-label={`Mode: ${MODE_INFO[s.mode].label}${extras}`} onClick={() => setOpen(!open)}>
         {hero ? <span class="pick-k">Mode:</span> : <Icon name={MODE_INFO[s.mode].icon} size={12} />}{MODE_INFO[s.mode].label}<Icon name="down" size={hero ? 13 : 11} />
       </button>
       {open && (
-        <Menu label="Mode" onClose={() => setOpen(false)}>
+        <Menu label="Mode" opener={opener} onClose={() => setOpen(false)}>
           <div class="menu-head">Mode</div>
           {(["ask", "full", "read"] as Mode[]).map((m) => (
             <button type="button" role="menuitemradio" aria-checked={s.mode === m} class="mrow" onClick={() => { c.setMode(m); setOpen(false); }}>
@@ -543,6 +551,7 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
   const [open, setOpen] = useState(false);
   const [path, setPath] = useState("");
   const [view, setView] = useState<AddView>("main");
+  const opener = useRef<HTMLButtonElement>(null);
   const body = useRef<HTMLDivElement>(null);
   // Files whose name matches what is typed in the path box. `halted`: a search did not answer, so none runs again until the menu is reopened.
   const [matches, setMatches] = useState<FileMatch[]>([]);
@@ -586,11 +595,11 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
   const back = <button type="button" role="menuitem" class="mrow" data-back onClick={() => setView("main")}><span class="l"><Icon name="left" size={13} />Back</span></button>;
   return (
     <span style={{ position: "relative" }}>
-      <button type="button" class={`pick${hero ? " hero-ib" : ""}`} aria-haspopup="menu" aria-expanded={open} title={hero ? "Add to this message" : undefined} onClick={() => (open ? close() : setOpen(true))} disabled={!!s.attaching}>
+      <button type="button" ref={opener} class={`pick${hero ? " hero-ib" : ""}`} aria-haspopup="menu" aria-expanded={open} title={hero ? "Add to this message" : undefined} onClick={() => (open ? close() : setOpen(true))} disabled={!!s.attaching}>
         {s.attaching ? <Spinner size={hero ? 14 : 10} /> : <Icon name="plus" size={hero ? 20 : 12} stroke={hero ? 1.3 : undefined} />}{hero ? <span class="visually-hidden">Add</span> : "Add"}
       </button>
       {open && (
-        <Menu label="Add to this message" onClose={close} width={260} below={hero}>
+        <Menu label="Add to this message" opener={opener} onClose={close} width={260} below={hero}>
           <div class="menu-head">{view === "files" ? "Attach files" : view === "context" ? "Add context" : view === "image" ? "Add an image" : "Add to this message"}</div>
           <div ref={body} style={{ display: "contents" }}>
             {view === "main" && (
