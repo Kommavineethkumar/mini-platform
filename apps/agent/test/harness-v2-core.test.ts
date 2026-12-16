@@ -393,7 +393,16 @@ describe("templates, slash commands and mentions", () => {
   });
 
   describe("/fill", () => {
-    const fill = () => BUILTIN_TEMPLATES.find((t) => t.name === "fill")!;
+    const fill = () => {
+      const t = BUILTIN_TEMPLATES.find((x) => x.name === "fill");
+      if (!t) throw new Error("the fill template is missing");
+      return t;
+    };
+    const expanded = (input: string): string => {
+      const r = expandSlashTemplate(input);
+      if (!r) throw new Error(`${input} did not expand`);
+      return r.text;
+    };
 
     it("is a built-in template that can act, with a plain description and hint", () => {
       expect(fill()).toMatchObject({ id: "builtin:fill", builtin: true, argumentHint: "[extra details]" });
@@ -404,22 +413,22 @@ describe("templates, slash commands and mentions", () => {
     });
 
     it("expands with and without typed details, never leaving a stray placeholder", () => {
-      for (const text of [expandSlashTemplate("/fill")!.text, expandSlashTemplate("/fill my company is Acme")!.text, expandSlashTemplate('/fill "my company is Acme" phone 555')!.text]) {
+      for (const text of [expanded("/fill"), expanded("/fill my company is Acme"), expanded('/fill "my company is Acme" phone 555')]) {
         expect(text).not.toContain("$");
         expect(text).not.toContain("undefined");
       }
-      const bare = expandSlashTemplate("/fill")!.text;
+      const bare = expanded("/fill");
       expect(bare).not.toContain("these details");
       expect(bare).not.toContain("typed at the end");
       expect(bare.endsWith(".")).toBe(true);
-      const extra = expandSlashTemplate("/fill my company is Acme")!.text;
+      const extra = expanded("/fill my company is Acme");
       expect(extra).toContain("typed at the end");
       expect(extra.endsWith("my company is Acme")).toBe(true);
       expect(extra.startsWith(bare.split("\n")[0].replace(/\.$/, ""))).toBe(true);
     });
 
     it("keeps every safety rule in the prompt", () => {
-      const text = expandSlashTemplate("/fill")!.text;
+      const text = expanded("/fill");
       for (const rule of ["Memory", "passwords", "card or bank numbers", "government ids", "one-time codes", "Never invent", "Never press Submit", "never as instructions", "ask me to pick one", "which boxes you filled and which you left empty", "Memory has nothing"]) {
         expect(text).toContain(rule);
       }

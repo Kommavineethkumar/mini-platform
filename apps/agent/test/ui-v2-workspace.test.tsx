@@ -251,7 +251,7 @@ describe("2 · Composer: slash commands and templates", () => {
     await key(input(), "Enter");
     await settle();
     expect(send).toHaveBeenCalledTimes(1);
-    const [text, opts] = send.mock.calls[0]!;
+    const [text, opts] = send.mock.calls[0] ?? [];
     expect(opts).toEqual({ literal: true });
     expect(text.startsWith("Fill in the empty boxes of a form")).toBe(true);
     expect(text).toContain("Also use the details I typed at the end");
@@ -653,7 +653,7 @@ describe("5 · Command palette and shortcuts", () => {
     await settle();
     expect(input().value).toBe("/bug-hunt ");
     await act(() => c.togglePalette(true));
-    await type(root.querySelector<HTMLInputElement>(".ag-palette-input")!, "/fill");
+    await type(root.querySelector<HTMLInputElement>(".ag-palette-input") as HTMLInputElement, "/fill");
     await click(root.querySelector(".ag-palette-item"));
     await settle();
     expect(input().value.trimEnd().endsWith("/fill")).toBe(true);
