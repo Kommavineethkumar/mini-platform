@@ -61,13 +61,11 @@ async fn events_and_terminal_close_when_paired_user_token_expires() {
 #[cfg(unix)]
 #[tokio::test]
 async fn abort_and_stop_cancel_pending_startup_without_stale_starting() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let bin = dir.path().join("bin/cloudflared-2026.11.0");
     std::fs::create_dir_all(&bin).unwrap();
     let binary = bin.join("cloudflared");
-    std::fs::write(&binary, "#!/bin/sh\nexec /bin/sleep 60\n").unwrap();
-    std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
+    crate::test_exec::write_executable(&binary, "#!/bin/sh\nexec /bin/sleep 60\n");
     let state = crate::HostBuilder::new(dir.path())
         .memory_keystore()
         .build()

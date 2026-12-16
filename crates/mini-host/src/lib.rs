@@ -105,6 +105,8 @@ mod vaultkeys;
 pub mod widgetrt;
 pub mod widgets;
 mod ws;
+#[cfg(all(test, unix))]
+pub(crate) mod test_exec; // tests: write a fake program that is then run, without "Text file busy"
 
 pub use backends::{PtyApi, PtyAttachment, PtyAttachmentFrom, PtyFlow, PtyInput, PtyResume, VaultApi};
 #[cfg(feature = "caps")]
