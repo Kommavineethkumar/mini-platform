@@ -131,7 +131,8 @@ describe("notes.images.add.v1 and notes.images.get.v1", () => {
     await worker["notes.delete.v1"]({ id: a.id, permanent: true }, ctx);
     expect(imageKeys(store)).toEqual([`img:${b.id}:${kept.imageId}`]);
     // The reviewed delete from Trash takes them too.
-    const trashedAt = (await worker["notes.delete.v1"]({ id: b.id }, ctx), (store.get(`note:${b.id}`) as { trashedAt: number }).trashedAt);
+    await worker["notes.delete.v1"]({ id: b.id }, ctx);
+    const trashedAt = (store.get(`note:${b.id}`) as { trashedAt: number }).trashedAt;
     expect(await worker["notes.delete.v1"]({ id: b.id, permanent: true, expectedTrashedAt: trashedAt, expectedWorkspace: "local:ws_1" }, ctx)).toEqual({ deleted: true });
     expect(imageKeys(store)).toEqual([]);
   });
