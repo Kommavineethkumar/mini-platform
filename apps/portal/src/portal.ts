@@ -2265,10 +2265,10 @@ export const externalReviews = async (project: string): Promise<{ sources: Revie
   const r = await req<{ sources?: ReviewSource[]; links?: ExternalReview[] }>("GET", `/projects/${enc(project)}/review-links`);
   return { sources: Array.isArray(r?.sources) ? r.sources : [], links: Array.isArray(r?.links) ? r.links : [] };
 };
-/** Connects one provider scope. The signing secret in the answer is dropped here, so no view can show it: only whether one was made. */
+/** Connects one provider scope. The answer that makes a signing secret carries it once; the portal never returns it again. */
 export const connectReviewSource = async (project: string, scope: string): Promise<ConnectedSource> => {
   const r = await req<{ source: ReviewSource; created?: boolean; secret?: unknown }>("POST", `/projects/${enc(project)}/review-sources`, { provider: "simulator", scope: scope.trim() });
-  return { source: r.source, created: r.created === true, secretSet: typeof r.secret === "string" && r.secret.length > 0 };
+  return { source: r.source, created: r.created === true, ...(typeof r.secret === "string" && r.secret.length > 0 ? { secret: r.secret } : {}) };
 };
 /** Disconnects a source. Its reviews and their last mirror stay. */
 export const disconnectReviewSource = (id: string) => req<{ source: ReviewSource }>("DELETE", `/review-sources/${enc(id)}`);

@@ -1,12 +1,12 @@
 // Linked external reviews for one project (Prompt 39, CR P39-1): the provider scopes it reads from, and the pull requests
 // or issues brought in as review tasks. Project managers connect and disconnect a scope; anyone who can add tasks links an
-// item, which makes a review task for the chosen teammate. The portal makes a signing secret on connect; this view never
-// shows it, only that one is set.
+// item, which makes a review task for the chosen teammate. The portal makes a signing secret on connect and returns it on
+// that answer only: this view shows it once, in a dialog with a copy button, and keeps it nowhere after Done.
 import { useState } from "preact/hooks";
-import { Button, Field, Pill, Section, Select } from "@mini/kit";
+import { Button, Dialog, Field, KV, Pill, Section, Select } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
-import { Async, EmptyState, Note, confirmDialog, toast, useBusy, useResource } from "../kitx";
+import { Async, CopyButton, EmptyState, Note, confirmDialog, toast, useBusy, useResource } from "../kitx";
 import {
   SOURCE_STATUS, externalReviewWords, itemNumber, linkRefusal, linkableSources, scopeError, type ReviewItemKind, type ReviewSource,
 } from "../externalReview";
@@ -40,6 +40,7 @@ function Sources({ projectId, projectName, sources, manages, onChanged }: { proj
   const [scope, setScope] = useState("");
   const [shown, setShown] = useState(false);
   const [error, setError] = useState("");
+  const [made, setMade] = useState<{ scope: string; secret: string } | null>(null);
   const [busy, wrap] = useBusy();
   const invalid = scopeError(scope);
 
@@ -50,7 +51,8 @@ function Sources({ projectId, projectName, sources, manages, onChanged }: { proj
     await wrap(async () => {
       try {
         const r = await api.connectReviewSource(projectId, scope);
-        toast(r.created ? `Connected ${r.source.scope}` : r.secretSet ? `Connected ${r.source.scope} again` : `${r.source.scope} is already connected`);
+        toast(r.created ? `Connected ${r.source.scope}` : r.secret ? `Connected ${r.source.scope} again` : `${r.source.scope} is already connected`);
+        if (r.secret) setMade({ scope: r.source.scope, secret: r.secret });
         setScope("");
         setShown(false);
         await onChanged();
@@ -90,12 +92,18 @@ function Sources({ projectId, projectName, sources, manages, onChanged }: { proj
         <div style={{ display: "flex", alignItems: "flex-end", gap: "var(--sp-2)" }}>
           <div style={{ flex: 1 }}>
             <Field label="Repository or project" value={scope} placeholder="acme/widgets" mono disabled={busy} onInput={setScope} onEnter={() => void connect()}
-              error={shown && invalid ? invalid : undefined} hint="Connecting makes a signing secret. Mini keeps it and does not show it." />
+              error={shown && invalid ? invalid : undefined} hint="Connecting makes a signing secret, shown once for you to copy." />
           </div>
           <Button kind="primary" disabled={busy} onClick={() => void connect()}>Connect</Button>
         </div>
       )}
       {error && <p role="alert">{error}</p>}
+      {made && (
+        <Dialog title="Save the signing secret" sub="It is shown once. Use it to sign the review events you send for this repository or project." width={480} onClose={() => setMade(null)}
+          footer={<><CopyButton text={made.secret} label="Copy secret" /><Button kind="primary" onClick={() => setMade(null)}>Done</Button></>}>
+          <KV keyWidth={80} rows={[["Source", <span class="mono ell">{made.scope}</span>], ["Secret", <span class="mono" style={{ overflowWrap: "anywhere" }}>{made.secret}</span>]]} />
+        </Dialog>
+      )}
     </Section>
   );
 }

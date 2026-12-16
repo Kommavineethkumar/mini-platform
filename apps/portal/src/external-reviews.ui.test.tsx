@@ -84,7 +84,7 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(() => render(null, root)); root.remove(); });
 
-it("lists sources with the secret shown only as set, and connects a new one without echoing its secret", async () => {
+it("lists sources with the secret shown only as set, and shows a new source's secret once until Done", async () => {
   await mount(true);
   expect(root.textContent).toContain("acme/widgets");
   expect(root.textContent).toContain("Signing secret set");
@@ -99,7 +99,13 @@ it("lists sources with the secret shown only as set, and connects a new one with
   expect(calls()).toEqual([["POST", "/projects/prj_1/review-sources", { provider: "simulator", scope: "acme/gadgets" }]]);
   expect(fx.toast).toHaveBeenCalledWith("Connected acme/gadgets");
   expect(root.textContent).toContain("acme/gadgets");
-  expect(root.innerHTML).not.toContain(SECRET);
+  expect(document.body.textContent).toContain("Save the signing secret");
+  expect(document.body.textContent).toContain(SECRET);
+  await act(() => { ([...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Done") as HTMLButtonElement).click(); });
+  await flush();
+  expect(document.body.innerHTML).not.toContain(SECRET);
+  await mount(true);
+  expect(document.body.innerHTML).not.toContain(SECRET);
   expect(control<HTMLInputElement>("Repository or project").value).toBe("");
 });
 

@@ -69,11 +69,12 @@ export function externalReviewWords(r: ExternalReview, now: number): ExternalRev
 /** A connected provider scope as `GET /projects/{p}/review-links` lists it. The portal never returns its secret. */
 export type ReviewSource = ExternalReview["source"] & { projectId: string; createdAt: number; updatedAt: number };
 
-/** What connecting a source answers, with the signing secret dropped: the app only says whether one was made. */
+/** What connecting a source answers. `secret` is the signing secret, present only on the answer that made it: the view shows
+ * it once for the person to copy and keeps it nowhere else. */
 export interface ConnectedSource {
   source: ReviewSource;
   created: boolean;
-  secretSet: boolean;
+  secret?: string;
 }
 
 export type ReviewItemKind = ExternalReview["item"]["kind"];
