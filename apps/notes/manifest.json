@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -74,6 +74,10 @@
             ],
             "description": "What this is: note, clip, bookmark, transcript, recipe or notebook. Left out, a capture with a web url or from a Browser tab is a clip, and anything else a plain note"
           },
+          "folder": {
+            "type": "string",
+            "description": "File the note in this folder: a folder id from notes.folders.list.v1. Left out, the note is in no folder"
+          },
           "expectedWorkspace": {
             "type": "string",
             "description": "Reject the write if the active workspace has changed"
@@ -142,7 +146,7 @@
     {
       "id": "notes.list.v1",
       "title": "List notes",
-      "description": "Lists notes, pinned first, then most recently edited. Notes in Trash are left out. Give kind to list only clips, recipes and so on. Each note says its kind.",
+      "description": "Lists notes, pinned first, then most recently edited. Notes in Trash are left out. Give kind to list only clips, recipes and so on. Each note says its kind. Give folder to list one folder. A note in a folder says so in folder.",
       "input": {
         "type": "object",
         "properties": {
@@ -161,6 +165,10 @@
               "notebook"
             ],
             "description": "Only notes of this kind. note means plain notes"
+          },
+          "folder": {
+            "type": "string",
+            "description": "Only notes in this folder or in a folder inside it: a folder id from notes.folders.list.v1"
           },
           "limit": {
             "type": "integer",
@@ -208,6 +216,10 @@
             ],
             "description": "Only notes of this kind. note means plain notes"
           },
+          "folder": {
+            "type": "string",
+            "description": "Search only this folder and the folders inside it: a folder id from notes.folders.list.v1"
+          },
           "limit": {
             "type": "integer",
             "minimum": 1,
@@ -242,7 +254,7 @@
     {
       "id": "notes.update.v1",
       "title": "Update a note",
-      "description": "Changes a note's text, pinned state and/or kind.",
+      "description": "Changes a note's text, pinned state, kind and/or the folder it is in.",
       "input": {
         "type": "object",
         "properties": {
@@ -266,6 +278,13 @@
               "notebook"
             ],
             "description": "Change what the note is: note, clip, bookmark, transcript, recipe or notebook"
+          },
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Move the note into this folder (a folder id from notes.folders.list.v1), or null to take it out of its folder. Moving alone does not change the text or the time it was last edited"
           },
           "expectedWorkspace": {
             "type": "string",
@@ -709,6 +728,210 @@
         ]
       },
       "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.folders.list.v1",
+      "title": "List note folders",
+      "description": "Lists the folders notes can be filed in, as a tree read top to bottom: each folder, then the folders inside it. Changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "folders": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "The folder: its id, its name, the id of the folder it is inside as parent (absent at the top), its path as read (“Work / Q3”) and its depth",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "parent": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "depth": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "folders"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.folders.create.v1",
+      "title": "Create a note folder",
+      "description": "Makes a folder for notes, at the top or inside another folder. Folders nest at most 5 deep, a workspace keeps at most 200, and two folders in one place cannot share a name.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The folder's name, at most 60 characters"
+          },
+          "parent": {
+            "type": "string",
+            "description": "The id of the folder to make it inside. Left out, it is made at the top"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "object",
+            "description": "The folder: its id, its name, the id of the folder it is inside as parent (absent at the top), its path as read (“Work / Q3”) and its depth",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "parent": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "depth": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "required": [
+          "folder"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.folders.update.v1",
+      "title": "Rename or move a note folder",
+      "description": "Renames a folder and/or moves it into another folder (parent) or to the top (parent: null). Its notes and the folders inside it go with it; no note is changed.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "The new name, at most 60 characters"
+          },
+          "parent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The id of the folder to move it into, or null for the top"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "object",
+            "description": "The folder: its id, its name, the id of the folder it is inside as parent (absent at the top), its path as read (“Work / Q3”) and its depth",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "parent": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "depth": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "required": [
+          "folder"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.folders.delete.v1",
+      "title": "Delete a note folder",
+      "description": "Deletes a folder and the folders inside it. Every note in them moves to Trash, where it can be restored (it comes back in no folder). No note is deleted for good. If a note cannot be moved the folder is kept.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "boolean"
+          },
+          "folders": {
+            "type": "integer",
+            "description": "How many folders were deleted"
+          },
+          "trashed": {
+            "type": "integer",
+            "description": "How many notes moved to Trash"
+          }
+        },
+        "required": [
+          "deleted",
+          "folders",
+          "trashed"
+        ]
+      },
+      "sideEffect": "destructive",
       "handler": "worker"
     },
     {

@@ -48,6 +48,12 @@ export interface Note {
    * caller. Published as a `forked` link while that note is a pinned row here too, so the copy reads "Copied from Queue notes".
    */
   forkedFrom?: string;
+  /**
+   * The folder this note is in (folders.ts), by id. A note in no folder stores no `folder` key at all, so every note
+   * written before folders is as it always was. A folder that is gone reads as no folder (`folderOf`). Kept through
+   * edits, pins, Trash and versions put back.
+   */
+  folder?: string;
 }
 
 /**
@@ -68,10 +74,10 @@ export const KEY_PREFIX = "note:";
 export const MAX_TEXT = 200_000;
 
 export type NotesActions = {
-  "notes.create.v1": { input: { text: string; pinned?: boolean; kind?: NoteKind; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string; kinFrom?: string; kinPage?: string; forkOf?: string; kinSource?: NoteSource }; output: { id: string; note: NoteView; undo?: UndoHint } };
-  "notes.list.v1": { input: { pinned?: boolean; kind?: NoteKind; limit?: number } | undefined; output: { notes: NoteView[] } };
-  "notes.search.v1": { input: { query: string; kind?: NoteKind; limit?: number }; output: { notes: SearchHit[] } };
-  "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; kind?: NoteKind; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; undo?: UndoHint } };
+  "notes.create.v1": { input: { text: string; pinned?: boolean; kind?: NoteKind; folder?: string; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string; kinFrom?: string; kinPage?: string; forkOf?: string; kinSource?: NoteSource }; output: { id: string; note: NoteView; undo?: UndoHint } };
+  "notes.list.v1": { input: { pinned?: boolean; kind?: NoteKind; folder?: string; limit?: number } | undefined; output: { notes: NoteView[] } };
+  "notes.search.v1": { input: { query: string; kind?: NoteKind; folder?: string; limit?: number }; output: { notes: SearchHit[] } };
+  "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; kind?: NoteKind; folder?: string | null; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; undo?: UndoHint } };
   "notes.delete.v1": { input: { id: string; permanent?: boolean; expectedWorkspace?: string; expectedTrashedAt?: number; expectedUpdatedAt?: number }; output: { deleted: boolean; undo?: UndoHint } };
   "notes.restore.v1": { input: { id: string; expectedWorkspace?: string; expectedTrashedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
   "notes.trash.list.v1": { input: { kind?: NoteKind; limit?: number } | undefined; output: { notes: NoteView[] } };
@@ -81,6 +87,10 @@ export type NotesActions = {
   "notes.revisions.restore.v1": { input: { id: string; revisionId: string; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
   "notes.about.v1": { input: import("./about/match").AboutInput | undefined; output: import("./about/match").AboutAnswer };
   "notes.export.v1": { input: { id: string; format?: import("./portable").ExportFormat }; output: import("./portable").ExportedFile };
+  "notes.folders.list.v1": { input: Record<string, never> | undefined; output: { folders: import("./folders").FolderView[] } };
+  "notes.folders.create.v1": { input: { name: string; parent?: string; expectedWorkspace?: string }; output: { folder: import("./folders").FolderView } };
+  "notes.folders.update.v1": { input: { id: string; name?: string; parent?: string | null; expectedWorkspace?: string }; output: { folder: import("./folders").FolderView } };
+  "notes.folders.delete.v1": { input: { id: string; expectedWorkspace?: string }; output: { deleted: boolean; folders: number; trashed: number } };
   "notes.import.v1": { input: { files: import("./portable").ImportFile[]; duplicates?: "skip" | "keep"; expectedWorkspace?: string }; output: import("./portable").ImportReport };
 };
 
