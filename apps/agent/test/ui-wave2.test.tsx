@@ -3174,7 +3174,7 @@ describe("unsent messages of new chats that never became chats are kept, durably
     expect(c.state.error).toContain("Unsent messages");
     expect(c.state.recovered.map((r) => [r.kind, r.text, r.attachments])).toEqual([["draft", "Follow-up draft", [held]], ["failed", "First ask", [sent]]]);
     expect(byLabel("Unsent messages")!.textContent).toContain("Follow-up draft");
-    expect(byLabel("Unsent messages")!.textContent).toContain("1 more kept");
+    expect(byLabel("Unsent messages")!.textContent).toContain("1 more");
     // Reload: the view and its controller go (letting go of what it held, the open new chat's words too), and a new one
     // reads what was kept.
     await act(() => render(null, root));
@@ -3185,17 +3185,17 @@ describe("unsent messages of new chats that never became chats are kept, durably
     await show(c2);
     // (The failed message keeps the record it was saved under when it was sent, and so its place, oldest first.)
     expect(c2.state.recovered.map((r) => [r.text, r.attachments])).toEqual([["Follow-up draft", [held]], ["First ask", [sent]], ["Unrelated", [other]]]);
-    await act(async () => { btn("Restore in new chat")!.click(); });
+    await act(async () => { btn("Put it back")!.click(); });
     await settle(10);
     expect(input().value).toBe("Follow-up draft");
     expect(c2.state.attachments).toEqual([held]);
     // Restored, it is still in storage (held by this view) until it is sent or discarded.
     expect(stored(data).find((r) => r.text === "Follow-up draft")!.owner).toBe(me(c2));
     expect(byLabel("Unsent messages")!.textContent).toContain("First ask");
-    await act(async () => { btn("Discard")!.click(); });
+    await act(async () => { btn("Delete")!.click(); });
     await settle(10);
     expect(byLabel("Unsent messages")!.textContent).toContain("Unrelated");
-    await act(async () => { btn("Discard")!.click(); });
+    await act(async () => { btn("Delete")!.click(); });
     await settle(10);
     expect(byLabel("Unsent messages")).toBeNull();
     expect(stored(data).map((r) => r.text)).toEqual(["Follow-up draft"]);
@@ -3233,7 +3233,7 @@ describe("unsent messages of new chats that never became chats are kept, durably
     await act(async () => { await c2.refreshUnsent(); });
     await settle(10);
     expect(c2.state.recovered.map((r) => [r.kind, r.text, r.attachments])).toEqual([["sending", "Long task", []], ["draft", "Then tidy up", [chip]]]);
-    expect(byLabel("Unsent messages")!.textContent).toContain("closed before it was saved (it may have been sent)");
+    expect(byLabel("Unsent messages")!.textContent).toContain("This may already have been sent: check your chats first.");
     const tidy = c2.state.recovered[1]!.id;
     await act(async () => { await c2.restoreRecovered(tidy); });
     await settle(10);
@@ -3386,7 +3386,7 @@ describe("unsent messages: one durable owner at a time, across reloads, competin
     s.data.set(RECOVERED, [{ id: "kept_1", kind: "draft", text: "Pick this up", attachments: [chip], at: 1 }]);
     const c = await view(s);
     await show(c);
-    await act(async () => { btn("Restore in new chat")!.click(); });
+    await act(async () => { btn("Put it back")!.click(); });
     await settle(10);
     expect(input().value).toBe("Pick this up");
     expect(c.state.attachments).toEqual([chip]);
@@ -3462,7 +3462,7 @@ describe("unsent messages: one durable owner at a time, across reloads, competin
     lapse(s, rec!.id);
     await act(async () => { await b.refreshUnsent(); });
     expect(byLabel("Unsent messages")?.textContent).toContain("Then tidy up");
-    const restore = need(btn("Restore in new chat"), "expired draft's Restore button");
+    const restore = need(btn("Put it back"), "expired draft's Restore button");
     const restoreRecovered = vi.spyOn(b, "restoreRecovered");
     let renewed: Rec | undefined;
     await act(async () => {
@@ -3719,7 +3719,7 @@ describe("unsent messages: one durable owner at a time, across reloads, competin
     const c = await view(s);
     await show(c);
     expect(byLabel("Unsent messages")!.textContent).toContain("1 image to attach again");
-    await act(async () => { btn("Restore in new chat")!.click(); });
+    await act(async () => { btn("Put it back")!.click(); });
     await settle(10);
     expect(input().value).toBe("");
     expect(c.state.attachments).toEqual([]);
@@ -3732,7 +3732,7 @@ describe("unsent messages: one durable owner at a time, across reloads, competin
     expect(stored(s.data).map((r) => [r.id, (r as { lostImages?: number }).lostImages, r.owner])).toEqual([["kept_1", 1, undefined]]);
     const c2 = await view(s);
     await show(c2);
-    await act(async () => { btn("Restore in new chat")!.click(); });
+    await act(async () => { btn("Put it back")!.click(); });
     await settle(10);
     expect(byLabel("Images not kept")).not.toBeNull();
     await act(async () => { btn("Dismiss")!.click(); });
@@ -3773,7 +3773,7 @@ describe("unsent messages: one durable owner at a time, across reloads, competin
     s.data.set(RECOVERED, [{ id: "kept_1", kind: "draft", text: "See the screenshot", attachments: [text, stripped], lostImages: 1, at: 1 }]);
     const c = await view(s);
     await show(c);
-    await act(async () => { btn("Restore in new chat")!.click(); });
+    await act(async () => { btn("Put it back")!.click(); });
     await settle(10);
     expect(input().value).toBe("See the screenshot");
     // The image chip without its data is not put back as if it were attached.
@@ -3789,7 +3789,7 @@ describe("unsent messages: one durable owner at a time, across reloads, competin
     await c.dispose();
     const c2 = await view(s);
     await show(c2);
-    await act(async () => { btn("Restore in new chat")!.click(); });
+    await act(async () => { btn("Put it back")!.click(); });
     await settle(10);
     expect(c2.state.attachments).toEqual([text]);
     expect(byLabel("Images not kept")).not.toBeNull();

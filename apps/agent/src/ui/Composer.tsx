@@ -20,7 +20,7 @@ import { TodoList, attIcon, kTokens, openModelSettings, openView, toast, toastEr
 import { FILE_SEARCH_WAIT_MS, NO_FILE_FOUND, SLASH_FILTERS, attachedLine, fileSearchQuery, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, type FileMatch, type OpenTab, type SlashFilter } from "./composerAdd";
 import { TOKEN_NOTE } from "./contextSummary";
 import type { AttachSource, BotCancelState, Controller, ForeignRun, SkillOfferUi, UiState } from "./controller";
-import { foreignRunWords, viewKind } from "./uiState";
+import { foreignRunWords, viewKind, type RecoveredDraft } from "./uiState";
 import { ProjectDraftChoice } from "./ProjectDraftChoice";
 import { HeroOrb } from "./DitherBackdrop";
 import { chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
@@ -200,13 +200,31 @@ export function modelOptions(models: ModelInfo[], providers: ProviderGroup[] = [
   return options;
 }
 
-function recoveredModelStatus(s: UiState, key: string): string {
+/** What to say about the model a kept message was set to use: nothing when it is available, never the raw route. */
+function recoveredModelStatus(s: UiState, key: string): string | undefined {
   if (s.modelsError) return "Model availability could not be checked.";
   if (!s.modelsLoaded) return "Checking whether that model is available.";
   const model = s.models.find(m => modelKey(m) === key);
   return model && !s.modelProviders?.some(p => p.id === model.provider && !p.available)
-    ? "That model is available." : "That model is unavailable.";
+    ? undefined : "This was set to use a model that isn't available now.";
 }
+
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+/** How much of an unsent message its note quotes (the whole of it is in the tooltip). */
+const QUOTE_CHARS = 80;
+/** An unsent message as a note quotes it: its first words in quotes, and its attachments only when there are some. */
+function unsentQuote(text: string, attachments: number): string {
+  const words = text.trim();
+  const files = attachments > 0 ? count(attachments, "attachment") : "";
+  if (!words) return files ? `${files}, no text` : "";
+  return `“${words.length > QUOTE_CHARS ? `${words.slice(0, QUOTE_CHARS)}…` : words}”${files ? ` · ${files}` : ""}`;
+}
+/** Plain words for what became of each kind of kept message. */
+const KEPT_KIND_WORDS: Record<RecoveredDraft["kind"], string> = {
+  draft: "You didn't finish typing this.",
+  failed: "This didn't start.",
+  sending: "This may already have been sent: check your chats first.",
+};
 
 /** Model and reasoning effort in one place: the kit's selector (model chips, effort detents) plus a way to Settings › Models. */
 function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean }) {
@@ -1065,17 +1083,17 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     setRetryingModelCheck(true);
     void c.loadModels().finally(() => { retryingModels.current = false; setRetryingModelCheck(false); });
   };
-  /** The oldest unsent message kept from a new chat that never became a chat (older views' state may lack the list). */
-  const kept = s.recovered?.[0];
+  /** The unsent messages kept from earlier that belong here, oldest first: in a new chat those kept from a new chat that never
+   *  became one, in a chat only those kept for it. Another chat never carries a note about someone else's draft. */
+  const keptHere = (s.recovered ?? []).filter((r) => (s.conv ? r.fromConv === s.conv.id : !r.fromConv));
   const keptActions = useMemo(() => new Map<string, "restore" | "discard">(), [c]);
-  const shownKept = useRef<{ c: Controller; kept: typeof kept }>();
-  shownKept.current = { c, kept };
+  const shownKept = useRef<{ c: Controller; kept: RecoveredDraft[] }>();
+  shownKept.current = { c, kept: keptHere };
   useLayoutEffect(() => () => { shownKept.current = undefined; }, []);
   const [, repaintKept] = useState(0);
-  const keptAction = kept && keptActions.get(kept.id);
-  const resolveKept = async (action: "restore" | "discard", opts?: Parameters<Controller["restoreRecovered"]>[1]) => {
+  const resolveKept = async (kept: RecoveredDraft, action: "restore" | "discard", opts?: Parameters<Controller["restoreRecovered"]>[1]) => {
     const shown = shownKept.current;
-    if (!kept || shown?.c !== c || shown.kept !== kept || keptActions.has(kept.id)) return;
+    if (shown?.c !== c || !shown.kept.includes(kept) || keptActions.has(kept.id)) return;
     keptActions.set(kept.id, action);
     repaintKept(n => n + 1);
     try {
@@ -1439,6 +1457,33 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     return () => { for (const [name, fn] of on) el.removeEventListener(name, fn as EventListener); };
   }, []);
   const failedCopy = s.failedSend;
+  /** One note at a time: a saved copy that blocks sending comes first, and what is kept from earlier waits behind it. */
+  const showFailed = !!failedCopy && !s.conv?.bot;
+  const showKept = !showFailed;
+  const kept = keptHere[0];
+  const modelNote = (r: RecoveredDraft) => (r.reviewedModelRoute ? recoveredModelStatus(s, r.reviewedModelRoute) : undefined);
+  /** What a person can do with one kept message. One handed to a run that may have sent it is only settled by their own
+   *  word (`dispatch`), and if the view that held it stopped responding, only under a warning (`owner`). */
+  const keptButtons = (r: RecoveredDraft) => {
+    const busy = !!keptActions.get(r.id);
+    if (r.dispatch && r.owner) {
+      return <>
+        <span role="alert"> The view that sent it stopped responding without letting it go and may still be running it: restoring it may send it twice, and saying it was sent may lose it if that run fails. Check the chat first.</span>
+        <Button size="sm" disabled={busy} onClick={() => void resolveKept(r, "discard", { resolve: true, unresponsive: true })}>It was sent</Button>
+        <Button size="sm" disabled={busy} onClick={() => void resolveKept(r, "restore", { resolve: true, unresponsive: true })}>Restore anyway</Button>
+      </>;
+    }
+    if (r.dispatch) {
+      return <>
+        <Button size="sm" disabled={busy} onClick={() => void resolveKept(r, "discard", { resolve: true })}>It was sent</Button>
+        <Button size="sm" disabled={busy} onClick={() => void resolveKept(r, "restore", { resolve: true })}>Not sent: restore</Button>
+      </>;
+    }
+    return <>
+      <Button size="sm" kind="primary" disabled={busy} onClick={() => void resolveKept(r, "restore")}>Put it back</Button>
+      <Button size="sm" kind="ghost" disabled={busy} onClick={() => void resolveKept(r, "discard")}>Delete</Button>
+    </>;
+  };
   const notes = (
     <>
       {/* Labs: Live board (off by default): which board the task is drawn on, where it stands, and its controls. */}
@@ -1453,47 +1498,51 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
           <IconButton icon="x" size={12} label={`Turn ${ENSEMBLE_LABEL} off`} onClick={() => c.setEnsemble?.(false)} />
         </div>
       )}
-      {failedCopy && !s.conv?.bot && <div class="queue" role="alert">
-        <span>Saved message (not retried; outcome may be unknown): {failedCopy.text} ({failedCopy.attachments?.length ?? 0} attachments)</span>
-        <Button size="sm" disabled={draftLocked || composingDraft === draftTarget} onClick={() => {
+      {showFailed && <div class="queue" role="alert">
+        <span>
+          {"Your last message didn't go through. "}
+          <span class="queue-quote" title={failedCopy.text}>{unsentQuote(failedCopy.text, failedCopy.attachments?.length ?? 0)}</span>
+        </span>
+        <Button size="sm" kind="primary" disabled={draftLocked || composingDraft === draftTarget} onClick={() => {
           // At composition start the live input may still appear empty.
           if (draftWritable() && compositionTarget.current !== draftTarget && ta.current) void c.restoreFailedSend(ta.current.value);
-        }}>Restore to composer</Button>
-        <Button size="sm" onClick={() => {
+        }}>Put it back</Button>
+        <Button size="sm" kind="ghost" onClick={() => {
           const current = c.state;
           // The controller resolves the current entry, so an old row must not clear its replacement.
           if (!convId || draftTargetNow.current !== draftTarget || current?.conv?.id !== convId ||
             current.conv.bot || current.failedSend?.id !== failedCopy.id) return;
           void c.discardFailedSend();
-        }}>Clear saved copy</Button>
+        }}>Delete</Button>
+        <details class="queue-more">
+          <summary>Details</summary>
+          <p>
+            Mini kept a copy and won't send it again by itself. It may have arrived, so check the chat before you send it again.
+            {keptHere.length > 0 && ` You also have ${count(keptHere.length, "unsent message")} from earlier, kept until you put ${keptHere.length === 1 ? "it" : "them"} back or delete ${keptHere.length === 1 ? "it" : "them"}.`}
+          </p>
+        </details>
       </div>}
-      {kept && <div class="queue" role="status" aria-label="Unsent messages">
+      {showKept && kept && <div class="queue" role="status" aria-label="Unsent messages">
         <span>
-          {kept.fromConv
-            ? <>Unsent message kept for the chat “{s.convs.find((x) => x.id === kept.fromConv)?.title ?? "an earlier chat"}”{kept.kind === "sending" ? " (it may have been sent)" : ""}</>
-            : <>Unsent message kept from a new chat that {kept.kind === "failed" ? "could not start" : kept.kind === "sending" ? "closed before it was saved (it may have been sent)" : "was left before it was saved"}</>}: {kept.text.length > 80 ? `${kept.text.slice(0, 80)}…` : kept.text || (kept.attachments.length ? "(attachments only)" : "(no words)")}
-          {" "}({kept.attachments.length} attachments{kept.lostImages ? `; ${kept.lostImages} ${kept.lostImages === 1 ? "image" : "images"} to attach again` : ""}{s.recovered.length > 1 ? `; ${s.recovered.length - 1} more kept` : ""})
+          You have an unsent message from earlier: <span class="queue-quote" title={kept.text}>{unsentQuote(kept.text, kept.attachments.length)}</span>
+          {(kept.kind === "sending" || kept.dispatch) && ` ${KEPT_KIND_WORDS.sending}`}
+          {kept.lostImages ? ` ${count(kept.lostImages, "image")} to attach again.` : ""}
         </span>
-        {kept.reviewedModelRoute && <span>Originally queued with {kept.reviewedModelRoute}. {recoveredModelStatus(s, kept.reviewedModelRoute)}</span>}
-        {kept.dispatch && kept.owner
-          // Its view stopped renewing it but never let it go: it may be suspended with the run still going. Both choices
-          // can be wrong then, so they are made only under this warning (`Resolve.unresponsive`).
-          ? <>
-            <span role="alert"> The view that sent it stopped responding without letting it go and may still be running it: restoring it may send it twice, and saying it was sent may lose it if that run fails. Check the chat first.</span>
-            <Button size="sm" disabled={!!keptAction} onClick={() => void resolveKept("discard", { resolve: true, unresponsive: true })}>It was sent</Button>
-            <Button size="sm" disabled={!!keptAction} onClick={() => void resolveKept("restore", { resolve: true, unresponsive: true })}>Restore anyway</Button>
-          </>
-          : kept.dispatch
-          // Handed to a run that may have sent it: only the person can settle that, so both choices say which they made.
-          ? <>
-            <Button size="sm" disabled={!!keptAction} onClick={() => void resolveKept("discard", { resolve: true })}>It was sent</Button>
-            <Button size="sm" disabled={!!keptAction} onClick={() => void resolveKept("restore", { resolve: true })}>Not sent: restore</Button>
-          </>
-          : <>
-            <Button size="sm" disabled={!!keptAction} onClick={() => void resolveKept("restore")}>{kept.fromConv ? "Restore in its chat" : "Restore in new chat"}</Button>
-            <Button size="sm" disabled={!!keptAction} onClick={() => void resolveKept("discard")}>Discard</Button>
-          </>}
-        {keptAction && <span>{keptAction === "restore" ? "Restoring kept message…" : "Removing kept message…"}</span>}
+        {modelNote(kept) && <span>{modelNote(kept)}</span>}
+        {keptButtons(kept)}
+        {keptActions.get(kept.id) && <span>{keptActions.get(kept.id) === "restore" ? "Restoring kept message…" : "Removing kept message…"}</span>}
+        {keptHere.length > 1 && <details class="queue-more">
+          <summary>{keptHere.length - 1} more</summary>
+          <ul>
+            {keptHere.slice(1).map((r) => <li key={r.id}>
+              <span class="queue-quote" title={r.text}>{unsentQuote(r.text, r.attachments.length)}</span>
+              {" "}<span class="muted">{r.dispatch ? KEPT_KIND_WORDS.sending : KEPT_KIND_WORDS[r.kind]}{r.lostImages ? ` ${count(r.lostImages, "image")} to attach again.` : ""}</span>
+              {modelNote(r) && <span class="muted"> {modelNote(r)}</span>}
+              {keptButtons(r)}
+              {keptActions.get(r.id) && <span class="muted">{keptActions.get(r.id) === "restore" ? " Restoring kept message…" : " Removing kept message…"}</span>}
+            </li>)}
+          </ul>
+        </details>}
       </div>}
       {!!s.imageLoss && <div class="queue" role="alert" aria-label="Images not kept">
         <span>

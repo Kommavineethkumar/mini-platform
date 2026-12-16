@@ -175,6 +175,16 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 /* A long saved or queued message keeps a readable width: its buttons move under it instead of squeezing it. */
 .queue { flex-wrap: wrap; }
 .queue > span:first-child { flex: 1 1 260px; min-width: 0; }
+/* An unsent message as a note quotes it (its first 80 characters; the tooltip has all of it), and the reassurance or the
+   others kept from earlier behind a disclosure on a line of their own. */
+.queue-quote { overflow-wrap: anywhere; }
+.queue-more { flex: 1 1 100%; color: var(--muted); }
+.queue-more summary { cursor: pointer; width: fit-content; border-radius: var(--r-sm); }
+.queue-more summary:hover { color: var(--ink); }
+.queue-more summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.queue-more p { margin: var(--sp-1) 0 0; }
+.queue-more ul { list-style: none; margin: var(--sp-1) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.queue-more li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
 /* The note that the open chat's task runs in another view: its mark and its words stay on one line together. */
 .queue.ag-foreign-run { flex-wrap: nowrap; align-items: flex-start; }
 .queue.ag-foreign-run > :first-child:not(.muted) { flex: none; margin-top: var(--sp-05); }

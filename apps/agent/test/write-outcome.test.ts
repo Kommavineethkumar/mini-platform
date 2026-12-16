@@ -104,7 +104,9 @@ describe("a saved copy is made only for a message that never reached the chat", 
     s.stop();
     open();
     await s.idle();
-    const conv = await new AgentStore(p.store).getConversation(s.snapshot.conversationId!);
+    const chatId = s.snapshot.conversationId;
+    expect(chatId).toBeDefined();
+    const conv = await new AgentStore(p.store).getConversation(chatId ?? "");
     expect(conv?.items.filter((it) => it.kind === "user").map((it) => (it as { text: string }).text)).toEqual(["hello"]);
     expect(failed).toEqual([]);
   });

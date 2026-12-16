@@ -3292,8 +3292,10 @@ describe("a saved copy of a message the chat already shows", () => {
     const { c, data, mini } = await make();
     await c.send(text);
     await c.session.idle();
-    const id = c.state.conv!.id;
-    const at = Math.max(...c.state.conv!.items.map((it) => (it.kind === "user" ? it.at : 0)));
+    const conv = c.state.conv;
+    if (!conv) throw new Error("The chat did not open");
+    const id = conv.id;
+    const at = Math.max(...conv.items.map((it) => (it.kind === "user" ? it.at : 0)));
     c.dispose();
     return { id, at, data, mini, init: c.init };
   }
