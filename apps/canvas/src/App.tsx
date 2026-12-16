@@ -14,6 +14,7 @@ import { collabScopeKey, type CollabScope } from "@mini/types";
 import { useBoardBots, useTagBotsSwitch } from "./useBoardBots";
 import { frameBoard } from "./boardBots";
 import { frameOf, pinTally, shapeName, } from "./review";
+import { COMMENT_GLIDE_MS, viewToShow } from "./commentMotion";
 import { useReviewRoundSwitch } from "./useReview";
 import { byFrame, compareProposal, compareVersion, frameLabel, lineage, roundComments, roundOf, versionBrief, type Version } from "./nextVersion";
 import { placeVersion, useNextVersion, useVersionsRoom } from "./useVersions";
@@ -742,8 +743,7 @@ export function App() {
     setSelection([id]);
     const w = s?.clientWidth ?? 0, h = s?.clientHeight ?? 0;
     if (!w || !h) return;
-    const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min((w - 80) / Math.max(1, b.w), (h - 80) / Math.max(1, b.h), vpRef.current.zoom)));
-    setViewport({ zoom, x: b.x + b.w / 2 - w / 2 / zoom, y: b.y + b.h / 2 - h / 2 / zoom }, true);
+    easeTo(viewToShow(b, w, h, vpRef.current, ZOOM_MIN, ZOOM_MAX), { ms: COMMENT_GLIDE_MS });
   };
 
   // ------------------------------------------------------------------ living seams (seams.ts, labs)

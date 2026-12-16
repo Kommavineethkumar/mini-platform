@@ -110,7 +110,23 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @media print { .canvas-app .zoom-readout::after { display: none; } }
 .canvas-app .fb-pins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 2; }
 .canvas-app .fb-pin { position: absolute; left: 0; top: 0; pointer-events: auto; min-width: 24px; height: 24px; padding: 0 var(--sp-15); border: 2px solid var(--ground); border-radius: var(--r-xl) var(--r-xl) var(--r-xl) 3px; background: var(--accent); color: var(--on-accent); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; cursor: pointer; box-shadow: var(--pop-shadow); }
-.canvas-app .fb-pin[data-resolved] { background: var(--ok-wash); color: var(--ok-ink); border-color: var(--ok); }
+.canvas-app .fb-pin { transition: opacity var(--dur-layout) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+/* Resolved: the marker stays where it was, faded back; pointing at it, choosing it or reaching it by keyboard brings it up again. */
+.canvas-app .fb-pin[data-resolved] { background: var(--ok-wash); color: var(--ok-ink); border-color: var(--ok); opacity: .4; }
+.canvas-app .fb-pin[data-resolved]:hover, .canvas-app .fb-pin[data-resolved]:focus-visible, .canvas-app .fb-pin[data-resolved][aria-pressed="true"] { opacity: 1; }
+/* A new marker drops in as a placed shape settles (motion.ts): a little smaller and fainter at first. `scale` leaves the
+   placing transform alone. Choosing a comment rings its marker once; someone else's new comment pops the Comments count. */
+.canvas-app .fb-pin[data-arrive] { animation: canvas-pin-in var(--dur-layout) var(--ease) backwards; }
+@keyframes canvas-pin-in { from { opacity: 0; scale: .9; } }
+.canvas-app .fb-pin::after { content: ""; position: absolute; inset: -2px; border: 2px solid var(--accent); border-radius: inherit; opacity: 0; pointer-events: none; }
+.canvas-app .fb-pin[data-pulse]::after { animation: canvas-pin-pulse calc(2.5 * var(--dur-slow)) var(--ease) both; }
+@keyframes canvas-pin-pulse { from { opacity: .9; scale: 1; } to { opacity: 0; scale: 1.6; } }
+.canvas-app .fb-count { display: inline-flex; }
+.canvas-app .fb-count[data-pop] { animation: canvas-count-pop var(--dur-slow) var(--ease-pop) both; }
+@keyframes canvas-count-pop { 40% { scale: 1.2; } }
+:root[data-motion="reduced"] .canvas-app .fb-pin { transition: none; }
+:root[data-motion="reduced"] .canvas-app .fb-pin[data-arrive], :root[data-motion="reduced"] .canvas-app .fb-pin[data-pulse]::after, :root[data-motion="reduced"] .canvas-app .fb-count[data-pop] { animation: none; }
+@media print { .canvas-app .fb-pins, .canvas-app .annot-pins { display: none; } }
 .canvas-app .fb-pin[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .canvas-app .fb-pin:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .canvas-app .fb-thread { padding: var(--sp-1) 0 var(--sp-2); border-bottom: 1px solid var(--hair); }
@@ -315,6 +331,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .canvas-app .canvas-overview { transition: none; }
   .canvas-app .canvas-present-counter { transition: none; }
   .canvas-app .zoom-readout::after { transition: none; }
+  .canvas-app .fb-pin { transition: none; }
+  .canvas-app .fb-pin[data-arrive], .canvas-app .fb-pin[data-pulse]::after, .canvas-app .fb-count[data-pop] { animation: none; }
 }
 /* Forced colours (Windows contrast themes): washes and shadows are dropped there, so the newer pieces keep an edge or a
    state with system colours, as the kit does (tokens.css). The colour chips all look alike there; each keeps its name

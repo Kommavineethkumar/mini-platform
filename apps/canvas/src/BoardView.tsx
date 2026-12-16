@@ -50,6 +50,7 @@ import { BoardOverview, type OverviewApi } from "./Overview";
 import { ColourBar } from "./ColourBar";
 import { BoardLoading } from "./BoardLoading";
 import { useZoomStirring } from "./zoomReadout";
+import { freshSince, markerOf, newFromOthers, replay } from "./commentMotion";
 
 /** The Agent's place in the kit presence palette: its cursor is always this colour, with its name beside it. */
 const AGENT_HUE = 5;
@@ -238,6 +239,23 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const [shown, setShown] = useState(true);
   useEffect(() => mini.onActive?.(setShown), []);
   const composingText = useRef<HTMLTextAreaElement | null>(null);
+  // Comment markers (commentMotion.ts): a new one drops in, and the Comments count pops when someone else adds a comment.
+  // What is already there when a board's comments open is taken in quietly; another board starts afresh.
+  const commentsKey = room ? JSON.stringify([room.scope.key, room.name]) : "";
+  const seenPins = useRef<{ key: string; ids: Set<string> | null; arrived: Set<string> }>({ key: commentsKey, ids: null, arrived: new Set() });
+  const seenThreads = useRef<{ key: string; ids: Set<string> | null }>({ key: commentsKey, ids: null });
+  if (seenPins.current.key !== commentsKey) seenPins.current = { key: commentsKey, ids: null, arrived: new Set() };
+  for (const id of freshSince(seenPins.current, fs.status === "live", pins.keys())) seenPins.current.arrived.add(id);
+  const countRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (seenThreads.current.key !== commentsKey) seenThreads.current = { key: commentsKey, ids: null };
+    if (newFromOthers(seenThreads.current, fs.status === "live", views, me.id)) replay(countRef.current, "data-pop", "canvas-count-pop");
+  }, [views, fs.status, commentsKey, me.id]);
+  /** Choosing a comment: the board glides to its frame (App.tsx) and the frame's marker rings once. */
+  const showComment = (id: ShapeId) => {
+    showFrame(id);
+    replay(markerOf(pinsRef.current, id), "data-pulse", "canvas-pin-pulse");
+  };
   const chatCloseRequest = useRef<() => void>();
   // The shape tab shows the shape tool in use, else the last one used (a key or the picker can choose any of them).
   const lastShape = useRef(FIRST_SHAPE);
@@ -421,7 +439,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             palette={() => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null)} />}
           {room && (
             <Button size="sm" kind="ghost" icon="pin" pressed={feedbackOpen} label={openThreads ? `Comments, ${openThreads} open` : "Comments"} onClick={toggleFeedback}>
-              Comments{openThreads > 0 && <Badge kind="progress">{openThreads}</Badge>}
+              Comments{openThreads > 0 && <span ref={countRef} class="fb-count"><Badge kind="progress">{openThreads}</Badge></span>}
             </Button>
           )}
           {chat.status !== "off" && chat.unread > 0 && !chatOpen && (
@@ -470,7 +488,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           })}
           <div ref={pinsRef} class="fb-pins">
             {[...pins].map(([id, t]) => (
-              <button key={id} type="button" class="fb-pin" data-frame={id} data-resolved={t.open ? undefined : ""} aria-pressed={feedbackOpen && focus === id}
+              <button key={id} type="button" class="fb-pin" data-frame={id} data-resolved={t.open ? undefined : ""} data-arrive={seenPins.current.arrived.has(id) ? "" : undefined} aria-pressed={feedbackOpen && focus === id}
                 aria-label={`${pinName(id)}: ${t.open ? `${t.open} open ${t.open === 1 ? "thread" : "threads"}` : `${t.total} resolved ${t.total === 1 ? "thread" : "threads"}`}`}
                 onClick={() => { setSelection([id]); if (reviewOn && !frameNo.has(id)) setReviewOpen(true); else setFeedbackOpen(true); }}>
                 {t.open || t.total}
@@ -530,7 +548,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             framesReady={rs.status === "live"} frameExists={(id) => store.current.doc.get(id)?.kind === "frame"}
             {...(team && rs.status === "live" ? { reviewQueue: { board: room, current: reviewQueueCurrent,
               frameName: (id: ShapeId) => frameNo.has(id) ? frameName(id) : undefined } } : {})}
-            composeRequest={composeRequest} focusFromInspect={focusFromInspect} focusFromComment={focusFromComment} onShow={(id) => { if (id) showFrame(id); else setSelection([]); }} onClose={closeFeedback} closeRequest={feedbackCloseRequest}
+            composeRequest={composeRequest} focusFromInspect={focusFromInspect} focusFromComment={focusFromComment} onShow={(id) => { if (id) showComment(id); else setSelection([]); }} onClose={closeFeedback} closeRequest={feedbackCloseRequest}
             {...(tagBots.on ? { tagBots } : {})}
             {...(reviewOn ? { pinnedName: (id: ShapeId) => (store.current.doc.has(id) ? shapeName(store.current.doc.get(id)) : null) } : {})} />
         )}
