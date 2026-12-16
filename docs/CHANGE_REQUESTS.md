@@ -249,7 +249,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 
 - **From:** shell (What needs you, first; `labs.attention`, `ui/shell/src/state/attention.ts`).
 - **Needs:** Terminal (`apps/terminal/src/agents.ts` `agentSidebarState`) publishes the same flags, `{agent, unread}`, for a session whose agent asks the person something (`waiting`) and for one whose turn ended while its tab was not looked at (done or failed, `unseen`). The shell cannot tell them apart, so with the Lab on both rank as "needs you"; the second belongs under "unseen". The row needs one more signal, either a new optional `state` flag for "asks the person" (contract § 3.8: `crates/mini-host/src/sidebar.rs`, `sdk/types/sidebar.ts`, the shell's `sidebarModel.ts`, `docs/CONTRACT.md`) or `agent` only while the agent works or asks. Either changes what Terminal publishes today, so it is asked for here and not made on the shell's side.
-- **Status:** proposed, not implemented. Until then the shell counts a session as working only while it is `loading`, as waiting while it is `agent` + `unread` without `loading`, and as idle otherwise.
+- **Status:** done 2026-12-16: a new optional flag `state.asks` (host `sidebar.rs`, `sdk/types/sidebar.ts`, the shell's `sidebarModel.ts`, CONTRACT § 3.4). Terminal publishes `asks: true` only while its agent asks, and `false` otherwise, so a finished turn nobody looked at ranks as "unseen" and an asking agent as "needs" (`state/attention.ts`). A row with no `asks` keeps the old reading. Tests: `crates/mini-host/tests/sidebar.rs`, `apps/terminal/test/agents.test.ts`, `ui/shell/src/state/attention.test.ts`.
 
 ## run-health-RH1 — record the run-health data boundary as the next D-number
 

@@ -1,8 +1,8 @@
 // What needs you, first (labs.attention), the pure model. No signals, no DOM, no storage: unit-tested.
 //
 // Every sidebar row is in one of four classes, most demanding first:
-//   needs    it waits on the person: a run that asks for approval, a terminal agent that asks or has finished a turn nobody
-//            looked at, a tab whose permission card waits, or the row above one
+//   needs    it waits on the person: a run that asks for approval, a terminal agent that asks, a tab whose permission card
+//            waits, or the row above one
 //   unseen   it finished or was replied to and the person has not looked at it since (the shell's own latch, below)
 //   working  an agent is at work in it, or a run, chat, session or task is loading
 //   idle     everything else, in the order the list already had
@@ -54,10 +54,12 @@ const isWaitingRun = (e: SbEntry) => e.kind === "run" && !!e.state?.agent && !e.
  * A terminal session whose agent has something for the person. Terminal keeps `agent` on a session for as long as an agent
  * is in it, whatever the agent is doing (`agentSidebarState` in apps/terminal/src/agents.ts): with `loading` while it
  * works, with `unread` while it asks or after a turn that ended with nobody looking, and alone once that was looked at.
- * So `agent` alone says nothing here, and `unread` without `loading` is the session's form of a waiting run. The row does
- * not say which of the two it is (docs/CHANGE_REQUESTS.md, "orca-attention-session"), so both count as waiting.
+ * So `agent` alone says nothing here. Terminal says which `unread` it is with `asks` (docs/CHANGE_REQUESTS.md,
+ * "orca-attention-session"): only an agent that asks waits, and a finished turn latches as unseen like any unread row. A
+ * row with no `asks` at all (an older Terminal) keeps the old reading: `unread` without `loading` waits.
  */
-const isWaitingSession = (e: SbEntry) => e.kind === "session" && !!e.state?.agent && !!e.state.unread && !e.state.loading;
+const isWaitingSession = (e: SbEntry) =>
+  e.kind === "session" && !!e.state?.agent && !e.state.loading && (typeof e.state.asks === "boolean" ? e.state.asks : !!e.state.unread);
 /** `agent` means "at work" everywhere but in a terminal session, where it only says an agent is there: that one works while it loads. */
 const agentAtWork = (e: SbEntry) => e.state?.agent === true && e.kind !== "session";
 const waitsItself = (e: SbEntry) => isWaitingRun(e) || isWaitingSession(e) || askingOf(e) !== null;

@@ -502,7 +502,7 @@ type Entry = {
   pinned?: boolean;
   openedAt?: number; lastActiveAt?: number;                // ms; Day places entries on its time spine
   snoozedUntil?: number;            // hidden until then; Day's "Later" section
-  state?: { active?: boolean; loading?: boolean; audible?: boolean; agent?: boolean; unread?: boolean; badge?: number | string };
+  state?: { active?: boolean; loading?: boolean; audible?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number | string };   // asks: the agent waits on the person
   thumbnail?: string;               // data: URL ≤ 64 KB (Stacks piles)
   order?: number;
   actions?: { id: string; label: string; destructive?: boolean }[];   // context menu
@@ -520,6 +520,8 @@ type Entry = {
 What the person does in the sidebar reaches the app as a `command` (§ 5) on its best frame; the shell opens the app's main view first if none is open: `sidebar.activate {id}`, `sidebar.close {id}`, `sidebar.snooze {id, until}`, `sidebar.move {id, groupId?, order?}`, `sidebar.action {id, action}`. Apps answer with `commandResult` like any command.
 
 `sidebar.move {id, groupId: null}` takes the entry out of its group (ungroups it). A `groupId` the app has not published yet is the app's to create: the Browser makes a group with that id and the title it chooses, then publishes the entry with `group {id, title}`. Tab entries carry `group {id, title}`, `parentId`, `pinned`, `openedAt`, `lastActiveAt`, `state`, `snoozedUntil` and a `thumbnail` (a JPEG data URL of at most 64 KB); the shell draws group headers and hover cards from them. A snoozed tab is published with `snoozedUntil` and then removed until it wakes (the app re-publishes it from a `schedule` entry). Whether the sidebar itself is on screen reaches the app as the bridge message `sidebar {visible}` (§ 5).
+
+**`state.asks` (added 2026-12-16, additive: older shells ignore it).** `true` says the agent in the row waits on the person's answer; `false` says it does not, so an `unread` beside it only means a turn ended while nobody looked. Terminal publishes it on every session with an agent (`agentSidebarState`). The shell (What needs you, first) ranks a session that asks as "needs" and one that only finished as "unseen"; a session with no `asks` keeps the older reading, where `unread` without `loading` waits. The host keeps it as a boolean like the other flags, and a redacted row never carries it.
 
 **A tab waiting for an answer (Labs, Ask from where it asked; no new field).** While a page in a tab waits for the person's answer to a permission request, the Browser publishes that tab's entry with `state.badge: "asking"` and a `subtitle` whose first part (parts are joined by ` · `) names the asking site and what it asks ("news.example is asking to use your camera"; a private tab names no site). The shell then draws a calm waiting mark instead of the badge text on the row and, when the tab is the active one of a pane that is not focused (`ownerInstance`), on that pane's header, never on the selected row (its card is in view), and announces each new wait politely once. Under reduced motion the mark does not pulse. A shell that does not know this shows the badge word, as for any text badge. Nothing in the sidebar answers the request.
 
