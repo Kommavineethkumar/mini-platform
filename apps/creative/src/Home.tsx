@@ -1,12 +1,24 @@
 // The sessions of this workspace or project, and the form that starts a new one.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, Icon, IconButton, Select, Spinner, type CollabRoomState } from "@mini/kit";
-import { KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, timeLeft, type Kind, type Listed, type Opening, type SessionInfo } from "./model";
+import { filterSessions, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type Opening, type SessionInfo } from "./model";
 import { explain, ME, type Room } from "./rooms";
 
 const KIND_OPTIONS = KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }));
 /** A long list shows this many rows a section until the person asks for the rest. */
 const ROW_CAP = 8;
+/** A search that leaves at most this many rows shows them all, whatever the cap. */
+const SEARCH_ALL = 2 * ROW_CAP;
+/** A row plays its arrival only within this long of first being in the list, so a row a search hid comes back still. */
+const ARRIVAL_MS = 400;
+
+/** Whether a key press lands in something the person types into. */
+function typingIn(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+}
 
 const SHORT: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
 
@@ -40,8 +52,39 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
   /** Sections whose rows past the cap are shown. */
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
 
-  const list = useMemo(() => listSessions(rs.entries, now), [rs.entries, now]);
-  const count = list.now.length + list.next.length + list.earlier.length;
+  const all = useMemo(() => listSessions(rs.entries, now), [rs.entries, now]);
+  const count = sessionCount(all);
+  const [query, setQuery] = useState("");
+  // The search field shows on a long list, and stays while it holds words so the person can still clear them.
+  const searchable = count > SEARCH_FROM || query !== "";
+  const list = useMemo(() => filterSessions(all, query), [all, query]);
+  const found = sessionCount(list);
+  const searching = query.trim() !== "";
+  const searchBox = useRef<HTMLDivElement>(null);
+  const searchInput = () => searchBox.current?.querySelector<HTMLInputElement>("input");
+  const clearSearch = () => { setQuery(""); searchInput()?.focus(); };
+
+  // The time each session was first in the list. Only a row new to the list plays its arrival; one that a search hid
+  // and showed again, or that sat past the cap, comes back without moving.
+  const firstSeen = useRef(new Map<string, number>());
+  const seenAt = Date.now();
+  for (const r of [...all.now, ...all.next, ...all.earlier]) if (!firstSeen.current.has(r.session)) firstSeen.current.set(r.session, seenAt);
+  const arriving = (session: string) => seenAt - (firstSeen.current.get(session) ?? seenAt) < ARRIVAL_MS;
+
+  // "/" on Home goes to the search, when there is one and nothing else has the keyboard.
+  useEffect(() => {
+    if (!searchable) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || typingIn(e.target)) return;
+      if (document.querySelector('[role="menu"], [role="dialog"]')) return;
+      const input = searchInput();
+      if (!input) return;
+      e.preventDefault();
+      input.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [searchable]);
   // A personal workspace is named by its id, which says nothing to the person reading it.
   const place = !room ? "" : room.scope.kind === "personal" ? "on this device" : `in ${room.scope.label.project ?? room.scope.label.workspace}`;
 
@@ -94,14 +137,14 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
 
   const section = (label: string, rows: Listed[], on = false) => {
     if (rows.length === 0) return null;
-    const shown = opened.has(label) ? rows : rows.slice(0, ROW_CAP);
+    const shown = opened.has(label) || (searching && found <= SEARCH_ALL) ? rows : rows.slice(0, ROW_CAP);
     const hidden = rows.length - shown.length;
     return (
       <section class="sessions" aria-label={label}>
         <h2>{label}</h2>
         <ul>
           {shown.map((row) => (
-            <li key={row.session} class={`session-row ${row.kind}`}>
+            <li key={row.session} class={`session-row ${row.kind}${arriving(row.session) ? " arrive" : ""}`}>
               <button type="button" class="session-open" title={`Started by ${row.by.name}`} onClick={() => onOpen(row)}>
                 <span class="session-title">
                   <span class="t">{row.title}</span>
@@ -154,9 +197,22 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
       ))}
 
       {!room && !error && <p class="hint"><Spinner /> Opening…</p>}
+      {searchable && (
+        <div ref={searchBox} class="session-search" role="search"
+          onKeyDown={(e) => { if (e.key === "Escape" && query !== "") { e.preventDefault(); e.stopPropagation(); setQuery(""); } }}>
+          <Field ariaLabel="Search sessions" placeholder="Search sessions" icon="search" value={query} onInput={(v) => setQuery(v.slice(0, LIMITS.title))}
+            trailing={query !== "" && <IconButton icon="x" label="Clear search" size={14} onClick={clearSearch} />} />
+          <p class="sr-only" aria-live="polite">{searching ? (found === 1 ? "1 session matches" : found === 0 ? "No sessions match" : `${found} sessions match`) : ""}</p>
+        </div>
+      )}
       {section("On now", list.now, true)}
       {section("Coming up", list.next)}
       {section("Earlier", list.earlier)}
+      {count > 0 && searching && found === 0 && (
+        <div class="no-match">
+          <Empty icon="search" title="No sessions match" sub="No session title has those words." action={<Button size="sm" onClick={clearSearch}>Clear search</Button>} />
+        </div>
+      )}
       {room && rs.status !== "loading" && count === 0 && (
         <Empty
           icon="zap"

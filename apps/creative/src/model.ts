@@ -164,6 +164,28 @@ export function listSessions(entries: Iterable<Entry<SessionInfo>>, now: number)
   return out;
 }
 
+/** The list of sessions offers a search field only when it is longer than this. */
+export const SEARCH_FROM = 8;
+
+/** Text folded for matching: lower case, accents and extra spaces gone, so "Cafe" finds "Café". */
+function fold(text: string): string {
+  return text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase().replace(/\s+/g, " ").trim();
+}
+
+/**
+ * The sessions whose title holds every word of the query, in any order, kept in their sections and in the order
+ * `listSessions` gave them. An empty query keeps the list as it is.
+ */
+export function filterSessions(list: SessionList, query: string): SessionList {
+  const words = fold(query).split(" ").filter(Boolean);
+  if (words.length === 0) return list;
+  const keep = (r: Listed) => { const t = fold(r.title); return words.every((w) => t.includes(w)); };
+  return { now: list.now.filter(keep), next: list.next.filter(keep), earlier: list.earlier.filter(keep) };
+}
+
+/** How many rows a list of sessions holds across its sections. */
+export const sessionCount = (list: SessionList): number => list.now.length + list.next.length + list.earlier.length;
+
 // ---------------------------------------------------------------- the board
 
 export const voteId = (card: string, person: string): string => `v:${card}:${person}`;

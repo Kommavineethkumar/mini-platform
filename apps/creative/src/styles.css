@@ -55,6 +55,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .session-row:hover .row-tools, .creative-app .session-row:focus-within .row-tools { opacity: 1; }
 @media (hover: none) { .creative-app .row-tools { opacity: 1; } }
 .creative-app .sessions .more-rows { margin-top: var(--sp-15); }
+/* A long list's search: one quiet field above the sections, and a plain state when nothing matches. */
+.creative-app .session-search { margin: 0 var(--sp-3) var(--sp-1); max-width: 420px; animation: creative-fade 200ms var(--ease, ease-out) both; }
+.creative-app .no-match { animation: creative-fade 200ms var(--ease, ease-out) both; }
 /* A session on now: a small dot beside the word Live (never the dot alone), its time left, and a Join pill. */
 .creative-app .live-mark { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--danger); font-weight: var(--fw-semibold); }
 .creative-app .live-dot { position: relative; width: 7px; height: 7px; border-radius: 50%; background: var(--danger); }
@@ -185,7 +188,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @keyframes creative-tick-up { from { opacity: 0; transform: translateY(60%); } to { opacity: 1; transform: none; } }
 @keyframes creative-recap { from { grid-template-rows: 0fr; opacity: 0; } to { grid-template-rows: 1fr; opacity: 1; } }
 @keyframes creative-tick-down { from { opacity: 0; transform: translateY(-60%); } to { opacity: 1; transform: none; } }
-.creative-app .session-row, .creative-app .card { animation: creative-in 200ms var(--ease, ease-out) both; }
+/* A session row plays its arrival only when it is new to the list (Home adds .arrive), not each time a search shows it again. */
+.creative-app .session-row.arrive, .creative-app .card { animation: creative-in 200ms var(--ease, ease-out) both; }
 .creative-app .session-row { transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .creative-app .session-row:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgb(0 0 0 / 8%); }
 .creative-app .card { transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
@@ -200,9 +204,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The one slow loop: a live session's dot breathes out a soft ring, every two and a half seconds. */
 @keyframes creative-live { 0% { opacity: .5; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(2.6); } }
 .creative-app .live-dot::after { animation: creative-live 2500ms var(--ease, ease-out) infinite; }
-@media (prefers-reduced-motion: reduce) { .creative-app .card-more, .creative-app .row-tools, .creative-app .session-row, .creative-app .card, .creative-app .vote, .creative-app .lane-well, .creative-app .starter, .creative-app .key-hint, .creative-app .recap-toggle, .creative-app .recap-toggle svg { transition: none; } .creative-app .session-row, .creative-app .card, .creative-app .stage, .creative-app .vote svg, .creative-app .kind-guide, .creative-app .starter, .creative-app .vote-n > span, .creative-app .landed-mark, .creative-app .new-mark, .creative-app .keys-line, .creative-app .recap-body, .creative-app .recap-said, .creative-app .live-dot::after { animation: none; } .creative-app .stage.leaving { display: none; } .creative-app .session-row:hover, .creative-app .card:hover { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .creative-app .card-more, .creative-app .row-tools, .creative-app .session-row, .creative-app .card, .creative-app .vote, .creative-app .lane-well, .creative-app .starter, .creative-app .key-hint, .creative-app .recap-toggle, .creative-app .recap-toggle svg { transition: none; } .creative-app .session-row, .creative-app .session-row.arrive, .creative-app .session-search, .creative-app .no-match, .creative-app .card, .creative-app .stage, .creative-app .vote svg, .creative-app .kind-guide, .creative-app .starter, .creative-app .vote-n > span, .creative-app .landed-mark, .creative-app .new-mark, .creative-app .keys-line, .creative-app .recap-body, .creative-app .recap-said, .creative-app .live-dot::after { animation: none; } .creative-app .stage.leaving { display: none; } .creative-app .session-row:hover, .creative-app .card:hover { transform: none; } }
 /* Mini's own Reduce Motion setting (Settings > Appearance) as well as the system's: the new moments are instant. */
-:root[data-motion="reduced"] .creative-app .stage, :root[data-motion="reduced"] .creative-app .vote-n > span, :root[data-motion="reduced"] .creative-app .landed-mark, :root[data-motion="reduced"] .creative-app .new-mark, :root[data-motion="reduced"] .creative-app .keys-line, :root[data-motion="reduced"] .creative-app .recap-body, :root[data-motion="reduced"] .creative-app .recap-said, :root[data-motion="reduced"] .creative-app .live-dot::after { animation: none; }
+:root[data-motion="reduced"] .creative-app .session-row.arrive, :root[data-motion="reduced"] .creative-app .session-search, :root[data-motion="reduced"] .creative-app .no-match, :root[data-motion="reduced"] .creative-app .stage, :root[data-motion="reduced"] .creative-app .vote-n > span, :root[data-motion="reduced"] .creative-app .landed-mark, :root[data-motion="reduced"] .creative-app .new-mark, :root[data-motion="reduced"] .creative-app .keys-line, :root[data-motion="reduced"] .creative-app .recap-body, :root[data-motion="reduced"] .creative-app .recap-said, :root[data-motion="reduced"] .creative-app .live-dot::after { animation: none; }
 :root[data-motion="reduced"] .creative-app .recap-toggle svg { transition: none; }
 :root[data-motion="reduced"] .creative-app .stage.leaving { display: none; }
 
