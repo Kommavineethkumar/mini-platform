@@ -1,9 +1,12 @@
+/// <reference types="vite/client" />
 // Icon packs: a named set of app icons that Mini draws in place of each app's own. One pack is in use at a time.
 //
 // "classic" is every app's own icon, exactly as the host serves it (`/api/v1/apps/{id}/icon`), so it holds no files.
 // "jelly" ships with the shell: ../iconPacks/jelly/<app id>/icon.svg. The numbered files beside each icon are the same
-// drawing cut into layers, back to front, kept here as the source for layered motion; nothing loads them yet, so they
-// add nothing to the bundle. Every file carries a <title>, which the lint asks of any SVG.
+// drawing cut into layers, back to front; an icon of 28 px or more comes apart into them while it is hovered, focused
+// or opening (the kit's IconStack). They are a chunk of their own (iconPackLayers.ts), fetched the first time an icon
+// asks. `node tools/app-icons/build.mjs` writes each icon.svg from its layers. Every file carries a <title>, which the
+// lint asks of any SVG.
 //
 // A pack covers the apps it has a file for. Any other app (one installed later, or from another publisher) keeps its
 // own icon, so a pack can never leave an app without one.
@@ -83,4 +86,13 @@ export function packApps(pack: IconPack): string[] {
  *  (Jelly's shadow, styles.css) wherever they are drawn, by the shell's icon or the kit's, without either being told. */
 export function packIcon(appId: string, pack: IconPack = iconPack.value): string | undefined {
   return icons().get(pack)?.get(appId);
+}
+
+const NO_LAYERS: readonly string[] = [];
+let layerFiles: Promise<ReadonlyMap<string, readonly string[]>> | undefined;
+
+/** The layers of a pack's icon for an app, back first, as image URLs; empty when the pack has no icon for the app. */
+export function packLayers(appId: string, pack: IconPack = iconPack.value): Promise<readonly string[]> {
+  layerFiles ??= import("./iconPackLayers").then((m) => m.readLayers());
+  return layerFiles.then((all) => all.get(`${pack}/${appId}`) ?? NO_LAYERS);
 }

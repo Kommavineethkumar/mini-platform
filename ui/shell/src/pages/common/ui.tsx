@@ -1,9 +1,9 @@
 // Shared page chrome: states from X1 (loading, error, empty), icons, copy, confirm.
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { BusyButton, Button, Chip, Dialog, ErrorCard, ErrorNote, Icon, Skeleton, Tile } from "@mini/kit";
+import { BusyButton, Button, Chip, Dialog, ErrorCard, ErrorNote, ICON_STACK_MIN, Icon, IconStack, Skeleton, Tile } from "@mini/kit";
 import { api } from "../../api/client";
-import { packIcon } from "../../state/iconPacks";
+import { iconPack, packIcon, packLayers } from "../../state/iconPacks";
 import { labKind, labPremended } from "../../state/labSignals";
 import { humanError } from "./errors";
 import { failureNote, horizonWords, reconnectDelay, UNDO_HORIZON_MS, type FixPart, type StagedFix, type TrialResult } from "./fixPlanners";
@@ -525,9 +525,25 @@ function useIconData(url: string | undefined): string | null | undefined {
   return v;
 }
 
+const NO_LAYERS: readonly string[] = [];
+/** The pack's layers of an app's icon, back first; none until they arrive, and none for an icon the pack does not draw. */
+function usePackLayers(appId: string | undefined, wanted: boolean): readonly string[] {
+  const pack = iconPack.value;
+  const [layers, setLayers] = useState(NO_LAYERS);
+  useEffect(() => {
+    setLayers(NO_LAYERS);
+    if (!appId || !wanted) return;
+    let live = true;
+    void packLayers(appId, pack).then((found) => { if (live) setLayers(found); });
+    return () => { live = false; };
+  }, [appId, wanted, pack]);
+  return layers;
+}
+
 /**
  * App glyph as a rich squircle tile. The icon pack in use comes first for an app it draws (state/iconPacks.ts): those
- * files are the shell's own. Otherwise the package's icon, validated as a safe SVG data URL (see svg.ts). Drawn via <img>.
+ * files are the shell's own, and at 28 px or more the icon parts its layers on hover and focus (the kit's IconStack).
+ * Otherwise the package's icon, validated as a safe SVG data URL (see svg.ts) and drawn via <img>, in one piece.
  */
 export function AppIcon({ icon, appId, name, category, size = 40 }: { icon?: string; appId?: string; name?: string; category?: string; size?: number }) {
   const packed = appId ? packIcon(appId) : undefined;
@@ -535,7 +551,9 @@ export function AppIcon({ icon, appId, name, category, size = 40 }: { icon?: str
   const remote = packed ? undefined : inline?.kind === "url" ? inline.url : !inline && appId ? api.iconUrl(appId) : undefined;
   const fetched = useIconData(remote);
   const src = packed ?? (inline?.kind === "data" ? inline.url : fetched ?? undefined);
+  const layers = usePackLayers(appId, !!packed && size >= ICON_STACK_MIN);
   const radius = Math.round(size * 0.225);
+  if (packed && size >= ICON_STACK_MIN) return <IconStack flat={packed} layers={layers} size={size} />;
   if (src) {
     return (
       <img
