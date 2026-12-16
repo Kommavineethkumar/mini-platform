@@ -1327,6 +1327,38 @@ async fn an_app_with_portal_api_cannot_change_two_step_or_sign_out_a_device() {
     t.host.stop().await.unwrap();
 }
 
+/// An owner's reset code for a member is a way into that member's account. An app that was granted `portal.api`, running
+/// in an owner's session, cannot ask the portal for one through the capability, however the path is spelled. That Mini's
+/// own Portal app still can is pinned in `portal.rs` (`only_minis_own_portal_app_may_ask_for_a_members_reset_code`).
+/// The HTTP proxy route is not covered here: it does not ask `portal::member_reset_allowed` yet.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_app_with_portal_api_cannot_make_a_members_reset_code_by_the_capability() {
+    let t = start_with(false, seed_account).await;
+    let m = manifest("dev.test.portalapp", "test", json!([]), json!([{ "id": "portal.api", "reason": "Read tasks" }]));
+    t.install(&pkg(&t.pkgs, "portalapp", m), &["portal.api"]).await;
+    let app = t.app_token("dev.test.portalapp").await;
+    let body = json!({ "password": "the-owners-password" });
+    let ask = |method: &'static str, path: &'static str| json!({ "account": "acct1", "method": method, "path": path, "body": body });
+
+    for path in [
+        "orgs/org_1/members/usr_2/password-reset",
+        "orgs/org_1/members/usr_2/Password-Reset/",
+        "orgs/org_1/members/usr_2/password%2Dreset",
+        "orgs//org_1/./members/usr_2/password-reset?x=1",
+    ] {
+        for method in ["POST", "GET"] {
+            let (st, r) = t.post("/api/v1/cap/portal.api/request", &app, ask(method, path)).await;
+            assert_eq!((st, r["error"]["code"].as_str(), r["error"]["detail"]["reason"].as_str()), (403, Some("forbidden"), Some("portal_owner_route")), "{method} {path}: {r}");
+        }
+    }
+    // What is beside it stays as it was (this portal is not there, so the call fails for that reason and no other).
+    for path in ["orgs/org_1/members/usr_2", "orgs/org_1/members/usr_2/restore"] {
+        let (st, r) = t.post("/api/v1/cap/portal.api/request", &app, ask("POST", path)).await;
+        assert!(st != 403 && r["error"]["detail"]["reason"] != "portal_owner_route", "{path}: {st} {r}");
+    }
+    t.host.stop().await.unwrap();
+}
+
 /// The blocked set is the person's own sign-in and nothing beside it: an admin's device and member routes stay open.
 #[test]
 fn the_person_s_own_sign_in_routes_are_blocked_for_apps_and_their_neighbours_are_not() {

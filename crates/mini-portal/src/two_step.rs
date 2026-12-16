@@ -10,7 +10,9 @@
 //! * The secret is given to the person once, when they set it up, and never again. It is never audited or logged.
 //!   It is stored as it is in the portal's database (the server has to compute codes from it), so the database file
 //!   needs the same care as before.
-//! * Recovery codes are shown once and kept only as SHA-256 hashes. Each works once, in place of a code.
+//! * Recovery codes are shown once and kept only as SHA-256 hashes. Each works once, in place of a code. A typed
+//!   code's hash is compared with each stored hash without stopping at the first difference.
+//! * Turning it on signs the account's other sessions out: they were made with the password alone.
 //! * No way in is ever left closed: a reset code from the operator or an org admin (`recovery`) sets a new password
 //!   and turns two-step sign-in off in the same write.
 
@@ -304,7 +306,7 @@ fn fresh_recovery_codes(tx: &mut dyn Tx, user_id: &str) -> MiniResult<Vec<String
 }
 
 /// `POST /me/two-step/confirm`: the person proves their app shows this secret's codes; two-step sign-in is on from
-/// here. Returns the recovery codes, this once.
+/// here and the account's other sessions are signed out. Returns the recovery codes, this once.
 pub fn confirm(tx: &mut dyn Tx, caller: &Caller, code: &str) -> MiniResult<Value> {
     let id = &caller.user.id;
     let Some(row) = tx.two_step_get(id)?.filter(|r| !r.enabled) else {
@@ -317,14 +319,31 @@ pub fn confirm(tx: &mut dyn Tx, caller: &Caller, code: &str) -> MiniResult<Value
     // The confirming code is used up too: it cannot be the code of the first sign-in.
     tx.two_step_enable(id, step as i64, now_ms())?;
     let codes = fresh_recovery_codes(tx, id)?;
-    service::audit(tx, None, Some(&caller.user), "auth.two_step_on", "user", id, json!({"recoveryCodes": codes.len()}))?;
-    Ok(json!({"ok": true, "recoveryCodes": codes}))
+    // Every other session was made with the password alone. They end here, in the same write, so nothing signed in
+    // before the second step existed stays signed in past it. The session asking stays.
+    let revoked = tx.delete_user_tokens_except(id, &caller.token_id)?;
+    service::audit(tx, None, Some(&caller.user), "auth.two_step_on", "user", id, json!({"recoveryCodes": codes.len(), "otherSessionsRevoked": revoked}))?;
+    Ok(json!({"ok": true, "recoveryCodes": codes, "otherSessionsRevoked": revoked}))
 }
 
 /// The proof `disable` and `new_recovery_codes` ask for, after the caller's password was checked.
 fn prove(tx: &mut dyn Tx, caller: &Caller, code: &str) -> MiniResult<Proof> {
     let row = tx.two_step_get(&caller.user.id)?.filter(|r| r.enabled).ok_or_else(not_on)?;
     consume(tx, &caller.user.id, &row, code.trim())?.ok_or_else(wrong_code)
+}
+
+/// Sensitive requests that are not about two-step sign-in itself (an owner making a reset code for a member), after
+/// the caller's password was checked: an account with two-step sign-in on also gives a code, which is used up. An
+/// account without it passes. No code is `403 two_step_required` (not a guess), a wrong one is [`wrong_code`].
+pub fn prove_again(tx: &mut dyn Tx, user_id: &str, code: Option<&str>) -> MiniResult<Option<Proof>> {
+    let Some(row) = tx.two_step_get(user_id)?.filter(|r| r.enabled) else {
+        return Ok(None);
+    };
+    let Some(code) = code.map(str::trim).filter(|c| !c.is_empty()) else {
+        return Err(MiniError::forbidden("Enter the 6-digit code from your authenticator app.")
+            .with_detail(json!({"code": "two_step_required", "field": "code"})));
+    };
+    consume(tx, user_id, &row, code)?.map(Some).ok_or_else(wrong_code)
 }
 
 /// `POST /me/two-step/disable`, after the password was checked: a code, and two-step sign-in is off.

@@ -1163,23 +1163,68 @@ pub fn stamp_body(body: &mut Value, kind: Written, stamp: &Stamp) -> MiniResult<
 /// off, new recovery codes). Only the person does these, from Settings in the shell: no app or agent reaches them
 /// through the host, whatever it was granted. The password route (`POST /auth/password`) needs no entry here: [`proxy`]
 /// refuses every `auth/…` path, for apps and the shell alike ([`credential_path`]), and Settings changes a password
-/// through the host's own account endpoint ([`change_password`]).
+/// through the host's own account endpoint ([`change_password`]). An owner's reset code for a member is a separate rule
+/// ([`member_reset_allowed`]): Mini's own Portal app may ask for it, other apps and agents may not.
 /// The path is judged the way a server could read it: cut at `?`, empty and `.` segments dropped, percent-decoded,
 /// lowercased. Every method is refused, so a route added beside these later is not open by accident.
 pub fn app_blocked(_method: &str, path: &str) -> bool {
-    let segs: Vec<String> = path
-        .split('?')
-        .next()
-        .unwrap_or_default()
-        .split('/')
-        .map(|s| percent_decode(s).to_lowercase())
-        .filter(|s| !s.is_empty() && s != ".")
-        .collect();
+    let segs = route_segments(path);
     let segs: Vec<&str> = segs.iter().map(String::as_str).collect();
     matches!(
         segs.as_slice(),
         ["me", "sessions", "revoke-others"] | ["me", "devices", _, "revoke"] | ["me", "two-step", ..]
     )
+}
+
+/// A portal path the way a server could read it: cut at `?`, empty and `.` segments dropped, percent-decoded, lowercased.
+fn route_segments(path: &str) -> Vec<String> {
+    path.split('?')
+        .next()
+        .unwrap_or_default()
+        .split('/')
+        .map(|s| percent_decode(s).to_lowercase())
+        .filter(|s| !s.is_empty() && s != ".")
+        .collect()
+}
+
+/// The Portal app, where an owner resets a member's password.
+pub const PORTAL_APP_ID: &str = "dev.mini.portal";
+
+/// The owner route whose answer is a way into someone else's account: `POST /orgs/{org}/members/{user}/password-reset`
+/// returns a one-time code that sets a new password and turns the member's two-step sign-in off. Judged like
+/// [`app_blocked`]: any spelling of the path, every method.
+pub fn member_reset_route(path: &str) -> bool {
+    let segs = route_segments(path);
+    let segs: Vec<&str> = segs.iter().map(String::as_str).collect();
+    matches!(segs.as_slice(), ["orgs", _, "members", _, "password-reset"])
+}
+
+/// Who may ask the portal for a member's reset code through the host. `portal.api` alone is not enough: any app or
+/// agent holding it in an owner's session could otherwise read the code. Only Mini's own Portal app may (its dialog is
+/// where the owner types their password for it), and only the app itself: its token, its id, installed from Mini
+/// ([`apps::is_first_party`], so a folder linked in developer mode under the same id does not count). An agent run or an
+/// external agent is refused even when it runs under that app. The person with no app in between (the shell, the CLI)
+/// passes. Every other path passes.
+///
+/// [`cap_request`] asks this. The HTTP proxy (`api.rs`, `portal_proxy`) has to ask it too, beside [`app_blocked`].
+pub fn member_reset_allowed(state: &S, actor: &Actor, caller_app: Option<&str>, path: &str) -> bool {
+    if !member_reset_route(path) {
+        return true;
+    }
+    match (actor, caller_app) {
+        (Actor::User, None) => true,
+        (Actor::App { app_id }, Some(id)) if app_id == PORTAL_APP_ID && id == PORTAL_APP_ID => apps::find_app(state, id)
+            .ok()
+            .flatten()
+            .is_some_and(|a| apps::is_first_party(&a)),
+        _ => false,
+    }
+}
+
+/// The refusal for [`member_reset_allowed`].
+pub fn member_reset_error() -> MiniError {
+    MiniError::forbidden("Apps and agents cannot make a password reset code. An owner does that in the Portal app, under Members.")
+        .with_detail(json!({ "reason": "portal_owner_route" }))
 }
 
 /// The refusal for [`app_blocked`], the same from the proxy and from `portal.api`.
@@ -1243,6 +1288,9 @@ pub async fn cap_request(state: &S, call: CapCall) -> MiniResult<CapOutput> {
     let path = path.as_str();
     if app_blocked(method, path) {
         return Err(app_blocked_error());
+    }
+    if !member_reset_allowed(state, &call.actor, call.app_id.as_deref(), path) {
+        return Err(member_reset_error());
     }
     let query = match &a["query"] {
         Value::Object(m) => Some(
@@ -4198,6 +4246,54 @@ mod tests {
             find(None, None, "org", "org_1").unwrap_err().code,
             ErrorCode::InvalidInput
         );
+    }
+
+    /// A member's reset code is for the Portal app that Mini installed, and for nobody else that holds `portal.api`.
+    #[test]
+    fn only_minis_own_portal_app_may_ask_for_a_members_reset_code() {
+        use mini_contract::InstalledApp;
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let s = &host.state;
+        let app = |id: &str, source: &str| InstalledApp {
+            id: id.into(), version: "1.0.0".into(),
+            manifest: serde_json::from_value(json!({"schema": "mini.app/v1", "id": id, "name": "A", "version": "1.0.0", "publisher": {"id": "mini", "name": "Mini"}})).unwrap(),
+            scope: Scope { kind: ScopeKind::User, id: None }, enabled: true, required: false, source: source.into(), sha256: "x".into(), installed_at: 0,
+            dir: std::env::temp_dir().join("mini-portal-reset-test-not-used"),
+        };
+        let reset = "orgs/org_1/members/usr_2/password-reset";
+        let as_app = |id: &str| Actor::App { app_id: id.to_string() };
+        let bot = || Actor::External { agent_id: "a1".into(), name: "Bot".into() };
+
+        // Not installed yet: nobody is the Portal app.
+        assert!(!member_reset_allowed(s, &as_app(PORTAL_APP_ID), Some(PORTAL_APP_ID), reset));
+        s.store.app_upsert(&app(PORTAL_APP_ID, "local")).unwrap();
+        s.store.app_upsert(&app("dev.mini.agent", "local")).unwrap();
+        s.store.app_upsert(&app("dev.acme.board", "file")).unwrap();
+        assert!(member_reset_allowed(s, &as_app(PORTAL_APP_ID), Some(PORTAL_APP_ID), reset), "the Portal app's own dialog");
+        assert!(member_reset_allowed(s, &Actor::User, None, reset), "the person, with no app in between");
+
+        assert!(!member_reset_allowed(s, &as_app("dev.acme.board"), Some("dev.acme.board"), reset), "a third-party app");
+        assert!(!member_reset_allowed(s, &as_app("dev.mini.agent"), Some("dev.mini.agent"), reset), "another first-party app");
+        assert!(!member_reset_allowed(s, &Actor::Agent { run_id: "r1".into(), app_id: PORTAL_APP_ID.into() }, Some(PORTAL_APP_ID), reset), "an agent run, even under the Portal app");
+        assert!(!member_reset_allowed(s, &bot(), None, reset), "an external agent");
+        assert!(!member_reset_allowed(s, &bot(), Some(PORTAL_APP_ID), reset));
+        assert!(!member_reset_allowed(s, &Actor::User, Some("dev.acme.board"), reset), "an app's say that it acts for the person");
+        assert!(!member_reset_allowed(s, &as_app("dev.acme.board"), Some(PORTAL_APP_ID), reset), "a token that is not the Portal app's");
+        // However the path is spelled (the path alone is judged, so every method).
+        for spelled in ["orgs/org_1/members/usr_2/Password-Reset", "orgs//org_1/./members/usr_2/password%2Dreset/?x=1", "ORGS/org_1/members/usr_2/password-reset"] {
+            assert!(member_reset_route(spelled), "{spelled}");
+            assert!(!member_reset_allowed(s, &as_app("dev.acme.board"), Some("dev.acme.board"), spelled), "{spelled}");
+        }
+        // Its neighbours stay as they were for every app with the grant.
+        for open in ["orgs/org_1/members/usr_2", "orgs/org_1/members/usr_2/restore", "orgs/org_1/members", "me", "orgs/org_1/members/usr_2/password-resets"] {
+            assert!(!member_reset_route(open), "{open}");
+            assert!(member_reset_allowed(s, &as_app("dev.acme.board"), Some("dev.acme.board"), open), "{open}");
+        }
+
+        // A folder linked in developer mode under Mini's id is not Mini's Portal app.
+        s.store.app_upsert(&app(PORTAL_APP_ID, "dev")).unwrap();
+        assert!(!member_reset_allowed(s, &as_app(PORTAL_APP_ID), Some(PORTAL_APP_ID), reset));
     }
 
     #[test]

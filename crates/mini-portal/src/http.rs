@@ -456,7 +456,7 @@ pub fn router(state: PortalState) -> Router {
         )
         .route("/orgs/{org}/members/{user}/offboard", post(offboard_member))
         .route("/orgs/{org}/members/{user}/restore", post(restore_member))
-        .route("/orgs/{org}/members/{user}/password-reset", post(member_password_reset))
+        .route("/orgs/{org}/members/{user}/password-reset", post(member_password_reset).route_layer(middleware::from_fn_with_state((state.clone(), Class::Login), rate_limit)))
         .route("/orgs/{org}/invites", get(list_invites).post(create_invite))
         .route("/orgs/{org}/invites/operations/{operation}", get(get_invite_operation))
         .route("/orgs/{org}/invites/{id}/replacement", get(get_invite_replacement).post(replace_invite))
@@ -1705,12 +1705,76 @@ async fn restore_member(
     write!(s, c, |tx, u| orgs::restore_member(tx, u, &org, &user))
 }
 
+/// `POST /orgs/{org}/members/{user}/password-reset {password, code?}`. The code this returns ends in a new password
+/// and no two-step sign-in for the member, so a signed-in session is not enough to get one: the owner types their own
+/// password again, and their two-step code if they have it on. It follows the `/me/two-step` writes: the owner's
+/// sign-in failure budget is checked first and a wrong password or code spends it, and the write looks the session up
+/// again. Who may not issue a code at all is told so before a password is asked for.
 async fn member_password_reset(
     State(s): State<PortalState>,
     Auth(c): Auth,
+    headers: HeaderMap,
     Path((org, user)): Path<(String, String)>,
-) -> ApiResult {
-    write!(s, c, |tx, u| orgs::issue_member_password_reset(tx, u, &org, &user))
+    body: axum::body::Bytes,
+) -> Response {
+    // A request without a body is answered like one without a password, not as malformed JSON.
+    let b = if body.iter().all(u8::is_ascii_whitespace) {
+        TwoStepIn { password: None, code: None }
+    } else {
+        match serde_json::from_slice::<TwoStepIn>(&body) {
+            Ok(b) => b,
+            Err(e) => return ApiError(MiniError::invalid(format!("The request body is not valid JSON: {e}"))).into_response(),
+        }
+    };
+    let account = c.user.email.trim().to_ascii_lowercase();
+    if let Err(limited) = s.inner.limiter.login_allowed(&account) {
+        return limited.into_response();
+    }
+    match member_password_reset_inner(&s, c, bearer_token(&headers).unwrap_or_default(), org, user, b).await {
+        Ok(v) => {
+            s.inner.limiter.login_succeeded(&account);
+            Json(v).into_response()
+        }
+        Err(e) => {
+            if e.detail.as_ref().is_some_and(|d| d["code"] == "wrong_password" || d["code"] == "two_step_invalid") {
+                s.inner.limiter.login_failed(&account);
+            }
+            ApiError(e).into_response()
+        }
+    }
+}
+
+async fn member_password_reset_inner(s: &PortalState, c: Caller, raw: String, org: String, member: String, b: TwoStepIn) -> MiniResult<Value> {
+    let (user, org_key, member_id) = (c.user.clone(), org.clone(), member.clone());
+    s.store.read(move |tx| orgs::check_member_password_reset(tx, &user, &org_key, &member_id).map(|_| ())).await?;
+    let password = b.password.filter(|p| !p.is_empty())
+        .ok_or_else(|| MiniError::invalid("Your password is required.").with_detail(json!({"code": "password_required", "field": "password"})))?;
+    let code = b.code.filter(|c| c.len() <= 64);
+    let (email, user_id) = (c.user.email.clone(), c.user.id.clone());
+    let stored = s.store.read(move |tx| tx.user_by_email(&email)).await?;
+    let Some((_, hash)) = stored.filter(|(u, _)| u.id == user_id) else {
+        return Err(MiniError::new(ErrorCode::Unauthenticated, "Sign in to continue."));
+    };
+    if !hash.starts_with("$argon2") {
+        return Err(MiniError::invalid("Your account signs in with an identity provider, so you cannot confirm with a password here. Ask the portal's operator to reset this person's password.")
+            .with_detail(json!({"code": "no_local_password"})));
+    }
+    if !verify_password(password, hash.clone()).await? {
+        return Err(MiniError::forbidden("The password is not right.").with_detail(json!({"code": "wrong_password", "field": "password"})));
+    }
+    s.store
+        .write(move |tx| {
+            let caller = caller_in_tx(tx, &raw, &c)?;
+            // The password may have been changed while Argon2 was checking the old one.
+            if !tx.user_by_email(&caller.user.email)?.is_some_and(|(u, h)| u.id == caller.user.id && h == hash) {
+                return Err(MiniError::new(ErrorCode::Unauthenticated, "Sign in again: your password changed."));
+            }
+            // Judged before the code is used up, so a refusal does not spend the owner's code.
+            orgs::check_member_password_reset(tx, &caller.user, &org, &member)?;
+            crate::two_step::prove_again(tx, &caller.user.id, code.as_deref())?;
+            orgs::issue_member_password_reset(tx, &caller.user, &org, &member)
+        })
+        .await
 }
 
 async fn delete_member(

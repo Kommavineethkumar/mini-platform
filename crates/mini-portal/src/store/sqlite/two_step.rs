@@ -55,7 +55,17 @@ impl TwoStepTx for SqliteTx<'_> {
         Ok(())
     }
     fn two_step_recovery_take(&mut self, user_id: &str, hash: &str) -> MiniResult<bool> {
-        Ok(self.exec("DELETE FROM two_step_recovery_codes WHERE user_id = ?1 AND code_hash = ?2", params![user_id, hash])? > 0)
+        // The account's hashes (ten at most) are read by account alone and each is compared in full, so how long this
+        // takes says nothing about how much of a guess's hash matched a stored one.
+        let stored: Vec<String> = self.many("SELECT code_hash FROM two_step_recovery_codes WHERE user_id = ?1", [user_id], |r| r.get(0))?;
+        let mut found = None;
+        for h in &stored {
+            if crate::setup_code::ct_eq(h.as_bytes(), hash.as_bytes()) {
+                found = Some(h);
+            }
+        }
+        let Some(found) = found else { return Ok(false) };
+        Ok(self.exec("DELETE FROM two_step_recovery_codes WHERE user_id = ?1 AND code_hash = ?2", params![user_id, found])? > 0)
     }
     fn two_step_recovery_count(&mut self, user_id: &str) -> MiniResult<i64> {
         Ok(self.one("SELECT COUNT(*) FROM two_step_recovery_codes WHERE user_id = ?1", [user_id], |r| r.get(0))?.unwrap_or(0))
