@@ -109,6 +109,89 @@ fn doctor_reports_egress_without_secrets() {
 }
 
 #[test]
+fn doctor_reports_providers_and_mcp_without_secrets() {
+    let (profile, calls, server) = mock(7);
+    std::fs::write(
+        profile.path().join("mcp.json"),
+        json!({"mcpServers":{"remote":{"url":"https://mcp.example/?token=secret","env":{"KEY":"secret"}}}}).to_string(),
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_mini"))
+        .args(["doctor", "--json", "--profile"])
+        .arg(profile.path())
+        .output()
+        .unwrap();
+    server.join().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(!text.contains("secret"), "{text}");
+    let value: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(value["runtime"]["exists"], true);
+    assert_eq!(value["runtime"]["readable"], true);
+    assert_eq!(value["runtime"]["hostRunning"], true);
+    assert!(value.get("egress").is_none());
+    // The mock's provider and server carry only an address with a secret in it: none of it is shown.
+    assert_eq!(
+        value["providers"],
+        json!([{"id":null,"name":null,"kind":null,"default":false,"models":0,"hasKey":false}])
+    );
+    // The running host's list wins over the file.
+    assert_eq!(value["mcp"]["exists"], true);
+    assert_eq!(
+        value["mcp"]["servers"],
+        json!([{"name":null,"enabled":null,"status":null}])
+    );
+    let calls = calls.lock().unwrap();
+    assert!(calls.iter().any(|c| c["path"] == "/api/v1/mcp/servers"));
+}
+
+#[test]
+fn doctor_reads_providers_from_the_profile_when_the_host_is_down() {
+    let profile = tempfile::tempdir().unwrap();
+    let store = mini_host::mini_store::Store::open(&profile.path().join("mini.db")).unwrap();
+    store
+        .kv_set(
+            "core:models",
+            "providers",
+            &json!([{"id":"p1","name":"Work","kind":"anthropic","apiKeyItem":"item_secret","models":["a","b"],"default":true}]),
+        )
+        .unwrap();
+    drop(store);
+    std::fs::write(
+        profile.path().join("mcp.json"),
+        json!({"mcpServers":{"files":{"command":"npx","args":["secret"],"env":{"KEY":"secret"}},"old":{"url":"https://secret.example","disabled":true}}}).to_string(),
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_mini"))
+        .args(["doctor", "--json", "--profile"])
+        .arg(profile.path())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(!text.contains("secret"), "{text}");
+    let value: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(value["runtime"], json!({"exists":false,"readable":false,"permissions0600":null,"hostRunning":false}));
+    assert_eq!(
+        value["providers"],
+        json!([{"id":"p1","name":"Work","kind":"anthropic","default":true,"models":2,"hasKey":true}])
+    );
+    assert_eq!(
+        value["mcp"]["servers"],
+        json!([{"name":"files","enabled":true},{"name":"old","enabled":false}])
+    );
+    assert!(value["mcp"].get("problem").is_none());
+}
+
+#[test]
 fn shortcuts_and_scripted_repl_invoke_actions() {
     let (profile, calls, server) = mock(5);
     let out = Command::new(env!("CARGO_BIN_EXE_mini"))
