@@ -84,7 +84,8 @@ export function ImportPreviewDialog(props: { file: string; imp: BookmarkImport; 
       footer={<>
         <span class="imp-choice muted" role="status" aria-live="polite">{importChoiceLine(chosen)}</span>
         <Button onClick={close} disabled={working}>Cancel</Button>
-        <Button kind="primary" onClick={go} disabled={working || !chosen.items.length}>{working ? "Importing…" : "Import"}</Button>
+        {/* Keep the deliberate retry target focused across an unconfirmed import. The synchronous busy guard prevents re-entry. */}
+        <Button kind="primary" onClick={go} busy={working} disabled={!chosen.items.length}>{working ? "Importing…" : "Import"}</Button>
       </>}>
       <div class="imp-line">{importPreviewLine(props.imp)}</div>
       {importUnconfirmed && <p role="alert">Couldn’t confirm the bookmark import. Your folder selection is still here. Try Import again to check what’s saved and add only what’s missing.</p>}
