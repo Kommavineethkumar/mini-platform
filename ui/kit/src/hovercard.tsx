@@ -1,0 +1,170 @@
+// The card a sidebar row opens when the pointer rests on it or keyboard focus stays (hoverIntent.ts decides when). It is
+// a sibling of the tooltip: drawn in the overlay root through `Portal`, never takes focus, never swaps a page for a picture,
+// and is placed where no native page is drawn (the tooltip's obstacles). The caller owns what it says.
+import type { ComponentChildren } from "preact";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Portal } from "./components";
+import { createHoverIntent, type HoverHow } from "./hoverIntent";
+import { getTooltipObstacles } from "./tooltip";
+
+export interface CardRect { x: number; y: number; w: number; h: number }
+
+export const CARD_WIDTH = 224;
+const GAP = 8;
+const EDGE = 8;
+
+const overlaps = (a: CardRect, b: CardRect): boolean => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
+/** Where a card of `size` goes beside `anchor`: below it (left edges together), above, right, left. The first place that is inside
+ *  `view` and clear of every obstacle; null when there is none (the card is then not shown, the row's own title stays). */
+export function placeCard(anchor: CardRect, size: { w: number; h: number }, obstacles: readonly CardRect[], view: { w: number; h: number }): { x: number; y: number } | null {
+  const clampX = (x: number): number => Math.min(Math.max(x, EDGE), Math.max(EDGE, view.w - size.w - EDGE));
+  const candidates = [
+    { x: clampX(anchor.x), y: anchor.y + anchor.h + GAP },
+    { x: clampX(anchor.x), y: anchor.y - size.h - GAP },
+    { x: anchor.x + anchor.w + GAP, y: Math.min(Math.max(anchor.y, EDGE), Math.max(EDGE, view.h - size.h - EDGE)) },
+    { x: anchor.x - size.w - GAP, y: Math.min(Math.max(anchor.y, EDGE), Math.max(EDGE, view.h - size.h - EDGE)) },
+  ];
+  for (const c of candidates) {
+    const box = { x: c.x, y: c.y, w: size.w, h: size.h };
+    if (box.x < EDGE || box.y < EDGE || box.x + box.w > view.w - EDGE || box.y + box.h > view.h - EDGE) continue;
+    if (overlaps(box, anchor)) continue;
+    if (obstacles.some((o) => overlaps(box, o))) continue;
+    return c;
+  }
+  return null;
+}
+
+// One hover-intent instance for the window: only one card is ever open, and a row that closes hands over to the next.
+const subscribers = new Set<() => void>();
+let openKey: string | null = null;
+let openEl: HTMLElement | null = null;
+// The row element each row key last entered. A card anchors to the element of the row that opened it, never to a row the pointer
+// has merely reached on its way (that one may still be pending, or may be left before it opens).
+const entered = new Map<string, HTMLElement>();
+const intent = createHoverIntent(
+  { setTimeout: (run, ms) => window.setTimeout(run, ms), clearTimeout: (h) => window.clearTimeout(h as number), now: () => Date.now() },
+  (key) => {
+    openKey = key;
+    openEl = key === null ? null : (entered.get(key) ?? null);
+    if (key === null) {
+      const next = intent.pendingKey();
+      for (const k of [...entered.keys()]) if (k !== next) entered.delete(k);
+      if (next === null) wireDismiss(false);
+    }
+    for (const s of [...subscribers]) s();
+  },
+);
+
+/** Close any open card and cancel a pending one (a click, a drag, a menu, Escape elsewhere). */
+export const dismissHoverCard = (): void => intent.dismiss();
+
+const DISMISS_ON = ["keydown", "pointerdown", "dragstart", "contextmenu", "wheel", "scroll", "blur", "resize"] as const;
+let dismissWired = false;
+// One function for add and remove: a fresh closure per call would make `removeEventListener` match nothing.
+const dismissOnEvent = (): void => {
+  intent.dismiss();
+  wireDismiss(false);
+};
+function wireDismiss(on: boolean): void {
+  if (on === dismissWired) return;
+  dismissWired = on;
+  for (const t of DISMISS_ON) (on ? window.addEventListener : window.removeEventListener).call(window, t, dismissOnEvent, true);
+}
+
+export interface HoverCardHandle {
+  /** True while this row's card is open: draw `<HoverCard>` then. */
+  open: boolean;
+  anchor: HTMLElement | null;
+  /** `aria-describedby` for the row while its card is open. */
+  describedBy: string | undefined;
+  props: {
+    onPointerEnter: (e: PointerEvent) => void;
+    onPointerLeave: () => void;
+    onFocus: (e: FocusEvent) => void;
+    onBlur: () => void;
+  };
+}
+
+export function useHoverCard(opts: { id: string; disabled: boolean }): HoverCardHandle {
+  const { id, disabled } = opts;
+  const [, tick] = useState(0);
+  const idRef = useRef(id);
+  idRef.current = id;
+  useEffect(() => {
+    // Only this row's own open state matters to it: opening or closing one card must not redraw every row in the list.
+    let was = openKey === idRef.current;
+    const s = (): void => {
+      const now = openKey === idRef.current;
+      if (now === was) return;
+      was = now;
+      tick((n) => n + 1);
+    };
+    subscribers.add(s);
+    return () => {
+      subscribers.delete(s);
+      entered.delete(idRef.current);
+      if (openKey === idRef.current) intent.dismiss();
+      else intent.leave(idRef.current);
+    };
+  }, []);
+  useEffect(() => {
+    if (disabled) {
+      if (openKey === id) intent.dismiss();
+      else intent.leave(id);
+    }
+  }, [disabled, id]);
+  const enter = (el: HTMLElement, how: HoverHow): void => {
+    if (disabled) return;
+    entered.set(id, el);
+    wireDismiss(true);
+    intent.enter(id, how);
+  };
+  const open = !disabled && openKey === id;
+  return {
+    open,
+    anchor: open ? openEl : null,
+    describedBy: open ? `mini-hovercard-${id}` : undefined,
+    props: {
+      onPointerEnter: (e) => {
+        if (e.pointerType === "touch") return;
+        enter(e.currentTarget as HTMLElement, "pointer");
+      },
+      onPointerLeave: () => intent.leave(id),
+      onFocus: (e) => {
+        if ((e.currentTarget as HTMLElement).matches(":focus-visible")) enter(e.currentTarget as HTMLElement, "focus");
+      },
+      onBlur: () => intent.leave(id),
+    },
+  };
+}
+
+/** The card itself: read-only, so the pointer passes through it to the rows it covers (a card below a row sits over the next rows).
+ *  `id` must be the row's `describedBy`. It is placed after it is measured, and dropped when there is no clear place. */
+export function HoverCard({ anchor, id, children }: { anchor: HTMLElement; id: string; children: ComponentChildren }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const a = anchor.getBoundingClientRect();
+    const obstacles = (getTooltipObstacles()?.() ?? []).map((r) => ({ x: r.x, y: r.y, w: r.width, h: r.height }));
+    const spot = placeCard({ x: a.x, y: a.y, w: a.width, h: a.height }, { w: el.offsetWidth || CARD_WIDTH, h: el.offsetHeight }, obstacles, { w: window.innerWidth, h: window.innerHeight });
+    if (!spot) intent.dismiss();
+    else setAt(spot);
+  }, [anchor]);
+  return (
+    <Portal>
+      <div
+        ref={ref}
+        id={id}
+        role="tooltip"
+        class="mini-hovercard"
+        data-ready={at ? "1" : "0"}
+        style={{ left: `${at?.x ?? 0}px`, top: `${at?.y ?? 0}px` }}
+      >
+        {children}
+      </div>
+    </Portal>
+  );
+}

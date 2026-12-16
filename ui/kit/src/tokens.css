@@ -650,7 +650,7 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-menu.up { transform-origin: bottom left; }
 /* The tooltip (tooltip.css) is above every pop-up an icon button can sit in: menus and collab pop-overs 70, toasts 80, Circle it's prompt 85, Glide 86.
    Below the lock screen (1000), which has no icon buttons. The rest of its rules are in tooltip.css. */
-.mini-tooltip { z-index: 100; }
+.mini-tooltip, .mini-hovercard { z-index: 100; }
 /* A tall menu scrolls its rows in this inner box: the outer .mini-menu keeps its shadow, rim and radius, while the inner one
    fades the row cut at its edge (.mini-scroll-fade, set by useScrollEdges) so a person can tell more follows. A menu that fits
    has no scrollbar and no fade, and draws exactly as before. */
@@ -956,7 +956,7 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
    Shadows and washes vanish there, so every control gets a real border, selection uses Highlight and the switch,
    checkbox and segmented thumb keep their state visible. */
 @media (forced-colors: active) {
-  .btn, .ib, .inp, .chip, .mini-seg, .mini-menu, .mini-tooltip, .mini-dialog, .mini-sheet, .mini-toast, .card, .pane { border: 1px solid ButtonText; }
+  .btn, .ib, .inp, .chip, .mini-seg, .mini-menu, .mini-tooltip, .mini-hovercard, .mini-dialog, .mini-sheet, .mini-toast, .card, .pane { border: 1px solid ButtonText; }
   .btn.primary { background: Highlight; color: HighlightText; forced-color-adjust: none; }
   .mini-seg > button[aria-selected="true"], .mini-tabs > button[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .mini-seg .thumb, .mini-tabs .bar { background: Highlight; forced-color-adjust: none; }

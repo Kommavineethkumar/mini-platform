@@ -21,6 +21,7 @@ export function getTooltipMode(): TooltipMode { return mode; }
  *  and when the tooltip is about to show; `null` (the default) means there are none. */
 let obstacles: (() => DOMRect[]) | null = null;
 export function setTooltipObstacles(get: (() => DOMRect[]) | null): void { obstacles = get; }
+export const getTooltipObstacles = (): (() => DOMRect[]) | null => obstacles;
 
 /** How long the pointer rests on a control before its tooltip opens. */
 export const TOOLTIP_REST_MS = 500;
