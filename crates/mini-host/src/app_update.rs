@@ -182,6 +182,8 @@ pub fn status(state: &HostState) -> Value {
         "stage": stage,
         // Whether this build can fetch and check a download at all (a release page and a release key were compiled in).
         "canDownload": release_repo().is_some() && stage::release_key().is_some(),
+        // Whether "Install and restart" can replace this copy of Mini, and what to do where it cannot (`app_update_install.rs`).
+        "install": crate::app_update_install::status(state, available.as_ref()),
         "error": s.error,
     })
 }

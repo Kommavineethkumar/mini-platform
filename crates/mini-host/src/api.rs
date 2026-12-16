@@ -102,6 +102,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/app-update", get(app_update_status))
         .route("/app-update/check", post(app_update_check))
         .route("/app-update/download", post(app_update_download))
+        .route("/app-update/install", post(app_update_install))
         .route("/apps/{id}/update", post(update_app))
         .route("/apps/{id}/update-policy", get(get_update_policy).put(put_update_policy))
         .route("/apps/{id}/started", post(app_started))
@@ -1457,7 +1458,12 @@ async fn listing_file(State(s): State<S>, Path((id, file)): Path<(String, String
 /// `GET /api/v1/app-update`: Mini's own version, the newer one if the last check found it, and when it looked.
 async fn app_update_status(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    ok(off_worker(move || Ok(app_update::status(&s))).await?)
+    ok(off_worker(move || {
+        // The shell asking is the sign that this version's window works: an update on probation is confirmed here.
+        crate::app_update_install::confirm_started(&s);
+        Ok(app_update::status(&s))
+    })
+    .await?)
 }
 
 /// `POST /api/v1/app-update/check`: look now (the person asked, so the off switch does not apply). Offline is a normal answer.
@@ -1471,6 +1477,13 @@ async fn app_update_check(State(s): State<S>, c: Caller) -> ApiResult<Json<Value
 async fn app_update_download(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     ok(crate::app_update_stage::download(&s).await?)
+}
+
+/// `POST /api/v1/app-update/install`: check the held download against the release key again, put it in place of the installed
+/// Mini (the old one is kept) and answer with the status. The desktop restarts Mini on the `app.update.installed` event.
+async fn app_update_install(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(crate::app_update_install::install(&s).await?)
 }
 
 /// `GET /api/v1/updates`: the updates on offer for the installed apps (with the permissions each adds and the policy in force)
