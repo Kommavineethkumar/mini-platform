@@ -90,8 +90,13 @@ export function trackPlane(pane: HTMLElement, seam: number, frameId: string, hea
   // ground and, merged, take the shell header's place.
   // To that frame's own window, with any origin: app frames are sandboxed without allow-same-origin, so their document's origin
   // is opaque and a message aimed at the address's origin is dropped (frame/bridge.ts posts the same way). It carries two flags.
+  // Merged, the shell draws the header strip every pane wears under the frame (Panes.tsx `.phead-under`), so the pane and its
+  // frame host are marked `data-merged` (styles.css makes them clear over it) and the app's row sits on that strip.
   const post = (on: boolean) => {
-    host()?.querySelector("iframe")?.contentWindow?.postMessage({ type: PLANE_MESSAGE, on, merged }, "*");
+    const h = host();
+    if (merged) { pane.setAttribute("data-merged", ""); h?.setAttribute("data-merged", ""); }
+    else { pane.removeAttribute("data-merged"); h?.removeAttribute("data-merged"); }
+    h?.querySelector("iframe")?.contentWindow?.postMessage({ type: PLANE_MESSAGE, on, merged }, "*");
   };
   const tell = (on: boolean) => {
     const h = host();

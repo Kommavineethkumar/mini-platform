@@ -461,6 +461,7 @@ export function AuthDialog({ prompt }: { prompt: AuthPrompt }) {
   const [logins, setLogins] = useState<Login[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [vaultWait, setVaultWait] = useState(false);
   const host = bareHost(prompt.host);
   const from = authFromFor(prompt.requestId);
   const fromLines = from ? authFromLines(from) : [];
@@ -479,9 +480,9 @@ export function AuthDialog({ prompt }: { prompt: AuthPrompt }) {
   };
   // The vault answers the challenge for this request (CONTRACT § 3.1.1: `vault/fill` with `requestId`). If it cannot, say so and keep the dialog.
   const useLogin = async (l: Login) => {
-    setBusy(true); setMsg(null);
+    setBusy(true); setMsg(null); setVaultWait(true);
     try { await mini.cap("vault", "fill", { webviewId: prompt.wvId, itemId: l.id, requestId: prompt.requestId, host: authHost(prompt.host) }); settlePrompt(prompt.requestId, "signed in from the vault"); if (!prompt.isProxy) signedInThrough(prompt.tabId, host); }
-    catch (e) { setBusy(false); if (l.username) setUser(l.username); setMsg(`Mini couldn't sign in with “${l.title}” here (${(e as Error).message}). Type the password instead.`); }
+    catch (e) { setBusy(false); setVaultWait(false); if (l.username) setUser(l.username); setMsg(`Mini couldn't sign in with “${l.title}” here (${(e as Error).message}). Type the password instead.`); }
   };
   const what = prompt.isProxy ? `the network proxy at ${originLabel(host)}` : originLabel(host);
   const sub = prompt.realm ? `${prompt.isProxy ? "The proxy" : "The site"} calls this “${prompt.realm}”.` : `${prompt.isProxy ? "The proxy" : "The site"} asks for a user name and password.`;
@@ -497,6 +498,8 @@ export function AuthDialog({ prompt }: { prompt: AuthPrompt }) {
       )}
       <Field label="User name" value={user} onInput={setUser} autoFocus onEnter={() => user && void send(false)} />
       <Field label="Password" type="password" value={pass} onInput={setPass} onEnter={() => user && void send(false)} hint="Sent only to this site. The Browser doesn't keep it." />
+      {/* Vault asks the person to approve this use and waits for the answer: say so while it does. */}
+      <div role="status" aria-live="polite">{vaultWait && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-15)" }}>Waiting for your approval…</div>}</div>
       {msg && <div role="status" style={{ fontSize: "var(--fs-sm)", color: "var(--danger-ink)", marginTop: "var(--sp-15)" }}>{msg}</div>}
     </Dialog>
   );

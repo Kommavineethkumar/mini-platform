@@ -17,6 +17,9 @@ export function LoginOfferChip({ offer, active, onOpen }: { offer: LoginOffer; a
   );
 }
 
+/** Shown while a Vault list or fill is pending: Vault asks the person to approve each use, and waits for the answer. */
+export const VAULT_WAITING = "Waiting for your approval…";
+
 type Login = { id: string; title: string; username?: string };
 const listAccessErrors = new Set(["capability_not_granted", "capability_not_declared", "denied_by_rule", "request_denied", "request_expired", "forbidden", "unauthenticated", "unsupported_role"]);
 
@@ -83,7 +86,10 @@ function LoginOfferReview({ offer, x, y, onClose }: LoginOfferProps) {
   return (
     <Popup label="Saved logins" x={x} y={y} width={300} onClose={close}>
       <div class="sec-title">Saved logins for {offer.host}</div>
-      {logins === null && <div class="muted login-offer-note">Looking in Vault…</div>}
+      {/* Vault asks the person before each list and fill, and that can take a while: say so, politely, while either is pending. */}
+      <div role="status" aria-live="polite">
+        {(logins === null || filling) && <div class="muted login-offer-note">{filling ? VAULT_WAITING : `Looking in Vault. ${VAULT_WAITING}`}</div>}
+      </div>
       {logins?.length === 0 && !msg && <div class="muted login-offer-note">No saved login for {offer.host}.</div>}
       {logins?.map((l) => <MenuItem key={l.id} icon="key" sub={l.username} disabled={filling} onClick={() => void fill(l.id)}>{l.title}</MenuItem>)}
       {msg && <div class="login-offer-note login-offer-error" role="alert">{msg}</div>}

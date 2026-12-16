@@ -30,11 +30,20 @@ describe("format", () => {
     expect(expiresIn(40_000, 0)).toBe("expires in 40 s");
     expect(expiresIn(2 * 3_600_000, 0)).toBe("expires in 2 h");
     expect(expiresIn(0, 10)).toBe("expired");
+    // The last half minute of an hour rounds up to the hour, never to "60 min".
+    expect(expiresIn(59 * 60_000 + 29_000, 0)).toBe("expires in 59 min");
+    expect(expiresIn(59 * 60_000 + 30_000, 0)).toBe("expires in 1 h");
+    expect(expiresIn(3_599_000, 0)).toBe("expires in 1 h");
   });
   it("formats sizes and words", () => {
     expect(bytes(512)).toBe("512 B");
     expect(bytes(3.2 * 1024 * 1024)).toBe("3.2 MB");
     expect(bytes(undefined)).toBe("Unknown");
+    // Just under a unit steps up to it, never "1024 KB" or "1024 MB".
+    expect(bytes(1024 * 1024 - 1)).toBe("1.0 MB");
+    expect(bytes(1024 * 1024 - 513)).toBe("1023 KB");
+    expect(bytes(1024 ** 3 - 1)).toBe("1.0 GB");
+    expect(bytes(1023 * 1024 * 1024)).toBe("1023 MB");
     expect(plural(1, "view")).toBe("1 view");
     expect(plural(3, "view")).toBe("3 views");
     expect(humanizeId("dev.mini.team-board")).toBe("Team board");

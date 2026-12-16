@@ -127,7 +127,12 @@ describe("trackPlane", () => {
     const { pane, post } = setup();
     const stop = trackPlane(pane, 12, "f1", head());
     expect(post).toHaveBeenCalledWith({ type: PLANE_MESSAGE, on: true, merged: true }, "*");
+    // The shell draws the strip under the merged frame: the pane and its host are marked so they stay clear over it.
+    expect(pane.hasAttribute("data-merged")).toBe(true);
+    expect(document.querySelector(".fl-host")?.hasAttribute("data-merged")).toBe(true);
     stop();
+    expect(pane.hasAttribute("data-merged")).toBe(false);
+    expect(document.querySelector(".fl-host")?.hasAttribute("data-merged")).toBe(false);
     expect(post).toHaveBeenCalledTimes(2);
     expect(post).toHaveBeenLastCalledWith({ type: PLANE_MESSAGE, on: false, merged: false }, "*");
   });
@@ -208,6 +213,11 @@ describe("the plane's CSS", () => {
   it("keeps the card's rounded corner on the neighbour and quiets the grip, only while the pane is clear", () => {
     expect(css).toMatch(/\.panes:has\(> \.pane\[data-plane\]\) > \.pane\[data-plane-edge\] \{[^}]*border-top-right-radius: var\(--pane-r\)/);
     expect(css).toMatch(/\.panes:has\(> \.pane\[data-plane\]\) > \.grip\.v\[data-plane-grip\]:not\(:hover, :focus-visible, \.on\)::before \{ background: transparent; \}/);
+  });
+  it("draws the shell's header strip under the merged frame, with the body and frame host clear over it", () => {
+    expect(css).toMatch(/\.pane > \.phead\.phead-under \{ position: absolute; left: 0; right: 0; top: 0;[^}]*height: max\(36px, var\(--hit\)\);/);
+    expect(css).toMatch(/\.pane\[data-merged\] > \.pbody \{ background: transparent; \}/);
+    expect(css).toMatch(/\.fl-host\[data-merged\], \.fl-host\[data-merged\] > iframe \{ background: transparent; \}/);
   });
   it("makes the agent iframe transparent only on the plane", () => {
     expect(css).toMatch(/\.fl-host\[data-plane\] > iframe \{ background: transparent;/);

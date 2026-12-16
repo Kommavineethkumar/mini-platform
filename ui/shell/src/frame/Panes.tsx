@@ -397,7 +397,10 @@ export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver, ed
       onPointerDownCapture={() => focusView(item.id)}>
       {/* Ambient rim (labs.rim): under the frame layer, so it shows only over the pane's own chrome. */}
       <PaneRim id={item.id} here={focusedPane && multi} />
-      {def ? def.PaneHead && <def.PaneHead item={item} focusedPane={focusedPane} multi={multi} pos={pos} onPointerDown={onDown} /> : !bare && !merged && <PaneHeader item={item} onPointerDown={onDown} />}
+      {def ? def.PaneHead && <def.PaneHead item={item} focusedPane={focusedPane} multi={multi} pos={pos} onPointerDown={onDown} /> : !bare && (merged
+        // Merged, the shell still draws the strip, so the column's top bar is the colour of every other pane's; the app's row sits on it.
+        ? <div class="phead phead-under" aria-hidden="true" />
+        : <PaneHeader item={item} onPointerDown={onDown} />)}
       {/* Merged: View options without a header, for the ⌘A-style shortcut (Frame.tsx clicks it) and the app's More button. */}
       {merged && <button type="button" hidden aria-label="View options" onClick={() => { const r = ref.current?.getBoundingClientRect(); if (r) openPlaneMenu(r.right - 8, r.top + 36); }} />}
       {merged && planeMenu && <PaneMenu item={item} x={planeMenu.x} y={planeMenu.y} onClose={() => setPlaneMenu(null)} />}

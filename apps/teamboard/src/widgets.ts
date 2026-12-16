@@ -37,11 +37,11 @@ export function dueSoonWidget(data: BoardData, input: { days?: number; limit?: n
   const until = dayString(new Date(now + days * DAY));
   const due = data.tasks.filter((t) => t.due && !isDone(t, data) && t.due <= until).sort((a, b) => a.due!.localeCompare(b.due!) || a.order - b.order);
   const base = { title: "Due soon", subtitle: where(data), updatedAt: now };
-  if (!due.length) return { ...base, kind: "empty", empty: { text: `Nothing due in the next ${days} days.` } };
+  if (!due.length) return { ...base, kind: "empty", empty: { text: days === 1 ? "Nothing due in the next day." : `Nothing due in the next ${days} days.` } };
   const overdue = due.filter((t) => t.due! < today).length;
   return {
     ...base, kind: "list", items: due.slice(0, limit).map((t) => item(t, data, today, true)),
-    footer: footer(overdue ? `${overdue} overdue · ${due.length} due` : `${due.length} due in ${days} days`),
+    footer: footer(overdue ? `${overdue} overdue · ${due.length} due` : `${due.length} due in ${days} ${days === 1 ? "day" : "days"}`),
   };
 }
 

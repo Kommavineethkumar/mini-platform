@@ -145,12 +145,14 @@ export function Panel({ c }: { c: Controller }) {
       const d = e.data as { type?: unknown; on?: unknown; merged?: unknown } | null;
       if (e.source !== window.parent || d?.type !== "mini:plane") return;
       if (d.on === true) root.dataset.plane = ""; else delete root.dataset.plane;
+      // Merged, the shell draws the header strip under this frame: the document stays clear over it (agent.css `data-merged`).
+      if (d.merged === true) root.dataset.merged = ""; else delete root.dataset.merged;
       setMerged(d.merged === true);
     };
     window.addEventListener("message", onMessage);
     // Say the listener is attached: the shell may have spoken before this mounted, and answers with the current state.
     if (window.parent !== window) window.parent.postMessage({ type: "mini:plane-ready" }, "*");
-    return () => { window.removeEventListener("message", onMessage); delete root.dataset.plane; };
+    return () => { window.removeEventListener("message", onMessage); delete root.dataset.plane; delete root.dataset.merged; };
   }, []);
   // The header's More menu: Memory, the run's inspector and (merged) the pane's View options. `more` holds the More
   // button's rect, in this document's coordinates.
