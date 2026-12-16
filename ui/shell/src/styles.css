@@ -696,6 +696,14 @@ body { overscroll-behavior: none; }
   .shell:has(> .main .panes > .pane[data-plane])::before { top: calc(var(--safe-top) + var(--band-h)); background: var(--ground); }
   .shell:has(> .main .panes > .pane[data-plane]) > .topband { --card-strip: initial; --card-ink: initial; --card-ink-muted: initial; }
 }
+/* The side column's header is merged (frame/agentPlane.ts): the shell draws only the strip every pane wears (`.phead-under`,
+   Panes.tsx) and the app's own row sits on it, so the top bar is one colour across the split. The pane body and the frame over
+   it are clear there; the agent document leaves the strip's height unpainted. `inherit` keeps the frame's colour scheme the
+   shell's, so its transparent canvas is not given an opaque backdrop. */
+.pane > .phead.phead-under { position: absolute; left: 0; right: 0; top: 0; box-sizing: content-box; height: max(36px, var(--hit)); padding: 0; }
+.pane[data-merged] > .pbody { background: transparent; }
+.fl-host[data-merged], .fl-host[data-merged] > iframe { background: transparent; }
+.fl-host[data-merged] > iframe { color-scheme: inherit; }
 /* The side column glides in and out (frame/sideGlide.ts): `--side-hide` is how much of it is still off-screen. Its track gives
    that up (Panes.tsx) while the panel keeps its whole width and rides in from the window's edge; the card's edge above follows. */
 .shell.side-gliding .panes { transition: none !important; }

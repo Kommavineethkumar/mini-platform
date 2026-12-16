@@ -1998,3 +1998,10 @@ button.todo-strip:hover { background: var(--hover); }
 :root[data-plane] .ag-panel .composer:focus-within { outline: 2px solid var(--progress); outline-offset: 0; }
 :root[data-plane] .ag-panel .send:not(:disabled):not(.stop) { background: var(--ink); color: var(--ground); border-radius: var(--r-round); }
 :root[data-plane] .ag-panel .send { border-radius: var(--r-round); }
+/* The side column's one header row (Panel.tsx merged): the shell draws the strip every pane wears under this frame, so the top
+   bar is the same colour as the view beside it. The document is clear over the strip and, off the plane, paints its ground
+   below it; the row is the strip's height (the shell's `.phead`: max(36px, --hit) and a 1 px rule, which the shell draws). */
+:root[data-merged] body, :root[data-merged] #app { background: transparent; }
+:root[data-merged] .ag-panel { --ag-strip: calc(max(36px, var(--hit)) + 1px); }
+:root[data-merged]:not([data-plane]) .ag-panel { background: linear-gradient(to bottom, transparent var(--ag-strip), var(--ground) var(--ag-strip)); }
+:root[data-merged] .ag-panel .ag-head.merged, :root[data-merged][data-plane] .ag-panel .ag-head.merged { box-sizing: border-box; height: var(--ag-strip); background: transparent; border-bottom: 1px solid transparent; }
