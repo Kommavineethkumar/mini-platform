@@ -2,11 +2,11 @@
 // Tasks, Sessions, Chats and runs and each app's items. Sections show only when they have entries.
 import { useRef } from "preact/hooks";
 import { Icon, useBump } from "@mini/kit";
-import { buildArc, flatten, keyOf, type Folder, type Node, type SbEntry } from "../../state/sidebarModel";
+import { buildArc, flatten, keyOf, type Folder, type Node, type SbEntry, type Section } from "../../state/sidebarModel";
 import { appName, closedRows, sidebarLayoutEntries as entries, folded, now, rowShow, toggleFold } from "../../state/sidebar";
 import { closedToday } from "../../state/sidebarHistory";
 import { ClosedToday } from "./ClosedTabs";
-import { EntryIcon, EntryRow, SectionHead, tileLabel, useOpen, type MenuAt } from "./rows";
+import { EarlierFold, EntryIcon, EntryRow, SectionHead, tileLabel, useOpen, type MenuAt } from "./rows";
 import { sidebarCommand } from "./commands";
 import { dropOnFolder, leave, overFolder, sbDrop } from "./dnd";
 import { PLACE_HOME_ACTION, placeAway } from "../../state/places";
@@ -45,24 +45,12 @@ function FolderRow({ f, onMenu }: { f: Folder; onMenu: (m: MenuAt) => void }) {
 
 /** "Earlier today": tabs untouched since this part of the day, then today's closed tabs (TAB-33), which reopen on a click. */
 function EarlierRow({ nodes, label, closed, onMenu }: { nodes: Node[]; label: string; closed: SbEntry[]; onMenu: (m: MenuAt) => void }) {
-  const open = !folded.value.has("earlier");
   const all = [...flatten(nodes), ...closed];
   return (
-    <>
-      <div class="sb-item">
-        <button type="button" class="sb-r dim" aria-expanded={open} onClick={() => toggleFold("earlier")} aria-label={`${label}, ${all.length} ${all.length === 1 ? "tab" : "tabs"}`}>
-          <span class="sb-disc in"><Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} /></span>
-          <span style={{ display: "flex", color: "var(--sb-label3)" }}><Icon name="history" size={15} /></span>
-          <span class="t">{label}</span>
-          <span class="sb-right">
-            {!open && <span class="sb-fstack">{all.slice(0, 3).map((e) => <EntryIcon key={keyOf(e)} e={e} size={13} />)}</span>}
-            <span class="sb-meta num">{all.length}</span>
-          </span>
-        </button>
-      </div>
-      {open && nodes.map((n) => <EntryRow key={keyOf(n.entry)} node={n} level={1} onMenu={onMenu} dim sibs="earlier" />)}
-      {open && <ClosedToday list={closed} />}
-    </>
+    <EarlierFold label={label} count={all.length} noun="tab" open={!folded.value.has("earlier")} onToggle={() => toggleFold("earlier")} preview={all}>
+      {nodes.map((n) => <EntryRow key={keyOf(n.entry)} node={n} level={1} onMenu={onMenu} dim sibs="earlier" />)}
+      <ClosedToday list={closed} />
+    </EarlierFold>
   );
 }
 
@@ -85,17 +73,29 @@ export function ArcList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
           )}
         </>
       )}
-      {m.sections.map((s) => <ArcSection key={s.id} id={s.id} title={s.title} count={s.count} nodes={s.nodes} onMenu={onMenu} />)}
+      {m.sections.map((s) => <ArcSection key={s.id} s={s} onMenu={onMenu} />)}
     </>
   );
 }
 
-function ArcSection({ id, title, count, nodes, onMenu }: { id: string; title: string; count: number; nodes: Node[]; onMenu: (m: MenuAt) => void }) {
-  const open = useOpen(id);
+/**
+ * Chats, tasks and sessions past the first few fold into one "Earlier" row, closed until opened; its memory id is shared
+ * with Classic, and the section id ("chat", "task", "session") is the noun heard with the count.
+ */
+function ArcSection({ s, onMenu }: { s: Section; onMenu: (m: MenuAt) => void }) {
+  const open = useOpen(s.id);
+  const fold = `earlier:${s.id}`;
+  const foldOpen = useOpen(fold, false);
+  const sibs = `sec:${s.id}`;
   return (
     <>
-      <SectionHead id={id} title={title} count={count} />
-      {open && nodes.map((n) => <EntryRow key={keyOf(n.entry)} node={n} onMenu={onMenu} sibs={`sec:${id}`} />)}
+      <SectionHead id={s.id} title={s.title} count={s.count} />
+      {open && s.nodes.map((n) => <EntryRow key={keyOf(n.entry)} node={n} onMenu={onMenu} sibs={sibs} />)}
+      {open && s.earlier.length > 0 && (
+        <EarlierFold label={s.earlierLabel} count={s.earlier.length} noun={s.id} open={foldOpen} onToggle={() => toggleFold(`open:${fold}`)}>
+          {s.earlier.map((n) => <EntryRow key={keyOf(n.entry)} node={n} level={1} onMenu={onMenu} dim sibs={sibs} />)}
+        </EarlierFold>
+      )}
     </>
   );
 }

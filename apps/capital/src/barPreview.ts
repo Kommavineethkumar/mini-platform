@@ -93,6 +93,8 @@ export const short = (s: string, n = NAME_MAX): string => {
 const quoted = (v: unknown, fallback: string): string => (str(v).trim() ? `“${short(str(v))}”` : fallback);
 const fitLabel = (...tries: string[]): string => tries.find((t) => t.length <= LABEL_MAX) ?? `${(tries[tries.length - 1] ?? "").slice(0, LABEL_MAX - 1)}…`;
 const plural = (n: number, one: string, many: string): string => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+/** "an 8-minute", "a 30-minute": the article goes by how the number is said (eight, eleven and eighteen start with a vowel). */
+const aMinute = (n: number): string => { const d = String(n); return `${d.startsWith("8") || (d.length % 3 === 2 && /^1[18]/.test(d)) ? "an" : "a"} ${d}-minute`; };
 /** "a, b and c". */
 const listed = (xs: readonly string[]): string => (xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 const filled = (v: unknown): boolean => v !== undefined && !(typeof v === "string" && !v.trim());
@@ -210,7 +212,7 @@ function deleteRun(action: "deleteHour" | "deleteItem", input: DryAsk["input"], 
   if (asUndo && input.expectedUpdatedAt !== row.updatedAt) return refused(action, CHANGED_SINCE);
   const undo = !!undoDeleted(hour ? "hour" : "item", row, ws);
   if (hour) return { run: { kind: "deleteHour", hour: row, undo }, label: fitLabel(`Would delete the hour ${whenOf(row, ctx.today)}`) };
-  return { run: { kind: "deleteItem", item: row, undo }, label: fitLabel(Number(row.minutes) > 0 ? `Would delete a ${Number(row.minutes)}-minute opportunity from the backlog` : "Would delete an opportunity from the backlog") };
+  return { run: { kind: "deleteItem", item: row, undo }, label: fitLabel(Number(row.minutes) > 0 ? `Would delete ${aMinute(Number(row.minutes))} opportunity from the backlog` : "Would delete an opportunity from the backlog") };
 }
 
 function addRun(input: DryAsk["input"], ws: unknown): DryResult {
@@ -223,7 +225,7 @@ function addRun(input: DryAsk["input"], ws: unknown): DryResult {
   if (!(ENERGIES as readonly string[]).includes(energy)) return refused("add", "The energy must be Low, Medium or High.");
   const title = str(input.title).trim();
   const row = asSaved({ title, category, energy, minutes, expectedOutput: str(input.expectedOutput), status: "open" });
-  return { run: { kind: "add", title, minutes, energy, category, undo: !!undoMade("item", row, ws) }, label: fitLabel(`Would add a ${minutes}-minute opportunity to the backlog`) };
+  return { run: { kind: "add", title, minutes, energy, category, undo: !!undoMade("item", row, ws) }, label: fitLabel(`Would add ${aMinute(minutes)} opportunity to the backlog`) };
 }
 
 function completeRun(input: DryAsk["input"], ctx: CapitalDryContext, ws: unknown): DryResult {

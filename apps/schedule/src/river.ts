@@ -320,7 +320,8 @@ export function nextIslands<T extends { value: { start: number; end: number; tit
     islands,
     inFirst,
     untilFirst: first ? mins((inFirst ? first.value.end : first.value.start) - now) : null,
-    gap: first && second ? Math.round((second.value.start - first.value.end) / MINUTE) : null,
+    // An island that ends inside the first overlaps it only for its own length, not until the first one ends.
+    gap: first && second ? Math.round((second.value.start - Math.min(first.value.end, second.value.end)) / MINUTE) : null,
   };
 }
 

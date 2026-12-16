@@ -899,7 +899,7 @@ export function formatWhen(ms: number, tz: number, now: number, zone?: string): 
   const today = at(now);
   const hm = `${pad(p.h)}:${pad(p.min)}`;
   if (p.y === today.y && p.m === today.m && p.d === today.d) return `Today ${hm}`;
-  const tm = at(now + 86_400_000);
+  const tm = civilAdd(today, 1); // the next calendar day, not 24 hours on: a day the clocks go back is 25 hours long
   if (p.y === tm.y && p.m === tm.m && p.d === tm.d) return `Tomorrow ${hm}`;
   return `${DAY_SHORT[p.wd]} ${hm}`;
 }

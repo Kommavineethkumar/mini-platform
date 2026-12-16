@@ -33,7 +33,7 @@ import { CORE } from "../../state/layout";
 import { appName, closedRows, sidebarLayoutEntries as entries, folded, lensFor, lensIsAuto, now, setLens, toggleFold } from "../../state/sidebar";
 import { clockLabel, closedToday, hourSpan, openAtHour, scrubAtPoint, scrubKey, type HourOpen } from "../../state/sidebarHistory";
 import { filterLine, tabMatches } from "../../state/tabFilter";
-import { TABS_SORTS, WEIGHT_WORD, daysSince, keyOf, pileSubtitle, weighLens, weightLevel, type Pile, type SbEntry, type TabsSort } from "../../state/sidebarModel";
+import { TABS_SORTS, WEIGHT_WORD, daysSince, keyOf, pileSubtitle, splitEarlierEntries, weighLens, weightLevel, type Pile, type SbEntry, type TabsSort } from "../../state/sidebarModel";
 import { appById, focusView, focused, layout, resolvedTheme, sidebarFocused, sidebarSheet, toast } from "../../state/store";
 import {
   LENSES, NO_PILE, appContext, buildLensStacks, buildLensTabs, buildThread, isBack, onScreenApps, paneColumns, paneMap,
@@ -42,7 +42,7 @@ import {
 import { pressTopbarAction, running, strip } from "../../state/topbarActions";
 import { sidebarCommand } from "./commands";
 import { endDrag, placeExternal, sbDrag } from "./dnd";
-import { EntryIcon, EntryRow, Moon, PANE_LABEL, type MenuAt } from "./rows";
+import { EarlierFold, EntryIcon, EntryRow, Moon, PANE_LABEL, type MenuAt } from "./rows";
 import { KinThread, focusRowOf } from "./Rooms";
 import { KinLooseOffers } from "./kinLoose";
 import { GravitySank, sankNotice } from "./GravitySank";
@@ -82,6 +82,8 @@ const accentVar = (appId: string | null) => accentOf(appId) ?? "var(--sb-accent)
 /** Open or folded, by the `folded` set's convention: ids open by default are listed when folded, the others as `open:<id>` when opened. */
 const isOpen = (id: string, defaultOpen: boolean) => (defaultOpen ? !folded.value.has(id) : folded.value.has(`open:${id}`));
 const flip = (id: string, defaultOpen: boolean) => toggleFold(defaultOpen ? id : `open:${id}`);
+/** The stacks that keep their newest few rows in sight and fold the rest into "Earlier", by what one of their rows is called. */
+const FOLDING_PILES: Readonly<Partial<Record<string, string>>> = { "k:chat": "chat", "k:task": "task", "k:session": "session" };
 
 // ---------------------------------------------------------------- header: app, lens, pane map
 
@@ -519,6 +521,28 @@ export function ThreadList({ onMenu, tabScope, search }: {
     );
   };
 
+  /** An open stack's rows. Chats, tasks and sessions show the ones that need you and the newest few, and fold the rest into
+   * "Earlier" (state/sidebarModel.ts `splitEarlierEntries`), the fold and the remembered choice the Browser layout's sections use. */
+  const pileRows = (p: Pile, sibs: string) => {
+    const noun = FOLDING_PILES[p.id];
+    if (!noun) return p.entries.map((e) => rowOf(e, sibs));
+    const { fresh, earlier, label } = splitEarlierEntries(p.entries, t);
+    const id = `earlier:${noun}`;
+    // `rowOf` marks a shown row as drawn, so the folded rows are built only while the fold is open: a row hidden in a closed
+    // fold then still gets its related rows listed at the top (`away` below).
+    const open = isOpen(id, false);
+    return (
+      <>
+        {fresh.map((e) => rowOf(e, sibs))}
+        {earlier.length > 0 && (
+          <EarlierFold label={label} count={earlier.length} noun={noun} open={open} onToggle={() => flip(id, false)}>
+            {open && earlier.map((e) => rowOf(e, sibs, { dim: true }))}
+          </EarlierFold>
+        )}
+      </>
+    );
+  };
+
   // The Tabs lens's keys (TAB-14: the filter field and the arrow keys through the rows, `listKey` below), listened to on the
   // list itself like Kin's and before it, so an Escape the filter field takes does not also put a kin thread away.
   const tabKeys = useRef<(ev: KeyboardEvent) => void>(() => {});
@@ -627,7 +651,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
       <div class="tm">{b.label}</div>
       <div class="bd">
         {card(b)}
-        {b.open && b.pile.entries.map((e) => rowOf(e, `thread:${b.id}`))}
+        {b.open && pileRows(b.pile, `thread:${b.id}`)}
       </div>
     </div>
   );
@@ -743,7 +767,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
           <span class="nm" data-cut-tip="">{g.pile.title}</span>
           <span class="sb-meta num">{g.pile.entries.length}</span>
         </button>
-        {open && g.pile.entries.map((e) => rowOf(e, `thread:${g.id}`))}
+        {open && pileRows(g.pile, `thread:${g.id}`)}
       </div>
     );
   };

@@ -69,4 +69,9 @@ describe("runCard", () => {
     expect(cardLine(7)).toBe("");
     expect(runCard(run({ steps: [tool("../etc", "ok")] })).lastAction).toBeUndefined();
   });
+
+  it("never cuts a long line through the middle of an emoji", () => {
+    const line = cardLine(`${"a".repeat(78)}😀😀😀`);
+    expect(line).toBe(`${"a".repeat(78)}😀…`);
+  });
 });

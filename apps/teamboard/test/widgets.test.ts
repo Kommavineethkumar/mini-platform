@@ -69,4 +69,10 @@ describe("Board widgets", () => {
       expect(w.kind).toBe("empty");
     }
   });
+
+  it("Due soon: one day is said as a day, not \"1 days\"", () => {
+    expect(dueSoonWidget(board([]), { days: 1 }, NOW).empty!.text).toBe("Nothing due in the next day.");
+    expect(dueSoonWidget(board([task("t1", "todo", "2026-11-08")]), { days: 1 }, NOW).footer!.text).toBe("1 due in 1 day");
+    expect(dueSoonWidget(board([]), { days: 2 }, NOW).empty!.text).toBe("Nothing due in the next 2 days.");
+  });
 });
