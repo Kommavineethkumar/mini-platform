@@ -24,6 +24,7 @@ import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
 import { autosaveOn, wrapLinesOn } from "./settings";
 import { AUTOSAVE_PAUSE_MS, Autosaver, autosaveHold } from "./autosave";
+import { FORMAT_JSON_ONLY, canFormat, formatText } from "./format";
 import { gravityLab, lightPlace, placeLights } from "./placeLight";
 import { stainLab, stainLineOf, type StainMark } from "./stainMarks";
 import { numbersMasked } from "./stainNumber";
@@ -307,6 +308,7 @@ export function App() {
     },
     onSave: () => { void save(); },
     onQuickOpen: () => { void openQuick(); },
+    onFormat: () => { formatDocument(); },
   });
 
   const newState = (core: EditorCore, doc: string | Text, lang: Lang, path: string): EditorState => {
@@ -622,6 +624,23 @@ export function App() {
   }, [openPaths, active, openTabs, restored, cursor]);
 
   /**
+   * Format document (More, Alt+Shift+F): lay the file in front out again (format.ts; JSON only), as one undo step. Text
+   * that does not parse is not touched: the notice says why, with the line. Nothing is written to disk; the person saves.
+   */
+  const formatDocument = () => {
+    const p = activeRef.current, v = view.current, core = loadedEditorCore();
+    const t = tabsRef.current.find((x) => x.path === p);
+    if (!p || !v || !core || !t || t.kind !== "text" || modeRef.current !== "edit") return;
+    if (!canFormat(t.lang)) { mini.ui.toast(FORMAT_JSON_ONLY); return; }
+    const r = formatText(v.state.doc.toString(), t.lang);
+    if (!r.ok) { setError(`Could not format ${t.name}. ${r.reason} Nothing was changed.`); return; }
+    setError(null);
+    if (!r.changed) { mini.ui.toast(`${t.name} is already formatted`); return; }
+    core.replaceDocOnce(v, r.text);
+    mini.ui.toast(`Formatted ${t.name}`);
+  };
+
+  /**
    * Save the file in front, or with `autoPath` autosave that file (in front or not). An autosave asks nothing and says
    * nothing when it works: it is held back wherever Save would need the person (autosave.ts `autosaveHold`), and a file
    * found changed on disk gets the changed-on-disk banner instead of being written.
@@ -630,18 +649,19 @@ export function App() {
     const auto = autoPath !== undefined;
     const p = auto ? autoPath : activeRef.current, v = view.current;
     const t = tabsRef.current.find((x) => x.path === p);
-    const buffer = p ? stateOf(p) : undefined;
-    if (!p || !t || t.kind !== "text" || (auto ? !buffer : !v)) return false;
+    // What is saved: the text in front as the view holds it, or for an autosave the file's own buffer, in front or not.
+    const doc = auto ? (p ? stateOf(p) : undefined)?.doc : v?.state.doc;
+    if (!p || !t || t.kind !== "text" || !doc) return false;
     if (auto) {
       const base = saved.current.get(p);
-      const edited = t.dirty || !base || !buffer!.doc.eq(base);
+      const edited = t.dirty || !base || !doc.eq(base);
       if (folderTaken() || autosaveHold(autosaveOn(), { ...t, dirty: edited }, autoFailed.current.has(p))) return false;
     }
     // The folder was taken back on the map: nothing is written or read, the text stays in its buffer, and the banner says why.
     if (folderTaken()) { setHeld({ kind: "save", name: t.name }); return false; }
     if (t.unavailable) { setSaveAs({ token: Symbol(), path: p, name: "", closeAfter: false, copy: true }); return false; }
     if (t.draft) { setSaveAs({ token: Symbol(), path: p, name: "", closeAfter }); return false; }
-    const doc = auto ? buffer!.doc : v!.state.doc, ws = wsRef.current, seq = contextSeq.current;
+    const ws = wsRef.current, seq = contextSeq.current;
     const previous = saves.current.get(p);
     if (!auto) setError(null);
     let pending!: Promise<boolean>;
@@ -1662,6 +1682,8 @@ export function App() {
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return; // the editor's own keymap already handled it (avoids a double save)
       const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
+      // Format document: Alt+Shift+F (by the key's place, since Option changes the letter it types on a Mac).
+      if (!mod && e.altKey && e.shiftKey && (e.code === "KeyF" || (!e.code && k === "f"))) { e.preventDefault(); formatDocument(); return; }
       if (!mod || e.altKey) return;
       if (!e.shiftKey && k === "p") { e.preventDefault(); void openQuick(); }
       else if (!e.shiftKey && k === "s") { e.preventDefault(); void save(); }
@@ -2062,6 +2084,7 @@ export function App() {
         <Popover x={moreMenu.x} y={moreMenu.y} width={220} label="More" onClose={() => setMoreMenu(null)}>
           <MenuItem icon="filter" shortcut={formatShortcut("Mod+Shift+F")} onClick={() => { setMoreMenu(null); openFind(); }}>Find in files</MenuItem>
           {showEditor && <MenuItem shortcut={formatShortcut("Mod+G")} onClick={() => { setMoreMenu(null); const v = view.current; if (v) { v.focus(); loadedEditorCore()?.gotoLine(v); } }}>Go to line</MenuItem>}
+          {showEditor && isText && canFormat(tab.lang) && <MenuItem shortcut={formatShortcut("Shift+Alt+F")} onClick={() => { setMoreMenu(null); formatDocument(); }}>Format document</MenuItem>}
           <MenuItem icon="plus" onClick={() => { setMoreMenu(null); openNewFile(); }}>New file</MenuItem>
           {isText && !tab.draft && mini.kv && !taken.includes(STORAGE_CAP) && <>
             <MenuSep />

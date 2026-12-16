@@ -18,7 +18,7 @@ export type AutosaveHold = "off" | "no-file" | "untitled" | "changed-on-disk" | 
  */
 export function autosaveHold(on: boolean, tab: AutosaveTab | undefined, failed: boolean): AutosaveHold | null {
   if (!on) return "off";
-  if (!tab || tab.kind !== "text" || tab.unavailable) return "no-file";
+  if (tab?.kind !== "text" || tab.unavailable) return "no-file";
   if (tab.draft) return "untitled";
   if (tab.external) return "changed-on-disk";
   if (failed) return "failed";

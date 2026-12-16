@@ -76,7 +76,7 @@ export function formatJson(source: string): FormatResult {
     if (c === ",") {
       if (want !== "commaOrEnd" || !open.length) return fail(i, '"," is not expected here.');
       lastComma = i;
-      if (!push("," + pad())) return tooLarge;
+      if (!push(`,${pad()}`)) return tooLarge;
       i++;
       want = open[open.length - 1] === "{" ? "name" : "value";
       continue;
@@ -91,9 +91,9 @@ export function formatJson(source: string): FormatResult {
     if (want === "colon") return fail(i, "a colon is missing after the name.");
     if (want === "commaOrEnd") return fail(i, "a comma is missing before this.");
 
-    const naming = want === "name" || want === "nameOrEnd";
+    const naming: boolean = want === "name" || want === "nameOrEnd";
     if (naming && c !== '"') return fail(i, "a name must be in double quotes.");
-    const first = want === "nameOrEnd" || want === "valueOrEnd";
+    const first: boolean = want === "nameOrEnd" || want === "valueOrEnd";
 
     // The line break before the first thing inside "{" or "[" is written with that thing, so "{}" and "[]" stay whole.
     const lead = first ? pad() : "";

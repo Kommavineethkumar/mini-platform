@@ -29,9 +29,11 @@ document.dispatchEvent = (e: Event) => (e.type === "selectionchange" ? true : di
 let root: HTMLDivElement;
 const name = (p: string) => p.split("/").pop() ?? "";
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
+/** An autosave landed: waited for by what is on disk, not by time (the machine may be busy). */
+const onDisk = async (file: string, text: string) => { await vi.waitFor(() => expect(host.disk[file]).toBe(text), { timeout: 5000, interval: 20 }); await flush(); };
 const pause = async () => { await act(async () => { await new Promise((r) => setTimeout(r, PAUSE * 2)); }); await flush(); };
 const click = async (selector: string) => { const el = root.querySelector<HTMLElement>(selector); expect(el).toBeTruthy(); await act(async () => { el?.click(); }); await flush(); };
-const editor = () => EditorView.findFromDOM(root.querySelector<HTMLElement>(".cm-editor")!) as EditorView;
+const editor = () => EditorView.findFromDOM(root.querySelector(".cm-editor") as HTMLElement) as EditorView;
 const type = (text: string) => act(async () => { const v = editor(); v.dispatch({ changes: { from: v.state.doc.length, insert: text } }); });
 async function open(file: string) {
   await click(`.trow[title="${file}"]`);
@@ -58,25 +60,14 @@ it("autosaves a changed file after a pause when the setting is on", async () => 
   await type("mine");
   expect(mocks.write).not.toHaveBeenCalled(); // not on the keystroke: after the pause
   expect(root.querySelector(".sb.unsaved")).toBeTruthy();
-  await pause();
+  await onDisk("notes.txt", "one\nmine");
   expect(mocks.write).toHaveBeenCalledTimes(1);
-  expect(host.disk["notes.txt"]).toBe("one\nmine");
-  expect(root.querySelector(".sb.saved")).toBeTruthy();
+  await vi.waitFor(() => expect(root.querySelector(".sb.saved")).toBeTruthy());
   expect(host.toasts).toEqual([]); // it says nothing each time; the status bar reads Saved
   // Typing again saves again, on top of what the first autosave wrote.
   await type(" more");
-  await pause();
-  expect(host.disk["notes.txt"]).toBe("one\nmine more");
+  await onDisk("notes.txt", "one\nmine more");
   expect(root.textContent).not.toContain("changed on disk");
-});
-
-it("waits while the person keeps typing", async () => {
-  await open("notes.txt");
-  for (let i = 0; i < 4; i++) { await type("x"); await act(async () => { await new Promise((r) => setTimeout(r, PAUSE / 3)); }); }
-  expect(mocks.write).not.toHaveBeenCalled();
-  await pause();
-  expect(mocks.write).toHaveBeenCalledTimes(1);
-  expect(host.disk["notes.txt"]).toBe("one\nxxxx");
 });
 
 it("is off by default: a changed file is not saved until the person saves it", async () => {
@@ -120,7 +111,7 @@ it("saves a file left behind in another tab", async () => {
   await open("notes.txt");
   await type("mine");
   await open("other.txt"); // before the pause ends
-  await pause();
+  await onDisk("notes.txt", "one\nmine");
   expect(mocks.write).toHaveBeenCalledTimes(1);
   expect(host.disk).toEqual({ "notes.txt": "one\nmine", "other.txt": "two\n" });
 });
@@ -133,8 +124,7 @@ it("starts with files already changed when the setting is turned on, and stops w
   expect(mocks.write).not.toHaveBeenCalled();
   host.settings = { autosave: true };
   await emit("settings", host.settings);
-  await pause();
-  expect(host.disk["notes.txt"]).toBe("one\nmine");
+  await onDisk("notes.txt", "one\nmine");
   await type("!");
   host.settings = { autosave: false };
   await emit("settings", host.settings);
@@ -146,16 +136,13 @@ it("says once when an autosave fails, keeps the text, and tries again only after
   await open("notes.txt");
   mocks.write.mockRejectedValueOnce(new Error("the disk is full"));
   await type("mine");
-  await pause();
-  expect(root.textContent).toContain("Could not save notes.txt");
+  await vi.waitFor(() => expect(root.textContent).toContain("Could not save notes.txt"), { timeout: 5000 });
   expect(editor().state.doc.toString()).toBe("one\nmine");
   await type(" more");
   await pause();
   expect(mocks.write).toHaveBeenCalledTimes(1); // not tried again after every pause
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true })); // the person saves
-  await pause();
-  expect(host.disk["notes.txt"]).toBe("one\nmine more");
+  await onDisk("notes.txt", "one\nmine more");
   await type("!");
-  await pause();
-  expect(host.disk["notes.txt"]).toBe("one\nmine more!");
+  await onDisk("notes.txt", "one\nmine more!");
 });

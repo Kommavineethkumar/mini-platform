@@ -1,6 +1,6 @@
 // CodeMirror 6 setup: Mini colours through CSS variables (so light/dark follow the `dark` class without reconfiguring).
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete";
-import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory } from "@codemirror/commands";
 import { bracketMatching, foldGutter, foldKeymap, HighlightStyle, indentOnInput, syntaxHighlighting } from "@codemirror/language";
 import { gotoLine, highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
 import { Compartment, EditorState, type Extension, Prec, type Text } from "@codemirror/state";
@@ -73,6 +73,24 @@ export interface EditorCallbacks {
   onSelection(view: EditorView): void;
   onSave(): void;
   onQuickOpen(): void;
+  /** Format document (Alt+Shift+F). */
+  onFormat?(): void;
+}
+
+/**
+ * Put `text` in place of the whole document as one undo step of its own (Format document): one Undo brings back exactly
+ * what was there, and it never joins the typing before or after it. Only the part that differs is replaced, so the
+ * cursor and the scroll position stay where they can.
+ */
+export function replaceDocOnce(view: EditorView, text: string): void {
+  const old = view.state.doc.toString();
+  const max = Math.min(old.length, text.length);
+  let head = 0;
+  while (head < max && old.charCodeAt(head) === text.charCodeAt(head)) head++;
+  let tail = 0;
+  while (tail < max - head && old.charCodeAt(old.length - 1 - tail) === text.charCodeAt(text.length - 1 - tail)) tail++;
+  if (head === old.length && head === text.length) return;
+  view.dispatch({ changes: { from: head, to: old.length - tail, insert: text.slice(head, text.length - tail) }, annotations: isolateHistory.of("full"), userEvent: "format" });
 }
 
 /** Everything except the language (a Compartment filled in once the language pack has loaded). `wrap`: wrap long lines. */
@@ -91,6 +109,7 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean } = {
       { key: "Mod-s", run: () => { cb.onSave(); return true; }, preventDefault: true },
       { key: "Mod-p", run: () => { cb.onQuickOpen(); return true; }, preventDefault: true },
       { key: "Mod-g", run: gotoLine, preventDefault: true },
+      { key: "Shift-Alt-f", run: () => { if (!cb.onFormat) return false; cb.onFormat(); return true; }, preventDefault: true },
     ])),
     keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, indentWithTab]),
     EditorView.updateListener.of((u) => {
