@@ -6633,39 +6633,96 @@ it("does not finish copying an old PNG after a teammate replaces the shared boar
     vi.unstubAllGlobals();
   }
 });
-it.each(["board replacement", "a newer paste"] as const)("drops the late mind-map clipboard result after %s", async change => {
+
+async function runMindPaste() {
+  await click(await reachButton("Command menu"));
+  const field = must(host.querySelector<HTMLInputElement>('input[role="combobox"]'), "Command search");
+  await act(() => { field.value = "Paste as mind map"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await click([...host.querySelectorAll('[role="option"]')].find(node => node.textContent?.includes("Paste as mind map")) ?? null);
+}
+
+it.each(["board replacement", "a newer paste", "a direct outline paste"] as const)("drops the late mind-map clipboard result after %s", async change => {
   const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   let release!: (text: string) => void;
   const pending = new Promise<string>(resolve => { release = resolve; });
   const readText = vi.fn().mockReturnValueOnce(pending).mockResolvedValueOnce("Current fixture map\n- Next step");
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText } });
-  const runPaste = async () => {
-    await click(await reachButton("Command menu"));
-    const field = must(host.querySelector<HTMLInputElement>('input[role="combobox"]'), "Command search");
-    await act(() => { field.value = "Paste as mind map"; field.dispatchEvent(new Event("input", { bubbles: true })); });
-    await click([...host.querySelectorAll('[role="option"]')].find(node => node.textContent?.includes("Paste as mind map")) ?? null);
-  };
   try {
     await mount(teamScope("member"));
-    await runPaste();
+    await runMindPaste();
     expect(readText).toHaveBeenCalledTimes(1);
     if (change === "board replacement") {
       net.replace();
       await waitFor(() => expect(host.textContent).toContain("This canvas was replaced"));
     } else {
-      await runPaste();
+      if (change === "a direct outline paste") {
+        const event = new Event("paste", { bubbles: true, cancelable: true });
+        Object.defineProperty(event, "clipboardData", { value: { getData: (kind: string) => kind === "text/plain" ? "Current fixture map\n- Next step" : "" } });
+        await act(() => { document.body.dispatchEvent(event); });
+        expect(event.defaultPrevented).toBe(true);
+      } else await runMindPaste();
       await waitFor(() => expect(net.log).toContainEqual(expect.objectContaining({ value: expect.objectContaining({ text: "Current fixture map" }) })));
     }
     const before = net.log.length;
     await act(async () => { release("Retired fixture map\n- Old step"); await pending; });
     await tick(50);
     expect(net.log, "the retired clipboard response must not write").toHaveLength(before);
-    if (change === "board replacement") await runPaste();
+    if (change === "board replacement") await runMindPaste();
     await waitFor(() => expect(net.log.filter(op => op.op === "set" && (op.value as Shape).text === "Current fixture map")).toHaveLength(1));
-    expect(readText).toHaveBeenCalledTimes(2);
+    expect(readText).toHaveBeenCalledTimes(change === "a direct outline paste" ? 1 : 2);
     expect(net.log).not.toContainEqual(expect.objectContaining({ value: expect.objectContaining({ text: "Retired fixture map" }) }));
   } finally {
     release("");
+    if (original) Object.defineProperty(navigator, "clipboard", original);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
+});
+
+it.each(["same board", "board replaced"] as const)("waits for the shared mind-map paste receipt after the relay applies the edit (%s)", async change => {
+  const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const readText = vi.fn().mockResolvedValueOnce("- Held map\n  - Child").mockResolvedValueOnce("- Fresh map");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText } });
+  const toast = vi.mocked(mini.ui.toast);
+  const added = () => toast.mock.calls.map(([text]) => text).filter(text => text.startsWith("Added a mind map"));
+  const open = net.driver;
+  let release = () => {}, receipts = 0;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  vi.spyOn(net, "driver").mockImplementation(ctx => {
+    const driver = open(ctx);
+    if (ctx.room !== "canvas" || ctx.scope.self?.id !== "usr_me") return driver;
+    return { ...driver, async send(ops) {
+      const reply = await driver.send(ops);
+      if (ops.some(op => op.op === "set" && (op.value as Shape).text === "Held map")) {
+        // The relay already stored this paste. Only the original writer's acknowledgement is outstanding.
+        receipts++;
+        await held;
+      }
+      return reply;
+    } };
+  });
+  try {
+    await mount(teamScope("member"));
+    toast.mockClear();
+    await runMindPaste();
+    await waitFor(() => expect(receipts).toBe(1));
+    expect(net.log.filter(op => op.op === "set" && (op.value as Shape).text === "Held map")).toHaveLength(1);
+    expect(added()).toEqual([]);
+    if (change === "board replaced") {
+      net.replace();
+      await waitFor(() => expect(host.textContent).toContain("This canvas was replaced"));
+    }
+    await act(async () => { release(); await held; });
+    const current = change === "same board" ? ["Added a mind map of 2 nodes."] : [];
+    if (change === "same board") await waitFor(() => expect(added()).toEqual(current));
+    else await tick();
+    expect(added()).toEqual(current);
+    await runMindPaste();
+    await waitFor(() => expect(added()).toEqual([...current, "Added a mind map of 1 node."]));
+    expect(readText).toHaveBeenCalledTimes(2);
+    expect(receipts).toBe(1);
+    expect(net.log.filter(op => op.op === "set" && (op.value as Shape).text === "Fresh map")).toHaveLength(1);
+  } finally {
+    release();
     if (original) Object.defineProperty(navigator, "clipboard", original);
     else Reflect.deleteProperty(navigator, "clipboard");
   }

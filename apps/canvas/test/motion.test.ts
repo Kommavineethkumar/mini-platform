@@ -1,7 +1,7 @@
 // Motion that confirms an action: the easing curve, the view travelling to a zoom's destination, a placed shape
 // settling in, a selection outline fading in, a shape taken off fading away and a snap guide fading once let go. Pure arithmetic, then what the painter does with it, and that a
 // picture or export (a scene without any of it) is drawn exactly as before.
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import {
   ARRIVE_FROM_SCALE, ARRIVE_MS, arrival, easeOutCubic, GUIDE_FADE_MS, guideFade, LEAVE_MS, LEAVE_TO_SCALE, leaving, sameView, SELECT_FADE_MS,
   selectionFade, tweenViewport, ZOOM_EASE_MS,
@@ -77,7 +77,8 @@ describe("tweenViewport", () => {
 describe("arrival and selection fade", () => {
   it("a placed shape starts smaller and faint, grows to full, and is done after ARRIVE_MS", () => {
     expect(arrival(0)).toEqual({ scale: ARRIVE_FROM_SCALE, alpha: 0 });
-    const mid = arrival(ARRIVE_MS / 2)!;
+    const mid = arrival(ARRIVE_MS / 2);
+    assert.isNotNull(mid);
     expect(mid.scale).toBeGreaterThan(ARRIVE_FROM_SCALE);
     expect(mid.scale).toBeLessThan(1);
     expect(mid.alpha).toBeGreaterThan(0.5);
@@ -95,7 +96,8 @@ describe("arrival and selection fade", () => {
 describe("leaving and guide fade", () => {
   it("a shape taken off shrinks a little and fades, and is gone once the time is up", () => {
     expect(leaving(0)).toEqual({ scale: 1, alpha: 1 });
-    const half = leaving(LEAVE_MS / 2)!;
+    const half = leaving(LEAVE_MS / 2);
+    assert.isNotNull(half);
     expect(half.alpha).toBeGreaterThan(0);
     expect(half.alpha).toBeLessThan(1);
     expect(half.scale).toBeGreaterThan(LEAVE_TO_SCALE);
@@ -106,7 +108,8 @@ describe("leaving and guide fade", () => {
 
   it("a guide let go of fades out over its time, then is gone", () => {
     expect(guideFade(0)).toBe(1);
-    const half = guideFade(GUIDE_FADE_MS / 2)!;
+    const half = guideFade(GUIDE_FADE_MS / 2);
+    assert.isNotNull(half);
     expect(half).toBeGreaterThan(0);
     expect(half).toBeLessThan(1);
     expect(guideFade(GUIDE_FADE_MS)).toBeNull();
@@ -121,7 +124,7 @@ describe("drawing motion", () => {
     draw(r.g, sceneOf(board(), { arriving: new Map([[A, { scale: 0.5, alpha: 0.25 }]]) }), VP, SIZE, FIXED_PALETTE);
     const ops = r.calls.map((c) => c.op);
     const at = ops.indexOf("=globalAlpha");
-    expect(r.calls[at]!.args).toEqual([0.25]);
+    expect(r.calls[at]?.args).toEqual([0.25]);
     expect(ops.lastIndexOf("save", at)).toBeGreaterThan(-1);
     // Half size about the middle (150, 125): the box's own origin lands at (125, 112.5).
     const placed = r.calls.find((c) => c.op === "transform");
@@ -150,7 +153,7 @@ describe("drawing motion", () => {
     const m = [1, 0, 0, 1, 300, 300] as const;
     draw(r.g, sceneOf(board(), { leaving: [{ shape, m: [...m], clips: [], scale: 0.5, alpha: 0.3 }] }), VP, SIZE, FIXED_PALETTE);
     const ops = r.calls.map((c) => c.op), at = ops.indexOf("=globalAlpha");
-    expect(r.calls[at]!.args).toEqual([0.3]);
+    expect(r.calls[at]?.args).toEqual([0.3]);
     // Half size about its middle (350, 325): its own origin lands at (325, 312.5).
     expect(r.calls.filter((c) => c.op === "transform").at(-1)?.args).toEqual([0.5, 0, 0, 0.5, 325, 312.5]);
     expect(ops.indexOf("restore", at)).toBeGreaterThan(at);

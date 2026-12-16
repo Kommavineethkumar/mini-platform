@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 // A card someone else adds while the person is here: marked New for a moment, quietly.
-import { type CollabStatus } from "@mini/sdk";
+import type { CollabStatus } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { boardOf, cardIdsOf, newCards, type Entry, type Item } from "../src/model";
 import { ARRIVED_MS, Session } from "../src/Session";
 
@@ -53,12 +53,6 @@ const idle = (): Record<string, unknown> => ({
   me: { id: "me", name: "Rico", hand: false, host: false },
   hostHere: false, canStart: true, canControl: false, canTakeOver: false,
 });
-const hosting = (spotlight: string | null): Record<string, unknown> => ({
-  ...idle(), phase: "live", canStart: false, canControl: true,
-  state: { title: "Offsite ideas", kind: "brainstorm", host: { id: "me", name: "Rico" }, startedAt: 1, endedAt: null, timer: null, spotlight },
-  me: { id: "me", name: "Rico", hand: false, host: true },
-});
-
 type Row = { id: string; value: unknown; pending?: boolean };
 const cardRow = (id: string, text: string, lane = "ideas", at = 1): Row => ({ id, value: { t: "card", text, lane, by, at } });
 
@@ -105,13 +99,8 @@ async function open(entries: Row[]) {
   return room;
 }
 
-const live = (snap: Record<string, unknown>) => act(() => { fx.snap = snap; for (const f of fx.listeners) f(); });
 const card = (text: string) => [...root.querySelectorAll<HTMLElement>(".card")].find(c => c.querySelector(".card-text")?.textContent === text);
 const lane = (title: string) => root.querySelector(`section.lane[aria-label="${title}"]`) as HTMLElement;
-const named = (scope: ParentNode, name: string) => [...scope.querySelectorAll<HTMLElement>("button")]
-  .find(b => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === name);
-const item = (name: string) => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(i => i.textContent?.trim() === name);
-const click = (el: Element | null | undefined) => act(() => { expect(el, "element to click").toBeTruthy(); (el as HTMLElement).click(); });
 
 const byAmy = (id: string, text: string, at = 5): Row => ({ id, value: { t: "card", text, lane: "ideas", by: amy, at } });
 

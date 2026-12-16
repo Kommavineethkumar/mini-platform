@@ -179,9 +179,9 @@ describe("usePointerInput", () => {
     api.onPointerDown(at(500, 50, { button: 1 }));
     expect(host.mode.current.kind).toBe("panning");
     api.onPointerMove(at(520, 60));
-    expect(host.canvasRef.current!.style.cursor).toBe("grabbing");
+    expect(host.canvasRef.current?.style.cursor).toBe("grabbing");
     api.onPointerUp(at(520, 60));
-    expect(host.canvasRef.current!.style.cursor).toBe("");
+    expect(host.canvasRef.current?.style.cursor).toBe("");
   });
 
   it("a move sends the cursor in board coordinates, rounded", () => {

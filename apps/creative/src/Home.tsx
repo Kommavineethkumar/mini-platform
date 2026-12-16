@@ -60,7 +60,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
   const list = useMemo(() => filterSessions(all, query), [all, query]);
   const found = sessionCount(list);
   const searching = query.trim() !== "";
-  const searchBox = useRef<HTMLDivElement>(null);
+  const searchBox = useRef<HTMLElement>(null);
   const searchInput = () => searchBox.current?.querySelector<HTMLInputElement>("input");
   const clearSearch = () => { setQuery(""); searchInput()?.focus(); };
 
@@ -198,12 +198,12 @@ export function Home({ room, state: rs, error, now, onOpen, refused }: HomeProps
 
       {!room && !error && <p class="hint"><Spinner /> Opening…</p>}
       {searchable && (
-        <div ref={searchBox} class="session-search" role="search"
+        <search ref={searchBox} class="session-search"
           onKeyDown={(e) => { if (e.key === "Escape" && query !== "") { e.preventDefault(); e.stopPropagation(); setQuery(""); } }}>
           <Field ariaLabel="Search sessions" placeholder="Search sessions" icon="search" value={query} onInput={(v) => setQuery(v.slice(0, LIMITS.title))}
             trailing={query !== "" && <IconButton icon="x" label="Clear search" size={14} onClick={clearSearch} />} />
           <p class="sr-only" aria-live="polite">{searching ? (found === 1 ? "1 session matches" : found === 0 ? "No sessions match" : `${found} sessions match`) : ""}</p>
-        </div>
+        </search>
       )}
       {section("On now", list.now, true)}
       {section("Coming up", list.next)}
