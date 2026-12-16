@@ -13,6 +13,13 @@ describe("formatting", () => {
     expect(bytes(2.31 * 1024 ** 3)).toBe("2.31 GB");
     expect(bytes(5 * 1024 ** 4)).toBe("5 TB");
   });
+  it("moves up a unit when rounding would reach 1024", () => {
+    expect(bytes(1023.6)).toBe("1 KB");
+    expect(bytes(1024 * 1024 - 1)).toBe("1 MB");
+    expect(bytes(1024 ** 3 - 1)).toBe("1 GB");
+    expect(bytes(1023 * 1024)).toBe("1023 KB");
+    expect(bytes(1024 ** 5 - 1)).toBe("1024 TB");
+  });
   it("writes processor use as a percent of one core", () => {
     expect(cpu(0)).toBe("0%");
     expect(cpu(0.44)).toBe("0.4%");

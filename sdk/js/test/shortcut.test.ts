@@ -94,3 +94,10 @@ describe("how a new talk shortcut reads on each platform (flow VOI-08)", () => {
     expect(savedShortcutLine("Ctrl+Shift+Space", "linux")).toBe("Saved. Hold Ctrl+Shift+Space and speak to try it.");
   });
 });
+
+describe("names that are not keys", () => {
+  it("a key or modifier named like an Object method is not a shortcut", () => {
+    for (const s of ["Ctrl+constructor", "Ctrl+toString", "Shift+valueOf", "constructor+KeyM", "toString+Space"]) expect(parseAccelerator(s, false)).toBeNull();
+    expect(readShortcut("Ctrl+constructor", "linux")).toBe(DEFAULT_SHORTCUT);
+  });
+});

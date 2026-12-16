@@ -24,6 +24,11 @@ describe("safe previews", () => {
     expect(previewOf("notes.txt", "Binary\0bytes")).toMatchObject({ kind: "binary" });
   });
 
+  it("decodes an HTML entity once, so an escaped entity stays as written", () => {
+    expect(previewOf("page.html", "<p>Write &amp;lt; for a less-than sign</p>").content).toBe("Write &lt; for a less-than sign");
+    expect(previewOf("page.html", "<p>&amp;amp; &amp;quot;</p>").content).toBe("&amp; &quot;");
+  });
+
   it("extracts readable HTML text without scripts and summarizes binary, image and oversize inputs", () => {
     expect(previewOf("page.html", "<script>bad()</script><h1>Hello</h1><p>World &amp; all</p>").content).toBe("Hello World & all");
     expect(previewOf("photo.png", "", 2048)).toMatchObject({ kind: "image", size: 2048 });
