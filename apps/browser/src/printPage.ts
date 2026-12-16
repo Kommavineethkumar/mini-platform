@@ -2,7 +2,7 @@
 // task never reaches the host ops (they refuse it too). A page that cannot be printed says so in plain words and nothing is
 // written; a saved file is added to Downloads like any other download, so it can be opened, found and cleared from there.
 import type { Tab } from "./core/types";
-import { isWebUrl, hostOf } from "./core/url";
+import { isWebUrl } from "./core/url";
 import { noteDownload, quietToast } from "./live";
 import { downloadVerdict } from "./orgPolicy";
 import { engineInfoOfTab, webviewIdOf } from "./pages";
@@ -87,10 +87,11 @@ export async function savePdfTab(tab: PrintTab | null | undefined, deps: PrintDe
   const refusal = printRefusal("savePdf", tab, wvId, tab ? deps.engine(tab.id) : undefined);
   if (refusal || !tab || !wvId) { deps.toast(refusal ?? "Open a web page first."); return false; }
   // The organization's download rule covers this file too: a block means nothing is made, an ask shows its note first.
-  const verdict = deps.verdict(hostOf(tab.url));
+  if (saving.has(tab.id)) { deps.toast("Still saving this page. One moment."); return false; }
+  // The page made this file itself, so the note never says the site "sent" it: ask for the general words (no host).
+  const verdict = deps.verdict("");
   if (verdict.rule === "block") { deps.toast("Your organization doesn't allow downloads in the Browser."); return false; }
   if (verdict.rule === "ask" && verdict.note) deps.toast(verdict.note);
-  if (saving.has(tab.id)) return false;
   saving.add(tab.id);
   try {
     const saved = await deps.printToPdf(wvId, tab.title.trim().slice(0, 200) || undefined);

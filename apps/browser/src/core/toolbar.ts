@@ -109,7 +109,7 @@ const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Pop 
 const MENU_DESIGN_PICK: ToolbarMenuEntry = { id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "send" };
 const MENU_LASSO_REGION: ToolbarMenuEntry = { id: "menu:lassoRegion", label: "Select part of the page…", icon: "window" };
 const MENU_FIND: ToolbarMenuEntry = { id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" };
-const MENU_PRINT: ToolbarMenuEntry = { id: "menu:print", label: "Print…", icon: "file", shortcut: "Mod+P" };
+const MENU_PRINT: ToolbarMenuEntry = { id: "menu:print", label: "Print…", icon: "file" };
 const MENU_SAVE_PDF: ToolbarMenuEntry = { id: "menu:savePdf", label: "Save as PDF", icon: "download" };
 const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "page:askPage", label: "Ask the agent about this page", icon: "agent" },

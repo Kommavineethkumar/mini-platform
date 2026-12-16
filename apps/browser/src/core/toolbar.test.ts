@@ -330,9 +330,10 @@ describe("Print and Save as PDF in the More menu", () => {
     expect(ids({ canPrint: true })).toContain("menu:print");
     expect(ids({ canSavePdf: true })).toContain("menu:savePdf");
   });
-  it("use plain words and Print shows its key", () => {
+  it("use plain words and promise no key the shell does not map", () => {
     const m = toolbarMenu({ ...base, web: true, canPrint: true, canSavePdf: true });
-    expect(m.find((e) => e.id === "menu:print")).toMatchObject({ label: "Print…", shortcut: "Mod+P" });
+    expect(m.find((e) => e.id === "menu:print")).toMatchObject({ label: "Print…" });
+    expect(m.find((e) => e.id === "menu:print")).not.toHaveProperty("shortcut");
     expect(m.find((e) => e.id === "menu:savePdf")).toMatchObject({ label: "Save as PDF" });
   });
 });

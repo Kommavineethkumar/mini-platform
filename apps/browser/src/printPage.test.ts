@@ -98,9 +98,9 @@ describe("save as PDF", () => {
   });
 
   it("shows the organization's note when its rule asks, then saves", async () => {
-    d = deps({ verdict: () => ({ rule: "ask", note: "example.com sent you a file. Your organization asks you to check where it comes from." }) });
+    d = deps({ verdict: (host) => ({ rule: "ask", note: host ? `${host} sent you a file.` : "Your organization asks you to check where a download comes from." }) });
     await savePdfTab(tab(), d);
-    expect(d.toasts[0]).toBe("example.com sent you a file. Your organization asks you to check where it comes from.");
+    expect(d.toasts[0]).toBe("Your organization asks you to check where a download comes from.");
     expect(d.printToPdf).toHaveBeenCalled();
   });
 
@@ -132,6 +132,7 @@ describe("save as PDF", () => {
     const first = savePdfTab(tab(), d);
     await savePdfTab(tab(), d);
     expect(d.printToPdf).toHaveBeenCalledTimes(1);
+    expect(d.toasts).toEqual(["Still saving this page. One moment."]);
     release({ path: "/d/a.pdf", name: "a.pdf", bytes: 1, truncated: false });
     await first;
     expect(d.noted).toHaveLength(1);
