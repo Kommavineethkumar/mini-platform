@@ -40,7 +40,7 @@ export function MemberPasswordResetDialog({ org, member, onClose }: { org: strin
       <p>Give this code to {who} yourself, for example in person or on a call. Anyone who has it can set a new password for this account.</p>
       <p style={{ fontFamily: "var(--mono)", fontSize: "var(--fs-lg)", userSelect: "all" }} data-testid="reset-code">{issued.code}</p>
       <CopyButton text={issued.code} label="Copy code" />
-      <p class="muted">They choose Forgot password when they sign in, then enter {issued.email} and this code. It works once and runs out {fmtTime(issued.expiresAt)}. Using it signs them out everywhere.</p>
+      <p class="muted">They choose Forgot password when they sign in, then enter {issued.email} and this code. It works once and runs out {fmtTime(issued.expiresAt)}. Using it signs them out everywhere and turns off two-step sign-in, if they use it.</p>
     </Dialog>
   );
 

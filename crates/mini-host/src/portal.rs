@@ -499,14 +499,13 @@ pub async fn connect(state: &S, body: &Value) -> MiniResult<Value> {
             .await?
             .into_result()?
     } else {
-        request(
-            "POST",
-            api(&url, "auth/login"),
-            None,
-            json_body(&json!({ "email": email, "password": password, "device": device })),
-        )
-        .await?
-        .into_result()?
+        // An account with two-step sign-in answers the password alone with `detail.code = "two_step_required"`; the shell
+        // then asks for the code and sends the same sign-in again with it. The code goes to the portal and nowhere else.
+        let mut login = json!({ "email": email, "password": password, "device": device });
+        if let Some(code) = body["twoStepCode"].as_str().map(str::trim).filter(|c| !c.is_empty()) {
+            login["code"] = json!(code);
+        }
+        request("POST", api(&url, "auth/login"), None, json_body(&login)).await?.into_result()?
     };
     let portal_token = auth["token"].as_str().ok_or_else(|| {
         MiniError::new(ErrorCode::UpstreamError, "Portal did not return a token.")
@@ -1159,12 +1158,14 @@ pub fn stamp_body(body: &mut Value, kind: Written, stamp: &Stamp) -> MiniResult<
     Ok(())
 }
 
-/// The portal route that signs the person out everywhere else (`POST /me/sessions/revoke-others`). Only the person does
-/// that, from Settings in the shell: no app or agent reaches it through the host, whatever it was granted. The password
-/// route (`POST /auth/password`) needs no entry here: [`proxy`] refuses every `auth/…` path, for apps and the shell alike
-/// ([`credential_path`]), and Settings changes a password through the host's own account endpoint ([`change_password`]).
+/// Portal routes that change the person's own sign-in: signing out everywhere else (`POST /me/sessions/revoke-others`),
+/// signing one device out (`POST /me/devices/{id}/revoke`) and everything under `/me/two-step` (set up, confirm, turn
+/// off, new recovery codes). Only the person does these, from Settings in the shell: no app or agent reaches them
+/// through the host, whatever it was granted. The password route (`POST /auth/password`) needs no entry here: [`proxy`]
+/// refuses every `auth/…` path, for apps and the shell alike ([`credential_path`]), and Settings changes a password
+/// through the host's own account endpoint ([`change_password`]).
 /// The path is judged the way a server could read it: cut at `?`, empty and `.` segments dropped, percent-decoded,
-/// lowercased. Every method is refused, so a route added beside this one later is not open by accident.
+/// lowercased. Every method is refused, so a route added beside these later is not open by accident.
 pub fn app_blocked(_method: &str, path: &str) -> bool {
     let segs: Vec<String> = path
         .split('?')
@@ -1175,12 +1176,15 @@ pub fn app_blocked(_method: &str, path: &str) -> bool {
         .filter(|s| !s.is_empty() && s != ".")
         .collect();
     let segs: Vec<&str> = segs.iter().map(String::as_str).collect();
-    matches!(segs.as_slice(), ["me", "sessions", "revoke-others"])
+    matches!(
+        segs.as_slice(),
+        ["me", "sessions", "revoke-others"] | ["me", "devices", _, "revoke"] | ["me", "two-step", ..]
+    )
 }
 
 /// The refusal for [`app_blocked`], the same from the proxy and from `portal.api`.
 pub fn app_blocked_error() -> MiniError {
-    MiniError::forbidden("Apps cannot sign you out elsewhere. Do that in Settings, under Accounts.")
+    MiniError::forbidden("Apps cannot change how you sign in or sign your devices out. Do that in Settings, under Accounts.")
         .with_detail(json!({ "reason": "portal_account_route" }))
 }
 

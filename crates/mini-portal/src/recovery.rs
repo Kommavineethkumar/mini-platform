@@ -1,8 +1,8 @@
 //! Server-console-issued local-password recovery. Identity verification is an operator procedure,
 //! not an assertion that the server can independently verify a person.
-use crate::{service, setup_code, store::Tx};
+use crate::{service, setup_code, store::Tx, two_step};
 use mini_contract::{now_ms, ErrorCode, MiniError, MiniResult};
-use serde_json::json;
+use serde_json::{json, Value};
 
 const TTL_MS: i64 = 15 * 60 * 1000;
 pub(crate) fn invalid() -> MiniError {
@@ -32,7 +32,10 @@ pub(crate) fn put_code(tx: &mut dyn Tx, user_id: &str, ttl_ms: i64) -> MiniResul
     Ok((code, expires_at))
 }
 
-/// Atomic under the store's write transaction: code consumption, password change, session revocation and audit.
+/// Atomic under the store's write transaction: code consumption, password change, two-step sign-in off, session
+/// revocation and audit. Two-step sign-in goes off because this is the way back for someone who lost their
+/// authenticator and their recovery codes: after it, the new password alone signs in. This holds for every code,
+/// from the server console or from an org owner.
 pub fn redeem(tx: &mut dyn Tx, email: &str, code: &str, password_hash: &str) -> MiniResult<()> {
     if code.len() > 128 { return Err(invalid()); }
     validate(tx, email, code)?;
@@ -40,7 +43,8 @@ pub fn redeem(tx: &mut dyn Tx, email: &str, code: &str, password_hash: &str) -> 
     tx.set_password_hash(&user.id, password_hash)?;
     tx.delete_user_tokens(&user.id)?;
     tx.recovery_delete(&user.id)?;
-    service::audit(tx, None, None, "auth.recovery_completed", "user", &user.id, json!({"sessionsRevoked": true}))?;
+    let two_step_off = two_step::clear_for_reset(tx, &user.id)?;
+    service::audit(tx, None, None, "auth.recovery_completed", "user", &user.id, json!({"sessionsRevoked": true, "twoStepTurnedOff": two_step_off}))?;
     Ok(())
 }
 
@@ -51,6 +55,24 @@ pub(crate) fn validate(tx: &mut dyn Tx, email: &str, code: &str) -> MiniResult<(
     let (hash, expiry) = tx.recovery_get(&user.id)?.ok_or_else(invalid)?;
     if expiry <= now_ms() || !setup_code::ct_eq(hash.as_bytes(), setup_code::hash_code(code).as_bytes()) { return Err(invalid()); }
     Ok(())
+}
+
+/// `POST /me/devices/{id}/revoke`: a person signs one of their own devices out. The device is marked revoked, as when
+/// an admin does it, so its sessions end at once and it has to sign in again as a new device. The device asking is
+/// refused: that is what signing out is for. Someone else's device is `404`, the same as one that does not exist.
+pub fn revoke_own_device(tx: &mut dyn Tx, caller: &service::Caller, device_id: &str) -> MiniResult<Value> {
+    let mut device = tx.device_by_id(device_id)?.filter(|d| d.user_id == caller.user.id)
+        .ok_or_else(|| MiniError::not_found("Device not found."))?;
+    if caller.device_id.as_deref() == Some(device.id.as_str()) {
+        return Err(MiniError::invalid("This is the device you are using. Sign out of this account here instead.")
+            .with_detail(json!({"code": "current_device"})));
+    }
+    device.status = crate::model::DeviceStatus::Revoked;
+    tx.update_device(&device)?;
+    let revoked = tx.delete_device_tokens(&device.id)?;
+    service::audit(tx, None, Some(&caller.user), "device.revoke", "device", &device.id,
+        json!({"userId": device.user_id, "tokensRevoked": revoked, "by": "self"}))?;
+    Ok(json!({"ok": true, "device": device, "sessionsRevoked": revoked}))
 }
 
 /// Signs out every session of the caller except the one asking. Returns how many went.

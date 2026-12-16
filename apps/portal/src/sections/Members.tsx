@@ -230,7 +230,7 @@ export function Members() {
               { key: "who", title: "Person", render: (m) => <Who name={m.name || m.email} sub={personSub(m.email, "Joined", m.joinedAt)} /> },
               { key: "role", title: "Role", width: 170, render: roleCell },
               { key: "status", title: "Status", width: 130, render: (m) => <StatusPill status={m.status} /> },
-              ...(manage ? [{ key: "act", title: "", width: 150, align: "right" as const, render: actions }] : []),
+              ...(manage ? [{ key: "act", title: "", width: 186, align: "right" as const, render: actions }] : []),
             ]} />
           )}
         </Async>

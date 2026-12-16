@@ -63,6 +63,7 @@ pub mod setup_code;
 pub mod store;
 pub mod sweep;
 pub mod tasks;
+pub mod two_step;
 
 pub use http::{router, PortalState};
 pub use mini_contract;

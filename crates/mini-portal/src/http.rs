@@ -438,6 +438,12 @@ pub fn router(state: PortalState) -> Router {
         .route("/me", get(me))
         .route("/me/sessions/revoke-others", post(revoke_other_sessions))
         .route("/me/devices", get(me_devices))
+        .route("/me/devices/{id}/revoke", post(revoke_own_device))
+        .route("/me/two-step", get(two_step_status))
+        .route("/me/two-step/setup", post(two_step_setup).route_layer(middleware::from_fn_with_state((state.clone(), Class::Login), rate_limit)))
+        .route("/me/two-step/confirm", post(two_step_confirm).route_layer(middleware::from_fn_with_state((state.clone(), Class::Login), rate_limit)))
+        .route("/me/two-step/disable", post(two_step_disable).route_layer(middleware::from_fn_with_state((state.clone(), Class::Login), rate_limit)))
+        .route("/me/two-step/recovery-codes", post(two_step_recovery_codes).route_layer(middleware::from_fn_with_state((state.clone(), Class::Login), rate_limit)))
         .route("/me/access-notices", get(my_access_notices))
         .route("/orgs", get(list_orgs).post(create_org))
         .route("/orgs/{org}", get(get_org).patch(patch_org))
@@ -1232,6 +1238,9 @@ struct LoginIn {
     password: String,
     #[serde(default)]
     device: Option<DeviceIn>,
+    /// The second step, for an account with two-step sign-in: a code from the authenticator app, or a recovery code.
+    #[serde(default)]
+    code: Option<String>,
 }
 
 /// Login with a per-account failure budget on top of the per-address bucket (see `ratelimit`).
@@ -1246,7 +1255,10 @@ async fn login(State(s): State<PortalState>, JsonIn(b): JsonIn<LoginIn>) -> Resp
             v.into_response()
         }
         Err(e) => {
-            if e.0.code == ErrorCode::Unauthenticated {
+            // "Now enter your code" is the right password and no guess at the code: it spends nothing, and it does not
+            // clear earlier failures either. A wrong code is a failed sign-in like a wrong password.
+            let asks_for_code = e.0.detail.as_ref().is_some_and(|d| d["code"] == "two_step_required");
+            if e.0.code == ErrorCode::Unauthenticated && !asks_for_code {
                 s.inner.limiter.login_failed(&account);
             }
             e.into_response()
@@ -1280,6 +1292,7 @@ async fn login_inner(s: &PortalState, b: LoginIn) -> ApiResult {
         return Err(bad());
     }
     let device = b.device;
+    let code = b.code;
     let (user, token, device) = s
         .store
         .write(move |tx| {
@@ -1288,7 +1301,13 @@ async fn login_inner(s: &PortalState, b: LoginIn) -> ApiResult {
             if !current.as_ref().is_some_and(|(u, h)| u.id == user.id && h == &hash) {
                 return Err(MiniError::new(ErrorCode::Unauthenticated, "Email or password is incorrect."));
             }
+            // The second step is judged in the same write that makes the session, so one code makes one session.
+            let proof = crate::two_step::check_at_sign_in(tx, &user.id, code.as_deref())?;
             let (token, device) = service::create_session(tx, &user, device)?;
+            let mut detail = json!({"deviceId": device.as_ref().map(|d| d.id.clone())});
+            if let Some(proof) = proof {
+                detail["twoStep"] = json!(if proof == crate::two_step::Proof::App { "app" } else { "recovery_code" });
+            }
             service::audit(
                 tx,
                 None,
@@ -1296,7 +1315,7 @@ async fn login_inner(s: &PortalState, b: LoginIn) -> ApiResult {
                 "auth.login",
                 "user",
                 &user.id,
-                json!({"deviceId": device.as_ref().map(|d| d.id.clone())}),
+                detail,
             )?;
             Ok((user, token, device))
         })
@@ -1422,6 +1441,129 @@ async fn revoke_other_sessions(State(s): State<PortalState>, Auth(c): Auth, head
     Ok(Json(json!({"ok": true, "sessionsRevoked": revoked})))
 }
 
+/// `POST /me/devices/{id}/revoke`: the caller signs one of their own other devices out.
+async fn revoke_own_device(State(s): State<PortalState>, Auth(c): Auth, headers: HeaderMap, Path(id): Path<String>) -> ApiResult {
+    let raw = bearer_token(&headers).unwrap_or_default();
+    let v = s
+        .store
+        .write(move |tx| {
+            let caller = caller_in_tx(tx, &raw, &c)?;
+            crate::recovery::revoke_own_device(tx, &caller, &id)
+        })
+        .await?;
+    Ok(Json(v))
+}
+
+async fn two_step_status(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
+    let email = c.user.email.clone();
+    let id = c.user.id.clone();
+    let v = s
+        .store
+        .read(move |tx| {
+            let mut v = crate::two_step::status(tx, &id)?;
+            // Two-step sign-in guards the local password. An account that signs in with an identity provider has none.
+            v["available"] = json!(tx.user_by_email(&email)?.is_some_and(|(_, h)| h.starts_with("$argon2")));
+            Ok(v)
+        })
+        .await?;
+    Ok(Json(v))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TwoStepIn {
+    #[serde(default)]
+    password: Option<String>,
+    #[serde(default)]
+    code: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum TwoStepOp {
+    Setup,
+    Confirm,
+    Disable,
+    RecoveryCodes,
+}
+
+/// The four two-step writes share one shape: the account's sign-in failure budget is checked first, a wrong password
+/// or a wrong code spends it (so none of them guesses faster than `login`), and the write itself looks the session
+/// up again. Neither the password nor a code nor the secret is logged or audited.
+async fn two_step_write(s: PortalState, c: Caller, headers: HeaderMap, b: TwoStepIn, op: TwoStepOp) -> Response {
+    let account = c.user.email.trim().to_ascii_lowercase();
+    if let Err(limited) = s.inner.limiter.login_allowed(&account) {
+        return limited.into_response();
+    }
+    match two_step_write_inner(&s, c, bearer_token(&headers).unwrap_or_default(), b, op).await {
+        Ok(v) => {
+            s.inner.limiter.login_succeeded(&account);
+            Json(v).into_response()
+        }
+        Err(e) => {
+            if e.detail.as_ref().is_some_and(|d| d["code"] == "wrong_password" || d["code"] == "two_step_invalid") {
+                s.inner.limiter.login_failed(&account);
+            }
+            ApiError(e).into_response()
+        }
+    }
+}
+
+async fn two_step_write_inner(s: &PortalState, c: Caller, raw: String, b: TwoStepIn, op: TwoStepOp) -> MiniResult<Value> {
+    let need = |field: &str, what: &str| MiniError::invalid(format!("{what} is required.")).with_detail(json!({"field": field}));
+    let code = match op {
+        TwoStepOp::Setup => String::new(),
+        _ => b.code.filter(|c| !c.trim().is_empty() && c.len() <= 64).ok_or_else(|| need("code", "The code"))?,
+    };
+    // Everything but confirming a code the person was just shown asks for the password again.
+    if op != TwoStepOp::Confirm {
+        let password = b.password.filter(|p| !p.is_empty()).ok_or_else(|| need("password", "Your password"))?;
+        let email = c.user.email.clone();
+        let user_id = c.user.id.clone();
+        let stored = s.store.read(move |tx| tx.user_by_email(&email)).await?;
+        let Some((_, hash)) = stored.filter(|(u, _)| u.id == user_id) else {
+            return Err(MiniError::new(ErrorCode::Unauthenticated, "Sign in to continue."));
+        };
+        if !hash.starts_with("$argon2") {
+            return Err(MiniError::invalid("This account has no local password. Two-step sign-in is set up with your identity provider.")
+                .with_detail(json!({"code": "no_local_password"})));
+        }
+        if !verify_password(password, hash).await? {
+            return Err(MiniError::forbidden("The password is not right.").with_detail(json!({"code": "wrong_password", "field": "password"})));
+        }
+    }
+    s.store
+        .write(move |tx| {
+            let caller = caller_in_tx(tx, &raw, &c)?;
+            match op {
+                TwoStepOp::Setup => crate::two_step::setup(tx, &caller),
+                TwoStepOp::Confirm => crate::two_step::confirm(tx, &caller, &code),
+                TwoStepOp::Disable => crate::two_step::disable(tx, &caller, &code),
+                TwoStepOp::RecoveryCodes => crate::two_step::new_recovery_codes(tx, &caller, &code),
+            }
+        })
+        .await
+}
+
+/// `POST /me/two-step/setup {password}`: a new authenticator secret, shown this once and not in use until confirmed.
+async fn two_step_setup(State(s): State<PortalState>, Auth(c): Auth, headers: HeaderMap, JsonIn(b): JsonIn<TwoStepIn>) -> Response {
+    two_step_write(s, c, headers, b, TwoStepOp::Setup).await
+}
+
+/// `POST /me/two-step/confirm {code}`: turns two-step sign-in on and returns the recovery codes, this once.
+async fn two_step_confirm(State(s): State<PortalState>, Auth(c): Auth, headers: HeaderMap, JsonIn(b): JsonIn<TwoStepIn>) -> Response {
+    two_step_write(s, c, headers, b, TwoStepOp::Confirm).await
+}
+
+/// `POST /me/two-step/disable {password, code}`: turns two-step sign-in off.
+async fn two_step_disable(State(s): State<PortalState>, Auth(c): Auth, headers: HeaderMap, JsonIn(b): JsonIn<TwoStepIn>) -> Response {
+    two_step_write(s, c, headers, b, TwoStepOp::Disable).await
+}
+
+/// `POST /me/two-step/recovery-codes {password, code}`: replaces the recovery codes with a new set.
+async fn two_step_recovery_codes(State(s): State<PortalState>, Auth(c): Auth, headers: HeaderMap, JsonIn(b): JsonIn<TwoStepIn>) -> Response {
+    two_step_write(s, c, headers, b, TwoStepOp::RecoveryCodes).await
+}
+
 async fn logout(State(s): State<PortalState>, AuthAllowPending(c): AuthAllowPending) -> ApiResult {
     let v = s.store.write(move |tx| service::logout(tx, &c)).await?;
     Ok(Json(v))
@@ -1435,7 +1577,11 @@ async fn me_devices(
     State(s): State<PortalState>,
     AuthAllowPending(c): AuthAllowPending,
 ) -> ApiResult {
-    read!(s, c, |tx, u| service::my_devices(tx, u))
+    // `current`: the device this session belongs to, so a client can say "this computer" without guessing by name.
+    let current = c.device_id.clone();
+    let mut v = s.store.read(move |tx| service::my_devices(tx, &c.user)).await?;
+    v["current"] = json!(current);
+    Ok(Json(v))
 }
 
 // ---------------------------------------------------------------- orgs and members
