@@ -784,3 +784,51 @@ describe("@chat: the composer", () => {
     },
   );
 });
+
+describe("@tab: the project a tab belongs to", () => {
+  const inProject = (id: string, profile: string, group?: string): OpenTab => ({ ...tab(id, `Tab ${id}`, `${id}.example`), profile, ...(group ? { group } : {}) });
+
+  it("openTabsFrom keeps a cleaned profile name and drops an empty one", () => {
+    const out = openTabsFrom({ tabs: [
+      row({ id: "a", profile: "  Acme\u202e launch\u200b  ", lastActive: 3 }),
+      row({ id: "b", profile: "   ", lastActive: 2 }),
+      row({ id: "c", profile: 5, lastActive: 1 }),
+      row({ id: "d", profile: "x".repeat(100), lastActive: 0 }),
+    ] });
+    expect(out.find((t) => t.id === "a")?.profile).toBe("Acme launch");
+    expect("profile" in (out.find((t) => t.id === "b") ?? {})).toBe(false);
+    expect("profile" in (out.find((t) => t.id === "c") ?? {})).toBe(false);
+    expect(out.find((t) => t.id === "d")?.profile).toHaveLength(40);
+  });
+
+  it("a tab row shows the project after the site, and a plain tab row is unchanged", () => {
+    const rows = mentionItems(st(), "@", at("@"), [], [inProject("t1", "Acme launch"), tab("t2")]);
+    expect(rows).toEqual([
+      { kind: "tab", id: "t1", label: "Tab t1", sub: "t1.example · Acme launch", icon: "window" },
+      { kind: "tab", id: "t2", label: "Tab t2", sub: "t2.example", icon: "window" },
+    ]);
+  });
+
+  it("a group row names the project only when all its tabs share it", () => {
+    const same = mentionItems(st(), "@", at("@"), [], [inProject("t1", "Acme launch", "Research"), inProject("t2", "Acme launch", "Research"), inProject("t3", "Acme launch", "Research")]);
+    expect(same[0]?.sub).toBe("Tab group · 3 tabs · Acme launch");
+    const mixed = mentionItems(st(), "@", at("@"), [], [inProject("t1", "Acme launch", "Research"), inProject("t2", "Bolt", "Research")]);
+    expect(mixed[0]?.sub).toBe("Tab group · 2 tabs");
+    const partly = mentionItems(st(), "@", at("@"), [], [inProject("t1", "Acme launch", "Research"), { ...tab("t2"), group: "Research" }]);
+    expect(partly[0]?.sub).toBe("Tab group · 2 tabs");
+    const personal = mentionItems(st(), "@", at("@"), [], [{ ...tab("t1"), group: "Research" }, { ...tab("t2"), group: "Research" }]);
+    expect(personal[0]?.sub).toBe("Tab group · 2 tabs");
+  });
+
+  it("the profile text is not part of the attach and is not searched", () => {
+    const tabs = [inProject("t1", "Acme launch"), inProject("t2", "Acme launch", "Research"), inProject("t3", "Acme launch", "Research")];
+    expect(mentionItems(st(), "@acme", at("@acme"), [], tabs)).toEqual([]);
+    expect(mentionItems(st(), "@tab:launch", at("@tab:launch"), [], tabs)).toEqual([]);
+    const rows = mentionItems(st(), "@", at("@"), [], tabs);
+    for (const r of rows) {
+      expect(r.id).not.toContain("Acme");
+      expect(r.label).not.toContain("Acme");
+    }
+    expect(rows[0]?.tabs?.map((t) => ({ id: t.id, title: t.title, host: t.host }))).toEqual([{ id: "t2", title: "Tab t2", host: "t2.example" }, { id: "t3", title: "Tab t3", host: "t3.example" }]);
+  });
+});

@@ -504,7 +504,11 @@ function tabGroupItems(tabs: readonly OpenTab[], attached: ReadonlySet<string | 
     groups.set(t.group, [...(groups.get(t.group) ?? []), t]);
   }
   return [...groups].filter(([name, members]) => members.length >= 2 && name.toLowerCase().includes(q))
-    .map(([name, members]) => ({ kind: "tab", id: `group:${name}`, label: `${name} tabs`, sub: `Tab group · ${members.length} tabs`, icon: "layers", tabs: members }));
+    .map(([name, members]) => {
+      // The project is named only when every tab in the group is in the same one; a mixed group says nothing extra.
+      const project = members.every((m) => m.profile && m.profile === members[0]?.profile) ? members[0]?.profile : undefined;
+      return { kind: "tab", id: `group:${name}`, label: `${name} tabs`, sub: `Tab group · ${members.length} tabs${project ? ` · ${project}` : ""}`, icon: "layers", tabs: members } as MentionItem;
+    });
 }
 
 /**
@@ -533,7 +537,7 @@ export function mentionItems(s: UiState, text: string, m: AtMention, sources: At
   if (m.kind === "file" && m.query && sources.some((x) => x.needsPath)) out.push({ kind: "file", id: m.query, label: m.query, sub: "Attach this file", icon: "file" });
   const attached = new Set((s.attachments ?? []).filter((a) => a.kind === "page" && a.refId).map((a) => a.refId));
   const open: MentionItem[] = want("tab")
-    ? [...tabGroupItems(tabs, attached, q), ...tabs.filter((t) => !attached.has(t.id) && (t.title.toLowerCase().includes(q) || t.host.toLowerCase().includes(q))).map((t) => ({ kind: "tab", id: t.id, label: t.title, sub: t.host, icon: "window" } as MentionItem))]
+    ? [...tabGroupItems(tabs, attached, q), ...tabs.filter((t) => !attached.has(t.id) && (t.title.toLowerCase().includes(q) || t.host.toLowerCase().includes(q))).map((t) => ({ kind: "tab", id: t.id, label: t.title, sub: t.profile ? `${t.host} · ${t.profile}` : t.host, icon: "window" } as MentionItem))]
     : [];
   const shown = open.slice(0, Math.max(3, 8 - out.length));
   const chips = new Set((s.attachments ?? []).filter((a) => a.kind === "chat" && a.refId).map((a) => a.refId));

@@ -424,14 +424,14 @@ describe("browser.tabs.group.v1 edit and dissolve", () => {
     ],
     tabs: [tab("a", { group: "g1" }), tab("b", { group: "g1" }), tab("c", { group: "g2" }), tab("p", { private: true }), tab("z", { group: "g2", snoozedUntil: Date.now() + 1e6 })],
   });
-  const call = (input: unknown, c = ctx({ [KV.tabs]: world() })) => worker["browser.tabs.group.v1"](input as any, c);
+  const call = (input: unknown, c = ctx({ [KV.tabs]: world() })) => worker["browser.tabs.group.v1"](input as Parameters<(typeof worker)["browser.tabs.group.v1"]>[0], c);
   const saved = (c: ReturnType<typeof ctx>) => c.kv.get(KV.tabs) as TabsState;
 
   it("renames, recolours and dissolves by group name in one write and reports what changed", async () => {
     const c = ctx({ [KV.tabs]: world() });
     let writes = 0;
     const cap = c.cap;
-    const counting = { ...c, cap: async (a: string, op: string, args: any) => { if (op === "compareExchange" || op === "set") writes++; return cap(a, op, args); } };
+    const counting = { ...c, cap: async (a: string, op: string, args: Record<string, unknown>) => { if (op === "compareExchange" || op === "set") writes++; return cap(a, op, args); } };
     const out = await call({ edit: [{ group: "research", name: "Trip planning", color: "Green" }], dissolve: ["READING"] }, counting);
     expect(writes).toBe(1);
     expect(out.applied).toMatchObject({
@@ -466,8 +466,8 @@ describe("browser.tabs.group.v1 edit and dissolve", () => {
   it("can edit a group the same call just filled", async () => {
     const out = await call({ groups: [{ name: "Fresh", tabIds: ["a"] }], edit: [{ group: "fresh", name: "Brand new", color: "orange" }] });
     expect(out.groups.map((g) => g.name)).toContain("Brand new");
-    expect(out.applied.edited.renamed).toEqual([{ from: "Fresh", to: "Brand new" }]);
-    expect(out.applied.edited.recoloured).toEqual([{ group: "Brand new", color: "orange" }]);
+    expect(out.applied.edited?.renamed).toEqual([{ from: "Fresh", to: "Brand new" }]);
+    expect(out.applied.edited?.recoloured).toEqual([{ group: "Brand new", color: "orange" }]);
   });
 
   it("leaves applied exactly as before when edit and dissolve are not sent", async () => {
@@ -527,7 +527,7 @@ describe("browser.tabs.list.v1 and export with project profiles", () => {
     const c = ctx(initial);
     const reads = { profiles: 0 };
     const cap = c.cap;
-    return { ...c, reads, cap: async (a: string, op: string, args: any) => { if (op === "get" && args.key === KV.profiles) reads.profiles++; return cap(a, op, args); } };
+    return { ...c, reads, cap: async (a: string, op: string, args: Record<string, unknown>) => { if (op === "get" && args.key === KV.profiles) reads.profiles++; return cap(a, op, args); } };
   };
 
   it("browser.tabs.list.v1 adds profile only for a project tab, never for personal, private or agent tabs", async () => {
@@ -535,8 +535,8 @@ describe("browser.tabs.list.v1 and export with project profiles", () => {
     const by = Object.fromEntries(out.tabs.map((x) => [x.id, x]));
     expect(by.a).toMatchObject({ profile: "Acme launch" });
     expect(by.gone).toMatchObject({ profile: "Missing project profile" });
-    expect("profile" in by.b!).toBe(false);
-    expect("profile" in by.ag!).toBe(false);
+    expect("profile" in (by.b ?? {})).toBe(false);
+    expect("profile" in (by.ag ?? {})).toBe(false);
     expect(out.tabs.map((x) => x.id)).not.toContain("priv");
     expect(JSON.stringify(out)).not.toContain("project-acme-1");
   });
@@ -548,7 +548,7 @@ describe("browser.tabs.list.v1 and export with project profiles", () => {
     }
     const c = ctx({ [KV.tabs]: state(), [KV.profiles]: [acme] });
     const real = c.cap;
-    const failing = { ...c, cap: async (a: string, op: string, args: any) => { if (args?.key === KV.profiles) throw new Error("storage down"); return real(a, op, args); } };
+    const failing = { ...c, cap: async (a: string, op: string, args: Record<string, unknown>) => { if (args?.key === KV.profiles) throw new Error("storage down"); return real(a, op, args); } };
     const out = await worker["browser.tabs.list.v1"]({}, failing);
     expect(out.tabs.map((x) => x.id)).toEqual(["a", "b", "gone", "ag"]);
     expect(out.tabs.some((x) => "profile" in x)).toBe(false);

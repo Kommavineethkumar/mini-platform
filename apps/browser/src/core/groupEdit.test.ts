@@ -29,7 +29,7 @@ describe("planGroupEdits", () => {
   });
 
   it("cleans a new name: invisible characters, direction marks, 40 characters, never splitting an emoji", () => {
-    const hidden = planGroupEdits(world(), { edit: [{ group: "Research", name: "Trip​ ‮plan⁦ning" }] });
+    const hidden = planGroupEdits(world(), { edit: [{ group: "Research", name: "Trip\u200b \u202eplan\u2066ning" }] });
     expect(nameOf(hidden.state, "g1")).toBe("Trip planning");
     const long = planGroupEdits(world(), { edit: [{ group: "Research", name: `${"x".repeat(39)}😀😀` }] });
     const cut = nameOf(long.state, "g1") ?? "";
@@ -39,7 +39,7 @@ describe("planGroupEdits", () => {
   });
 
   it("refuses a name another group has, and a name that is empty after cleaning", () => {
-    const out = planGroupEdits(world(), { edit: [{ group: "Research", name: "reading" }, { group: "Trips", name: " ​‮ " }] });
+    const out = planGroupEdits(world(), { edit: [{ group: "Research", name: "reading" }, { group: "Trips", name: " \u200b\u202e " }] });
     expect(out.skipped).toEqual([{ group: "Research", reason: "name_taken" }, { group: "Trips", reason: "bad_name" }]);
     expect(nameOf(out.state, "g1")).toBe("Research");
     expect(nameOf(out.state, "g3")).toBe("Trips");

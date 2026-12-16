@@ -5,7 +5,7 @@ import { GROUP_COLORS } from "./types";
 describe("group colours", () => {
   it("maps each colour name to the colour Mini already uses, in the same order as GROUP_COLORS", () => {
     expect(GROUP_COLOR_NAMES).toEqual(["blue", "green", "pink", "purple", "orange", "sky"]);
-    GROUP_COLOR_NAMES.forEach((name, i) => expect(colorFromInput(name)).toBe(GROUP_COLORS[i]));
+    for (const [i, name] of GROUP_COLOR_NAMES.entries()) expect(colorFromInput(name)).toBe(GROUP_COLORS[i]);
   });
 
   it("accepts a name in any letter case and #rrggbb, and refuses everything else", () => {
