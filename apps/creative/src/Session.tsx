@@ -4,6 +4,7 @@
 //
 // The board is always usable. Starting the session adds what a room of people needs while they are together: a host,
 // a countdown, raised hands, reactions, and one card put on screen for everyone. All of that is the SDK's live layer.
+import type { JSX } from "preact";
 import { memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabError, liveSession, mini, MiniApiError, type LiveSession } from "@mini/sdk";
@@ -733,29 +734,85 @@ function SessionDoorway({ room, peers, onOverflow }: { room: Room<Item>; peers: 
   return <DoorwayStack door={door} onOverflow={onOverflow} />;
 }
 
-/** How long the recap's own "Copied" line stays before it goes quiet again. */
+/** How long a "Could not copy" line stays by the recap's Copy as text before it goes quiet again. */
 export const RECAP_SAID_MS = 4000;
+/** How long the Copy as text button reads "Copied" after a copy. */
+export const RECAP_COPIED_MS = 1500;
+/** How many recap rows come in one after the other; the rest come in with the last of them. */
+export const RECAP_STAGGER_ROWS = 6;
+/** Where the recap remembers, per session and per tab, that it already opened itself at the end. */
+export const recapShownKey = (session: string): string => `creative.recap.shown.${session}`;
+const recapShown = new Set<string>();
+
+/** Whether the live session has ended. */
+function useLiveEnded(live: LiveSession | null): boolean {
+  const [ended, setEnded] = useState(() => live?.snapshot()?.phase === "ended");
+  useEffect(() => {
+    const sync = () => setEnded(live?.snapshot()?.phase === "ended");
+    sync();
+    if (!live) return;
+    return live.subscribe(sync);
+  }, [live]);
+  return ended;
+}
+
+/** Opens the recap once per session for this person when it ends; false while it should not, or already did. */
+function firstEnd(session: string): boolean {
+  const key = recapShownKey(session);
+  if (recapShown.has(key)) return false;
+  recapShown.add(key);
+  try {
+    if (sessionStorage.getItem(key)) return false;
+    sessionStorage.setItem(key, "1");
+  } catch { /* no storage: the set above remembers it for this page */ }
+  return true;
+}
+
+/** A recap number: the number itself is the text; styles.css counts it up from 0 on screen only (`.recap-n`). */
+const RecapN = ({ n }: { n: number }) => <span class="recap-n" style={{ "--recap-to": n } as JSX.CSSProperties}><span>{n}</span></span>;
+const rowIn = (i: number) => ({ "--i": Math.min(i, RECAP_STAGGER_ROWS - 1) } as JSX.CSSProperties);
 
 /**
  * What the session came to, folded under the board: cards per lane, the cards with the most votes and the total, with
  * one action that copies it as text. It reads the board only, so it works the same for someone who can only look.
+ * When the session ends it opens itself once, without taking the keyboard from someone who is busy elsewhere.
  */
-function RecapPanel({ recap, canCopy, onCopy }: { recap: Recap; canCopy: boolean; onCopy: () => Promise<boolean | null> }) {
+function RecapPanel({ recap, canCopy, onCopy, ended = false, session }: { recap: Recap; canCopy: boolean; onCopy: () => Promise<boolean | null>; ended?: boolean; session: string }) {
   const [open, setOpen] = useState(false);
   const [said, setSaid] = useState<{ ok: boolean } | null>(null);
+  const [copiedWidth, setCopiedWidth] = useState<number | null>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const colsRef = useRef<HTMLDivElement>(null);
+  const copyRef = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!said) return;
-    const t = setTimeout(() => setSaid(null), RECAP_SAID_MS);
+    const t = setTimeout(() => { setSaid(null); setCopiedWidth(null); }, said.ok ? RECAP_COPIED_MS : RECAP_SAID_MS);
     return () => clearTimeout(t);
   }, [said]);
+  useEffect(() => {
+    if (!ended || !firstEnd(session)) return;
+    setOpen(true);
+    // Only a keyboard that is nowhere in particular comes to the recap; a field being typed in keeps it.
+    const at = document.activeElement;
+    if (!at || at === document.body) toggleRef.current?.focus({ preventScroll: true });
+  }, [ended, session]);
   const copy = async () => {
     setSaid(null);
+    setCopiedWidth(null);
+    const width = copyRef.current?.querySelector("button")?.offsetWidth ?? 0;
     const ok = await onCopy();
-    if (ok !== null) setSaid({ ok });
+    if (ok === null) return;
+    if (ok) setCopiedWidth(width > 0 ? width : null);
+    else if (colsRef.current) {
+      // Hand the person the recap itself, ready to copy with their own keys.
+      try { window.getSelection()?.selectAllChildren(colsRef.current); } catch { /* no selection here */ }
+    }
+    setSaid({ ok });
   };
+  const copied = !!said?.ok;
   return (
     <section class={`recap${open ? " open" : ""}`} aria-label="Recap">
-      <button type="button" class="recap-toggle" aria-expanded={open} aria-controls="creative-recap" onClick={() => setOpen(!open)}>
+      <button ref={toggleRef} type="button" class="recap-toggle" aria-expanded={open} aria-controls="creative-recap" onClick={() => setOpen(!open)}>
         <Icon name="right" size={12} />
         <span class="recap-name">Recap</span>
         <span class="muted">{tallyOf(recap)}</span>
@@ -763,31 +820,40 @@ function RecapPanel({ recap, canCopy, onCopy }: { recap: Recap; canCopy: boolean
       {open && (
         <div class="recap-body" id="creative-recap">
           <div class="recap-inner">
-            <div class="recap-cols">
+            <div class="recap-cols" ref={colsRef}>
               <div>
                 <h3>Cards per lane</h3>
                 <ul class="recap-lanes">
-                  {recap.lanes.map((l) => <li key={l.id}><span>{l.title}</span><span class="muted">{cardCount(l.cards)}</span></li>)}
+                  {recap.lanes.map((l, i) => <li key={l.id} style={rowIn(i)}><span>{l.title}</span><span class="muted">{cardCount(l.cards)}</span></li>)}
                 </ul>
               </div>
               <div>
                 <h3>Most votes</h3>
                 {recap.top.length === 0 ? <p class="muted">No votes yet.</p> : (
                   <ol class="recap-top">
-                    {recap.top.map((c) => (
-                      <li key={c.id}><span class="recap-text">{c.text}</span><span class="muted">{c.lane} · {voteCount(c.votes)}</span></li>
+                    {recap.top.map((c, i) => (
+                      <li key={c.id} style={rowIn(recap.lanes.length + i)}>
+                        <span class="recap-text">{c.text}</span>
+                        <span class="muted">{c.lane} · <RecapN n={c.votes} />{c.votes === 1 ? " vote" : " votes"}</span>
+                      </li>
                     ))}
                   </ol>
                 )}
               </div>
             </div>
             <div class="recap-foot">
-              <span class="muted">{recap.votes === 1 ? "1 vote in all" : `${recap.votes} votes in all`}</span>
+              <span class="muted"><RecapN n={recap.votes} />{recap.votes === 1 ? " vote in all" : " votes in all"}</span>
               <span class="grow" />
-              <span class={`recap-said${said && !said.ok ? " bad" : ""}`} role="status">
-                {said ? (said.ok ? "Copied. Paste it into a note or a message." : "Could not copy: Mini was not allowed to use the clipboard.") : ""}
+              <span class={`recap-said${said && !said.ok ? " bad" : ""}${copied ? " sr-only" : ""}`} role="status">
+                {said ? (said.ok ? "Copied" : "Could not copy. Select the text instead.") : ""}
               </span>
-              {canCopy && <Button size="sm" icon="copy" onClick={() => { void copy(); }}>Copy as text</Button>}
+              {canCopy && (
+                <span class="recap-copy" ref={copyRef}>
+                  <Button size="sm" icon={copied ? "check" : "copy"} style={copied && copiedWidth ? { minWidth: `${copiedWidth}px` } : undefined} onClick={() => { void copy(); }}>
+                    {copied ? "Copied" : "Copy as text"}
+                  </Button>
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -830,6 +896,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
     return () => s.close();
   }, [room]);
   const { running, liveKind, spot, canShow } = useLiveBoardState(live);
+  const ended = useLiveEnded(live);
 
   useEffect(() => {
     try { mini.ui.setTitle("Creative", opening.title); } catch { /* a host without titles */ }
@@ -1267,7 +1334,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
           )}
         </div>
       )}
-      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={copyRecap} />}
+      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={copyRecap} ended={ended} session={opening.session} />}
       {room && keysLine && <p class="keys-line muted">{rs.readOnly ? "Arrow keys move between cards" : CARD_KEYS}</p>}
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
       <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>

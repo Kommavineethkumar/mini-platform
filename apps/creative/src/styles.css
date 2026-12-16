@@ -291,6 +291,23 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .recap-said { font-size: var(--fs-sm); color: var(--ok-ink); }
 .creative-app .recap-said.bad { color: var(--danger); }
 .creative-app .recap-said:not(:empty) { animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
+/* The result moment: the rows come in one after another (six at most; the rest with the sixth), and each vote count
+   counts up from 0 on screen. The number itself is the text from the first frame, so a screen reader hears it at once;
+   the count is drawn over it by `::after` (alt text "", so it is never read) and lets it through when done. Under
+   reduced motion all of it is simply there. */
+@property --recap-n { syntax: "<integer>"; inherits: false; initial-value: 0; }
+.creative-app .recap-lanes li, .creative-app .recap-top li { animation: creative-in var(--dur-enter) var(--ease, ease-out) both; animation-delay: calc(var(--i, 0) * var(--t-stagger) * 3); }
+.creative-app .recap-n { display: inline-grid; font-variant-numeric: tabular-nums; }
+.creative-app .recap-n > span, .creative-app .recap-n::after { grid-area: 1 / 1; text-align: end; }
+.creative-app .recap-n > span { animation: creative-count-under var(--dur-slow) var(--ease-linear) both; }
+.creative-app .recap-n::after { counter-reset: recap-n var(--recap-n); content: counter(recap-n) / ""; opacity: 0; animation: creative-count var(--dur-slow) var(--ease) both; }
+@keyframes creative-count { from { --recap-n: 0; opacity: 1; } 99% { opacity: 1; } to { --recap-n: var(--recap-to); opacity: 0; } }
+@keyframes creative-count-under { from, 99% { opacity: 0; } to { opacity: 1; } }
+/* Copy as text reads "Copied" for a moment, at the same width, so nothing beside it moves. */
+.creative-app .recap-copy .btn { justify-content: center; }
+@media (prefers-reduced-motion: reduce) { .creative-app .recap-lanes li, .creative-app .recap-top li, .creative-app .recap-n > span { transition: none; animation: none; } .creative-app .recap-n::after { display: none; transition: none; animation: none; } }
+:root[data-motion="reduced"] .creative-app .recap-lanes li, :root[data-motion="reduced"] .creative-app .recap-top li, :root[data-motion="reduced"] .creative-app .recap-n > span { transition: none; animation: none; }
+:root[data-motion="reduced"] .creative-app .recap-n::after { display: none; transition: none; animation: none; }
 
 /* A pane or a narrow window: lanes stack and the page scrolls as one, people last. */
 @media (max-width: 760px) {
@@ -336,7 +353,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @keyframes creative-stage { from { opacity: 0; transform: scale(.98); } to { opacity: 1; transform: none; } }
 @keyframes creative-stage-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-6px) scale(.98); } }
 @keyframes creative-tick-up { from { opacity: 0; transform: translateY(60%); } to { opacity: 1; transform: none; } }
-@keyframes creative-recap { from { grid-template-rows: 0fr; opacity: 0; } to { grid-template-rows: 1fr; opacity: 1; } }
+@keyframes creative-recap { from { grid-template-rows: 0fr; opacity: 0; transform: translateY(calc(var(--sp-1) * -1)); } to { grid-template-rows: 1fr; opacity: 1; transform: none; } }
 @keyframes creative-react { 0% { opacity: 0; transform: translateY(0); } 20% { opacity: 1; } 100% { opacity: 0; transform: translateY(-24px); } }
 @keyframes creative-tick-down { from { opacity: 0; transform: translateY(-60%); } to { opacity: 1; transform: none; } }
 /* A session row plays its arrival only when it is new to the list (Home adds .arrive), not each time a search shows it again. */
