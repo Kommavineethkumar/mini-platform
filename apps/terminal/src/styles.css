@@ -245,9 +245,9 @@ body { overflow: hidden; }
 .term .tab .tstat.done { color: var(--ok, #30a46c); }
 .term .tab .tstat.failed { color: var(--bad, #e5484d); }
 .term .tab .tstat.cancelled { color: var(--faint); }
-.term .tab.agent-waiting .tlabel { font-weight: 600; }
+.term .tab.agent-waiting .tlabel { font-weight: var(--fw-semibold); }
 .agadd { margin-top: var(--sp-3); }
-.plist .prow .agpat { font-family: var(--mono); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.plist .prow .agpat { font-family: var(--mono); font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 @media (prefers-reduced-motion: reduce) { .term :is(.tab, .srow).busy .dot, .term .tab .tstat.working::before { animation: none; } }
 .term .bcast { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--warn, #b07a00); padding: var(--sp-05) var(--sp-15); border-radius: var(--c-chip-r, 5px); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, none); margin-right: var(--sp-1); }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CommandHistory, HISTORY_LIMIT, isSecretLine, isSecretPrompt } from "../src/history";
+import { CommandHistory, HISTORY_LIMIT, HistoryFeed, isSecretLine, isSecretPrompt } from "../src/history";
 
 describe("isSecretLine", () => {
   it("flags secret assignments, flags, headers and URL credentials", () => {
@@ -45,4 +45,42 @@ describe("CommandHistory", () => {
     expect(h.search("")).toEqual(h.list());
   });
   it("clears", () => { const h = new CommandHistory(); h.add("a"); h.clear(); expect(h.list()).toEqual([]); });
+});
+
+describe("HistoryFeed", () => {
+  it("keeps typed lines, but not one typed with a leading space", () => {
+    const h = new CommandHistory();
+    const feed = new HistoryFeed(h);
+    expect(feed.typed("ls -la", "s1", false)).toBe(true);
+    expect(feed.typed(" export SECRET_THING=1", "s1", false)).toBe(false);
+    expect(feed.typed("\tgit push", "s1", true)).toBe(false);
+    expect(h.list()).toEqual(["ls -la"]);
+  });
+  it("takes a reporting shell's commands instead of its prompt's keystrokes", () => {
+    const h = new CommandHistory();
+    const feed = new HistoryFeed(h);
+    // Before the shell has reported anything, keystrokes are the only source.
+    expect(feed.typed("git sta", "s1", true)).toBe(true);
+    expect(feed.finished("s1", "git status")).toBe(true);
+    // Now the shell's word counts at its prompt: the half-typed line completed with Tab is not added again.
+    expect(feed.typed("cargo te", "s1", true)).toBe(false);
+    expect(feed.finished("s1", "cargo test")).toBe(true);
+    // Inside a program it runs (ssh, a REPL), keystrokes still count; another session is not affected.
+    expect(feed.typed("uptime", "s1", false)).toBe(true);
+    expect(feed.typed("make", "s2", true)).toBe(true);
+    expect(h.list()).toEqual(["make", "uptime", "cargo test", "git status", "git sta"]);
+  });
+  it("keeps nothing the shell's history left out, and still filters secrets", () => {
+    const h = new CommandHistory();
+    const feed = new HistoryFeed(h);
+    expect(feed.finished("s1", null)).toBe(false);
+    expect(feed.finished("s1", undefined)).toBe(false);
+    expect(feed.finished("s1", 42)).toBe(false);
+    expect(feed.finished("s1", "curl -H 'Authorization: Bearer abc' x")).toBe(false);
+    // The session still counts as reporting: its prompt's keystrokes are not used.
+    expect(feed.typed("echo hidden", "s1", true)).toBe(false);
+    expect(h.list()).toEqual([]);
+    feed.forget("s1");
+    expect(feed.typed("echo again", "s1", true)).toBe(true);
+  });
 });

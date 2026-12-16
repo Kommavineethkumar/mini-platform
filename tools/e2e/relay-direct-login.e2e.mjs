@@ -310,7 +310,7 @@ try {
     await fillAndSubmit(page, PW);
     await page.locator("#connected:not([hidden])").waitFor({ timeout: 30000 });
     must(/Full access/.test(await page.locator("#scope").textContent()), "scope is not Full access");
-    await page.click('a:has-text("Open Full Mini")');
+    await page.click('a:has-text("Open full Mini")');
     await page.getByRole("complementary", { name: "Sidebar" }).waitFor({ timeout: 30000 });
     // From the start of the sign-in page load to the loaded shell: no uncaught page error, no console error, no CSP violation.
     must(problems.length === 0, `${problems.length} page problem(s) during sign-in and shell load: ${problems.join(" | ")}`, problems);

@@ -416,6 +416,8 @@ export interface TotpCodeResult { code: string; digits: number; period: number; 
 export interface GeneratePasswordOptions { passphrase?: boolean; words?: number; length?: number; uppercase?: boolean; lowercase?: boolean; digits?: boolean; symbols?: boolean }
 export interface PasswordStrengthResult { entropyBits: number; score: number; label: string; suggestions: string[] }
 export const makeVault = (c: CapCaller) => ({
+  /** Whether the vault is locked and how many items it holds, nothing about any item. Never asked per use (host 2026-12-16 or later). */
+  status: () => c.cap<{ locked: boolean; count: number }>("vault", "status", {}),
   /** Metadata only — secrets never reach apps. */
   list: (opts: { site?: string; kind?: string } = {}) => c.cap<VaultItemMeta[] | { items: VaultItemMeta[] }>("vault", "list", opts).then((r) => (Array.isArray(r) ? r : r?.items ?? [])),
   listStatus: (opts?: { site?: string; kind?: string }) => c.cap<{ items: VaultItemMeta[]; locked: boolean }>("vault", "list", opts ?? {}),
@@ -449,11 +451,14 @@ export interface Notify {
   island(state: string, text: string, progress?: number): Promise<void>;
   /** The badge on the app's icon; `0` clears it. */
   badge(count: number): Promise<void>;
+  /** Whether Mini's Do Not Disturb is on now, and when it ends if it was set to end (`notify/dnd`, host 2026-12-16 or later). */
+  dnd(): Promise<{ on: boolean; until: number | null }>;
 }
 export const makeNotify = (c: CapCaller): Notify => ({
   async toast(t) { await c.cap("notify", "toast", typeof t === "string" ? { text: t } : t); },
   async island(state, text, progress) { await c.cap("notify", "island", { state, text, ...(progress !== undefined ? { progress } : {}) }); },
   async badge(count) { await c.cap("notify", "badge", { count }); },
+  dnd: () => c.cap<{ on: boolean; until: number | null }>("notify", "dnd", {}),
 });
 
 // ------------------------------------------------------------------ portal + activity + actions

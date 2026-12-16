@@ -56,7 +56,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const USAGE: &str = "Usage:
-  mini doctor [--json] [--egress] [--profile DIR]     inspect this profile and its network targets
+  mini doctor [--json] [--egress] [--profile DIR]     check runtime.json, the host, model providers and MCP servers
+                                                     (contacts no provider); --egress adds the network targets
   mini relay status|start|stop|test|sessions [--json] [--profile DIR]
   mini relay pair [--scope full|read-only] [--json] [--profile DIR]
   mini relay revoke <id> [--json] [--profile DIR]    manage remote access through the local host
@@ -71,7 +72,7 @@ const USAGE: &str = "Usage:
   mini runs steer <id> <text...> [--json]
   mini usage [--limit N] [--days N] [--json]          token totals over the most recent runs
   mini chats [--limit N] [--json]
-  mini activity [--limit N] [--json]
+  mini activity [--limit N] [--changes] [--json]      the activity log; --changes keeps the actions that changed something
   mini requests [--json]                              requests waiting for your decision
   mini requests wait <id> [--timeout SECS] [--json]   wait for the decision on one request
                                                      these take --profile DIR. Add --as-agent NAME to act as an

@@ -12,8 +12,9 @@
 //   Delete / Backspace  the node, its branch and their connectors, as one undo step
 // While typing in a node, Enter is done (Shift+Enter is a line break) and Tab is done and a child.
 
-import { useCallback, useEffect, useRef } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { commands, needsEditable, type CommandContext } from "./commands";
+import type { EditReceipt } from "./edits";
 import { canvasTextMeasure } from "./exportImage";
 import { lossWords } from "./graphBoard";
 import { mermaidKind } from "./graph/mermaid";
@@ -40,8 +41,12 @@ export interface MindMapHost {
   stage: () => HTMLElement | null;
   viewport: () => Viewport;
   nextId: () => ShapeId;
-  /** Writes the ops as one undo step, or into the last one when `extend`. False when nothing was written. */
-  commit: (ops: DocOp[], extend?: boolean) => boolean;
+  /** If shared, an optimistic start is not a confirmed paste. */
+  shared: () => boolean;
+  /** Retire confirmation notices if the board lost edit access, even if that access returned. */
+  pasteNoticeTarget(): () => boolean;
+  /** Starts one edit; false when it cannot start. An observer sees only that edit's numbered receipts. */
+  commit: (ops: DocOp[], extend?: boolean, onSettled?: (receipt: EditReceipt | null) => void) => boolean;
   /** Whether this many more shapes still fit on the board; says so when they do not. */
   fits: (more: number) => boolean;
   setSelection: (ids: ShapeId[]) => void;
@@ -87,7 +92,15 @@ export function looksLikeOutline(text: string): boolean {
   return lines.length > 1 && lines.every((l, i) => mark.test(l) || (i === 0 && !/^\s/.test(l)));
 }
 
+export type PasteStatus = "pending" | "unconfirmed" | EditReceipt;
+interface PasteNotice {
+  current(): boolean;
+  status: PasteStatus;
+}
 export interface MindMap {
+  /** A local cue about the currently owned shared paste. */
+  pasteStatus: PasteStatus | undefined;
+  dismissPasteStatus(): void;
   /** A key pressed on the canvas with nothing being typed. True when it was a mind map key and is spent. */
   key: (e: KeyboardEvent) => boolean;
   /** A key pressed while typing into `id`, whose field holds `text`. True when spent; `done` is the app's own "typing is over". */
@@ -107,6 +120,12 @@ export interface MindMap {
 export function useMindMap(host: MindMapHost): MindMap {
   const live = useRef(host);
   live.current = host;
+  const pasteNotice = useRef(0);
+  const [noticeState, setNoticeState] = useState<PasteNotice | null>(null);
+  const nextNotice = useCallback(() => {
+    setNoticeState(null);
+    return ++pasteNotice.current;
+  }, []);
 
   const ctx = (): MindCtx => {
     const h = live.current, world = h.layout(), font = h.font();
@@ -148,7 +167,7 @@ export function useMindMap(host: MindMapHost): MindMap {
     run(newMapOps(ctx(), parent, toLocal(world, parent, at)));
   }, []);
 
-  const pasteOutline = useCallback((text: string, at: Pt): boolean => {
+  const pasteOutline = useCallback((text: string, at: Pt, notice: number): boolean => {
     const h = live.current;
     if (!h.ready || h.readOnly) return false;
     const world = h.layout(), parent = frameAt(world, at), c = ctx();
@@ -156,11 +175,22 @@ export function useMindMap(host: MindMapHost): MindMap {
     if (!out) { h.say("Nothing to paste as a mind map: the clipboard holds no lines of text.", false); return false; }
     const { placed, left } = out;
     if (!placed.ok) { h.say(placed.message, false); return false; }
-    if (!h.commit(placed.ops)) { h.say("The mind map could not be added to this board.", false); return false; }
-    h.setSelection(placed.top);
     const lost = [left ? `${left} line${left === 1 ? "" : "s"} past what a mind map holds` : "", lossWords(placed.losses)].filter(Boolean).join("; ");
     const count = placed.nodes.size;
-    h.say(`Added a mind map of ${count} node${count === 1 ? "" : "s"}.${lost ? ` Left out: ${lost}.` : ""}`, true);
+    const added = `Added a mind map of ${count} node${count === 1 ? "" : "s"}.${lost ? ` Left out: ${lost}.` : ""}`;
+    const shared = h.shared(), target = shared ? h.pasteNoticeTarget() : null;
+    const current = () => pasteNotice.current === notice && target?.() === true;
+    const onSettled = shared ? (receipt: EditReceipt | null) => {
+      if (!current()) return;
+      if (receipt && receipt.confirmed > 0 && receipt.confirmed === receipt.total) {
+        setNoticeState(null);
+        live.current.say(added, true);
+      } else setNoticeState({ current, status: receipt?.confirmed ? receipt : "unconfirmed" });
+    } : undefined;
+    if (!h.commit(placed.ops, false, onSettled)) { h.say("The mind map could not be added to this board.", false); return false; }
+    if (shared && current()) setNoticeState({ current, status: "pending" });
+    h.setSelection(placed.top);
+    if (!shared) h.say(added, true);
     return true;
   }, []);
 
@@ -184,13 +214,13 @@ export function useMindMap(host: MindMapHost): MindMap {
     const idle = (c: CommandContext) => !c.presenting;
     const onNode = (c: CommandContext) => c.selection.length === 1 && isMindNode(c.doc.get(c.selection[0] as ShapeId));
     const can = (c: CommandContext) => idle(c) && needsEditable(c);
-    let latestPaste = 0;
     const read = () => {
       const h = live.current, target = h.pasteTarget();
       if (!h.ready || h.readOnly || !target?.()) return;
-      const request = ++latestPaste;
+      const notice = nextNotice();
       const at = midView(), parent = frameAt(h.layout(), at), viewport = { ...h.viewport() };
-      const current = () => request === latestPaste && target();
+      // A direct outline paste supersedes a pending command read as well as its old notice.
+      const current = () => pasteNotice.current === notice && target();
       const fail = () => {
         if (current()) live.current.say("Could not read the clipboard here. Click the board and paste with Ctrl+V or Cmd+V instead.", false);
       };
@@ -204,7 +234,7 @@ export function useMindMap(host: MindMapHost): MindMap {
           h.say("The paste location changed. Choose where to paste and try again.", false);
           return;
         }
-        pasteOutline(text, at);
+        pasteOutline(text, at, notice);
       }, fail);
     };
     const dirs: [MindDir, string][] = [["both", "both sides"], ["right", "to the right"], ["left", "to the left"], ["down", "downward"], ["up", "upward"]];
@@ -217,8 +247,8 @@ export function useMindMap(host: MindMapHost): MindMap {
         enabled: (c) => can(c) && onNode(c), run: () => turn(dir),
       })),
     ];
-    return () => { latestPaste++; for (const u of undo) u(); };
-  }, [start, pasteOutline, copyOutline, turn]);
+    return () => { pasteNotice.current++; for (const u of undo) u(); };
+  }, [start, pasteOutline, copyOutline, turn, nextNotice]);
 
   // An outline pasted onto the board. The window's own event, as Mermaid's paste is; that one takes Mermaid text first.
   useEffect(() => {
@@ -232,14 +262,16 @@ export function useMindMap(host: MindMapHost): MindMap {
       e.preventDefault();
       const r = h.stage()?.getBoundingClientRect(), p = pointer.at, v = h.viewport();
       const over = r && p && r.width > 0 && p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom;
-      pasteOutline(text, over ? { x: v.x + (p.x - r.left) / v.zoom, y: v.y + (p.y - r.top) / v.zoom } : midView());
+      pasteOutline(text, over ? { x: v.x + (p.x - r.left) / v.zoom, y: v.y + (p.y - r.top) / v.zoom } : midView(), nextNotice());
     };
     window.addEventListener("pointermove", onMove, { passive: true });
     window.addEventListener("paste", onPaste);
     return () => { window.removeEventListener("pointermove", onMove); window.removeEventListener("paste", onPaste); };
-  }, [pasteOutline]);
+  }, [pasteOutline, nextNotice]);
 
   return {
+    pasteStatus: noticeState?.current() ? noticeState.status : undefined,
+    dismissPasteStatus: () => setNoticeState(null),
     start,
     key: (e) => {
       const h = live.current, id = node();

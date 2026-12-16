@@ -41,7 +41,7 @@ describe("parseAgent", () => {
     const a = agent({ status: "thinking-hard" });
     expect(a.status).toBe("unknown");
     expect(tabStatus(a, true)).toBe("idle");
-    expect(agentSidebarState(a, false)).toEqual({ agent: true });
+    expect(agentSidebarState(a, false)).toEqual({ agent: true, asks: false });
   });
   it("fills what is missing with safe values", () => {
     expect(parseAgent({})).toEqual({ id: "unknown", label: "Agent", mark: "AG", status: "unknown", reason: null, title: null, tool: null, detail: null, error: null, rich: false, since: 0, startedAt: 0 });
@@ -137,21 +137,21 @@ describe("status words", () => {
 describe("sidebar state", () => {
   const two = () => [session({ id: "p1", status: "running", shell: "/bin/zsh", agent: host({ status: "done" }) }), session({ id: "p2", status: "running", shell: "/bin/zsh" })];
   it("for every status, looked at or not", () => {
-    expect(agentSidebarState(agent({ status: "working" }), false)).toEqual({ agent: true, loading: true });
-    expect(agentSidebarState(agent({ status: "waiting" }), false)).toEqual({ agent: true, unread: true });
-    expect(agentSidebarState(agent({ status: "waiting" }), true)).toEqual({ agent: true, unread: true });
+    expect(agentSidebarState(agent({ status: "working" }), false)).toEqual({ agent: true, loading: true, asks: false });
+    expect(agentSidebarState(agent({ status: "waiting" }), false)).toEqual({ agent: true, unread: true, asks: true });
+    expect(agentSidebarState(agent({ status: "waiting" }), true)).toEqual({ agent: true, unread: true, asks: true });
     for (const s of ["done", "failed", "cancelled"] as const) {
-      expect(agentSidebarState(agent({ status: s }), false)).toEqual({ agent: true });
-      expect(agentSidebarState(agent({ status: s }), true)).toEqual({ agent: true, unread: true });
+      expect(agentSidebarState(agent({ status: s }), false)).toEqual({ agent: true, asks: false });
+      expect(agentSidebarState(agent({ status: s }), true)).toEqual({ agent: true, unread: true, asks: false });
     }
   });
   it("entries carry the flags and no badge, and are equal poll after poll", () => {
     const list = orderSessions(two());
     const entries = sidebarEntries(list, "p2", new Set(["p1"]));
-    expect(entries.map((e) => e.state)).toEqual([{ active: false, agent: true, unread: true }, { active: true }]);
+    expect(entries.map((e) => e.state)).toEqual([{ active: false, agent: true, unread: true, asks: false }, { active: true }]);
     expect(entries[0]).not.toHaveProperty("badge");
     expect(JSON.stringify(sidebarEntries(orderSessions(two()), "p2", new Set(["p1"])))).toBe(JSON.stringify(entries));
-    expect(sidebarEntries(list, "p2")[0]?.state).toEqual({ active: false, agent: true });
+    expect(sidebarEntries(list, "p2")[0]?.state).toEqual({ active: false, agent: true, asks: false });
   });
 });
 

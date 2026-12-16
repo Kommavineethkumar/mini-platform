@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// History & Backup keeps Export JSON and Import backup in the bar; the CSV export moves into its More menu.
+// History & backup keeps Export JSON and Import backup in the bar; the CSV export moves into its More menu.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -15,7 +15,7 @@ const bar = () => [...(host.querySelector(".actions")?.querySelectorAll("button"
 
 afterEach(() => { render(null, host); vi.restoreAllMocks(); });
 
-describe("Capital History & Backup, decluttered", () => {
+describe("Capital History & backup, decluttered", () => {
   it("drops Export CSV from the bar", async () => {
     await act(() => render(view([hour]), host));
     expect(bar()).toEqual(["Export JSON", "Import backup", "More"]);

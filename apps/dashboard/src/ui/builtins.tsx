@@ -40,7 +40,9 @@ function Today({ state }: { state: WState }) {
   if (!input) return null;
   const veil = (s: AppSource): AppSource => (s?.installed && s.data && redact(s.data, s.privacy).level !== "full" ? { ...s, hidden: true } : s);
   const guarded = redact({ kind: "list", items: [] }, "private").level !== "full";
-  const b = buildBriefing({ ...input, bots: veil(input.bots), focus: veil(input.focus), due: veil(input.due), recipes: veil(input.recipes), meetings: veil(input.meetings) });
+  const dueIsCurrent = () => input.boardScope === store.boardScope();
+  const due = dueIsCurrent() ? veil(input.due) : { installed: true };
+  const b = buildBriefing({ ...input, bots: veil(input.bots), focus: veil(input.focus), due, recipes: veil(input.recipes), meetings: veil(input.meetings) });
   return (
     <div class="wv td" aria-label="Today briefing">
       <p class={`td-head${b.attention ? " is-attn" : ""}`} role="status">{b.headline}</p>
@@ -60,7 +62,7 @@ function Today({ state }: { state: WState }) {
                 <ul class="td-sub" role="list" aria-label={`${s.label} items`}>
                   {items.map((it) => (
                     <li key={it.id}>
-                      <button type="button" class="td-item" disabled={!it.open} onClick={() => { if (it.open) store.open(it.open); }}>
+                      <button type="button" class="td-item" disabled={!it.open} onClick={() => { if (it.open && (s.id !== "due" || dueIsCurrent())) store.open(it.open); }}>
                         <span class="td-item-t">{it.title}</span>
                         {it.badge && <span class="td-item-b" data-tint={it.tint}>{it.badge}</span>}
                       </button>

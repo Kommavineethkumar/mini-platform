@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { expandQuicklink, matchQuicklinks, parseQuicklinks, safeUrl } from "./quicklinks";
+import { expandQuicklink, matchQuicklinks, parseQuicklinks, QUICKLINK_TITLE_MAX, QUICKLINK_URL_MAX, safeUrl } from "./quicklinks";
 
 const LINKS = parseQuicklinks([
   { title: "GitHub", url: "https://github.com/search?q={query}", icon: "code" },
@@ -21,6 +21,16 @@ describe("parseQuicklinks", () => {
     expect(got).toEqual([{ title: "Mail", url: "mailto:me@example.com" }, { title: "Ok", url: "https://ok.test" }]);
     expect(parseQuicklinks({})).toEqual([]);
     expect(parseQuicklinks(undefined)).toEqual([]);
+  });
+  it("keeps to the host's limits: a short name, an address of at most 2048 characters, a short icon name", () => {
+    const base = "https://x.test/";
+    const fits = `${base}${"a".repeat(QUICKLINK_URL_MAX - base.length)}`;
+    const got = parseQuicklinks([
+      { title: "n".repeat(QUICKLINK_TITLE_MAX + 5), url: fits, icon: "i".repeat(65) },
+      { title: "Long", url: `${fits}a` },
+    ]);
+    expect(got).toEqual([{ title: "n".repeat(QUICKLINK_TITLE_MAX), url: fits }]);
+    expect(parseQuicklinks(Array.from({ length: 60 }, (_, i) => ({ title: `L${i}`, url: base })))).toHaveLength(50);
   });
   it("safeUrl allows only http, https and mailto", () => {
     expect(safeUrl("HTTPS://a.b")).toBe(true);

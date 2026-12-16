@@ -14,6 +14,11 @@
 //
 // Nothing here sends anything off the device or lets anything do more: a swipe only steps between panes or rooms, as the arrows
 // beside the strip and the Rooms sheet already do.
+//
+// Motion: a frame's swipe is only a direction (no finger to follow), so the switch is drawn as a short page turn once the step
+// is done: the panes that come on screen ease in from the side the swipe came from (frame/paneSettle.ts `swipeInPane`, over
+// `--dur-slow` on `--ease`), and nothing moves under reduced motion or off. Swipes closer than FRAME_SWIPE_GAP_MS are dropped
+// here, and a new step lands the last one's flight first, so quick swipes never stack.
 import { computed, effect } from "@preact/signals";
 import type { SwipeDir } from "@mini/types/swipes";
 import { columnSlots, dockOf } from "../state/layout";
@@ -22,6 +27,7 @@ import { dragging, layout, phoneMode, tabletMode } from "../state/store";
 import { SIDE_BY_SIDE } from "../state/tabletRooms";
 import { roomsSheetOpen, swipeRooms } from "../state/tabletRoomsStore";
 import { allFrames, handleCentrally, onFrameReady, post, type FrameCtx } from "./bridge";
+import { setPaneMotionTouched } from "./paneSettle";
 
 /** Frames are asked to watch while either touch shell is on at its widths (both are false with their labs off). */
 export const swipesWatched = computed(() => phoneMode.value || tabletMode.value);
@@ -55,6 +61,9 @@ export function runFrameSwipe(itemId: string, dir: SwipeDir, now: number = Date.
   if (!swipesWatched.peek() || !swipeFromHere(itemId)) return false;
   if (now - lastAt < FRAME_SWIPE_GAP_MS) return false;
   lastAt = now;
+  // A person's fingers did this, even though the shell's window never saw them: panes may move now (paneSettle.ts), so the
+  // pane or room that comes on screen eases in from the side of the swipe (state/stepMotion.ts) instead of popping in.
+  setPaneMotionTouched(true);
   if (phoneMode.peek()) return phoneSwipe(dir);
   // The Rooms sheet is modal, and a pane in mid-drag is not a swipe (as `installSwipes` has it).
   if (roomsSheetOpen.peek() || dragging.peek() !== null) return false;

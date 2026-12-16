@@ -83,7 +83,9 @@ it("keeps the same live page on promotion and returns to the source for a split"
   const id = current().id;
   const root = document.createElement("div");
   act(() => render(h(PeekBar, { tab: current() }), root));
-  expect(root.textContent).toContain("fixture.example");
+  const bar = root.querySelector('[aria-label="Temporary link tab"]');
+  expect(bar?.querySelector("strong")?.textContent).toBe("Temporary tab");
+  expect(bar?.querySelector(".br-peek-host")?.textContent).toBe("fixture.example");
   act(() => { root.querySelector<HTMLButtonElement>('[aria-label="Open preview in split pane"]')?.click(); });
   await vi.waitFor(() => expect(split).toHaveBeenCalledWith(id));
   expect(current().id).toBe(source);

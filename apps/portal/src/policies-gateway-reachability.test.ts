@@ -56,8 +56,9 @@ it("keeps Preview impact, Restore published and Discard behind More actions, and
   await vi.waitFor(() => expect(labels("button")).toContain("Save draft"));
   expect(labels("button")).toContain("Publish…");
   for (const gone of ["Preview impact…", "Discard changes", "Restore published to draft"]) expect(labels("button"), gone).not.toContain(gone);
+  // The More actions menu can mount a beat after the buttons when the run is busy, so wait for it too.
+  await vi.waitFor(() => expect(root.querySelector('button[aria-label="More actions"]')).toBeTruthy());
   const more = root.querySelector<HTMLElement>('button[aria-label="More actions"]');
-  expect(more).toBeTruthy();
   await act(async () => { more?.click(); });
   expect(labels('[role="menuitem"]', document)).toContain("Preview impact…");
   expect(root.textContent).toContain("How this is enforced");

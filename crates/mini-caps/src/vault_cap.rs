@@ -27,6 +27,7 @@ impl Capability for VaultCap {
     }
     fn ops(&self) -> &'static [&'static str] {
         &[
+            "status",
             "list",
             "fill",
             "use",
@@ -40,7 +41,7 @@ impl Capability for VaultCap {
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
-            "list" | "generatePassword" | "checkPassword" => SideEffect::None,
+            "status" | "list" | "generatePassword" | "checkPassword" => SideEffect::None,
             "create" | "saveLogin" => SideEffect::Local,
             "delete" => SideEffect::Destructive,
             "fill" | "use" | "totpCode" => SideEffect::External,
@@ -50,6 +51,18 @@ impl Capability for VaultCap {
     fn call(&self, call: CapCall) -> BoxFuture<'static, MiniResult<CapOutput>> {
         Box::pin(async move {
             match call.op.as_str() {
+                // Whether the vault is locked and how many items it holds, and nothing about any item: no names,
+                // sites, kinds or ids (CHANGE_REQUESTS WG-VAULT1). A locked vault reads as zero items, as `list` does.
+                "status" => {
+                    let dir = call.env.profile_dir();
+                    let (locked, count) = blocking(move || {
+                        let vault = Vault::open(&dir)?;
+                        let locked = vault.status().locked;
+                        Ok((locked, if locked { 0 } else { vault.list(None).len() }))
+                    })
+                    .await?;
+                    json(json!({ "locked": locked, "count": count }))
+                }
                 "list" => {
                     let dir = call.env.profile_dir();
                     let site = opt_str(&call.args, "site").map(str::to_owned);

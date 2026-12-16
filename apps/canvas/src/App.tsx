@@ -14,6 +14,7 @@ import { collabScopeKey, type CollabScope } from "@mini/types";
 import { useBoardBots, useTagBotsSwitch } from "./useBoardBots";
 import { frameBoard } from "./boardBots";
 import { frameOf, pinTally, shapeName, } from "./review";
+import { COMMENT_GLIDE_MS, viewToShow } from "./commentMotion";
 import { useReviewRoundSwitch } from "./useReview";
 import { byFrame, compareProposal, compareVersion, frameLabel, lineage, roundComments, roundOf, versionBrief, type Version } from "./nextVersion";
 import { placeVersion, useNextVersion, useVersionsRoom } from "./useVersions";
@@ -38,6 +39,7 @@ import { stickyShape, textOfShape } from "./surface";
 import { useSurface } from "./useSurface";
 import { usePointerInput } from "./usePointerInput";
 import { useViewport, ZOOM_MAX, ZOOM_MIN } from "./useViewport";
+import { useOverview } from "./Overview";
 import type { Effect, Mode, Tool } from "./tools";
 import { alignOps, distributeOps, } from "./align";
 import { createSnapper } from "./snap";
@@ -57,6 +59,7 @@ import { boardOnDevice } from "./linkBoard";
 import { encodeLink, linkOfParams, placeOf } from "./links";
 import { useNavigation } from "./navigation";
 import { useBoardHistory } from "./useBoardHistory";
+import { DELETE_NOTICE_MS, deletedText } from "./deleteNotice";
 
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
@@ -132,6 +135,9 @@ export function App() {
   const [inlineTextWrites, setInlineTextWrites] = useState<{ room: CanvasRoom; epoch: number }[]>([]);
   const conflictId = useRef(0);
   const [toast, setToast] = useState<string | null>(null);
+  // The notice after a delete that offers Undo. It goes as soon as any other step lands in the undo history.
+  const [deleted, setDeleted] = useState<{ n: number; at: number } | null>(null);
+  const deleteLanding = useRef(false);
   const [said, say] = useState("");
   const [layersOpen, setLayersOpen] = useState(false);
   const [chatOpen, setChatOpenState] = useState(() => { try { return wantsChat(mini.view.params); } catch { return false; /* not hosted yet */ } });
@@ -183,6 +189,8 @@ export function App() {
   const linkOpen = useRef<(params: unknown) => void>(() => {});
   const retirePresentation = useRef<() => void>(() => {});
   const boardEpoch = useRef(0);
+  // Access can change without a new Room. Retire only notices, not the edits themselves.
+  const mindPasteNoticeEpoch = useRef(0);
   // One listener for view params, so a host that keeps one handler per event still reaches every use.
   useEffect(() => mini.on("command", (c) => {
     if (c.name !== "view.params") return;
@@ -233,7 +241,12 @@ export function App() {
   const frameReq = useRef(0);
   const dirty = useRef(true);
   // Declared before `invalidate` and `local`, which it only calls later, from handlers.
-  const { vp, vpRef, setViewport, zoomBy, fit, onWheel } = useViewport({ stageRef, layout: () => store.current, invalidate: () => invalidate(), local: (e) => local(e) });
+  const { vp, vpRef, shownRef, setViewport, zoomBy, easeTo, fit, onWheel } = useViewport({ stageRef, layout: () => store.current, invalidate: () => invalidate(), local: (e) => local(e) });
+  // The overview in the stage's corner (Overview.tsx): painted after the board, only when what it shows changed.
+  const overview = useOverview({
+    layout: () => store.current, shown: () => shownRef.current, viewport: () => vpRef.current, stage: () => stageRef.current,
+    palette: () => palette.current, setViewport, easeTo,
+  });
   const { retryOpen, roomRef, legacy, converting, reread, convert, roomFor } = useBoardRoom({
     copyBoard, collabApi, explain, store, mode, selRef, history, gesture, frameReq,
     setRoom, setRoomBoard, setError, setSelectionState, setEditing, setToast,
@@ -321,10 +334,10 @@ export function App() {
   }, [dupActs]);
 
   // Drawing (useDrawLoop.ts): at most once per animation frame, and only when something changed.
-  const { invalidate, moved, localRect, pinsRef, placePins } = useDrawLoop({
-    roomRef, store, mode, vpRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, palette, canvasRect, frameReq, dirty,
+  const { invalidate, arrive, leave, rejoin, glide, grow, moved, localRect, pinsRef, placePins } = useDrawLoop({
+    roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
-    mindOver: (ids, at) => mind.over(ids, at), deps: [pins, vp, rs.entries],
+    mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), deps: [pins, vp, rs.entries],
   });
 
   const setSelection = (ids: ShapeId[]) => {
@@ -342,12 +355,16 @@ export function App() {
   useLayoutEffect(() => {
     setIncomplete(null);
     setHistoryLen({ undo: 0, redo: 0 });
+    setDeleted(null); deleteLanding.current = false;
     if (!room) return;
     edits.current = boardEdits(room, {
       doc: () => store.current.doc, roomFor,
       current: () => roomRef.current === room && room.status !== "closed",
-      changed: (undo, redo) => setHistoryLen({ undo, redo }),
-      failed: e => { if (!(e instanceof CollabConflictError)) setToast(explain(e)); },
+      changed: (undo, redo) => {
+        setHistoryLen({ undo, redo });
+        if (deleteLanding.current) deleteLanding.current = false; else setDeleted(null);
+      },
+      failed: e => { deleteLanding.current = false; setDeleted(null); if (!(e instanceof CollabConflictError)) setToast(explain(e)); },
       incomplete: setIncomplete,
       replaced() {
         boardEpoch.current++;
@@ -362,7 +379,14 @@ export function App() {
         invalidate();
       },
     });
-    return () => { edits.current = null; };
+    const offAccess = room.subscribe("access", ({ readOnly }) => { if (readOnly) mindPasteNoticeEpoch.current++; });
+    const offStatus = room.subscribe("status", ({ status }) => {
+      if (status === "closed" || status === "access-removed") mindPasteNoticeEpoch.current++;
+    });
+    return () => {
+      mindPasteNoticeEpoch.current++;
+      offAccess(); offStatus(); edits.current = null;
+    };
   }, [room]);
   const commit = (ops: DocOp[], extend = false) => edits.current?.commit(ops, extend) ?? false;
   const travel = (dir: "undo" | "redo") => { if (mode.current.kind === "idle") edits.current?.travel(dir); };
@@ -376,6 +400,7 @@ export function App() {
     const at = toLocal(layout, parent, r);
     const shape: Shape = { kind, parent: { id: parent, pos: edgePos(doc, tree, parent, "front") }, ...r, x: Math.round(at.x), y: Math.round(at.y), rot: 0, ...DEFAULT_FILL[kind], ...(kind === "text" ? { text: "" } : {}) };
     if (!commit([{ op: "create", id, shape }])) return;
+    arrive(id);
     setSelection([id]);
     setTool("select");
     if (kind === "text") { fresh.current = id; dispatch({ type: "edit", id }); }
@@ -401,7 +426,7 @@ export function App() {
     const shape = e.fixed && connectorBetween(layout, e.fixed, e.tip);
     if (!shape || !fits(1)) return;
     const id = nextId();
-    if (commit([{ op: "create", id, shape }])) { setSelection([id]); setTool("select"); }
+    if (commit([{ op: "create", id, shape }])) { grow(id); setSelection([id]); setTool("select"); }
   };
   const quickAdd = (dir: Dir) => {
     const from = selRef.current.length === 1 ? selRef.current[0] : undefined;
@@ -444,15 +469,24 @@ export function App() {
           })) setSelection(ids);
     }, settle);
   };
-  const removeSelection = () => { const { doc, tree } = store.current; if (commit(removeOps(doc, tree, topLevel(tree, selRef.current)))) setSelection([]); };
+  const removeSelection = () => {
+    const { doc, tree } = store.current, ids = topLevel(tree, selRef.current);
+    if (!commit(removeOps(doc, tree, ids))) return;
+    setSelection([]);
+    deleteLanding.current = true;
+    setDeleted({ n: ids.length, at: Date.now() });
+  };
+  const undoDelete = () => { setDeleted(null); travel("undo"); };
   const reorderSelection = (side: "front" | "back") => { const { doc, tree } = store.current; commit(reorder(doc, tree, topLevel(tree, selRef.current), side)); };
   // A nudge moves and nothing else: only letting go of a drag puts a shape in the frame under it or takes it out.
   const nudge = (dx: number, dy: number) => { if (selRef.current.length) commit(moveOps(store.current, selRef.current, dx, dy, false)); };
-  // Align and distribute (align.ts): one commit each, so one undo step.
+  // Align and distribute (align.ts): one commit each, so one undo step. The doc moves at once; the picture glides there.
   const tidy = (a: TidyAction) => {
     if (mode.current.kind !== "idle") return;
     const layout = store.current;
-    commit("align" in a ? alignOps(layout, selRef.current, a.align) : distributeOps(layout, selRef.current, a.distribute));
+    const ops = "align" in a ? alignOps(layout, selRef.current, a.align) : distributeOps(layout, selRef.current, a.distribute);
+    if (ops.length) glide(ops.map((op) => op.id));
+    commit(ops);
   };
   useTidyKeys(tidy, (t) => !t || t === document.body || t === canvasRef.current || !!layersRef.current?.contains(t));
 
@@ -461,17 +495,24 @@ export function App() {
     return board && (() => roomRef.current === board && boardEpoch.current === epoch &&
       (board.status === "live" || board.status === "offline") && board.capabilities.canRead);
   };
+  const pasteTarget = () => {
+    const board = roomRef.current, epoch = boardEpoch.current;
+    if (!board) return null;
+    return () => roomRef.current === board && boardEpoch.current === epoch &&
+      board.status !== "closed" && board.status !== "access-removed" && !board.readOnly;
+  };
   // Mind maps (mindmap.tsx): its keys, text and drops are handed over below, one line each.
   const mind = useMindMap({
     ready: !!room && rs.status !== "loading", readOnly, get selection() { return selRef.current; }, layout: () => store.current,
     copyTarget: readableCopyTarget,
-    pasteTarget: () => {
-      const board = roomRef.current, epoch = boardEpoch.current;
-      if (!board) return null;
-      return () => roomRef.current === board && boardEpoch.current === epoch &&
-        board.status !== "closed" && board.status !== "access-removed" && !board.readOnly;
+    pasteTarget,
+    stage: () => stageRef.current, viewport: () => vpRef.current, nextId: () => nextId(), fits,
+    shared: () => roomRef.current?.scope.kind !== "personal",
+    pasteNoticeTarget: () => {
+      const epoch = mindPasteNoticeEpoch.current, target = pasteTarget();
+      return () => mindPasteNoticeEpoch.current === epoch && target?.() === true;
     },
-    stage: () => stageRef.current, viewport: () => vpRef.current, nextId: () => nextId(), commit: (ops, extend) => commit(ops, extend), fits,
+    commit: (ops, extend, onSettled) => edits.current?.commit(ops, extend, onSettled) ?? false,
     setSelection: (ids) => setSelection(ids),
     edit: (id, opts) => { if (opts?.fresh) fresh.current = id; dispatch({ type: "edit", id }); if (opts?.text !== undefined) setDraft(opts.text); },
     font: () => (palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null))?.font ?? null,
@@ -526,6 +567,9 @@ export function App() {
     const offs = [
       room.subscribe("change", (e) => {
         let doc: Map<ShapeId, Shape>;
+        // What is taken off fades away from where it was drawn; one that went not long ago and comes back settles in.
+        const was = store.current.doc;
+        if (e.removed.length) leave(e.removed.filter((id): id is ShapeId => was.has(id as ShapeId)));
         // An entry can come back in canvas coordinates too: a refused conversion puts back what the room holds.
         const coords = coordsOf(room.arrangement());
         if (legacy.current || e.entries.some((x) => isAbsolute(x, coords))) doc = reread(room);
@@ -535,6 +579,7 @@ export function App() {
           for (const id of e.removed) doc.delete(id as ShapeId);
         }
         store.current.update(doc);
+        rejoin(e.entries.flatMap((x) => (was.has(x.id as ShapeId) ? [] : [x.id as ShapeId])));
         if (e.removed.length && selRef.current.some((id) => !doc.has(id))) setSelection(selRef.current.filter((id) => doc.has(id)));
         const m = mode.current;
         if (m.kind === "editingText" && !doc.has(m.id)) {
@@ -578,6 +623,12 @@ export function App() {
   });
 
   // The cursor that was waiting to be sent has no board to go to.
+
+  useEffect(() => {
+    if (!deleted) return;
+    const t = setTimeout(() => setDeleted(null), DELETE_NOTICE_MS);
+    return () => clearTimeout(t);
+  }, [deleted]);
 
   useEffect(() => {
     if (!toast) return;
@@ -643,7 +694,7 @@ export function App() {
   const nav = useNavigation({
     boardOffline: rs.status === "offline",
     ready: !!room && roomBoard === copyBoard && rs.status !== "loading", readOnly: readOnly || past.open, selection: past.open ? [] : selection, layout: () => store.current, stage: () => stageRef.current,
-    viewport: () => vpRef.current, setViewport, setSelection, commit: (ops) => commit(ops), zoom: { min: ZOOM_MIN, max: ZOOM_MAX }, board: copyBoard,
+    viewport: () => vpRef.current, setViewport, easeTo, setSelection, commit: (ops) => commit(ops), zoom: { min: ZOOM_MIN, max: ZOOM_MAX }, board: copyBoard,
     commitConfirmed: (ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started"),
     skipStillPending: id => roomRef.current?.get(id)?.pending === true,
     // Links (navigation.tsx): where this board lives, going to another board, and keeping what is being typed before a link is followed.
@@ -654,7 +705,7 @@ export function App() {
       : conflictingTexts.some(copy => copy.room === room && copy.epoch === boardEpoch.current) ? "recovery" : null,
     settle: () => { if (editing) finishText(editing, draft); if (past.open) past.close(); },
     frameName, toast: setToast, say, kv, tools: TOOLS, setTool, travel, canUndo: historyLen.undo > 0, canRedo: historyLen.redo > 0,
-    removeSelection, duplicateSelection, reorderSelection, zoomBy, fit,
+    removeSelection, duplicateSelection, reorderSelection, zoomBy, fit, overview: { on: overview.on, set: overview.set },
     peers: room?.presence() ?? [], present,
     panels: [
       { id: "layers", label: "Layers", available: true, open: layersOpen, show: () => setLayersOpen(true) },
@@ -692,8 +743,7 @@ export function App() {
     setSelection([id]);
     const w = s?.clientWidth ?? 0, h = s?.clientHeight ?? 0;
     if (!w || !h) return;
-    const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min((w - 80) / Math.max(1, b.w), (h - 80) / Math.max(1, b.h), vpRef.current.zoom)));
-    setViewport({ zoom, x: b.x + b.w / 2 - w / 2 / zoom, y: b.y + b.h / 2 - h / 2 / zoom }, true);
+    easeTo(viewToShow(b, w, h, vpRef.current, ZOOM_MIN, ZOOM_MAX), { ms: COMMENT_GLIDE_MS });
   };
 
   // ------------------------------------------------------------------ living seams (seams.ts, labs)
@@ -992,9 +1042,10 @@ export function App() {
   };
   return (
     <BoardView incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer}
+      deleted={deleted && deletedText(deleted.n)} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}
       confirmInspectGeometry={(ops) => edits.current?.commitConfirmed(ops) ?? Promise.resolve("not-started")} pinnedCommentCurrent={pinnedCommentCurrent} textConflicts={textConflicts}
       {...{
-        annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
+        annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, overview, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
       }}
     />
   );

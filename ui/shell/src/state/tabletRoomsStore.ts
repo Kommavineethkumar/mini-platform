@@ -7,6 +7,7 @@ import { announce } from "./announce";
 import { labTabletRooms } from "./labSignals";
 import { columnSlots } from "./layout";
 import { enterRoom, rooms, stepRoom } from "./roomsStore";
+import { clearStep, noteStep } from "./stepMotion";
 import { appName } from "./sidebar";
 import { coarsePointer, dragging, focusView, focusedId, layout, phoneMode, swapItems, tabletMode } from "./store";
 import { SIDE_BY_SIDE, classifySwipe, tabletSplit, type SwipeDir, type Track } from "./tabletRooms";
@@ -70,10 +71,16 @@ export function pinSlideIn(at: 0 | 1 = 1): boolean {
   return true;
 }
 
-/** A room swipe: the next or previous room, or a word when there is nowhere to go. */
+/**
+ * A room swipe: the next or previous room, or a word when there is nowhere to go. The room's panes that come on screen ease in
+ * from the side the swipe came from (state/stepMotion.ts, frame/paneSettle.ts `swipeInPane`).
+ */
 export function swipeRooms(dir: SwipeDir): boolean {
   if (!rooms.peek().length) { announce("No rooms yet. Save the panes on screen as a room first."); return false; }
-  return stepRoom(dir === "next" ? 1 : -1);
+  noteStep(dir);
+  const moved = stepRoom(dir === "next" ? 1 : -1);
+  if (!moved) clearStep();
+  return moved;
 }
 
 // ---------------------------------------------------------------- touches

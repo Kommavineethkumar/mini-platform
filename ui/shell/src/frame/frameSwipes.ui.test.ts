@@ -9,10 +9,11 @@ import type { ViewItem } from "../state/layout";
 import { labPhoneShell, labTabletRooms } from "../state/labs";
 import { __resetRoomsForTests, currentRoomId, saveAsRoom } from "../state/roomsStore";
 import { apps, coarsePointer, dragging, focusedId, layout, phoneMode, tabletMode, winH, winW } from "../state/store";
-import { closeRoomsSheet, openRoomsSheet, wireTabletRooms } from "../state/tabletRoomsStore";
+import { closeRoomsSheet, openRoomsSheet, swipeRooms, wireTabletRooms } from "../state/tabletRoomsStore";
 import { fanOpen, phoneHome, wirePhoneShell } from "../state/phoneShellStore";
 import { markReady, post, registerFrame } from "./bridge";
 import { FRAME_SWIPE_GAP_MS, runFrameSwipe, swipeFromHere, swipesWatched, wireFrameSwipes } from "./frameSwipes";
+import { clearStep, stepDir } from "../state/stepMotion";
 
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
@@ -162,6 +163,19 @@ describe("a swipe from a frame, at a phone width", () => {
     expect(focusedId.value).toBe("t");
   });
 
+  it("tells the pane it brings on screen which side to come in from, and nothing when it could not step", () => {
+    // One moment for the whole swipe, so the note is read as the next render would.
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
+    expect(runFrameSwipe("b", "next", clock)).toBe(true);
+    expect(stepDir(clock)).toBe("next");
+    clearStep();
+    expect(runFrameSwipe("n", "prev", clock + FRAME_SWIPE_GAP_MS)).toBe(true);
+    expect(stepDir(clock)).toBe("prev");
+    // At the first pane there is nowhere to go back to: nothing slides.
+    expect(runFrameSwipe("b", "prev", clock + 2 * FRAME_SWIPE_GAP_MS)).toBe(false);
+    expect(stepDir(clock)).toBeNull();
+  });
+
   it("is ignored once the mode is off, even from a frame told to watch before", () => {
     const b = frame("b");
     labPhoneShell.value = false;
@@ -193,6 +207,24 @@ describe("a swipe from a frame, at a tablet width", () => {
     dragging.value = null;
     frame("n").swipe("next");
     expect(currentRoomId.value).toBe(a.id);
+  });
+});
+
+describe("a room swipe, at a tablet width", () => {
+  beforeEach(() => { sizeWindow(800); labTabletRooms.value = true; });
+  it("tells the next room's panes which side to come in from; a switch already under way slides nothing", () => {
+    layout.value = { mode: 2, items: [v("b", "browser"), v("n", "notes")] };
+    const a = saveAsRoom({ name: "A" });
+    layout.value = THREE;
+    saveAsRoom({ name: "B" });
+    if (!a) throw new Error("rooms not saved");
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
+    expect(swipeRooms("next")).toBe(true);
+    expect(currentRoomId.value).toBe(a.id);
+    expect(stepDir(clock)).toBe("next");
+    // Rooms takes one switch at a time (roomsStore.ts `enterRoom`): a second swipe right away changes nothing and slides nothing.
+    expect(swipeRooms("prev")).toBe(false);
+    expect(stepDir(clock)).toBeNull();
   });
 });
 

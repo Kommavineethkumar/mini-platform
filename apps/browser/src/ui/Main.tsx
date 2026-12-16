@@ -89,6 +89,7 @@ import { crashedAgain } from "../core/pageFailure";
 import { blockedTabs, blockFor } from "../orgPolicy";
 import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
 import { LoginOfferChip, LoginOfferPanel } from "./LoginOffer";
+import { VAULT_LOOKING, VAULT_WAITING, vaultGlance, vaultRefusal } from "../core/loginOffer";
 import { loginOffer } from "../loginOffer";
 import { LoginSaveChip, LoginSaveNeverRow, LoginSavePanel } from "./LoginSave";
 import { saveOffer } from "../loginSave";
@@ -149,9 +150,16 @@ const readerFor = (id: string): ReaderState | undefined => {
 
 // Active-tab selectors: Main reads these instead of the whole `pages` / `blockedTabs` / `readers` records, so a change
 // to another tab (or a progress tick) does not re-render the shell. Each keeps its previous value while unchanged.
-/** Typeset Reader (Labs): the finder of the typeset article shown for this tab, or null when the page itself is searched. */
-const typesetFindEnabled = (id: string) => settings.peek().labsTypeset === true && readerFor(id)?.state === "ready";
-const typesetFinder = (id: string) => typesetFindEnabled(id) ? readerFinder.peek() : null;
+const readerRewrite = (tab: Tab | null | undefined, reader: ReaderState | undefined) =>
+  settings.value.labsRewrite && tab && !tab.private && reader?.state === "ready" && !internalPage(tab.url)
+    ? rewriteFor(tab.id, reader.article) : undefined;
+
+type FindView = "page" | "opening" | "reader" | "typeset" | "rewrite";
+function findViewOf(reader: ReaderState | undefined, rewriteFront: boolean, typeset?: boolean): FindView {
+  if (!reader) return "page";
+  if (reader.state === "loading") return "opening";
+  return rewriteFront ? "rewrite" : typeset ? "typeset" : "reader";
+}
 const runningDownloads = computed(() => inProgress(downloads.value));
 const activeReader = computed(() => { const t = activeTab.value; return t ? readerFor(t.id) : undefined; });
 const activeBlocked = computed(() => { const t = activeTab.value; return t ? blockedTabs.value[t.id] : undefined; });
@@ -185,7 +193,11 @@ const shellSidebar = signal<boolean | null>(null);
 /** The shell carries this view's bar in the top band (`toolbar.hosted`): the in-pane bar and tab strip step aside. */
 const hostedBar = signal<{ on: boolean; tabs: boolean }>({ on: false, tabs: false });
 
-type Menu = null | { kind: "more" | "site" | "cuts" | "reader" | "downloads" | "engine" | "lens" | "identity" | "exthole" | "login" | "loginSave"; x: number; y: number; pageSource?: PageActionSource };
+type ReaderMenuSource = { tabId: string; visit: ReaderState & { state: "ready" }; retired: boolean };
+type Menu = null | { kind: "more" | "site" | "cuts" | "reader" | "downloads" | "engine" | "lens" | "identity" | "exthole" | "login" | "loginSave"; x: number; y: number; pageSource?: PageActionSource; readerSource?: ReaderMenuSource };
+
+const currentReaderMenu = (source: ReaderMenuSource) =>
+  !source.retired && activeTab.value?.id === source.tabId && readerFor(source.tabId) === source.visit;
 
 type HeldPersonalScope = { source: PageActionSource; profile?: string; reason: string };
 
@@ -367,7 +379,8 @@ export function Main() {
   const findInput = useRef<HTMLInputElement>(null);
   const findOpen = useRef(find.open);
   findOpen.current = find.open;
-  useEffect(() => { if (find.open) { findInput.current?.focus(); findInput.current?.select(); } }, [find.open]);
+  // A freshly visible Find input must own the next key, not wait until after paint to take focus.
+  useLayoutEffect(() => { if (find.open) { findInput.current?.focus(); findInput.current?.select(); } }, [find.open]);
 
   const tab = activeTab.value;
   const startEntry = ownsStartDraft(tab, owners.peek()) ? startDrafts.current.get(tab.id) : undefined;
@@ -389,7 +402,7 @@ export function Main() {
   const readerLoadingStatus = rd?.state === "loading" ? "Simplifying the page" : "";
   const internal = tab ? internalPage(tab.url) : null;
   // The web, rewritten for you (Labs): the tab's rewrite of this very article, in memory only; never on a private tab.
-  const rewriting = settings.value.labsRewrite && tab && !tab.private && rd?.state === "ready" && !internal ? rewriteFor(tab.id, rd.article) : undefined;
+  const rewriting = readerRewrite(tab, rd);
   const rewriteFront = !!rewriting?.front;
   const web = !!tab && isWebUrl(tab.url);
   // One answer for every place that offers Agent storage (this menu, the page menu, the toolbar menu): the view has a site to show.
@@ -447,7 +460,7 @@ export function Main() {
       let b: string;
       if (!t) {
         a = "Browser";
-        b = `${s.tabs.length} tabs`;
+        b = s.tabs.length === 1 ? "1 tab" : `${s.tabs.length} tabs`;
       } else {
         const g = t.group ? s.groups.find((x) => x.id === t.group) : undefined;
         let openCount = 0;
@@ -455,7 +468,7 @@ export function Main() {
           if (!x.private && !x.snoozedUntil) openCount++;
         }
         a = t.private ? "Private tab" : titleOf(t);
-        b = `${t.private ? "Private" : g?.name ?? "Browser"} · ${openCount} tabs`;
+        b = `${t.private ? "Private" : g?.name ?? "Browser"} · ${openCount === 1 ? "1 tab" : `${openCount} tabs`}`;
       }
       if (a === lastTitle && b === lastSub) return;
       lastTitle = a;
@@ -911,7 +924,15 @@ export function Main() {
   }
 
   function openFind() {
-    if (!web) return;
+    if (!web || !findIsCurrent()) return;
+    if (findView === "opening" || (findView === "typeset" && !readerFinder.peek())) {
+      quietToast("Reader is still opening. Try Find again when it’s ready.");
+      return;
+    }
+    if (findView === "reader" || findView === "rewrite") {
+      quietToast("Find in page isn’t available in this Reader view. Leave Reader mode to search the original page.");
+      return;
+    }
     setFind((f) => ({ ...f, open: true }));
     if (find.open) { findInput.current?.focus(); findInput.current?.select(); }
   }
@@ -919,8 +940,15 @@ export function Main() {
   const findComposing = useRef(false);
   const findTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const findPage = findDocument(tab, info);
-  const findTypeset = settings.value.labsTypeset === true && rd?.state === "ready";
-  const findTarget = useRef({ id: tab?.id, page: findPage, typeset: findTypeset });
+  const findView = findViewOf(rd, rewriteFront, settings.value.labsTypeset);
+  const findTarget = useRef({ id: tab?.id, page: findPage, view: findView });
+  const showFind = find.open && findTarget.current.page === findPage && findTarget.current.view === findView;
+  function findIsCurrent() {
+    const current = activeTab.peek();
+    if (!current || current.id !== tab?.id || findDocument(current, pages.peek()[current.id]) !== findPage) return false;
+    const currentReader = readerFor(current.id);
+    return findViewOf(currentReader, !!readerRewrite(current, currentReader)?.front, settings.peek().labsTypeset) === findView;
+  }
   function typeFind(text: string, composing = findComposing.current) {
     findSeq.current++;
     setFind((f) => ({ ...f, text, idx: 0, count: 0, pending: !composing && !!text, composing, msg: undefined }));
@@ -928,19 +956,17 @@ export function Main() {
     findTimer.current = composing ? null : setTimeout(() => void runFind(text, false, true), 140);
   }
   async function runFind(text: string, backwards = false, fresh = false) {
-    if (findComposing.current || !tab) return;
-    const currentPage = () => findDocument(activeTab.peek(), pages.peek()[tab.id]) === findPage &&
-      typesetFindEnabled(tab.id) === findTypeset;
-    if (!currentPage()) return;
+    if (findComposing.current || !tab || !findIsCurrent()) return;
+    const local = findView === "typeset" ? readerFinder.peek() : null;
+    if (findView !== "page" && !local) return;
     fresh = fresh || findTimer.current !== null;
     if (findTimer.current) clearTimeout(findTimer.current);
     findTimer.current = null;
     const seq = ++findSeq.current;
     try {
       // Typeset Reader (Labs): with the typeset article in front, find searches the article and lands on its page.
-      const local = typesetFinder(tab.id);
       const r = local ? local(text, backwards) : await findIn(tab.id, text, backwards);
-      if (seq !== findSeq.current || !currentPage()) return;
+      if (seq !== findSeq.current || !findIsCurrent()) return;
       // A match can pull focus into the page. Restore Find there, not over another focused Browser control.
       const focused = document.activeElement;
       if (focused !== findInput.current &&
@@ -952,7 +978,7 @@ export function Main() {
         if (r.count === 0) idx = 0;
         return { ...f, count: r.count, idx, pending: false, msg: undefined };
       });
-    } catch (e) { if (seq === findSeq.current && currentPage()) setFind((f) => ({ ...f, msg: (e as MiniApiError).message, count: 0, idx: 0, pending: false })); }
+    } catch (e) { if (seq === findSeq.current && findIsCurrent()) setFind((f) => ({ ...f, msg: (e as MiniApiError).message, count: 0, idx: 0, pending: false })); }
   }
   function stepFind(backwards = false) {
     // A match button can still show the previous results until the new input paints.
@@ -969,30 +995,32 @@ export function Main() {
     findSeq.current++;
     if (findTimer.current) clearTimeout(findTimer.current);
   }, []);
-  useEffect(() => {
+  // Retire the old surface before a visible Reader/page transition can take a new Find command.
+  useLayoutEffect(() => {
     const previous = findTarget.current;
-    findTarget.current = { id: tab?.id, page: findPage, typeset: findTypeset };
-    // A Typeset article and the underlying web page have different Find results, even at the same address.
-    if ((previous.page === findPage && previous.typeset === findTypeset) || !find.open) return;
+    findTarget.current = { id: tab?.id, page: findPage, view: findView };
+    // Find results belong to the visible surface, even when Reader and the page share an address.
+    if ((previous.page === findPage && previous.view === findView) || !find.open) return;
     clearFind();
     // On navigation in this tab, the old document is gone; do not clear matches in its replacement.
     if (previous.id && previous.id !== tab?.id) {
       readerFinder.peek()?.("", false);
       void findIn(previous.id, "").catch(() => {});
     }
-  }, [findPage, findTypeset]);
+  }, [findPage, findView]);
   function closeFind() {
     const from = document.activeElement;
     clearFind();
-    if (!tab) return;
-    typesetFinder(tab.id)?.("", false);
+    if (!tab || !findIsCurrent()) return;
+    if (findView !== "page" && findView !== "typeset") return;
+    if (findView === "typeset") readerFinder.peek()?.("", false);
     void findIn(tab.id, "").catch(() => {});
     if (from && from !== document.body && !from.closest(".find-bar")) return;
     const closed = findSeq.current;
     setTimeout(() => {
       const page = pages.peek()[tab.id];
       const focused = document.activeElement;
-      if (findOpen.current || findSeq.current !== closed || findDocument(activeTab.peek(), page) !== findPage ||
+      if (findOpen.current || findSeq.current !== closed || !findIsCurrent() ||
           (focused && focused !== document.body && focused !== from)) return;
       focusSurface(page?.wvId);
     }, 0);
@@ -1080,6 +1108,22 @@ export function Main() {
   const open = (kind: NonNullable<Menu>["kind"], el: Element, width: number) => setMenu(menu?.kind === kind ? null : {
     kind, ...anchorBelow(el, width), ...(kind === "more" && tab ? { pageSource: capturePageActionSource(tab.id) } : {}),
   });
+  function openReaderSettings(pos: { x: number; y: number }, toggle = false) {
+    if (!tab || rd?.state !== "ready") return;
+    const readerSource = { tabId: tab.id, visit: rd, retired: false };
+    if (!currentReaderMenu(readerSource)) return;
+    setMenu((m) => toggle && m?.kind === "reader" ? null : { kind: "reader", ...pos, readerSource });
+  }
+  const openedReaderMenu = menu?.kind === "reader" ? menu.readerSource : undefined;
+  useLayoutEffect(() => {
+    if (!openedReaderMenu) return;
+    const off = effect(() => {
+      if (currentReaderMenu(openedReaderMenu)) return;
+      openedReaderMenu.retired = true;
+      setMenu((m) => m?.readerSource === openedReaderMenu ? null : m);
+    });
+    return () => { off(); openedReaderMenu.retired = true; };
+  }, [openedReaderMenu]);
 
   // --- the shell's top band: what it shows of this view, and what its presses do (docs/design/browser-chrome-in-topbar.md)
   const closed = closedCount.value;
@@ -1202,7 +1246,7 @@ export function Main() {
         case "focusPage": focusSurface(info?.wvId); break;
         case "bookmark": await toggleBookmark(); break;
         case "reader": await toggleReader(); break;
-        case "readerSettings": pop("reader", 280); break;
+        case "readerSettings": openReaderSettings(popupAt(anchor, 280, innerWidth)); break;
         case "zoom": case "zoom:reset": changePageZoom("reset"); break;
         case "zoom:out": changePageZoom("out"); break;
         case "zoom:in": changePageZoom("in"); break;
@@ -1383,7 +1427,7 @@ export function Main() {
         {showEngineChip && <Chip class="eng-chip" label={`${shortName(engInfo)}. How Mini browses`} title="How Mini browses" lead={engineList.value.some(engineBusy) || info?.starting ? <Spinner /> : <Icon name="cpu" size={12} />} onClick={(e) => open("engine", e.currentTarget as Element, 280)}>{shortName(engInfo)}</Chip>}
         {agentDriving && !narrow && <Chip tone="agent" size="sm" icon="agent" title="The agent is using this tab">Agent</Chip>}
         {web && zoomed !== 1 && <Chip class="zoom-chip" icon="search" label={`Zoom ${Math.round(zoomed * 100)} percent. Reset zoom`} title="Reset zoom" onClick={() => changePageZoom("reset")}>{Math.round(zoomed * 100)}%</Chip>}
-        {rd?.state === "ready" && <Chip icon="reader" label="Reader settings" onClick={(e) => open("reader", e.currentTarget as Element, 280)}>Reader</Chip>}
+        {rd?.state === "ready" && <Chip icon="reader" label="Reader settings" onClick={(e) => openReaderSettings(anchorBelow(e.currentTarget as Element, 280), true)}>Reader</Chip>}
         {rd && <IconButton icon="reader" label="Leave reader mode" active onClick={() => void toggleReader()} disabled={!web} />}
         {placeStep && web && <IconButton icon="pin" label={placeStep.label} active={placeStep.active} onClick={pressPlace} />}
         <IconButton icon="star" label={bookmarked ? "Edit bookmark" : "Bookmark this page"} active={!!bookmarked} color={bookmarked ? "var(--agent)" : undefined} onClick={() => void toggleBookmark()} disabled={!web} />
@@ -1396,7 +1440,7 @@ export function Main() {
 
       {Object.keys(pendingSwitches.value).map((id) => <EngineProgress key={id} tabId={id} />)}
 
-      {find.open && (
+      {showFind && (
         <div class="find-bar" role="search" data-mini-region="find-bar" data-mini-region-label="Find bar">
           <Icon name="search" size={14} />
           <input ref={findInput} class="find-inp" aria-label="Find in page" placeholder="Find in page" value={find.text}
@@ -1663,10 +1707,22 @@ export function Main() {
       {menu?.kind === "site" && tab && <SitePanel tab={tab} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onEngine={() => setMenu((m) => m && { ...m, kind: "engine" })} />}
       {/* Labs, X-ray: the address field shield's quick view, with Site information for the rest (BRW-20). */}
       {menu?.kind === "cuts" && tab && <CutQuick tab={tab} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onMore={() => setMenu({ kind: "site", x: menu.x, y: menu.y })} />}
-      {menu?.kind === "reader" && (
-        <Popup label="Reader settings" x={menu.x} y={menu.y} width={280} onClose={() => setMenu(null)}>
-          <LazyReaderControls prefs={prefs} typeset={settings.value.labsTypeset} onChange={setPrefs}
-            onRewrite={settings.value.labsRewrite && tab && !tab.private && rd?.state === "ready" ? () => { setMenu(null); openRewrite(tab.id, rd.article, false); } : undefined} onAsk={() => { setMenu(null); const current = tab && activeTab.value?.id === tab.id ? readerFor(tab.id) : undefined; if (current?.state === "ready") ask(`Summarise "${current.article.title}"`, current.article); }} />
+      {menu?.kind === "reader" && openedReaderMenu && currentReaderMenu(openedReaderMenu) && (
+        <Popup label="Reader settings" x={menu.x} y={menu.y} width={280}
+          onClose={() => setMenu((m) => m?.readerSource === openedReaderMenu ? null : m)}>
+          <LazyReaderControls prefs={prefs} typeset={settings.value.labsTypeset}
+            onChange={(p) => { if (currentReaderMenu(openedReaderMenu)) setPrefs(p); }}
+            onRewrite={settings.value.labsRewrite && tab && !tab.private ? () => {
+              if (!currentReaderMenu(openedReaderMenu)) return;
+              setMenu(null);
+              openRewrite(openedReaderMenu.tabId, openedReaderMenu.visit.article, false);
+            } : undefined}
+            onAsk={() => {
+              if (!currentReaderMenu(openedReaderMenu)) return;
+              setMenu(null);
+              const { article } = openedReaderMenu.visit;
+              ask(`Summarise "${article.title}"`, article);
+            }} />
         </Popup>
       )}
       {pointedOut && <LazyDesignPickDialog />}
@@ -1761,6 +1817,7 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
   const [storageOpen, setStorageOpen] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [fillingLogin, setFillingLogin] = useState(false);
+  const [listingLogins, setListingLogins] = useState(false);
   // Only this tab's view id: other tabs' page events must not re-render the panel.
   const wvId = useComputed(() => pages.value[tab.id]?.wvId).value;
   // X-ray (Labs) compares whole loads of the same page for "What your cut changed" (ui/XrayCutSaved.tsx).
@@ -1774,11 +1831,19 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
     if (!native) return;
     let live = true;
     setLoginRead(undefined);
-    mini.vault.list({ site: host }).then((arr) => {
-      if (live) setLoginRead({ host, rows: arr.map(i => ({ id: String(i.id), title: String(i.title ?? i.name ?? host), username: i.username ? String(i.username) : undefined })) });
-    }).catch((e: MiniApiError) => {
-      if (live) setLoginRead({ host, problem: e?.code === "capability_not_granted" ? "Browser can’t access saved logins."
-        : "Couldn’t check saved logins. Reopen Site information to try again." });
+    setListingLogins(false);
+    // Vault asks the person before each list and waits up to 120 s (CR SEC2). Its status is never asked: when the vault is empty
+    // or locked (which lists as empty), nobody is asked and nothing shows. An older host without status just lists.
+    void vaultGlance(mini.vault).then((glance) => {
+      if (!live) return;
+      if (glance !== "listable") { setLoginRead({ host, rows: [] }); return; }
+      setListingLogins(true);
+      return mini.vault.list({ site: host }).then((arr) => {
+        if (live) setLoginRead({ host, rows: arr.map(i => ({ id: String(i.id), title: String(i.title ?? i.name ?? host), username: i.username ? String(i.username) : undefined })) });
+      }).catch((e: MiniApiError) => {
+        if (live) setLoginRead({ host, problem: e?.code === "capability_not_granted" ? "Browser can’t access saved logins."
+          : vaultRefusal(e, "list") ?? "Couldn’t check saved logins. Reopen Site information to try again." });
+      }).finally(() => { if (live) setListingLogins(false); });
     });
     return () => { live = false; };
   }, [host, native]);
@@ -1788,7 +1853,15 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
     if (fillingLogin) return;
     // Vault asks the person to approve each fill and waits for the answer: say so while it does.
     setFillingLogin(true); setMsg(null);
-    try { await mini.vault.fill({ webviewId: wv, itemId: id }); signedInThrough(tab.id, host); mini.ui.toast("Login filled"); onClose(); } catch (e) { setMsg((e as Error).message); setFillingLogin(false); }
+    try {
+      await mini.vault.fill({ webviewId: wv, itemId: id });
+      signedInThrough(tab.id, host);
+      mini.ui.toast("Login filled");
+      onClose();
+    } catch (e) {
+      setMsg(vaultRefusal(e, "fill") ?? ((e as Error)?.message || "Couldn’t fill the login."));
+      setFillingLogin(false);
+    }
   };
   const status = sec === "secure" ? "Connection is secure" : sec === "insecure" ? "Connection is not secure" : sec === "local" ? "Local address on this device" : "Built-in page";
   if (storageOpen) return <AgentStorageView tab={tab} onClose={() => setStorageOpen(false)} />;
@@ -1823,13 +1896,14 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
         </div>
       )}
       {!tab.private && !tab.agent && <LoginSaveNeverRow host={host} />}
-      {/* Saved logins show only when there is one to fill, or a problem to say; an empty list adds nothing. */}
-      {native && (!!logins?.length || (!!read && "problem" in read) || !!msg) && (
+      {/* Saved logins show only while Vault waits for the person's approval, when there is one to fill, or a problem to say; an
+          empty list adds nothing. */}
+      {native && ((listingLogins && !read) || !!logins?.length || (!!read && "problem" in read) || !!msg) && (
         <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-2) 0 var(--sp-15)" }}>
           <div class="sec-title">Saved logins</div>
           {read && "problem" in read && <div role="alert" style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>{read.problem}</div>}
           {logins?.map((l) => <MenuItem key={l.id} icon="key" sub={l.username} disabled={fillingLogin} onClick={() => void fill(l.id)}>{l.title}</MenuItem>)}
-          <div role="status" aria-live="polite">{fillingLogin && <div class="muted" style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: "var(--fs-sm)" }}>Waiting for your approval…</div>}</div>
+          <div role="status" aria-live="polite">{(fillingLogin || (listingLogins && !read)) && <div class="muted" style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: "var(--fs-sm)" }}>{fillingLogin ? VAULT_WAITING : VAULT_LOOKING}</div>}</div>
           {msg && <div style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>{msg}</div>}
         </div>
       )}

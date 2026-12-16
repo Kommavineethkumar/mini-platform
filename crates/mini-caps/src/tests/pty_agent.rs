@@ -314,6 +314,51 @@ async fn bash_with_shell_integration_marks_commands_and_names_them() {
     check_driven("bash", &out, &during, &env);
 }
 
+/// What a bash with integration tells its app about each command it finishes (`pty.command`), and what it keeps out.
+#[tokio::test]
+async fn bash_with_shell_integration_reports_finished_commands_without_the_ones_history_leaves_out() {
+    if !std::path::Path::new("/bin/bash").exists() {
+        return;
+    }
+    let _g = PTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let home = bare_home();
+    let env = FakeEnv::temp();
+    let mgr = PtyManager::new();
+    let home_s = home.path().to_string_lossy().into_owned();
+    let o = opts("/bin/bash", &["-i"], &[("HOME", &home_s), ("HISTFILE", "/dev/null"), ("BASH_SILENCE_DEPRECATION_WARNING", "1")]);
+    let cwd = o.cwd.to_string_lossy().into_owned();
+    let term = TermOptions { shell_integration: true, agent_patterns: vec![] };
+    let id = mgr.spawn_term(o, term, env.clone()).unwrap()["id"].as_str().unwrap().to_string();
+    let commands = |n: usize| {
+        let end = Instant::now() + Duration::from_secs(15);
+        loop {
+            let evs = env.events_of("pty.command");
+            if evs.len() >= n || Instant::now() >= end {
+                return evs;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+
+    read_until(&mgr, &id, "133;A", Duration::from_secs(25)).await;
+    mgr.write(&id, b"echo hi\r".to_vec()).unwrap();
+    commands(1);
+    // A leading space keeps a line out, whatever HISTCONTROL says; the exit code and folder still come.
+    mgr.write(&id, b" echo quiet\r".to_vec()).unwrap();
+    commands(2);
+    mgr.write(&id, b"cd / && false\r".to_vec()).unwrap();
+    let seen = commands(3);
+    mgr.kill(&id).unwrap();
+    env.wait_event("pty.exit", Duration::from_secs(10)).expect("exit");
+
+    let brief: Vec<Value> = seen.iter().map(|e| json!([e.payload["command"], e.payload["exitCode"], e.payload["cwd"]])).collect();
+    assert_eq!(brief, [json!(["echo hi", 0, cwd]), json!([null, 0, cwd]), json!(["cd / && false", 1, cwd])]);
+    for e in &seen {
+        assert_eq!(e.payload["id"], id.as_str());
+        assert_eq!(e.app_id.as_deref(), Some("dev.term"), "sent to the owning app only");
+    }
+}
+
 /// fish 4 and later prints the prompt and command marks itself; the bootstrap adds the command's text.
 #[tokio::test]
 async fn fish_with_shell_integration_names_commands() {

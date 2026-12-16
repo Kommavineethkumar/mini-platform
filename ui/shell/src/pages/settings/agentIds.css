@@ -12,7 +12,7 @@
   mask: radial-gradient(circle, transparent 45%, currentColor 50%);
   transition: background 1s linear;
 }
-.agent-id-badge .who { font-weight: 600; font-size: var(--fs-body); }
+.agent-id-badge .who { font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 .agent-id-badge .where { grid-column: 2; font-size: var(--fs-micro); }
 .agent-id-badge .left { grid-row: 1 / span 2; grid-column: 3; font-size: var(--fs-micro); }
 @media (prefers-reduced-motion: reduce) { .agent-id-badge, .agent-id-badge .ring { transition: none; } }

@@ -339,6 +339,35 @@ it("BRW-02: a question's \"Ask Mini\" row leads with the agent's mark, the foote
   expect(must(calls("toolbar.commit").at(-1)).args).toEqual({ text: words, row: { kind: "ask", title: `Ask Mini: ${words}`, url: "", label: "Ask Mini", enter: true }, alt: false, meta: false });
 });
 
+it("leaves modified arrows to text editing in the hosted address instead of selecting history", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ tabId: "current" }));
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  suggestRows = [
+    { kind: "history", title: "Visible match", url: "https://match.example/", label: "History", enter: true },
+    { kind: "history", title: "Different page", url: "https://other.example/", label: "History" },
+  ];
+  await act(async () => {
+    input.value = "research notes";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await tick();
+  expect(input.getAttribute("aria-activedescendant")).toBe("bb-sug-0");
+  for (const key of ["ArrowUp", "ArrowDown"]) {
+    for (const mods of [{ shiftKey: true }, { altKey: true }, { ctrlKey: true }, { metaKey: true }]) {
+      const e = new KeyboardEvent("keydown", { key, ...mods, bubbles: true, cancelable: true });
+      await act(() => { input.dispatchEvent(e); });
+      expect(e.defaultPrevented).toBe(false);
+      expect(input.getAttribute("aria-activedescendant")).toBe("bb-sug-0");
+    }
+  }
+  await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+  expect(calls("toolbar.commit")).toEqual([
+    { item: "b1", name: "toolbar.commit", args: { text: "research notes", row: null, alt: false, meta: false, tabId: "current" } },
+  ]);
+});
+
 it("commits the latest top-band address once instead of opening a stale suggestion", async () => {
   show({ mode: 1, items: [web] });
   publish("b1");

@@ -15,6 +15,7 @@ import { pageWords, promptView, decideAnswer, decideDismiss, type Decision, type
 import { scanAll, untrustedEnvelope, type InjectionResult } from "./core/injection";
 import { isBlocking, type Prompt } from "./core/prompts";
 import { authHost, hostOf } from "./core/url";
+import { vaultGlance, type VaultStatusReader } from "./core/loginOffer";
 import { agentRefusal } from "./askAgentNo";
 import { assertNotStopped, BlockedByDialog, CALL, mustBeDriving, pickTab, type Call } from "./agentGuard";
 import { holdForPerson, onPromptQueued, promptsOf, settlePrompt } from "./live";
@@ -29,10 +30,29 @@ const ACTS_ON_PAGE = /^browser\.(navigate|click|type|fill|press|select|prompt\.(
 
 const tabOf = (id: string | undefined) => (id ? tabs.value.tabs.find((t) => t.id === id) : undefined);
 
-async function loginsFor(host: string): Promise<Login[]> {
-  const list = (mini as { vault?: { list?: (a: { site: string }) => Promise<any[]> } }).vault?.list;
-  if (!list) return [];
-  try { return (await list.call((mini as any).vault, { site: host.replace(/:\d+$/, "") })).slice(0, 8).map((i) => ({ id: String(i.id), title: String(i.title ?? host), ...(i.username ? { username: String(i.username) } : {}) })); } catch { return []; }
+async function readLogins(host: string): Promise<Login[]> {
+  const vault = (mini as { vault?: VaultStatusReader & { list?: (a: { site: string }) => Promise<any[]> } }).vault;
+  if (!vault?.list) return [];
+  // Vault asks the person before each list and can wait up to 120 s (CR SEC2). Its status is never asked: an empty or locked
+  // vault is not listed, so nobody is asked for nothing.
+  if (await vaultGlance(vault) !== "listable") return [];
+  try { return (await vault.list({ site: host.replace(/:\d+$/, "") })).slice(0, 8).map((i) => ({ id: String(i.id), title: String(i.title ?? host), ...(i.username ? { username: String(i.username) } : {}) })); } catch { return []; }
+}
+
+/**
+ * The saved logins offered with one sign-in prompt, read once per prompt: every agent action on the tab reports its prompts, and
+ * each list would otherwise ask the person again. A declined or unanswered list is kept as none, so it is not asked again either.
+ */
+const loginsByPrompt = new Map<string, Promise<Login[]>>();
+function loginsFor(p: { wvId: string; requestId: string; host: string }): Promise<Login[]> {
+  const key = `${p.wvId} ${p.requestId} ${p.host}`;
+  let read = loginsByPrompt.get(key);
+  if (!read) {
+    read = readLogins(p.host);
+    loginsByPrompt.set(key, read);
+    for (const old of loginsByPrompt.keys()) { if (loginsByPrompt.size <= 16) break; loginsByPrompt.delete(old); }
+  }
+  return read;
 }
 
 /** The tab's pending prompts as the agent sees them. */
@@ -40,7 +60,7 @@ export async function viewsOf(tabId: string): Promise<PromptView[]> {
   const mine = !!tabOf(tabId)?.agent;
   const out: PromptView[] = [];
   for (const p of promptsOf(tabId)) {
-    const v = promptView(p, p.kind === "auth" ? await loginsFor(p.host) : undefined);
+    const v = promptView(p, p.kind === "auth" ? await loginsFor(p) : undefined);
     out.push(mine ? v : { ...v, howTo: "This is the person's own tab, so its prompt is theirs to answer. Ask them with ask_user (waitFor this tab) and carry on when they say they are done." });
   }
   return out;

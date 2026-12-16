@@ -3,7 +3,7 @@
 // pick fills the page through the Vault (`vault.fill`): the login goes into the page, never into the Browser or to the model.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, MenuItem } from "@mini/kit";
-import { LOGIN_FILLED, LOGIN_OFFER_LABEL, loginOfferTitle, type LoginOffer } from "../core/loginOffer";
+import { LOGIN_FILLED, LOGIN_OFFER_LABEL, loginOfferTitle, VAULT_LOOKING, VAULT_WAITING, vaultGlance, vaultRefusal, type LoginOffer } from "../core/loginOffer";
 import { dismissLoginOffer, holdLoginOffer } from "../loginOffer";
 import { signedInThrough } from "../signIns";
 import { mini } from "../mini";
@@ -17,11 +17,9 @@ export function LoginOfferChip({ offer, active, onOpen }: { offer: LoginOffer; a
   );
 }
 
-/** Shown while a Vault list or fill is pending: Vault asks the person to approve each use, and waits for the answer. */
-export const VAULT_WAITING = "Waiting for your approval…";
-
 type Login = { id: string; title: string; username?: string };
-const listAccessErrors = new Set(["capability_not_granted", "capability_not_declared", "denied_by_rule", "request_denied", "request_expired", "forbidden", "unauthenticated", "unsupported_role"]);
+// A list nobody approved in time (`request_expired`) can be asked again; a declined or refused one is not offered again here.
+const listAccessErrors = new Set(["capability_not_granted", "capability_not_declared", "denied_by_rule", "request_denied", "forbidden", "unauthenticated", "unsupported_role"]);
 
 type LoginOfferProps = { offer: LoginOffer; x: number; y: number; onClose(): void };
 
@@ -47,6 +45,13 @@ function LoginOfferReview({ offer, x, y, onClose }: LoginOfferProps) {
     setMsg(null);
     setRetryList(false);
     try {
+      const glance = await vaultGlance(mini.vault);
+      if (glance !== "listable") {
+        if (!active.current) return;
+        setLogins([]);
+        if (glance === "locked") setMsg("Vault is locked. Unlock it in Vault to use a saved login.");
+        return;
+      }
       const arr = await mini.vault.list({ site: offer.host });
       if (active.current) setLogins(arr.map((i) => ({ id: String(i.id), title: String(i.title ?? i.name ?? offer.host), username: i.username ? String(i.username) : undefined })));
     } catch (e) {
@@ -54,7 +59,7 @@ function LoginOfferReview({ offer, x, y, onClose }: LoginOfferProps) {
       const code = e instanceof Error && "code" in e && typeof e.code === "string" ? e.code : "";
       setLogins([]);
       setMsg(code === "capability_not_granted" ? "The Browser may not use your Vault. Allow it in Settings, Apps, Browser."
-        : e instanceof Error && e.message ? e.message : "Couldn't load saved logins from Vault.");
+        : vaultRefusal(e, "list") ?? (e instanceof Error && e.message ? e.message : "Couldn't load saved logins from Vault."));
       setRetryList(!listAccessErrors.has(code));
     } finally { reading.current = false; }
   };
@@ -76,7 +81,7 @@ function LoginOfferReview({ offer, x, y, onClose }: LoginOfferProps) {
       signedInThrough(offer.tabId, offer.host);
       if (active.current) { mini.ui.toast(LOGIN_FILLED); close(); }
     } catch (e) {
-      if (active.current) setMsg((e as Error).message);
+      if (active.current) setMsg(vaultRefusal(e, "fill") ?? ((e as Error)?.message || "Couldn't fill the login."));
     } finally {
       pending.current = false;
       if (active.current) setFilling(false);
@@ -88,7 +93,7 @@ function LoginOfferReview({ offer, x, y, onClose }: LoginOfferProps) {
       <div class="sec-title">Saved logins for {offer.host}</div>
       {/* Vault asks the person before each list and fill, and that can take a while: say so, politely, while either is pending. */}
       <div role="status" aria-live="polite">
-        {(logins === null || filling) && <div class="muted login-offer-note">{filling ? VAULT_WAITING : `Looking in Vault. ${VAULT_WAITING}`}</div>}
+        {(logins === null || filling) && <div class="muted login-offer-note">{filling ? VAULT_WAITING : VAULT_LOOKING}</div>}
       </div>
       {logins?.length === 0 && !msg && <div class="muted login-offer-note">No saved login for {offer.host}.</div>}
       {logins?.map((l) => <MenuItem key={l.id} icon="key" sub={l.username} disabled={filling} onClick={() => void fill(l.id)}>{l.title}</MenuItem>)}

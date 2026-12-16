@@ -270,6 +270,7 @@ Needs the `condense` capability. Shortens text for display only (developer/capab
 <!-- sdk:begin mini.vault -->
 | Member | What it does |
 | --- | --- |
+| `mini.vault.status(): Promise<{ locked: boolean; count: number; }>` | Whether the vault is locked and how many items it holds, nothing about any item. Never asked per use (host 2026-12-16 or later). |
 | `mini.vault.list(opts?: { site?: string; kind?: string; }): Promise<VaultItemMeta[]>` | Metadata only — secrets never reach apps. |
 | `mini.vault.listStatus(opts?: { site?: string; kind?: string; }): Promise<{ items: VaultItemMeta[]; locked: boolean; }>` |  |
 | `mini.vault.create(item: NewVaultItemInput): Promise<VaultItemMeta>` |  |
@@ -427,7 +428,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | --- | --- |
 | `mini.ui.setTitle(title: string, subtitle?: string): void` | Set the pane title and an optional subtitle (for example a count). |
 | `mini.ui.island(state: string, text: string, progress?: number): void` | Dynamic-island content: state is a short word ("working", "done", …). |
-| `mini.ui.toast(text: string, action?: string): void` | Show a toast. With `action`, the toast has a button; a click arrives as `command toast.action`. |
+| `mini.ui.toast(text: string, action?: string, secondAction?: string): void` | Show a toast. With `action`, the toast has a button; a click arrives as `command toast.action` with that label. `secondAction` adds a second button after it, only beside `action` and never with its label; its click arrives the same way with its own label (an older shell shows `action` alone). |
 | `mini.ui.toastError(text: string): void` | A toast for something that did not work ("Couldn't copy the link"): drawn with the failure icon and colour, not the neutral check mark. |
 | `mini.ui.openView(opts: OpenViewOptions): void` | Ask the shell to open a view (of this app, or another installed app). |
 | `mini.ui.close(): void` | Ask the shell to close this view (the one this document is), as the person's Close view would: a sheet another app opened, done once the person saved or cancelled. Only this app's own view; the shell decides (a view not on screen is left open). An older shell ignores it, so keep a way for the person to move on. |
@@ -503,7 +504,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `openedAt?` | `number` | Milliseconds. Day places entries on its time spine. |
 | `lastActiveAt?` | `number` | Milliseconds; the Day layout places entries on its time spine. |
 | `snoozedUntil?` | `number` | Hidden until then; Day's "Later" section. |
-| `state?` | `{ active?: boolean; loading?: boolean; audible?: boolean; agent?: boolean; unread?: boolean; badge?: number \| string; }` | Active, loading, audible, agent, unread, badge. |
+| `state?` | `{ active?: boolean; loading?: boolean; audible?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number \| string; }` | Active, loading, audible, agent, unread, asks, badge. |
 | `thumbnail?` | `string` | `data:` URL ≤ 64 KB (Stacks piles). |
 | `spark?` | `{ values: number[]; max?: number; tint?: "accent" \| "ok" \| "warn" \| "danger"; label?: string; }` | A live mini-chart on the row: 2 to 60 numbers (not negative); the top of the box is `max` (default the largest). |
 | `order?` | `number` | Publish a stable order on tab rows to keep them in app order as focus moves. When the automatic Thread lens selects Tabs, Mini gives the focused app a compact sidebar with a Workspace toggle. An explicit lens choice takes precedence. |

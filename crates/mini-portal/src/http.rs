@@ -2650,6 +2650,7 @@ async fn change_rollout_stage(
 struct PendingQ {
     org: Option<String>,
     scope: Option<String>,
+    project: Option<String>,
 }
 
 async fn pending_listings(
@@ -2661,7 +2662,8 @@ async fn pending_listings(
         tx,
         u,
         q.org.as_deref(),
-        q.scope.as_deref()
+        q.scope.as_deref(),
+        q.project.as_deref()
     ))
 }
 

@@ -1,0 +1,221 @@
+// @vitest-environment happy-dom
+// The recap: what a session came to, folded under the board, with one action that copies it as text.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { boardOf, recapDay, recapOf, recapText, voteId, type Card, type Entry, type Item } from "../src/model";
+
+const fx = vi.hoisted(() => ({ room: undefined as unknown }));
+vi.mock("@mini/sdk", async (original) => {
+  const sdk = await original<typeof import("@mini/sdk")>();
+  return {
+    ...sdk,
+    mini: {
+      collab: { scope: () => ({ kind: "personal", key: "k", label: { workspace: "k" } }), onScope: () => () => {}, room: async () => fx.room },
+      settings: {}, on: () => () => {}, ui: { setTitle: () => {} },
+    },
+    liveSession: () => ({
+      snapshot: () => null, subscribe: () => () => {}, close() {}, lookAt: vi.fn(), spotlight: vi.fn(async () => ({ ok: true })), start: vi.fn(async () => ({ ok: true })),
+    }),
+  };
+});
+const { Session } = await import("../src/Session");
+
+const rico = { id: "u1", name: "Rico" };
+const nova = { id: "u2", name: "Nova" };
+const amy = { id: "u3", name: "Amy" };
+const T0 = 1_700_000_000_000;
+const card = (id: string, o: Partial<Card> = {}): Entry<Item> => ({ id, value: { t: "card", text: `Card ${id}`, lane: "ideas", by: rico, at: T0, ...o } });
+const vote = (c: string, by = rico): Entry<Item> => ({ id: voteId(c, by.id), value: { t: "vote", card: c, by, at: T0 } });
+
+const sample = (): Entry<Item>[] => [
+  card("a", { text: "Team offsite\nin Lisbon" }),
+  card("b", { text: "Hack week", by: nova, at: T0 + 1 }),
+  card("c", { text: "Customer day", lane: "shortlist", at: T0 + 2 }),
+  card("d", { text: "Quiet Fridays", at: T0 + 3 }),
+  vote("b", rico), vote("b", nova), vote("b", amy), vote("a", rico), vote("c", nova), vote("c", amy),
+];
+
+describe("recapOf", () => {
+  it("counts the cards in each lane and names the cards with the most votes, most first", () => {
+    const r = recapOf(boardOf(sample(), "brainstorm", "u1"));
+    expect(r.lanes).toEqual([
+      { id: "ideas", title: "Ideas", cards: 3 },
+      { id: "shortlist", title: "Shortlist", cards: 1 },
+      { id: "decided", title: "Decided", cards: 0 },
+    ]);
+    expect(r.top).toEqual([
+      { id: "b", text: "Hack week", lane: "Ideas", votes: 3 },
+      { id: "c", text: "Customer day", lane: "Shortlist", votes: 2 },
+      { id: "a", text: "Team offsite in Lisbon", lane: "Ideas", votes: 1 },
+    ]);
+    expect(r.cards).toBe(4);
+    expect(r.votes).toBe(6);
+  });
+
+  it("leaves out cards without a vote, and breaks a tie by the card written first", () => {
+    const r = recapOf(boardOf([card("x", { at: T0 + 5 }), card("y", { at: T0 + 1 }), card("z"), vote("x"), vote("y")], "brainstorm", "u1"), 5);
+    expect(r.top.map((c) => c.id)).toEqual(["y", "x"]);
+    expect(recapOf(boardOf([card("x")], "brainstorm", "u1")).top).toEqual([]);
+  });
+
+  it("is the same whatever order the board is drawn in", () => {
+    expect(recapOf(boardOf(sample(), "brainstorm", "u1", true))).toEqual(recapOf(boardOf(sample(), "brainstorm", "u1")));
+  });
+});
+
+describe("recapText", () => {
+  it("writes a clean Markdown outline: title, kind, day, then each lane with its cards and votes", () => {
+    const text = recapText("Offsite ideas", "brainstorm", boardOf(sample(), "brainstorm", "u1"), "16 December 2026");
+    expect(text).toBe([
+      "# Offsite ideas", "", "Brainstorm · 16 December 2026 · 4 cards · 6 votes", "",
+      "## Ideas", "", "- Hack week (3 votes)", "- Team offsite in Lisbon (1 vote)", "- Quiet Fridays", "",
+      "## Shortlist", "", "- Customer day (2 votes)", "",
+      "## Decided", "", "No cards.", "",
+    ].join("\n"));
+    expect(text).not.toContain("!");
+    expect(text).not.toContain("Rico");
+  });
+
+  it("still reads well for an empty board", () => {
+    const text = recapText("Standup", "meeting", boardOf([], "meeting", "u1"), "");
+    expect(text.split("\n").slice(0, 3)).toEqual(["# Standup", "", "Meeting · No cards"]);
+  });
+
+  it("says the day in words", () => {
+    expect(recapDay(Date.UTC(2026, 11, 16, 12), "en-GB")).toBe("16 December 2026");
+  });
+});
+
+// ---------------------------------------------------------------- on screen
+
+function fakeRoom(entries: Entry<Item>[], readOnly = false) {
+  return {
+    scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: rico },
+    status: "live", readOnly,
+    capabilities: { canArrange: !readOnly, canRead: true },
+    entries: () => [...entries], arrangement: () => ({}), presence: () => [], setPresence: vi.fn(), arrange: async () => {},
+    subscribe: () => () => {}, get: (id: string) => entries.find((e) => e.id === id), close: vi.fn(),
+    patch: vi.fn(async () => {}), batch: vi.fn(async () => {}), update: vi.fn(async () => {}),
+  };
+}
+
+let root: HTMLDivElement;
+let nav: PropertyDescriptor | undefined;
+beforeEach(() => { root = document.body.appendChild(document.createElement("div")); nav = Object.getOwnPropertyDescriptor(navigator, "clipboard"); });
+afterEach(async () => {
+  await act(() => render(null, root));
+  root.remove();
+  if (nav) Object.defineProperty(navigator, "clipboard", nav); else Reflect.deleteProperty(navigator, "clipboard");
+  vi.useRealTimers();
+});
+
+async function open(entries: Entry<Item>[], readOnly = false) {
+  const room = fakeRoom(entries, readOnly);
+  fx.room = room;
+  await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm", starts: Date.UTC(2026, 11, 16, 9), ends: Date.UTC(2026, 11, 16, 10) }} onBack={() => {}} />, root); });
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  return room;
+}
+const recap = () => root.querySelector<HTMLElement>('section.recap[aria-label="Recap"]');
+const toggle = () => recap()?.querySelector<HTMLButtonElement>(".recap-toggle") ?? null;
+const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === name);
+const click = (el: Element | null | undefined) => act(() => { expect(el).toBeTruthy(); (el as HTMLElement).click(); });
+
+describe("the recap under the board", () => {
+  it("is folded by default, adds nothing to the header, and opens to cards per lane, the top cards and the total", async () => {
+    await open(sample());
+    expect(root.querySelector("header.bar")?.textContent).not.toContain("Recap");
+    expect(toggle()?.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle()?.textContent).toBe("Recap4 cards · 6 votes");
+    expect(recap()?.querySelector(".recap-body")).toBeNull();
+    expect(button("Copy as text")).toBeUndefined();
+
+    await click(toggle());
+    expect(toggle()?.getAttribute("aria-expanded")).toBe("true");
+    const body = recap()?.querySelector(".recap-body") as HTMLElement;
+    expect([...body.querySelectorAll(".recap-lanes li")].map((l) => l.textContent)).toEqual(["Ideas3 cards", "Shortlist1 card", "DecidedNo cards"]);
+    expect([...body.querySelectorAll(".recap-top li")].map((l) => l.textContent)).toEqual([
+      "Hack weekIdeas · 3 votes", "Customer dayShortlist · 2 votes", "Team offsite in LisbonIdeas · 1 vote",
+    ]);
+    expect(body.textContent).toContain("6 votes in all");
+    expect(body.textContent).not.toContain("!");
+
+    await click(toggle());
+    expect(recap()?.querySelector(".recap-body")).toBeNull();
+  });
+
+  it("is not there on an empty board", async () => {
+    await open([]);
+    expect(recap()).toBeNull();
+  });
+
+  it("says when nothing has a vote yet", async () => {
+    await open([card("a")]);
+    await click(toggle());
+    expect(recap()?.textContent).toContain("No votes yet.");
+  });
+
+  it("copies the outline as text, says Copied on the button for a moment, then goes quiet", async () => {
+    const writeText = vi.fn(async (_t: string) => {});
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    const room = await open(sample());
+    await click(toggle());
+    vi.useFakeTimers();
+    await act(async () => { button("Copy as text")?.click(); await Promise.resolve(); await Promise.resolve(); });
+    expect(writeText).toHaveBeenCalledOnce();
+    const [written] = writeText.mock.calls;
+    if (!written) throw new Error("Missing recap clipboard write");
+    const [text] = written;
+    expect(text.startsWith("# Offsite ideas\n\nBrainstorm · ")).toBe(true);
+    expect(text).toContain("2026");
+    expect(text).toContain("## Ideas\n\n- Hack week (3 votes)\n- Team offsite in Lisbon (1 vote)\n- Quiet Fridays");
+    // The button itself says it, and one polite status line tells a screen reader once.
+    expect(button("Copied")).toBeTruthy();
+    expect(button("Copy as text")).toBeUndefined();
+    const said = recap()?.querySelector('[role="status"]');
+    expect(said?.textContent).toBe("Copied");
+    expect(said?.classList.contains("sr-only")).toBe(true);
+    expect(root.querySelectorAll('.recap [role="status"]')).toHaveLength(1);
+    // The confirmation stays by the button: no banner at the top.
+    expect(root.querySelector(".creative-notice")).toBeNull();
+    await act(() => { vi.advanceTimersByTime(1500); });
+    expect(said?.textContent).toBe("");
+    expect(button("Copy as text")).toBeTruthy();
+    expect(room.update).not.toHaveBeenCalled();
+    expect(room.patch).not.toHaveBeenCalled();
+    expect(room.batch).not.toHaveBeenCalled();
+  });
+
+  it("says plainly when the clipboard is refused, and selects the recap for the person", async () => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: vi.fn(async () => { throw new Error("no"); }) } });
+    const exec = Object.getOwnPropertyDescriptor(document, "execCommand");
+    Object.defineProperty(document, "execCommand", { configurable: true, value: () => false });
+    try {
+      await open(sample());
+      await click(toggle());
+      await act(async () => { button("Copy as text")?.click(); await Promise.resolve(); await Promise.resolve(); });
+      const said = recap()?.querySelector('[role="status"]');
+      expect(said?.textContent).toBe("Could not copy. Select the text instead.");
+      expect(said?.classList.contains("sr-only")).toBe(false);
+      expect(button("Copy as text")).toBeTruthy();
+      expect(window.getSelection()?.toString()).toContain("Hack week");
+    } finally {
+      if (exec) Object.defineProperty(document, "execCommand", exec); else Reflect.deleteProperty(document, "execCommand");
+      window.getSelection()?.removeAllRanges();
+    }
+  });
+
+  it("works for someone who can only look", async () => {
+    const writeText = vi.fn(async (_t: string) => {});
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    const room = await open(sample(), true);
+    expect(root.querySelector(".lane-add")).toBeNull();
+    await click(toggle());
+    expect(recap()?.querySelectorAll(".recap-top li")).toHaveLength(3);
+    await act(async () => { button("Copy as text")?.click(); await Promise.resolve(); await Promise.resolve(); });
+    expect(writeText).toHaveBeenCalledOnce();
+    expect(recap()?.querySelector('[role="status"]')?.textContent).toBe("Copied");
+    expect(room.update).not.toHaveBeenCalled();
+  });
+});

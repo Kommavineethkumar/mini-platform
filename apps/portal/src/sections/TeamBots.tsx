@@ -143,7 +143,7 @@ export function BotCard({ bot, scope, access, onAdd, onEdit, onDelete }: { bot: 
       <div style={{ flex: 1 }} />
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <span class="muted" style={{ fontSize: textPx(11.5), flex: 1, minWidth: 0 }}>{bot.createdByUser?.name ? `By ${bot.createdByUser.name} · ` : ""}{fmtTime(bot.updatedAt)}</span>
-        <Button icon="plus" disabled={busy} label={`Add ${bot.name} to my agent`} onClick={add}>Add to My Agent</Button>
+        <Button icon="plus" disabled={busy} label={`Add ${bot.name} to my agent`} onClick={add}>Add to my agent</Button>
       </div>
       {added !== null && (
         <div role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>

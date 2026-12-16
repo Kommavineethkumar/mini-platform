@@ -343,9 +343,18 @@ export function normalizeEngines(body: unknown): EngineInfo[] {
 }
 
 /**
- * The host lists only engine packs that are installed. A pack that the catalog offers but is not installed yet
- * (`dev.mini.engine.chromium`) is added as a row with `installed: false`, so the first-run choice and Settings can offer it:
- * picking it installs the pack, then downloads the engine. The family comes from the id (`dev.mini.engine.<family>`).
+ * True when the host's own list already has a row (`installed: false`, with `downloadBytes`) for each engine pack the
+ * catalog offers (`catalogPacks: true`, EUX7). The shell then uses the host's rows and does not merge the catalog in.
+ */
+export function hostListsCatalogEngines(body: unknown): boolean {
+  return !!body && typeof body === "object" && !Array.isArray(body) && (body as { catalogPacks?: unknown }).catalogPacks === true;
+}
+
+/**
+ * Only for an older host, which lists only the engine packs that are installed (see `hostListsCatalogEngines`). A pack that
+ * the catalog offers but is not installed yet (`dev.mini.engine.chromium`) is added as a row with `installed: false`, so the
+ * first-run choice and Settings can offer it: picking it installs the pack, then downloads the engine. The family comes from
+ * the id (`dev.mini.engine.<family>`); the size is not known, so it shows as an estimate until the pack is installed.
  */
 export function mergeCatalogEngines(list: EngineInfo[], catalog: unknown): EngineInfo[] {
   if (!Array.isArray(catalog)) return list;
@@ -953,7 +962,9 @@ export const api = {
 
   // browser engines (CONTRACT § 3.6)
   engines: async () => {
-    const list = normalizeEngines(await req<unknown>("GET", "/api/v1/engines"));
+    const body = await req<unknown>("GET", "/api/v1/engines");
+    const list = normalizeEngines(body);
+    if (hostListsCatalogEngines(body)) return list;
     const catalog = await req<unknown>("GET", `/api/v1/catalog${q({ context: "current" })}`).catch(() => []);
     return mergeCatalogEngines(list, catalog);
   },

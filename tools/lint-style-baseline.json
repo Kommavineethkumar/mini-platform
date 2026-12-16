@@ -155,7 +155,7 @@
       "spacing": 1
     },
     "apps/dashboard/src/styles.css": {
-      "color": 8,
+      "color": 6,
       "fontSize": 37,
       "radius": 9,
       "spacing": 21,

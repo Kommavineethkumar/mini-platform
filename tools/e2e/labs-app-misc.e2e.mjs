@@ -386,14 +386,14 @@ async function appLabs(s) {
     await f.getByLabel("Actual activity").fill("Wrote the labs plan");
     await f.getByRole("button", { name: "Save close-out" }).click();
     await f.getByText("completed", { exact: false }).first().waitFor();
-    await f.getByRole("button", { name: "7-Day Patterns" }).click();
+    await f.getByRole("button", { name: "7-day patterns" }).click();
     const closed = f.locator("dl[aria-label='This week'] .kpi").filter({ has: f.locator("dt", { hasText: /^Closed hours$/ }) }).locator("dd");
     await closed.waitFor();
     assert.equal(await f.locator(".cw").count(), 0, "sentences are shown with the lab off");
     const closedHours = await seen(closed);
     await flip("capitalwords", true);
     f = await openApp("dev.mini.capital", "Capital");
-    await f.getByRole("button", { name: "7-Day Patterns" }).click();
+    await f.getByRole("button", { name: "7-day patterns" }).click();
     await f.getByRole("heading", { name: "In plain sentences" }).waitFor();
     const sentence = f.locator(".cw-s[data-sentence=closed]");
     await sentence.waitFor();
@@ -410,7 +410,7 @@ async function appLabs(s) {
     await snap("capitalwords-on");
     await flip("capitalwords", false);
     f = await openApp("dev.mini.capital", "Capital");
-    await f.getByRole("button", { name: "7-Day Patterns" }).click();
+    await f.getByRole("button", { name: "7-day patterns" }).click();
     await f.locator("dl[aria-label='This week']").waitFor();
     assert.equal(await f.locator(".cw").count(), 0, "the sentences stayed after the lab was turned off");
   });

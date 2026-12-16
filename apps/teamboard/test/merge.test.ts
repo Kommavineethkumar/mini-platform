@@ -131,6 +131,7 @@ it("keeps proposal picks on a failed refresh but requires a new comparison befor
     await vi.waitFor(() => expect(button("Apply compared edits").disabled).toBe(false));
     await act(() => button("Refresh proposals").click());
     await vi.waitFor(() => expect(root.textContent).toContain("Proposals temporarily unavailable"));
+    expect(root.textContent).not.toContain("A selected proposal is no longer listed.");
     expect(selectors().map(select => select.value)).toEqual(["p1", "p2"]);
     expect(button("Compare").disabled).toBe(true);
     expect(button("Apply compared edits").disabled).toBe(true);
@@ -152,9 +153,79 @@ it("keeps proposal picks on a failed refresh but requires a new comparison befor
     expect(tools.apply).not.toHaveBeenCalled();
     await act(() => button("Refresh proposals").click());
     await vi.waitFor(() => expect(root.textContent).toContain("Proposal access changed"));
+    expect(root.textContent).not.toContain("A selected proposal is no longer listed.");
     expect(selectors().map(select => select.value)).toEqual(["", ""]);
     expect(selectors()[0]?.options).toHaveLength(1);
   } finally { await act(() => render(null, root)); root.remove(); context.mockRestore(); }
+});
+
+it.each([
+  { role: "editor", writable: true },
+  { role: "read-only reviewer", writable: false },
+])("explains when a selected proposal is no longer listed for the $role", async ({ writable }) => {
+  const first = { id: "first", createdBy: { id: "first-author", name: "First" }, createdAt: 1 };
+  const selected = { id: "selected", createdBy: { id: "second-author", name: "Second" }, createdAt: 2 };
+  const replacement = { ...selected, id: "replacement", createdAt: 3 };
+  const comparison = {
+    taskId: "task", left: first, right: selected, mergeRevision: "a".repeat(64),
+    safePatch: { notes: "Older proposal notes" }, conflicts: [],
+  };
+  const latest = { proposals: writable ? [first, replacement] : [], applyReceipts: true };
+  let release!: () => void;
+  const held = new Promise<typeof latest>(resolve => { release = () => resolve(latest); });
+  const tools = {
+    list: vi.fn().mockResolvedValueOnce({ proposals: [first, selected], applyReceipts: true }).mockReturnValueOnce(held),
+    preview: vi.fn().mockResolvedValueOnce(comparison)
+      .mockResolvedValueOnce({ ...comparison, right: replacement, mergeRevision: "b".repeat(64), safePatch: { notes: "Replacement proposal notes" } }),
+    apply: vi.fn(), receipt: vi.fn(), current: vi.fn(),
+  } satisfies ProposalTools;
+  const context = vi.spyOn(mini, "context", "get").mockReturnValue({
+    account: "acct", org: "org", workspace: "acct/workspace", project: "project",
+  });
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = (name: string) => must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name), name);
+  const select = (i: number, id: string) => act(() => {
+    const el = must(root.querySelectorAll("select")[i], "proposal selector");
+    el.value = id;
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const feedback = () => root.querySelector('[role="status"]')?.textContent;
+  try {
+    await act(() => render(h(TaskProposals, { id: "task", actor: writable ? "editor" : "reader", tools, writable,
+      receiptStore: null, onClose() {}, onApplied() {} }), root));
+    await vi.waitFor(() => expect(root.querySelector('option[value="selected"]')).not.toBeNull());
+    expect(feedback()).toBeUndefined();
+    await select(0, first.id);
+    await select(1, selected.id);
+    await act(() => button("Compare").click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Older proposal notes"));
+    await act(() => button("Refresh proposals").click());
+    expect(feedback()).toBeUndefined();
+    expect(root.querySelector('option[value="selected"]')).not.toBeNull();
+    expect(button("Compare").disabled).toBe(true);
+    await act(async () => { release(); await held; });
+    await vi.waitFor(() => expect(root.querySelector('option[value="selected"]')).toBeNull());
+    const afterRefresh = feedback();
+    expect([...root.querySelectorAll("select")].map(el => el.value)).toEqual(writable ? [first.id, ""] : ["", ""]);
+    expect(root.textContent).not.toContain("Older proposal notes");
+    expect(button("Compare").disabled).toBe(true);
+    expect(tools.preview.mock.calls).toEqual([["task", first.id, selected.id]]);
+    if (writable) {
+      await select(1, replacement.id);
+      expect(feedback()).toBeUndefined();
+      await act(() => button("Compare").click());
+      await vi.waitFor(() => expect(root.textContent).toContain("Replacement proposal notes"));
+      expect(tools.preview.mock.calls).toEqual([["task", first.id, selected.id], ["task", first.id, replacement.id]]);
+    } else {
+      expect(root.textContent).toContain("No current proposals for this task.");
+      expect(root.textContent).not.toContain("Apply compared edits");
+    }
+    expect(tools.list.mock.calls).toEqual([["task"], ["task"]]);
+    expect(tools.apply).not.toHaveBeenCalled();
+    expect(tools.receipt).not.toHaveBeenCalled();
+    expect(tools.current).not.toHaveBeenCalled();
+    expect(afterRefresh).toBe(writable ? "A selected proposal is no longer listed." : "Neither selected proposal is still listed.");
+  } finally { release(); await act(() => render(null, root)); root.remove(); context.mockRestore(); }
 });
 
 it.each(["same", "changed", "failed"] as const)("keeps unsent choices on a directly repeated Compare only when the proof is %s", async mode => {

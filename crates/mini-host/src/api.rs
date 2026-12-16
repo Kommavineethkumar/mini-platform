@@ -2791,6 +2791,13 @@ async fn put_core_settings(State(s): State<S>, c: Caller, engines: Option<axum::
         if k == crate::background::ISLAND_SETTING {
             crate::background::validate_island(v)?;
         }
+        // The palette's quicklinks (PARITY § 5.12, P5): web or mail links only, a bounded list, flat or nested under `palette`.
+        if k == crate::quicklinks::SETTING {
+            crate::quicklinks::validate(v)?;
+        }
+        if k == "palette" {
+            crate::quicklinks::validate_parent(v)?;
+        }
         // Settings pages save the whole object they read, so an unchanged `true` is not a new request to turn it on.
         if k == crate::engines::devmode::SETTING && !(v.as_bool() == Some(true) && crate::engines::devmode::setting_on(&s)) {
             crate::engines::devmode::validate_setting(&s, v)?;

@@ -3,7 +3,7 @@
 // which leaves nothing behind, and no flight at all when motion is reduced, off, or nobody has used the window yet.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyMotion } from "@mini/kit";
-import { RESEAT_OPACITY, SHIFT_MAX, arrivePane, attachPane, landPane, measurePanes, reseatPanes, setPaneMotionTouched, settlePane, shiftFrom, shiftPanes } from "./paneSettle";
+import { RESEAT_OPACITY, SHIFT_MAX, SWIPE_OPACITY, SWIPE_SHIFT, arrivePane, attachPane, landPane, measurePanes, reseatPanes, setPaneMotionTouched, settlePane, shiftFrom, shiftPanes, swipeInPane } from "./paneSettle";
 import { setFrameFollower } from "./layer/placeNow";
 
 let stage: HTMLElement;
@@ -177,5 +177,58 @@ describe("the Agent side column's glide (sideGlide.ts)", () => {
     expect(stage.style.transition).toBe("");
     document.body.appendChild(stage);
     shell.remove();
+  });
+});
+
+describe("a swipe or an arrow step (swipeInPane)", () => {
+  const startsOf = (el: HTMLElement) => {
+    const starts: string[] = [];
+    Object.defineProperty(el, "offsetWidth", { configurable: true, get: () => { starts.push(`${el.style.transform}|${el.style.opacity}`); return 400; } });
+    return starts;
+  };
+  it("brings the next pane in from the right and the previous from the left, already half there, on the short page-turn timing", () => {
+    const a = pane("a");
+    const sa = startsOf(a);
+    expect(swipeInPane(a, "next")).toBe(true);
+    expect(sa).toContain(`translate(${SWIPE_SHIFT}px, 0px)|${SWIPE_OPACITY}`);
+    expect(a.style.transition).toContain("--dur-slow");
+    expect(a.style.transition).toContain("var(--ease,");
+    expect(a.style.transition).not.toContain("--dur-settle");
+    expect(followed[0]).toBeGreaterThanOrEqual(240);
+    expect(followed[0]).toBeLessThan(400);
+    const b = pane("b");
+    const sb = startsOf(b);
+    expect(swipeInPane(b, "prev")).toBe(true);
+    expect(sb).toContain(`translate(-${SWIPE_SHIFT}px, 0px)|${SWIPE_OPACITY}`);
+  });
+  it("mirrors right to left", () => {
+    const a = pane("a");
+    a.style.direction = "rtl";
+    const sa = startsOf(a);
+    expect(swipeInPane(a, "next")).toBe(true);
+    expect(sa).toContain(`translate(-${SWIPE_SHIFT}px, 0px)|${SWIPE_OPACITY}`);
+  });
+  it("a quick second step lands the first flight before it starts, and nothing is left when it lands", () => {
+    const a = pane("a");
+    swipeInPane(a, "next");
+    const starts = startsOf(a);
+    swipeInPane(a, "prev");
+    expect(starts[0]).toBe(`translate(-${SWIPE_SHIFT}px, 0px)|${SWIPE_OPACITY}`);
+    end(a);
+    expect(a.getAttribute("style") ?? "").toBe("");
+  });
+  it("switches at once under reduced motion, with motion off, before the window was used, and for the slide-over", () => {
+    const a = pane("a");
+    applyMotion("reduced");
+    expect(swipeInPane(a, "next")).toBe(false);
+    applyMotion("off");
+    expect(swipeInPane(a, "next")).toBe(false);
+    applyMotion("full");
+    setPaneMotionTouched(false);
+    expect(swipeInPane(a, "next")).toBe(false);
+    setPaneMotionTouched(true);
+    a.setAttribute("data-slide-over", "shut");
+    expect(swipeInPane(a, "next")).toBe(false);
+    expect(a.getAttribute("style") ?? "").toBe("");
   });
 });

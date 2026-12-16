@@ -1,7 +1,10 @@
-// Headless actions. The widget's: the only thing read is the vault's own `list` (no side effects), and its answer is reduced
-// to "locked or not" and "how many" at once, so nothing about an item leaves this function. Saving one login (the Browser's
-// "Save login" offer): the input is checked and handed to the vault's own `saveLogin`, which the host asks the person about
-// and which keeps one login per site and sign-in name. The password is never logged, kept or sent back.
+// Headless action for the Vault widget. It reads the vault's own `status` (no side effects, never asked per use): whether
+// the vault is locked and how many items it holds, and nothing about any item. A host older than `status` answers that
+// the op does not exist; then the widget reads `list` as before and reduces it to the same two facts at once, so nothing
+// about an item leaves this function either way.
+// Saving one login (the Browser's "Save login" offer): the input is checked and handed to the vault's own `saveLogin`, which
+// the host asks the person about and which keeps one login per site and sign-in name. The password is never logged, kept
+// or sent back.
 import { defineWorker } from "@mini/sdk/worker";
 import { vaultGlance, type VaultGlanceData } from "./widgets";
 
@@ -28,9 +31,22 @@ function loginToSave(input: unknown): { site: string; username: string; password
   return { site, username, password: i.password };
 }
 
+/** An older host has no `status` op and says so with `not_found` ("vault has no operation status."). */
+function noStatusOp(e: unknown): boolean {
+  const err = e as { code?: unknown; message?: unknown } | null;
+  return err?.code === "not_found" || (typeof err?.message === "string" && err.message.includes("no operation status"));
+}
+
 export default defineWorker<VaultActions>({
   async "vault.widget.status.v1"(_input, ctx) {
-    return vaultGlance(await ctx.cap("vault", "list", {}), Date.now());
+    let answer: unknown;
+    try {
+      answer = await ctx.cap("vault", "status", {});
+    } catch (e) {
+      if (!noStatusOp(e)) throw e;
+      answer = await ctx.cap("vault", "list", {});
+    }
+    return vaultGlance(answer, Date.now());
   },
   async "vault.login.save.v1"(input, ctx) {
     const login = loginToSave(input);

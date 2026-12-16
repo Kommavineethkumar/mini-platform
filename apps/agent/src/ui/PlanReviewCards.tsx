@@ -222,7 +222,7 @@ const SEVERITY: Record<Severity, { label: string; plural: string; kind: PillKind
 };
 const VERDICT: Record<ReviewReport["verdict"], { label: string; kind: PillKind }> = {
   approve: { label: "Approved", kind: "ok" },
-  changes_requested: { label: "Changes Requested", kind: "danger" },
+  changes_requested: { label: "Changes requested", kind: "danger" },
   comment: { label: "Comment", kind: "neutral" },
 };
 

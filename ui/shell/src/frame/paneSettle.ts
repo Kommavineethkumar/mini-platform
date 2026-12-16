@@ -15,11 +15,14 @@ import { motionLevel } from "@mini/kit";
 import { followFrameLayer } from "./layer/placeNow";
 
 /** Where a flight starts, relative to the pane at rest. */
-export interface PaneFrom { dx?: number; dy?: number; rotate?: number; scale?: number; opacity?: number; /** Above its neighbours on the way (a dropped pane). */ raise?: boolean }
+export interface PaneFrom { dx?: number; dy?: number; rotate?: number; scale?: number; opacity?: number; /** Above its neighbours on the way (a dropped pane). */ raise?: boolean; /** The short page-turn timing (`--dur-slow`, `--ease`) of a swipe step instead of the slow settle. */ quick?: boolean }
 export interface PaneBox { x: number; y: number; w: number; h: number }
 
 const FALLBACK_MS = 320;
 const TRANSITION = "transform var(--dur-settle, 320ms) var(--ease-settle, cubic-bezier(.22,1,.36,1)), opacity var(--dur-settle, 320ms) var(--ease-settle, cubic-bezier(.22,1,.36,1))";
+/** A step by swipe or arrow is a page turn, not a sit-down: shorter, on the kit's standard ease. */
+const QUICK_FALLBACK_MS = 240;
+const QUICK_TRANSITION = "transform var(--dur-slow, 240ms) var(--ease, cubic-bezier(.2,.8,.2,1)), opacity var(--dur-slow, 240ms) var(--ease, cubic-bezier(.2,.8,.2,1))";
 /** At rest, but still a transform: the frame layer keeps following the pane's matrix until the flight is cleared. */
 const REST = "translate(0px, 0px)";
 /** How much of the way a pane moved by a rearrangement travels, and the most it travels (px): a hint of where it came from, not the trip. */
@@ -45,13 +48,13 @@ export function paneMotionOn(): boolean {
   return touched && typeof document !== "undefined" && document.visibilityState !== "hidden" && motionLevel() === "full";
 }
 
-function tokenMs(el: HTMLElement): number {
+function tokenMs(el: HTMLElement, name = "--dur-settle", fallback = FALLBACK_MS): number {
   let raw = "";
-  try { raw = getComputedStyle(el).getPropertyValue("--dur-settle").trim(); } catch { raw = ""; }
+  try { raw = getComputedStyle(el).getPropertyValue(name).trim(); } catch { raw = ""; }
   const m = /^([\d.]+)(ms|s)$/.exec(raw);
-  if (!m) return FALLBACK_MS;
+  if (!m) return fallback;
   const n = Number(m[1]) * (m[2] === "s" ? 1000 : 1);
-  return Number.isFinite(n) ? n : FALLBACK_MS;
+  return Number.isFinite(n) ? n : fallback;
 }
 function tokenScale(el: HTMLElement): number {
   let raw = "";
@@ -76,17 +79,17 @@ export function settlePane(el: HTMLElement, from: PaneFrom): boolean {
   if (!moves && opacity >= 1) return false;
   landPane(el);
   // A native page can follow a pane's place but not its turn, size or opacity.
-  if (holdsNativePage(el)) return slidePane(el, dx, dy, from.raise);
-  return flyPane(el, dx, dy, rotate, scale, opacity, from.raise);
+  if (holdsNativePage(el)) return slidePane(el, dx, dy, from.raise, from.quick);
+  return flyPane(el, dx, dy, rotate, scale, opacity, from.raise, from.quick);
 }
 
 /** A flight by translation alone, for a pane whose page can only be moved. */
-function slidePane(el: HTMLElement, dx: number, dy: number, raise?: boolean): boolean {
+function slidePane(el: HTMLElement, dx: number, dy: number, raise?: boolean, quick?: boolean): boolean {
   if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return false;
-  return flyPane(el, dx, dy, 0, 1, 1, raise);
+  return flyPane(el, dx, dy, 0, 1, 1, raise, quick);
 }
 
-function flyPane(el: HTMLElement, dx: number, dy: number, rotate: number, scale: number, opacity: number, raise?: boolean): boolean {
+function flyPane(el: HTMLElement, dx: number, dy: number, rotate: number, scale: number, opacity: number, raise?: boolean, quick?: boolean): boolean {
   const from = { raise };
   const st = el.style;
   st.transition = "none";
@@ -94,7 +97,7 @@ function flyPane(el: HTMLElement, dx: number, dy: number, rotate: number, scale:
   if (opacity < 1) st.opacity = String(opacity);
   if (from.raise) st.zIndex = "50";
   void el.offsetWidth; // the start is drawn before the transition is set
-  st.transition = TRANSITION;
+  st.transition = quick ? QUICK_TRANSITION : TRANSITION;
   st.transform = REST;
   st.opacity = "";
   let timer = 0;
@@ -116,7 +119,7 @@ function flyPane(el: HTMLElement, dx: number, dy: number, rotate: number, scale:
   el.addEventListener("transitionend", onEnd);
   el.addEventListener("transitioncancel", onEnd);
   document.addEventListener("visibilitychange", onHide);
-  const ms = tokenMs(el);
+  const ms = quick ? tokenMs(el, "--dur-slow", QUICK_FALLBACK_MS) : tokenMs(el);
   timer = window.setTimeout(finish, ms + 150);
   // The frame over the pane follows it for the whole flight, not only for the layer's usual short follow.
   followFrameLayer(ms + 120);
@@ -128,6 +131,25 @@ export function arrivePane(el: HTMLElement): boolean {
   // The Agent side column glides in from the window's edge instead (sideGlide.ts).
   if (!paneMotionOn() || holdsNativePage(el) || el.hasAttribute("data-side-col")) return false;
   return settlePane(el, { scale: tokenScale(el), opacity: 0 });
+}
+
+/** How far (px) a pane brought on screen by a swipe or an arrow step comes in from the side it was swiped from. */
+export const SWIPE_SHIFT = 32;
+/** The opacity it starts from: the new pane is already mostly there, so the switch never flashes the empty stage. */
+export const SWIPE_OPACITY = 0.5;
+
+/**
+ * A pane that a step to the next ("next") or previous ("prev") pane or room just brought on screen: it eases in from the side
+ * the content is coming from (the right for "next", as a page turned by fingers moving left; mirrored right to left), over
+ * `--dur-slow` on `--ease`. A new step lands the flight of an earlier one first, so quick swipes never stack. Full motion only:
+ * reduced and off switch at once.
+ */
+export function swipeInPane(el: HTMLElement, dir: "next" | "prev"): boolean {
+  if (!paneMotionOn() || el.hasAttribute("data-slide-over")) return false;
+  let rtl = false;
+  try { rtl = getComputedStyle(el).direction === "rtl"; } catch { rtl = false; }
+  const side = (dir === "next" ? 1 : -1) * (rtl ? -1 : 1);
+  return settlePane(el, { dx: side * SWIPE_SHIFT, opacity: SWIPE_OPACITY, quick: true });
 }
 
 /** How far (px) a pane placed by a sidebar drop comes in from its neighbour's side. */

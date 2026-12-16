@@ -18,11 +18,12 @@ const world = vi.hoisted(() => ({
   request: vi.fn(),
   fresh: vi.fn(),
   openBoard: vi.fn(),
+  openView: vi.fn(),
   listeners: new Map<string, Set<(event: unknown) => void>>(),
 }));
 vi.mock("./host", async (original) => ({
   ...await original<typeof import("./host")>(),
-  mini: { portal: { request: world.request }, request: (method: string, path: string, body: unknown, init: RequestInit) => {
+  mini: { portal: { request: world.request }, ui: { openView: world.openView }, request: (method: string, path: string, body: unknown, init: RequestInit) => {
     world.fresh(method, path, body, init);
     const route = /^\/api\/v1\/portal\/([^/]+)(\/orgs\/[^/]+\/notifications\/[^/]+\/assigned-plan-[^/]+)$/.exec(path);
     if (!route || method !== "GET" || body !== undefined || init.cache !== "no-store") throw new Error("Unexpected exact notice request");
@@ -73,7 +74,8 @@ beforeEach(() => {
   clearPortalGetCache();
   world.request.mockReset();
   world.fresh.mockReset();
-  world.openBoard.mockClear();
+  world.openBoard.mockReset();
+  world.openView.mockReset();
   go.mockClear();
   world.listeners.clear();
   root = document.createElement("div");
@@ -327,6 +329,54 @@ it("opens the exact task and marks it read in the inbox's displayed account", as
   expect(world.openBoard).toHaveBeenCalledWith(expect.objectContaining({ account: "alpha" }), { workspaceId: "workspace", projectId: "project", task: data.kind === "task" && data.taskId });
   expect(world.request.mock.calls[1]).toEqual(["alpha", "POST", "/orgs/one/notifications/notice-Task%20marker/read", {}]);
   expect(root.querySelector('[aria-label="Unread"]')).toBeNull();
+});
+
+it.each([
+  { kind: "task_assigned", assignee: "user:alpha" },
+  { kind: "task_work", assignee: "bot:alpha/ledger", state: "done" },
+  { kind: "review_requested" },
+] as const)("opens $kind in Team Board and acknowledges only that exact notice", async (variant) => {
+  const target: OrgNotification = {
+    ...row("Release check"), ...variant, id: "notice-target", taskId: "task-target",
+    workspaceId: "workspace-verified", projectId: variant.kind === "task_work" ? null : "project-verified",
+    sender: "Release owner",
+  };
+  const other: OrgNotification = {
+    ...target, id: "notice-other", taskId: "task-other", sender: "Other owner",
+    workspaceId: "workspace-other", projectId: "project-other",
+  };
+  world.request
+    .mockResolvedValueOnce({ notifications: [other, target] })
+    .mockResolvedValueOnce({})
+    .mockResolvedValueOnce({ notifications: [other, { ...target, readAt: 456 }] });
+  const { openBoard } = await vi.importActual<typeof import("./sections/Projects")>("./sections/Projects");
+  world.openBoard.mockImplementationOnce(openBoard);
+  await mount("alpha", "one");
+
+  const launchFor = (sender: string) => {
+    const entry = need([...root.querySelectorAll("li[data-need]")].find(li => li.textContent?.includes(sender)), sender);
+    return need(entry.querySelector("button"), "notice action");
+  };
+  const launch = launchFor("Release owner");
+  const label = launch.textContent;
+  launch.focus();
+  expect(document.activeElement).toBe(launch);
+  await act(async () => { launch.click(); });
+  await flush();
+
+  expect(world.openView).toHaveBeenCalledExactlyOnceWith({
+    app: "dev.mini.teamboard", view: "main",
+    context: { account: "alpha", org: "one", workspace: "alpha/workspace-verified", ...(target.projectId ? { project: target.projectId } : {}) },
+    params: { account: "alpha", org: "one", workspace: "workspace-verified", project: target.projectId ?? undefined, task: "task-target" },
+  });
+  expect(go).not.toHaveBeenCalled();
+  expect(world.request.mock.calls).toEqual([
+    ["alpha", "GET", "/orgs/one/notifications", undefined],
+    ["alpha", "POST", "/orgs/one/notifications/notice-target/read", {}],
+    ["alpha", "GET", "/orgs/one/notifications", undefined],
+  ]);
+  expect(launchFor("Other owner").closest("li")?.querySelector('[aria-label="Unread"]')).not.toBeNull();
+  expect(label).toBe("Open in Team Board");
 });
 
 it("updates the open inbox from a burst of messages in the shown account and opens the exact mention", async () => {

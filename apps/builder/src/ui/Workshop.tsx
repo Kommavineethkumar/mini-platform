@@ -14,6 +14,8 @@ import type { Draft, IntroDraft } from "../core/types";
 const ROLE_WORDS = { maintainer: "Maintainer", member: "Member", viewer: "Viewer" } as const;
 const short = (sha: string) => sha.slice(0, 12);
 
+const NO_REVIEWER_TEST = "No reviewer test is available for this draft.";
+
 function Steps({ run, label }: { run: FixtureRun; label: string }) {
   return (
     <ul class="ws-steps" aria-label={label}>
@@ -133,6 +135,12 @@ export function Workshop({ store, onInstall, firstLook = false }: { store: Works
           {mine.map((r) => (
             <li key={r.id} data-submission={r.id}>
               <span><strong>{r.name}</strong> <span class="mono">{r.version}</span></span> <Status row={r} />
+              {store.kind === "local" && canAuthor && r.author === me.id && /^[a-f0-9]{64}$/i.test(r.sha256) && (
+                <details style={{ maxWidth: "100%" }}>
+                  <summary>Package fingerprint <span class="mono">{short(r.sha256)}</span></summary>
+                  <code style={{ overflowWrap: "anywhere" }}>{r.sha256}</code>
+                </details>
+              )}
               {r.status === "rejected" && <Banner class="note" tone="warn" role="note">Rejected: {r.reason || "no reason was given"}</Banner>}
               {r.status === "pending" && canAuthor && (
                 <button class="btn sm" disabled={busy} aria-label={`Withdraw ${r.name} ${r.version}`} onClick={() => run(() => store.withdraw(r.id))}>Withdraw</button>
@@ -150,12 +158,14 @@ export function Workshop({ store, onInstall, firstLook = false }: { store: Works
             {teammates.map((r) => (
               <li key={r.id}>
                 <span><strong>{r.name}</strong> <span class="mono">{r.version}</span> by {r.authorName}</span>
-                <button type="button" class="btn sm" disabled={busy} aria-label={`Try out ${r.name} ${r.version}`} onClick={() => tryOut(r)}>Try it out</button>
+                {store.kind === "portal" && !templateById(r.appId)?.fixture
+                  ? <span class="muted">{NO_REVIEWER_TEST}</span>
+                  : <button type="button" class="btn sm" disabled={busy} aria-label={`Try out ${r.name} ${r.version}`} onClick={() => tryOut(r)}>Try it out</button>}
                 {tried?.id === r.id && <Steps run={tried.run} label={`Try-out of ${r.name}`} />}
               </li>
             ))}
           </ul>
-          <p class="muted">Trying a draft runs it in the sandbox on made-up data. Nothing is installed.</p>
+          <p class="muted">Available tests run in the sandbox on made-up data. Nothing is installed.</p>
         </section>
       )}
 
@@ -293,6 +303,7 @@ function ReviewPanel({ store, row, own, onError, onDecided }: {
   }, [store, row.id]);
 
   if (!view) return <p class="muted" role="status">Loading the review…</p>;
+  const noReviewerTest = store.kind === "portal" && view.fixtureRun.fixture === "not available for this app" && view.fixtureRun.steps.length === 0;
   const must = view.mustAcknowledge;
   const allAcked = must.every((id) => acked.has(id));
   const decide = async (input: Parameters<WorkshopStore["decide"]>[1], msg: string) => {
@@ -325,8 +336,10 @@ function ReviewPanel({ store, row, own, onError, onDecided }: {
         {view.removed.map((id) => <li key={`r-${id}`} data-change="removed"><span class="mono">{id}</span> <Chip tone="danger">removed</Chip></li>)}
       </ul>
       {view.intro && <IntroLines intro={view.intro} />}
-      <p>Fixture: {view.fixtureRun.passed ? "passed" : "not passed"} · Readiness: {view.readiness.label} ({view.readiness.score})</p>
-      <Steps run={view.fixtureRun} label="Fixture result" />
+      {noReviewerTest ? <p class="muted">{NO_REVIEWER_TEST}</p> : <>
+        <p>Fixture: {view.fixtureRun.passed ? "passed" : "not passed"} · Readiness: {view.readiness.label} ({view.readiness.score})</p>
+        <Steps run={view.fixtureRun} label="Fixture result" />
+      </>}
       {own && <Banner class="note" tone="warn" role="note">This is your own submission. Another maintainer has to review it.</Banner>}
       {!own && must.length > 0 && !allAcked && <p class="muted">Tick every new or changed permission to say you have read it.</p>}
       <div class="stack">

@@ -203,13 +203,13 @@ describe("the microphone", () => {
   });
 });
 
-describe("Allow Microphone", () => {
+describe("Allow microphone", () => {
   it("tells a missing grant from a system denial, and offers the action", () => {
     const grant = explainMic(Object.assign(new Error("You have not allowed this app to use the microphone. You can allow it in the Library."), { name: "NotAllowedError" }));
     expect(grant.kind).toBe("mic_grant");
     expect(explainMic({ name: "NotAllowedError", message: "x" }).kind).toBe("mic_denied");
     const s = { ...rigSession(), error: grant };
-    expect(copyFor(s, "error", "listen").action).toEqual({ id: "retry", label: "Allow Microphone" });
+    expect(copyFor(s, "error", "listen").action).toEqual({ id: "retry", label: "Allow microphone" });
   });
 
   it("opens the permission first, and listens again on the next press", async () => {

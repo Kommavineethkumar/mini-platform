@@ -629,8 +629,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "capitalwords",
     name: "Capital in plain sentences",
-    sentence: "Above the numbers on Capital's 7-Day Patterns, a few plain sentences say what changed since the week before and what stands out, such as which category grew or which day was fullest. Tap a number to see the figure it rests on, or Show rows to light every row a sentence was built from. Show both, the sentences alone or the numbers alone (remembered on this computer); in a narrow pane the numbers fold under the sentences. Worked out on this computer; it only reads and gives no advice.",
-    where: "Capital, 7-Day Patterns",
+    sentence: "Above the numbers on Capital's 7-day patterns, a few plain sentences say what changed since the week before and what stands out, such as which category grew or which day was fullest. Tap a number to see the figure it rests on, or Show rows to light every row a sentence was built from. Show both, the sentences alone or the numbers alone (remembered on this computer); in a narrow pane the numbers fold under the sentences. Worked out on this computer; it only reads and gives no advice.",
+    where: "Capital, 7-day patterns",
     switch: { kind: "app", app: CAPITAL_APP, key: "labsCapitalWords" },
   },
   // Apps hub: The day as a river (apps.html, "The day as a river"). Lives entirely in Schedule (river.ts, RiverView.tsx), so the

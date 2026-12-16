@@ -505,7 +505,7 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
   if (opening.failed) return <div class="ag-scroll"><div class="ag-mail">
     {scheduled}
     <p role="alert">Could not open Agent Work. Checking again will not move any assignment.</p>
-    <Button size="sm" disabled={opening.checking} onClick={() => checkWork.current()}>Retry Agent Work</Button>
+    <Button size="sm" disabled={opening.checking} onClick={() => checkWork.current()}>Check again</Button>
   </div></div>;
   if (!work || (work.loading && !rows.length)) return <div class="ag-scroll"><div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /></div></div>;
   if (!work.team) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="Team work only" sub="Bots take tasks on team boards in a team workspace. On a personal board, assign a task to a bot from Board." action={noBots ? make : undefined} /></div>;

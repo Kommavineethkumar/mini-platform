@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import { liveOf, type CanvasRoom, type LiveDrag } from "./collab";
 import { isBox, isConnector, isKnown, removeOps, sameEnd, textOf, topLevel, type BoxKind, type End, type ParentId, type Rect, type ShapeId } from "./model";
+import { setHover } from "./handleHover";
 import type { useMindMap } from "./mindmap";
 import { TEXT_SIZE } from "./render";
 import type { PresentState } from "./slides";
@@ -12,10 +13,14 @@ import type { SnapKeys } from "./Tidy";
 import { handleCursor, step, type Effect, type Handle, type Input, type Mode, type Pt, type Tool, type Viewport } from "./tools";
 import { turnOf } from "./transform";
 import type { EditHistoryApi } from "./useEditHistory";
-import type { ViewportApi } from "./useViewport";
+import { ZOOM_MAX, ZOOM_MIN, type ViewportApi } from "./useViewport";
 
 /** A teammate sees my cursor move at most this often. */
 export const CURSOR_THROTTLE_MS = 60;
+/** How far from a resize handle or a connector end (in screen pixels) a mouse press still takes hold of it. */
+export const GRAB_SLOP = 6;
+/** The same for a finger or a pen: a target at least 32 pixels across, as the handles are small for a fingertip. */
+export const TOUCH_GRAB_SLOP = 16;
 
 // A resize is absolute in the frame it started in. Colour, text and stacking aren't part of its geometry.
 function resizeGeometry(layout: Layout, id: ShapeId): string | undefined {
@@ -160,6 +165,10 @@ export function usePointerInput(host: PointerHost): PointerApi {
       case "resize": resizeTo(e.id, e.rect, e.final); break;
     }
   };
+  /** Fingers on the board, where each is on the stage. Two of them pinch to zoom and pull the board along together. */
+  const touches = useRef(new Map<number, Pt>());
+  /** A pinch in progress: its two fingers, the point between them and how far apart they were, and the view then. */
+  const pinch = useRef<{ ids: [number, number]; mid: Pt; dist: number; start: Viewport } | null>(null);
   const connectorStart = useRef<{ room: CanvasRoom | null; id: ShapeId; end: "from" | "to"; parent: ParentId; value: End } | null>(null);
   const dragStart = useRef<{ room: CanvasRoom | null; frames: string; doc: Layout["doc"] } | null>(null);
   const resizeStart = useRef<{ room: CanvasRoom | null; geometry: string | undefined } | null>(null);
@@ -312,6 +321,8 @@ export function usePointerInput(host: PointerHost): PointerApi {
       ct.last = 0;
       ct.room = room;
     }
+    // The pointer left the board: no handle is under it any more.
+    if (cursor === null) hover(null);
     if (cursor === null || !room) { room?.setPresence({ cursor: null }); return; }
     const now = performance.now();
     const wait = CURSOR_THROTTLE_MS - (now - ct.last);
@@ -342,17 +353,80 @@ export function usePointerInput(host: PointerHost): PointerApi {
   }, []);
 
   /** The resize handle of the one selected shape under a canvas point, and how far that shape is turned on the canvas. Handles sit on the shape's own corners and sides. */
-  const handleUnder = (at: Pt): { handle: Handle; rot: number } | null => {
+  const handleUnder = (at: Pt, slop = GRAB_SLOP): { handle: Handle; rot: number } | null => {
     const { store, selRef, roomRef, vpRef } = hostRef.current;
     const layout = store.current, sel = selRef.current;
     const id = sel.length === 1 ? sel[0] : undefined;
     if (id === undefined || !roomRef.current || roomRef.current.readOnly) return null;
     const s = layout.doc.get(id), m = layout.transform(id);
     if (!isBox(s) || !m) return null;
-    const handle = handleAt(ownBox(s), at.x, at.y, 6 / vpRef.current.zoom, m);
+    const handle = handleAt(ownBox(s), at.x, at.y, slop / vpRef.current.zoom, m);
     return handle ? { handle, rot: turnOf(m) } : null;
   };
+  const between = (a: Pt, b: Pt) => ({ mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, dist: Math.hypot(a.x - b.x, a.y - b.y) });
+  /**
+   * A finger goes down. The second one starts a pinch: whatever the first began (a drag, a box, a selection) is undone
+   * as Escape would, and from then on the board follows both fingers. True when the press is the pinch's to keep.
+   */
+  const touchDown = (e: PointerEvent): boolean => {
+    const { canvasRef, canvasRect, mode, vpRef } = hostRef.current;
+    const canvasEl = canvasRef.current;
+    if (!canvasEl) return false;
+    if (pinch.current) return true;
+    canvasRect.current = canvasEl.getBoundingClientRect();
+    touches.current.set(e.pointerId, local(e));
+    if (touches.current.size < 2) return false;
+    const [[ia, a], [ib, b]] = [...touches.current].slice(-2) as [[number, Pt], [number, Pt]];
+    if (activePointer.current !== null) {
+      activePointer.current = null;
+      const m = mode.current;
+      if (m.kind !== "idle" && m.kind !== "editingText") dispatch({ type: "cancel" });
+    }
+    canvasEl.setPointerCapture?.(e.pointerId);
+    const { mid, dist } = between(a, b);
+    pinch.current = { ids: [ia, ib], mid, dist: Math.max(1, dist), start: vpRef.current };
+    return true;
+  };
+  /** The fingers moved: the board point that was between them stays between them, zoomed by how far they spread. */
+  const touchMove = (e: PointerEvent): boolean => {
+    if (!touches.current.has(e.pointerId)) return false;
+    touches.current.set(e.pointerId, local(e));
+    const p = pinch.current;
+    if (!p) return false;
+    if (!p.ids.includes(e.pointerId)) return true;
+    const a = touches.current.get(p.ids[0]), b = touches.current.get(p.ids[1]);
+    if (!a || !b) return true;
+    const { mid, dist } = between(a, b), v = p.start;
+    const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, v.zoom * dist / p.dist));
+    const wx = v.x + p.mid.x / v.zoom, wy = v.y + p.mid.y / v.zoom;
+    hostRef.current.setViewport({ zoom, x: wx - mid.x / zoom, y: wy - mid.y / zoom });
+    return true;
+  };
+  /** A finger lifts. Once a pinch ends, the finger still down does nothing until it lifts too. True when it was the pinch's. */
+  const touchUp = (e: PointerEvent): boolean => {
+    touches.current.delete(e.pointerId);
+    const p = pinch.current;
+    if (!p) return false;
+    if (p.ids.includes(e.pointerId)) pinch.current = null;
+    return true;
+  };
+  // Where the pointer in hand last was: Shift pressed or let go without moving it still squares the shape being drawn,
+  // or keeps the proportions of the one being resized.
+  const lastPoint = useRef<{ at: Pt; screen: Pt } | null>(null);
+  useEffect(() => {
+    const onShift = (e: KeyboardEvent) => {
+      if (e.key !== "Shift" || e.repeat || activePointer.current === null) return;
+      const m = hostRef.current.mode.current, p = lastPoint.current;
+      if (!p || !(m.kind === "drawing" || m.kind === "resizing" || (m.kind === "connecting" && m.id === null))) return;
+      const over = m.kind === "connecting" ? boxAtPoint(hostRef.current.store.current, p.at.x, p.at.y) : null;
+      dispatch({ type: "move", at: p.at, screen: p.screen, over, shift: e.type === "keydown" });
+    };
+    window.addEventListener("keydown", onShift);
+    window.addEventListener("keyup", onShift);
+    return () => { window.removeEventListener("keydown", onShift); window.removeEventListener("keyup", onShift); };
+  }, []);
   const onPointerDown = (e: PointerEvent) => {
+    if (e.pointerType === "touch" && touchDown(e)) return;
     const { canvasRef, canvasRect, vpRef, store, mode, selRef, annotating, spaceDown, toolRef, readOnly, setComposeFor } = hostRef.current;
     if (e.button === 2 || (activePointer.current !== null && mode.current.kind !== "idle" && mode.current.kind !== "editingText")) return;
     canvasRef.current?.setPointerCapture?.(e.pointerId);
@@ -367,25 +441,39 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const only = sel.length === 1 ? sel[0] : undefined;
     // One selected connector has an end to drag at each tip instead of resize handles.
     const line = only === undefined ? undefined : layout.path(only);
-    const handle = handleUnder(at)?.handle ?? null;
-    const end = line && !readOnly ? endAt(line, at.x, at.y, 6 / z) : null;
+    // A finger or a pen takes hold of a handle or an end from further away; a handle only off the shape itself, so a small selected shape can still be moved.
+    const hit = hitTest(layout, at.x, at.y, 3 / z);
+    const wide = e.pointerType === "touch" || e.pointerType === "pen";
+    const handle = handleUnder(at)?.handle ?? (wide && hit !== only ? handleUnder(at, TOUCH_GRAB_SLOP)?.handle : null) ?? null;
+    const end = line && !readOnly ? endAt(line, at.x, at.y, (wide ? TOUCH_GRAB_SLOP : GRAB_SLOP) / z) : null;
     const over = toolRef.current === "connector" ? boxAtPoint(layout, at.x, at.y) : null;
     activePointer.current = e.pointerId;
-    dispatch({ type: "down", at, screen, hit: hitTest(layout, at.x, at.y, 3 / z), handle, shift: e.shiftKey, pan: e.button === 1 || spaceDown.current, over, end });
+    lastPoint.current = { at, screen };
+    dispatch({ type: "down", at, screen, hit, handle, shift: e.shiftKey, pan: e.button === 1 || spaceDown.current, over, end });
   };
   const onPointerMove = (e: PointerEvent) => {
+    if (e.pointerType === "touch" && touchMove(e)) return;
     const { mode, store, canvasRef } = hostRef.current;
     const screen = local(e), at = toWorld(screen);
     sendCursor({ x: Math.round(at.x), y: Math.round(at.y) });
     const m = mode.current;
-    if (activePointer.current === e.pointerId && m.kind !== "idle" && m.kind !== "editingText") dispatch({ type: "move", at, screen, over: m.kind === "connecting" ? boxAtPoint(store.current, at.x, at.y) : null });
-    // Over a handle, and for as long as it is dragged, the cursor shows which way it pulls; elsewhere the stylesheet's cursor for the tool.
+    if (activePointer.current === e.pointerId) lastPoint.current = { at, screen };
+    if (activePointer.current === e.pointerId && m.kind !== "idle" && m.kind !== "editingText") dispatch({ type: "move", at, screen, over: m.kind === "connecting" ? boxAtPoint(store.current, at.x, at.y) : null, shift: e.shiftKey });
+    // Over a handle, and for as long as it is dragged, the cursor shows which way it pulls; a closed hand while the
+    // board is pulled along; elsewhere the stylesheet's cursor for the tool.
     const now = mode.current, grip = now.kind === "resizing" ? { handle: now.handle, rot: now.rot } : now.kind === "idle" ? handleUnder(at) : null;
-    const cursor = grip ? handleCursor(grip.handle, grip.rot) : "";
+    const cursor = grip ? handleCursor(grip.handle, grip.rot) : now.kind === "panning" ? "grabbing" : "";
     const el = canvasRef.current;
     if (el && el.style.cursor !== cursor) el.style.cursor = cursor;
+    // The handle under the pointer grows a little (the draw loop eases it), so it is clear what a press takes hold of.
+    if (now.kind === "idle" || now.kind === "resizing") hover(now.kind === "resizing" ? now.handle : grip?.handle ?? null);
+  };
+  const hover = (handle: Handle | null) => {
+    const { mode, invalidate } = hostRef.current;
+    if (setHover(mode, handle, performance.now())) invalidate();
   };
   const onPointerUp = (e: PointerEvent) => {
+    if (e.pointerType === "touch" && touchUp(e)) return;
     if (activePointer.current !== e.pointerId) return;
     // The browser then releases capture normally; that follow-on event must not cancel the result.
     activePointer.current = null;
@@ -395,13 +483,16 @@ export function usePointerInput(host: PointerHost): PointerApi {
       dispatch({ type: "up", release: { at, over: boxAtPoint(store.current, at.x, at.y) } });
     } else dispatch({ type: "up" });
     if (canvasRef.current) canvasRef.current.style.cursor = "";
+    hover(null);
   };
   const onPointerCancel = (e: PointerEvent) => {
+    if (e.pointerType === "touch" && touchUp(e)) return;
     if (activePointer.current !== e.pointerId) return;
     activePointer.current = null;
     const { mode, canvasRef } = hostRef.current;
     if (mode.current.kind !== "idle" && mode.current.kind !== "editingText") dispatch({ type: "cancel" });
     if (canvasRef.current) canvasRef.current.style.cursor = "";
+    hover(null);
   };
   const onDblClick = (e: MouseEvent) => {
     const { readOnly, store, vpRef } = hostRef.current;

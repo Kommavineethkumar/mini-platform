@@ -175,6 +175,15 @@ describe("usePointerInput", () => {
     expect(host.mode.current).toEqual({ kind: "idle" });
   });
 
+  it("while the board is pulled along the cursor is a closed hand, and plain again once let go", () => {
+    api.onPointerDown(at(500, 50, { button: 1 }));
+    expect(host.mode.current.kind).toBe("panning");
+    api.onPointerMove(at(520, 60));
+    expect(host.canvasRef.current?.style.cursor).toBe("grabbing");
+    api.onPointerUp(at(520, 60));
+    expect(host.canvasRef.current?.style.cursor).toBe("");
+  });
+
   it("a move sends the cursor in board coordinates, rounded", () => {
     host.vpRef.current = { ...host.vpRef.current, x: 100, y: 0, zoom: 2 };
     api.onPointerMove(at(51, 31));
@@ -243,5 +252,83 @@ describe("usePointerInput", () => {
     api.finishText(R, "");
     expect(host.commit).not.toHaveBeenCalled();
     expect(host.fresh.current).toBeNull();
+  });
+
+  describe("touch and pen", () => {
+    const finger = (x: number, y: number, id: number) => at(x, y, { pointerId: id, pointerType: "touch" });
+
+    it("two fingers zoom by how far they spread, keeping the board point between them under them", () => {
+      api.onPointerDown(finger(100, 100, 1));
+      api.onPointerDown(finger(200, 100, 2));
+      // Spread to twice as far apart, and both moved 50 to the right: the point that was at 150,100 is now under 200,100.
+      api.onPointerMove(finger(100, 100, 1));
+      api.onPointerMove(finger(300, 100, 2));
+      expect(host.setViewport).toHaveBeenLastCalledWith({ zoom: 2, x: 150 - 200 / 2, y: 100 - 100 / 2 });
+      api.onPointerMove(finger(50, 100, 1));
+      expect(host.setViewport).toHaveBeenLastCalledWith({ zoom: 2.5, x: 150 - 175 / 2.5, y: 100 - 100 / 2.5 });
+      expect(host.mode.current).toEqual({ kind: "idle" });
+    });
+
+    it("two fingers moved together pull the board along without zooming", () => {
+      api.onPointerDown(finger(500, 100, 1));
+      api.onPointerDown(finger(600, 100, 2));
+      api.onPointerMove(finger(530, 140, 1));
+      api.onPointerMove(finger(630, 140, 2));
+      expect(host.setViewport).toHaveBeenLastCalledWith({ zoom: 1, x: -30, y: -40 });
+    });
+
+    it("a second finger undoes the drag the first one started, and the finger left after the pinch does nothing", () => {
+      api.onPointerDown(finger(50, 50, 1));
+      api.onPointerMove(finger(80, 50, 1));
+      expect(host.mode.current.kind).toBe("dragging");
+      api.onPointerDown(finger(200, 200, 2));
+      expect(host.mode.current).toEqual({ kind: "idle" });
+      api.onPointerUp(finger(200, 200, 2));
+      vi.mocked(host.moveBy).mockClear();
+      api.onPointerMove(finger(120, 50, 1));
+      api.onPointerUp(finger(120, 50, 1));
+      expect(host.moveBy).not.toHaveBeenCalled();
+      expect(host.mode.current).toEqual({ kind: "idle" });
+      // A finger on its own works as before.
+      api.onPointerDown(finger(50, 50, 3));
+      expect(host.mode.current.kind).toBe("dragging");
+    });
+
+    it("a finger or a pen takes hold of a handle from further away than a mouse", () => {
+      host.selRef.current = [R];
+      // 12 pixels beyond the bottom-right corner of the selected rect: past a mouse's reach, within a finger's.
+      api.onPointerDown(at(112, 112));
+      expect(host.mode.current.kind).toBe("selecting");
+      api.onPointerCancel(at(112, 112));
+      host.selRef.current = [R];
+      api.onPointerDown(at(112, 112, { pointerId: 2, pointerType: "touch" }));
+      expect(host.mode.current).toMatchObject({ kind: "resizing", handle: "se" });
+      api.onPointerUp(at(112, 112, { pointerId: 2, pointerType: "touch" }));
+      api.onPointerDown(at(112, 112, { pointerId: 3, pointerType: "pen" }));
+      expect(host.mode.current).toMatchObject({ kind: "resizing", handle: "se" });
+    });
+
+    it("on the selected shape itself a finger still moves it rather than taking a handle", () => {
+      host.selRef.current = [R];
+      api.onPointerDown(at(90, 90, { pointerType: "touch" }));
+      expect(host.mode.current.kind).toBe("dragging");
+    });
+  });
+
+  it("Shift pressed or let go mid-draw, without moving, squares the shape being drawn and then frees it", () => {
+    host.toolRef.current = "rect";
+    api.onPointerDown(at(10, 10));
+    api.onPointerMove(at(60, 30));
+    expect(host.mode.current).toMatchObject({ kind: "drawing", to: { x: 60, y: 30 }, square: false });
+    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift" })); });
+    expect(host.mode.current).toMatchObject({ kind: "drawing", to: { x: 60, y: 30 }, square: true });
+    act(() => { window.dispatchEvent(new KeyboardEvent("keyup", { key: "Shift" })); });
+    expect(host.mode.current).toMatchObject({ kind: "drawing", square: false });
+    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift" })); });
+    api.onPointerUp(at(60, 30, { shiftKey: true }));
+    expect(host.create).toHaveBeenCalledWith("rect", { x: 10, y: 10, w: 50, h: 50 });
+    // With nothing in hand, Shift does nothing.
+    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift" })); });
+    expect(host.mode.current).toEqual({ kind: "idle" });
   });
 });

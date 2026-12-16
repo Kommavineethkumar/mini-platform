@@ -124,6 +124,49 @@ it("does not carry a pending web Find result into the same tab's Typeset article
   }
 });
 
+it("retires the web Find when classic Reader opens and only searches the original after leaving", async () => {
+  const prior = settings.peek();
+  const input = () => root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]');
+  const openFind = () => act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, cancelable: true })); });
+  const search = (text: string) => act(async () => {
+    const field = input();
+    if (!field) throw new Error("Missing Find");
+    field.value = text;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+  let finish!: (value: { found: boolean; count: number }) => void;
+  const late = new Promise<{ found: boolean; count: number }>(resolve => { finish = resolve; });
+  const read = pending();
+  try {
+    settings.value = { ...prior, labsTypeset: false };
+    vi.mocked(findIn).mockReset().mockReturnValueOnce(late);
+    await openFind(); await search("original page");
+    expect(findIn).toHaveBeenCalledExactlyOnceWith(tabId, "original page", false);
+    await startReader();
+    expect(input()).toBeNull();
+    await openFind();
+    expect(root.textContent).toContain("Reader is still opening.");
+    expect(input()).toBeNull();
+    await act(async () => { read.finish(result("Classic visible article")); });
+    await articleVisible("Classic visible article");
+    await act(async () => { finish({ found: true, count: 9 }); await late; });
+    await openFind();
+    expect(root.textContent).toContain("Leave Reader mode to search the original page.");
+    expect(input()).toBeNull();
+    expect(findIn).toHaveBeenCalledTimes(1);
+    await click("Leave reader mode");
+    vi.mocked(findIn).mockResolvedValueOnce({ found: true, count: 4 });
+    await openFind(); await search("visible original");
+    expect(root.querySelector(".find-count")?.textContent).toBe("1 of 4");
+    expect(findIn).toHaveBeenLastCalledWith(tabId, "visible original", false);
+  } finally {
+    finish({ found: false, count: 0 });
+    settings.value = prior;
+    vi.mocked(findIn).mockReset();
+  }
+});
+
 it.each(["finished", "cancelled"] as const)("keeps Reader preparation in a stable live status until the read is %s", async outcome => {
   const request = pending();
   const live = () => root.querySelector('.br-page [role="status"].reader-loading-status');
@@ -404,6 +447,52 @@ it("drops an extraction whose returned document differs from the requested one",
   await startReader();
   expect(root.textContent).not.toContain("Wrong document text");
   expect(button("Leave reader mode")).toBeNull();
+});
+
+it.each(["Reader chip", "hosted Reader settings"] as const)("retires %s and its Ask action when the visible article closes", async from => {
+  const openAgent = vi.fn();
+  Object.assign(mini, { ui: { ...originalUi, openView: openAgent } });
+  const menu = () => document.querySelector('[role="menu"][aria-label="Reader settings"]');
+  const openSettings = async () => {
+    if (from === "Reader chip") await click("Reader settings");
+    else {
+      expect(toolbarItem).toBeTypeOf("function");
+      await act(async () => { await toolbarItem?.({ id: "readerSettings" }); });
+    }
+    await vi.waitFor(() => expect(askAboutArticle()).toBeDefined());
+  };
+
+  vi.mocked(fetchArticle).mockResolvedValueOnce(result("Reader original"));
+  await startReader();
+  await articleVisible("Reader original");
+  await openSettings();
+  const former = askAboutArticle();
+  expect(former).toBeDefined();
+  former?.focus();
+  await act(async () => {
+    former?.dispatchEvent(new KeyboardEvent("keydown", { key: "R", code: "KeyR", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+  });
+  expect(menu()).toBeNull();
+  expect(former?.isConnected).toBe(false);
+  expect(openAgent).not.toHaveBeenCalled();
+
+  if (from === "hosted Reader settings") {
+    await act(async () => { await toolbarItem?.({ id: "readerSettings" }); });
+    expect(menu()).toBeNull();
+  }
+  vi.mocked(fetchArticle).mockResolvedValueOnce(result("Reader replacement at the same address"));
+  await startReader();
+  await articleVisible("Reader replacement at the same address");
+  expect(menu()).toBeNull();
+  expect(openAgent).not.toHaveBeenCalled();
+  await openSettings();
+  await act(() => askAboutArticle()?.click());
+  expect(openAgent).toHaveBeenCalledExactlyOnceWith({
+    app: "dev.mini.agent", view: "panel", slot: "pane", params: {
+      prompt: 'Summarise "Reader replacement at the same address"',
+      page: { url: A, title: "Reader replacement at the same address", text: "Reader replacement at the same address" },
+    },
+  });
 });
 
 it("drops previous article text when a frame completes without a start callback at the same address", async () => {

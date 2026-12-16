@@ -1,6 +1,7 @@
 // The Vault widget: a glance and nothing else. It says whether the vault is locked and how many items it holds.
-// It never receives, keeps or draws an item's name, site, kind or any other metadata: `vaultGlance` reads only `locked`
-// and `items.length` of what the capability answered, and the result has no `items` array for anything to leak into.
+// It never keeps or draws an item's name, site, kind or any other metadata: `vaultGlance` reads only `locked` and
+// `count` (from `vault/status`) or the length of `items` (from `list` on an older host) of what the capability answered,
+// and the result has no `items` array for anything to leak into.
 export const VAULT_APP = "dev.mini.vault";
 
 export interface VaultGlanceData {
@@ -14,11 +15,13 @@ export interface VaultGlanceData {
   footer: { text: string; open: { app: string; view: string } };
 }
 
-/** `answer` is whatever `vault.list` returned; only `locked` and the length of `items` are read. */
+/** `answer` is what `vault/status` (`{locked, count}`) or `vault/list` (`{locked, items}`) returned; only `locked`, `count`
+ * and the length of `items` are read. */
 export function vaultGlance(answer: unknown, now = Date.now()): VaultGlanceData {
-  const a = (answer && typeof answer === "object" ? answer : {}) as { locked?: unknown; items?: unknown };
+  const a = (answer && typeof answer === "object" ? answer : {}) as { locked?: unknown; count?: unknown; items?: unknown };
   const locked = a.locked !== false; // anything but a clear "unlocked" is shown as locked
-  const count = locked || !Array.isArray(a.items) ? 0 : a.items.length;
+  const counted = typeof a.count === "number" && Number.isSafeInteger(a.count) && a.count >= 0 ? a.count : undefined;
+  const count = locked ? 0 : (counted ?? (Array.isArray(a.items) ? a.items.length : 0));
   const open = { app: VAULT_APP, view: "main" };
   if (locked) {
     return { kind: "metric", title: "Vault", updatedAt: now, value: "Locked", caption: "Unlock it in Mini Settings → Vault", glance: { text: "Locked", icon: "lock", tint: "warn" }, footer: { text: "Open Vault", open } };

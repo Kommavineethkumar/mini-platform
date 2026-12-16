@@ -780,3 +780,27 @@ async fn apps_publish_their_own_sessions_and_only_their_own() {
     assert_eq!(sessions(&t).await, json!([]));
     t.host.stop().await.unwrap();
 }
+
+#[tokio::test]
+async fn an_app_reads_do_not_disturb_and_nothing_else() {
+    let t = T::start().await;
+    let bot = t.install(app("dev.test.bot", "Bot", json!([]), json!([{"id": "notify", "reason": "Alerts"}])), &[]).await;
+
+    let (st, r) = t.cap(&bot, "notify", "dnd", json!({})).await;
+    assert_eq!((st, &r), (200, &json!({"on": false, "until": null})), "{r}");
+
+    let until = mini_contract::now_ms() + 3_600_000;
+    t.sh("PUT", "/api/v1/settings", Some(json!({"dnd.until": until}))).await;
+    let (_, r) = t.cap(&bot, "notify", "dnd", json!({})).await;
+    assert_eq!(r, json!({"on": true, "until": until}));
+
+    // Switched on with no end: on, and no end to report even though an older end is still saved.
+    t.sh("PUT", "/api/v1/settings", Some(json!({"dnd.enabled": true}))).await;
+    let (_, r) = t.cap(&bot, "notify", "dnd", json!({})).await;
+    assert_eq!(r, json!({"on": true, "until": null}));
+
+    // An end that has passed is off.
+    t.sh("PUT", "/api/v1/settings", Some(json!({"dnd.enabled": false, "dnd.until": 1_000}))).await;
+    let (_, r) = t.cap(&bot, "notify", "dnd", json!({})).await;
+    assert_eq!(r, json!({"on": false, "until": null}));
+}

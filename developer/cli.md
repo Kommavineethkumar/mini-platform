@@ -97,6 +97,7 @@ These drive Mini's own agent from a terminal or a script. They need a running Mi
 | `mini runs steer <id> <text...> [--json]` | Send a note to a running run |
 | `mini usage [--limit N] [--days N] [--json]` | Token totals over the most recent runs, and per model |
 | `mini chats [--limit N] [--json]` | The agent's chats |
+| `mini activity [--limit N] [--changes] [--json]` | The activity log, newest first (50 entries by default). With `--changes`, only the actions that changed something: see [activity](#activity) |
 | `mini requests [--json]` | The requests waiting for your decision |
 | `mini requests wait <id> [--timeout SECS] [--json]` | Wait for the decision on one request (30 seconds by default, 600 at most) |
 | `mini approve <id> [--note TEXT] [--json]` | Allow once the action another program asked to run. The person's alone: see [Deciding a request](#deciding-a-request-approve-and-deny) |
@@ -104,6 +105,8 @@ These drive Mini's own agent from a terminal or a script. They need a running Mi
 | `mini skills [list] [--builtin] [--json]` | The skills in Mini; with `--builtin`, the guides inside the `mini` program |
 | `mini skills get <name\|id> [--json]` | Print a built-in guide (no running host needed) or a skill in Mini |
 | `mini skills stub <name> \| --dir DIR [--force] [--json]` | Print a guide's pointer file, or write `DIR/<name>/SKILL.md` for every guide. See [Skills for external agents](#skills-for-external-agents) |
+
+`mini doctor [--json] [--egress]` checks the profile without running anything in Mini: see [doctor](#doctor).
 
 `mini call <action> [json]` remains the way to invoke any other action.
 
@@ -176,3 +179,22 @@ mini skills stub --dir ~/.claude/skills    # write mini-cli/SKILL.md there
 ### usage
 
 `usage` adds up the token counts of the runs that `mini runs` lists: at most the 200 most recent, fewer with `--limit`. `--days N` counts only runs started in the last N days. `--json` prints `{runs, inputTokens, outputTokens, cachedInputTokens, cacheWriteInputTokens, reasoningTokens, from, to, truncated, byModel: [{model, runs, inputTokens, outputTokens}]}`; `from` and `to` are the earliest and latest start times counted, and runs without a model are grouped as `(default)`. `truncated` is true when the list came back full, so older runs exist that were not counted. It is a window, not a ledger, and it has no cost figure.
+
+### activity
+
+`mini activity` prints the person's activity log as JSON, newest first: `--limit N` entries (50 by default). It takes no agent name; the log is the person's.
+
+`--changes` keeps only the entries that changed something: an action that ran to the end (`result: "ok"`) and whose definition says it writes (`detail.sideEffect` is `local`, `external` or `destructive`). The host records that field on every action it runs, so this is read from the log, not guessed. Entries without it, such as a capability an app used, an install or a decision on a request, are left out, because the log does not say whether they changed anything. The command reads the log 200 entries at a time until it has `--limit` matches (50 by default, 1000 at most) or the log ends, and it reads at most the 1000 most recent entries. When it stops at that cap, standard error says `(looked at the most recent 1000 entries only)`.
+
+### doctor
+
+`mini doctor` works with or without a running Mini and changes nothing. It prints one JSON value (with `--json`, nothing else; without it, a heading line first):
+
+| Field | What it says |
+| --- | --- |
+| `runtime` | `exists` and `readable` for `runtime.json` in the profile, `permissions0600` (Unix), and `hostRunning`: whether `GET /api/v1/status` answered with the token in that file |
+| `databaseExists`, `apps`, `engines`, `vault`, `portalAccounts` | The profile's database and what the host, or else the database, holds |
+| `providers` | The model providers set up in Mini: `{id, name, kind, default, models, hasKey}`, where `models` is how many models are named. Read from the profile's database (the host's provider list is for the Mini window only). No provider is contacted, and no address, key or key reference is printed |
+| `mcp` | `{path, exists, servers, problem?}` for `mcp.json`: each server's `name` and `enabled`, and from a running host its `status`. No command, address, argument, header or environment value is printed |
+
+`--egress` adds `egress`: the network origins this profile may reach (portals, model providers, MCP servers, the hosts apps may fetch), with any credentials, paths and queries removed.

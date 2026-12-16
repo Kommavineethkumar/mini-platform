@@ -7,7 +7,7 @@ import { api, explain } from "../api/client";
 import { appById, contexts, focused, hiddenFrames, hooks, layout, openView } from "../state/store";
 import { shellAppActions } from "../state/nativeAppMenu";
 import { columnSlots } from "../state/layout";
-import { visibleFrames } from "../state/frames";
+import { mountedFrames, visibleFrames } from "../state/frames";
 import { hiddenViewFor, isNoHandler, orderFrames } from "../state/uiFrames";
 import { callFrame, frameById, framesOf, waitReady, type FrameCtx } from "./bridge";
 
@@ -29,13 +29,13 @@ function retireHiddenLater(id: string, ms: number) {
   }, ms));
 }
 
-/** The app's open frames with the view and slot each one shows. */
+/** The app's open frames with the view and slot each one shows. A frame out of the layout (parked, docked under the top bar
+ *  or hidden for one call) ranks as "hidden" but keeps its own view (`mountedFrames`), so a parked copy of the right view wins. */
 function locate(appId: string) {
   return framesOf(appId).map((ctx) => {
     const item = layout.value.items.find((i) => i.id === ctx.itemId);
     if (item) return { ctx, instance: ctx.itemId, viewId: item.viewId, slot: item.slot as string, ready: ctx.ready };
-    const h = hiddenFrames.value.find((x) => x.id === ctx.itemId);
-    return { ctx, instance: ctx.itemId, viewId: h?.viewId ?? "", slot: "hidden", ready: ctx.ready };
+    return { ctx, instance: ctx.itemId, viewId: mountedFrames.value.get(ctx.itemId)?.item.viewId ?? "", slot: "hidden", ready: ctx.ready };
   });
 }
 

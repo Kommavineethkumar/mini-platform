@@ -169,6 +169,59 @@ it("opens each identical-title task on the exact workspace or project where it w
   expect(sameContext(workspace, shell.active)).toBe(false);
 });
 
+it("shows the workspace for identical Workshop assignments in same-named projects", async () => {
+  const [base] = tasks("Write the checklist");
+  if (!base) throw new Error("Missing assignment fixture");
+  const assigned = (id: string, scope: MyTask["scope"], projectId: string) => ({
+    ...base, id, workspaceId: scope.workspace.id, projectId, scope,
+  });
+  const decoy = assigned("decoy-task", {
+    workspace: { id: "planning-ws", name: "Current planning" }, project: { id: "planning-project", name: "Launch" },
+  }, "planning-project");
+  const handoff = assigned("workshop-task", {
+    workspace: { id: "delivery-ws", name: "Workshop delivery" }, project: { id: "delivery-project", name: "Launch" },
+  }, "delivery-project");
+  fixture.read.mockResolvedValueOnce([decoy, handoff]);
+  await renderPanel("acct");
+  const rows = () => [...root.querySelectorAll<HTMLButtonElement>("button.mine")];
+  await vi.waitFor(() => expect(rows()).toHaveLength(2));
+  expect(rows().map(row => row.querySelector(".mine-meta")?.textContent)).toEqual([
+    "Launch · Current planning · To Do", "Launch · Workshop delivery · To Do",
+  ]);
+  const target = must(rows().find(row => row.textContent?.includes("Workshop delivery")), "named destination");
+  await act(() => { target.focus(); });
+  expect(document.activeElement).toBe(target);
+  await act(() => { target.click(); });
+  expect(fixture.openView).toHaveBeenCalledExactlyOnceWith({
+    view: "main", context: { account: "acct", org: "fixture-org", workspace: "acct/delivery-ws", project: "delivery-project" },
+    params: { task: "workshop-task" },
+  });
+  expect(fixture.read).toHaveBeenCalledTimes(1);
+});
+
+it("keeps project-only labels when the parent workspace cannot be confirmed", async () => {
+  const [base] = tasks("Published follow-up");
+  if (!base) throw new Error("Missing assignment fixture");
+  const project = { id: "rollout", name: "Rollout" };
+  fixture.read.mockResolvedValueOnce([
+    { ...base, id: "blank", workspaceId: "delivery", projectId: project.id,
+      scope: { workspace: { id: "delivery", name: " " }, project } },
+    { ...base, id: "mismatched", workspaceId: "delivery", projectId: project.id,
+      scope: { workspace: { id: "other", name: "Not the parent" }, project } },
+    { ...base, id: "missing", workspaceId: "delivery", projectId: project.id, scope: { project } },
+    { ...base, id: "wrong-account", workspaceId: "acct/delivery", projectId: project.id,
+      scope: { workspace: { id: "other/delivery", name: "Not the parent" }, project } },
+    { ...base, id: "workspace", workspaceId: "delivery", projectId: null,
+      scope: { workspace: { id: "delivery", name: "Delivery" }, project: null } },
+  ]);
+  await renderPanel("acct");
+  const labels = () => [...root.querySelectorAll(".mine-meta")].map(row => row.textContent);
+  await vi.waitFor(() => expect(labels()).toHaveLength(5));
+  expect(labels()).toEqual(["Rollout · To Do", "Rollout · To Do", "Rollout · To Do", "Rollout · To Do", "Delivery · To Do"]);
+  expect(fixture.openView).not.toHaveBeenCalled();
+  expect(fixture.read).toHaveBeenCalledTimes(1);
+});
+
 it("opens an assignment from its visible My Tasks owner in the exact project and stops after it is reassigned", async () => {
   const [source] = tasks("Release checklist");
   if (!source) throw new Error("Missing assignment fixture");

@@ -19,11 +19,15 @@ import { commands, pushRecent, readRecents, type Command, type CommandContext } 
 import { boundsOfAll, fitViewport, type BoundsSource } from "./fit";
 import { LINK_ELSEWHERE, LINK_GONE, LINK_HELD, LINK_NO_BOARD, encodeLink, linkIsHere, linkOfParams, linkTooMany, planLink, resolveLink, type LinkPlace, type LinkTarget } from "./links";
 import { frameOf } from "./review";
+import { easeInOutCubic, SLIDE_EASE_MS } from "./motion";
 import { drawnOrder, textOf, type Doc, type DocOp, type ShapeId, type Tree } from "./model";
 import { PresentMode } from "./PresentMode";
 import { slideOrder, slidesSkipped, toggleSkip, type PresentState } from "./slides";
 import type { Tool, Viewport } from "./tools";
+import type { EaseHow } from "./useViewport";
 import "./navigation.css";
+
+const SLIDE_GLIDE: EaseHow = { ms: SLIDE_EASE_MS, curve: easeInOutCubic, keepOnPress: true };
 
 /** The menu's own key, in the platform's spelling. */
 export const MENU_SHORTCUT = "Mod+J";
@@ -42,6 +46,8 @@ export interface NavigationHost {
   stage: () => HTMLElement | null;
   viewport: () => Viewport;
   setViewport: (v: Viewport, immediate?: boolean) => void;
+  /** Go to `v` with the picture gliding there (useViewport). Absent: the slide changes at once. */
+  easeTo?: ((v: Viewport, how?: EaseHow) => void) | undefined;
   setSelection: (ids: ShapeId[]) => void;
   /** Change the board, as one undo step. False when nothing was written (a view-only board). */
   commit: (ops: DocOp[]) => boolean;
@@ -75,6 +81,8 @@ export interface NavigationHost {
   reorderSelection: (side: "front" | "back") => void;
   zoomBy: (factor: number) => void;
   fit: () => void;
+  /** The overview in the stage's corner (Overview.tsx): whether it is wanted, and the switch. */
+  overview?: { on: boolean; set(on: boolean): void } | undefined;
   panels: readonly PanelEntry[];
   /** The people here now. One whose presence carries a presentation can be followed. Absent: nobody to follow. */
   peers?: readonly Pick<CollabPeer, "session" | "name" | "live">[] | undefined;
@@ -179,12 +187,14 @@ export function useNavigation(host: NavigationHost): Navigation {
   const name = (id: ShapeId): string => textOf(doc.get(id))?.trim() || host.frameName(id);
 
   /** Pan and zoom so these shapes fill the stage. False when none of them has a box. */
-  const frameOn = (ids: readonly ShapeId[], pad: number, cap = Infinity): boolean => {
+  const frameOn = (ids: readonly ShapeId[], pad: number, cap = Infinity, glide?: EaseHow): boolean => {
     const h = live.current, st = h.stage();
     const b = boundsOfAll(h.layout(), ids);
     if (!b) return false;
     const w = st?.clientWidth ?? 0, ht = st?.clientHeight ?? 0;
-    if (w && ht) h.setViewport(fitViewport(b, { width: w, height: ht, pad, zoomMin: h.zoom.min, zoomMax: Math.min(h.zoom.max, cap) }), true);
+    if (!w || !ht) return true;
+    const to = fitViewport(b, { width: w, height: ht, pad, zoomMin: h.zoom.min, zoomMax: Math.min(h.zoom.max, cap) });
+    if (glide && h.easeTo) h.easeTo(to, glide); else h.setViewport(to, true);
     return true;
   };
   const goTo = (ids: readonly ShapeId[]) => {
@@ -294,7 +304,7 @@ export function useNavigation(host: NavigationHost): Navigation {
       tools: h.tools, setTool: h.setTool, travel: h.travel, canUndo: h.canUndo, canRedo: h.canRedo,
       removeSelection: h.removeSelection, duplicateSelection: h.duplicateSelection, reorderSelection: h.reorderSelection,
       selectAll: () => { const l = h.layout(); h.setSelection(drawnOrder(l.doc, l.tree)); },
-      zoomBy: h.zoomBy, fit: h.fit, panels: h.panels,
+      zoomBy: h.zoomBy, fit: h.fit, panels: h.panels, ...(h.overview ? { overview: h.overview } : {}),
       present, hasSlides: slideOrder(h.layout().doc, h.layout().tree).length > 0, copyLink, goTo,
       clipFrames: (ids, on) => { const ops = clipOps(h.layout().doc, ids, on); if (ops.length) h.commit(ops); },
     };
@@ -325,7 +335,7 @@ export function useNavigation(host: NavigationHost): Navigation {
   const ctxRef = useRef(ctx);
   ctxRef.current = ctx;
   // `registered` and the context's parts are what change which commands apply.
-  const available = useMemo(() => (menuOpen ? commands.available(ctx) : []), [menuOpen, registered, host.selection, host.readOnly, doc, presenting, host.canUndo, host.canRedo, host.panels]);
+  const available = useMemo(() => (menuOpen ? commands.available(ctx) : []), [menuOpen, registered, host.selection, host.readOnly, doc, presenting, host.canUndo, host.canRedo, host.panels, host.overview?.on]);
 
   const run = (command: Command) => {
     if (!menu || activeMenu.current !== menu) return;
@@ -440,7 +450,9 @@ export function useNavigation(host: NavigationHost): Navigation {
     window.addEventListener("resize", measure);
     return () => { ro?.disconnect(); window.removeEventListener("resize", measure); };
   }, [presenting]);
-  useEffect(() => { if (presenting && shown && before.current) frameOn([shown], 24); }, [presenting, shown, boxKey, stageSize, slideTick]);
+  // The view glides from slide to slide (instant with reduced motion); a key pressed on the way sets off from where the
+  // picture is. A press on the stage is Next, so it does not cut the glide short.
+  useEffect(() => { if (presenting && shown && before.current) frameOn([shown], 24, Infinity, SLIDE_GLIDE); }, [presenting, shown, boxKey, stageSize, slideTick]);
 
   // Following ends when the presenter stops or leaves: their presence no longer carries a presentation.
   const leaveRef = useRef(leave);

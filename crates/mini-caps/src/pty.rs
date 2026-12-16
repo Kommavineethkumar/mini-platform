@@ -105,6 +105,8 @@ pub struct OscEvents {
     pub bells: u64,
     /// What the agent tracker follows, in the order it arrived (see [`agent_status`]).
     pub marks: Vec<Mark>,
+    /// The exit code of each OSC 133;D in this chunk, in order (one per [`Mark::CommandEnd`] in `marks`).
+    pub exit_codes: Vec<Option<i32>>,
 }
 
 impl OscScanner {
@@ -198,7 +200,9 @@ fn apply_osc(body: &[u8], ev: &mut OscEvents) {
                 Some("A") => { ev.prompt = true; ev.marks.push(Mark::Prompt); }
                 Some("C") => { ev.command_start = true; ev.marks.push(Mark::CommandStart); }
                 Some("D") => {
-                    ev.command_end = Some(parts.next().and_then(|c| c.trim().parse().ok()));
+                    let code = parts.next().and_then(|c| c.trim().parse().ok());
+                    ev.command_end = Some(code);
+                    ev.exit_codes.push(code);
                     ev.marks.push(Mark::CommandEnd);
                 }
                 _ => {}
@@ -252,6 +256,77 @@ impl Meta {
             changed = true;
         }
         changed
+    }
+}
+
+/// One command the shell ran and finished, for the `pty.command` event. `command` is `None` when the shell's own
+/// history did not keep the line (OSC 7771;nokeep): it is never handed to anything that keeps a history.
+#[derive(Debug, PartialEq)]
+pub struct Finished {
+    pub command: Option<String>,
+    pub exit_code: Option<i32>,
+    /// The folder the command started in.
+    pub cwd: String,
+}
+
+/// Follows a session's marks into finished commands: the text the shell named (OSC 7771;cmd), then the start (OSC
+/// 133;C), then the end with its exit code (OSC 133;D). A command the shell did not name, or that never reports an
+/// end, is not a finished command.
+#[derive(Default)]
+pub struct CommandLog {
+    /// Named, not started yet: its text, whether it may be kept.
+    next: Option<(String, bool)>,
+    /// Started: its text if it may be kept, and the folder it started in.
+    running: Option<(Option<String>, String)>,
+    /// Between a start mark and an end mark, named or not.
+    started: bool,
+}
+
+impl CommandLog {
+    /// Fold one chunk's events. `cwd` is the session's folder as it was before this chunk (a command starts in the
+    /// folder of the prompt before it, even when the chunk that starts it also reports a new one).
+    pub fn feed(&mut self, ev: &OscEvents, cwd: &str) -> Vec<Finished> {
+        let mut out = Vec::new();
+        let mut codes = ev.exit_codes.iter();
+        for mark in &ev.marks {
+            match mark {
+                Mark::CommandText(text) => {
+                    if self.started && self.running.is_none() {
+                        // The prompt's own start mark came before ours named the command.
+                        self.running = Some((Some(text.clone()), cwd.to_string()));
+                    } else {
+                        self.next = Some((text.clone(), true));
+                    }
+                }
+                Mark::NoKeep => {
+                    if let Some(next) = self.next.as_mut() {
+                        next.1 = false;
+                    } else if let Some(running) = self.running.as_mut() {
+                        running.0 = None;
+                    }
+                }
+                Mark::CommandStart => {
+                    if let Some((text, keep)) = self.next.take() {
+                        self.running = Some((keep.then_some(text), cwd.to_string()));
+                    }
+                    self.started = true;
+                }
+                Mark::CommandEnd => {
+                    let exit_code = codes.next().copied().flatten();
+                    if let Some((command, cwd)) = self.running.take() {
+                        out.push(Finished { command, exit_code, cwd });
+                    }
+                    self.started = false;
+                }
+                Mark::Prompt => {
+                    // A prompt with no end mark before it: the command's end was never reported.
+                    self.running = None;
+                    self.started = false;
+                }
+                Mark::Alias(_) | Mark::Agent(_) | Mark::Notify(_) => {}
+            }
+        }
+        out
     }
 }
 
@@ -1270,11 +1345,20 @@ impl PtyManager {
             let env = env.clone();
             spawn_thread("pty-flusher", move || {
                 let mut osc = OscScanner::default();
+                let mut log = CommandLog::default();
                 while let Some(chunk) = pipe.next() {
                     let ev = osc.feed(&chunk);
-                    lock(&s.meta).apply(&ev, now_ms());
+                    let cwd_before = {
+                        let mut meta = lock(&s.meta);
+                        let before = if meta.cwd.is_empty() { s.cwd.clone() } else { meta.cwd.clone() };
+                        meta.apply(&ev, now_ms());
+                        before
+                    };
                     if !ev.marks.is_empty() {
                         agent_step(&s, &env, |t| t.apply(&ev.marks, now_ms()));
+                        for done in log.feed(&ev, &cwd_before) {
+                            emit_command(&s, &env, done);
+                        }
                     }
                     // Pause here (not in the reader) so the pipe fills and the child blocks on its write.
                     s.flow.wait(FLOW_HIGH, FLOW_LOW, FLOW_STALL, &s.exited);
@@ -1460,6 +1544,15 @@ fn take_batch(queued: &Mutex<usize>, first: PtyInput, input: &mut mpsc::Unbounde
 fn release_input(queued: &Mutex<usize>, counted: usize) {
     let mut q = lock(queued);
     *q = q.saturating_sub(counted);
+}
+
+/// Tell the owning app (as `pty.exit` and `pty.agent` are) that a command finished: `pty.command {id, command,
+/// exitCode, cwd}`. Terminal text, like `info().command`: only the owner hears it (a session no app owns tells no
+/// one), and the host keeps none of it.
+fn emit_command(s: &Arc<Session>, env: &Arc<dyn HostEnv>, done: Finished) {
+    let Some(owner) = &s.owner else { return };
+    let payload = json!({ "id": s.id, "command": done.command, "exitCode": done.exit_code, "cwd": done.cwd });
+    env.emit(Event::new("pty.command", payload).for_app(owner));
 }
 
 /// Run one tracker call and do what it asks: emit `pty.agent { id, agent }` (to the owning app, as `pty.exit` is)
@@ -1955,6 +2048,30 @@ mod meta_tests {
         assert_eq!(m.bells, 2);
         assert_eq!(osc7_path("file:///tmp/a%2Fb"), Some("/tmp/a/b".into()));
         assert_eq!(osc7_path("http://x/y"), None);
+    }
+
+    #[test]
+    fn the_command_log_names_each_finished_command_once() {
+        let b64 = |s: &str| base64::engine::general_purpose::STANDARD.encode(s);
+        let mut sc = OscScanner::default();
+        let mut log = CommandLog::default();
+        let mut feed = |chunk: String, cwd: &str| log.feed(&sc.feed(chunk.as_bytes()), cwd);
+        let done = |command: Option<&str>, exit_code: Option<i32>, cwd: &str| Finished { command: command.map(String::from), exit_code, cwd: cwd.into() };
+
+        // Named, started, ended across chunks; the folder is the one the command started in.
+        assert!(feed(format!("\x1b]133;A\x07$ \x1b]7771;cmd;{}\x07\x1b]133;C\x07", b64("make test")), "/w").is_empty());
+        assert_eq!(feed("ok\r\n\x1b]133;D;2\x07\x1b]7;file:///w/sub\x07\x1b]133;A\x07".into(), "/w"), [done(Some("make test"), Some(2), "/w")]);
+        // Two commands in one chunk keep their own exit codes.
+        let two = format!("\x1b]7771;cmd;{}\x07\x1b]133;C\x07\x1b]133;D;0\x07\x1b]133;A\x07\x1b]7771;cmd;{}\x07\x1b]133;C\x07\x1b]133;D\x07", b64("true"), b64("ls"));
+        assert_eq!(feed(two, "/w/sub"), [done(Some("true"), Some(0), "/w/sub"), done(Some("ls"), None, "/w/sub")]);
+        // A line the shell's history left out ends with no text.
+        let quiet = format!("\x1b]133;A\x07\x1b]7771;cmd;{}\x07\x1b]7771;nokeep;\x07\x1b]133;C\x07\x1b]133;D;0\x07", b64("export TOKEN=x"));
+        assert_eq!(feed(quiet, "/w"), [done(None, Some(0), "/w")]);
+        // The prompt's own start mark before ours named the command.
+        assert_eq!(feed(format!("\x1b]133;C\x07\x1b]7771;cmd;{}\x07\x1b]133;D;1\x07", b64("false")), "/w"), [done(Some("false"), Some(1), "/w")]);
+        // An unnamed command, an empty Enter, and a command whose end never came are not finished commands.
+        assert!(feed("\x1b]133;A\x07\x1b]133;C\x07\x1b]133;D;0\x07\x1b]133;A\x07\x1b]133;D;0\x07".into(), "/w").is_empty());
+        assert!(feed(format!("\x1b]7771;cmd;{}\x07\x1b]133;C\x07\x1b]133;A\x07\x1b]133;D;0\x07", b64("vim")), "/w").is_empty());
     }
 
     #[test]

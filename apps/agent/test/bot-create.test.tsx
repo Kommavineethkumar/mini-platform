@@ -498,7 +498,7 @@ describe("a ready-made bot", () => {
     await settle(60);
     const ask = one('[role="alertdialog"]');
     expect(ask?.textContent).toContain(first.title);
-    expect([...(ask?.querySelectorAll("button") ?? [])].map((b) => b.textContent?.trim()).filter(Boolean)).toEqual(["Replace it", "Keep both", "Cancel"]);
+    expect([...(ask?.querySelectorAll("button") ?? [])].map((b) => b.textContent?.trim()).filter(Boolean)).toEqual(["Cancel", "Keep both", "Replace it"]);
     const stale = button(action);
     const cancel = button("Cancel");
     if (!stale || !cancel) throw new Error("Missing bot conflict controls");

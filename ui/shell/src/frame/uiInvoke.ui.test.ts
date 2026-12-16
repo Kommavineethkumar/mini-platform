@@ -2,16 +2,28 @@
 import { createMini, MiniApiError } from "@mini/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { markReady, registerFrame } from "./bridge";
-import { hiddenFrames } from "../state/store";
+import { hiddenFrames, layout } from "../state/store";
 import { HIDDEN_IDLE_MS, runUiInvoke } from "./uiInvoke";
 
 const fixture = vi.hoisted(() => {
   const appId = "dev.test.ui-invoke";
   const action = "test.ui.invoke.v1";
-  return { appId, action, context: { workspace: "local:fixture" }, uiResult: vi.fn() };
+  const hiddenFrames = { value: [] as { id: string; appId: string; viewId: string }[] };
+  /** Frames alive but out of the layout (state/frames.ts `parked`), by item id. */
+  const parked = new Map<string, string>();
+  return { appId, action, context: { workspace: "local:fixture" }, uiResult: vi.fn(), hiddenFrames, parked };
 });
 vi.mock("../api/client", () => ({ api: { uiResult: fixture.uiResult }, explain: String }));
 vi.mock("../state/nativeAppMenu", () => ({ shellAppActions: { value: [] } }));
+vi.mock("../state/frames", () => ({
+  visibleFrames: { value: new Set<string>() },
+  mountedFrames: { get value() {
+    const out = new Map<string, { item: { id: string; appId: string; viewId: string; slot: string }; kind: string }>();
+    for (const [id, viewId] of fixture.parked) out.set(id, { item: { id, appId: fixture.appId, viewId, slot: "pane" }, kind: "parked" });
+    for (const h of fixture.hiddenFrames.value) out.set(h.id, { item: { ...h, slot: "pane" }, kind: "transient" });
+    return out;
+  } },
+}));
 vi.mock("../state/store", () => ({
   appById: { value: new Map([[fixture.appId, { manifest: {
     views: [{ id: "first" }, { id: "second" }],
@@ -19,7 +31,7 @@ vi.mock("../state/store", () => ({
   } }]]) },
   contexts: { value: { active: fixture.context } },
   focused: { value: null },
-  hiddenFrames: { value: [] as { id: string; appId: string; viewId: string }[] },
+  hiddenFrames: fixture.hiddenFrames,
   hooks: {},
   layout: { value: { items: ["first", "second"].map((id) => ({ id, appId: fixture.appId, viewId: id, slot: "pane" })) } },
 }));
@@ -102,6 +114,25 @@ describe("UI action replies", () => {
     } finally {
       vi.useRealTimers();
       hiddenFrames.value = [];
+    }
+  });
+
+  it("asks a parked frame of the handler view before an open frame of another view (FR3)", async () => {
+    const before = layout.value;
+    layout.value = { mode: 1, items: [{ id: "second", appId: fixture.appId, viewId: "second", slot: "pane" }] };
+    fixture.parked.set("p1", "first");
+    try {
+      const second = vi.fn(() => ({ from: "second" }));
+      const parked = vi.fn(() => ({ from: "parked" }));
+      await appFrame("second", second);
+      await appFrame("p1", parked);
+      await invoke();
+      expect(parked).toHaveBeenCalledTimes(1);
+      expect(second).not.toHaveBeenCalled();
+      expect(fixture.uiResult).toHaveBeenCalledExactlyOnceWith("inv", { output: { from: "parked" } });
+    } finally {
+      layout.value = before;
+      fixture.parked.clear();
     }
   });
 });

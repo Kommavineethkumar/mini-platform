@@ -5,6 +5,8 @@ import { MiniApiError } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import notesWorker from "../../notes/src/worker";
+import { fakeCtx } from "../../notes/test/fake-ctx";
 import { StreamView, type StreamViewMini } from "../src/ui/stream/Stream";
 
 const at = (d: number, h: number) => new Date(2026, 11, d, h, 0).getTime();
@@ -140,13 +142,20 @@ describe("stream view", () => {
     expect(root.querySelector("nav[aria-label='Lists'] button[aria-label^='#ideas']")?.getAttribute("aria-label")).toBe("#ideas, 3 entries");
   });
 
-  it.each(["Another thought", "First thought"])("keeps a newer draft (%s) when the first post finishes", async (next) => {
+  it.each(["Another thought", "First thought"])("keeps a newer draft (%s) when the first note is saved", async (next) => {
+    const { ctx } = fakeCtx();
+    ctx.context.workspace = "ws1";
+    const savedNotes = async () => (await notesWorker["notes.list.v1"]({ limit: 200 }, ctx)).notes;
+    const noteText = (wording: string) => `${wording}\n\n> — Source: Stream`;
     let finish!: () => void;
     const pending = new Promise<void>((resolve) => { finish = resolve; });
-    const { mini, calls } = stub({ labsStream: true }, async (action) => {
-      if (action !== "notes.create.v1") return list();
+    const { mini, calls } = stub({ labsStream: true }, async (action, input) => {
+      if (action === "notes.list.v1") return { status: "ok", output: { notes: await savedNotes() }, invocation: "i" };
+      if (action !== "notes.create.v1") throw new Error(`Unexpected Stream action: ${action}`);
+      // Delay the response, not the write: after Notes saves it, the compose box is still waiting.
+      const output = await notesWorker["notes.create.v1"](input as Parameters<typeof notesWorker["notes.create.v1"]>[0], ctx);
       await pending;
-      return { status: "ok", output: {}, invocation: "i" };
+      return { status: "ok", output, invocation: "i" };
     });
     await act(() => { render(<StreamView mini={mini} now={now} />, root); });
     await settle();
@@ -156,16 +165,25 @@ describe("stream view", () => {
     const post = need(root.querySelector<HTMLButtonElement>(".st-composer button[type='submit']"));
     await act(() => { post.click(); });
     expect(post.disabled).toBe(true);
+    expect((await savedNotes()).map((n) => n.text)).toEqual([noteText("First thought")]);
     await type("");
     await type(next);
     await act(() => finish());
     await settle();
     expect(calls.filter((c) => c.action === "notes.create.v1").map((c) => c.input.text)).toEqual(["First thought"]);
+    const first = await savedNotes();
+    expect(first.map((n) => n.text)).toEqual([noteText("First thought")]);
+    expect(root.querySelectorAll(".st-entry")).toHaveLength(1);
     expect(box.value).toBe(next);
     expect(post.disabled).toBe(false);
+
     await act(() => { post.click(); });
     await settle();
-    expect(calls.filter((c) => c.action === "notes.create.v1").map((c) => c.input.text)).toEqual(["First thought", next]);
+    const both = await savedNotes();
+    expect(both.map((n) => n.text).sort()).toEqual(["First thought", next].map(noteText).sort());
+    expect(new Set(both.map((n) => n.id)).size).toBe(2);
+    expect(both).toContainEqual(first[0]);
+    expect(root.querySelectorAll(".st-entry")).toHaveLength(2);
     expect(box.value).toBe("");
   });
 

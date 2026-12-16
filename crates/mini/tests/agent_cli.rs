@@ -799,3 +799,54 @@ fn approve_and_deny_refuse_an_agent_name_before_anything_is_sent() {
         refused_locally(&[word, "req_1", "--note", &"x".repeat(501)], "--note must be at most 500");
     }
 }
+
+#[test]
+fn activity_changes_pages_and_keeps_finished_writes() {
+    let row = |i: i64, result: &str, side: &str| {
+        json!({"id": format!("act_{i:03}"), "at": 10_000 - i, "kind": "action.invoke", "summary": "s",
+               "result": result, "detail": {"sideEffect": side}})
+    };
+    // A full first page (200 rows) holds one write; the second page is short, so the log ends there.
+    let first: Vec<Value> = (0..200)
+        .map(|i| row(i, "ok", if i == 5 { "local" } else { "none" }))
+        .collect();
+    let second = json!([
+        row(200, "ok", "destructive"),
+        row(201, "denied", "local"),
+        {"id":"act_202","at":9_798,"kind":"capability.call","summary":"s","result":"ok","detail":{}},
+        row(203, "ok", "external")
+    ]);
+    let next = "/api/v1/activity?limit=200&before=9801&beforeId=act_199";
+    let (profile, calls, server) = mock(
+        4,
+        &[
+            ("/api/v1/activity?limit=200", Value::Array(first)),
+            (next, second),
+        ],
+    );
+    let ids = |output: &Output| -> Vec<String> {
+        let rows: Value = serde_json::from_str(&stdout(output)).unwrap();
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    // Stops as soon as it has as many as --limit asks for.
+    let output = mini(profile.path(), &["activity", "--changes", "--limit", "2", "--json"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(ids(&output), ["act_005", "act_200"]);
+    // Otherwise reads to the end of the log: no denied row and no row without a side effect.
+    let output = mini(profile.path(), &["activity", "--changes"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(ids(&output), ["act_005", "act_200", "act_203"]);
+    assert_eq!(stderr(&output), "");
+    server.join().unwrap();
+    let calls = calls.lock().unwrap();
+    let paths: Vec<&str> = calls.iter().map(|c| c["path"].as_str().unwrap()).collect();
+    assert_eq!(paths, ["/api/v1/activity?limit=200", next, "/api/v1/activity?limit=200", next]);
+    assert!(calls.iter().all(|c| c["asAgent"].is_null()));
+    refused_locally(&["activity", "--changes", "--limit", "0"], "--limit must be between 1 and 1000");
+    refused_locally(&["activity", "--changes", "extra"], "activity takes no arguments");
+    refused_locally(&["activity", "--changes", "--as-agent", "Bot"], "--as-agent");
+}

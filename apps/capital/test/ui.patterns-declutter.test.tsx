@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// 7-Day Patterns shows only what holds a number: no pills that repeat a tile, no zero chips, no empty groups. The masthead
+// 7-day patterns shows only what holds a number: no pills that repeat a tile, no zero chips, no empty groups. The masthead
 // drops its decorative eyebrow.
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -29,7 +29,7 @@ const realParent = Object.getOwnPropertyDescriptor(window, "parent");
 
 afterEach(() => { render(null, host); if (realParent) Object.defineProperty(window, "parent", realParent); });
 
-describe("Capital 7-Day Patterns, decluttered", () => {
+describe("Capital 7-day patterns, decluttered", () => {
   it("shows only the chips above zero", async () => {
     await act(() => render(<PatternsView weekly={week()} />, host));
     const chips = [...host.querySelectorAll(".splits li")].map(li => li.textContent);

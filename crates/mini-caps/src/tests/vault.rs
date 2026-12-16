@@ -1096,3 +1096,20 @@ fn passphrase_change_during_unlock_keeps_the_vault_consistent() {
     a.unlock(Some("new")).unwrap();
     assert_eq!(a.secret(&id, "password").unwrap(), "p");
 }
+
+#[tokio::test]
+async fn vault_status_says_locked_and_how_many_and_nothing_about_an_item() {
+    let env = FakeEnv::temp();
+    let v = Vault::open(&env.profile).unwrap();
+    v.unlock(Some("correct horse")).unwrap();
+    v.create(serde_json::from_value(json!({"name": "Shop", "kind": "login", "site": "shop.example", "username": "bob", "password": "bobs-password"})).unwrap()).unwrap();
+    v.create(serde_json::from_value(json!({"kind": "api_key", "provider": "openai", "key": "sk-live"})).unwrap()).unwrap();
+    assert_eq!(VaultCap.op_side_effect("status"), SideEffect::None);
+
+    let r = call_cap(&env, &VaultCap, Some("dev.widget"), "w", "status", json!({}), cons()).await.unwrap();
+    assert_eq!(r, json!({"locked": false, "count": 2}));
+
+    v.lock();
+    let r = call_cap(&env, &VaultCap, Some("dev.widget"), "w", "status", json!({}), cons()).await.unwrap();
+    assert_eq!(r, json!({"locked": true, "count": 0}), "a locked vault says only that it is locked");
+}

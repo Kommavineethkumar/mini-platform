@@ -53,3 +53,35 @@ export const dismissKey = (tabId: string, url: string): string => `${tabId} ${ur
 export const LOGIN_OFFER_LABEL = "Use saved login";
 export const loginOfferTitle = (host: string): string => `Fill a saved login for ${host} from Vault`;
 export const LOGIN_FILLED = "Login filled · the page has it, the model never sees it";
+
+/** Shown while a Vault list or fill is pending: Vault asks the person to approve each use, and waits up to 120 s for the answer. */
+export const VAULT_WAITING = "Waiting for your approval…";
+export const VAULT_LOOKING = `Looking in Vault. ${VAULT_WAITING}`;
+
+/**
+ * Plain words for a Vault list or fill that the person's approval did not let through (CR SEC2): the request was declined, or
+ * nobody answered it in time. Undefined for anything else, whose own message the caller shows.
+ */
+export function vaultRefusal(e: unknown, use: "list" | "fill"): string | undefined {
+  const code = (e as { code?: unknown } | null | undefined)?.code;
+  const what = use === "fill" ? "the login wasn’t filled" : "Vault didn’t share saved logins";
+  if (code === "request_denied") return `The request to use Vault was declined, so ${what}.`;
+  if (code === "request_expired") return `Nobody answered Vault’s request in time, so ${what}.`;
+  return undefined;
+}
+
+/** Vault's `status` op: never asked per use, and nothing about any item. Absent on an SDK older than it. */
+export interface VaultStatusReader { status?: () => Promise<{ locked: boolean; count: number }> }
+
+/**
+ * What Vault's status says before a list, without asking anyone (CR SEC2): `locked` (a locked vault lists as empty), `empty`, or
+ * `listable` when it holds items or cannot say (a host or SDK older than status). Only `listable` is worth a list, which asks
+ * the person and can wait up to 120 s.
+ */
+export async function vaultGlance(vault: VaultStatusReader | undefined): Promise<"locked" | "empty" | "listable"> {
+  try {
+    const s = await vault?.status?.();
+    if (!s || typeof s !== "object") return "listable";
+    return s.locked ? "locked" : s.count === 0 ? "empty" : "listable";
+  } catch { return "listable"; }
+}

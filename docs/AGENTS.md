@@ -18,6 +18,7 @@ Repo: `/home/claude/mini` (one shared checkout; several agents work in it at the
 | portal-app | `apps/portal/` |
 | browser-app | `apps/browser/` |
 | agent-app | `apps/agent/` |
+| canvas-app | `apps/canvas/` (and the shared canvas package, once there is one) |
 
 If you need a change outside your paths (contract types, another crate's API, a doc), **do not edit it**. Append a short entry to `docs/CHANGE_REQUESTS.md` (who, what, why, the exact signature you need) and work around it locally (e.g. a private shim in your own code) until the integrator applies it. Read `docs/CHANGE_REQUESTS.md` before you start; something you need may already be there.
 

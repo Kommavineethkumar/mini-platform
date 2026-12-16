@@ -20,6 +20,14 @@ function AccessQueue({ account, org, onDecided }: { account: string; org: string
   const res = useResource(() => workspaceAccess(account, org), [account, org], false, ["members"]);
   // Keep a confirmed decision out of stale queue reads, but leave other requests visible.
   const [settled, setSettled] = useState(() => new Set<string>());
+  const [receipt, setReceipt] = useState<{ message: string; returnFocus: boolean }>();
+  const receiptLine = useRef<HTMLParagraphElement>(null);
+  const receiptUnavailable = res.error?.status === 401 || res.error?.status === 403 || res.error?.status === 404;
+  useLayoutEffect(() => {
+    if (receiptUnavailable) {
+      if (receipt) setReceipt(undefined);
+    } else if (receipt?.returnFocus && document.hasFocus() && document.activeElement === document.body) receiptLine.current?.focus();
+  }, [receipt, receiptUnavailable]);
   const requestKey = (r: AccessRequest) => JSON.stringify([bare(r.workspaceId), r.id]);
   const decisionChecks = useRef(new Map<string, DecisionCheck>());
   const [, paintChecks] = useState(0);
@@ -38,23 +46,21 @@ function AccessQueue({ account, org, onDecided }: { account: string; org: string
     finally { retrying.current = false; }
   };
   if (res.error?.status === 404) return null; // Older Portals lack this route.
-  if (res.error) return (
-    <Section title="Workspace access">
-      <Banner tone="warn">Could not check workspace access requests. <LinkButton onClick={retry}>Retry workspace requests</LinkButton></Banner>
-    </Section>
-  );
   const waiting = (res.data?.toDecide ?? []).filter(r => !settled.has(requestKey(r)));
-  if (!waiting.length) return res.loading ? (
-    <Section title="Workspace access"><p role="status">Checking workspace access requests…</p></Section>
-  ) : null;
+  const confirmed = receiptUnavailable ? undefined : receipt;
+  if (!waiting.length && !res.loading && !res.error && !confirmed) return null;
   return (
     <Section title="Workspace access">
-      <ul class="portal-list gap" role="list">
+      {confirmed && <p class="muted" role="note" aria-label="Last confirmed workspace decision" tabIndex={-1} ref={receiptLine}>{confirmed.message}</p>}
+      {res.error ? <Banner tone="warn">Could not check workspace access requests. <LinkButton onClick={retry}>Retry workspace requests</LinkButton></Banner>
+        : !waiting.length ? (res.loading ? <p role="status">Checking workspace access requests…</p> : null)
+        : <ul class="portal-list gap" role="list">
         {waiting.map((r) => (
           <li key={JSON.stringify([r.id, r.workspaceId, r.workspaceName, r.requesterId, r.requester, r.createdAt])}>
             <AccessRow r={r} account={account} org={org} check={decisionChecks.current.get(requestKey(r))}
-              getCheck={() => decisionChecks.current.get(requestKey(r))} setCheck={next => updateCheck(requestKey(r), next)} onDecided={() => {
+              getCheck={() => decisionChecks.current.get(requestKey(r))} setCheck={next => updateCheck(requestKey(r), next)} onDecided={(message, returnFocus) => {
               if (!live.current) return;
+              setReceipt({ message, returnFocus });
               updateCheck(requestKey(r));
               setSettled(previous => new Set(previous).add(requestKey(r)));
               void res.reload();
@@ -62,13 +68,13 @@ function AccessQueue({ account, org, onDecided }: { account: string; org: string
             }} />
           </li>
         ))}
-      </ul>
+      </ul>}
     </Section>
   );
 }
 
 function AccessRow({ r, account, org, onDecided, check, getCheck, setCheck }: {
-  r: AccessRequest; account: string; org: string; onDecided: () => void;
+  r: AccessRequest; account: string; org: string; onDecided: (message: string, returnFocus: boolean) => void;
   check?: DecisionCheck; getCheck: () => DecisionCheck | undefined; setCheck: (next?: DecisionCheck) => void;
 }) {
   const [busy, wrap] = useBusy();
@@ -80,8 +86,9 @@ function AccessRow({ r, account, org, onDecided, check, getCheck, setCheck }: {
     available.current = true;
     return () => { available.current = false; review.current?.abort(); };
   }, []);
-  const decide = async (decision: "approve" | "deny") => {
+  const decide = async (decision: "approve" | "deny", trigger: HTMLElement) => {
     if (!available.current || review.current || getCheck()) return;
+    const ownedFocus = document.activeElement === trigger;
     const scope = new AbortController();
     review.current = scope;
     const approve = decision === "approve";
@@ -104,9 +111,11 @@ function AccessRow({ r, account, org, onDecided, check, getCheck, setCheck }: {
             throw e;
           }
         }));
-      if (recorded) {
+      if (recorded && !scope.signal.aborted) {
         available.current = false;
-        onDecided();
+        const message = approve ? `Approved ${r.requester}’s request to join ${r.workspaceName}` : `Request from ${r.requester} to join ${r.workspaceName} denied`;
+        const active = document.activeElement;
+        onDecided(message, ownedFocus && (active === trigger || active === document.body));
       }
     } finally {
       review.current = null;
@@ -138,8 +147,8 @@ function AccessRow({ r, account, org, onDecided, check, getCheck, setCheck }: {
     <ListRow class="decide-row" icon="layers" title={`${r.requester} wants to join ${r.workspaceName}`} sub={message ? <span role="status">{message}</span> : r.createdAt ? `Asked ${ago(r.createdAt)}` : undefined}
       actions={<>
         {check === "check" && <Button disabled={busy} onClick={() => void checkPending()}>Check pending request</Button>}
-        <Button disabled={busy || !!check} onClick={() => void decide("deny")}>Deny</Button>
-        <Button kind="primary" disabled={busy || !!check} onClick={() => void decide("approve")}>Approve</Button>
+        <Button disabled={busy || !!check} onClick={e => void decide("deny", e.currentTarget as HTMLElement)}>Deny</Button>
+        <Button kind="primary" disabled={busy || !!check} onClick={e => void decide("approve", e.currentTarget as HTMLElement)}>Approve</Button>
       </>} />
   );
 }

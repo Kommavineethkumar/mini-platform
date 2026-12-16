@@ -8,7 +8,7 @@ const workspace = { workspace: "work-one" };
 const tab = { id: "a", url: "https://old.example/", private: false, agent: false, control: "person" as "person" | "agent" };
 const tabs = signal({ tabs: [tab] });
 const source = { url: tab.url, private: tab.private };
-const pages = signal({ a: { wvId: "wv-a", loading: false, loadStart: 1, loadCompletion: 1 } });
+const pages = signal({ a: { wvId: "wv-a", engine: "system", loading: false, loadStart: 1, loadCompletion: 1 } });
 const saveRule = vi.fn<() => Promise<void>>();
 const reopenTab = vi.fn<() => Promise<void>>();
 const engine = { id: "system", label: "Built-in", family: "webkit", builtIn: true, installed: true, downloaded: true, available: true };
@@ -17,7 +17,7 @@ vi.mock("../state", () => ({ tabs }));
 vi.mock("../pages", () => ({ pages, evalIn: vi.fn(), reopenTab, engineOfTab: () => "system" }));
 const siteRules = signal<Record<string, string>>({});
 const engineLoad = signal<typeof engine & { download?: Partial<NonNullable<EngineInfo["download"]>> }>(engine);
-const offered = signal([engine]);
+const offered = signal<Array<typeof engine & Pick<EngineInfo, "features">>>([engine]);
 vi.mock("../engines/registry", () => ({
   currentEngine: signal("system"), engines: offered, siteRules, saveRule,
   engineAction: vi.fn(), engineBusy: () => false, engineById: () => engineLoad.value,
@@ -70,6 +70,21 @@ describe("the engine popup at rest", () => {
     expect(names).not.toContain("More…");
     expect(document.activeElement).toBe(rowNamed("Always open old.example in Built-in"));
     expect(rowNamed("Use Built-in for all new tabs").getAttribute("aria-current")).toBe("true");
+  });
+
+  it.each([{profile:"project-example"}, {agent:true}, {private:true}])("does not offer Chromium to a confirmed separate profile (%j)", async profile => {
+    offered.value = [engine, {...alternate, features:{ profiles:false }}];
+    const reviewed = {...tab, ...profile};
+    tabs.value = {tabs:[reviewed]};
+    await act(() => render(h(EngineItems, { tab:reviewed, onDone: () => {} }), root));
+    const blocked = rowNamed("Chromium, Not for this profile.");
+    expect(blocked.disabled).toBe(true);
+    expect(rowNamed("Switch to Built-in").getAttribute("aria-current")).toBe("true");
+    await act(() => { blocked.dispatchEvent(new MouseEvent("click", {bubbles:true})); });
+    expect(switches.requestEngine).not.toHaveBeenCalled();
+    await act(() => rowNamed("More…").click());
+    expect(rowNamed("Use Chromium for new Personal tabs").disabled).toBe(false);
+    expect(saveRule).not.toHaveBeenCalled();
   });
 
   it("starts with the families revealed when the site already has a rule", async () => {

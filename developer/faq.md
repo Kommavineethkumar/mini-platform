@@ -57,7 +57,7 @@ The review labels are fixed text for now. They describe the capability and are n
 
 ## Which platforms does my app run on?
 
-All three desktop platforms, plus `mini serve` in a browser. List them in `roles` (`desktop`, `server`); the default is `["desktop"]`. Anything that needs a native window (`host.webview`, `host.pty` UI niceties, windows) works only on the desktop; in `mini serve` the SDK falls back where it can. Do not hard-code paths or shells.
+All three desktop platforms, plus `mini serve` in a browser. List them in `roles` (`desktop`, `server`); the default is `["desktop"]`. Mini records `roles` but does not enforce it yet, so `mini serve` still loads an app that lists only `desktop`. Anything that needs a native window (`host.webview`, `host.pty` UI niceties, windows) works only on the desktop; in `mini serve` the SDK falls back where it can. Do not hard-code paths or shells.
 
 ## Why do I see my widget in the app list but not on the Dashboard?
 

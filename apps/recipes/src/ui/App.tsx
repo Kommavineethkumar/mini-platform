@@ -8,7 +8,7 @@ import { Detail } from "./Detail";
 import { Editor } from "./Editor";
 import { HeartbeatSheet } from "./Heartbeat";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
-import { AppTiles, StatusPill, useData } from "./parts";
+import { AppTiles, type CatalogueStatus, StatusPill, useData } from "./parts";
 import { RoutineSheet } from "./RoutineSheet";
 import { useSidebarRows } from "./sidebarRows";
 
@@ -212,7 +212,7 @@ export function App() {
                   action={<Button icon="plus" onClick={() => setPanel({ kind: "edit" })}>New recipe</Button>} />
               ) : (
                 <div class="rc-grid" data-mini-region="recipe-grid" data-mini-region-label="Recipes">
-                  {shown.map((r) => <RecipeCard key={r.id} r={r} routines={routinesByRecipe.get(r.id) ?? []} installed={d.installed} tz={tz} dry={dryRecipe === r.id}
+                  {shown.map((r) => <RecipeCard key={r.id} r={r} routines={routinesByRecipe.get(r.id) ?? []} installed={d.installed} catalogue={d.catalogue} tz={tz} dry={dryRecipe === r.id}
                     onOpen={() => setPanel({ kind: "detail", id: r.id })} />)}
                 </div>
               )}
@@ -234,7 +234,7 @@ export function App() {
       {dryRun && <BarDryRunView run={dryRun.run} />}
       {pendingBot && <div class="rc-wait" role="status">A bot schedule is waiting. Close the current panel to open it.</div>}
       {panel.kind === "detail" && find(panel.id) && (
-        <Detail key={panel.id} recipe={find(panel.id)!} presetInputs={panel.inputs} installed={d.installed} onClose={close}
+        <Detail key={panel.id} recipe={find(panel.id)!} presetInputs={panel.inputs} installed={d.installed} catalogue={d.catalogue} onClose={close}
           onEdit={() => setPanel({ kind: "edit", id: panel.id })}
           onRoutine={(inputs) => setPanel({ kind: "routine", recipeId: panel.id, inputs })} />
       )}
@@ -249,18 +249,18 @@ export function App() {
       )}
       {panel.kind === "routine" && find(panel.recipeId) && (
         <RoutineSheet key={panel.routineId ?? "new"} recipe={find(panel.recipeId)!} routine={d.routines?.find((x) => x.id === panel.routineId)} presetInputs={panel.inputs}
-          actions={d.actions} installed={d.installed} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
+          actions={d.actions} installed={d.installed} catalogue={d.catalogue} onClose={close} onSaved={() => { void d.refresh(); setTab("routines"); }} />
       )}
     </div>
   );
 }
 
-function RecipeCard({ r, routines, installed, tz, dry, onOpen }: { r: Recipe; routines: RoutineRow[]; installed: Set<string>; tz: number; dry?: boolean; onOpen: () => void }) {
+function RecipeCard({ r, routines, installed, catalogue, tz, dry, onOpen }: { r: Recipe; routines: RoutineRow[]; installed: Set<string>; catalogue?: CatalogueStatus; tz: number; dry?: boolean; onOpen: () => void }) {
   const active = routines.find((x) => x.enabled);
   return (
     <div class={`card rc-card${dry ? " dry-mark" : ""}`} role="button" tabIndex={0} aria-label={`${r.title}. ${r.description}`} onClick={onOpen} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}>
       <div class="top">
-        <AppTiles recipe={r} installed={installed} />
+        <AppTiles recipe={r} installed={installed} catalogue={catalogue} />
         <span style={{ flex: 1 }} />
         {active && <span class="rc-kind routine">Routine</span>}
       </div>

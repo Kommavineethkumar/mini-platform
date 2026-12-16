@@ -384,8 +384,8 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .ew-tints { display: flex; gap: var(--sp-15); }
 .ew-tint { width: 26px; height: 26px; border-radius: var(--r-round); border: 0; padding: 0; box-shadow: inset 0 0 0 1px var(--hair2); background: var(--raised); }
 .ew-tint[data-t="none"] { background: linear-gradient(135deg, transparent 45%, var(--danger) 46%, var(--danger) 54%, transparent 55%), var(--raised); }
-.ew-tint[data-t="accent"] { background: #ff5a1f; } .ew-tint[data-t="agent"] { background: var(--agent); } .ew-tint[data-t="ok"] { background: var(--ok); }
-.ew-tint[data-t="warn"] { background: #e0a400; } .ew-tint[data-t="danger"] { background: var(--danger); }
+.ew-tint[data-t="accent"] { background: var(--accent); } .ew-tint[data-t="agent"] { background: var(--agent); } .ew-tint[data-t="ok"] { background: var(--ok); }
+.ew-tint[data-t="warn"] { background: var(--warn); } .ew-tint[data-t="danger"] { background: var(--danger); }
 .ew-tint[aria-checked="true"] { box-shadow: 0 0 0 2px var(--pop), 0 0 0 4px var(--ink); }
 .ew-check { display: flex; align-items: center; gap: var(--sp-2); font-size: calc(12.5px * var(--text-scale)); }
 .ew-row { display: flex; align-items: center; gap: var(--sp-15); }

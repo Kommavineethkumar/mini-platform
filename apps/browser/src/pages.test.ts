@@ -1197,6 +1197,16 @@ describe("pop-ups, downloads, prompts", () => {
     expect(P.pages.value.a!.progress).toBeUndefined();
   });
 
+  it("navigated without back/forward (an engine that does not know) leaves them unknown, so the buttons stay usable", async () => {
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(handler).toBeTruthy());
+    emit({ type: "webview.event", id: "wv1", event: "navigated", url: "https://a.example/next" });
+    expect(P.pages.value.a?.canBack).toBeUndefined();
+    expect(P.pages.value.a?.canForward).toBeUndefined();
+    emit({ type: "webview.event", id: "wv1", event: "navigated", url: "https://a.example/last", canGoBack: true, canGoForward: false });
+    expect(P.pages.value.a).toMatchObject({ canBack: true, canForward: false });
+  });
+
   it("find uses the host's count and index when it sends them", async () => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));

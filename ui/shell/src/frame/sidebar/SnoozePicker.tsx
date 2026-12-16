@@ -31,7 +31,7 @@ export function SnoozePicker({ e, x, y, onClose, onBack }: { e: SbEntry; x: numb
   return (
     <Popover x={x} y={y} width={260} onClose={onClose} label={`Snooze ${e.title} until`} role="dialog" modal>
       <form class="sb-pick" noValidate onSubmit={(ev) => { ev.preventDefault(); submit(); }}>
-        <div class="sb-mh">Snooze Until</div>
+        <div class="sb-mh">Snooze until</div>
         <div class="sb-pick-fields">
           <DateField label="Date" value={date} min={dateValue(t)} onInput={edit(setDate)} required invalid={!!err} />
           <TimeField label="Time" value={time} step={60} onInput={edit(setTime)} required invalid={!!err} />

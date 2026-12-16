@@ -722,7 +722,7 @@ fn project_listing_needs_manager_approval_and_stays_in_project() {
     assert_eq!(p.download(&sara, "dev.vinny.standup", "0.1.0").0, 200);
     // required is only for org/workspace
     assert_eq!(p.post(&format!("/listings/{listing}/decide"), &sara, json!({"decision": "approve", "availability": "required"})).0, 400);
-    let d = p.ok(p.post(&format!("/listings/{listing}/decide"), &sara, json!({"decision": "approve", "note": "LGTM"})));
+    let d = p.ok(p.post(&format!("/listings/{listing}/decide"), &sara, json!({"decision": "approve", "note": "LGTM", "acknowledged": ["storage.kv"]})));
     assert_eq!(d["listing"]["status"], "approved");
     assert_eq!(p.post(&format!("/listings/{listing}/decide"), &sara, json!({"decision": "approve"})).0, 409);
     // visible in the project catalog, not in the workspace-level or sibling-workspace catalog

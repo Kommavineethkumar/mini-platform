@@ -334,6 +334,35 @@ describe("PrintDialog: preparing", () => {
     expect(document.activeElement).not.toBe(dialog());
   });
 
+  it.each(["unavailable", "failed"] as const)("keeps a newer outside control focused when preparing ends as %s", async phase => {
+    await show(preparing(0));
+    const newer = document.body.appendChild(document.createElement("input"));
+    try {
+      newer.focus();
+      expect(document.activeElement).toBe(newer);
+      await show({ state: { phase } });
+      expect(document.activeElement).toBe(newer);
+      expect(onPrint).not.toHaveBeenCalled();
+      expect(onCancel).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+    } finally { newer.remove(); }
+  });
+
+  it.each(["unavailable", "failed"] as const)("does not recover focus from BODY when the retiring control had lost focus before %s", async phase => {
+    await show(preparing(0));
+    const cancel = must(button("Cancel"));
+    cancel.focus();
+    expect(document.activeElement).toBe(cancel);
+    cancel.blur();
+    expect(document.activeElement).toBe(document.body);
+    await show({ state: { phase } });
+    expect(cancel.isConnected).toBe(false);
+    expect(document.activeElement).toBe(document.body);
+    expect(onPrint).not.toHaveBeenCalled();
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("has only Cancel in the footer", async () => {
     await show(preparing(0));
     expect(buttons().map((b) => b.textContent?.trim())).toEqual(["Cancel"]);

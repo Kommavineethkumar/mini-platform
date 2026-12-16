@@ -792,6 +792,53 @@ async fn downloads_verify_unpack_and_free_disk() {
     assert!(!exe.exists());
 }
 
+/// EUX7: a fresh profile already has a row for each engine pack the bundled catalogue offers, `installed: false` with this
+/// computer's download size from the catalogue, so the shell need not merge the catalogue itself. Installing the pack
+/// leaves one row for it, now `installed: true`. Needs no Chrome: nothing is downloaded or started.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn catalog_engine_packs_are_listed_before_they_are_installed() {
+    const CR: &str = "dev.mini.engine.chromium";
+    let t = start().await;
+    let catalog = t.get("/api/v1/catalog?local=1", &t.shell).await;
+    assert_eq!(catalog.status, 200, "{}", catalog.body);
+    let Some(entry) = catalog.body.as_array().unwrap().iter().find(|e| e["packageId"] == CR).cloned() else {
+        eprintln!("skipped: the bundled catalogue of this build has no {CR} (run node tools/build-js.mjs)");
+        return;
+    };
+    let size = entry["manifest"]["engine"]["artifacts"][platform()]["size"].clone();
+    let body = t.engines().await;
+    assert_eq!(body["catalogPacks"], true, "{body}");
+    let rows = |b: &Value| b["engines"].as_array().unwrap().iter().filter(|e| e["id"] == CR).cloned().collect::<Vec<_>>();
+    let before = rows(&body);
+    assert_eq!(before.len(), 1, "{body}");
+    let cr = &before[0];
+    assert_eq!(
+        (cr["installed"].clone(), cr["downloaded"].clone(), cr["builtIn"].clone(), cr["offscreen"].clone(), cr["family"].clone(), cr["selected"].clone()),
+        (json!(false), json!(false), json!(false), json!(true), json!("chromium"), json!(false)),
+        "{cr}"
+    );
+    assert_eq!(cr["label"], entry["manifest"]["name"], "{cr}");
+    assert_eq!(cr["version"], entry["manifest"]["engine"]["version"], "{cr}");
+    assert!(size.as_u64().is_some_and(|n| n > 0), "the catalogue has a build for {}: {entry}", platform());
+    assert_eq!(cr["downloadBytes"], size, "{cr}");
+    assert_eq!(cr["features"]["drm"], json!([]), "DRM is never taken from the manifest");
+    assert_eq!(cr["features"]["drmProbed"], false);
+    assert!(cr["running"].as_array().is_some_and(|r| r.is_empty()), "{cr}");
+    // Not installed, so the setting cannot point at it yet.
+    assert_eq!(t.set_engine(CR).await.status, 400);
+
+    let r = t.post("/api/v1/apps/install", &t.shell, json!({ "source": { "kind": "catalog", "packageId": CR }, "scope": { "kind": "user" } })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    if r.body["status"] == "review" {
+        let r = t.post("/api/v1/apps/install/confirm", &t.shell, json!({ "reviewId": r.body["review"]["id"], "grants": [] })).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+    }
+    let after = rows(&t.engines().await);
+    assert_eq!(after.len(), 1, "one row once installed: {after:?}");
+    assert_eq!((after[0]["installed"].clone(), after[0]["downloadBytes"].clone()), (json!(true), size), "{}", after[0]);
+}
+
 /// ER1: an engine far behind Chrome's security updates is flagged in the registry and refused at launch; a recent one only
 /// carries its date. A manifest with a malformed pin or date is not accepted as an engine at all.
 #[cfg(target_os = "linux")]

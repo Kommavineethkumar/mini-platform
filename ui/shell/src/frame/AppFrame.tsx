@@ -656,9 +656,16 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           }
           break;
         }
-        case "toast":
-          toast(msg.text, { from: a.manifest.name, action: msg.action, icon: msg.tone === "error" ? "warn" : undefined, onAction: msg.action ? () => post(reg.ctx, { type: "command", name: "toast.action", args: { action: msg.action } }) : undefined });
+        case "toast": {
+          // Either button's press goes back to the app the same way, `toast.action` with the label pressed.
+          const pressed = (action: string) => () => post(reg.ctx, { type: "command", name: "toast.action", args: { action } });
+          toast(msg.text, {
+            from: a.manifest.name, action: msg.action, icon: msg.tone === "error" ? "warn" : undefined,
+            onAction: msg.action ? pressed(msg.action) : undefined,
+            ...(msg.action && msg.secondAction ? { second: { label: msg.secondAction, run: pressed(msg.secondAction) } } : {}),
+          });
           break;
+        }
         case "focus":
           if (!hid) focusView(it.id);
           break;

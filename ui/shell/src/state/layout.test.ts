@@ -142,6 +142,23 @@ describe("moveView", () => {
     const both = open(docked, "s", { slot: "sidebar-panel" }).layout;
     expect(moveView(both, "s1", { slot: "dock" }, holds)).toBe(both);
   });
+  it("never puts a view in a slot its manifest does not list, so the Terminal never lands in the sidebar panel (FR3)", () => {
+    // Slots as the manifests declare them (apps/terminal: pane, dock, full-page), checked the way the store's canHold does.
+    const slotsByApp: Record<string, string[]> = { a: ["pane"], terminal: ["pane", "dock", "full-page"], panel: ["pane", "sidebar-panel"] };
+    const holds = (i: { appId: string }, s: string) => (slotsByApp[i.appId] ?? ["pane"]).includes(s);
+    const full = open(open(open(emptyLayout(2), "a").layout, "terminal").layout, "panel", { slot: "sidebar-panel" }).layout;
+    // "Move to a pane" from the sidebar panel in a full layout would swap the Terminal's column into the panel: refused.
+    expect(moveView(full, "panel1", { slot: "pane", index: columns(full).length })).not.toBe(full);
+    expect(moveView(full, "panel1", { slot: "pane", index: columns(full).length }, holds)).toBe(full);
+    // Nor can the Terminal be moved into the panel itself.
+    expect(moveView(full, "terminal1", { slot: "sidebar-panel" }, holds)).toBe(full);
+    // Every move from this layout keeps each view in a slot it allows.
+    const targets = [{ slot: "dock" as const }, { slot: "sidebar-panel" as const }, { slot: "pane" as const, index: 0 }, { slot: "pane" as const, index: 1 }];
+    for (const item of full.items) for (const to of targets) {
+      const next = moveView(full, item.id, to, holds);
+      for (const i of next.items) expect(holds(i, i.slot), `${item.id} to ${to.slot} put ${i.appId} in ${i.slot}`).toBe(true);
+    }
+  });
 });
 
 describe("resize", () => {
