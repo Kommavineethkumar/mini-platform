@@ -7,6 +7,19 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { Session } from "./session";
 
 const width = vi.hoisted(() => ({ px: 500 }));
+const openAccountSettings = vi.hoisted(() => vi.fn());
+vi.mock("./host", async (orig) => {
+  const real = await orig<typeof import("./host")>();
+  return { ...real, mini: new Proxy(real.mini, {
+    get(target, key, receiver) {
+      if (key === "context") return { workspace: "local:fixture" };
+      if (key === "ui") return new Proxy(target.ui, {
+        get(ui, name, uiReceiver) { return name === "openView" ? openAccountSettings : Reflect.get(ui, name, uiReceiver); },
+      });
+      return Reflect.get(target, key, receiver);
+    },
+  }) };
+});
 vi.mock("./kitx", async (orig) => ({ ...(await orig<typeof import("./kitx")>()), useWidth: () => [() => {}, width.px] }));
 vi.mock("./sections/Home", () => ({ Home: () => h("section", null, "home body") }));
 vi.mock("./sections/Approvals", () => ({ Approvals: () => h("section", null, "approvals body") }));
@@ -41,6 +54,24 @@ async function mount(s: Session) {
 
 beforeEach(() => { width.px = 500; document.body.append(root); });
 afterEach(() => { render(null, root); root.remove(); });
+
+it("shows one truthful account settings action on the local Portal landing", async () => {
+  openAccountSettings.mockClear();
+  await act(() => render(h(app.App, { initialSection: "home" }), root));
+  await flush();
+  expect(root.querySelector("h1")?.textContent).toBe("This workspace isn’t connected to a Portal");
+  const controls = [...root.querySelectorAll("button")];
+  expect(controls.map(control => control.textContent)).toEqual(["Open account settings", "For the person setting up the server"]);
+  expect(root.textContent).toContain("Choose Connect a portal, then I have an invite.");
+  expect(root.textContent).toContain("Choose Connect a portal, then Sign in.");
+  expect(root.textContent).not.toContain("Add account");
+  expect(openAccountSettings).not.toHaveBeenCalled();
+  const trigger = need(controls[0], "account settings action");
+  await act(() => { trigger.focus(); trigger.click(); });
+  expect(document.activeElement).toBe(trigger);
+  expect(openAccountSettings).toHaveBeenCalledExactlyOnceWith({ app: "core", view: "settings", params: { section: "accounts" } });
+  expect(root.textContent).toContain("Settings › Accounts and organisations.");
+});
 
 it("shows the open section under a bar with Back, and no section picker", async () => {
   await mount(session());

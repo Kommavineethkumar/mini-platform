@@ -58,14 +58,13 @@ function NoOrganisation() {
           </p>
         </div>
         <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-          <Button kind="primary" size="lg" onClick={open}>Join an organisation</Button>
-          <Button size="lg" onClick={open}>Set up a portal</Button>
+          <Button kind="primary" size="lg" onClick={open}>Open account settings</Button>
         </div>
         <div style={{ fontSize: 12.5, color: "var(--muted)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
           <div>Already joined? Switch to your team workspace.</div>
-          <div><b style={{ color: "var(--ink)" }}>Join:</b> open the invitation link you were sent, or enter the address your organisation gave you, in Settings › Accounts › Add account.</div>
-          <div><b style={{ color: "var(--ink)" }}>Set up a portal:</b> start one for your team, then add its address under Settings › Accounts.</div>
-          {tried && <div style={{ color: "var(--ink)" }}>If Settings did not open, choose the account menu in the sidebar, then Settings, then Accounts.</div>}
+          <div><b style={{ color: "var(--ink)" }}>Have an invite?</b> Choose Connect a portal, then I have an invite.</div>
+          <div><b style={{ color: "var(--ink)" }}>Already have an account?</b> Choose Connect a portal, then Sign in.</div>
+          {tried && <div style={{ color: "var(--ink)" }}>If it didn’t open, go to Settings › Accounts and organisations.</div>}
         </div>
         <Disclosure title="For the person setting up the server">
           <div style={{ fontSize: "var(--fs-sm)", color: "var(--muted)", display: "flex", flexDirection: "column", gap: "var(--sp-15)", paddingTop: "var(--sp-2)" }}>
