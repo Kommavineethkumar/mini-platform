@@ -19,6 +19,7 @@ import { siteMutes } from "../siteMute";
 import { AGENT_ACTION_NAMES } from "../agent";
 import { PALETTE_ACTION_IDS } from "../paletteActions";
 import { closedTabsOn } from "../closedTabsLab";
+import { isApplePlatform } from "@mini/kit";
 import { KV } from "../core/types";
 import type { TabAction } from "../core/tabs";
 import manifest from "../../manifest.json";
@@ -453,5 +454,73 @@ describe("Back to the pinned page and New tab in this group", () => {
     await run(IN_GROUP, ctxOf(user));
     expect(tabs.peek().tabs.find((t) => t.id === tabs.peek().activeId)?.group ?? null).toBeNull();
     expect(urlOf("a")).toBe("https://a.example/");
+  });
+});
+
+describe("the tab chords, pressed in the view", () => {
+  const apple = isApplePlatform();
+  const press = async (init: KeyboardEventInit, target: EventTarget = window) => {
+    const ev = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+    await act(async () => { target.dispatchEvent(ev); await new Promise((r) => setTimeout(r, 40)); });
+    return ev;
+  };
+  const mod = apple ? { metaKey: true } : { ctrlKey: true };
+  const enter = { key: "Enter", code: "Enter", ...mod };
+  const away = async (id: string, extra: Record<string, unknown> = {}) => {
+    await fresh(() => open(id, { pinned: true, ...extra }));
+    await dispatch({ type: "update", id, patch: { url: `https://elsewhere.example/${id}` } });
+  };
+  const urlNow = (id: string) => tabs.peek().tabs.find((t) => t.id === id)?.url;
+
+  it("⌥⌘T opens a tab at the end of the group; it is not Ctrl+Alt+T", async () => {
+    await fresh(() => open("a"), () => open("b"), () => open("c"));
+    await dispatch({ type: "createGroup", id: "g1", name: "Trip", tabId: "a" });
+    await dispatch({ type: "setGroup", id: "b", group: "g1" });
+    await front("a");
+    const before = tabs.peek().tabs.length;
+    const ev = await press({ key: "t", code: "KeyT", metaKey: true, altKey: true });
+    expect(ev.defaultPrevented).toBe(true);
+    const made = tabs.peek().tabs.find((t) => t.id === tabs.peek().activeId);
+    expect(tabs.peek().tabs.length).toBe(before + 1);
+    expect(made?.group).toBe("g1");
+    expect(tabs.peek().tabs.findIndex((t) => t.id === made?.id)).toBe(tabs.peek().tabs.findIndex((t) => t.id === "b") + 1);
+    const held = tabs.peek().tabs.length;
+    await press({ key: "t", code: "KeyT", metaKey: true, altKey: true, repeat: true });
+    expect(tabs.peek().tabs.length).toBe(held);
+    // Ctrl+Alt+T is not this chord: it stays an ordinary new tab, which joins no group.
+    await press({ key: "t", code: "KeyT", ctrlKey: true, altKey: true });
+    expect(tabs.peek().tabs.find((t) => t.id === tabs.peek().activeId)?.group ?? null).toBeNull();
+  });
+
+  it("⌘Return sends a pinned tab that has wandered back to its page, and says nothing on an unpinned tab", async () => {
+    await away("p");
+    expect(urlNow("p")).toBe("https://elsewhere.example/p");
+    const ev = await press(enter);
+    expect(ev.defaultPrevented).toBe(true);
+    await settle(120);
+    expect(urlNow("p")).not.toBe("https://elsewhere.example/p");
+    await fresh(() => open("plain"));
+    const quiet = await press(enter);
+    expect(quiet.defaultPrevented).toBe(true);
+    expect(toastText()).not.toContain("pinned");
+  });
+
+  it("⌘Return on a pinned tab that is on its page says so", async () => {
+    await fresh(() => open("home", { pinned: true }));
+    toasts.value = [];
+    await press(enter);
+    expect(toastText()).toContain("This tab is already on its pinned page.");
+  });
+
+  it("⌘Return is left to a text field, to a dialog, to Shift and Option, and to a held key", async () => {
+    await away("p");
+    const field = document.body.appendChild(document.createElement("input"));
+    expect((await press(enter, field)).defaultPrevented).toBe(false);
+    field.remove();
+    const dialog = document.body.appendChild(document.createElement("div")); dialog.setAttribute("role", "dialog");
+    expect((await press(enter)).defaultPrevented).toBe(false);
+    dialog.remove();
+    for (const extra of [{ shiftKey: true }, { altKey: true }, { repeat: true }]) expect((await press({ ...enter, ...extra })).defaultPrevented).toBe(false);
+    expect(urlNow("p")).toBe("https://elsewhere.example/p");
   });
 });
