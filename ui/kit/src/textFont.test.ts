@@ -182,4 +182,10 @@ describe("Chinese, Japanese and Korean text", () => {
     expect(doc.documentElement.hasAttribute("data-han")).toBe(false);
     expect(syncHanVariant(null, "ja")).toBeNull();
   });
+
+  it("loads on a page whose document is a thin stand-in without throwing", async () => {
+    vi.resetModules();
+    vi.stubGlobal("document", { documentElement: { classList: { toggle() {} }, style: {}, dataset: {} }, addEventListener() {} });
+    try { await expect(import("./textFont")).resolves.toBeDefined(); } finally { vi.unstubAllGlobals(); }
+  });
 });

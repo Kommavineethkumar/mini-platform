@@ -172,4 +172,4 @@ export function syncHanVariant(doc: Document | null = typeof document === "undef
 }
 
 init();
-syncHanVariant();
+try { syncHanVariant(); } catch { /* a page without a full DOM: the variant is set when the shell calls syncHanVariant */ }
