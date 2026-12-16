@@ -9,6 +9,7 @@ A Mini app is more than a window. It can put things in Mini's sidebar, show live
 | [Status item](#status-items) | A small standing indicator: a count, a recording dot | `mini.status.set` | `notify` |
 | [Intents](#intents-send-to) | Receive or send content: "send this link to...", "make a note" | `mini.intents.send` and manifest `intents` | nothing to send, nothing to receive |
 | [Widgets](#widgets-on-the-dashboard) | A card on the Dashboard | An action returning `WidgetData` | manifest `widgets` |
+| [Kept items](kept-items.md#read-only-consumers) | Show what another app keeps without opening its view | Read-only worker actions; parsers in `@mini/sdk/kept` | The consumer's existing reviewed `actions.invoke` access |
 | [Windows](#windows) | A view in its own native window | `mini.ui.openView({slot: "window"})` | nothing |
 | [Lifecycle](#visibility-and-lifecycle) | Be quiet when hidden, save before you are dropped | `mini.on("visibility" \| "lifecycle")` | nothing |
 
