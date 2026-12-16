@@ -70,10 +70,20 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .kind-seg:not(.measured) > button[aria-checked="true"] { background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); }
 .creative-app .kind-thumb { position: absolute; z-index: 0; top: 0; left: 0; border-radius: var(--c-thumb-r, var(--r-sm)); background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); pointer-events: none; }
 .creative-app .kind-seg.ready .kind-thumb { transition: transform var(--dur-enter) var(--ease, ease-out); }
-.creative-app .kind-pick-hint { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+/* Every kind's hint in one grid cell: the line is as tall as the longest, so it never jumps, and a new choice cross-fades. */
+.creative-app .kind-pick-hint { display: grid; margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.creative-app .kind-pick-hint > span { grid-area: 1 / 1; opacity: 0; transition: opacity var(--dur-base) var(--ease); }
+.creative-app .kind-pick-hint > span.on { opacity: 1; }
+/* Open session: "Starting…" and a spinner while it starts. Both words share one grid cell (the unseen one is ::after),
+   so the button keeps its width when they swap. */
+.creative-app .start-go-icon { display: inline-flex; }
+.creative-app .start-go-words { display: inline-grid; justify-items: center; }
+.creative-app .start-go-words > span, .creative-app .start-go-words::after { grid-area: 1 / 1; }
+.creative-app .start-go-words::after { content: attr(data-alt); visibility: hidden; }
+.creative-app .start-failed { flex: 1 1 100%; display: flex; align-items: center; gap: var(--sp-1); margin: 0; color: var(--danger-ink); font-size: var(--fs-sm); }
 @media (forced-colors: active) { .creative-app .kind-seg { border: 1px solid ButtonText; } .creative-app .kind-seg > button[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
-@media (prefers-reduced-motion: reduce) { .creative-app .kind-seg.ready .kind-thumb { transition: none; } }
-:root[data-motion="reduced"] .creative-app .kind-seg.ready .kind-thumb { transition: none; }
+@media (prefers-reduced-motion: reduce) { .creative-app .kind-seg.ready .kind-thumb, .creative-app .kind-pick-hint > span { transition: none; } }
+:root[data-motion="reduced"] .creative-app .kind-seg.ready .kind-thumb, :root[data-motion="reduced"] .creative-app .kind-pick-hint > span { transition: none; }
 .creative-app .sessions { margin: var(--sp-1) var(--sp-3) var(--sp-3); }
 .creative-app .sessions h2 { margin: var(--sp-2) 0 var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .creative-app .sessions ul { display: flex; flex-direction: column; gap: var(--sp-15); }

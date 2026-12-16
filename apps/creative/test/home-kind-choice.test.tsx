@@ -24,7 +24,7 @@ function show() {
 const group = () => root.querySelector('[role="radiogroup"]') as HTMLElement;
 const radios = () => [...group().querySelectorAll<HTMLButtonElement>('[role="radio"]')];
 const checked = () => group().querySelector<HTMLButtonElement>('[aria-checked="true"]') as HTMLButtonElement;
-const title = () => root.querySelector('input[placeholder="What is it about?"]') as HTMLInputElement;
+const title = () => root.querySelector('form.new input') as HTMLInputElement;
 const hint = () => document.getElementById(group().getAttribute("aria-describedby") ?? "")?.textContent;
 const key = (el: HTMLElement, k: string) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
 

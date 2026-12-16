@@ -12,7 +12,8 @@ import { Session } from "./Session";
 import { slideOut } from "./slide";
 
 /** `from`: "home" when the person opened it from the list, so the screen slides in; a handover just appears. */
-type ScopedOpening = { opening: Opening; scope: string; from?: "home" };
+/** `via`: "form" when it was started from the list's title field, so coming back returns the keyboard there. */
+type ScopedOpening = { opening: Opening; scope: string; from?: "home"; via?: "form" };
 
 export function App() {
   const [open, setOpen] = useState<ScopedOpening | null>(null);
@@ -20,7 +21,7 @@ export function App() {
   const [sent, setSent] = useState<ScopedOpening | null>(null);
   const [refused, setRefused] = useState(false);
   /** The session the person last came back from, so the list brings its row into view. */
-  const [back, setBack] = useState<string>();
+  const [back, setBack] = useState<{ session: string; to?: "title" }>();
   const [now, setNow] = useState(() => Date.now());
   const index = useRoom<SessionInfo>(SESSIONS_ROOM, validSession);
   const list = useCollabRoom<SessionInfo, unknown>(index.room);
@@ -81,12 +82,12 @@ export function App() {
 
   if (open && opening) return <SessionScope.Provider value={open.scope}>
     <Session key={open.opening.session} opening={opening} enter={open.from === "home"} rename={canRename ? rename : undefined}
-      onBack={() => { slideOut(document.querySelector("main.creative-app.session")); setBack(open.opening.session); setOpen(null); }} />
+      onBack={() => { slideOut(document.querySelector("main.creative-app.session")); setBack({ session: open.opening.session, to: open.via === "form" ? "title" : undefined }); setOpen(null); }} />
   </SessionScope.Provider>;
   return (
-    <Home room={index.room} state={list} error={index.error} now={now} refused={refused} back={back} onOpen={opening => {
+    <Home room={index.room} state={list} error={index.error} now={now} refused={refused} back={back?.session} backTo={back?.to} onOpen={(opening, via) => {
       const scope = index.room?.scope.key;
-      if (scope && scope === mini.collab.scope().key) setOpen({ opening, scope, from: "home" });
+      if (scope && scope === mini.collab.scope().key) setOpen({ opening, scope, from: "home", via });
     }} />
   );
 }

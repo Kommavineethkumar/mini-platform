@@ -56,12 +56,11 @@ it("starts only once on a double press, and the cards wait while it starts", asy
   expect(onOpen).toHaveBeenCalledTimes(1);
 });
 
-it("says why when the start fails, as the form does", async () => {
+it("says it could not start when the start fails, as the form does", async () => {
   const update = vi.fn(async () => { throw new Error("Fixture declined to start"); });
   const onOpen = await show(update);
   await act(async () => { card("meeting").click(); });
-  expect(root.textContent).toContain("The session could not be started: ");
-  expect(root.textContent).toContain("Fixture declined to start");
+  expect(root.querySelector('[role="alert"]')?.textContent).toBe("Could not start. Try again.");
   expect(onOpen).not.toHaveBeenCalled();
   expect(card("meeting").disabled).toBe(false);
 });

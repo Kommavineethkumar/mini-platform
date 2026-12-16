@@ -123,11 +123,11 @@ it("brings the session the person came back from into view: smoothly, or at once
 
 it("empties the title and keeps the keyboard in it after a session starts", async () => {
   await show();
-  const title = root.querySelector<HTMLInputElement>('input[placeholder="What is it about?"]') as HTMLInputElement;
+  const title = root.querySelector<HTMLInputElement>('form.new input') as HTMLInputElement;
   title.focus();
   await act(() => { title.value = "Launch plan"; title.dispatchEvent(new Event("input", { bubbles: true })); });
   await act(async () => { root.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await Promise.resolve(); });
-  expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ title: "Launch plan" }));
+  expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ title: "Launch plan" }), "form");
   expect(title.value).toBe("");
   expect(document.activeElement).toBe(title);
   // The new session is in the list, arriving.
