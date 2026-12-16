@@ -183,8 +183,6 @@ export function App() {
   const linkOpen = useRef<(params: unknown) => void>(() => {});
   const retirePresentation = useRef<() => void>(() => {});
   const boardEpoch = useRef(0);
-  // Access can change without a new Room. Retire only notices, not the edits themselves.
-  const mindPasteNoticeEpoch = useRef(0);
   // One listener for view params, so a host that keeps one handler per event still reaches every use.
   useEffect(() => mini.on("command", (c) => {
     if (c.name !== "view.params") return;
@@ -235,7 +233,7 @@ export function App() {
   const frameReq = useRef(0);
   const dirty = useRef(true);
   // Declared before `invalidate` and `local`, which it only calls later, from handlers.
-  const { vp, vpRef, setViewport, zoomBy, fit, onWheel } = useViewport({ stageRef, layout: () => store.current, invalidate: () => invalidate(), local: (e) => local(e) });
+  const { vp, vpRef, shownRef, setViewport, zoomBy, fit, onWheel } = useViewport({ stageRef, layout: () => store.current, invalidate: () => invalidate(), local: (e) => local(e) });
   const { retryOpen, roomRef, legacy, converting, reread, convert, roomFor } = useBoardRoom({
     copyBoard, collabApi, explain, store, mode, selRef, history, gesture, frameReq,
     setRoom, setRoomBoard, setError, setSelectionState, setEditing, setToast,
@@ -323,8 +321,8 @@ export function App() {
   }, [dupActs]);
 
   // Drawing (useDrawLoop.ts): at most once per animation frame, and only when something changed.
-  const { invalidate, moved, localRect, pinsRef, placePins } = useDrawLoop({
-    roomRef, store, mode, vpRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, palette, canvasRect, frameReq, dirty,
+  const { invalidate, arrive, moved, localRect, pinsRef, placePins } = useDrawLoop({
+    roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), deps: [pins, vp, rs.entries],
   });
@@ -364,14 +362,7 @@ export function App() {
         invalidate();
       },
     });
-    const offAccess = room.subscribe("access", ({ readOnly }) => { if (readOnly) mindPasteNoticeEpoch.current++; });
-    const offStatus = room.subscribe("status", ({ status }) => {
-      if (status === "closed" || status === "access-removed") mindPasteNoticeEpoch.current++;
-    });
-    return () => {
-      mindPasteNoticeEpoch.current++;
-      offAccess(); offStatus(); edits.current = null;
-    };
+    return () => { edits.current = null; };
   }, [room]);
   const commit = (ops: DocOp[], extend = false) => edits.current?.commit(ops, extend) ?? false;
   const travel = (dir: "undo" | "redo") => { if (mode.current.kind === "idle") edits.current?.travel(dir); };
@@ -385,6 +376,7 @@ export function App() {
     const at = toLocal(layout, parent, r);
     const shape: Shape = { kind, parent: { id: parent, pos: edgePos(doc, tree, parent, "front") }, ...r, x: Math.round(at.x), y: Math.round(at.y), rot: 0, ...DEFAULT_FILL[kind], ...(kind === "text" ? { text: "" } : {}) };
     if (!commit([{ op: "create", id, shape }])) return;
+    arrive(id);
     setSelection([id]);
     setTool("select");
     if (kind === "text") { fresh.current = id; dispatch({ type: "edit", id }); }
@@ -470,24 +462,17 @@ export function App() {
     return board && (() => roomRef.current === board && boardEpoch.current === epoch &&
       (board.status === "live" || board.status === "offline") && board.capabilities.canRead);
   };
-  const pasteTarget = () => {
-    const board = roomRef.current, epoch = boardEpoch.current;
-    if (!board) return null;
-    return () => roomRef.current === board && boardEpoch.current === epoch &&
-      board.status !== "closed" && board.status !== "access-removed" && !board.readOnly;
-  };
   // Mind maps (mindmap.tsx): its keys, text and drops are handed over below, one line each.
   const mind = useMindMap({
     ready: !!room && rs.status !== "loading", readOnly, get selection() { return selRef.current; }, layout: () => store.current,
     copyTarget: readableCopyTarget,
-    pasteTarget,
-    stage: () => stageRef.current, viewport: () => vpRef.current, nextId: () => nextId(), fits,
-    shared: () => roomRef.current?.scope.kind !== "personal",
-    pasteNoticeTarget: () => {
-      const epoch = mindPasteNoticeEpoch.current, target = pasteTarget();
-      return () => mindPasteNoticeEpoch.current === epoch && target?.() === true;
+    pasteTarget: () => {
+      const board = roomRef.current, epoch = boardEpoch.current;
+      if (!board) return null;
+      return () => roomRef.current === board && boardEpoch.current === epoch &&
+        board.status !== "closed" && board.status !== "access-removed" && !board.readOnly;
     },
-    commit: (ops, extend, onSettled) => edits.current?.commit(ops, extend, onSettled) ?? false,
+    stage: () => stageRef.current, viewport: () => vpRef.current, nextId: () => nextId(), commit: (ops, extend) => commit(ops, extend), fits,
     setSelection: (ids) => setSelection(ids),
     edit: (id, opts) => { if (opts?.fresh) fresh.current = id; dispatch({ type: "edit", id }); if (opts?.text !== undefined) setDraft(opts.text); },
     font: () => (palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null))?.font ?? null,

@@ -42,6 +42,10 @@ export interface Scene {
   guides?: readonly Guide[];
   /** Paint the dot grid behind the shapes. Only the live board asks for it: pictures and exports are drawn without. */
   grid?: boolean;
+  /** Shapes just placed, settling in (motion.ts `arrival`): drawn a little smaller about their middle, and fainter. Live board only. */
+  arriving?: ReadonlyMap<ShapeId, { scale: number; alpha: number }>;
+  /** Selection outlines fading in (motion.ts `selectionFade`), by shape. Live board only. */
+  selectionAlpha?: ReadonlyMap<ShapeId, number>;
 }
 
 export { TEXT_SIZE };
@@ -356,12 +360,17 @@ class DotBatch {
     const r = 1;
     g.beginPath();
     for (let k = 0; k < this.pts.length; k += 2) {
-      const x = this.pts[k], y = this.pts[k + 1];
-      if (x === undefined || y === undefined) break;
+      const x = this.pts[k]!, y = this.pts[k + 1]!;
       g.moveTo(x + r, y); g.arc(x, y, r, 0, Math.PI * 2);
     }
     g.fill();
   }
+}
+
+/** `m`, then made `k` times as large about the point `cx`, `cy` of the shape's own box. */
+function scaledAbout(m: Mat, cx: number, cy: number, k: number): Mat {
+  const c = { x: m[0] * cx + m[2] * cy + m[4], y: m[1] * cx + m[3] * cy + m[5] };
+  return [m[0] * k, m[1] * k, m[2] * k, m[3] * k, c.x + (m[4] - c.x) * k, c.y + (m[5] - c.y) * k];
 }
 
 /** Draw a frame. Returns how many shapes were drawn (what culling let through). */
@@ -425,13 +434,21 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     }
     under = want;
   };
-  const editing = scene.editing;
+  const editing = scene.editing, arriving = scene.arriving;
   for (const id of list) {
     const p = hasMoved ? moved.get(id) : undefined, s = p ? p.shape : doc.get(id)!;
     cutTo(p ? p.clips : layout.clipOf(id));
     if (isConnector(s)) { const line = lineOf(id); if (line) drawConnector(g, s, line, pal, zoom, id === editing); continue; }
     const m = p ? p.m : layout.transform(id)!;
     if (isOpaque(s)) { const b = boxed(s); if (b) drawPlaceholder(g, s.kind, b.w, b.h, m, pal, zoom); continue; }
+    const a = arriving?.get(id);
+    if (a) {
+      g.save();
+      g.globalAlpha = a.alpha;
+      drawShape(g, s, scaledAbout(m, s.w / 2, s.h / 2, a.scale), pal, zoom, id === editing);
+      g.restore();
+      continue;
+    }
     drawShape(g, s, m, pal, zoom, id === editing);
   }
   cutTo(NO_CLIP);
@@ -447,16 +464,14 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       if (first) { tag(g, b.x - 4 / zoom, b.y - 4 / zoom, p.name, color, pal, zoom); first = false; }
     }
   }
-  for (const id of scene.selection) {
-    const b = boundsOf(id), line = lineOf(id);
-    if (!b || layout.hidden.has(id)) continue;
+  const drawSelected = (id: ShapeId, b: Rect, line: ConnectorPath | null | undefined, alpha: number) => {
     if (line) {
       // A selected connector: its line again in the selection colour, and a round grip on each end to drag it elsewhere.
-      g.save(); g.strokeStyle = pal.accent; g.lineWidth = 3 / zoom; g.globalAlpha = 0.5; g.beginPath();
+      g.save(); g.strokeStyle = pal.accent; g.lineWidth = 3 / zoom; g.globalAlpha = 0.5 * alpha; g.beginPath();
       trace(g, line.points);
       g.stroke(); g.restore();
       if (scene.handles && scene.selection.length === 1) for (const p of [line.from.p, line.to.p]) grip(g, p, pal, zoom);
-      continue;
+      return;
     }
     const p = moved.get(id), at = p ? p.shape : doc.get(id), s = boxed(at), m = p ? p.m : layout.transform(id);
     // A placeholder is selected, moved and deleted, never resized: its size is its own build's to set.
@@ -468,10 +483,19 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       outline(g, ownBox(s), pal.accent, zoom, false);
       if (resizable) handles(g, ownBox(s), pal, zoom);
       g.restore();
-      continue;
+      return;
     }
     outline(g, b, pal.accent, zoom, false);
     if (resizable) handles(g, b, pal, zoom);
+  };
+  const fading = scene.selectionAlpha;
+  for (const id of scene.selection) {
+    const b = boundsOf(id), line = lineOf(id);
+    if (!b || layout.hidden.has(id)) continue;
+    const alpha = fading?.get(id);
+    if (alpha !== undefined) { g.save(); g.globalAlpha = alpha; }
+    drawSelected(id, b, line, alpha ?? 1);
+    if (alpha !== undefined) g.restore();
   }
   if (scene.guides?.length) {
     g.save();

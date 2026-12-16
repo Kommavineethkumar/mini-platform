@@ -2,10 +2,12 @@
 // (`invalidate`). What is painted is the doc as it stands plus what is in flight (`moved`): my drag or resize,
 // teammates' live drags, a connector end on its way somewhere else. Comment markers follow the same picture.
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
+import { reducedMotion } from "@mini/kit";
 import type { CollabPeer } from "@mini/types";
 import { liveDrag, type CanvasRoom } from "./collab";
 import { connectorPath } from "./connector";
 import { connectorBetween, reattachOps } from "./connectorOps";
+import { arrival, selectionFade } from "./motion";
 import { isBox, isConnector, shifted, toLocal, topLevel, type Rect, type Shape, type ShapeId } from "./model";
 import { readPalette } from "./palette";
 import { draw, type Palette } from "./render";
@@ -22,6 +24,8 @@ export interface DrawLoopHost {
   store: { current: Layout };
   mode: { current: Mode };
   vpRef: { current: Viewport };
+  /** What to paint when it is not `vpRef`: the view easing after a zoom button, key or Zoom to fit (useViewport.ts). */
+  shownRef?: { current: Viewport };
   selRef: { current: ShapeId[] };
   snapper: ReturnType<typeof createSnapper>;
   canvasRef: { current: HTMLCanvasElement | null };
@@ -43,6 +47,8 @@ export interface DrawLoopHost {
 export interface DrawLoopApi {
   /** Something changed: paint at the next frame. */
   invalidate(): void;
+  /** A shape I just placed: it settles in over the next few frames (not with reduced motion). */
+  arrive(id: ShapeId): void;
   /** Where shapes are drawn away from the doc: my drag or resize in progress, teammates' live drags, and what they hold. */
   moved(): Map<ShapeId, Placed>;
   peers(): readonly CollabPeer[];
@@ -59,6 +65,7 @@ export interface DrawLoopApi {
 export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   const { roomRef, store, mode, vpRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, palette, canvasRect, frameReq, dirty } = host;
 
+  const shown = (): Viewport => (host.shownRef ?? vpRef).current;
   const peers = (): readonly CollabPeer[] => roomRef.current?.presence() ?? [];
   const localRect = (id: ShapeId, r: Rect): Rect => {
     const layout = store.current, c = toLocal(layout, layout.tree.parents.get(id) ?? "root", { x: r.x + r.w / 2, y: r.y + r.h / 2 });
@@ -88,6 +95,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
 
   const pinsRef = useRef<HTMLDivElement>(null);
   const placePins = (placed: ReadonlyMap<ShapeId, Placed>) => {
+    // Markers follow the viewport itself, as every other overlay on the board does, not the picture easing to it.
     const layout = store.current, v = vpRef.current, hidden = layout.hidden;
     // Comment markers on a frame's top-right corner; Comments to the Agent pins (Labs) on any shape's top-left one.
     for (const [box, right] of [[pinsRef.current, true], [annotPinsRef.current, false]] as const) {
@@ -105,6 +113,49 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const layout = store.current, c = from && connectorBetween(layout, from, to);
     return c ? connectorPath(c, layout.boxAt, layout.space(c.parent.id)) : null;
   };
+  // Motion that confirms an action (motion.ts): when each shape I placed arrived, and when each selected shape was
+  // selected. Each lasts a few frames; the loop asks for frames only while one is still under way.
+  const arrivals = useRef(new Map<ShapeId, number>());
+  const selSeen = useRef<{ ids: readonly ShapeId[]; since: Map<ShapeId, number> }>({ ids: [], since: new Map() });
+  const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+  const arrive = (id: ShapeId) => {
+    if (reducedMotion()) return;
+    arrivals.current.set(id, now());
+    invalidate();
+  };
+  /** The shapes still settling in, and how far along. */
+  const arriving = (t: number, doc: Layout["doc"]) => {
+    const out = new Map<ShapeId, { scale: number; alpha: number }>();
+    for (const [id, t0] of arrivals.current) {
+      const a = doc.has(id) ? arrival(t - t0) : null;
+      if (a) out.set(id, a); else arrivals.current.delete(id);
+    }
+    return out;
+  };
+  /**
+   * The selection outlines still fading in, and how far along. A shape that stays selected does not fade again, and
+   * while a drag, a resize or any other gesture is under way the outline shows in full: it is what the hand is moving.
+   */
+  const fading = (t: number, sel: readonly ShapeId[], still: boolean) => {
+    const seen = selSeen.current;
+    if (seen.ids !== sel) {
+      const was = new Set(seen.ids), since = new Map<ShapeId, number>(), motion = !reducedMotion();
+      for (const id of sel) {
+        const t0 = seen.since.get(id);
+        if (t0 !== undefined) since.set(id, t0);
+        // Seen first at this paint: counted from a frame ago, so the outline shows on the very first frame.
+        else if (!was.has(id) && motion) since.set(id, t - 16);
+      }
+      selSeen.current = { ids: sel, since };
+    }
+    const out = new Map<ShapeId, number>();
+    if (!still) { selSeen.current.since.clear(); return out; }
+    for (const [id, t0] of selSeen.current.since) {
+      const a = selectionFade(t - t0);
+      if (a === null) selSeen.current.since.delete(id); else out.set(id, a);
+    }
+    return out;
+  };
   const paint = () => {
     frameReq.current = 0;
     if (!dirty.current) return;
@@ -119,6 +170,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     palette.current ??= readPalette(stage);
     const m = mode.current, layout = store.current, { doc } = layout, placed = moved();
     placePins(placed);
+    const t = now(), settling = arriving(t, doc), fadingIn = fading(t, selRef.current, m.kind === "idle" || m.kind === "editingText");
     draw(g, {
       layout, moved: placed, selection: selRef.current,
       peers: peers().map((p) => ({ hue: p.hue, name: p.name, selection: (p.selection ?? []).filter((id): id is ShapeId => doc.has(id as ShapeId)) })),
@@ -131,7 +183,11 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       handles: !roomRef.current?.readOnly && m.kind !== "dragging",
       guides: snapper.guides(),
       grid: true,
-    }, vpRef.current, { w, h, dpr }, palette.current);
+      ...(settling.size ? { arriving: settling } : {}),
+      ...(fadingIn.size ? { selectionAlpha: fadingIn } : {}),
+    }, shown(), { w, h, dpr }, palette.current);
+    // Still under way: paint again at the next frame. Once all of it has finished, no more frames are asked for.
+    if (settling.size || fadingIn.size) invalidate();
   };
   // The frame runs the latest render's paint, whichever render asked for it.
   const paintRef = useRef(paint);
@@ -163,5 +219,5 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     };
   }, []);
 
-  return { invalidate, moved, peers, localRect, pinsRef, placePins };
+  return { invalidate, arrive, moved, peers, localRect, pinsRef, placePins };
 }

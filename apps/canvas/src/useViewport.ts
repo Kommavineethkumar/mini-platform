@@ -1,7 +1,14 @@
 // Where the board is scrolled to and how far it is zoomed. The painter reads the ref on every
 // frame; the rendered copy (`vp`) follows it after a short debounce, so a wheel gesture repaints
 // the canvas at once without re-rendering the whole app on every tick.
+//
+// Zoom buttons, zoom keys and Zoom to fit ease the picture to where they send it (motion.ts). The viewport itself
+// (`vpRef`, `vp`) is at the destination at once, so everything that reads it (hit-testing, places, labels) sees where
+// the board is going; only what is painted (`shownRef`) travels there. A wheel, a pinch, a pan or a press on the board
+// ends the easing on the spot, and with reduced motion there is none.
+import { reducedMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { easeOutCubic, sameView, tweenViewport, ZOOM_EASE_MS } from "./motion";
 import type { Layout } from "./spatial";
 import type { Pt, Viewport } from "./tools";
 
@@ -21,14 +28,16 @@ export interface ViewportHost {
 export interface ViewportApi {
   /** The rendered viewport: up to `VP_DEBOUNCE_MS` behind `vpRef` during a gesture. */
   vp: Viewport;
-  /** The viewport as painted, always current. */
+  /** The viewport as it is, always current: what hit-testing and everything else reads. */
   vpRef: { current: Viewport };
+  /** What is painted: `vpRef` itself, except while the view eases to it after a zoom button, key or Zoom to fit. */
+  shownRef: { current: Viewport };
   setViewport(v: Viewport, immediate?: boolean): void;
   /** Zoom by `factor`, keeping the canvas point under stage point `p` where it is. */
   zoomAt(p: Pt, factor: number, immediate?: boolean): void;
-  /** Zoom by `factor` about the middle of the stage. */
+  /** Zoom by `factor` about the middle of the stage, easing there. */
   zoomBy(factor: number): void;
-  /** Show the whole board, never zoomed in past 1; an empty board goes HOME. */
+  /** Show the whole board, never zoomed in past 1, easing there; an empty board goes HOME. */
   fit(): void;
   onWheel(e: WheelEvent): void;
 }
@@ -36,14 +45,31 @@ export interface ViewportApi {
 export function useViewport(host: ViewportHost): ViewportApi {
   const [vp, setVp] = useState<Viewport>(HOME);
   const vpRef = useRef<Viewport>(HOME);
+  const shownRef = useRef<Viewport>(HOME);
   const vpTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The easing in progress: its animation frame, and what ends it early. */
+  const ease = useRef<{ frame: number; stop: () => void } | null>(null);
+  /** End the easing where it is going: what is painted is the viewport again. */
+  const settle = () => {
+    const e = ease.current;
+    if (!e) return;
+    ease.current = null;
+    e.stop();
+    shownRef.current = vpRef.current;
+    host.invalidate();
+  };
   useEffect(() => () => {
     if (vpTimer.current !== null) { clearTimeout(vpTimer.current); vpTimer.current = null; }
+    const e = ease.current;
+    ease.current = null;
+    e?.stop();
   }, []);
 
   const setViewport = (v: Viewport, immediate = false) => {
+    settle();
     const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, v.zoom));
     vpRef.current = { ...v, zoom };
+    shownRef.current = vpRef.current;
     host.invalidate();
     if (vpTimer.current !== null) {
       clearTimeout(vpTimer.current);
@@ -62,17 +88,49 @@ export function useViewport(host: ViewportHost): ViewportApi {
     const v = vpRef.current, zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, v.zoom * factor));
     setViewport({ zoom, x: v.x + p.x / v.zoom - p.x / zoom, y: v.y + p.y / v.zoom - p.y / zoom }, immediate);
   };
-  const zoomBy = (factor: number) => { const s = host.stageRef.current; zoomAt({ x: (s?.clientWidth ?? 0) / 2, y: (s?.clientHeight ?? 0) / 2 }, factor, true); };
+  /** Go to `v` at once, and let the picture ease there from where it is now. */
+  const easeTo = (v: Viewport) => {
+    const from = shownRef.current, s = host.stageRef.current, w = s?.clientWidth ?? 0, h = s?.clientHeight ?? 0;
+    setViewport(v, true);
+    const to = vpRef.current;
+    const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : null;
+    const caf = typeof cancelAnimationFrame === "function" ? cancelAnimationFrame : null;
+    if (!raf || !caf || typeof window === "undefined" || !w || !h || reducedMotion() || sameView(from, to)) return;
+    const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+    const start = now();
+    // A press anywhere is a new gesture: the picture is where the board is before it lands.
+    const onPress = () => settle();
+    const step = () => {
+      const e = ease.current;
+      if (!e) return;
+      const t = (now() - start) / ZOOM_EASE_MS;
+      if (t >= 1 || vpRef.current !== to) { settle(); return; }
+      shownRef.current = tweenViewport(from, to, easeOutCubic(t), w, h);
+      host.invalidate();
+      e.frame = raf(step);
+    };
+    const e = { frame: 0, stop: () => { caf(e.frame); window.removeEventListener("pointerdown", onPress, true); } };
+    ease.current = e;
+    window.addEventListener("pointerdown", onPress, true);
+    shownRef.current = from;
+    host.invalidate();
+    e.frame = raf(step);
+  };
+  const zoomBy = (factor: number) => {
+    const s = host.stageRef.current, p = { x: (s?.clientWidth ?? 0) / 2, y: (s?.clientHeight ?? 0) / 2 };
+    const v = vpRef.current, zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, v.zoom * factor));
+    easeTo({ zoom, x: v.x + p.x / v.zoom - p.x / zoom, y: v.y + p.y / v.zoom - p.y / zoom });
+  };
   const fit = () => {
     const s = host.stageRef.current, layout = host.layout();
     const w = s?.clientWidth ?? 0, h = s?.clientHeight ?? 0;
-    if (!layout.doc.size || !w || !h) { setViewport(HOME, true); return; }
+    if (!layout.doc.size || !w || !h) { easeTo(HOME); return; }
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const id of layout.doc.keys()) { const b = layout.bounds(id); if (!b) continue; x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); }
     // A teammate's newer shapes may be kept in the document without anything this build can draw.
-    if (x0 === Infinity) { setViewport(HOME, true); return; }
+    if (x0 === Infinity) { easeTo(HOME); return; }
     const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min((w - 80) / Math.max(1, x1 - x0), (h - 80) / Math.max(1, y1 - y0), 1)));
-    setViewport({ zoom, x: (x0 + x1) / 2 - w / 2 / zoom, y: (y0 + y1) / 2 - h / 2 / zoom }, true);
+    easeTo({ zoom, x: (x0 + x1) / 2 - w / 2 / zoom, y: (y0 + y1) / 2 - h / 2 / zoom });
   };
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
@@ -85,5 +143,5 @@ export function useViewport(host: ViewportHost): ViewportApi {
     const dx = e.deltaX * (page?.clientWidth || line), dy = e.deltaY * (page?.clientHeight || line);
     setViewport({ ...v, x: v.x + dx / v.zoom, y: v.y + dy / v.zoom });
   };
-  return { vp, vpRef, setViewport, zoomAt, zoomBy, fit, onWheel };
+  return { vp, vpRef, shownRef, setViewport, zoomAt, zoomBy, fit, onWheel };
 }
