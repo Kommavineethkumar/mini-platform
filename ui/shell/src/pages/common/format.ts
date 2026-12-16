@@ -21,15 +21,17 @@ export function expiresIn(expiresAt: number, now: number): string {
   const s = Math.round((expiresAt - now) / 1000);
   if (s <= 0) return "expired";
   if (s < 60) return `expires in ${s} s`;
-  if (s < 3600) return `expires in ${Math.round(s / 60)} min`;
+  // 59 min 30 s and up rounds to 60 min; say it in hours instead (never "expires in 60 min").
+  if (Math.round(s / 60) < 60) return `expires in ${Math.round(s / 60)} min`;
   return `expires in ${Math.round(s / 3600)} h`;
 }
 
 export function bytes(n?: number): string {
   if (n === undefined || n === null || Number.isNaN(n)) return "Unknown";
   if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`;
-  if (n < 1024 ** 3) return `${(n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0)} MB`;
+  // Step up a unit where rounding would reach 1024 (1,048,575 bytes is "1.0 MB", never "1024 KB").
+  if (n < 1024 * 1024 - 512) return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`;
+  if (n < 1024 ** 3 - 512 * 1024) return `${(n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0)} MB`;
   return `${(n / 1024 ** 3).toFixed(1)} GB`;
 }
 
