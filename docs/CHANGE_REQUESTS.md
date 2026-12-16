@@ -471,6 +471,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **From:** browser (branch `agent/tab-tools`).
 - **Why:** Chat can now rename, recolour and dissolve tab groups through `browser.tabs.group.v1` (`edit`, `dissolve`), and `browser.tabs.list.v1` and `browser.tabs.export.v1` carry project names. Row B3b in `docs/PARITY_PLAN.md` still says the action only groups by titles and hosts. Collapse and expand were left out on purpose: `Group.collapsed` has no reader yet.
 - **Needs:** Integrator: update the B3b status text in `docs/PARITY_PLAN.md`. Whoever publishes collapsed state (`group-header-menu`) needs an `sdk/types` change first.
+- **Status:** open
 
 ## fullscreen-C-DOCS — the `window fullscreen` row for the desktop contract
 
