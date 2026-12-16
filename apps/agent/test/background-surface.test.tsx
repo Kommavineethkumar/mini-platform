@@ -71,8 +71,8 @@ describe("the manifest", () => {
     for (const s of manifest.surfaces) expect(views.has(s.view)).toBe(true);
   });
 
-  it("does not change the version (this release is 1.19.5)", () => {
-    expect(manifest.version).toBe("1.19.5");
+  it("does not change the version (this release is 1.19.6)", () => {
+    expect(manifest.version).toBe("1.19.6");
   });
 });
 

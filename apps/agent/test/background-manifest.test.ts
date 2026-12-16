@@ -31,8 +31,8 @@ const setting = (key: string): Setting => {
 };
 
 describe("the background settings in the manifest", () => {
-  it("is version 1.19.5", () => {
-    expect(manifest.version).toBe("1.19.5");
+  it("is version 1.19.6", () => {
+    expect(manifest.version).toBe("1.19.6");
   });
 
   it("declares the three settings with their types and defaults", () => {
