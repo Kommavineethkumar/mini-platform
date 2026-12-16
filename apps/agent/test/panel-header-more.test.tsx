@@ -75,7 +75,7 @@ const names = () => [...root.querySelectorAll<HTMLButtonElement>("header button"
 const more = () => must(root.querySelector<HTMLButtonElement>('header button[aria-label="More"]'), "the More button");
 const rows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More"] [role="menuitem"]')];
 const row = (name: string) => must(rows().find((r) => r.textContent?.trim() === name), `the ${name} row`);
-const merge = () => act(() => { window.dispatchEvent(new MessageEvent("message", { data: { type: "mini:plane", on: true, merged: true }, source: window })); });
+const merge = () => act(() => { window.dispatchEvent(new MessageEvent("message", { data: { type: "mini:plane", merged: true }, source: window })); });
 
 it("keeps Open chat, New chat and More in the header, with Memory under More", async () => {
   const { c } = await setup();
