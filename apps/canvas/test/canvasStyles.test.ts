@@ -49,6 +49,15 @@ describe("the Canvas stylesheet", () => {
     expect(block).toMatch(/\.fb-count\[data-pop\] \{ animation: none; \}/);
   });
 
+  it("stops under the in-app less-motion setting what the system setting stops", () => {
+    const reduced = (sel: string) => css.split("\n").some((l) => l.startsWith(':root[data-motion="reduced"]') && l.includes(sel) && /animation: none/.test(l));
+    for (const sel of [".hint", ".hint.first-run", ".chat-msg", ".text-edit", ".layer-flash"]) expect(reduced(sel), sel).toBe(true);
+    expect(css).toMatch(/:root\[data-motion="reduced"\] \.canvas-app \.hint\.first-run\[data-leaving\] \{ animation: none; visibility: hidden; \}/);
+    expect(css).toMatch(/:root\[data-motion="reduced"\] \.canvas-app \.layers button \{ transition: none; \}/);
+    const feedback = readFileSync(join(__dirname, "..", "src", "feedback.css"), "utf8");
+    expect(feedback).toMatch(/:root\[data-motion="reduced"\] \.canvas-app :is\(\.fb-quiet, \.fb-bot \.ib\) \{ transition: none; \}/);
+  });
+
   it("gives the colour chips and Layers rows a focus ring that is not drawn inside a clipping box", () => {
     expect(css).toMatch(/\.colour-chip:focus-visible \{ outline: 2px solid var\(--focus-ring\); outline-offset: 1px; \}/);
     expect(css).toMatch(/\.layers button:focus-visible \{ outline: 2px solid var\(--focus-ring\); outline-offset: -2px; \}/);

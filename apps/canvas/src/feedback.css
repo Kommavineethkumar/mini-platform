@@ -9,3 +9,4 @@
 @media (prefers-reduced-motion: reduce) {
   .canvas-app .fb-quiet, .canvas-app .fb-bot .ib { transition: none; }
 }
+:root[data-motion="reduced"] .canvas-app :is(.fb-quiet, .fb-bot .ib) { transition: none; }

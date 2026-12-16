@@ -388,6 +388,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The notice at the bottom (after a delete or an export) appears in place, without rising. */
 :root[data-motion="reduced"] .canvas-app .toast-wrap, :root[data-motion="reduced"] .canvas-app .toast-wrap .mini-toast { animation: none; transition: none; }
 :root[data-motion="reduced"] .canvas-app .toast-wrap[data-leaving] { animation: none; visibility: hidden; }
+/* The in-app setting stops what the system setting stops below: the first-run card, the text editor and new messages
+   appear in place, and Layers rows neither ease nor ring. */
+:root[data-motion="reduced"] .canvas-app :is(.hint, .hint.first-run, .chat-msg, .text-edit, .layers button.layer-flash) { animation: none; }
+:root[data-motion="reduced"] .canvas-app .hint.first-run[data-leaving] { animation: none; visibility: hidden; }
+:root[data-motion="reduced"] .canvas-app .layers button { transition: none; }
 :root[data-motion="reduced"]:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch) { transition: none; }
 :root[data-motion="reduced"]:not([data-pointer="fine"]) .canvas-app .bar :is(.btn, .ib):active:not(:disabled), :root[data-motion="reduced"]:not([data-pointer="fine"]) .canvas-app .bar .mini-seg > button:active:not([aria-selected="true"]), :root[data-motion="reduced"]:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch):active { transform: none; }
 @media (prefers-reduced-motion: reduce) {
