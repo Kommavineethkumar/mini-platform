@@ -22,12 +22,22 @@ export interface DownloadEvent { id?: string; downloadId?: string; suggestedFile
 
 export const MAX_DOWNLOADS = 30;
 
+/**
+ * Characters that make a file name read differently from what it is: control characters, soft hyphen, zero-width and
+ * bidirectional marks, overrides and isolates (a right-to-left override turns "photo<RLO>gpj.exe" into "photoexe.jpg"),
+ * word joiner and invisible operators, the byte order mark, interlinear marks and the invisible tag characters. Joiners
+ * (U+200C, U+200D) stay: emoji and several scripts need them. The desktop drops the same set from the file it saves
+ * (`clean_download_name` in crates/mini-host/src/engines/mod.rs), so the name shown is the name on disk.
+ */
+const HIDDEN_IN_NAME = /[\p{Cc}\u00ad\u061c\u180e\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb\u{e0000}-\u{e007f}]/gu;
+export const cleanName = (name: string): string => name.replace(HIDDEN_IN_NAME, "");
+
 export function fileName(e: DownloadEvent): string {
-  const given = (e.suggestedFilename || e.filename || e.name || "").trim();
+  const given = cleanName(e.suggestedFilename || e.filename || e.name || "").trim();
   if (given) return given.slice(0, 200);
-  const fromPath = e.path ? e.path.split(/[\\/]/).pop() : "";
+  const fromPath = cleanName(e.path ? e.path.split(/[\\/]/).pop() ?? "" : "").trim();
   if (fromPath) return fromPath.slice(0, 200);
-  try { const seg = decodeURIComponent((e.url ?? "").split(/[?#]/)[0]!.split("/").filter(Boolean).pop() ?? ""); if (seg && !/^https?:$/.test(seg)) return seg.slice(0, 200); } catch { /* malformed escape */ }
+  try { const seg = cleanName(decodeURIComponent((e.url ?? "").split(/[?#]/)[0]!.split("/").filter(Boolean).pop() ?? "")).trim(); if (seg && !/^https?:$/.test(seg)) return seg.slice(0, 200); } catch { /* malformed escape */ }
   return "Download";
 }
 
@@ -124,6 +134,44 @@ export function statusLine(d: Download, now: number): string {
   if (d.state === "cancelled") return "Cancelled";
   if (d.state === "failed") return "Failed. Try the link again";
   return `Done${took}`;
+}
+
+const DOCUMENT_EXT = "pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf|txt|csv|jpe?g|png|gif|webp|heic|svg|mp3|mp4|mov|zip";
+const PROGRAM_EXT = "exe|scr|com|bat|cmd|msi|pif|jar|js|jse|vbs|vbe|wsf|wsh|ps1|lnk|hta|cpl|sh|command|pkg|dmg|apk";
+// "invoice.pdf.exe", also with spaces between ("invoice.pdf .exe") or after a copy number ("invoice.pdf (1).exe").
+const DISGUISED = new RegExp(`\\.(${DOCUMENT_EXT})(?:\\s*\\(\\d+\\))?\\s*\\.(${PROGRAM_EXT})$`, "i");
+
+/** A sentence about the file's name when it is not what it looks like, or "". Shown under the row so the name can be trusted at a glance. */
+export function nameWarning(d: Pick<Download, "name" | "suggestedFilename">): string {
+  const notes: string[] = [];
+  const asked = d.suggestedFilename?.trim();
+  if (asked && cleanName(asked) !== asked) notes.push("Hidden characters were taken out of the name.");
+  const [, looksLike, really] = DISGUISED.exec(d.name) ?? [];
+  if (looksLike && really) notes.push(`Looks like a .${looksLike.toLowerCase()} file, but it is a .${really.toLowerCase()} program.`);
+  return notes.join(" ");
+}
+
+const hostOf = (address: string | undefined): string => {
+  if (!address) return "";
+  try {
+    const u = new URL(address);
+    if (u.protocol === "blob:") return hostOf(u.pathname);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.host.replace(/^www\./, "") : "";
+  } catch { return ""; }
+};
+
+/**
+ * Where the file came from, in words: "From cdn.example, found on files.example" (the file's own host first, then the page it
+ * was found on when that differs), "From files.example" for a blob or one host, or "" for a private download or when no web
+ * address is known. Needs no switch: it is built from the row's own addresses.
+ */
+export function sourceLine(d: Pick<Download, "url" | "pageUrl" | "private">): string {
+  if (d.private) return "";
+  const file = hostOf(d.url);
+  const page = hostOf(d.pageUrl);
+  if (file && page && file !== page) return `From ${file}, found on ${page}`;
+  const host = file || page;
+  return host ? `From ${host}` : "";
 }
 
 /** Persisted list: never private downloads, never the page a download came from, and no in-progress rows (the app may have closed mid-way). */

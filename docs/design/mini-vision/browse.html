@@ -306,6 +306,7 @@
       <div><h4>Trade-offs</h4><ul><li>Dragging is hard on touch and for some users, so every card has buttons too</li><li>Needs a history view for audits (BRW-15 keeps the list)</li></ul></div>
       <div><h4>Build cost</h4><p><span class="cost">M</span> Download events exist; drop targets need the Files pane contract.</p></div>
       <div><h4>Platforms</h4><p>macOS drags to Finder too. On Windows and Linux the card drags to the system file manager through the same OS drag payload.</p></div>
+      <div><h4>Honest source and name</h4><p>Every download that is not from a private tab, in the list and on its card, says which host the file came from (and the page it was found on, when that differs). Hidden and right-to-left characters are taken out of the name before the file is saved, so the name shown is the name on disk, and a note says so. A program dressed as a document (<code>invoice.pdf.exe</code>) gets a one-line warning. Nothing pops up and nothing needs answering. A private download says nothing about where it came from.</p></div>
     </div>
   </section>
 

@@ -72,6 +72,16 @@ describe("a from line on a landed download", () => {
     }
   });
 
+  it("warns on the card when a program is dressed as a document or a name hid characters", async () => {
+    switches(false);
+    await show();
+    await download("invoice.pdf.exe", null);
+    await download("photo\u202egpj.exe", null);
+    const warnings = [...root.querySelectorAll("[data-download-warning]")].map((n) => n.textContent).sort();
+    expect(warnings).toEqual(["Hidden characters were taken out of the name.", "Looks like a .pdf file, but it is a .exe program."]);
+    expect(root.textContent).not.toMatch(/\u202e/);
+  });
+
   it("names the agent when it pressed on its own tab", async () => {
     await show();
     await download("export.csv", "Export", { agent: true });
@@ -102,7 +112,7 @@ describe("a from line on a landed download", () => {
     expect(JSON.stringify([...data.values()])).not.toMatch(/files\.example|Download”/);
   });
 
-  it("shows nothing for a private download, or with the Ask from where it asked switch off", async () => {
+  it("shows nothing for a private download, and only the plain host with the Ask from where it asked switch off", async () => {
     await show();
     await download("secret.pdf", "Download", { private: true });
     expect(root.querySelectorAll(".dll-card")).toHaveLength(1);
@@ -111,7 +121,7 @@ describe("a from line on a landed download", () => {
     expect(fromLines()).toEqual(["From “Download” on files.example"]);
     await act(async () => { switches(false); });
     expect(root.querySelectorAll(".dll-card")).toHaveLength(2);
-    expect(fromLines()).toEqual([]);
+    expect(fromLines()).toEqual(["From files.example"]);
     expect(JSON.stringify(kvSet.mock.calls)).not.toMatch(/Mini couldn't tell|Download”/);
   });
 });

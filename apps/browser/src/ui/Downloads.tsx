@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, EmptyPanel, Icon, IconButton, useAutoChunk } from "@mini/kit";
-import { canOpenInReader, canRetry, inProgress, statusLine, type Download } from "../core/downloads";
+import { canOpenInReader, canRetry, inProgress, nameWarning, sourceLine, statusLine, type Download } from "../core/downloads";
 import { cancelDownload, cancellingDownloads, openDownloadInReader, openingDownloads, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload, retryDownload, retryingDownloads, retryPendingInView, reviewedDownload } from "../live";
 import { control, pages } from "../pages";
 import { pageLeftBy } from "../lookAgainPageSignIn";
@@ -191,10 +191,12 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
       </div>}
       {history === "ready" && list.length === 0 && <EmptyPanel size="compact" icon="download" title="No downloads yet" body="Files you download show up here." />}
       {visible.map((d) => {
-        // Labs, Ask from where it asked, round sixty (core/askDownload.ts): where this download came from, while the row is listed.
         const percent = d.totalBytes && d.totalBytes > 0 && d.receivedBytes !== undefined && Number.isFinite(d.receivedBytes)
           ? Math.max(0, Math.min(100, Math.floor(100 * d.receivedBytes / d.totalBytes))) : undefined;
+        // Where it came from: the Lab's (Ask from where it asked, core/askDownload.ts) richer line when it has one, else plain "From <host>" from the row's own addresses.
         const origin = d.private ? undefined : downloadOriginOf(d.id);
+        const from = origin ? downloadOriginLine(origin) : sourceLine(d);
+        const warning = nameWarning(d);
         const retryable = d.state === "failed" && canRetry(d, tabs.value.tabs.find(t => t.id === d.tabId), d.tabId ? pages.value[d.tabId] : undefined) && !blockFor(d.url);
         return (
         <fieldset class="dl-row" key={d.id} tabIndex={-1} aria-label={d.name}
@@ -213,7 +215,8 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
           <div class="dl-main">
             <div class="dl-name" title={d.name}>{d.name}</div>
             <div class="dl-sub" style={{ color: d.state === "failed" ? "var(--danger-ink)" : undefined }}>{statusLine(d, now)}{d.private ? " · Private" : ""}</div>
-            {origin && <div class="dl-sub dl-from" data-download-from="">{downloadOriginLine(origin)}</div>}
+            {from && <div class="dl-sub dl-from" data-download-from="">{from}</div>}
+            {warning && <div class="dl-sub dl-warn" data-download-warning="">{warning}</div>}
             {canOpenInReader(d) && <Button size="sm" kind="ghost" disabled={opening.includes(d.id)} onClick={() => actOnList(() => void openDownloadInReader(d))}>{opening.includes(d.id) ? "Opening…" : "Open in Reader"}</Button>}
             {retryable && <Button size="sm" kind="ghost" disabled={retrying.has(d.id) || (!!d.wvId && retryingViews.has(d.wvId))} onClick={(e) => retryFrom(d, e)}>{retrying.has(d.id) ? "Trying again…" : "Try again"}</Button>}
             {d.state === "started" && <div class="dl-bar" role="progressbar" aria-label={d.name} aria-valuenow={percent}>

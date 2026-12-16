@@ -1,6 +1,6 @@
 // Small bits of live UI state that pages.ts feeds and the views draw: downloads, page prompts, quiet toasts.
 import { signal } from "@preact/signals";
-import { MAX_DOWNLOADS, applyDownload, canOpenInReader, canRetry, downloadOpenData, retainDownloads, storable, type Download, type DownloadEvent } from "./core/downloads";
+import { MAX_DOWNLOADS, applyDownload, canOpenInReader, canRetry, cleanName, downloadOpenData, retainDownloads, storable, type Download, type DownloadEvent } from "./core/downloads";
 import { addPrompt, dropExpired, dropForTab, dropPrompt, forgetOne, remember, remembered, type Prompt, type SitePerms, type Waiting } from "./core/prompts";
 import { grantPermit, hasPermit, permitKey, type Permits } from "./core/agentPrompts";
 import { noteForAgent } from "./agentNotes";
@@ -248,7 +248,7 @@ function readSavedDownloadRows(raw: unknown): SavedDownload[] | undefined {
 
 function missingSavedDownloads(saved: readonly SavedDownload[], live: readonly Download[]): Download[] {
   return saved.filter(d => !live.some(row => row.id === d.id || !!d.downloadId && row.downloadId === d.downloadId))
-    .map(d => ({ ...d, url: d.url ?? "" }));
+    .map(d => ({ ...d, url: d.url ?? "", name: cleanName(d.name) || "Download" }));
 }
 
 export async function loadDownloads(): Promise<boolean> {
