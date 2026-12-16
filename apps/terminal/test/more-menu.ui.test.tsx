@@ -9,6 +9,8 @@ const fixture = vi.hoisted(() => ({
   insert: vi.fn(), type: vi.fn(),
   find: vi.fn(async (_id: string, _query: string, _options: unknown, _dir: 1 | -1, _incremental: boolean) => true),
   settings: vi.fn(async () => {}),
+  listActions: vi.fn<() => Promise<unknown>>(async () => []),
+  sendIntent: vi.fn(),
   spawn: vi.fn<() => Promise<{ id: string }>>(),
   kill: vi.fn<(id: string) => Promise<void>>(),
   sessions: [
@@ -44,7 +46,7 @@ vi.mock("@mini/sdk", () => ({
         : Promise.resolve(removeFixtureSession(id)),
       keep: async () => ({ mode: "off" as const, available: true, forcedByEnvironment: false }), setKeep: async (mode: "off" | "ask" | "on") => ({ mode }) },
     kv: { get: async (key: string) => key === "profiles/v1" ? fixture.profiles : undefined, set: async () => {}, delete: async () => {} },
-    actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: fixture.toast, toastError: fixture.toastError },
+    actions: { list: fixture.listActions }, intents: { send: fixture.sendIntent }, ui: { setTitle: () => {}, toast: fixture.toast, toastError: fixture.toastError },
     updateSettings: fixture.settings,
   },
 }));
@@ -84,6 +86,8 @@ afterEach(async () => {
   fixture.insert.mockClear(); fixture.type.mockClear();
   fixture.find.mockClear();
   fixture.settings.mockClear();
+  fixture.listActions.mockReset();
+  fixture.sendIntent.mockReset();
   fixture.toast.mockClear(); fixture.toastError.mockClear();
   fixture.snapshot.mockReset();
   fixture.rename.mockReset();
@@ -177,4 +181,47 @@ it("offers Copy and Ask the agent once something is selected", async () => {
   expect(row("Copy")).toBeTruthy();
   expect(row("Ask the agent")).toBeTruthy();
   expect(row("Save selection as snippet…")).toBeTruthy();
+});
+
+const openSelectionMenu = async () => {
+  await act(() => fixture.panes.get("one")?.onSelection("some output"));
+  await act(() => fixture.panes.get("one")?.onContextMenu(10, 10));
+  const ask = row("Ask the agent");
+  expect(ask).not.toHaveProperty("disabled", true);
+  expect(row("Copy")).toBeTruthy();
+  expect(row("Save selection as snippet…")).toBeTruthy();
+  return ask;
+};
+
+it.each([
+  { name: "the current list omits the exact Agent app", body: [{ appId: "dev.mini.notes", id: "agent.chat.v1" }], hint: "Agent actions aren’t listed here", pill: false },
+  { name: "the current list is empty", body: [], hint: "Agent actions aren’t listed here", pill: false },
+  { name: "the current list includes Agent", body: [{ appId: "dev.mini.agent", id: "agent.chat.v1" }], hint: null, pill: true },
+  { name: "the body is not a list", body: { actions: [] }, hint: "Couldn’t check the action list", pill: true },
+  { name: "the body has an incomplete Agent row", body: [{ appId: "dev.mini.agent" }], hint: "Couldn’t check the action list", pill: true },
+])("describes discovery without claiming installation when $name", async ({ body, hint, pill }) => {
+  fixture.listActions.mockResolvedValue(body);
+  await start();
+  const ask = await openSelectionMenu();
+  if (hint) expect(ask.textContent).toContain(hint);
+  else expect(ask.textContent).not.toMatch(/listed here|check the action list/);
+  expect(ask.textContent).not.toContain("not installed");
+  expect(fixture.panes.get("one")?.askAvailable?.()).toBe(pill);
+  expect(fixture.listActions).toHaveBeenCalledTimes(1);
+  expect(fixture.sendIntent).not.toHaveBeenCalled();
+});
+
+it("waits for the existing action read before announcing failure in an open menu", async () => {
+  let fail!: (reason: unknown) => void;
+  fixture.listActions.mockReturnValue(new Promise((_resolve, reject) => { fail = reject; }));
+  await start();
+  const ask = await openSelectionMenu();
+  expect(ask.textContent).not.toMatch(/listed here|check the action list|not installed/);
+  await act(async () => { fail(new Error("raw transport detail")); });
+  await vi.waitFor(() => expect(row("Ask the agent").textContent).toContain("Couldn’t check the action list"));
+  expect(row("Ask the agent")).toBe(ask);
+  expect(row("Ask the agent").textContent).not.toContain("raw transport detail");
+  expect(fixture.panes.get("one")?.askAvailable?.()).toBe(true);
+  expect(fixture.listActions).toHaveBeenCalledTimes(1);
+  expect(fixture.sendIntent).not.toHaveBeenCalled();
 });

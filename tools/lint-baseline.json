@@ -63,7 +63,7 @@
     "lint/suspicious/noDoubleEquals": 2,
     "lint/suspicious/noDuplicateProperties": 2,
     "lint/suspicious/noDuplicateTestHooks": 1,
-    "lint/suspicious/noExplicitAny": 1655,
+    "lint/suspicious/noExplicitAny": 1654,
     "lint/suspicious/noExportsInTest": 2,
     "lint/suspicious/noFallthroughSwitchClause": 1,
     "lint/suspicious/noFocusedTests": 6,
