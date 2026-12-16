@@ -17,6 +17,11 @@
 //! mini app schema [--out FILE|-]
 //! mini app pack <built-folder> [--out FILE]
 //! mini app dev [<folder>] [--json] [--profile DIR]
+//! mini app test [<folder>] [--run COMMAND]
+//! mini app sign <file.minipkg> --key FILE [--key-id ID] [--out FILE]
+//! mini app publish <file.minipkg> --scope user|public|org:ID|workspace:ID|project:ID [--required] [--account ID] [--profile DIR]
+//! mini app publish <file.minipkg> --scope ... --portal URL [--token-file FILE|--token-stdin] [--list-only] [--json]
+//! mini completions bash|zsh|fish
 //! mini --licenses
 //! mini portal [--data DIR] [--listen ADDR] [--public-url URL] [--seed-demo] [--closed] [--federation] [--federation-insecure-local]
 //! mini portal setup-code --rotate [--data DIR]
@@ -32,6 +37,10 @@ mod agentcmd;
 mod appdev;
 mod appdev_build;
 mod appdev_watch;
+mod apppublish;
+mod appsign;
+mod apptest;
+mod completions;
 mod datacmd;
 mod doctor;
 mod guides;
@@ -97,7 +106,20 @@ const USAGE: &str = "Usage:
   mini app schema [--out FILE|-]                     write the manifest JSON Schema (default manifest.schema.json) for editors
   mini app pack <built-folder> [--out FILE]          zip a built app into a .minipkg
   mini app dev [<folder>] [--json] [--profile DIR]   link a folder into a host started with --dev and relink on every save
-  mini app test|sign|publish                         coming in a later phase
+  mini app test [<folder>] [--run COMMAND]           run that check, then the app's own tests (the test script in its
+                                                     package.json, or COMMAND); exit 1 when either fails
+  mini app sign <file.minipkg> --key FILE [--key-id ID] [--out FILE]
+                                                     add your signature (signature.json) to a package. FILE holds an Ed25519
+                                                     private key in PEM form and is never printed. Mini does not check
+                                                     signatures when a package is installed yet
+  mini app publish <file.minipkg> --scope user|public|org:ID|workspace:ID|project:ID [--required] [--account ID]
+                                                     publish through the running Mini, with the portal account you are signed
+                                                     in to. The portal lists it at once or keeps it for an approver; the
+                                                     command says which. --required makes it required in an org or workspace
+  mini app publish <file.minipkg> --scope ... --portal URL [--token-file FILE|--token-stdin] [--list-only] [--json]
+                                                     publish straight to a portal, for scripts. The sign-in token comes from
+                                                     the file, standard input or MINI_PORTAL_TOKEN, never from an argument.
+                                                     --list-only lists a version the portal already has in one more scope
   mini skill install [DIR] [--force]                 write the agent skill for building Mini apps to DIR/.claude/skills/mini-app (default: this folder)
   mini portal [--data DIR] [--listen ADDR] [--public-url URL] [--seed-demo] [--closed]
                                                      run a Portal server (default 127.0.0.1:7420). --closed turns
@@ -122,6 +144,7 @@ const USAGE: &str = "Usage:
   mini mcp [--name NAME] [--compact]                 MCP over stdio for an external agent (--compact: search and call instead of one tool per action)
   mini logs [--tail N] [--portal] | --path           print the last N lines (default 200, secrets removed) of Mini's log,
                                                      or the log folder. Logs: docs/dev/LOGS.md
+  mini completions bash|zsh|fish                     print a completion script for your shell
   mini [--profile DIR] [--dev]                       open the desktop app (default)
   mini --version | --help
   mini --licenses                                   print Mini's licence, notice and third-party licences
@@ -240,6 +263,7 @@ fn run() -> Result<()> {
             "portal" => portal(p),
             "mcp" => mcp(p),
             "logs" => logs(p),
+            "completions" => completions::run(p),
             // Not for people: the detached terminal host a desktop Mini starts from itself (docs/ARCHITECTURE.md).
             name if name == mini_host::terminals_quit::PTY_HOST_SUBCOMMAND => pty_host(p),
             other => bail!("unknown command {other}\n\n{USAGE}"),
@@ -832,7 +856,7 @@ fn export(mut p: lexopt::Parser) -> Result<()> {
 fn app(mut p: lexopt::Parser) -> Result<()> {
     let sub = match p.next()? {
         Some(Value(v)) => v.string()?,
-        _ => bail!("usage: mini app install <file.minipkg> [--scope user|workspace|project] | new <name> | check [<folder>] | schema | pack <folder> | dev [<folder>]"),
+        _ => bail!("usage: mini app install <file.minipkg> [--scope user|workspace|project] | new <name> | check [<folder>] | test [<folder>] | schema | pack <folder> | sign <file.minipkg> --key FILE | publish <file.minipkg> --scope SCOPE | dev [<folder>]"),
     };
     match sub.as_str() {
         "install" => app_install(p),
@@ -841,8 +865,9 @@ fn app(mut p: lexopt::Parser) -> Result<()> {
         "schema" => app_schema(p),
         "pack" => app_pack(p),
         "dev" => app_dev(p),
-        // Planned in docs/design/app-kinds.md § 9.2 and § 12 (phase 6). They fail on purpose so a script never mistakes them for done.
-        "test" | "sign" | "publish" => bail!("`mini app {sub}` is coming in a later phase (see docs/design/app-kinds.md § 12). Today: new, check, schema, pack, install, dev."),
+        "test" => apptest::run(p),
+        "sign" => appsign::run(p),
+        "publish" => apppublish::run(p),
         other => bail!("unknown app command `{other}`\n\n{USAGE}"),
     }
 }
@@ -1012,26 +1037,31 @@ fn app_check(mut p: lexopt::Parser) -> Result<()> {
     if json_out {
         println!("{}", serde_json::to_string_pretty(&r.to_json())?);
     } else {
-        for (_, message) in &r.errors {
-            println!("error: {message}");
-        }
-        for w in &r.warnings {
-            println!("warning: {w}");
-        }
-        if r.ok() {
-            println!("ok: {} {} is a valid {} ({}).", r.id.as_deref().unwrap_or("?"), r.version.as_deref().unwrap_or("?"), r.kind.map_or("app".into(), |k| k.to_string()), r.mode);
-        } else {
-            println!("{} error{}: this package would not install.", r.errors.len(), if r.errors.len() == 1 { "" } else { "s" });
-        }
-        for n in &r.notes {
-            println!("note: {n}");
-        }
+        print_check(&r);
     }
     std::io::stdout().flush()?;
     if !r.ok() {
         std::process::exit(1);
     }
     Ok(())
+}
+
+/// What a check found, as lines for a person: `mini app check`, and the first half of `mini app test`.
+fn print_check(r: &appdev::CheckReport) {
+    for (_, message) in &r.errors {
+        println!("error: {message}");
+    }
+    for w in &r.warnings {
+        println!("warning: {w}");
+    }
+    if r.ok() {
+        println!("ok: {} {} is a valid {} ({}).", r.id.as_deref().unwrap_or("?"), r.version.as_deref().unwrap_or("?"), r.kind.map_or("app".into(), |k| k.to_string()), r.mode);
+    } else {
+        println!("{} error{}: this package would not install.", r.errors.len(), if r.errors.len() == 1 { "" } else { "s" });
+    }
+    for n in &r.notes {
+        println!("note: {n}");
+    }
 }
 
 /// `mini app schema`: write the JSON Schema of `manifest.json` so editors can validate and complete it.
