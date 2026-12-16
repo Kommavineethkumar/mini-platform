@@ -654,6 +654,13 @@ function typingIn(target: EventTarget | null): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 }
 
+/** Whether the person is part way through writing something: the page must not scroll that field out of sight. */
+function writing(): boolean {
+  const at = document.activeElement;
+  if (!typingIn(at)) return false;
+  return (at as HTMLElement).isContentEditable || ((at as HTMLInputElement | HTMLTextAreaElement).value ?? "") !== "";
+}
+
 interface LiveBoardState {
   running: boolean;
   liveKind: string | undefined;
@@ -737,7 +744,7 @@ function SessionTime({ starts, ends }: { starts: number; ends: number }) {
 }
 
 // Memo: it follows the live session on its own, so a vote or a lane change on the board does not draw it again.
-const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart }: { live: LiveSession; opening: Opening; onPeople: () => void; onStart: () => Promise<unknown> | void }) {
+const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, readonly = false }: { live: LiveSession; opening: Opening; onPeople: () => void; onStart: () => Promise<unknown> | void; readonly?: boolean }) {
   const snap = useLiveSession(live);
   // While a start is in flight the button says "Starting…" with the kit spinner and takes no second press. The two
   // labels share one slot (the unseen one is ::after), so the button keeps its width, and the new one fades in.
@@ -769,7 +776,8 @@ const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart }
           <div>
             <strong>{snap.phase === "ended" ? "This session has ended." : "This session has not started."}</strong>
             <span class="muted">
-              {!snap.canStart ? "Someone who can host has to start it."
+              {/* Someone sent a link before the start learns who starts it, and what they can do meanwhile. */}
+              {!snap.canStart ? (readonly ? "The host starts it." : "The host starts it. You can add cards while you wait.")
                 : snap.phase === "ended" ? "The cards and the recap stay here."
                 : "Starting adds a timer, raised hands and reactions. Then use a card's More menu to put it on screen."}
             </span>
@@ -1131,13 +1139,27 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, ended = fa
     const t = setTimeout(() => { setSaid(null); setCopiedWidth(null); }, said.ok ? RECAP_COPIED_MS : RECAP_SAID_MS);
     return () => clearTimeout(t);
   }, [said]);
+  // Opened for the end below the fold (a phone, where it sits under the board and People), the recap is brought into
+  // sight once it has opened, so the end shows what the session came to; never past a card being written.
+  const reveal = useRef(false);
+  const showRecap = () => {
+    if (!reveal.current) return;
+    reveal.current = false;
+    const box = toggleRef.current?.closest<HTMLElement>("section.recap");
+    if (!box || writing()) return;
+    const r = box.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > window.innerHeight) box.scrollIntoView?.({ block: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
+  };
   useEffect(() => {
     if (!ended || !firstEnd(session)) return;
+    reveal.current = true;
     setOpen(true);
     // Only a keyboard that is nowhere in particular comes to the recap; a field being typed in keeps it.
     const at = document.activeElement;
     if (!at || at === document.body) toggleRef.current?.focus({ preventScroll: true });
   }, [ended, session]);
+  // Under reduced motion the recap opens at once; otherwise it is brought into sight when its opening is over.
+  useEffect(() => { if (open && motionLevel() !== "full") showRecap(); }, [open]);
   const copy = async () => {
     setSaid(null);
     setCopiedWidth(null);
@@ -1155,13 +1177,13 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, ended = fa
   return (
     <section class={`recap${open ? " open" : ""}${arriving ? " arrive" : ""}`} aria-label="Recap"
       onAnimationEnd={(e) => { if (e.target === e.currentTarget && e.animationName === "creative-recap-in") setArriving(false); }}>
-      <button ref={toggleRef} type="button" class="recap-toggle" aria-expanded={open} aria-controls="creative-recap" onClick={() => setOpen(!open)}>
+      <button ref={toggleRef} type="button" class="recap-toggle" aria-expanded={open} aria-controls="creative-recap" onClick={() => { reveal.current = false; setOpen(!open); }}>
         <Icon name="right" size={12} />
         <span class="recap-name">Recap</span>
         <span class="muted">{tallyOf(recap)}</span>
       </button>
       {open && (
-        <div class="recap-body" id="creative-recap">
+        <div class="recap-body" id="creative-recap" onAnimationEnd={(e) => { if (e.target === e.currentTarget) showRecap(); }}>
           <div class="recap-inner">
             <div class="recap-cols" ref={colsRef}>
               <div>
@@ -1363,8 +1385,9 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   useEffect(() => {
     if (!full || stageId !== null) return;
     setFull(false);
-    setNotice({ text: OFF_SCREEN_TEXT, tone: "ok" });
-  }, [full, stageId]);
+    // When the whole session ends, the ended row and the recap say so: the host did not take the card away.
+    if (running) setNotice({ text: OFF_SCREEN_TEXT, tone: "ok" });
+  }, [full, stageId, running]);
   useEffect(() => {
     if (notice?.text !== OFF_SCREEN_TEXT) return;
     const t = setTimeout(() => setNotice((n) => (n === notice ? null : n)), OFF_SCREEN_MS);
@@ -1671,7 +1694,8 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   const [laneUid] = useState(() => `creative-lanes-${++laneSeq}`);
 
   // For people who are not the host: when the host puts another card on screen, say so once in the status line, and
-  // on a narrow screen bring the stage into sight if it has scrolled away. Focus stays where it was (the add field).
+  // on a narrow screen bring the stage into sight if it has scrolled away. Focus stays where it was (the add field);
+  // someone part way through writing a card keeps it in sight, and the card's "On screen" tag says it instead.
   const stageBox = useRef<HTMLElement | null>(null);
   const heardSpot = useRef<string | null | undefined>(undefined);
   useEffect(() => {
@@ -1685,7 +1709,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
     setSaid("");
     const t = setTimeout(() => setSaid(text), 0);
     const el = stageBox.current;
-    if (narrow && el) {
+    if (narrow && el && !writing()) {
       const r = el.getBoundingClientRect();
       if (r.top < 0 || r.bottom > window.innerHeight) el.scrollIntoView?.({ block: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
     }
@@ -1733,8 +1757,9 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   useKeepFocus(screen, (lost) => {
     const lanes = lanesRef.current;
     const open = (el: HTMLElement | null | undefined) => (el && !el.closest("[hidden]") ? el : null);
-    // Ending the session from the live bar: the keyboard goes to the recap, which opens for the end.
-    if (lost.closest(".live-bar, .live-bar-group") && ctxRef.current.live?.snapshot()?.phase === "ended") {
+    // Ending the session from the live bar, or the host ending it under the stage or Full view: the keyboard goes to the
+    // recap, which opens for the end.
+    if (lost.closest(".live-bar, .live-bar-group, .stage, .creative-focus") && ctxRef.current.live?.snapshot()?.phase === "ended") {
       const recap = screen.current?.querySelector<HTMLElement>(".recap-toggle");
       if (recap) { recap.focus({ preventScroll: true }); return; }
     }
@@ -1759,7 +1784,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
         <IconButton icon="left" label="All sessions" onClick={onBack} />
         <div class="heading">
           <SessionTitleM title={opening.title} rename={rs.readOnly ? undefined : renameTo} onError={renameFailed} save={room ? saveState : null} />
-          <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && <span class="tally"> · {tallyOf(board)}</span>}</p>
+          <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && <span class="tally"> · {tallyOf(board)}</span>}{/* Someone who can only look is told so in words, where the board says what it is. */}{room && rs.readOnly && rs.status !== "loading" && <span class="view-only"> · View only</span>}</p>
         </div>
         <span class="grow" />
         {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={showPeopleList} /> : <PeopleHereM peers={peers} onOverflow={showPeopleList} />)}
@@ -1801,7 +1826,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
 
       {live && (
         <>
-          <LiveHeader live={live} opening={opening} onPeople={showPeopleList} onStart={start} />
+          <LiveHeader live={live} opening={opening} onPeople={showPeopleList} onStart={start} readonly={rs.readOnly} />
           {/* One stage for as long as a card is on screen: another card cross-fades into it (see Stage). */}
           {/* The slot opens to the stage's height as it arrives, and closes under the picture of it as it leaves, so the
               board below glides rather than jumps. */}

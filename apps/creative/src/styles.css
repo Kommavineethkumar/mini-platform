@@ -382,6 +382,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .vote:hover:not(:disabled) { color: var(--ink); border-color: var(--muted); }
 .creative-app .vote[aria-pressed="true"] { border-color: var(--k); background: var(--k-wash); color: var(--k-ink); font-weight: var(--fw-semibold); }
 .creative-app .vote:disabled { cursor: default; }
+/* Someone who can only look sees the count without a button's edge, so it does not invite a press that does nothing. */
+.creative-app .vote:disabled:not([aria-pressed="true"]) { border-color: transparent; }
 /* The vote count rolls one line the way it changed: clipped, so only the number moves. */
 .creative-app .vote-n { display: inline-flex; overflow: hidden; }
 .creative-app .vote-n > span { display: inline-block; }
@@ -456,6 +458,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .work, .creative-app .work.with-people { flex: none; grid-template-columns: minmax(0, 1fr); }
   .creative-app .lanes { grid-template-columns: minmax(0, 1fr); }
   .creative-app .lane > ul, .creative-app .people { overflow: visible; }
+  /* The live bar keeps its own line for what is running, and Raise hand and React stay where the finger left them: a
+     raised-hands count, the countdown and the reaction chips come after them, the chips on that one line (clipped at
+     its end rather than starting another), so none of them moves a button or squeezes the line above. */
+  .creative-app .live-bar-what { flex-basis: 100%; }
+  .creative-app .live-bar > :is(.live-timer, .live-hands, .live-bursts) { order: 1; }
+  .creative-app .live-bar > .live-bar-note { order: 2; }
+  .creative-app .live-bar > .live-bursts { flex: 1 1 0; min-width: 0; flex-wrap: nowrap; overflow: hidden; }
 }
 /* A short window (a phone turned on its side): the lanes keep their columns, but the page scrolls as one, so the header,
    the stage and each lane's cards and add field all have room instead of being squeezed into what is left. */
