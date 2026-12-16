@@ -78,8 +78,8 @@ describe("Export a chat as Markdown", () => {
 
 describe("an export stays well-formed whatever one turn holds", () => {
   const note = (id: string, text: string): ConvItem => ({ kind: "note", id, text, at: DEC_16 });
-  const two = (first: string, reply: string, o: Partial<Conversation> = {}) => chat({ items: [user("u1", first), runItem("i1", "r1"), user("u2", "Next question")], ...o });
-  const md = (first: string, reply: string) => chatMarkdown(two(first, reply), { r1: run("r1", reply) });
+  const two = (first: string) => chat({ items: [user("u1", first), runItem("i1", "r1"), user("u2", "Next question")] });
+  const md = (first: string, reply: string) => chatMarkdown(two(first), { r1: run("r1", reply) });
 
   it("closes a code fence a reply left open, so the next turn is not swallowed by it", () => {
     expect(md("Show me", "Here it is:\n\n```ts\nconst a = 1;")).toBe("# Trip plan\n\n## You\n\nShow me\n\n## Agent\n\nHere it is:\n\n```ts\nconst a = 1;\n```\n\n## You\n\nNext question\n");
