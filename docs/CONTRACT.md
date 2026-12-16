@@ -1713,9 +1713,24 @@ Server → client JSON: `{ "type": "...", "at": ms, ...payload }`.
 | `settings.changed` | `{keys}` | core settings |
 | `models.changed` | `{provider, deleted?}` | the shell bumps `modelsTick`; Settings › Models reloads |
 | `rules.changed` | `{rule}` | the shell bumps `rulesTick`; the rules page reloads |
-| `mcp.changed` | `{server?, deleted?}` | an MCP server was added, changed or removed (CLI, another window, an agent); `mcpTick` |
-| `sidebar.changed` | `{appId, workspace}` | an app published sidebar entries (§ 3.4); the shell refetches them |
-| `schedule.fired` · `schedule.paused` | `{id, status, at}` · `{appId, id, reason}` (§ 3.3) | app-scoped; for the app that set the schedule (`schedule.removed` is an activity row, not an event) |
+| `mcp.changed` | `{server}` | an MCP server was added, changed, removed, started, stopped or failed to start (CLI, another window, an agent); `server` is its name, also after a removal; `mcpTick`. `mcp.started`, `mcp.stopped` and `mcp.error` are activity rows (§ 3.10), not events |
+| `sidebar.changed` | `{appId, workspace, op?, entries?, ids?}`; `{appId}` when an app's entries were purged | an app published sidebar entries (§ 3.4). A small change comes with it: `op: "set"` or `"upsert"` with `entries`, or `op: "remove"` with `ids`. With no `op` the shell refetches them |
+| `schedule.fired` · `schedule.paused` | `{id, status, at}` · `{id, reason, failures}` (§ 3.3) | app-scoped (the frame also carries `appId`); for the app that set the schedule (`schedule.removed` is an activity row, not an event) |
+| `running.changed` | `{appId}` | a row of background work changed (§ 3.15); shell and CLI |
+| `app.event` | `{name, data?}` | from `POST /api/v1/app-events` (§ 3.15); app-scoped, only the app that sent it |
+| `widget.changed` | `{key, appId, widget}` | a watched widget has new state (§ 3.7) |
+| `surfaces.changed` | `{appId, surface, on}` | the person switched one of an app's surfaces on or off (§ 3.14) |
+| `storage.changed` | `{workspace, key}`; `{prefix}` when retention cleared the Browser's agent storage | app-scoped; a key in the app's `storage` changed or was removed |
+| `trust.changed` | `{line}`, `{line, leash: true}`, `{ended: [line ids]}` or `{task}` | a trust line changed (a grant, a rule, a request allowed for a while, a guest line); `line` is its id, such as `grant:<id>`, `rule:<id>` or `req:<id>` |
+| `dataProtection.changed` | `{state: ready}`, `{state: locked, reason: user_locked}`, `{autoLock: true}` or `{touchId}` | data protection was unlocked or locked, or one of its settings changed |
+| `dataProtection.progress` | the migration's own progress object; at the end `{done: true, report}` | while stored data moves to the protected form |
+| `data.restored` | `{report}` | a backup was restored |
+| `app.update.available` · `app.update.stage` · `app.update.failed` | `{version, url, prerelease}` · `{version, state, error}` · `{appId, version, message}` | an update of Mini was found · its download or staging moved on · an app's update failed |
+| `models.usage` | `{provider}` | a provider's usage figures changed |
+| `relay.sessions.changed` | `{}` | the list of relay sessions or paired devices changed |
+| `remote.state` | `{reason, at}` | app-scoped, for the Remote app: its state changed |
+| `wag.issued` · `wag.rotated` · `wag.next` | `{server, agentId}` · `{kid, previousKid, previousUntil, preparedKey}`, or `{kid, previousKid, leaked: true}` · `{nextKid}` | Agent IDs: an agent got a short-lived ID for an MCP server · the signing key was rotated · the next key was published ahead |
+| `view.closed` · `memoryPressure` | `{viewInstance}` · `{level}` | desktop only, sent by the desktop shell: a view instance closed · the system is short of memory |
 | `status` | `{appId, item}` | from `notify/status` (§ 5, status items); app-scoped; the shell redraws the top band |
 | `vault.status` | `{locked}` | the shell keeps `vaultLocked` and bumps `vaultTick` |
 | `catalog.changed` | `{workspace, installed, suggested}` | |
