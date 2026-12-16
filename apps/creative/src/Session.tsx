@@ -16,6 +16,7 @@ import {
   cardCount, voteCount, type Board, type Card, type CardView, type Item, type Kind, type Lane, type LaneView, type Opening, type Recap,
 } from "./model";
 import { copyText, explain, ME, sessionPeople, useRoom, type Room } from "./rooms";
+import { HandsUp, ReactionFloat } from "./liveSignals";
 
 type Order = "written" | "votes";
 const ORDERS: { value: Order; label: string }[] = [{ value: "written", label: "Oldest first" }, { value: "votes", label: "Most votes first" }];
@@ -889,6 +890,7 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
         </div>
         <span class="grow" />
         {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={() => setPeople(true)} /> : <PresenceStack peers={peers} onOverflow={() => setPeople(true)} />)}
+        {room && live && <HandsUp live={live} />}
         {room && <CollabStatusPill scope={room.scope} peers={peers} status={rs.status} compact />}
         {room && hasMenu && <IconButton icon="more" label="More" haspopup="menu" expanded={menu !== null} onClick={(e) => setMenu(menu ? null : menuAt(e))} />}
       </header>
@@ -943,6 +945,7 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
                 drag={dragging} onDrag={onDrag} onDrop={onDrop}
               />
             ))}
+            {live && <ReactionFloat live={live} />}
           </div>
           {showPeople && live && (
             <aside class="people" aria-label="People">

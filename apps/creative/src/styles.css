@@ -21,6 +21,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .heading h1 { font-size: var(--fs-lead); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .creative-app .heading .muted { font-size: var(--fs-sm); }
 .creative-app .kind-item { display: inline-flex; align-items: center; gap: 5px; }
+/* Raised hands, in words, beside the people in the header. */
+.creative-app .hands-up { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); padding: 1px var(--sp-15); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); color: var(--ink); font-size: var(--fs-sm); white-space: nowrap; }
 .creative-app.session .heading .kind-item { color: var(--k-ink); }
 
 .creative-notice { flex: none; margin: var(--sp-2) var(--sp-3) 0; }
@@ -92,7 +94,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 .creative-app .work { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); padding: var(--sp-3); }
 .creative-app .work.with-people { grid-template-columns: minmax(0, 1fr) 240px; }
-.creative-app .lanes { min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-25); }
+.creative-app .lanes { position: relative; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-25); }
+/* Someone's reaction, near the bottom of the board: the mark rises a little and fades. It sits in the board's bottom
+   margin, over the add fields at most and never over a card, and it takes no presses. Under reduced motion a still
+   line says who reacted instead. */
+.creative-app .react-float { position: absolute; inset-inline: 0; bottom: calc(-1 * var(--sp-3)); z-index: 1; display: flex; justify-content: center; align-items: flex-end; gap: var(--sp-2); height: 0; overflow: visible; pointer-events: none; }
+.creative-app .react-float-mark { font-size: var(--fs-lead); line-height: 1; animation: creative-react 1200ms var(--ease, ease-out) both; }
+.creative-app .react-float-line { padding: 1px var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--ground); color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 .creative-app .lane { min-height: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); border: 1px solid var(--hair); border-top: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
 .creative-app .lane h2, .creative-app .people h2 { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 /* The lane's count: a small pill in the session's colour, the number itself says it. */
@@ -204,6 +212,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @keyframes creative-stage-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-6px) scale(.98); } }
 @keyframes creative-tick-up { from { opacity: 0; transform: translateY(60%); } to { opacity: 1; transform: none; } }
 @keyframes creative-recap { from { grid-template-rows: 0fr; opacity: 0; } to { grid-template-rows: 1fr; opacity: 1; } }
+@keyframes creative-react { 0% { opacity: 0; transform: translateY(0); } 20% { opacity: 1; } 100% { opacity: 0; transform: translateY(-24px); } }
 @keyframes creative-tick-down { from { opacity: 0; transform: translateY(-60%); } to { opacity: 1; transform: none; } }
 /* A session row plays its arrival only when it is new to the list (Home adds .arrive), not each time a search shows it again. */
 .creative-app .session-row.arrive, .creative-app .card { animation: creative-in 200ms var(--ease, ease-out) both; }
@@ -222,9 +231,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The one slow loop: a live session's dot breathes out a soft ring, every two and a half seconds. */
 @keyframes creative-live { 0% { opacity: .5; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(2.6); } }
 .creative-app .live-dot::after { animation: creative-live 2500ms var(--ease, ease-out) infinite; }
-@media (prefers-reduced-motion: reduce) { .creative-app .card-more, .creative-app .row-tools, .creative-app .session-row, .creative-app .card, .creative-app .vote, .creative-app .lane-well, .creative-app .starter, .creative-app .key-hint, .creative-app .recap-toggle, .creative-app .recap-toggle svg, .creative-app .session-time-line > span, .creative-app .card.dragging { transition: none; } .creative-app .drop-here, .creative-app .session-row.arrive, .creative-app .session-search, .creative-app .no-match, .creative-app .card, .creative-app .stage, .creative-app .vote svg, .creative-app .kind-guide, .creative-app .starter, .creative-app .vote-n > span, .creative-app .landed-mark, .creative-app .new-mark, .creative-app .keys-line, .creative-app .recap-body, .creative-app .recap-said, .creative-app .live-dot::after { animation: none; } .creative-app .stage.leaving { display: none; } .creative-app .session-row:hover, .creative-app .card:hover { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .creative-app .card-more, .creative-app .row-tools, .creative-app .session-row, .creative-app .card, .creative-app .vote, .creative-app .lane-well, .creative-app .starter, .creative-app .key-hint, .creative-app .recap-toggle, .creative-app .recap-toggle svg, .creative-app .session-time-line > span, .creative-app .card.dragging { transition: none; } .creative-app .drop-here, .creative-app .session-row.arrive, .creative-app .session-search, .creative-app .no-match, .creative-app .card, .creative-app .stage, .creative-app .vote svg, .creative-app .kind-guide, .creative-app .starter, .creative-app .vote-n > span, .creative-app .landed-mark, .creative-app .new-mark, .creative-app .keys-line, .creative-app .recap-body, .creative-app .recap-said, .creative-app .live-dot::after, .creative-app .react-float-mark { animation: none; } .creative-app .stage.leaving { display: none; } .creative-app .session-row:hover, .creative-app .card:hover { transform: none; } }
 /* Mini's own Reduce Motion setting (Settings > Appearance) as well as the system's: the new moments are instant. */
-:root[data-motion="reduced"] .creative-app .session-row.arrive, :root[data-motion="reduced"] .creative-app .session-search, :root[data-motion="reduced"] .creative-app .no-match, :root[data-motion="reduced"] .creative-app .stage, :root[data-motion="reduced"] .creative-app .vote-n > span, :root[data-motion="reduced"] .creative-app .landed-mark, :root[data-motion="reduced"] .creative-app .new-mark, :root[data-motion="reduced"] .creative-app .keys-line, :root[data-motion="reduced"] .creative-app .recap-body, :root[data-motion="reduced"] .creative-app .recap-said, :root[data-motion="reduced"] .creative-app .live-dot::after, :root[data-motion="reduced"] .creative-app .drop-here { animation: none; }
+:root[data-motion="reduced"] .creative-app .session-row.arrive, :root[data-motion="reduced"] .creative-app .session-search, :root[data-motion="reduced"] .creative-app .no-match, :root[data-motion="reduced"] .creative-app .stage, :root[data-motion="reduced"] .creative-app .vote-n > span, :root[data-motion="reduced"] .creative-app .landed-mark, :root[data-motion="reduced"] .creative-app .new-mark, :root[data-motion="reduced"] .creative-app .keys-line, :root[data-motion="reduced"] .creative-app .recap-body, :root[data-motion="reduced"] .creative-app .recap-said, :root[data-motion="reduced"] .creative-app .live-dot::after, :root[data-motion="reduced"] .creative-app .drop-here, :root[data-motion="reduced"] .creative-app .react-float-mark { animation: none; }
 :root[data-motion="reduced"] .creative-app .recap-toggle svg, :root[data-motion="reduced"] .creative-app .session-time-line > span, :root[data-motion="reduced"] .creative-app .card.dragging { transition: none; }
 :root[data-motion="reduced"] .creative-app .stage.leaving { display: none; }
 
