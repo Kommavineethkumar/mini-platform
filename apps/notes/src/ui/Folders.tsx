@@ -18,6 +18,7 @@ import type { Announce, Ref } from "./types";
 export const FOLDER_LIMIT = 6;
 /** `api.list` reads this many notes at most, so a count taken from the list is exact only below it. */
 const LIST_CAP = 200;
+const NO_COUNTS: Map<string, number> = new Map();
 
 type Ask =
   | { kind: "new"; parent: string | null; thenMove?: NoteView }
@@ -112,6 +113,8 @@ export function useFolders({ enabled, inTrash, notes, workspace, refile, load, l
   }, [enabled, notes, list, reload]);
 
   const counts = useMemo(() => folderCounts(notes ?? [], list), [notes, list]);
+  // The list holds the newest notes only; at its cap the older ones are not counted here, so no number is claimed.
+  const exact = (notes?.length ?? 0) < LIST_CAP;
   const within = useMemo(() => (current ? withDescendants(list, current) : null), [list, current]);
   const cur = current ? list.find((f) => f.id === current) : undefined;
 
@@ -190,7 +193,7 @@ export function useFolders({ enabled, inTrash, notes, workspace, refile, load, l
 
   const shown = enabled && !inTrash && list.length > 0;
   const bar = shown ? (
-    <FolderBar list={list} cur={cur} counts={counts} pick={setCurrent}
+    <FolderBar list={list} cur={cur} counts={exact ? counts : NO_COUNTS} pick={setCurrent}
       onNewInside={() => open({ kind: "new", parent: cur?.id ?? null })}
       onRename={() => cur && open({ kind: "rename", folder: cur }, cur.name)}
       onMove={() => cur && open({ kind: "moveFolder", folder: cur }, "", cur.parent ?? "")}
@@ -230,8 +233,6 @@ export function useFolders({ enabled, inTrash, notes, workspace, refile, load, l
     } else {
       const inside = withDescendants(list, ask.folder.id);
       const notesIn = counts.get(ask.folder.id) ?? 0;
-      // The list holds the newest notes only; past that the count is not known here, so no number is claimed.
-      const exact = (notes?.length ?? 0) < LIST_CAP;
       view = (
         <Dialog alert title="Delete this folder?" sub={ask.folder.path} width={400} onClose={close}
           footer={<>{cancel}<Button kind="danger" icon="trash" disabled={working} onClick={submit}>Delete folder</Button></>}>

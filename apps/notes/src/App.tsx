@@ -102,7 +102,7 @@ export function App() {
   /** The answer to a search, with the exact query and kind filter it answers: it is shown only while the box and the filter still hold them. */
   const [hits, setHits] = useState<{ query: string; kind: NoteKind | null; list: SearchHit[]; error?: string; folder?: string } | null>(null);
   /** Folders (ui/Folders.tsx), as the handlers below read them: the hook itself is made further down, once what it needs exists. */
-  const foldersRef = useRef<Pick<FoldersUi, "current" | "fileNew" | "pick"> | null>(null);
+  const foldersRef = useRef<Pick<FoldersUi, "on" | "current" | "fileNew" | "pick"> | null>(null);
   const [searchAttempt, setSearchAttempt] = useState(0);
   const retryableSearch = useRef<NonNullable<typeof hits>>();
   const [save, setSave] = useState<SaveState>("idle");
@@ -316,16 +316,27 @@ export function App() {
     });
   }, []);
 
+  /**
+   * The notes of the folder on screen, asked of the worker by that folder: the list is the newest 200 of the library, and a
+   * folder's notes may all be older than those. Nothing when no folder is open (or folders do not apply, or it cannot be read).
+   */
+  const folderRows = async (): Promise<NoteView[]> => {
+    const f = store.current === api && foldersRef.current?.on ? foldersRef.current.current : null;
+    if (!f) return [];
+    try { const rows = await api.list(undefined, f); return Array.isArray(rows) ? rows : []; }
+    catch { return []; }
+  };
   const load = useCallback(async function reload() {
     // A room that is still opening, or one that closed because the scope changed, has nothing to show yet.
     if (connecting.current || roomRef.current?.status === "closed") return;
     const ws = mini.context?.workspace;
     const request = ++listRequest.current, version = listVersion.current;
     try {
-      const result = await store.current.list();
+      const [result, filed] = await Promise.all([store.current.list(), folderRows()]);
       if (request !== listRequest.current || ws !== mini.context?.workspace || ws !== workspace.current) return;
       if (version !== listVersion.current) { void reload(); return; }
-      listVersion.current++; setNotes(order(result)); setListError(null); setError(null);
+      const listed = new Set(result.map((n) => n.id));
+      listVersion.current++; setNotes(order([...result, ...filed.filter((n) => !listed.has(n.id))])); setListError(null); setError(null);
     } catch (e) {
       if (request === listRequest.current && ws === mini.context?.workspace && ws === workspace.current) setListError(explain(e));
     }
@@ -680,6 +691,8 @@ export function App() {
   });
   foldersRef.current = folders;
   const folder = folders.current;
+  // A folder was picked: read the list again with that folder's own notes (see `folderRows`).
+  useEffect(() => { if (folder) void load(); }, [folder, load]);
   useEffect(() => {
     if (!query.trim()) { setHits(null); return; }
     // This query's own earlier answer stays up while a save re-runs it; any other query's answer goes, and so does one
@@ -720,7 +733,8 @@ export function App() {
     let version: number;
     do {
       version = listVersion.current;
-      try { n = (await store.current.list()).find((x) => x.id === id); }
+      // a note of the folder on screen may be older than the newest notes the list holds
+      try { n = (await store.current.list()).find((x) => x.id === id) ?? (await folderRows()).find((x) => x.id === id); }
       catch (e) {
         if (nav === navigation.current && ws === workspace.current && ws === mini.context?.workspace) setError(explain(e));
         return false;

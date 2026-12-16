@@ -151,3 +151,55 @@ describe("folders (worker)", () => {
     expect([...store.values()].filter((n) => typeof (n as Note).trashedAt === "number")).toHaveLength(100);
   });
 });
+
+// Two windows (or a window and an agent) change the folders at once: each reads the one stored list, changes it and writes
+// it. The write is a compare-and-set, read again when the list changed meanwhile, so neither change is lost.
+describe("folders (worker): two writers at once", () => {
+  /** `during` runs once, inside the first folder change, after it has read the list and before it writes it. */
+  function racing(during: (ctx: ReturnType<typeof fakeCtx>["ctx"]) => Promise<void>) {
+    const made = fakeCtx();
+    const plain = made.ctx.cap.bind(made.ctx);
+    const other = { ...made.ctx, cap: plain } as typeof made.ctx;
+    let raced = false;
+    made.ctx.cap = (async (c: string, op: string, args: { key?: string }) => {
+      const out = await plain(c, op, args as never);
+      if (!raced && op.startsWith("get") && args.key === "folders") { raced = true; await during(other); }
+      return out;
+    }) as typeof made.ctx.cap;
+    return { ...made, other };
+  }
+  const names = async (ctx: ReturnType<typeof fakeCtx>["ctx"]) => (await worker["notes.folders.list.v1"](undefined, ctx)).folders.map((f) => f.name).sort();
+
+  it("two folders made at the same moment are both kept", async () => {
+    const { ctx } = racing(async (other) => { await worker["notes.folders.create.v1"]({ name: "Home" }, other); });
+    await worker["notes.folders.create.v1"]({ name: "Work" }, ctx);
+    expect(await names(ctx)).toEqual(["Home", "Work"]);
+  });
+
+  it("a rename and a new folder at the same moment are both kept; a name taken meanwhile is refused", async () => {
+    const { ctx, other } = racing(async (o) => { await worker["notes.folders.create.v1"]({ name: "Home" }, o); });
+    const work = (await worker["notes.folders.create.v1"]({ name: "Work" }, other)).folder;
+    await worker["notes.folders.update.v1"]({ id: work.id, name: "Office" }, ctx);
+    expect(await names(ctx)).toEqual(["Home", "Office"]);
+    // the name it wanted was taken by the other writer between its read and its write: the rules are applied to the list as it is
+    const b = racing(async (o) => { await worker["notes.folders.create.v1"]({ name: "Taxes" }, o); });
+    await expect(worker["notes.folders.create.v1"]({ name: "Taxes" }, b.ctx)).rejects.toThrow();
+    expect(await names(b.ctx)).toEqual(["Taxes"]);
+  });
+
+  it("a folder deleted while another is made keeps the new one", async () => {
+    const { ctx, other } = racing(async (o) => { await worker["notes.folders.create.v1"]({ name: "Home" }, o); });
+    const work = (await worker["notes.folders.create.v1"]({ name: "Work" }, other)).folder;
+    expect(await worker["notes.folders.delete.v1"]({ id: work.id }, ctx)).toMatchObject({ deleted: true, folders: 1 });
+    expect(await names(ctx)).toEqual(["Home"]);
+  });
+
+  it("a host without the conditional write still saves, one writer at a time", async () => {
+    const made = fakeCtx();
+    const plain = made.ctx.cap.bind(made.ctx);
+    made.ctx.cap = (async (c: string, op: string, args: unknown) => { if (op === "compareExchangeMany") throw new Error("storage.kv has no operation compareExchangeMany"); return plain(c, op, args as never); }) as typeof made.ctx.cap;
+    await worker["notes.folders.create.v1"]({ name: "Work" }, made.ctx);
+    await worker["notes.folders.create.v1"]({ name: "Home" }, made.ctx);
+    expect(await names(made.ctx)).toEqual(["Home", "Work"]);
+  });
+});
