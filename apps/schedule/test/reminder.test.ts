@@ -423,6 +423,18 @@ describe("the reminder tick", () => {
     expect(h.islands()).toEqual([{ state: "working", text: "A private event starts in 3 min" }, { state: "rest", text: "" }]);
   });
 
+  it("ends an earlier card when a later reminder can only be shown as the text line", async () => {
+    clock(NOW);
+    const h = harness({ kv: { [`${ONLY_ME}/e/a`]: saved(SOON), [SENT_KEY]: { sent: {}, shown: NOW + MIN, via: "activity" } } });
+    const cap = h.ctx as unknown as { cap: (c: string, op: string, a: Record<string, unknown>) => Promise<unknown> };
+    const inner = cap.cap;
+    cap.cap = async (c, op, a) => { if (op === "activity" && a.op === "start") throw new Error("no"); return inner(c, op, a); };
+    await tick(h);
+    expect(h.islands()).toEqual([{ state: "working", text: "A private event starts in 3 min" }]);
+    expect(h.cards().filter((c) => c.op === "end")).toEqual([{ op: "end", id: "meeting-reminder", dismissAfterMs: 0 }]);
+    expect(h.kv.get(SENT_KEY)).toMatchObject({ via: "island" });
+  });
+
   it("takes a card down with an end that leaves nothing behind, and clears a line an older version wrote", async () => {
     clock(NOW);
     const card = harness({ kv: { [SENT_KEY]: { sent: {}, shown: NOW - 1, via: "activity" } } });

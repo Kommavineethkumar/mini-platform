@@ -68,6 +68,8 @@ async function tell(ctx: WorkerCtx, told: Told, due: Due[], now: number, me: rea
     });
   } catch {
     await ctx.cap("notify", "island", { state: "working", text: reminderText(due, now, me) });
+    // A card shown earlier would sit beside the text line (and its Join button would outlive the line).
+    if (told.shown !== undefined && told.via === "activity") await ctx.cap("notify", "activity", { op: "end", id: REMINDER_ACTIVITY_ID, dismissAfterMs: 0 }).catch(() => {});
     return "island";
   }
   // A text line an older version left up would sit beside the card.
