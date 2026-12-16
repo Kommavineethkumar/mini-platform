@@ -172,7 +172,7 @@ pub fn detect(os: &str, exe: &Path, env: &AppImageEnv, writable: &dyn Fn(&Path) 
             // `APPIMAGE` alone proves nothing: a Mini started from inside another AppImage inherits that program's value.
             // Only a Mini that runs from the mounted image (`APPDIR`) is the AppImage.
             if let (Some(file), Some(dir)) = (&env.appimage, &env.appdir) {
-                if file.is_absolute() && exe.starts_with(dir) {
+                if file.has_root() && exe.starts_with(dir) {
                     return match file.parent() {
                         Some(folder) if writable(folder) => Kind::AppImage { file: file.clone() },
                         _ => Kind::Manual(Manual::ReadOnly),
