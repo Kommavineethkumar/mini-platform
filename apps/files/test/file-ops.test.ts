@@ -23,6 +23,15 @@ describe("a free name beside the ones taken", () => {
     expect(nextFreeName("report 2.txt", ["report.txt", "report 2.txt"])).toBe("report 3.txt");
     expect(nextFreeName("archive.tar.gz", ["archive.tar.gz"])).toBe("archive.tar 2.gz");
   });
+  it("keeps a number that is part of the name: it counts on from a copy only when the name without the number is taken", () => {
+    expect(nextFreeName("Budget 2024.xlsx", ["Budget 2024.xlsx"])).toBe("Budget 2024 2.xlsx");
+    expect(nextFreeName("Budget 2024.xlsx", ["Budget 2024.xlsx", "Budget 2024 2.xlsx"])).toBe("Budget 2024 3.xlsx");
+    expect(nextFreeName("Chapter 1", ["Chapter 1"], "dir")).toBe("Chapter 1 2");
+    expect(nextFreeName("Chapter 1", ["Chapter 1", "Chapter 2"], "dir")).toBe("Chapter 1 2");
+    // "report 2.txt" beside "report.txt" is a copy, so the next copy is "report 3.txt".
+    expect(nextFreeName("Report 2.txt", ["report.txt", "report 2.txt"])).toBe("Report 3.txt");
+    expect(nextFreeName("docs 2", ["docs", "docs 2"], "dir")).toBe("docs 3");
+  });
   it("keeps the whole name for a folder and for a name that is only an extension", () => {
     expect(nextFreeName("v1.2", ["v1.2"], "dir")).toBe("v1.2 2");
     expect(nextFreeName("docs", ["docs", "docs 2"], "dir")).toBe("docs 3");
