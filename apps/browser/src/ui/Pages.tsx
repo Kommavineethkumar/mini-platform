@@ -616,11 +616,14 @@ const sameVisit = (a: HistoryEntry, b: HistoryEntry) => a.id && b.id ? a.id === 
  * page holds changes not looked at yet wears "2 changes since Tue", and a plain click opens it at the change (`onOpenAtChange`);
  * Option-click opens it as it is now. `viewer` is the tab History is shown in: a private or Agent tab shows no counts.
  */
-export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, closedGroups, onReopenGroup }: { onOpen(url: string, profile?: string): void; onOpenAtChange?(url: string, profile?: string): void; onOpenBackground?(url: string, profile?: string): void; viewer?: HistoryViewer;
+export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, closedGroups, onReopenGroup, onShown }: { onOpen(url: string, profile?: string): void; onOpenAtChange?(url: string, profile?: string): void; onOpenBackground?(url: string, profile?: string): void; viewer?: HistoryViewer;
   /** Groups closed today (2 or more tabs), newest first; shown above the days with a Reopen each. Never in a private or Agent tab, nor while searching. */
-  closedGroups?: readonly ClosedGroupRow[]; onReopenGroup?(id: string): Promise<void> }) {
+  closedGroups?: readonly ClosedGroupRow[]; onReopenGroup?(id: string): Promise<void>;
+  /** Called once when the page opens: the host re-reads the closed tabs, which another Browser view may have changed since this one started. */
+  onShown?(): void }) {
   const [q, setQ] = useState("");
   const [by, setBy] = useState<"all" | "you" | "agent">("all");
+  useEffect(() => { onShown?.(); }, []);
   // BRW-18: Clear history asks which range (the last hour, today, everything), then a confirm that names the count.
   type HistoryClearReview = { workspace: string | undefined; range: HistoryRange; since: number; count: number; more: boolean };
   const [choosing, setChoosing] = useState(false);

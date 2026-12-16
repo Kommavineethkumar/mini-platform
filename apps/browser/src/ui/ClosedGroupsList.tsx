@@ -1,5 +1,5 @@
 // "Recently closed groups" on the History page: one row per group closed today with 2 or more tabs, each with one Reopen button.
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import type { ClosedGroupRow } from "../core/closed";
 import { groupColor, groupNameLine } from "../core/sidebar";
@@ -12,11 +12,14 @@ const TIME = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-di
 /** `onReopen` brings the group back; its row stays disabled until that settles, so a second press cannot reopen it twice. */
 export function ClosedGroupsList({ groups, onReopen }: { groups: readonly ClosedGroupRow[]; onReopen(id: string): Promise<void> }) {
   const [pending, setPending] = useState<string>();
+  // A ref, not the state: two presses in one tick both see the state before it re-renders, and the second would say "no closed tabs".
+  const busy = useRef(false);
   if (!groups.length) return null;
   const reopen = async (id: string) => {
-    if (pending) return;
+    if (busy.current) return;
+    busy.current = true;
     setPending(id);
-    try { await onReopen(id); } finally { setPending(undefined); }
+    try { await onReopen(id); } finally { busy.current = false; setPending(undefined); }
   };
   return (
     <section aria-label="Recently closed groups">

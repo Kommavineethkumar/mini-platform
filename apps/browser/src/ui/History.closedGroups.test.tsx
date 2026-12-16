@@ -90,6 +90,20 @@ describe("Recently closed groups on History", () => {
     expect(reopenButtons().every((b) => !b.disabled)).toBe(true);
   });
 
+  it("two presses in the same moment reopen the group once", async () => {
+    const onReopenGroup = vi.fn(async () => {});
+    await mount({ closedGroups: [grp(1)], onReopenGroup });
+    await act(() => { const b = must(reopenButtons()[0]); b.click(); b.click(); });
+    expect(onReopenGroup).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks the host to re-read the closed tabs once when the page opens", async () => {
+    const onShown = vi.fn();
+    await mount({ closedGroups: [], onReopenGroup: async () => {}, onShown });
+    await mount({ closedGroups: [grp(1)], onReopenGroup: async () => {}, onShown });
+    expect(onShown).toHaveBeenCalledTimes(1);
+  });
+
   it("shows no list when the page is given no way to reopen", async () => {
     await mount({ closedGroups: [grp(1)] });
     expect(root.textContent).not.toContain("Recently closed groups");
