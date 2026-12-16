@@ -59,12 +59,19 @@ const twoCards = () => [
   { id: "v:c1:amy", value: { t: "vote", card: "c1", by: { id: "amy", name: "Amy" }, at: 3 } },
 ];
 
-function fakeRoom(entries: unknown[]) {
+type FixtureEntry = { id: string; value: unknown; pending?: boolean };
+function fakeRoom(entries: FixtureEntry[]) {
+  const watch = new Set<() => void>();
   return {
     scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by },
     status: "ready", readOnly: false,
-    entries: () => entries, arrangement: () => ({}), presence: () => [], subscribe: () => () => {},
-    get: () => undefined, close: vi.fn(),
+    entries: () => [...entries], arrangement: () => ({}), presence: () => [],
+    subscribe(event: string, cb: () => void) {
+      if (event === "change") watch.add(cb);
+      return () => { watch.delete(cb); };
+    },
+    change: () => { for (const cb of watch) cb(); },
+    get: (id: string) => entries.find(entry => entry.id === id), close: vi.fn(),
     patch: vi.fn(async () => {}), batch: vi.fn(async () => {}), update: vi.fn(async () => {}),
   };
 }
@@ -77,7 +84,7 @@ afterEach(async () => {
   for (const n of document.body.querySelectorAll("[role=menu]")) n.remove();
 });
 
-async function open(entries: unknown[] = twoCards()) {
+async function open(entries: FixtureEntry[] = twoCards()) {
   const room = fakeRoom(entries);
   fx.room = room;
   await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
@@ -151,6 +158,51 @@ it("offers to put a card on screen to the host of a running session", async () =
   expect(root.querySelector('aside[aria-label="People"]')).not.toBeNull();
   await click(named(cardOf("Hack week"), "More for Hack week"));
   expect(items().map((i) => i.textContent?.trim())).toEqual(["Show to everyone", "Edit", "Move to Shortlist", "Move to Decided", "Delete"]);
+});
+
+it("does not label a pending edit to the spotlighted card as what everyone sees", async () => {
+  const live = hosting();
+  fx.snap = { ...live, state: { ...(live.state as Record<string, unknown>), spotlight: "c2" } };
+  const entries = twoCards();
+  const room = await open(entries.map(row => row.id === "c2"
+    ? { ...row, pending: true, value: { ...row.value, text: "Pending customer day edit" } } : row));
+  expect(card("Pending customer day edit")).toBeTruthy();
+  const stage = root.querySelector("section.stage");
+  expect(stage?.getAttribute("aria-label")).toBe("Spotlight update pending");
+  expect(stage?.textContent).toContain("This edit is waiting for confirmation.");
+  expect(stage?.textContent).not.toContain("Pending customer day edit");
+  expect(named(stage ?? root, "Take off screen")).toBeTruthy();
+  expect(room.patch).not.toHaveBeenCalled();
+});
+
+it("shows the confirmed spotlight lane after a move settles without a new entry event", async () => {
+  const live = hosting();
+  fx.snap = { ...live, state: { ...(live.state as Record<string, unknown>), spotlight: "c2" } };
+  const [first] = twoCards();
+  if (!first) throw new Error("Expected the confirmed spotlight card");
+  const entries: FixtureEntry[] = twoCards();
+  const room = await open(entries);
+  let confirm: (() => void) | undefined;
+  room.patch.mockImplementationOnce(() => new Promise<void>(resolve => {
+    const moved = { ...first, pending: true, value: { ...first.value, lane: "shortlist" } };
+    entries[0] = moved;
+    room.change();
+    confirm = () => {
+      entries[0] = { ...moved, pending: false };
+      resolve(); // normal merged acknowledgement: it does not emit another entry event
+    };
+  }));
+  await click(named(cardOf("Customer day"), "More for Customer day"));
+  await click(item("Move to Shortlist"));
+  expect(root.querySelector('[aria-label="Spotlight update pending"]')).not.toBeNull();
+  expect(room.patch).toHaveBeenCalledTimes(1);
+  const settle = confirm;
+  if (!settle) throw new Error("Expected exactly one pending move");
+  await act(async () => { settle(); });
+  await vi.waitFor(() => expect(root.querySelector('[aria-label="On screen for everyone"]')?.textContent)
+    .toContain("On screen · Shortlist · Rico"));
+  expect(root.querySelector('[aria-label="Spotlight update pending"]')).toBeNull();
+  expect(room.patch).toHaveBeenCalledTimes(1);
 });
 
 it("draws an empty lane as its title and its add field", async () => {
