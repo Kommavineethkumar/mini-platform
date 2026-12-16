@@ -824,14 +824,29 @@ fn begin_update_in_context(
     if !apps::semver_gt(&pkg.manifest.version, &prev.version) && pkg.manifest.version != prev.version {
         return Err(MiniError::invalid(format!("{} {} is not newer than the {} you have.", pkg.manifest.name, pkg.manifest.version, prev.version)));
     }
+    // The same judgement an install makes (`apps::begin_install_described`): a signature that does not match the contents,
+    // or a known key on a package that names another publisher, is refused; an update that would put an unsigned package,
+    // or one signed with another key, in place of a copy whose signature was verified waits for the person and says so.
+    let judged = apps::release_signature::judge_for(&state.publishers, &pkg)?;
+    let signature_change = apps::release_signature::change(apps::release_signature::recorded(state, &prev).as_ref(), &judged.signature, &prev.manifest);
+    // M4: a search provider the installed version did not have is shown first: the app would be asked with whatever the
+    // person types in Mini's search.
+    let adds_search = !apps::is_first_party_source(source) && apps::search_new(Some(&prev.manifest), &pkg.manifest);
     let added = added_for(&prev, &serde_json::to_value(&pkg.manifest).unwrap_or(Value::Null));
-    if added.is_empty() {
+    if added.is_empty() && signature_change.is_none() && !adds_search {
         let via = if auto { "auto" } else { "click" };
         let app = apps::finish_update(state, pkg, scope, source, prev.required, UpdateInfo { from: prev.version.clone(), added, via: via.into() })?;
         return Ok(UpdateOutcome::Updated(Box::new(app)));
     }
     if auto {
-        return Err(MiniError::new(ErrorCode::Conflict, "This update adds permissions, so it waits for a click.").with_detail(json!({ "reason": "needs_review" })));
+        let why = if !added.is_empty() {
+            "This update adds permissions, so it waits for a click."
+        } else if signature_change.is_some() {
+            "This update is not signed the way the installed version was, so it waits for a click."
+        } else {
+            "This update lets the app see what you type in Mini's search, so it waits for a click."
+        };
+        return Err(MiniError::new(ErrorCode::Conflict, why).with_detail(json!({ "reason": "needs_review" })));
     }
     let review = PendingReview {
         replaces: None,
@@ -847,7 +862,8 @@ fn begin_update_in_context(
         portal_update: context.filter(|_| source.starts_with("portal:")).map(|context| PortalUpdateReview {
             context, previous_sha256: prev.sha256, previous_installed_at: prev.installed_at,
         }),
-        signature: None,
+        signature: Some(apps::release_signature::describe(&judged, source)),
+        signature_change,
     };
     Ok(UpdateOutcome::Review(apps::store_review(state, review)))
 }

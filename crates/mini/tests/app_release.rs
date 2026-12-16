@@ -526,13 +526,13 @@ fn an_install_checks_the_signature_mini_app_sign_wrote() {
         mini().args(&args).stdin(Stdio::null()).output().unwrap()
     };
 
-    // Signed by a key this Mini was built with: installs without a question and says so.
+    // Signed by a key this Mini was built with: installs without a question and says what was checked.
     let known = packed(dir.path(), "1.0.0");
     let r = run(&["app", "sign", s(&known), "--key", s(&key), "--key-id", "acme-2026"]);
     assert!(r.status.success(), "{}", text(&r));
     let r = install(&known, false);
     let said = text(&r);
-    assert!(r.status.success() && said.contains("Signed by a publisher this Mini knows.") && said.contains("Installed Cli app 1.0.0"), "{said}");
+    assert!(r.status.success() && said.contains("Signed with a key this Mini knows (acme-2026).") && said.contains("Installed Cli app 1.0.0"), "{said}");
 
     // The same package with a file changed after signing is refused, in plain words.
     let changed = dir.path().join("changed.minipkg");

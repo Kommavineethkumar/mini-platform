@@ -800,6 +800,26 @@ pub(crate) fn background_new_or_changed(prev: Option<&Manifest>, next: &Manifest
     next.background.is_some() && prev.is_none_or(|p| p.background != next.background)
 }
 
+/// M4: does the package declare a search provider that the installed copy (if any) did not have? A provider is asked
+/// with whatever the person types in Mini's search, so a person hears of it once, when it first appears.
+pub(crate) fn search_new(prev: Option<&Manifest>, next: &Manifest) -> bool {
+    next.search.is_some() && prev.is_none_or(|p| p.search.is_none())
+}
+
+/// What the review says of a search provider, in plain words.
+pub(crate) const SEARCH_REVIEW_LINE: &str = "Sees what you type in Mini's search.";
+
+/// The review's `search` block for an app from outside Mini that declares a search provider: the plain line, and where
+/// it can be turned off afterwards. Mini's own apps (a first-party source) carry none.
+pub(crate) fn search_review(m: &Manifest, source: &str) -> Option<Value> {
+    (m.search.is_some() && !is_first_party_source(source)).then(|| {
+        json!({
+            "line": SEARCH_REVIEW_LINE,
+            "detail": format!("Each time you search in Mini, what you type is sent to {} so it can show its own results. You can turn this off in the app's settings.", m.name),
+        })
+    })
+}
+
 /// The permission lines of a manifest as the review and `POST /packages/inspect` show them.
 pub fn capability_lines(m: &Manifest, source: &str) -> Vec<Value> {
     let mut caps: Vec<Value> = m
@@ -853,6 +873,15 @@ pub fn review_json(r: &PendingReview) -> Value {
     if let Some(signature) = &r.signature {
         // What Mini can say about the package's own signature (`release_signature::describe`): `state` and one plain `line`.
         out["signature"] = signature.clone();
+    }
+    if let Some(search) = search_review(m, &r.source) {
+        // M4: the app is asked with whatever the person types in Mini's search.
+        out["search"] = search;
+    }
+    if let Some((change, line)) = &r.signature_change {
+        // L2: the copy this replaces was signed with a key Mini knows, and this package is not, or not with that key.
+        out["signatureChange"] = change.clone();
+        out["warning"] = json!(line);
     }
     if let Some(prev) = &r.replaces {
         out["replaces"] = prev.clone();
@@ -1286,9 +1315,9 @@ pub fn begin_install_described(
     check_host_range(&pkg.manifest, env!("CARGO_PKG_VERSION"))?;
     let trusted_bundle = options.trust_first_party && source == "local" && is_bundled_package(&pkg.sha256);
     let source = &resolve_source(state, &pkg, source);
-    let signature = release_signature::judge(&state.publishers, &pkg)?;
-    let ask_signer = release_signature::must_ask(&signature, source);
-    let signature = release_signature::describe(&signature, source);
+    let judged = release_signature::judge_for(&state.publishers, &pkg)?;
+    let ask_signer = release_signature::must_ask(&judged.signature, source);
+    let signature = release_signature::describe(&judged, source);
     check_manifest_fields(&raw, source)?;
     check_namespace_in(state, &pkg.manifest, source, false)?;
     check_action_ids(state, &pkg.manifest)?;
@@ -1311,7 +1340,15 @@ pub fn begin_install_described(
     let same_scope = state.store.app_get(&pkg.manifest.id, &scope)?;
     let prev_manifest = same_scope.as_ref().map(|a| &a.manifest);
     let third_party = !is_first_party_source(source);
-    let force_review = third_party && (background_new_or_changed(prev_manifest, &pkg.manifest) || alerts_new_or_changed(prev_manifest, &pkg.manifest));
+    // M4: a search provider that is new here is shown first too: the app is asked with whatever is typed in Mini's search.
+    let force_review = third_party
+        && (background_new_or_changed(prev_manifest, &pkg.manifest) || alerts_new_or_changed(prev_manifest, &pkg.manifest) || search_new(prev_manifest, &pkg.manifest));
+    // L2: the installed copy was signed with a key this Mini knows and this package is not, or not with that key. A
+    // yes given ahead of time (`auto_accept`) accepts permissions, never a change of signer.
+    let signature_change = same_scope
+        .as_ref()
+        .and_then(|prev| release_signature::change(release_signature::recorded(state, prev).as_ref(), &judged.signature, &prev.manifest));
+    let ask_signer = ask_signer || signature_change.is_some();
     let needs_review = replaces.is_some() || pkg.manifest.capabilities.iter().any(|c| !AUTO_GRANTED.contains(&c.id.as_str())) || force_review || ask_signer;
     if !needs_review || ((auto_accept || (trusted_bundle && crate::bgwork::first_party_source(&pkg.manifest, source))) && replaces.is_none() && !ask_signer) {
         let has_alerts = mini_contract::topbar_activities::has_triggers(&pkg.manifest);
@@ -1338,6 +1375,7 @@ pub fn begin_install_described(
         update: None,
         portal_update: None,
         signature: Some(signature.clone()),
+        signature_change,
     };
     Ok((InstallOutcome::Review(store_review(state, review)), signature))
 }
@@ -1460,6 +1498,9 @@ fn finish_authorized_install(
     check_previous: impl FnOnce(Option<&InstalledApp>) -> MiniResult<()>,
 ) -> MiniResult<InstalledApp> {
     let InstallTarget { scope, source, required, accepted, update } = target;
+    // Judged once more at the one door every install, confirmed review and update goes through: a package whose
+    // signature does not hold is never put in place, and what was verified is recorded with the install (below).
+    let judged = release_signature::judge_for(&state.publishers, &pkg)?;
     let lock = app_lock(&pkg.manifest.id);
     let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
     let previous = state.store.app_get(&pkg.manifest.id, &scope)?;
@@ -1609,6 +1650,8 @@ fn finish_authorized_install(
         migrate::finish(state, &app.id, m.to);
     }
     drop(hold);
+    // L2: what was verified for these bytes, for the next install or update to compare with.
+    release_signature::record(state, &app.id, &app.scope, &app.sha256, previous.as_ref().map(|p| p.sha256.as_str()), &judged);
     if let (Some(prev), None) = (&previous, &update) {
         crate::updates::forget_rollback(state, &app.id, &app.scope)?;
         if prev.dir != app.dir {
@@ -1714,6 +1757,7 @@ fn uninstall_inner(state: &HostState, id: &str, scope: &Scope, purge: bool, revi
     }
     let mut still_running = 0;
     state.store.app_delete(id, scope)?;
+    release_signature::forget(state, id, scope);
     crate::updates::forget_rollback(state, id, scope)?;
     state.store.grants_delete_for_app(id, Some(scope))?;
     if last_install {
@@ -2438,6 +2482,8 @@ mod host_range_tests;
 mod dev_link_tests;
 #[cfg(test)]
 mod namespace_tests;
+#[cfg(test)]
+mod trust_review_tests;
 #[cfg(test)]
 mod review_tests;
 

@@ -963,6 +963,10 @@ fn app_install(mut p: lexopt::Parser) -> Result<()> {
         if let Some(line) = signature_line(&review["signature"]) {
             println!("{line}");
         }
+        // What replaces a signed app with something else, and an app that will see what is typed in Mini's search.
+        for line in [review["warning"].as_str(), review["search"]["line"].as_str()].into_iter().flatten().filter(|l| !l.is_empty()) {
+            println!("{line}");
+        }
         let mut asked = Vec::new();
         let asks = review["capabilities"].as_array().is_some_and(|caps| caps.iter().any(|c| c["autoGranted"] != true));
         println!(

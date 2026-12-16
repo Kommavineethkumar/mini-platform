@@ -1439,7 +1439,65 @@ async fn a_package_signed_by_a_known_publisher_installs_and_says_so() {
     let files = quiet_files("com.acme.signed", "<p>one</p>");
     let (st, r) = t.install_raw(&signed_pkg(&t.pkgs, "signed", &files, "acme", &signer(1)), json!({})).await;
     assert_eq!((st, r["status"].as_str()), (200, Some("installed")), "{r}");
-    assert_eq!(r["signature"], json!({ "state": "verified", "keyId": "acme", "line": "Signed by a publisher this Mini knows." }));
+    // The key was given tied to no publisher: the bytes are checked, the publisher's name is not, and the line says so.
+    assert_eq!((r["signature"]["state"].as_str(), r["signature"]["keyId"].as_str(), r["signature"]["publisherChecked"].as_bool()), (Some("verified"), Some("acme"), Some(false)), "{r}");
+    assert_eq!(r["signature"]["line"], "Signed with a key this Mini knows (acme). The key is not tied to a publisher, so Mini did not check the publisher named here.");
+    t.host.stop().await.unwrap();
+}
+
+/// A host that knows the key `acme` (seed 1) as the key of the publisher id `acme`.
+async fn start_knowing_acme_as_acme() -> T {
+    let keys = [("acme".to_string(), signer(1).verifying_key())].into_iter().collect();
+    let publishers = [("acme".to_string(), "acme".to_string())].into_iter().collect();
+    start_knowing(false, mini_trust::package::PublisherKeys::with_publishers(keys, publishers).unwrap(), |_| {}).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_signature_is_only_called_the_publishers_when_the_key_is_tied_to_that_publisher() {
+    let t = start_knowing_acme_as_acme().await;
+    let files = quiet_files("com.acme.bound", "<p>one</p>");
+    let (st, r) = t.install_raw(&signed_pkg(&t.pkgs, "bound", &files, "acme", &signer(1)), json!({})).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("installed")), "{r}");
+    assert_eq!(r["signature"], json!({ "state": "verified", "keyId": "acme", "publisherChecked": true, "publisherId": "acme", "line": "Signed with the key this Mini has for the publisher acme." }));
+    // The same good key on a package that names another publisher: a borrowed name, refused.
+    let m = manifest("com.other.app", "microsoft", json!([]), json!([]));
+    let other = vec![("manifest.json", m.to_string().into_bytes()), ("ui/index.html", b"<p>x</p>".to_vec()), ("worker.js", b"export default {}".to_vec())];
+    assert_refused(&t, &signed_pkg(&t.pkgs, "borrowed-name", &other, "acme", &signer(1)), "com.other.app", "signature_publisher_mismatch", "names the publisher microsoft").await;
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_unsigned_file_over_a_signed_app_waits_for_the_person_and_says_why() {
+    let t = start_knowing_acme().await;
+    let files = quiet_files("com.acme.swapped", "<p>one</p>");
+    let (st, r) = t.install_raw(&signed_pkg(&t.pkgs, "first", &files, "acme", &signer(1)), json!({})).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("installed")), "{r}");
+    // The same id, unsigned, with nothing else to ask about: it waits all the same.
+    let unsigned = t.pkgs.join("second.minipkg");
+    zip_files(&unsigned, &quiet_files("com.acme.swapped", "<p>two</p>"), zip::CompressionMethod::Deflated);
+    let (st, r) = t.install_raw(&unsigned, json!({})).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("review")), "{r}");
+    assert_eq!(r["review"]["signatureChange"]["to"], "unsigned", "{r}");
+    assert!(r["review"]["warning"].as_str().is_some_and(|w| w.contains("This package is not signed") && w.contains("(acme)")), "{r}");
+    // Signed by a key this Mini does not know, or by another known key id: the same question.
+    let (st, r) = t.install_raw(&signed_pkg(&t.pkgs, "third", &files, "someone", &signer(9)), json!({})).await;
+    assert_eq!((st, r["status"].as_str(), r["review"]["signatureChange"]["to"].as_str()), (200, Some("review"), Some("unknown")), "{r}");
+    // Signed again by the same key: no question.
+    let again = quiet_files("com.acme.swapped", "<p>three</p>");
+    let (st, r) = t.install_raw(&signed_pkg(&t.pkgs, "fourth", &again, "acme", &signer(1)), json!({})).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("installed")), "{r}");
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_app_from_outside_mini_that_wants_to_answer_search_is_reviewed_with_a_plain_line() {
+    let t = start().await;
+    let mut m = manifest("com.acme.finder", "acme", json!([{ "id": "finder.search.v1", "title": "Search", "sideEffect": "none", "handler": "worker" }]), json!([]));
+    m["search"] = json!({ "action": "finder.search.v1" });
+    let (st, r) = t.install_raw(&pkg(&t.pkgs, "finder", m), json!({})).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("review")), "{r}");
+    assert_eq!(r["review"]["search"]["line"], "Sees what you type in Mini's search.", "{r}");
+    assert!(!installed_ids(&t).await.contains(&"com.acme.finder".to_string()));
     t.host.stop().await.unwrap();
 }
 
