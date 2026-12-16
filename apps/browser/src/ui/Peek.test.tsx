@@ -1,13 +1,13 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { activeTab, boot, dispatch, flushTabs, history, tabs } from "../state";
 import { buildEntries } from "../core/sidebar";
-import { owners, pages, visible } from "../pages";
+import { cover, owners, pages, visible } from "../pages";
 import { wv, type WebviewEvent } from "../webview";
 import { StartPage, startersHidden } from "./Pages";
 import * as actions from "../tabActions";
-import { peekLink } from "../peekLink";
+import { peekFromIntent, peekLink } from "../peekLink";
 import { dismissPeek, keepPeek, PeekBar, startPeek } from "./Peek";
 
 let source: string;
@@ -265,4 +265,81 @@ it("does not close a replacement Peek when an earlier preview's Close button is 
     await act(async () => { currentClose.click(); });
     expect(current().id).toBe(source);
   } finally { act(() => render(null, root)); }
+});
+
+// A link sent by another app (Agent chat, Shift-click): a preview over the page in front, only when that is safe and plain.
+const personal = async (page = "https://personal.example/") => {
+  const id = await actions.openTab(page);
+  pages.value = { [id]: { loading: false, wvId: "personal-page" } };
+  return id;
+};
+const openedBy = { appId: "dev.mini.agent", id: "chat-1" };
+
+it("peekFromIntent opens a preview over a visible personal web tab, parented to it, personal profile, with openedBy", async () => {
+  const front = await personal();
+  expect(await peekFromIntent(url, openedBy)).toBe(true);
+  expect(current()).toMatchObject({ peek: true, parentId: front, url, openedBy });
+  expect(current().profile).toBeUndefined();
+  expect(current().private).toBeFalsy();
+});
+
+it("a kept preview keeps openedBy, a dismissed one leaves no tab", async () => {
+  await personal();
+  await peekFromIntent(url, openedBy);
+  const preview = current();
+  await keepPeek(preview, false);
+  expect(current()).toMatchObject({ id: preview.id, openedBy });
+  expect(current().peek).toBeUndefined();
+  const front = await personal("https://again.example/");
+  await peekFromIntent("https://fixture.example/other", openedBy);
+  const second = current();
+  pages.value = { ...pages.peek(), [second.id]: { loading: false, wvId: "second-preview" } };
+  await dismissPeek();
+  expect(tabs.peek().tabs.some(t => t.id === second.id)).toBe(false);
+  expect(current().id).toBe(front);
+});
+
+it("peekFromIntent over a preview replaces it", async () => {
+  const front = await personal();
+  await peekFromIntent(url, openedBy);
+  const first = current();
+  pages.value = { ...pages.peek(), [first.id]: { loading: false, wvId: "first-preview" } };
+  expect(await peekFromIntent("https://fixture.example/next", openedBy)).toBe(true);
+  expect(current()).toMatchObject({ peek: true, parentId: front, url: "https://fixture.example/next" });
+  expect(tabs.peek().tabs.filter(t => t.peek)).toHaveLength(1);
+});
+
+describe("peekFromIntent returns false and opens nothing", () => {
+  const cases: Array<[string, () => Promise<unknown>, string?]> = [
+    ["Browser not visible", async () => { await personal(); visible.value = false; }],
+    ["cover on", async () => { await personal(); cover.value = true; }],
+    ["page not live", async () => { const id = await personal(); pages.value = { [id]: { loading: true } }; }],
+    ["private source", async () => { const id = await actions.openTab("https://private.example/", { private: true }); pages.value = { [id]: { loading: false, wvId: "p" } }; }],
+    ["project-profile source", async () => { pages.value = { [source]: { loading: false, wvId: "origin" } }; }],
+    ["agent source", async () => { const id = "agent-tab"; await dispatch({ type: "open", id, url: "https://agent.example/", private: false, agent: true, activate: true, now: Date.now() }); pages.value = { [id]: { loading: false, wvId: "a" } }; }],
+    ["start page source", async () => { const id = await actions.openTab("mini://newtab"); pages.value = { [id]: { loading: false, wvId: "n" } }; }],
+    ["another view holds the tab", async () => { const id = await personal(); owners.value = { [id]: { at: Date.now(), instance: "other-fixture-pane" } }; }],
+    ["url with credentials", async () => { await personal(); return "https://user:pw@fixture.example/"; }],
+    ["url over 8192", async () => { await personal(); return `https://fixture.example/${"a".repeat(8200)}`; }],
+    ["not a web address", async () => { await personal(); return "javascript:void(0)"; }],
+  ];
+  it.each(cases)("%s", async (_name, arrange) => {
+    const before = owners.peek();
+    try {
+      const target = (await arrange()) as string | undefined;
+      const front = current().id;
+      const count = tabs.peek().tabs.length;
+      expect(await peekFromIntent(target || url, openedBy)).toBe(false);
+      expect(tabs.peek().tabs).toHaveLength(count);
+      expect(current().id).toBe(front);
+    } finally { owners.value = before; cover.value = false; visible.value = true; }
+  });
+
+  it("snoozed source", async () => {
+    const id = await personal();
+    await dispatch({ type: "snooze", id, until: Date.now() + 60_000, now: Date.now() } as never);
+    const count = tabs.peek().tabs.length;
+    expect(await peekFromIntent(url, openedBy)).toBe(false);
+    expect(tabs.peek().tabs).toHaveLength(count);
+  });
 });

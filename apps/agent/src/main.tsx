@@ -13,6 +13,7 @@ import { keptMemoryParam } from "./core/kept";
 import { installShortcuts } from "./ui/shortcuts";
 import { Controller } from "./ui/controller";
 import { bindViewLifecycle } from "./ui/lifecycle";
+import { installLinkOpen } from "./ui/openLink";
 import { publishSidebar } from "./ui/sidebar";
 import { watchKinMoved } from "./ui/kinMovedHeard";
 import { answerSeams, placeChatSeams, watchSeams } from "./seams";
@@ -81,6 +82,8 @@ async function boot() {
   const c = new Controller(mini, init);
   // Every view writes what it has unsent when hidden and lets go of it when the page goes (reload, close, a pane removed).
   bindViewLifecycle(c);
+  // A link in an answer, a source chip or a tool result opens in the Browser (Shift: as a preview), in every view that has a chat.
+  installLinkOpen(c);
   // Stain (labs): Mini's window tells of a file the person renamed in Files, so the memory sheet opens it where it is now.
   // Listen before anything awaits: a view that gets ready is told at once the renames it missed (round one hundred and
   // twenty-two), and the SDK keeps no command for a listener that comes later. It answers whether it followed each, so the

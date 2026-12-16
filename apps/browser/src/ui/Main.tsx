@@ -42,9 +42,11 @@ import { XraySection } from "./XraySection";
 import { AgentStorageSection } from "./AgentStorageSection";
 import { AgentStorageView } from "./AgentStorageView";
 import { CutQuick } from "./CutQuick";
-import { historyFor, identityOf, labelOf, linkOfIntent, sameIdentity, type LinkPlan } from "../core/identity";
+import { historyFor, identityOf, labelOf, sameIdentity, type LinkPlan } from "../core/identity";
 import { openIn, planFor, refreshProfiles } from "../profiles";
-import { openedByOf, type OpenedBy } from "../core/kinOpened";
+import { handleOpenUrlIntent } from "../openUrlIntent";
+import { peekFromIntent } from "../peekLink";
+import type { OpenedBy } from "../core/kinOpened";
 import { APP_ID } from "../widgets";
 import { heldTabs as profileHeld, newTabIdentity, profiles } from "../profileState";
 import { Omnibox, type OmniApi } from "./Omnibox";
@@ -121,7 +123,7 @@ import { OffscreenPages } from "./Offscreen";
 import { HandsLayer } from "./HandsLayer";
 import { downloadStatus, inProgress } from "../core/downloads";
 import { DownloadLanding } from "./Landing";
-import { AGENT_PAGE_TEXT_MAX, askParams, openUrlOf, pageAskParams, shareData } from "../core/share";
+import { AGENT_PAGE_TEXT_MAX, askParams, pageAskParams, shareData } from "../core/share";
 import { addressSuggestions, enterPick, isCurrentTabPick, resolveCommit } from "../core/omnibox";
 import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { postShell } from "../shell";
@@ -551,11 +553,7 @@ export function Main() {
     // open.url (CONTRACT § 3.8): the shell opens this view with `{intent, data}`, or hands it to the running one.
     // A link that names a project opens in that project's profile, or asks; never in another profile's accounts.
     const offIntent = standalone ? () => {} : mini.on("intent", (i) => {
-      const url = openUrlOf(i); if (!url) return;
-      const plan = planFor(linkOfIntent((i as { data?: unknown }).data, url));
-      // Kin: the row in the sending app the link was followed from (host-stamped sender), kept on the new tab.
-      const openedBy = openedByOf(i, APP_ID);
-      if ("open" in plan) void (openedBy ? openIn(url, plan.open, { openedBy }) : openIn(url, plan.open)); else setProfileDialog({ kind: "ask", url, ask: plan.ask, ...(openedBy ? { openedBy } : {}) });
+      void handleOpenUrlIntent(i as { intent: string; data: unknown }, { appId: APP_ID, planFor, openIn, peekFromIntent, ask: setProfileDialog });
     });
     // Downloads in progress show as a status item in Mini's top band; clicking it opens the downloads list.
     let statusShown: string | undefined;
