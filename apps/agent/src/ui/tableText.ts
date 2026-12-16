@@ -40,12 +40,14 @@ export function cellText(cell: Element): string {
     .replace(/^\n+|\n+$/g, "");
 }
 
-// A cell a spreadsheet would read as a formula gets a leading apostrophe; plain numbers such as -5 and +3 are left alone.
-const FORMULA = /^(?:[=@]|[+-](?![\d.]|$))/;
+// A cell a spreadsheet would read as a formula gets a leading apostrophe. A bare number such as -5, +3 or -1,200.5 is left
+// alone, but "-2+3+cmd|..." is not a number: only a whole-cell number is exempt, not any text that starts with a digit.
+const NUMBER = /^[+-]?(?:\d[\d,]*(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?%?$/i;
+const FORMULA = /^[=@+-]/;
 
 /** One field: guarded against formulas, then quoted when it holds a line break or a quote mark. */
 function field(text: string): string {
-  const safe = FORMULA.test(text) ? `'${text}` : text;
+  const safe = FORMULA.test(text) && !NUMBER.test(text) && text !== "-" ? `'${text}` : text;
   return /[\n"]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 

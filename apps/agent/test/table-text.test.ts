@@ -46,8 +46,11 @@ describe("tableTsv", () => {
   it("prefixes an apostrophe on cells a spreadsheet would read as a formula", () => {
     expect(tableTsv(table("<tr><td>=SUM(1)</td><td>@x</td><td>+a</td><td>-b</td></tr>"))).toBe("'=SUM(1)\t'@x\t'+a\t'-b");
   });
+  it("guards text that only starts like a number", () => {
+    expect(tableTsv(table("<tr><td>-2+3+cmd|' /C calc'!A0</td><td>+1-1</td><td>-5 apples</td></tr>"))).toBe("'-2+3+cmd|' /C calc'!A0\t'+1-1\t'-5 apples");
+  });
   it("leaves numbers and bullets alone", () => {
-    expect(tableTsv(table("<tr><td>-5</td><td>+3</td><td>-.5</td><td>-</td><td><ul><li>x</li></ul></td></tr>"))).toBe("-5\t+3\t-.5\t-\t• x");
+    expect(tableTsv(table("<tr><td>-5</td><td>+3</td><td>-.5</td><td>-1,200.5</td><td>+2e3</td><td>-</td><td><ul><li>x</li></ul></td></tr>"))).toBe("-5\t+3\t-.5\t-1,200.5\t+2e3\t-\t• x");
   });
   it("applies the formula guard before quoting", () => {
     expect(tableTsv(table("<tr><td>=a<br>b</td></tr>"))).toBe("\"'=a\nb\"");
