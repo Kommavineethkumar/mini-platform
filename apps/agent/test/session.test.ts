@@ -95,13 +95,13 @@ describe("steer and queue (H2)", () => {
     await tick();
     s.send("queued plan");
     selectedMode = "act";
-    s.stop();
+    // The chat refuses to be saved with the queued message: it never reached the chat, so it is handed back as unsent.
+    const cas = p.store.compareExchange.bind(p.store);
+    p.store.compareExchange = async (key, expected, value) => {
+      if (key.startsWith("conv:") && JSON.stringify(value ?? null).includes("queued plan")) throw new Error("timeout");
+      return cas(key, expected, value);
+    };
     gates[0]();
-    await s.idle();
-    s.resume();
-    await tick(5);
-    s.stop();
-    gates[1]();
     await s.idle();
     expect(failed).toContainEqual(expect.objectContaining({ text: "queued plan", interactionMode: "plan" }));
   });
