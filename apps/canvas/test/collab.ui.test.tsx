@@ -4845,7 +4845,7 @@ describe("Comments on frames", () => {
     expect(field("Comment on Frame 1")?.value).toBe(final);
     await hide();
     await click(button("Discard drafts and close"));
-    expect(host.querySelector(".feedback")).toBeNull();
+    expect(host.querySelector(".feedback:not([data-leaving])")).toBeNull();
     expect([net.log.length, relay.log.length]).toEqual(writes);
   });
 
@@ -4888,7 +4888,7 @@ describe("Comments on frames", () => {
     await hide();
     if (surface === "toolbar") {
       await click(button("Discard drafts and close"));
-      expect(host.querySelector(".feedback")).toBeNull();
+      expect(host.querySelector(".feedback:not([data-leaving])")).toBeNull();
       await click(toggle());
       await waitFor(() => expect(field("Comment on Frame 1")?.value).toBe(""));
     } else {
@@ -4902,7 +4902,7 @@ describe("Comments on frames", () => {
       expect(host.querySelector(".feedback")).not.toBeNull();
     }
     await hide(); // The clean pane closes normally.
-    expect(host.querySelector(".feedback")).toBeNull();
+    expect(host.querySelector(".feedback:not([data-leaving])")).toBeNull();
     expect([net.log.length, relay.log.length]).toEqual(before);
   });
 
@@ -4973,7 +4973,7 @@ describe("Comments on frames", () => {
     }
     if (outcome === "still queued") {
       await click(button("Close comments"));
-      expect(host.querySelector(".feedback")).toBeNull(); // Pending delivery is not an unsent draft.
+      expect(host.querySelector(".feedback:not([data-leaving])")).toBeNull(); // Pending delivery is not an unsent draft.
       expect(button("Discard drafts and close")).toBeNull();
     }
     expect(calls).toBe(1);
@@ -5058,7 +5058,7 @@ describe("Comments on frames", () => {
     }
     if (outcome === "still queued") {
       await click(button("Close comments"));
-      expect(host.querySelector(".feedback")).toBeNull(); // Pending delivery is not an unsent draft.
+      expect(host.querySelector(".feedback:not([data-leaving])")).toBeNull(); // Pending delivery is not an unsent draft.
       expect(button("Discard drafts and close")).toBeNull();
     }
     expect(calls).toBe(1);
@@ -5165,6 +5165,37 @@ describe("Comments on frames", () => {
     await waitFor(() => expect(queue()?.textContent).toContain("No confirmed open threads in this view."));
     expect(queue()?.textContent).not.toContain("awaiting confirmation");
     expect(feedback.log).toHaveLength(before + 1);
+  });
+
+  it.each(["board", "comments", "outside focus"] as const)("preserves Comments keyboard focus when the review queue goes offline (%s)", async source => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    await notes.update(noteId("t"), newThread("asha1:1", ASHA, "Check the introduction", 1));
+    await notes.update(noteId("t"), newThread("asha1:2", ASHA, "Check the handoff", 2));
+    await mount(teamScope("viewer"));
+    await click(host.querySelector('.bar button[aria-label^="Comments"]'));
+    await waitFor(() => expect(button("Review queue")).not.toBeNull());
+    await click(button("Review queue"));
+    const queue = () => host.querySelector('[aria-label="Review queue"]');
+    const row = must(queue()?.querySelector<HTMLButtonElement>('li[data-review-frame="asha1:2"] button'));
+    const heading = must(host.querySelector<HTMLHeadingElement>(".feedback h2"));
+    const outside = must(button("Close comments"));
+    const original = source === "outside focus" ? outside : row;
+    original.focus();
+    expect(document.activeElement).toBe(original);
+    const writes = [net.log.length, net.room(FEEDBACK_ROOM).log.length];
+    const disconnected = source === "board" ? net : net.room(FEEDBACK_ROOM);
+    await act(() => disconnected.status("offline"));
+    await waitFor(() => expect(queue()).toBeNull());
+    expect(heading.textContent).toBe("Comments");
+    expect(host.querySelector(".feedback")?.textContent).toContain("Check the handoff");
+    expect(document.activeElement).toBe(source === "outside focus" ? outside : heading);
+
+    await act(() => disconnected.status("live"));
+    await waitFor(() => expect(queue()?.textContent).toBe("Review queue"));
+    expect(document.activeElement).toBe(source === "outside focus" ? outside : heading);
+    expect([net.log.length, net.room(FEEDBACK_ROOM).log.length]).toEqual(writes);
   });
 
   it("retires an open Canvas review summary when a room is offline, replaced, or refused", async () => {
@@ -5468,7 +5499,7 @@ describe("Comments on frames", () => {
       field.value = "Keep the note for the review";
       field.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await click(button("Close Inspect"));
+    await click(button("Close inspect"));
     expect(compose()).toBeNull();
     await openInspect();
     await waitFor(() => expect(compose()).toBeTruthy());
@@ -5555,7 +5586,7 @@ describe("Comments on frames", () => {
     expect(net.log).toHaveLength(boardWrites);
   });
 
-  it.each([false, true])("returns focus only when Close Inspect owned focus (elsewhere: %s)", async (elsewhere) => {
+  it.each([false, true])("returns focus only when Close inspect owned focus (elsewhere: %s)", async (elsewhere) => {
     mocks.settings = { labsReviewRound: true };
     const asha = await teammate();
     await twoFrames(asha);
@@ -5564,8 +5595,8 @@ describe("Comments on frames", () => {
     // Inspect opens from the More menu, so More is the control focus goes back to.
     const toggle = must(button("More"));
     await click(await reachButton("Inspect"));
-    await waitFor(() => expect(button("Close Inspect")).toBeTruthy());
-    const close = must(button("Close Inspect"));
+    await waitFor(() => expect(button("Close inspect")).toBeTruthy());
+    const close = must(button("Close inspect"));
     const target = elsewhere ? canvas() : close;
     target.focus();
     expect(document.activeElement).toBe(target);
@@ -6043,7 +6074,7 @@ describe("Comments on frames", () => {
       expect(host.textContent).toContain("Fixture version history unavailable.");
       expect(button("Draft next version")?.disabled).toBe(true);
       expect(host.querySelector(".review-chain")).toBeNull();
-      await click(button("Close Inspect"));
+      await click(button("Close inspect"));
       await click(await reachButton("Inspect"));
       expect(reads).toBe(1);
 
@@ -6138,7 +6169,7 @@ describe("Comments on frames", () => {
       expect(inspect()?.textContent).not.toContain("Keep this pinned review");
       const stale = retry();
       expect(stale, "the source error should be retryable from this Inspect panel").toBeTruthy();
-      const close = must(button("Close Inspect"));
+      const close = must(button("Close inspect"));
       await act(() => { close.click(); stale?.click(); });
       expect(commentReads).toBe(1);
 
@@ -6871,7 +6902,7 @@ describe("Canvas chat and Comments, focus and the count", () => {
     discard.focus();
     expect(document.activeElement).toBe(discard);
     await click(discard);
-    expect(host.querySelector(".chat.feedback")).toBeNull();
+    expect(host.querySelector(".chat.feedback:not([data-leaving])")).toBeNull();
     expect(document.activeElement).toBe(host.querySelector('.bar button[aria-label^="Comments"]'));
   });
 });

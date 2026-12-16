@@ -156,10 +156,10 @@ it.each(["attach", "remove"] as const)("keeps the saved board bot list when stor
   const area = need(el.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comment on Frame 1"]'), "comment field");
   if (attaching) {
     await act(async () => named("Add a bot").click());
-    const input = need(el.querySelector<HTMLInputElement>('input[placeholder="design crits"]'), "Purpose");
+    const input = need(el.querySelector<HTMLInputElement>('input[placeholder="Design reviews"]'), "Purpose");
     await act(() => { input.value = "Layout review"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   } else await vi.waitFor(() => expect(listed()).toBe(true));
-  const action = attaching ? "Add" : "Remove Reviewer from this board";
+  const action = attaching ? "Add bot" : "Remove Reviewer from this board";
   await act(() => named(action).click());
   expect(set).toHaveBeenCalledTimes(1);
   const during = listed();
@@ -168,7 +168,7 @@ it.each(["attach", "remove"] as const)("keeps the saved board bot list when stor
   expect(listed(), "the confirmed roster must survive the refusal").toBe(!attaching);
   expect(during, "the unconfirmed roster must not become visible").toBe(!attaching);
   expect(saved).toEqual(attaching ? [] : [reviewer]);
-  if (attaching) expect(el.querySelector<HTMLInputElement>('input[placeholder="design crits"]')?.value).toBe("Layout review");
+  if (attaching) expect(el.querySelector<HTMLInputElement>('input[placeholder="Design reviews"]')?.value).toBe("Layout review");
   await type(area, "Make a note @");
   expect(Boolean(el.querySelector('[aria-label="Bots to tag"]'))).toBe(!attaching);
 
@@ -618,7 +618,7 @@ describe("Tag a bot on the board, in Comments", () => {
       fire("compositionstart"); purpose.value = "デザ"; fire("input"); submit();
     });
     expect(add).not.toHaveBeenCalled();
-    expect(button("Add").disabled).toBe(true);
+    expect(button("Add bot").disabled).toBe(true);
     await act(() => {
       purpose.value = "デザインレビュー"; fire("compositionend"); submit(); submit();
     });

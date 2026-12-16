@@ -45,6 +45,19 @@ export function humanError(e: unknown): string {
 }
 
 /**
+ * A failed password change in plain words. The portal's 401 means the current password was wrong (not a lost host
+ * session), and its 400 carries the portal's own reason (a new password that is too short or too long).
+ */
+export function changePasswordError(e: unknown): string {
+  if (e instanceof HostError) {
+    const status = (e.detail && typeof e.detail === "object" ? (e.detail as { portalStatus?: unknown }).portalStatus : undefined);
+    if (status === 401) return "Your current password is not right. Check it and try again.";
+    if (status === 400 && e.message) return e.message;
+  }
+  return humanError(e);
+}
+
+/**
  * The same errors as `humanError`, worded for connecting to a portal (join, sign in, create). A 401 here comes from the
  * portal, so it means wrong email or password, not a lost host session (that is what `humanError` says elsewhere).
  * `detail` is the raw technical text when it was replaced, shown as secondary information.

@@ -34,8 +34,11 @@ export interface Scene {
   peers: readonly PeerMarks[];
   marquee: Rect | null;
   draft: { kind: BoxKind; rect: Rect } | null;
-  /** A connector being drawn, not in the doc yet: its line so far, and the shape its loose end would attach to. */
-  link?: { path: ConnectorPath | null; over: ShapeId | null } | null;
+  /**
+   * A connector being drawn, not in the doc yet: its line so far, and the shape its loose end would attach to. Once let
+   * go, the same dashed line fades (`alpha`, 0..1) as the drawn connector grows over it, so the line never pulls back.
+   */
+  link?: { path: ConnectorPath | null; over: ShapeId | null; alpha?: number } | null;
   /** The text shape under the text field: the field draws its text. */
   editing: ShapeId | null;
   handles: boolean;
@@ -55,9 +58,10 @@ export interface Scene {
   growing?: ReadonlyMap<ShapeId, number>;
   /**
    * The size of the shape being drawn ("240 × 120"), in a small pill beside the pointer at `at` (canvas coordinates);
-   * `alpha` below 1 while it fades once the drag lets go. Live board only: pictures, exports and print never show it.
+   * `alpha` below 1 while it fades once the drag lets go; `finger` puts it above the point, where a finger does not
+   * cover it. Live board only: pictures, exports and print never show it.
    */
-  readout?: { text: string; at: { x: number; y: number }; alpha?: number } | null;
+  readout?: { text: string; at: { x: number; y: number }; finger?: boolean; alpha?: number } | null;
   /**
    * How the resize handles look: `grow` draws a handle larger (the one under the pointer, easing in and out; motion.ts
    * `handleGrow`), and while `active` is dragged it is drawn at full size and the others faded. Live board only.
@@ -82,7 +86,20 @@ export function selectionBounds(layout: Layout, moved: ReadonlyMap<ShapeId, Plac
 
 /** How far the size pill sits from the pointer, and how far it keeps from the edge of the board, in screen pixels. */
 export const READOUT_GAP = 14;
+/** For a finger the pill sits this far above the point it presses (a fingertip, the 44 px touch target), or below it at the top edge. */
+export const READOUT_FINGER_GAP = 44;
 const READOUT_EDGE = 4;
+
+/** Where the size pill (`w` by `h`) goes for a pointer at screen point (px, py) on a board `size` large: its top-left corner. */
+export function readoutBox(px: number, py: number, w: number, h: number, size: { w: number; h: number }, finger = false): { x: number; y: number } {
+  let sx = px + READOUT_GAP, sy = py + READOUT_GAP;
+  if (finger) {
+    sx = px - w / 2;
+    sy = py - READOUT_FINGER_GAP - h;
+    if (sy < READOUT_EDGE) sy = py + READOUT_FINGER_GAP;
+  }
+  return { x: Math.max(READOUT_EDGE, Math.min(sx, size.w - w - READOUT_EDGE)), y: Math.max(READOUT_EDGE, Math.min(sy, size.h - h - READOUT_EDGE)) };
+}
 
 /** The size pill beside the pointer, in screen pixels: the same size at every zoom, and kept inside the board. */
 function drawReadout(g: CanvasRenderingContext2D, r: NonNullable<Scene["readout"]>, vp: Viewport, size: { w: number; h: number; dpr: number }, pal: Palette) {
@@ -91,8 +108,7 @@ function drawReadout(g: CanvasRenderingContext2D, r: NonNullable<Scene["readout"
   if (r.alpha !== undefined) g.globalAlpha = r.alpha;
   g.font = `600 11px ${pal.font}`;
   const w = g.measureText(r.text).width + 12, h = 20;
-  const sx = (r.at.x - vp.x) * vp.zoom + READOUT_GAP, sy = (r.at.y - vp.y) * vp.zoom + READOUT_GAP;
-  const x = Math.max(READOUT_EDGE, Math.min(sx, size.w - w - READOUT_EDGE)), y = Math.max(READOUT_EDGE, Math.min(sy, size.h - h - READOUT_EDGE));
+  const { x, y } = readoutBox((r.at.x - vp.x) * vp.zoom, (r.at.y - vp.y) * vp.zoom, w, h, size, r.finger);
   g.fillStyle = pal.ink;
   g.beginPath();
   if (typeof g.roundRect === "function") g.roundRect(x, y, w, h, h / 2); else g.rect(x, y, w, h);
@@ -242,8 +258,18 @@ function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" 
   g.restore();
 }
 
+/**
+ * How wide a line meant to be `css` screen pixels is drawn, in canvas units at `zoom`. On a high-density screen (2x, 3x)
+ * it is a whole, even number of device pixels: a line along an edge on a whole screen pixel then covers whole device
+ * pixels instead of smearing over a half one each side (1 px at 3x, 1.5 px at 2x). At 1x a line keeps its width.
+ */
+export function hairline(css: number, zoom: number, dpr: number): number {
+  if (!(dpr >= 2)) return css / zoom;
+  return Math.max(2, 2 * Math.round((css * dpr) / 2)) / (dpr * zoom);
+}
+
 /** Draw `s` placed by its world transform `m`. An unturned shape is drawn straight at its world position. */
-function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean) {
+function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1) {
   const plain = isTranslation(m);
   const pxW = s.w * zoom, pxH = s.h * zoom, maxPx = Math.max(pxW, pxH);
   const { fill } = pal.fills[s.fill], { stroke } = pal.fills[s.stroke];
@@ -251,7 +277,7 @@ function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palett
   if (plain && !editing && maxPx < 16) {
     if (maxPx < 0.75) return;
     if (s.fill !== "none") { g.fillStyle = fill; g.fillRect(m[4], m[5], s.w, s.h); }
-    if (s.stroke !== "none" && maxPx >= 6) { g.lineWidth = 1 / zoom; g.strokeStyle = stroke; g.strokeRect(m[4], m[5], s.w, s.h); }
+    if (s.stroke !== "none" && maxPx >= 6) { g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = stroke; g.strokeRect(m[4], m[5], s.w, s.h); }
     return;
   }
   const showText = !editing && zoom >= 0.22 && pxH >= 14;
@@ -262,7 +288,7 @@ function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palett
   const box: Rect = { x: plain ? m[4] : 0, y: plain ? m[5] : 0, w: s.w, h: s.h };
   path(g, s.kind, box);
   if (s.fill !== "none") { g.fillStyle = fill; g.fill(); }
-  if (s.stroke !== "none") { g.lineWidth = 1 / zoom; g.strokeStyle = stroke; g.stroke(); }
+  if (s.stroke !== "none") { g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = stroke; g.stroke(); }
   if (s.kind === "text" && s.text && showText) {
     g.fillStyle = pal.ink;
     g.font = `${TEXT_SIZE}px ${pal.font}`;
@@ -304,12 +330,12 @@ export function placeholderLabel(kind: string): string {
  * Draw an element of a kind this build does not know, by the one thing it can read of it: its box. A dashed outline in
  * the muted colour with the kind's name inside, and no fill, text or style of its own: none of those fields are ours.
  */
-function drawPlaceholder(g: CanvasRenderingContext2D, kind: string, w: number, h: number, m: Mat, pal: Palette, zoom: number) {
+function drawPlaceholder(g: CanvasRenderingContext2D, kind: string, w: number, h: number, m: Mat, pal: Palette, zoom: number, dpr = 1) {
   g.save();
   g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
   g.beginPath(); g.rect(0, 0, w, h);
   g.setLineDash(LINE_DASH);
-  g.lineWidth = 1 / zoom; g.strokeStyle = pal.muted; g.stroke();
+  g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = pal.muted; g.stroke();
   g.clip();
   g.fillStyle = pal.muted;
   g.font = `${TEXT_SIZE}px ${pal.font}`;
@@ -318,10 +344,10 @@ function drawPlaceholder(g: CanvasRenderingContext2D, kind: string, w: number, h
   g.restore();
 }
 
-function outline(g: CanvasRenderingContext2D, r: Rect, color: string, zoom: number, dashed: boolean) {
+function outline(g: CanvasRenderingContext2D, r: Rect, color: string, zoom: number, dashed: boolean, dpr = 1) {
   g.save();
   g.strokeStyle = color;
-  g.lineWidth = (dashed ? 2 : 1.5) / zoom;
+  g.lineWidth = hairline(dashed ? 2 : 1.5, zoom, dpr);
   if (dashed) g.setLineDash([3 / zoom, 3 / zoom]);
   const pad = (dashed ? 4 : 0) / zoom;
   g.strokeRect(r.x - pad, r.y - pad, r.w + pad * 2, r.h + pad * 2);
@@ -332,13 +358,13 @@ function outline(g: CanvasRenderingContext2D, r: Rect, color: string, zoom: numb
  * The eight resize handles of `r`, in the space the context is drawing in (spatial.ts `handleAt` hit-tests the same
  * squares). One under the pointer or in hand is drawn larger; while one is in hand the others are faded.
  */
-function handles(g: CanvasRenderingContext2D, r: Rect, pal: Palette, zoom: number, look?: Scene["handleLook"]) {
+function handles(g: CanvasRenderingContext2D, r: Rect, pal: Palette, zoom: number, look?: Scene["handleLook"], dpr = 1) {
   const active = look?.active ?? null, base = g.globalAlpha;
   for (const [h, x, y] of handlePoints(r)) {
     const half = (4 / zoom) * (h === active ? HANDLE_HOVER_SCALE : look?.grow?.[h] ?? 1), faded = active !== null && h !== active;
     if (faded) { g.save(); g.globalAlpha = base * HANDLE_IDLE_ALPHA; }
     g.fillStyle = pal.ground; g.fillRect(x - half, y - half, half * 2, half * 2);
-    g.lineWidth = 1 / zoom; g.strokeStyle = pal.accent; g.strokeRect(x - half, y - half, half * 2, half * 2);
+    g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = pal.accent; g.strokeRect(x - half, y - half, half * 2, half * 2);
     if (faded) g.restore();
   }
 }
@@ -444,7 +470,7 @@ function scaledAbout(m: Mat, cx: number, cy: number, k: number): Mat {
 
 /** Draw a frame. Returns how many shapes were drawn (what culling let through). */
 export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, size: { w: number; h: number; dpr: number }, pal: Palette): number {
-  const { layout, moved } = scene, { doc, tree } = layout, zoom = vp.zoom;
+  const { layout, moved } = scene, { doc, tree } = layout, zoom = vp.zoom, dpr = size.dpr;
   // Liquid Glass uses a transparent ground, so filling alone leaves the previous frame visible.
   g.resetTransform();
   g.clearRect(0, 0, g.canvas.width, g.canvas.height);
@@ -513,23 +539,23 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     cutTo(p ? p.clips : layout.clipOf(id));
     if (isConnector(s)) { const line = lineOf(id); if (line) drawConnector(g, s, line, pal, zoom, id === editing); continue; }
     const m = p ? p.m : layout.transform(id)!;
-    if (isOpaque(s)) { const b = boxed(s); if (b) drawPlaceholder(g, s.kind, b.w, b.h, m, pal, zoom); continue; }
+    if (isOpaque(s)) { const b = boxed(s); if (b) drawPlaceholder(g, s.kind, b.w, b.h, m, pal, zoom, dpr); continue; }
     const a = arriving?.get(id);
     if (a) {
       g.save();
       g.globalAlpha = a.alpha;
-      drawShape(g, s, scaledAbout(m, s.w / 2, s.h / 2, a.scale), pal, zoom, id === editing);
+      drawShape(g, s, scaledAbout(m, s.w / 2, s.h / 2, a.scale), pal, zoom, id === editing, dpr);
       g.restore();
       continue;
     }
-    drawShape(g, s, m, pal, zoom, id === editing);
+    drawShape(g, s, m, pal, zoom, id === editing, dpr);
   }
   for (const ghost of scene.leaving ?? []) {
     cutTo(ghost.clips);
     g.save();
     g.globalAlpha = ghost.alpha;
     if ("line" in ghost) drawConnector(g, ghost.shape, ghost.line, pal, zoom, false);
-    else drawShape(g, ghost.shape, scaledAbout(ghost.m, ghost.shape.w / 2, ghost.shape.h / 2, ghost.scale), pal, zoom, false);
+    else drawShape(g, ghost.shape, scaledAbout(ghost.m, ghost.shape.w / 2, ghost.shape.h / 2, ghost.scale), pal, zoom, false, dpr);
     g.restore();
   }
   cutTo(NO_CLIP);
@@ -541,7 +567,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       // A teammate's stale selection must not outline the parts a frame hides from this view.
       const b = moved.has(id) ? boundsOf(id) : layout.visible(id);
       if (!b || layout.hidden.has(id)) continue;
-      outline(g, b, color, zoom, true);
+      outline(g, b, color, zoom, true, dpr);
       if (first) { tag(g, b.x - 4 / zoom, b.y - 4 / zoom, p.name, color, pal, zoom); first = false; }
     }
   }
@@ -561,13 +587,13 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       // A turned shape (or one in a turned frame): its own outline and handles, turned with it, so each handle is on the side or corner it resizes.
       g.save();
       g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
-      outline(g, ownBox(s), pal.accent, zoom, false);
-      if (resizable) handles(g, ownBox(s), pal, zoom, scene.handleLook);
+      outline(g, ownBox(s), pal.accent, zoom, false, dpr);
+      if (resizable) handles(g, ownBox(s), pal, zoom, scene.handleLook, dpr);
       g.restore();
       return;
     }
-    outline(g, b, pal.accent, zoom, false);
-    if (resizable) handles(g, b, pal, zoom, scene.handleLook);
+    outline(g, b, pal.accent, zoom, false, dpr);
+    if (resizable) handles(g, b, pal, zoom, scene.handleLook, dpr);
   };
   const fading = scene.selectionAlpha;
   for (const id of scene.selection) {
@@ -580,11 +606,11 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   }
   // Several shapes selected: one dashed box around them all, so they read as one selection.
   const group = scene.selection.length > 1 ? scene.groupBox ?? selectionBounds(layout, moved, scene.selection) : null;
-  if (group) outline(g, group, pal.accent, zoom, true);
+  if (group) outline(g, group, pal.accent, zoom, true, dpr);
   if (scene.guides?.length) {
     g.save();
     if (scene.guideAlpha !== undefined) g.globalAlpha = scene.guideAlpha;
-    g.lineWidth = 1 / zoom; g.strokeStyle = pal.accent;
+    g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = pal.accent;
     g.beginPath();
     for (const l of scene.guides) { g.moveTo(l.x1, l.y1); g.lineTo(l.x2, l.y2); }
     g.stroke();
@@ -593,14 +619,15 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   if (scene.draft) {
     g.save(); g.setLineDash([4 / zoom, 4 / zoom]);
     path(g, scene.draft.kind, scene.draft.rect);
-    g.lineWidth = 1 / zoom; g.strokeStyle = pal.accent; g.stroke();
+    g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = pal.accent; g.stroke();
     g.restore();
   }
   if (scene.link) {
     const over = scene.link.over ? boundsOf(scene.link.over) : undefined, line = scene.link.path;
-    if (over) outline(g, over, pal.accent, zoom, true);
+    if (over) outline(g, over, pal.accent, zoom, true, dpr);
     if (line) {
       g.save(); g.setLineDash([4 / zoom, 4 / zoom]);
+      if (scene.link.alpha !== undefined) g.globalAlpha = Math.max(0, Math.min(1, scene.link.alpha));
       drawConnector(g, { stroke: "accent", fromHead: "none", toHead: "arrow" }, line, pal, zoom, false);
       g.restore();
     }
@@ -608,7 +635,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   if (scene.marquee) {
     const m = scene.marquee;
     g.fillStyle = pal.sel; g.fillRect(m.x, m.y, m.w, m.h);
-    g.lineWidth = 1 / zoom; g.strokeStyle = pal.accent; g.strokeRect(m.x, m.y, m.w, m.h);
+    g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = pal.accent; g.strokeRect(m.x, m.y, m.w, m.h);
   }
   if (scene.readout) drawReadout(g, scene.readout, vp, size, pal);
   return list.length;

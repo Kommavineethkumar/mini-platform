@@ -57,8 +57,9 @@ impl std::fmt::Display for AppKind {
 pub const PACK_TYPES: &[&str] = &["engine", "language", "theme", "skills"];
 
 /// The `pack` block (AK13): `type` plus the block that type needs. `engine` is the engine-pack shape of CONTRACT § 3.6 and
-/// `languagePack` the language-pack shape of docs/research/ide-language-packs.md § 8; the host reads them, `mini-contract`
-/// checks only that the right one is present. A pack never has `entry.worker`.
+/// `languagePack` the language-pack shape of docs/research/ide-language-packs.md § 8. `mini-contract` checks that the right
+/// one is present, and checks the `languagePack` shape in full (`crate::language_pack`, CR IDE4); the host checks the
+/// engine block. A pack never has `entry.worker`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PackBlock {
@@ -298,6 +299,9 @@ impl Manifest {
             if v.is_some_and(|v| !v.is_object()) {
                 return Err(MiniError::invalid(format!("pack.{name} must be an object")));
             }
+        }
+        if let Some(lp) = &p.language_pack {
+            crate::language_pack::validate(lp, &self.capabilities).map_err(MiniError::invalid)?;
         }
         if t == "skills" && self.skills.is_none() {
             return Err(MiniError::invalid("pack.type is skills, so the pack needs a skills folder (\"skills\": \"skills/\")"));

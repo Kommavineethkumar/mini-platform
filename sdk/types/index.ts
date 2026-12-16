@@ -11,6 +11,8 @@ export * from "./engines";
 // App kinds, the `pack` block and `extends` (docs/design/app-kinds.md; AK1, AK13): derivation and validation in ./kinds.
 import type { AppKind, Extends, PackBlock } from "./kinds";
 export * from "./kinds";
+// Language packs (CR IDE4): the `pack.languagePack` block and its checker, in ./languagePack.
+export * from "./languagePack";
 import type { CatalogWidget, WidgetExt } from "./widgets";
 export * from "./widgets";
 // Surfaces and `system.read` (AK7, AK7b): the `surfaces` block, per-surface needs, StatusData. Rules in ./surfaces.
@@ -49,6 +51,9 @@ import type { LayoutEditFromApp, LayoutEditToApp, SiteLayoutFromBrowser, SiteLay
 export * from "./shellKeys"; // the shell's reserved global shortcuts, forwarded by an app frame as `shell.key`
 import type { ChromeAct, DismissBy, GlideAct, ShellKey, LabKey } from "./shellKeys";
 import type { SwipeDir } from "./swipes";
+// `view.params` hand-offs to an open view (CONTRACT § 5).
+import type { ViewParamsCommand } from "./viewParams";
+export * from "./viewParams";
 export * as layoutEdit from "./layoutEdit"; // the layout editor's model (docs/design/layout-editor/DESIGN.md); a namespace because the names are generic
 export * as layoutBundle from "./layoutBundle"; // shareable layouts: the bundle, its codec and the message lane (docs/superpowers/specs/2026-11-21-shareable-layouts-design.md)
 export * as topbarActivities from "./topbarActivities"; // proactive top-bar activities (AK18); a namespace because the names are generic
@@ -103,7 +108,10 @@ export interface Manifest {
   schema: "mini.app/v1";
   id: string; name: string; version: string;
   publisher: { id: string; name: string };
-  description?: string; icon?: string; category?: string; audience?: "any" | "person";
+  description?: string; icon?: string;
+  /** Layered icon: 1 to 12 `.svg` files inside the package, back to front, for example `["icon/1-back.svg", "icon/2-body.svg"]`. */
+  iconLayers?: string[];
+  category?: string; audience?: "any" | "person";
   entry: { ui?: string; worker?: string };
   views: ViewDef[]; actions: ActionDef[]; capabilities: CapabilityRequest[]; settings?: SettingDef[];
   roles?: string[];
@@ -1013,6 +1021,8 @@ export type BridgeMessage =
   // (`args.params` = the full params, an object's fields are also spread into `args`), `palette.ask`, `status.click`, `status.menu`,
   // `sidebar.*`, `voice.*`, `island.collapse`, link commands. A frame with no handler for a command that carries an `id` answers `not_found`.
   | { mini: 1; type: "command"; name: string; args?: unknown; id?: string; task?: string; invocation?: string; actor?: Actor; context?: Context }
+  // `view.params` typed on its own (`./viewParams`); narrow a received message with `isViewParamsCommand`.
+  | ViewParamsCommand
   | { mini: 1; type: "commandResult"; re: string; output?: unknown; error?: MiniError }
   // App → shell: pop-up room over native pages (CONTRACT § 5, "Pop-ups over native pages").
   | { mini: 1; type: "occlude"; on: boolean }

@@ -35,7 +35,7 @@ export function Agents(props: PageProps) {
     <>
       <SectionHead title="Connected agents" sub="Outside agents that can use Mini, under the same rules as the built-in one" />
       <SettingGroup id="connected-agents" title="Connected">
-        <Setting id="agent-requests" title="Requests" sub="Each new agent asks you once." control={<Button size="sm" onClick={() => props.navigate("requests")}>Open requests</Button>} />
+        <Setting id="agent-requests" title="Requests" sub="Each new agent asks you once." control={<Button onClick={() => props.navigate("requests")}>Open requests</Button>} />
         <div style={{ padding: "var(--sp-1) 0 var(--sp-35)" }}>
           {agents.error && !agents.data ? <ErrorState error={agents.error} cause={agents.cause} onRetry={agents.reload} title="Mini cannot load connected agents" safe="Your connected agents were not changed." />
             : agents.loading && !agents.data ? <Loading rows={2} />

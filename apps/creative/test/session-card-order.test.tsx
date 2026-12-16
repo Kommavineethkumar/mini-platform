@@ -136,3 +136,21 @@ it("keeps the new pieces still under reduced motion and lets a card's own transf
   expect(css).toContain(':root[data-motion="reduced"] .creative-app .card-text-toggle { transition: none; animation: none; }');
   expect(css).toContain(".creative-app .card { animation: creative-in var(--dur-enter) var(--ease, ease-out) backwards; }");
 });
+
+it("plays a card's entrance once, so a card that votes move does not fade in again", async () => {
+  await open();
+  const card = root.querySelector<HTMLElement>('.card[data-card="c1"]')!;
+  expect(card.hasAttribute("data-in")).toBe(false);
+  const ended = (name: string, target: Element = card) => {
+    const e = new Event("animationend", { bubbles: true });
+    Object.defineProperty(e, "animationName", { value: name });
+    target.dispatchEvent(e);
+  };
+  // An animation inside the card, or another one on it, is not its entrance.
+  await act(() => { ended("creative-in", card.querySelector(".card-text")!); ended("creative-fade"); });
+  expect(card.hasAttribute("data-in")).toBe(false);
+  await act(() => { ended("creative-in"); });
+  expect(card.hasAttribute("data-in")).toBe(true);
+  const css = readFileSync(resolve(__dirname, "../src/styles.css"), "utf8");
+  expect(css).toContain(".creative-app .card[data-in]:not(.back) { animation: none; }");
+});

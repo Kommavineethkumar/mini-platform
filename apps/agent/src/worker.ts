@@ -4,6 +4,7 @@ import { ChildControl } from "./core/child-control";
 import { indexedSearchKeys, type WorkerCtx } from "@mini/sdk/worker";
 import { askFiles, parseAskAttachments, parseAskRunId, type AskFile } from "./core/ask-files";
 import { forkConversation } from "./core/branch";
+import { chatMarkdown, exportFileName } from "./core/chat-export";
 import {
   admitDeadLetterRetry,
   admitTriggerIdempotency,
@@ -75,6 +76,8 @@ import {
   type BotTestOutput,
   type BotTriggerInput,
   type BotTriggerOutput,
+  type ChatExportInput,
+  type ChatExportOutput,
   type ChatForkInput,
   type ChatForkOutput,
   type Conversation,
@@ -2653,6 +2656,35 @@ export default {
       throw invalid(r.reason === "compacted" ? "That part of the chat was summarized when its context filled up; fork from a later message." : `The chat cannot be forked (${r.reason}).`);
     }
     return { conversationId: r.conversation.id, title: r.conversation.title, forkOf: r.forkOf, items: r.conversation.items.length };
+  },
+
+  /**
+   * A chat as Markdown: its title and day, each turn under who said it, each run's actions as one short line, and the
+   * names of what was attached. Only reads: the caller saves the text where it wants it.
+   */
+  async "agent.chat.export.v1"(input: ChatExportInput, ctx: WorkerCtx): Promise<ChatExportOutput> {
+    const conversationId = trimmed(input?.conversationId, 200);
+    if (!conversationId) throw invalid("conversationId is required");
+    if (input.steps !== undefined && typeof input.steps !== "boolean") throw invalid("steps must be true or false");
+    const tz = input.tzOffsetMinutes;
+    if (tz !== undefined && (typeof tz !== "number" || !Number.isInteger(tz) || tz < -840 || tz > 840)) throw invalid("tzOffsetMinutes must be a whole number of minutes between -840 and 840");
+    const store = new AgentStore(createWorkerPlatform(ctx).store);
+    const conv = await store.getConversation(conversationId);
+    if (!conv) throw notFound("That chat does not exist.", { conversation: conversationId });
+    const runs: Record<string, Run> = {};
+    for (const it of conv.items) {
+      if (it.kind !== "run" || runs[it.runId]) continue;
+      const run = await store.getRun(it.runId, { readOnly: true });
+      if (run) runs[it.runId] = run;
+    }
+    return {
+      conversationId: conv.id,
+      title: conv.title,
+      fileName: exportFileName(conv.title),
+      markdown: chatMarkdown(conv, runs, { steps: input.steps !== false, date: true, ...(tz !== undefined ? { tzOffsetMinutes: tz } : {}) }),
+      messages: conv.items.filter((it) => it.kind === "user").length,
+      answers: conv.items.filter((it) => it.kind === "run").length,
+    };
   },
 
   async "agent.ask.v1"(input: AskInput, ctx: WorkerCtx): Promise<AskOutput> {

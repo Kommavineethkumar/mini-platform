@@ -974,6 +974,9 @@ pub async fn proxy(
     if dedicated_progress_transport_path(path) {
         return Err(MiniError::not_found("Agent progress needs its dedicated transport."));
     }
+    if credential_path(path) {
+        return Err(MiniError::not_found("Sign-in and passwords go through Settings, not the portal proxy."));
+    }
     let acct = account(state, account_id)?;
     let full = match query {
         Some(q) if !q.is_empty() => format!("{path}?{q}"),
@@ -1004,6 +1007,37 @@ fn dedicated_progress_transport_path(path: &str) -> bool {
     let route = path.split('?').next().unwrap_or("");
     let mut parts = route.split('/').filter(|s| !s.is_empty() && *s != ".");
     matches!((parts.next(), parts.next(), parts.next()), (Some("projects"), Some(_), Some("agent-progress")))
+}
+
+/// The portal's `auth/…` routes take or change the account's password and sign sessions in and out. An app with
+/// `portal.api` holds the account's token, so through the proxy it could test passwords against the account's
+/// sign-in budget or change the password; only the host's own account endpoints call these.
+fn credential_path(path: &str) -> bool {
+    let route = path.split('?').next().unwrap_or("");
+    route.split('/').find(|s| !s.is_empty() && *s != ".").is_some_and(|s| s.eq_ignore_ascii_case("auth"))
+}
+
+#[cfg(test)]
+#[test]
+fn proxy_refuses_credential_routes() {
+    for p in ["auth/password", "/auth/verify-password", "./auth/logout", "AUTH/login", "auth"] {
+        assert!(credential_path(p), "{p}");
+    }
+    for p in ["me", "orgs/o1/auth-settings", "author/x", "projects/p/auth"] {
+        assert!(!credential_path(p), "{p}");
+    }
+}
+
+/// Change the account's password on its portal. The portal checks `current` against its sign-in budget and signs
+/// out every other session of the account; this computer's token stays valid, so nothing here needs to change.
+pub async fn change_password(state: &S, account_id: &str, current: &str, new_password: &str) -> MiniResult<Value> {
+    let acct = account(state, account_id)?;
+    validate_recovery_origin(&acct.portal_url)?;
+    credential_post(
+        api(&acct.portal_url, "auth/password"),
+        Some(token(state, &acct)?),
+        json_body(&json!({ "currentPassword": current, "newPassword": new_password })),
+    ).await?.into_result()
 }
 
 // ---------------------------------------------------------------- who writes (`via`, `viaApp`)
@@ -1125,6 +1159,52 @@ pub fn stamp_body(body: &mut Value, kind: Written, stamp: &Stamp) -> MiniResult<
     Ok(())
 }
 
+/// The portal route that signs the person out everywhere else (`POST /me/sessions/revoke-others`). Only the person does
+/// that, from Settings in the shell: no app or agent reaches it through the host, whatever it was granted. The password
+/// route (`POST /auth/password`) needs no entry here: [`proxy`] refuses every `auth/…` path, for apps and the shell alike
+/// ([`credential_path`]), and Settings changes a password through the host's own account endpoint ([`change_password`]).
+/// The path is judged the way a server could read it: cut at `?`, empty and `.` segments dropped, percent-decoded,
+/// lowercased. Every method is refused, so a route added beside this one later is not open by accident.
+pub fn app_blocked(_method: &str, path: &str) -> bool {
+    let segs: Vec<String> = path
+        .split('?')
+        .next()
+        .unwrap_or_default()
+        .split('/')
+        .map(|s| percent_decode(s).to_lowercase())
+        .filter(|s| !s.is_empty() && s != ".")
+        .collect();
+    let segs: Vec<&str> = segs.iter().map(String::as_str).collect();
+    matches!(segs.as_slice(), ["me", "sessions", "revoke-others"])
+}
+
+/// The refusal for [`app_blocked`], the same from the proxy and from `portal.api`.
+pub fn app_blocked_error() -> MiniError {
+    MiniError::forbidden("Apps cannot sign you out elsewhere. Do that in Settings, under Accounts.")
+        .with_detail(json!({ "reason": "portal_account_route" }))
+}
+
+/// `%41` → `A`. A `%` that is not followed by two hex digits stays as it is.
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
+        match (b[i], b.get(i + 1).copied().and_then(hex), b.get(i + 2).copied().and_then(hex)) {
+            (b'%', Some(h), Some(l)) => {
+                out.push(h * 16 + l);
+                i += 3;
+            }
+            (c, _, _) => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// `portal.api/request {account?, method?, path, query?, body?}` → `{status, body}`.
 pub async fn cap_request(state: &S, call: CapCall) -> MiniResult<CapOutput> {
     if call.op != "request" {
@@ -1157,6 +1237,9 @@ pub async fn cap_request(state: &S, call: CapCall) -> MiniResult<CapOutput> {
         .collect::<Vec<_>>()
         .join("/");
     let path = path.as_str();
+    if app_blocked(method, path) {
+        return Err(app_blocked_error());
+    }
     let query = match &a["query"] {
         Value::Object(m) => Some(
             m.iter()

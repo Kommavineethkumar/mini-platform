@@ -97,6 +97,9 @@ import { useRecentTabs } from "./useRecentTabs";
 import { LoginOfferChip, LoginOfferPanel } from "./LoginOffer";
 import { VAULT_LOOKING, VAULT_WAITING, vaultGlance, vaultRefusal } from "../core/loginOffer";
 import { loginOffer } from "../loginOffer";
+import { LoginSaveChip, LoginSaveNeverRow, LoginSavePanel } from "./LoginSave";
+import { saveOffer } from "../loginSave";
+import { canSavePdf, printLabel, savePageAsPdf } from "../printPage";
 import { RegionLasso } from "./RegionLasso";
 import { startRegionLasso } from "../regionLasso";
 import { canLassoRegion } from "../core/regionLasso";
@@ -130,7 +133,7 @@ import { downloadStatus, inProgress } from "../core/downloads";
 import { DownloadLanding } from "./Landing";
 import { AGENT_PAGE_TEXT_MAX, askParams, pageAskParams, shareData } from "../core/share";
 import { addressSuggestions, enterPick, isCurrentTabPick, resolveCommit } from "../core/omnibox";
-import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
+import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { postShell } from "../shell";
 import { signedInThrough } from "../signIns";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
@@ -197,7 +200,7 @@ const shellSidebar = signal<boolean | null>(null);
 const hostedBar = signal<{ on: boolean; tabs: boolean }>({ on: false, tabs: false });
 
 type ReaderMenuSource = { tabId: string; visit: ReaderState & { state: "ready" }; retired: boolean };
-type Menu = null | { kind: "more" | "site" | "cuts" | "reader" | "downloads" | "engine" | "lens" | "identity" | "exthole" | "login"; x: number; y: number; pageSource?: PageActionSource; readerSource?: ReaderMenuSource };
+type Menu = null | { kind: "more" | "site" | "cuts" | "reader" | "downloads" | "engine" | "lens" | "identity" | "exthole" | "login" | "loginSave"; x: number; y: number; pageSource?: PageActionSource; readerSource?: ReaderMenuSource };
 
 const currentReaderMenu = (source: ReaderMenuSource) =>
   !source.retired && activeTab.value?.id === source.tabId && readerFor(source.tabId) === source.visit;
@@ -719,6 +722,7 @@ export function Main() {
         break;
       }
       case "browser.reader": void toggleReader(); break;
+      case "browser.savePdf": { const t = activeTab.peek(); if (t && canSavePdf(activeEngine.peek(), t, pages.peek()[t.id])) void savePageAsPdf(t.id); break; }
       case "browser.reopenClosedTab": void reopenClosed(); break;
       case "browser.reopenWindow": void reopenWindow(); break;
       case "browser.inspect": void inspect(); break;
@@ -832,6 +836,8 @@ export function Main() {
     else if ((k === "p" || e.code === "KeyP") && e.shiftKey && !e.altKey) { e.preventDefault(); if (!e.repeat) runCommand("browser.pinTab"); }
     // ⌥⇧⌘T: reopen the window closed last (Option changes `key` on a Mac, so the physical key counts).
     else if (e.code === "KeyT" && e.shiftKey && e.altKey) { e.preventDefault(); if (!e.repeat) runCommand("browser.reopenWindow"); }
+    // Print or Save page as PDF (one command): taken only where the page's engine can, so the key is left alone everywhere else.
+    else if ((k === "p" || e.code === "KeyP") && !e.shiftKey && !e.altKey) { const t = activeTab.peek(); if (t && canSavePdf(activeEngine.peek(), t, pages.peek()[t.id])) { e.preventDefault(); if (!e.repeat) runCommand("browser.savePdf"); } }
     else if (k === "t" && e.shiftKey) { e.preventDefault(); if (!e.repeat) runCommand("browser.reopenClosedTab"); }
     else if (k === "t") { e.preventDefault(); runCommand("browser.newTab"); }
     else if (k === "n" && e.shiftKey) { e.preventDefault(); if (!e.repeat) runCommand("browser.newPrivateTab"); }
@@ -1155,6 +1161,8 @@ export function Main() {
   const placeBack = hosted.on ? placeReturnFor(tab) : undefined;
   // BRW-31: a sign-in field has focus on the page in front (loginOffer.ts): offer the Vault's saved logins beside the address.
   const offer = loginOffer.value && loginOffer.value.tabId === tab?.id ? loginOffer.value : null;
+  // A sign-in form was sent on this tab (loginSave.ts): offer to keep that login in Vault. Never drawn on a private tab.
+  const saving = saveOffer.value && saveOffer.value.tabId === tab?.id && !tab.private ? saveOffer.value : null;
   // Gravity (Labs), Pins as places: the page bar's own "Pin this place" (the hub's button beside the address). The same step the
   // page's right-click menu offers first, run only on a press, with the same Undo (core/pagePlace.ts, pagePlaceRun.ts).
   const placeStep = gravityOn.value && tab ? toolbarPlaceStep(tab) : null;
@@ -1193,6 +1201,7 @@ export function Main() {
     lens: lens ? { kind: lens.kind, name: lens.name, label: lensLabel(lens), site: !!lens.remembered } : undefined,
     extHole: holeAt ? { label: holeLabel(hole), filled: hole?.filled } : undefined,
     loginOffer: offer ? { host: offer.host } : undefined,
+    loginSave: saving ? { host: saving.host, update: saving.kind === "update" } : undefined,
     place: placeStep ? { label: placeStep.label, active: placeStep.active } : undefined,
     changes: changeNote && tab ? { label: placeBack?.state === "changed" ? returnLabel(changeNote) : changeLabel(changeNote, Date.now()), count: chipCount(changeNote), open: changePanel.value === tab.id } : undefined,
   };
@@ -1272,6 +1281,7 @@ export function Main() {
         case "engine": pop(lens ? "lens" : "engine", lens ? 320 : 280); break;
         case EXT_HOLE_ITEM: if (holeAt) pop("exthole", 320); break;
         case LOGIN_OFFER_ITEM: if (offer) pop("login", 300); break;
+        case LOGIN_SAVE_ITEM: if (saving) pop("loginSave", 320); break;
         case PLACE_ITEM: pressPlace(); break;
         case "identity": pop("identity", 300); break;
         case "closeTab": runCommand("browser.closeTab"); break;
@@ -1440,6 +1450,7 @@ export function Main() {
         <LookAgainLinksChip tab={tab} />
         {holeAt && <HolePiece hole={hole} active={menu?.kind === "exthole"} onOpen={(el) => open("exthole", el, 320)} />}
         {offer && <LoginOfferChip offer={offer} active={menu?.kind === "login"} onOpen={(el) => open("login", el, 300)} />}
+        {saving && <LoginSaveChip offer={saving} active={menu?.kind === "loginSave"} onOpen={(el) => open("loginSave", el, 320)} />}
         {showEngineChip && <Chip class="eng-chip" label={`${shortName(engInfo)}. How Mini browses`} title="How Mini browses" lead={engineList.value.some(engineBusy) || info?.starting ? <Spinner /> : <Icon name="cpu" size={12} />} onClick={(e) => open("engine", e.currentTarget as Element, 280)}>{shortName(engInfo)}</Chip>}
         {agentDriving && !narrow && <Chip tone="agent" size="sm" icon="agent" title="The agent is using this tab">Agent</Chip>}
         {web && zoomed !== 1 && <Chip class="zoom-chip" icon="search" label={`Zoom ${Math.round(zoomed * 100)} percent. Reset zoom`} title="Reset zoom" onClick={() => changePageZoom("reset")}>{Math.round(zoomed * 100)}%</Chip>}
@@ -1651,6 +1662,8 @@ export function Main() {
             <MenuItem icon="x" shortcut={isApplePlatform() ? "⌘W" : "Ctrl+W"} disabled={!tab} onClick={() => { setMenu(null); runCommand("browser.closeTab"); }}>Close tab</MenuItem>
             <MenuItem icon="history" shortcut={formatShortcut("Mod+Shift+T")} disabled={closedCount.value === 0} onClick={() => { setMenu(null); runCommand("browser.reopenClosedTab"); }}>Reopen closed tab</MenuItem>
             <MenuItem icon="reader" shortcut={formatShortcut("Mod+Shift+R")} disabled={!web} onClick={() => { setMenu(null); void toggleReader(); }}>{rd ? "Leave reader mode" : "Reader mode"}</MenuItem>
+            {/* One print entry, shown only where the page's engine says it can (printPage.ts): the built-in engine opens the print dialog, an engine pack saves a PDF. Hidden, not greyed, everywhere else. */}
+            {canSavePdf(engInfo, tab, info) && <MenuItem icon="download" shortcut={formatShortcut("Mod+P")} onClick={() => { setMenu(null); runCommand("browser.savePdf"); }}>{printLabel(engInfo)}</MenuItem>}
             <MenuItem icon="user" shortcut={formatShortcut("Mod+Alt+P")} onClick={() => openAtBar("identity", ".br-bar .id-chip", 300)}>Profile…</MenuItem>
             {engineRowInMore && <MenuItem icon="cpu" onClick={() => openAtBar("engine", ".br-bar .eng-chip", 280)}>How Mini browses…</MenuItem>}
             {!standalone && <>
@@ -1719,6 +1732,7 @@ export function Main() {
       {menu?.kind === "identity" && <LazyIdentityPanel tab={tab ?? undefined} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onAdd={() => setProfileDialog({ kind: "add" })} onClear={(key) => setProfileDialog({ kind: "clear", key })} />}
       <RegionLasso />
       {menu?.kind === "login" && offer && <LoginOfferPanel offer={offer} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
+      {menu?.kind === "loginSave" && saving && <LoginSavePanel offer={saving} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "site" && tab && <SitePanel tab={tab} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onEngine={() => setMenu((m) => m && { ...m, kind: "engine" })} />}
       {/* Labs, X-ray: the address field shield's quick view, with Site information for the rest (BRW-20). */}
       {menu?.kind === "cuts" && tab && <CutQuick tab={tab} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onMore={() => setMenu({ kind: "site", x: menu.x, y: menu.y })} />}
@@ -1910,6 +1924,7 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
           {askWhereOn.value && remembered.length > 1 && <Button size="sm" kind="ghost" label={`Forget every answer for ${host}`} onClick={() => forgetSiteAnswers(origin, tab.profile)}>Forget every answer</Button>}
         </div>
       )}
+      {!tab.private && !tab.agent && <LoginSaveNeverRow host={host} />}
       {/* PAR10: this site's cookies and site data in this tab's profile and engine, and its permission answers, after a confirm. */}
       <ForgetSite tab={tab} engine={pages.value[tab.id]?.engine} />
       {/* Saved logins show only while Vault waits for the person's approval, when there is one to fill, or a problem to say; an

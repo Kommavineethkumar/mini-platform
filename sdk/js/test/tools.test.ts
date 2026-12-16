@@ -89,7 +89,7 @@ describe("create-app", () => {
   it("scaffolds a runnable app skeleton with substituted names", () => {
     const parent = mk();
     const r = scaffold({ name: "my-app", id: "dev.acme.myapp", title: "My App", publisherId: "acme", publisherName: "Acme Inc", parent });
-    expect(r.files).toEqual(["README.md", "icon.svg", "index.html", "manifest.json", "package.json", "src/main.tsx", "src/worker.ts", "test/worker.test.ts", "tsconfig.json", "vite.config.ts"]);
+    expect(r.files).toEqual(["README.md", "icon.svg", "icon/1-back.svg", "icon/2-body.svg", "icon/3-detail.svg", "index.html", "manifest.json", "package.json", "src/main.tsx", "src/worker.ts", "test/worker.test.ts", "tsconfig.json", "vite.config.ts"]);
     const m = JSON.parse(readFileSync(join(r.target, "manifest.json"), "utf8"));
     expect(m).toMatchObject({ id: "dev.acme.myapp", name: "My App", publisher: { id: "acme", name: "Acme Inc" } });
     expect(m.actions[0].id).toBe("myapp.greet.v1");

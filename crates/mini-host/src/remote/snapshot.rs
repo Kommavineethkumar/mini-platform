@@ -273,6 +273,7 @@ fn build_app_descriptor(state: &HostState, app: &InstalledApp) -> Option<Value> 
         "kind": derived_kind,
         "category": app.manifest.category,
         "iconUrl": format!("/api/v1/apps/{}/icon", app.id),
+        "iconLayers": apps::icon_layer_count(&app.manifest),
         "iconSvg": read_app_icon_svg(app),
         "views": views,
         "topbarActions": build_topbar_actions(state, app),

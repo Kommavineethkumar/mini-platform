@@ -1578,6 +1578,25 @@ export interface ChatForkOutput {
   items: number;
 }
 
+/** `agent.chat.export.v1`: a chat as Markdown, for another app or an agent to save. Nothing is changed or written. */
+export interface ChatExportInput {
+  conversationId: string;
+  /** Under each answer, one short line per action its run took, and the names of what each message carried. Default true. */
+  steps?: boolean;
+  /** The reader's time zone as minutes east of UTC, for the day under the title. Absent: the host's. */
+  tzOffsetMinutes?: number;
+}
+export interface ChatExportOutput {
+  conversationId: string;
+  title: string;
+  /** A name for the file, made from the title: "trip-plan.md". */
+  fileName: string;
+  markdown: string;
+  /** How many of the person's messages and of the agent's answers the chat holds. */
+  messages: number;
+  answers: number;
+}
+
 // ---------------------------------------------------------------- checkpoints, bot working memory, test bench, ledger & packs
 
 export interface RewindConflict {

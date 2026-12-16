@@ -1,1 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"><title>Mini</title><path d="M204.5 779.0V449.0M204.5 551.5A102.5 102.5 0 0 1 409.5 551.5V779.0M409.5 551.5A102.5 102.5 0 0 1 614.5 551.5V779.0M819.5 449.0V779.0" fill="none" stroke="#000" stroke-width="140.0" stroke-linecap="round" stroke-linejoin="round"/><circle cx="819.5" cy="259.0" r="84.0" fill="#000"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="1024" height="1024"><title>Mini</title>
+<defs><clipPath id="mini-eyes"><path clip-rule="evenodd" d="M0 0H64V64H0ZM22 31a4 4 0 1 0 8 0a4 4 0 1 0 -8 0ZM34 31a4 4 0 1 0 8 0a4 4 0 1 0 -8 0Z"/></clipPath></defs>
+<g fill="#000" clip-path="url(#mini-eyes)">
+<circle cx="32" cy="16" r="14"/>
+<circle cx="45.9" cy="24" r="14"/>
+<circle cx="45.9" cy="40" r="14"/>
+<circle cx="32" cy="48" r="14"/>
+<circle cx="18.1" cy="40" r="14"/>
+<circle cx="18.1" cy="24" r="14"/>
+<circle cx="32" cy="32" r="18"/>
+</g>
+</svg>

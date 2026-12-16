@@ -121,7 +121,7 @@ describe("one lane at a time", () => {
   it("shows one lane with tabs that name each lane and its count", async () => {
     fx.narrow = true;
     await open();
-    expect(tabs().map(t => t.textContent)).toEqual(["Ideas2 cards", "Shortlist1 card", "Decided0 cards"]);
+    expect(tabs().map(t => t.textContent)).toEqual(["Ideas2 cards", "Shortlist1 card", "Decided"]);
     expect(tabs()[0]?.getAttribute("aria-selected")).toBe("true");
     expect(tabs()[0]?.querySelector("svg")).not.toBeNull();
     expect(shownLanes()).toEqual(["Ideas"]);
@@ -137,6 +137,30 @@ describe("one lane at a time", () => {
     expect(shownLanes()).toEqual(["Ideas"]);
     expect(root.querySelector(".lanes")?.getAttribute("data-enter")).toBe("prev");
     expect(document.activeElement).toBe(tabs()[0]);
+  });
+
+  it("lets the cards play their own arrivals again once the lane has slid in (batch 42)", async () => {
+    fx.narrow = true;
+    await open();
+    await act(() => { tabs()[1]?.click(); });
+    const lanes = root.querySelector(".lanes") as HTMLElement;
+    const shown = lanes.querySelector<HTMLElement>(":scope > section.lane:not([hidden])")!;
+    const ended = (el: Element, name: string) => {
+      const e = new Event("animationend", { bubbles: true });
+      Object.defineProperty(e, "animationName", { value: name });
+      el.dispatchEvent(e);
+    };
+    // A card's own animation ending inside the lane does not count; only the lane's slide does.
+    const inner = shown.querySelector(".card") ?? shown.firstElementChild!;
+    await act(() => { ended(inner, "creative-lane-in"); });
+    expect(lanes.getAttribute("data-enter")).toBe("next");
+    await act(() => { ended(shown, "creative-in"); });
+    expect(lanes.getAttribute("data-enter")).toBe("next");
+    await act(() => { ended(shown, "creative-lane-in"); });
+    expect(lanes.hasAttribute("data-enter")).toBe(false);
+    // The next switch slides again.
+    await act(() => { tabs()[2]?.click(); });
+    expect(lanes.getAttribute("data-enter")).toBe("next");
   });
 
   it("changes the lane with a sideways swipe, not with a scroll", async () => {

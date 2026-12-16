@@ -3,7 +3,7 @@
 // those whose frame was removed marked as such. Read-only members see everything and are told why they cannot add.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, isCollabPermissionError, MiniApiError, mini, type Kv } from "@mini/sdk";
-import { Button, Dialog, ErrorNote, IconButton, Pill, Spinner, type CollabRoomState } from "@mini/kit";
+import { Button, Dialog, ErrorNote, IconButton, Pill, Spinner, useFlip, type CollabRoomState } from "@mini/kit";
 import { COLLAB_LIMITS } from "@mini/types";
 import {
   MAX_COMMENT, isThreadId, newReply, newThread, noteId, resolution, roomHas, textProblem,
@@ -13,6 +13,7 @@ import type { ShapeId } from "./model";
 import { ReviewQueue, type ReviewQueueSource } from "./ReviewQueue";
 import { feedbackDraftKey, frameDraftPrefix, readRemovedFrameDrafts, useFeedbackDraft, type RemovedFrameDrafts } from "./frameDraft";
 import { useFeedbackRoom, type FeedbackRoom } from "./panelHooks";
+import { leavingProps } from "./useLeaving";
 import { BoardBotsBar, TagList, tagChoices } from "./BoardBotsBar";
 import "./feedback.css";
 import { insertTag, isBotAuthor, isMyBot, statusLine, type BoardBot, type TagStatus } from "./boardBots";
@@ -59,6 +60,8 @@ export interface FeedbackProps {
   onShow(frame: ShapeId | null): void;
   onClose(): void;
   closeRequest?: { current?: (() => void) | undefined };
+  /** Closed and on its way out (useLeaving.ts): still shown while it slides away, but out of reach. */
+  leaving?: boolean;
   /** Tag a bot on the board (Labs): the board's bots, their status per thread, and adding or removing one. */
   tagBots?: BoardBotsView;
   /** Review round (Labs): names the shape a thread is pinned to, while it is on the canvas. */
@@ -242,6 +245,25 @@ export function FeedbackPanel(p: FeedbackProps) {
     : [];
 
   const heading = useRef<HTMLHeadingElement>(null);
+  const reviewQueue = room && roomVisible && !focus && state.status === "live" && p.reviewQueue?.current()
+    ? { source: p.reviewQueue, room, author: me.id } : null;
+  const lastReviewQueue = useRef<typeof reviewQueue>(null);
+  // A disconnect removes the whole queue, but not this Comments panel. Its own heading is the fallback.
+  const previousQueue = lastReviewQueue.current;
+  const titleBefore = heading.current;
+  const at = titleBefore?.ownerDocument.hasFocus() ? titleBefore.ownerDocument.activeElement : null;
+  const queueAtFocus = at?.closest('section[aria-label="Review queue"]');
+  const retiredQueueControl = !reviewQueue && roomVisible && !focus && previousQueue &&
+    previousQueue.room === room && previousQueue.author === me.id &&
+    (previousQueue.source.board.status === "offline" || room.status === "offline") &&
+    queueAtFocus?.closest(".feedback")?.querySelector(".chat-title") === titleBefore ? at : null;
+  useLayoutEffect(() => {
+    lastReviewQueue.current = reviewQueue;
+    if (!retiredQueueControl || retiredQueueControl.isConnected || closed.current ||
+        !titleBefore?.isConnected || heading.current !== titleBefore) return;
+    const doc = titleBefore.ownerDocument;
+    if (doc.hasFocus() && doc.activeElement === doc.body) titleBefore.focus({ preventScroll: true });
+  });
   const navigation = useRef<{ frame: ShapeId | null; room: FeedbackRoom | null; source: EventTarget | null; composeRequest: number }>();
   const showComments = (frame: ShapeId | null, source: EventTarget | null) => {
     if (closed.current || liveRoom.current !== room || liveFocus.current !== focus || frame === focus) return;
@@ -339,6 +361,10 @@ export function FeedbackPanel(p: FeedbackProps) {
   const shown = focus ? views.filter((v) => v.value.frame === focus) : views;
   // Open threads first; within each group, oldest first (the order `threads` gives).
   const ordered = [...shown.filter((v) => !v.value.resolved), ...shown.filter((v) => v.value.resolved)];
+  // Resolving or reopening a thread moves it between the open and resolved groups: the rows slide to their new places
+  // (transform only, none with less motion). Keys carry the frame in focus, so switching views is not taken for a move.
+  const threadList = useRef<HTMLOListElement>(null);
+  useFlip(ordered.map((v) => `${focus ?? ""}\u0002${v.id}`), threadList);
   const resolutionPending = (v: ThreadView) => revisions.get(v.id)?.pending === true || (!!room && resolving.current.get(room)?.has(v.id) === true);
   const open = shown.filter((v) => !v.pending && !resolutionPending(v) && !v.value.resolved).length;
   const resolved = shown.filter((v) => !v.pending && !resolutionPending(v) && !!v.value.resolved).length;
@@ -346,7 +372,7 @@ export function FeedbackPanel(p: FeedbackProps) {
   const title = focus ? `Comments on ${p.frameName(focus)}` : "Comments";
 
   return (
-    <aside class="chat feedback" aria-label={title} data-mini-region="feedback" data-mini-region-label="Comments" onKeyDown={(e) => {
+    <aside class="chat feedback" aria-label={title} data-mini-region="feedback" data-mini-region-label="Comments" {...leavingProps(!!p.leaving)} onKeyDown={(e) => {
       // Escape closes Comments (on a phone, the sheet) as its close button does, unless a field, menu or dialog used it.
       if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.repeat || closeReview) return;
       e.preventDefault();
@@ -387,10 +413,10 @@ export function FeedbackPanel(p: FeedbackProps) {
                 : <>{open ? plural(open, "open thread") : "Every thread is resolved"}{resolved ? `, ${resolved} resolved` : ""}</>}
           </p>}
           {!shown.length && state.status !== "offline" && <p class="chat-note">{focus ? "No comments on this frame yet." : "No comments yet. Select a frame to comment on it."}</p>}
-          {!focus && room && state.status === "live" && p.reviewQueue?.current() &&
-            <ReviewQueue source={p.reviewQueue} comments={room} resolving={id => resolving.current.get(room)?.has(id) === true}
+          {reviewQueue &&
+            <ReviewQueue source={reviewQueue.source} comments={reviewQueue.room} resolving={id => resolving.current.get(reviewQueue.room)?.has(id) === true}
               replyNeedsAttention={replyNeedsAttention} onShow={showComments} />}
-          <ol aria-label="Threads">
+          <ol aria-label="Threads" ref={threadList}>
             {ordered.map((v) => (
               <ThreadItem key={v.id} view={v} overview={!focus} frameName={p.frameName} me={me} readOnly={readOnly} roomFull={roomFull} replying={replying?.thread === v.id}
                 {...(draftStorage && room ? { localReply: { room, storage: draftStorage } } : {})}

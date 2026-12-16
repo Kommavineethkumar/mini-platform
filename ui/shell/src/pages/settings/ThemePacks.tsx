@@ -72,7 +72,7 @@ export function ThemePackSetting() {
       <MoreOptions name="theme-pack-more" summary="More options · your own theme packs, save a pack as a file" open={own.length > 0 || errors.length > 0}>
       {pack && !isUserPack(pack.id) && (
         <Setting title={`Save ${pack.name} as a file`} sub="A starting point for a pack of your own."
-          control={<Button size="sm" onClick={() => saveFile(`${pack.id}.theme.json`, `${JSON.stringify(packFile(pack), null, 2)}\n`)}>Save as a file</Button>} />
+          control={<Button onClick={() => saveFile(`${pack.id}.theme.json`, `${JSON.stringify(packFile(pack), null, 2)}\n`)}>Save as a file</Button>} />
       )}
       {/* The whole list takes a dropped theme.json; the add row lights while a file is held over it. */}
       <section class="set-packs" data-testid="your-packs" aria-label="Your packs"
@@ -83,7 +83,7 @@ export function ThemePackSetting() {
         <div class="set-packs-h">Your packs</div>
         <div class={`set-pack-drop${over ? " over" : ""}`} data-testid="pack-drop">
           <Setting id="theme-pack-add" title="Add theme.json…" sub={over ? "Drop it to add the pack." : "Drop a file here or pick one."}
-            control={<Button size="sm" onClick={() => input.current?.click()}>Choose file</Button>} />
+            control={<Button onClick={() => input.current?.click()}>Choose file</Button>} />
         </div>
         {own.map((p) => (
           <Setting id={`theme-pack-own-${p.id}`} title={`${p.name} (yours)`} sub={`${contrastLine(p)}${p.id === chosen ? " · In use" : ""}`}

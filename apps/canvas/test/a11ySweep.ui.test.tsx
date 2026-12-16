@@ -79,7 +79,9 @@ const key = async (k: string, o: KeyboardEventInit = {}) => {
   await tick(10);
 };
 const shapes = () => el.querySelector("canvas")?.getAttribute("aria-label") ?? "";
-const toasts = () => [...el.querySelectorAll(".mini-toast")];
+// The notices still there for people: one fading out (data-leaving, inert, hidden from screen readers) is gone for them.
+const toasts = () => [...el.querySelectorAll(".toast-wrap:not([data-leaving]) .mini-toast")];
+const leavingNotices = () => [...el.querySelectorAll(".toast-wrap[data-leaving]")];
 const press = async (label: string) => {
   const b = [...el.querySelectorAll<HTMLButtonElement>(".mini-toast button")].find((x) => x.textContent === label || x.getAttribute("aria-label") === label);
   if (!b) throw new Error(`No ${label} button`);
@@ -114,6 +116,10 @@ describe("the notice after a delete, by keyboard", () => {
     undo?.focus();
     expect(document.activeElement).toBe(undo);
     await press("Undo");
+    // Still fading out, the notice is gone for the keyboard: focus is on the board, not left in it.
+    expect(leavingNotices()).toHaveLength(1);
+    expect(leavingNotices()[0]?.contains(document.activeElement)).toBe(false);
+    expect(document.activeElement).toBe(canvas());
     await vi.waitFor(() => expect(shapes()).toContain("2 shapes"));
     expect(toasts()).toHaveLength(0);
     expect(document.activeElement).toBe(canvas());
@@ -190,7 +196,52 @@ describe("Comments, by keyboard", () => {
     expect(document.activeElement).toBe(close);
     await act(async () => { close?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
     await tick(20);
-    expect(el.querySelector(".chat.feedback")).toBeNull();
+    // It slides away out of reach (no focus can stay in it), then goes.
+    const leaving = el.querySelector(".chat.feedback");
+    expect(leaving === null || (leaving.hasAttribute("data-leaving") && leaving.hasAttribute("inert"))).toBe(true);
     expect(document.activeElement).toBe(toggle());
+    await vi.waitFor(() => expect(el.querySelector(".chat.feedback")).toBeNull());
+  });
+
+  const toggle = () => el.querySelector<HTMLButtonElement>('.bar button[aria-label^="Comments"]');
+  const openComments = async () => {
+    await act(async () => { toggle()?.click(); });
+    await vi.waitFor(() => expect(el.querySelector(".chat.feedback:not([data-leaving])")).not.toBeNull());
+  };
+
+  it("slides away as it closes, as Layers does, out of reach of the keyboard and screen readers, then goes", async () => {
+    await open({ "me1:1": rect() });
+    await openComments();
+    await act(async () => { el.querySelector<HTMLButtonElement>('.chat.feedback button[aria-label="Close comments"]')?.click(); });
+    const pane = el.querySelector(".chat.feedback");
+    expect(pane?.hasAttribute("data-leaving")).toBe(true);
+    expect(pane?.hasAttribute("inert")).toBe(true);
+    expect(pane?.getAttribute("aria-hidden")).toBe("true");
+    expect(toggle()?.getAttribute("aria-pressed")).toBe("false");
+    await vi.waitFor(() => expect(el.querySelector(".chat.feedback")).toBeNull());
+  });
+
+  it("opened again while it is still leaving, is a fresh panel that closes again", async () => {
+    await open({ "me1:1": rect() });
+    await openComments();
+    const first = el.querySelector(".chat.feedback");
+    await act(async () => { el.querySelector<HTMLButtonElement>('.chat.feedback button[aria-label="Close comments"]')?.click(); });
+    await act(async () => { toggle()?.click(); });
+    const again = el.querySelector(".chat.feedback");
+    expect(again?.hasAttribute("data-leaving")).toBe(false);
+    expect(again).not.toBe(first);
+    await act(async () => { el.querySelector<HTMLButtonElement>('.chat.feedback button[aria-label="Close comments"]')?.click(); });
+    expect(el.querySelector(".chat.feedback")?.hasAttribute("data-leaving")).toBe(true);
+    await vi.waitFor(() => expect(el.querySelector(".chat.feedback")).toBeNull());
+  });
+
+  it("goes at once with less motion", async () => {
+    document.documentElement.setAttribute("data-motion", "reduced");
+    try {
+      await open({ "me1:1": rect() });
+      await openComments();
+      await act(async () => { el.querySelector<HTMLButtonElement>('.chat.feedback button[aria-label="Close comments"]')?.click(); });
+      expect(el.querySelector(".chat.feedback")).toBeNull();
+    } finally { document.documentElement.removeAttribute("data-motion"); }
   });
 });

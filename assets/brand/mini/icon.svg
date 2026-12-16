@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Mini</title>
+<g>
+<defs>
+  <linearGradient id="mini-petal-1" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="30.5" y2="33.1">
+    <stop offset="0" stop-color="#FFE489"/>
+    <stop offset="1" stop-color="#FC9E3D"/>
+  </linearGradient>
+</defs>
+<circle cx="32" cy="16" r="14" fill="url(#mini-petal-1)"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="mini-petal-2" gradientUnits="userSpaceOnUse" x1="50.4" y1="9.8" x2="30.3" y2="31.2">
+    <stop offset="0" stop-color="#FFE489"/>
+    <stop offset="1" stop-color="#FC9E3D"/>
+  </linearGradient>
+</defs>
+<circle cx="45.9" cy="24" r="14" fill="url(#mini-petal-2)"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="mini-petal-3" gradientUnits="userSpaceOnUse" x1="60.4" y1="36.8" x2="31.8" y2="30.1">
+    <stop offset="0" stop-color="#FFE489"/>
+    <stop offset="1" stop-color="#FC9E3D"/>
+  </linearGradient>
+</defs>
+<circle cx="45.9" cy="40" r="14" fill="url(#mini-petal-3)"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="mini-petal-4" gradientUnits="userSpaceOnUse" x1="42" y1="59" x2="33.5" y2="30.9">
+    <stop offset="0" stop-color="#FFE489"/>
+    <stop offset="1" stop-color="#FC9E3D"/>
+  </linearGradient>
+</defs>
+<circle cx="32" cy="48" r="14" fill="url(#mini-petal-4)"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="mini-petal-5" gradientUnits="userSpaceOnUse" x1="13.6" y1="54.2" x2="33.7" y2="32.8">
+    <stop offset="0" stop-color="#FFE489"/>
+    <stop offset="1" stop-color="#FC9E3D"/>
+  </linearGradient>
+</defs>
+<circle cx="18.1" cy="40" r="14" fill="url(#mini-petal-5)"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="mini-petal-6" gradientUnits="userSpaceOnUse" x1="3.6" y1="27.2" x2="32.2" y2="33.9">
+    <stop offset="0" stop-color="#FFE489"/>
+    <stop offset="1" stop-color="#FC9E3D"/>
+  </linearGradient>
+</defs>
+<circle cx="18.1" cy="24" r="14" fill="url(#mini-petal-6)"/>
+</g>
+<g>
+<circle cx="32" cy="32" r="18" fill="#FC9E3D"/>
+</g>
+<g>
+<circle cx="26" cy="31" r="4" fill="#211742"/>
+<circle cx="38" cy="31" r="4" fill="#211742"/>
+</g>
+</svg>

@@ -75,7 +75,7 @@ describe("Reader chrome in and out of Mini's shell", () => {
     const fold = host.querySelector<HTMLDetailsElement>("details.more-opts");
     expect(fold?.open).toBe(false);
     expect(fold?.querySelector("summary")?.textContent).toBe("More options");
-    expect(fold?.querySelector('[aria-label="Workspace PDF path"]')?.getAttribute("placeholder")).toBe("Path in your workspace, like notes/a.pdf");
+    expect(fold?.querySelector('[aria-label="Workspace PDF path"]')?.getAttribute("placeholder")).toBe("Workspace path, like notes/a.pdf");
     expect(fold?.querySelector(".shortcuts-open")).toBeTruthy();
     expect(host.querySelector(".open-row")?.querySelectorAll("button, input")).toHaveLength(1);
   });

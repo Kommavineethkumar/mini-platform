@@ -24,6 +24,7 @@ import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
 import { DELETE_NOTICE_MS, deletedText, LAYER_FLASH, revealLayerRow } from "../src/deleteNotice";
 import { validShape, type BoxShape, type Shape } from "../src/model";
+import { NOTICE_EXIT_MS } from "../src/useLeaving";
 import { boardAction } from "./fixtures/boardMenus";
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {
@@ -78,7 +79,9 @@ const key = async (k: string, o: KeyboardEventInit = {}) => {
   await tick(10);
 };
 const shapes = () => el.querySelector("canvas")?.getAttribute("aria-label") ?? "";
-const toasts = () => [...el.querySelectorAll(".mini-toast")];
+// The notices still there for people: one fading out (data-leaving, inert, hidden from screen readers) is gone for them.
+const toasts = () => [...el.querySelectorAll(".toast-wrap:not([data-leaving]) .mini-toast")];
+const leavingNotices = () => [...el.querySelectorAll(".toast-wrap[data-leaving]")];
 const press = async (label: string) => {
   const b = [...el.querySelectorAll<HTMLButtonElement>(".mini-toast button")].find((x) => x.textContent === label || x.getAttribute("aria-label") === label);
   if (!b) throw new Error(`No ${label} button`);
@@ -137,6 +140,69 @@ describe("the notice after a delete", () => {
     await key("z", { ctrlKey: true });
     await vi.waitFor(() => expect(shapes()).toContain("2 shapes"));
     expect(toasts()).toHaveLength(0);
+  });
+});
+
+describe("the notice at the bottom, on its way out", () => {
+  afterEach(() => { document.documentElement.removeAttribute("data-motion"); });
+
+  it("fades out instead of vanishing: kept a moment with its words, inert and hidden from screen readers, then gone", async () => {
+    await open({ "me1:1": rect(), "me1:2": rect({ x: 300, parent: { id: "root", pos: "W" } }) });
+    await pick(50, 50);
+    await key("Delete");
+    await vi.waitFor(() => expect(toasts()).toHaveLength(1));
+    await press("Dismiss");
+    expect(toasts()).toHaveLength(0);
+    const [going] = leavingNotices() as HTMLElement[];
+    expect(going?.textContent).toContain("Deleted 1 shape");
+    expect(going?.getAttribute("aria-hidden")).toBe("true");
+    expect((going as HTMLElement & { inert?: boolean }).inert).toBe(true);
+    await tick(NOTICE_EXIT_MS + 60);
+    expect(el.querySelectorAll(".toast-wrap")).toHaveLength(0);
+  });
+
+  it("leaves the same way when undone and when it times out", async () => {
+    await open({ "me1:1": rect(), "me1:2": rect({ x: 300, parent: { id: "root", pos: "W" } }) });
+    await pick(50, 50);
+    await key("Delete");
+    await vi.waitFor(() => expect(toasts()).toHaveLength(1));
+    await press("Undo");
+    expect(leavingNotices()).toHaveLength(1);
+    await tick(NOTICE_EXIT_MS + 60);
+    expect(el.querySelectorAll(".toast-wrap")).toHaveLength(0);
+    await pick(350, 50);
+    await key("Delete");
+    await vi.waitFor(() => expect(toasts()).toHaveLength(1));
+    await tick(DELETE_NOTICE_MS - 100);
+    await vi.waitFor(() => expect(leavingNotices()).toHaveLength(1), { timeout: 400, interval: 5 });
+    await tick(NOTICE_EXIT_MS + 60);
+    expect(el.querySelectorAll(".toast-wrap")).toHaveLength(0);
+  }, 10000);
+
+  it("is replaced at once by a new notice while it leaves: never two at a time", async () => {
+    await open({ "me1:1": rect(), "me1:2": rect({ x: 300, parent: { id: "root", pos: "W" } }) });
+    await pick(50, 50);
+    await key("Delete");
+    await vi.waitFor(() => expect(toasts()).toHaveLength(1));
+    await press("Dismiss");
+    expect(leavingNotices()).toHaveLength(1);
+    await pick(350, 50);
+    await key("Delete");
+    expect(el.querySelectorAll(".toast-wrap")).toHaveLength(1);
+    expect(leavingNotices()).toHaveLength(0);
+    expect(toasts()[0]?.textContent).toContain("Deleted 1 shape");
+    await tick(NOTICE_EXIT_MS + 60);
+    expect(toasts()).toHaveLength(1);
+  });
+
+  it("goes at once with less motion", async () => {
+    document.documentElement.setAttribute("data-motion", "reduced");
+    await open({ "me1:1": rect() });
+    await pick(50, 50);
+    await key("Delete");
+    await vi.waitFor(() => expect(toasts()).toHaveLength(1));
+    await press("Dismiss");
+    expect(el.querySelectorAll(".toast-wrap")).toHaveLength(0);
   });
 });
 

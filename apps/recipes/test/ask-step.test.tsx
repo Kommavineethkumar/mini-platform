@@ -72,7 +72,7 @@ it("checks the exact required Notes action before any recipe step starts and ask
     .mockResolvedValue({ actions: [CREATE, UPDATE] });
   await showNoteRecipe();
   expect(byText("Get Notes")).toBeUndefined();
-  expect(document.querySelector('.rc-tile[title="Notes"]')).toBeTruthy();
+  expect(document.querySelector('.rc-tile[title^="Notes"]')).toBeTruthy();
   await press("Run");
   expect(inventory).not.toHaveBeenCalled();
   expect(run).not.toHaveBeenCalled();

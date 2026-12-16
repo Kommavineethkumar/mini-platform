@@ -10,7 +10,7 @@ import type { Room } from "../src/rooms";
 
 vi.mock("@mini/sdk", async original => ({ ...(await original<object>()), mini: { ui: {} } }));
 
-const REFUSED = "The session you were sent to could not be opened: its link is not one Creative understands.";
+const REFUSED = "The session you were sent to could not be opened: its link is not one Creative understands. Ask for a new link.";
 const entries = Array.from({ length: 11 }, (_, i) => ({
   id: `s${String(i).padStart(2, "0")}`,
   value: { title: `Session ${i}`, kind: "meeting", by: { id: "amy", name: "Amy Lee" }, at: 1_700_000_000_000 + i } satisfies SessionInfo,

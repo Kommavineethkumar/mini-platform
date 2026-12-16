@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Rect, ShapeId } from "../src/model";
-import { WRITE_EVERY_MS, resizeRect, step, type Ctx, type Input, type Mode } from "../src/tools";
+import { TOUCH_HOLD_MS, WRITE_EVERY_MS, resizeRect, step, type Ctx, type Input, type Mode } from "../src/tools";
 
 const rects: Record<string, Rect> = { "a:1": { x: 0, y: 0, w: 100, h: 50 } };
 const ctx = (o: Partial<Ctx> = {}): Ctx => ({
@@ -167,5 +167,33 @@ describe("tool state machine", () => {
     }
     const next = run([[move(60, 40), { tool: "rect" }], [{ type: "up" }], [down(10, 10), { tool: "rect" }], [move(60, 40)], [{ type: "up" }]]);
     expect(next.effects).toEqual([{ type: "create", kind: "rect", rect: { x: 10, y: 10, w: 50, h: 30 } }]);
+  });
+
+  describe("a finger on the empty board", () => {
+    it("pulls the board along with the Select tool and keeps the selection", () => {
+      const r = run([[down(100, 100, { finger: true }), { selection: ["a:1"] }], [move(80, 70), { now: 50, selection: ["a:1"] }], [{ type: "up" }, { selection: ["a:1"] }]]);
+      expect(r.effects).toEqual([{ type: "pan", viewport: { zoom: 1, x: 20, y: 30 } }]);
+      expect(r.mode).toEqual(idle);
+    });
+
+    it("clears the selection on a tap, and only then", () => {
+      expect(run([[down(100, 100, { finger: true })], [move(101, 101), { now: 20, selection: ["a:1"] }], [{ type: "up" }, { selection: ["a:1"] }]]).effects).toEqual([{ type: "select", ids: [] }]);
+      expect(run([[down(100, 100, { finger: true })], [{ type: "up" }]]).effects).toEqual([]);
+    });
+
+    it("draws a marquee when held still first, as a mouse drag does", () => {
+      const r = run([[down(120, 80, { finger: true }), { now: 0 }], [move(-10, -10), { now: TOUCH_HOLD_MS }]]);
+      expect(r.mode).toMatchObject({ kind: "selecting", from: { x: 120, y: 80 }, to: { x: -10, y: -10 }, base: [] });
+      expect(r.effects).toEqual([{ type: "select", ids: ["a:1"] }]);
+      // Once it has started pulling the board, holding still later does not turn it into a marquee.
+      const pan = run([[down(100, 100, { finger: true }), { now: 0 }], [move(90, 100), { now: 10 }], [move(80, 100), { now: TOUCH_HOLD_MS * 2 }]]);
+      expect(pan.mode.kind).toBe("panning");
+    });
+
+    it("still moves a shape it lands on, and a mouse still draws a marquee", () => {
+      expect(run([[down(10, 10, { finger: true, hit: "a:1" })]]).mode.kind).toBe("dragging");
+      expect(run([[down(100, 100)]]).mode.kind).toBe("selecting");
+      expect(run([[down(100, 100, { finger: true }), { tool: "rect" }]]).mode.kind).toBe("drawing");
+    });
   });
 });

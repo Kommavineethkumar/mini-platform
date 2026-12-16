@@ -775,7 +775,7 @@ function renderMarkdown(model) {
     for (const c of fonts) L.push(`  * **${c.name}** ${c.version}, ${c.declared}${c.holders.length ? ` (${c.holders.join("; ")})` : ""}: ${c.via}. ${c.note}`);
     L.push("* Any other text (characters outside those fonts, or a font that does not load) uses the fonts already on the computer (system UI fonts, then a monospace stack); none of them is copied into Mini.");
   } else L.push("* Mini bundles no font files. The interface asks for the fonts already on the computer (system UI fonts, then a monospace stack); none of them is copied into Mini.");
-  L.push("* The Mini icon, tray icons and store images are drawn for Mini (`assets/brand/build_icons.py`). They are Mini's own work, not third-party material, and are not covered by the licences above. The interface icons in `ui/kit/src/icons.ts` are the exception: they are generated from Lucide (ISC, with some glyphs from Feather, MIT) and listed above with their notices.");
+  L.push("* The Mini icon, tray icons and store images are drawn for Mini (the layers in `assets/brand/mini/`). They are Mini's own work, not third-party material, and are not covered by the licences above. The interface icons in `ui/kit/src/icons.ts` are the exception: they are generated from Lucide (ISC, with some glyphs from Feather, MIT) and listed above with their notices.");
   L.push(`* Vendored third-party source files in the repository: ${vendored.files?.length ? vendored.files.map((h) => h.file).join(", ") : "none found"}.`);
   L.push("");
   return L.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";

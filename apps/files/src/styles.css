@@ -73,7 +73,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .location-spacer { flex: 1; }
 .location-count {
   white-space: nowrap;
-  font: 500 calc(11.5px * var(--text-scale)) var(--mono);
+  font-size: var(--fs-meta);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
@@ -355,3 +355,10 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   .files .bar-dry, .file-row.dry-ghost { border-color: Highlight; background: Canvas; color: CanvasText; }
   .file-row.dry-mark { outline: 2px dashed Highlight; }
 }
+
+/* Trash and the folder chooser (Move to…, Copy to…). */
+.trash-main { cursor: default; }
+.picker-where { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); min-width: 0; }
+.picker-where .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.picker-list { display: flex; flex-direction: column; margin-top: var(--sp-15); max-height: 16rem; overflow: auto; }
+.picker-list .file-row { content-visibility: visible; flex: none; }

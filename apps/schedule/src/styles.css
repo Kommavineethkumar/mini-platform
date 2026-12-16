@@ -68,6 +68,34 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .ev-grip { position: absolute; left: 4px; right: 4px; bottom: 0; height: 7px; cursor: ns-resize; touch-action: none; }
 .schedule-app .ev.ghost { z-index: 2; padding: 3px var(--sp-15); border: 1px dashed var(--accent); border-radius: var(--r-sm); background: var(--sel-strong, var(--sel)); color: var(--ink); pointer-events: none; }
 
+/* ---------------------------------------------------------------- month */
+.schedule-app .month { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+.schedule-app .month-head, .schedule-app .month-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.schedule-app .month-head { flex: none; padding: var(--sp-1) 0; color: var(--muted); font-size: var(--fs-sm); border-bottom: 1px solid var(--hair); }
+.schedule-app .month-head span { padding: 0 var(--sp-15); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.schedule-app .month-weeks { flex: 1; display: grid; min-height: min-content; }
+.schedule-app .month-week { border-bottom: 1px solid var(--hair); }
+.schedule-app .month-day { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; padding: var(--sp-05); border-right: 1px solid var(--hair); }
+.schedule-app .month-day:last-child { border-right: 0; }
+.schedule-app .month-day.out { background: color-mix(in srgb, var(--muted) 5%, transparent); }
+.schedule-app .month-day.out .dom { color: var(--muted); }
+.schedule-app .month-day.today { background-color: color-mix(in srgb, var(--accent) 6%, transparent); }
+.schedule-app .month-day ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); }
+.schedule-app .month-open, .schedule-app .month-ev, .schedule-app .month-more { border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--r-sm); }
+.schedule-app .month-open { align-self: stretch; padding: var(--sp-05) var(--sp-1); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.schedule-app .month-day.today .dom { display: inline-block; min-width: 22px; padding: 1px var(--sp-15); border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); text-align: center; }
+.schedule-app .month-ev { display: flex; align-items: center; gap: var(--sp-1); width: 100%; min-width: 0; padding: 1px var(--sp-1); font-size: var(--fs-sm); border-left: 3px solid var(--k); background: var(--k-wash); color: var(--k-ink); }
+.schedule-app .month-ev.ov { border-left: 3px dashed var(--muted); background: none; color: var(--ink2); }
+.schedule-app .month-ev.past { background: color-mix(in srgb, var(--k-wash) 45%, transparent); border-left-color: color-mix(in srgb, var(--k) 40%, transparent); color: var(--ink2); }
+.schedule-app .month-ev .when { flex: none; font-variant-numeric: tabular-nums; }
+.schedule-app .month-ev .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); }
+.schedule-app .month-ev .mini-icon, .schedule-app .month-ev svg { flex: none; }
+.schedule-app .month-more { padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
+.schedule-app .month-open:hover, .schedule-app .month-more:hover { background: var(--row, var(--sel)); }
+.schedule-app .month-ev:hover { filter: brightness(0.97); }
+.schedule-app .month-open:focus-visible, .schedule-app .month-ev:focus-visible, .schedule-app .month-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+@media (max-width: 640px) { .schedule-app .month-ev .when { display: none; } }
+
 /* ---------------------------------------------------------------- agenda */
 .schedule-app .agenda { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-1) var(--sp-35) var(--sp-5); }
 .schedule-app .agenda-day h2 { margin: var(--sp-35) 0 var(--sp-1); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
@@ -88,6 +116,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .event-form .lbl { color: var(--muted); font-size: var(--fs-sm); }
 .kind-item { display: inline-flex; align-items: center; gap: 5px; }
 .event-form .when-row { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: var(--sp-2); align-items: start; }
+.event-form .repeat-row { display: grid; grid-template-columns: 1.3fr 1fr; gap: var(--sp-2); align-items: start; }
+.event-form .repeat-row .unit { color: var(--muted); font-size: var(--fs-sm); pointer-events: none; padding-right: var(--sp-1); }
 .event-form .when-said { margin: -6px 0 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .audience { display: inline-flex; align-items: center; gap: 5px; }
 .mini-dialog .confirm { flex: 1; color: var(--muted); font-size: var(--fs-sm); }
@@ -293,3 +323,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   :where(:root[data-look]:not([data-contrast="more"])) .schedule-app .river-task-open:hover { background: var(--sel); }
   :where(:root[data-look]:not([data-contrast="more"])) .schedule-app .ev.ov .ov-body:hover { background: color-mix(in srgb, var(--ink) 6%, var(--ground)); }
 }
+
+/* ---------------------------------------------------------------- importing a calendar file */
+.import-said { display: flex; flex-direction: column; gap: var(--sp-2); }
+.import-said p { margin: 0; }
+.import-skipped { margin: 0; padding-left: var(--sp-4); color: var(--ink2); font-size: var(--fs-sm); max-height: 220px; overflow-y: auto; overflow-wrap: anywhere; }

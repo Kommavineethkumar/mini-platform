@@ -4,7 +4,9 @@ import { mini } from "@mini/sdk";
 import { Badge, Banner, Button, Chip, Dialog, EmptyPanel, ErrorCard, Icon, IconButton, IconSwapButton, inShell, Kbd, RewindScrubber, Sheet, Spinner, formatShortcut, useScrollEdges, useSettle, SETTLE_SM } from "@mini/kit";
 import type { RewindItem } from "@mini/kit";
 import { api, explain } from "./api";
-import { contentHash, fileIcon, fileTone, formatBytes, handOffPdf, previewOf, unifiedDiff, type Checkpoint, type FileEntry, type Preview, type RestoreReview } from "./core";
+import { contentHash, fileIcon, fileTone, formatBytes, handOffPdf, isSortBy, previewOf, SORT_CHOICES, SORT_KEY, sortEntries, unifiedDiff, type Checkpoint, type FileEntry, type Preview, type RestoreReview, type SortBy } from "./core";
+import { FolderPicker } from "./FolderPicker";
+import { TrashSheet } from "./TrashSheet";
 import { followFolder } from "./followFolder";
 import { joinPath, normalizePath, requireLeafName, WORKSPACE } from "./policy";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
@@ -45,6 +47,8 @@ type NameMode = "create" | "rename" | "copy";
 type Filter = "all" | "files" | "folders" | "recent" | "blocked";
 
 export const APP_NAME = "Files";
+/** Saved folders shown in the bar's More before "More…": with the sort and Trash rows the menu stays at about ten rows. */
+const BOOKMARKS_SHOWN = 3;
 
 /** Shorten the middle of a long name, keeping the start and the end (the extension): a title band has a fixed width. */
 export function middleEllipsis(text: string, max: number): string {
@@ -150,6 +154,28 @@ export function App() {
   };
   const [searchResult, setSearchResult] = useState<{ key: string; rows?: { path: string; kind: string; size: number; snippet?: string }[]; truncated?: boolean; error?: string }>();
   const [filter, setFilter] = useState<Filter>("all");
+  // The order of the list. The choice is kept for this workspace on this device (storage may be missing: then it lasts the visit).
+  const [sortBy, paintSortBy] = useState<SortBy>("name");
+  const sortChosen = useRef(false);
+  const chooseSort = (by: SortBy) => {
+    sortChosen.current = true;
+    paintSortBy(by);
+    const workspace = mini.context?.workspace;
+    void quietly(() => mini.kv?.set(SORT_KEY, by, workspace));
+  };
+  const loadSort = async () => {
+    const workspace = mini.context?.workspace;
+    sortChosen.current = false;
+    const saved = await quietly(() => mini.kv?.get<string>(SORT_KEY, workspace));
+    // A choice made while the saved one was being read wins.
+    if (!mounted.current || sortChosen.current || workspace !== mini.context?.workspace) return;
+    paintSortBy(isSortBy(saved) ? saved : "name");
+  };
+  const [trashOpen, setTrashOpen] = useState(false);
+  const [picker, setPicker] = useState<{ verb: "Move" | "Copy"; target: string; workspace?: string } | null>(null);
+  const [pickerError, setPickerError] = useState("");
+  const itemFlight = useRef(false);
+  const [itemPending, setItemPending] = useState(false);
   const [recent, setRecent] = useState<string[]>([]);
   type RecentRead = { kind: "loading" | "ready" | "error"; workspace?: string };
   const [recentRead, paintRecentRead] = useState<RecentRead>({ kind: "loading" });
@@ -578,6 +604,7 @@ export function App() {
     else void loadFolder("").then(openFirstFile);
     if (initial?.checkpoints) void loadCheckpointList(initialFile || undefined);
     void loadRecent();
+    void loadSort();
     let bookmarkWorkspace = mini.context?.workspace;
     void loadBookmarks();
     const offBookmarkContext = mini.on("context", () => {
@@ -607,6 +634,10 @@ export function App() {
       setNoFolder(null);
       setBusy(false);
       if (currentPendingNav.current) setPendingNav(null);
+      // Trash and a half-chosen destination belong to the workspace that opened them.
+      setTrashOpen(false);
+      setPicker(null);
+      void loadSort();
       setBookmarks([]);
       setRecent([]);
       void loadBookmarks();
@@ -695,14 +726,16 @@ export function App() {
   const shown = useMemo(() => {
     if (searching) return result?.rows ?? [];
     const source = entries.filter((e) => !e.hidden || e.blocked);
+    // The host already lists a folder by name with folders first, so "name" is the listing as it came.
+    const sorted = (rows: FileEntry[]) => sortBy === "name" ? rows : sortEntries(rows, sortBy);
     switch (filter) {
-      case "files": return entries.filter((e) => e.kind === "file" && (!e.hidden || e.blocked));
-      case "folders": return entries.filter((e) => e.kind === "dir" && (!e.hidden || e.blocked));
-      case "blocked": return entries.filter((e) => e.blocked);
-      case "recent": return entries.filter((e) => recentSet.has(e.path));
-      default: return source;
+      case "files": return sorted(entries.filter((e) => e.kind === "file" && (!e.hidden || e.blocked)));
+      case "folders": return sorted(entries.filter((e) => e.kind === "dir" && (!e.hidden || e.blocked)));
+      case "blocked": return sorted(entries.filter((e) => e.blocked));
+      case "recent": return sorted(entries.filter((e) => recentSet.has(e.path)));
+      default: return sorted(source);
     }
-  }, [entries, filter, recentSet, searching, result]);
+  }, [entries, filter, recentSet, searching, result, sortBy]);
   // Recent and Blocked only show up when there is something to show (or when they are the filter in use).
   const recentCount = useMemo(() => entries.filter((e) => recentSet.has(e.path)).length, [entries, recentSet]);
   const blockedCount = useMemo(() => entries.filter((e) => e.blocked).length, [entries]);
@@ -873,6 +906,111 @@ export function App() {
     }
     openNameDialog("rename", selection);
   };
+  // Copy, move, duplicate and Trash act on the open file (the preview's More) or the open folder (the bar's More). One runs
+  // at a time; each waits for Files' receipt and names the exact result, because a taken name gets a number.
+  const itemWorkspace = mini.context?.workspace, itemView = previewRequest.current;
+  const itemsAvailable = () => mounted.current && !itemFlight.current && itemWorkspace === mini.context?.workspace &&
+    itemView === previewRequest.current && !writingFile.current && !renamingFile.current;
+  const holdsDraft = (target: string) => {
+    const file = selectionRef.current;
+    return !!file && (file === target || file.startsWith(`${target}/`)) && (dirtyRef.current || fileTextComposing());
+  };
+  const runItem = async (work: (current: () => boolean) => Promise<void>, onError: (message: string) => void = setError) => {
+    if (itemFlight.current) return;
+    const workspace = mini.context?.workspace, visit = workspaceVisit.current;
+    const current = () => mounted.current && workspace === mini.context?.workspace && visit === workspaceVisit.current;
+    itemFlight.current = true;
+    setItemPending(true);
+    try { await work(current); }
+    catch (e) { if (current()) onError(explain(e)); }
+    finally { itemFlight.current = false; if (mounted.current) setItemPending(false); }
+  };
+  const leftBehind = (skipped: number) => skipped > 0 ? ` ${skipped === 1 ? "1 protected item was" : `${skipped} protected items were`} left out.` : "";
+  /** After a change on disk: show it in the folder on screen without leaving an edit. */
+  const refreshShownFolder = () => {
+    // Like a change seen from outside: an unsaved edit puts the re-read off until the draft is clean.
+    if (dirtyRef.current) deferredFolderRefresh.current = { path: pathRef.current, workspace: mini.context?.workspace };
+    else void loadFolder(pathRef.current, true, true);
+  };
+  /** The item at `from` now lives at `to` (or nowhere): move the view off it. */
+  const followItem = (from: string, to: string | null) => {
+    const inside = (p: string) => p === from || p.startsWith(`${from}/`);
+    const file = selectionRef.current;
+    if (to === null) setRecent((paths) => paths.filter((p) => !inside(p)));
+    else setRecent((paths) => paths.map((p) => inside(p) ? to + p.slice(from.length) : p));
+    if (file && inside(file)) {
+      closeCheckpoints();
+      if (to === null) {
+        previewRequest.current++;
+        closeDiskReview();
+        setEdit(false); setSelection(null); setPreview(null); setPreviewError(undefined); setSaveError(""); setShowPreview(false);
+      } else void openFile(to + file.slice(from.length), true);
+    }
+    const folder = pathRef.current;
+    if (inside(folder)) void loadFolder(to === null ? parent(from) : to + folder.slice(from.length), true);
+    else refreshShownFolder();
+  };
+  const duplicateItem = (target: string) => {
+    if (!itemsAvailable()) return;
+    const draft = holdsDraft(target);
+    void runItem(async (current) => {
+      const out = await api.copy(target);
+      if (!current()) return;
+      if (out?.from !== target || typeof out.path !== "string" || !out.path || out.path === target) throw new Error("Files could not confirm this duplicate. Check the folder before trying again.");
+      mini.ui.toast(`Duplicated as ${basename(out.path)}.${draft ? " Your unsaved edits are not in the copy." : ""}${leftBehind(out.skipped)}`);
+      refreshShownFolder();
+    });
+  };
+  const trashItem = (target: string) => {
+    if (!itemsAvailable()) return;
+    const go = () => void runItem(async (current) => {
+      const out = await api.trashItem(target);
+      if (!current()) return;
+      if (out?.item?.from !== target || typeof out.item.id !== "string") throw new Error("Files could not confirm the move to Trash. Open Trash to check before trying again.");
+      mini.ui.toast(`Moved ${basename(target)} to Trash. Open Trash from More to put it back.`);
+      followItem(target, null);
+    });
+    // Unsaved edits to it are never dropped silently.
+    if (holdsDraft(target)) guard(go); else go();
+  };
+  const openPicker = (verb: "Move" | "Copy", target: string) => {
+    if (!itemsAvailable()) return;
+    setPickerError("");
+    setPicker({ verb, target, workspace: mini.context?.workspace });
+  };
+  const pickFolder = (folder: string) => {
+    const chosen = picker;
+    if (!chosen || itemFlight.current) return;
+    if (chosen.workspace !== mini.context?.workspace) { setPicker(null); return; }
+    const { verb, target } = chosen;
+    const draft = holdsDraft(target);
+    setPickerError("");
+    const go = () => void runItem(async (current) => {
+      if (verb === "Copy") {
+        const out = await api.copy(target, folder);
+        if (!current()) return;
+        if (out?.from !== target || typeof out.path !== "string" || !out.path || out.path === target) throw new Error("Files could not confirm this copy. Check the destination before trying again.");
+        setPicker(null);
+        mini.ui.toast(`Copied to ${out.path}.${draft ? " Your unsaved edits are not in the copy." : ""}${leftBehind(out.skipped)}`);
+        refreshShownFolder();
+        return;
+      }
+      const out = await api.move(target, folder);
+      if (!current()) return;
+      if (out?.from !== target || typeof out.path !== "string" || !out.path || out.path === target) throw new Error("Files could not confirm this move. Check both folders before trying again.");
+      setPicker(null);
+      // Related tabs: the person's move, said to Mini's window so open editors and copied links follow it (kinMoved.ts).
+      tellMoved(out.from, out.path);
+      mini.ui.toast(out.trackingIncomplete
+        ? `Moved to ${out.path}. Some saved bookmarks, Recent entries, or checkpoints may still use the old place.`
+        : `Moved to ${out.path}`);
+      followItem(out.from, out.path);
+      void loadBookmarks(true);
+    }, setPickerError);
+    if (verb === "Move" && draft) { setPicker(null); guard(go); } else go();
+  };
+  const openTrash = useCallback(() => { setTrashOpen(true); }, []);
+  useLayoutEffect(() => mini.handle("files.trash.open.v1", async () => { openTrash(); return { opened: true }; }), [openTrash]);
   const restoreNow = async (choice: RestoreChoice) => {
     const { checkpoint: target, review, workspace } = choice;
     if (!mounted.current || restoreFlight.current || !currentCheckpointScope(choice)) return;
@@ -1436,7 +1574,10 @@ export function App() {
     return nums.join("\n");
   }, [preview?.kind, preview?.content, edit]);
   const renderPreview = () => {
-    if (!selection) return <EmptyPanel fill icon="reader" title="Choose a file to preview" body="Select any file from the workspace list." />;
+    // In an empty folder there is nothing to select, so the preview does not ask for it.
+    if (!selection) return !searching && folderConfirmed && entries.length === 0
+      ? <EmptyPanel fill icon="reader" title="Nothing to preview yet" body="Add a file to this folder, then pick it to see it here." />
+      : <EmptyPanel fill icon="reader" title="Choose a file to preview" body="Select any file from the workspace list." />;
     if (previewError?.file === selection && previewError.request === previewRequest.current && previewError.workspace === mini.context?.workspace) {
       const { file, workspace, request, message } = previewError;
       return <EmptyPanel fill kind="error" class="error-note" title={`Could not read ${basename(file)}`} body={message}
@@ -1497,7 +1638,17 @@ export function App() {
   ];
   // Saved folders are rows of the same menu: the first few show, the rest wait behind "More…".
   const bookmarkRows: MoreRow[] = bookmarkReady ? bookmarks.map((b) => ({ key: `bookmark:${b}`, label: b || "Workspace root", icon: "folder", selected: b === path, onSelect: () => void loadFolder(b) })) : [];
-  const folderActions = <><IconButton icon="plus" label="New file" onClick={() => openFolderName("create")} /><MoreMenu label="More" menuLabel="Folder actions" groups={[folderRows, bookmarkRows.slice(0, 6)]} extra={bookmarkRows.slice(6)} /></>;
+  const sortRows: MoreRow[] = SORT_CHOICES.map((by) => ({ key: `sort:${by}`, label: `Sort by ${by}`, selected: sortBy === by, onSelect: () => chooseSort(by) }));
+  const trashRows: MoreRow[] = [{ key: "trash", label: "Open Trash", icon: "trash", onSelect: openTrash }];
+  // What is done to the open folder itself waits behind "More…", ahead of the bookmarks that did not fit.
+  const itemBusy = savingFile || renamingFile.current || itemPending;
+  const folderItemRows: MoreRow[] = path ? [
+    { key: "duplicate-folder", label: "Duplicate folder", icon: "copy", disabled: itemBusy, onSelect: () => duplicateItem(path) },
+    { key: "copy-folder", label: "Copy folder to…", icon: "copy", disabled: itemBusy, onSelect: () => openPicker("Copy", path) },
+    { key: "move-folder", label: "Move folder to…", icon: "move", disabled: itemBusy, onSelect: () => openPicker("Move", path) },
+    { key: "trash-folder", label: "Move folder to Trash", icon: "trash", disabled: itemBusy, onSelect: () => trashItem(path) },
+  ] : [];
+  const folderActions = <><IconButton icon="plus" label="New file" onClick={() => openFolderName("create")} /><MoreMenu label="More" menuLabel="Folder actions" groups={[folderRows, sortRows, trashRows, bookmarkRows.slice(0, BOOKMARKS_SHOWN)]} extra={[...folderItemRows, ...bookmarkRows.slice(BOOKMARKS_SHOWN)]} /></>;
   const crumbs = <>{path && <IconButton icon="left" label="Go to parent folder" onClick={(e) => {
     // The button goes away at the workspace root; keep focus on the bar instead of dropping it to the page.
     const button = e.currentTarget as HTMLElement;
@@ -1601,6 +1752,12 @@ export function App() {
         <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="left" label="Back to files" onClick={() => backToFiles("list")} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? "file" : "reader"} size={14}/></span><strong>{selection ? basename(selection) : "Preview"}</strong>{selection && <span class="preview-path">{selection}</span>}{selection && <IconSwapButton key={pathCopyPreview} icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile || renamingFile.current || !!pendingNav} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}</>}{selection && <MoreMenu label={`More for ${basename(selection)}`} menuLabel="File actions" groups={[[
           { key: "rename-file", label: "Rename file", icon: "edit", disabled: savingFile || renamingFile.current, onSelect: renameFile },
           { key: "create-checkpoint", label: "Create checkpoint", icon: "history", disabled: checkpointCreating, onSelect: () => void createCheckpoint() },
+        ], [
+          { key: "duplicate-file", label: "Duplicate", icon: "copy", disabled: itemBusy, onSelect: () => duplicateItem(selection) },
+          { key: "copy-file", label: "Copy to…", icon: "copy", disabled: itemBusy, onSelect: () => openPicker("Copy", selection) },
+          { key: "move-file", label: "Move to…", icon: "move", disabled: itemBusy, onSelect: () => openPicker("Move", selection) },
+        ], [
+          { key: "trash-file", label: "Move to Trash", icon: "trash", disabled: itemBusy, onSelect: () => trashItem(selection) },
         ]]} />}</div>
         {!checkpointOpen && restoreNotice}
         {edit && saveError && (failCard ? <div class="files-save-fail" data-failure={failCard.kind}>
@@ -1666,6 +1823,8 @@ export function App() {
         <pre>{diffShown}</pre>
       </section>}
     </Sheet>}
+    {trashOpen && <TrashSheet onClose={() => setTrashOpen(false)} onRestored={refreshShownFolder} />}
+    {picker && <FolderPicker verb={picker.verb} target={picker.target} start={parent(picker.target)} pending={itemPending} error={pickerError} onPick={pickFolder} onClose={() => setPicker(null)} />}
     {dryRun && <BarDryRunView run={dryRun} />}
     {restoreTarget && <Dialog title="Restore this checkpoint?" sub={restoreTarget.review.currentHash === null
       ? `${restoreTarget.checkpoint.path} is missing. Restoring will recreate it from this checkpoint.`

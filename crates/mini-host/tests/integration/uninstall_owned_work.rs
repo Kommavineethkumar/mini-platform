@@ -1124,7 +1124,9 @@ async fn assert_card_expired(base: &str, shell: &str, waiting: tokio::task::Join
 async fn stop_disable_and_uninstall_expire_the_apps_pending_cards() {
     let dir = tempfile::tempdir().unwrap();
     let (host, base, shell) = start_host(dir.path()).await;
-    let pkg = asker_pkg(&dir.path().join("pkgs"));
+    let pkgs = dir.path().join("pkgs");
+    std::fs::create_dir_all(&pkgs).unwrap();
+    let pkg = asker_pkg(&pkgs);
     let (st, r) = call("POST", format!("{base}/api/v1/apps/install"), shell.clone(), json!({ "source": { "kind": "file", "path": pkg }, "scope": {"kind": "user"} })).await;
     assert_eq!(st, 200, "{r}");
     if r["status"] == "review" {

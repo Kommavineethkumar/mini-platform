@@ -77,7 +77,6 @@ async fn management_requires_user_and_never_returns_or_persists_token() {
 #[cfg(unix)]
 #[tokio::test]
 async fn gateway_pairs_serves_ui_and_api_and_blocks_local_bootstrap() {
-    use std::os::unix::fs::PermissionsExt;
     let (dir, state) = host();
     state.set_port(7410);
     let app_dir = dir.path().join("app");
@@ -92,8 +91,7 @@ async fn gateway_pairs_serves_ui_and_api_and_blocks_local_bootstrap() {
     std::fs::write(app_dir.join("chunk.js"), "export const ready=true;").unwrap();
     crate::apps::dev_link(&state, &app_dir).unwrap();
     let binary = dir.path().join("fake-cloudflared");
-    std::fs::write(&binary,"#!/bin/sh\necho '{\"message\":\"https://test.trycloudflare.com\"}' >&2\necho '{\"message\":\"Registered tunnel connection\",\"connIndex\":0}' >&2\nexec sleep 60\n").unwrap();
-    std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
+    crate::test_exec::write_executable(&binary,"#!/bin/sh\necho '{\"message\":\"https://test.trycloudflare.com\"}' >&2\necho '{\"message\":\"Registered tunnel connection\",\"connIndex\":0}' >&2\nexec sleep 60\n");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let tunnel = TunnelManager::start(TunnelConfig {

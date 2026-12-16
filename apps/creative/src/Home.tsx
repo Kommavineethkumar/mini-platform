@@ -387,7 +387,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, back, backT
       {error ? <ErrorNote error={error} />
         : notice ? <Banner class="creative-notice" tone="danger" role="alert" onDismiss={() => setNotice(null)}>{notice}</Banner>
         : undoOffer && !rs.readOnly ? <UndoNotice text={undoOffer.text} onUndo={undoForget} onDismiss={dropUndo} hold={holdUndo} />
-        : refused ? <Banner class="creative-notice" tone="danger" role="alert">The session you were sent to could not be opened: its link is not one Creative understands.</Banner>
+        : refused ? <Banner class="creative-notice" tone="danger" role="alert">The session you were sent to could not be opened: its link is not one Creative understands. Ask for a new link.</Banner>
         : null}
 
       {room && (rs.readOnly ? (
@@ -404,7 +404,8 @@ export function Home({ room, state: rs, error, now, onOpen, refused, back, backT
           </Button>
           {failed && <p id={failedId} class="start-failed" role="alert"><Icon name="warn" size={14} />
             <span class="start-failed-words">Could not start. Try again.{failedWhy && <> <span class="start-failed-why">{failedWhy}</span></>}</span></p>}
-          <KindChoice value={kind} onChange={chooseKind} back={() => titleInput()?.focus()} />
+          {/* An empty list already offers each kind as a start card below, so the form shows only the title then. */}
+          {!empty && <KindChoice value={kind} onChange={chooseKind} back={() => titleInput()?.focus()} />}
         </form>
       ))}
 
@@ -431,14 +432,15 @@ export function Home({ room, state: rs, error, now, onOpen, refused, back, backT
         <Empty
           icon="zap"
           title="No sessions yet"
-          sub={rs.readOnly ? "Choose Join in Mini on a live event in the Schedule." : "Choose a kind below to start one now, or give it a title above."}
+          sub={rs.readOnly ? "Choose Join in Mini on a live event in the Schedule." : "Choose a kind below to start one. To name it, type a title above first."}
           action={rs.readOnly ? undefined : (
             <ul class="kinds-guide" aria-label="Kinds of session">
-              {/* One press starts a session of that kind with a plain default title, through the same path as the form. */}
+              {/* One press starts a session of that kind, through the same path as the form: with the title typed above,
+                  else a plain default one. */}
               {KINDS.map((k) => (
                 <li key={k} class={`kind-guide ${k}`}>
                   <button type="button" class="kind-start" data-kind={k} disabled={busy} aria-label={`Start ${KIND_LABEL[k]}`}
-                    aria-describedby={`kind-start-hint-${k}`} onClick={() => void start(defaultTitle(k, Date.now()), k, false)}>
+                    aria-describedby={`kind-start-hint-${k}`} onClick={() => { const typed = title.trim(); void start(typed || defaultTitle(k, Date.now()), k, typed !== ""); }}>
                     <span class="kind-chip"><Icon name={KIND_ICON[k]} size={12} />{KIND_LABEL[k]}</span>
                     <span id={`kind-start-hint-${k}`} class="kind-hint">{KIND_HINT[k]}</span>
                     <span class="kind-start-go" aria-hidden="true">Start<Icon name="right" size={12} /></span>

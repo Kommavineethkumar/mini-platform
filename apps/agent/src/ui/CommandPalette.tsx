@@ -1,5 +1,5 @@
 // The command palette (⌘K), the keyboard shortcuts sheet (⌘/) and the workspace's global shortcuts.
-import { chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
+import { chatFile, chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName, type ExportOutcome } from "./export";
 import { Icon, IconButton, Kbd, useFocusScope } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -68,9 +68,13 @@ const FILTERS: [ChatFilter, string][] = [["all", "all chats"], ["bots", "bots"],
 /** The open chat out of the app: onto the clipboard, or (with what each run did) into a `.md` file. */
 export async function exportChat(c: Controller, how: "copy" | "file"): Promise<void> {
   const conv = c.state.conv;
-  const r = how === "file"
-    ? downloadMarkdown(chatMarkdown(c.state, { steps: true }), exportFileName(conv?.title), "this chat")
-    : await copyMarkdown(chatMarkdown(c.state), "this chat");
+  let r: ExportOutcome;
+  if (how === "file") {
+    const file = await chatFile(c).catch(() => undefined);
+    // The chat it was asked for is the one it reports on: a switch made while its runs were read says nothing here.
+    if (c.state.conv?.id !== conv?.id) return;
+    r = downloadMarkdown(file?.markdown ?? "", file?.name ?? exportFileName(conv?.title), "this chat");
+  } else r = await copyMarkdown(chatMarkdown(c.state), "this chat");
   c.set(r.ok ? { info: r.message, error: undefined } : { error: r.message });
 }
 
@@ -137,6 +141,10 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     if (typeof c.toggleCheckpoints === "function") {
       out.push({ id: "chat.checkpoints", label: s.checkpointsOpen ? "Hide checkpoints" : "Rewind to a turn…", group: "This chat", icon: "flag", words: "checkpoints rewind undo turn restore files go back", run: () => c.toggleCheckpoints() });
       if (!s.session.running) out.push({ id: "chat.checkpoint.add", label: "Add a checkpoint", group: "This chat", icon: "flag", words: "checkpoint mark save point name rewind", run: () => c.addCheckpoint().then((r) => c.mini.ui.toast(r.ok ? `Checkpoint “${r.mark.label}” ${r.renamed ? "renamed" : "added"}` : r.error), (e: unknown) => c.mini.ui.toast(e instanceof Error ? e.message : String(e))) });
+    }
+    if (conv.lastRunId && typeof c.canRegenerate === "function" && c.canRegenerate(conv.lastRunId)) {
+      const runId = conv.lastRunId;
+      out.push({ id: "chat.regenerate", label: "Regenerate the last answer", group: "This chat", icon: "sync", words: "retry again redo new answer rerun another version", run: () => { if (sameChat()) return c.regenerateAnswer(runId); } });
     }
     out.push({ id: "chat.export.copy", label: "Copy this chat as Markdown", group: "This chat", icon: "copy", keys: "mod+shift+e", words: "export share", run: () => exportChat(c, "copy") });
     out.push({ id: "chat.export.file", label: "Save this chat as a Markdown file", group: "This chat", icon: "doc", words: "export download with steps", run: () => exportChat(c, "file") });

@@ -74,6 +74,8 @@ pub trait ExternalReviewTx {
     fn review_link_touch(&mut self, id: &str, at: i64) -> MiniResult<()>;
     /// A failed attempt: the mirror and the last successful update stay.
     fn review_link_failed(&mut self, id: &str, at: i64, error: &str) -> MiniResult<()>;
+    /// Removes the link and its mirror (both live in the one row). The task is not touched. `false` when there was none.
+    fn review_link_delete(&mut self, id: &str) -> MiniResult<bool>;
     /// Records a delivery id. `false` when the source already recorded it.
     fn review_delivery_record(&mut self, source: &str, delivery: &str, outcome: &str, at: i64) -> MiniResult<bool>;
     /// What a recorded delivery came to.

@@ -1,7 +1,9 @@
 // A removal that can be taken back for a few seconds: one quiet notice with Undo, never a confirm dialog.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
 import { Banner, Button } from "@mini/kit";
 import type { Room } from "./rooms";
+import { closeNotice } from "./slide";
 
 /** How long the latest removal can be taken back. */
 export const UNDO_MS = 6000;
@@ -71,9 +73,10 @@ export function useUndo<T>(room: Room<T> | null) {
 
 /** The notice itself: the words, an Undo button and a way to put it away. */
 export function UndoNotice({ text, onUndo, onDismiss, hold }: { text: string; onUndo: () => void; onDismiss: () => void; hold: (on: boolean) => void }) {
-  // In a slot that opens to the notice's height, so the screen below eases down to make room rather than jumping.
+  // In a slot that opens to the notice's height, so the screen below eases down to make room rather than jumping, and
+  // closes again as the notice fades when it is put away. A second removal only changes the words in place.
   return (
-    <div class="creative-undo-slot">
+    <NoticeSlot class="creative-undo-slot">
     <Banner class="creative-notice creative-undo" tone="info" toneLabel="" role="status" dismissLabel="Dismiss"
       onDismiss={onDismiss} action={<Button size="sm" onClick={onUndo}>Undo</Button>}
       attrs={{
@@ -82,6 +85,17 @@ export function UndoNotice({ text, onUndo, onDismiss, hold }: { text: string; on
       }}>
       {text}
     </Banner>
-    </div>
+    </NoticeSlot>
   );
+}
+
+/**
+ * A notice's place at the top of a screen. It opens to the notice's height as the notice settles in (styles.css), and
+ * when the notice goes, a still picture of it fades while the place closes (slide.ts closeNotice). The words are in the
+ * document from the first frame, so they are read out and found at once.
+ */
+export function NoticeSlot({ class: cls, children }: { class: string; children: ComponentChildren }) {
+  const at = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => () => { closeNotice(at.current); }, []);
+  return <div ref={at} class={`creative-notice-slot ${cls}`}>{children}</div>;
 }

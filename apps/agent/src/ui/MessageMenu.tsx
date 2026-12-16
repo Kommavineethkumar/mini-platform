@@ -1,5 +1,6 @@
 // AGT-23 · The ⋯ menu on a message or an answer: Copy (on a message; an answer has its copy icon always in view, so the menu
-// does not offer it twice), Save to Notes, and Fork from here behind a small card that says what the new chat keeps.
+// does not offer it twice), Save to Notes, Regenerate (the chat's last answer only; the answer it replaces is kept as a
+// version of the turn), and Fork from here behind a small card that says what the new chat keeps.
 // Forking is the local copy it always was (core/branch.ts `forkConversation`): nothing is sent and the agent does not run.
 // There is no Delete: the Agent cannot take one message out of a chat (a branch or a fork keeps every turn).
 import { Button, Icon, IconButton } from "@mini/kit";
@@ -80,6 +81,11 @@ export interface MessageMenuProps {
    * it selected when the menu opened), citing this chat. Left out for a message, and while the answer is still being written.
    */
   notes?: { id: string; title: string };
+  /**
+   * Offered on the chat's last answer while the chat is idle: ask the same message again (same attachments, same model).
+   * The answer it replaces is kept as another version of the turn, so nothing is asked first.
+   */
+  onRegenerate?: () => void;
 }
 
 type MessageOverlay = { anchor: HTMLElement; kind: "menu" | "fork"; picked?: string };
@@ -87,7 +93,7 @@ type MessageOverlay = { anchor: HTMLElement; kind: "menu" | "fork"; picked?: str
 let latestMenuCopy = 0;
 
 /** The ⋯ button and its menu. Opening it changes nothing; only the card's Fork does, and that only copies. */
-export function MessageMenu({ c, itemId, text, what, forkBlocked, notes }: MessageMenuProps) {
+export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, onRegenerate }: MessageMenuProps) {
   const [open, paintOpen] = useState<MessageOverlay | null>(null);
   const currentOpen = useRef<MessageOverlay | null>(null);
   const setOpen = (next: MessageOverlay | null) => { currentOpen.current = next; paintOpen(next); };
@@ -158,6 +164,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes }: Messa
                 <button type="button" role="menuitem" class="mrow" onClick={toNotes}>
                   <span class="l"><Icon name="note" size={13} />{SAVE_TO_NOTES_LABEL}</span>
                   {open.picked ? <span class="s">The part you selected, or all of it</span> : null}
+                </button>
+              )}
+              {onRegenerate && (
+                <button type="button" role="menuitem" class="mrow" onClick={() => { close(); onRegenerate(); }}>
+                  <span class="l"><Icon name="sync" size={13} />Regenerate</span>
+                  <span class="s">Ask again for a new answer. This one is kept.</span>
                 </button>
               )}
               <button type="button" role="menuitem" class="mrow" disabled={!!forkBlocked} title={forkBlocked} onClick={() => setOpen({ anchor: open.anchor, kind: "fork" })}>

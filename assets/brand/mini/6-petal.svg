@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Mini, layer 6</title>
+<defs>
+  <linearGradient id="mini-petal-6" gradientUnits="userSpaceOnUse" x1="3.6" y1="27.2" x2="32.2" y2="33.9">
+    <stop offset="0" stop-color="#FFE489"/>
+    <stop offset="1" stop-color="#FC9E3D"/>
+  </linearGradient>
+</defs>
+<circle cx="18.1" cy="24" r="14" fill="url(#mini-petal-6)"/>
+</svg>

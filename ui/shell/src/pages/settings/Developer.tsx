@@ -37,7 +37,7 @@ export function DeveloperMode(props: { toast: PageProps["toast"] }) {
     props.toast("Developer mode is off.");
   };
   return (
-    <SettingGroup id="developer-mode-group" title="Developer mode" sub="Inspect Element for web pages and for Mini's own app views">
+    <SettingGroup id="developer-mode-group">
       <Setting id="developer-mode" title="Developer mode" sub={info ? statusLine(info) : "Loading…"} lock={info && !info.allowed ? { who: activeOrgName(contexts.value) } : undefined}
         help={<div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
           <div><b style={{ fontWeight: "var(--fw-semibold)" }}>What it turns on</b></div>
@@ -128,7 +128,7 @@ export function Developer(props: PageProps) {
     <>
       <SectionHead title="Developer" sub="Build, link and publish your own apps" />
       <DeveloperMode toast={props.toast} />
-      <SettingGroup id="install-group" title="Install from file">
+      <SettingGroup id="install-group">
         <Setting id="install-file" title="Install from file" sub="A .minipkg you built: drop it, choose it or type its path." help="Mini shows what it is and the permissions it asks for before it installs." />
         {picked
           ? <div style={{ padding: "0 0 var(--sp-35)" }}><PackagePreviewCard preview={picked.preview} onInstall={installPicked} onCancel={() => setPicked(undefined)} /></div>
@@ -140,7 +140,7 @@ export function Developer(props: PageProps) {
         </div>
         <ErrorNote error={inspect.error} />
       </SettingGroup>
-      <SettingGroup id="link-group" title="Link a dev app">
+      <SettingGroup id="link-group">
         <Setting id="link-dev-app" title="Link a dev app" sub="Point Mini at an app folder." help={<>It shows a Dev pill and a reload log. To reload on every save, run <span class="mono">mini app dev</span> inside the folder (start one with <span class="mono">mini app new my-app</span>).</>} />
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "0 0 var(--sp-35)" }}>
           <div style={{ flex: 1 }}><Field value={dir} onInput={(v) => { setDir(v); setDirErr(undefined); }} placeholder="~/projects/my-app" mono error={dirErr} onEnter={doLink} /></div>

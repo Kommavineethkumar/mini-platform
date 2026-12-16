@@ -43,6 +43,7 @@ An app is a folder with three things:
 | Make your actions good for agents | [Actions and agents](actions-and-agents.md) |
 | Appear in the sidebar, the top band, the Dashboard | [Integrating with Mini](integrating.md) |
 | Make it feel native | [UI guidelines](ui-guidelines.md) |
+| Test your worker without starting Mini | [The test host](test-host.md) |
 | Ship it | [Packaging and publishing](publishing.md) |
 | Know what a person is trusting you with | [Security model](security.md) |
 

@@ -842,7 +842,12 @@ async fn package_files(s: &S, id: &str, selector: &str) -> Option<PackageFiles> 
     Some(entry)
 }
 
-const HTML_PRELOAD_LINK: &str = "</shared/v1/kit.css>; rel=preload; as=style";
+/// The `Link` header of an app's page: the shared kit stylesheet, then the kit's primary font, which that stylesheet's
+/// `@font-face` asks for only once it has been fetched and parsed. The font is preloaded the way the shell's page does
+/// (`as=font`, `crossorigin`, so the preload is the request the `@font-face` makes from the sandboxed frame; the font is
+/// served with CORS `*` and the app CSP's `font-src` names [`SHARED_FONTS`]).
+const HTML_PRELOAD_LINK: &str =
+    "</shared/v1/kit.css>; rel=preload; as=style, </shared/v1/fonts/GoogleSans-Variable-Latin.woff2>; rel=preload; as=font; type=\"font/woff2\"; crossorigin";
 
 pub(crate) async fn gzip_maybe_offload(bytes: Bytes) -> Option<Bytes> {
     if bytes.len() >= 16 * 1024 {
@@ -1323,6 +1328,10 @@ mod tests {
         assert!(stamp_kit_link(&[0xff]).is_none());
         assert!(HTML_PRELOAD_LINK.starts_with(&format!("<{SHARED_KIT_CSS}>;")));
         assert_eq!(kit.preload, HTML_PRELOAD_LINK.replace(&format!("<{SHARED_KIT_CSS}>"), &format!("<{versioned}>")));
+        // The preloaded font is one the host serves, at the address the stylesheet's @font-face asks for.
+        let font = HTML_PRELOAD_LINK.split(", ").nth(1).and_then(|l| l.strip_prefix('<')).and_then(|l| l.split('>').next()).unwrap();
+        assert!(shared_font_bytes(font.strip_prefix(SHARED_FONTS).unwrap()).is_some(), "{font}");
+        assert!(std::str::from_utf8(&kit.plain).unwrap().contains(&format!("url(\"{font}\")")), "{font}");
     }
 
     /// The shell's page names the versioned stylesheet on every route, and its validator is of the bytes sent: a

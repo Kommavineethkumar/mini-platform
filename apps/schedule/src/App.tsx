@@ -11,13 +11,17 @@ import { EventDialog, type EventDialogProps, type QueuedEditCheck, type SavedTim
 import { openLinksAsGroup } from "./openLinks";
 import type { CollabScope } from "@mini/types";
 import { River } from "./RiverView";
+import { ImportDialog } from "./ImportDialog";
+import { MonthGrid } from "./MonthGrid";
+import { downloadText, eventsSaid } from "./calendarFile";
+import { ICS_LIMITS, ICS_MIME, parseIcs, planImport, toIcs, type IcsRead, type ImportPlan } from "./ics";
 import { WeekGrid } from "./WeekGrid";
 import { usePortfolioWeek, type PortfolioWeekScope } from "./portfolioWeek";
 import { draftOf, newDraft, type Draft, type Visibility } from "./form";
 import { APPS_PATH, joinInMini } from "./live";
 import {
-  KIND_ICON, KIND_LABEL, MINUTE, PRIVATE_ROOM, SCHEDULE_ROOM, addDays, clock, dayKey, daysBetween, eventProblem, expandEvents, ignoresDayChange, rangeLabel,
-  repeatSaid, shiftSeries, skipDay, startOfDay, statusOf, upNext, validEvent, weekDays,
+  KIND_ICON, KIND_LABEL, MINUTE, PRIVATE_ROOM, SCHEDULE_ROOM, addDays, addMonths, clock, dayKey, daysBetween, eventProblem, expandEvents, ignoresDayChange, rangeLabel,
+  monthWeeks, repeatSaid, shiftSeries, skipDay, startOfDay, startOfMonth, statusOf, upNext, validEvent, weekDays,
   type Occurrence, type Person, type ScheduleEvent, type Span, type Stored, type WeekStart,
 } from "./model";
 import {
@@ -30,18 +34,20 @@ import { remindersOn } from "./reminders";
 import { CHANGED, bindJoiner, joinOccurrence, pickJoinable, type JoinAnswer } from "./joinAction";
 
 type Room = CollabRoom<ScheduleEvent, never>;
-type View = "week" | "day" | "agenda" | "river";
+type View = "week" | "day" | "month" | "agenda" | "river";
 /** An edit names the stored event (and the room it is in) and the day that was opened, since a series has many. */
 type NewEvent = { mode: "new"; id: string; draft: Draft };
 type TimingReview = { id: string; scope: string; occurrence?: Span };
+/** A calendar file that was read and is waiting for a yes: the room it would be written to is the one it was planned against. */
+type ImportReview = { fileName: string; read: IcsRead; plan: ImportPlan; target: Room; private: boolean };
 type Open = NewEvent | { mode: "edit"; reviewed: Stored; day: string; seq: number; timing?: TimingReview };
 
 const eventFingerprint = (event: ScheduleEvent): string =>
   JSON.stringify(event, (_key, value) => value && typeof value === "object" && !Array.isArray(value)
     ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
 
-const VIEWS: { value: View; label: string }[] = [{ value: "week", label: "Week" }, { value: "day", label: "Day" }, { value: "agenda", label: "Agenda" }];
-/** With the River lab on, a fourth view shows one day as a river. */
+const VIEWS: { value: View; label: string }[] = [{ value: "week", label: "Week" }, { value: "day", label: "Day" }, { value: "month", label: "Month" }, { value: "agenda", label: "Agenda" }];
+/** With the River lab on, one more view shows one day as a river. */
 const RIVER_VIEWS: { value: View; label: string }[] = [...VIEWS, { value: "river", label: "River" }];
 /** A block just planned in the River, kept so it can be taken back: the room it is in and the version that was written. */
 type Planned = { id: string; taskId: string | undefined; day: number; private: boolean; seq: number; title: string; when: string };
@@ -190,6 +196,8 @@ export function App() {
     if (view === "agenda") searchRegion.current?.querySelector("input")?.focus();
   }, [view]);
   const [open, setOpen] = useState<Open | null>(null);
+  const [importReview, setImportReview] = useState<ImportReview | null>(null);
+  const filePicker = useRef<HTMLInputElement>(null);
   const createAttempts = useRef(new WeakMap<NewEvent, Room>());
   const [hour12] = useState(localeHour12);
   const [weekStart] = useState(localeWeekStart);
@@ -268,6 +276,7 @@ export function App() {
       setPrivateRoom(null);
       setGathered(null);
       setOpen(null);
+      setImportReview(null);
       setPlanned(null);
       setOpenFailure(null);
       setPrivateRecovery(null);
@@ -499,7 +508,8 @@ export function App() {
   }, [rs.entries, rs.readOnly, ps.entries, ps.readOnly]);
   const q = query.trim().toLowerCase();
   const oneDay = view === "day" || view === "river";
-  const days = useMemo(() => (oneDay ? [startOfDay(anchor)] : weekDays(anchor, weekStart)), [anchor, oneDay, weekStart]);
+  const weeks = useMemo(() => (view === "month" ? monthWeeks(anchor, weekStart) : []), [anchor, view, weekStart]);
+  const days = useMemo(() => (oneDay ? [startOfDay(anchor)] : view === "month" ? weeks.flat() : weekDays(anchor, weekStart)), [anchor, oneDay, view, weeks, weekStart]);
   const firstDay = days[0];
   if (firstDay === undefined) throw new Error("The schedule has no days to show.");
   const portfolioWeekStart = view === "week" && room && ownsOverlayRoom() && room.scope.kind !== "personal" &&
@@ -566,8 +576,14 @@ export function App() {
   // A shared schedule this role cannot change still lets the person keep their own events beside it.
   const canCreate = !rs.readOnly || (privateRoom !== null && !ps.readOnly);
   const defaultVisibility: Visibility = rs.readOnly && privateRoom ? "me" : "everyone";
-  const newEventDay = days.includes(todayStart) ? todayStart : startOfDay(anchor);
-  const step = oneDay ? 1 : 7;
+  // The month's grid also holds days of the months either side: "this period" is the month, not the grid.
+  const showsToday = view === "month" ? startOfMonth(anchor) === startOfMonth(now) : days.includes(todayStart);
+  const newEventDay = showsToday ? todayStart : startOfDay(anchor);
+  const period = oneDay ? "day" : view === "month" ? "month" : "week";
+  const stepBy = (direction: 1 | -1) => {
+    portfolio.close();
+    setAnchor((current) => (view === "month" ? addMonths(current, direction) : addDays(startOfDay(current), direction * (oneDay ? 1 : 7))));
+  };
   const viewingRoom = open?.mode === "edit" ? roomFor(open.reviewed.private) : null;
   // The SDK temporarily hides a row while deletion awaits its reply. Keep the reviewed dialog to show any refusal.
   const editing = open?.mode === "edit" && viewingRoom && viewingRoom.capabilities?.canRead !== false
@@ -928,10 +944,55 @@ export function App() {
     setView(next);
   };
 
-  // The header's More menu: the other apps' dates to show, a retry for Tasks due, and the shared portfolio milestones.
-  // It is drawn only when at least one of those applies here.
+  // The header's More menu: the other apps' dates to show, a retry for Tasks due, the shared portfolio milestones, and
+  // calendar files (export, import). It is drawn only when at least one of those applies here.
   const unavailableShown = offered.filter((s) => shownSources[s] && gathered?.state[s] === "unavailable");
-  const hasMore = offered.length > 0 || portfolio.applies;
+  // Calendar files. Export is everything this person sees here; import only ever adds, and never to where others see it:
+  // in a shared schedule the events become Only me events, in a personal one they join the schedule (already theirs alone).
+  const importTo: "private" | "own" | null = privateRoom !== null ? (ps.readOnly ? null : "private") : scope.kind === "personal" && !rs.readOnly ? "own" : null;
+  const canExport = stored.length > 0;
+  const exportEvents = () => {
+    setNotice(null); setInfo(null);
+    const name = `schedule-${dayKey(Date.now())}.ics`;
+    const text = toIcs(stored.map((s) => ({ id: s.id, value: s.value })), { now: Date.now() });
+    if (!downloadText(name, text, ICS_MIME)) { setNotice("Schedule could not save a file here."); return; }
+    const mine = scope.kind !== "personal" && stored.some((s) => s.private);
+    setInfo(`Exported ${eventsSaid(stored.length)} to ${name}.${mine ? " The file includes your Only me events." : ""}`);
+  };
+  const readCalendarFile = async (file: File) => {
+    setNotice(null); setInfo(null);
+    const target = importTo ? roomFor(importTo === "private") : null;
+    if (!importTo || !target) { setNotice("Events cannot be imported here right now."); return; }
+    // The size is checked before the file is read at all.
+    if (file.size > ICS_LIMITS.bytes) { setNotice(`This file is too large to import. The limit is ${ICS_LIMITS.bytes / (1024 * 1024)} MB.`); return; }
+    let text: string;
+    try { text = await file.text(); } catch { setNotice("The file could not be read."); return; }
+    if (roomFor(importTo === "private") !== target) return;
+    const read = parseIcs(text, { host: me });
+    if ("problem" in read) { setNotice(read.problem); return; }
+    setImportReview({ fileName: file.name.slice(0, 120), read, target, private: importTo === "private", plan: planImport(read.events, (id) => target.get(id)?.value) });
+  };
+  const runImport = async (review: ImportReview) => {
+    const total = review.plan.add.length;
+    let failure: unknown;
+    if (roomFor(review.private) !== review.target) failure = new Error("This schedule changed. Choose the file again.");
+    else {
+      // Create only (`ifSeq: 0`): an event that appeared here since the file was read is not overwritten.
+      try { await review.target.batch(review.plan.add.map((e) => ({ op: "set" as const, id: e.id, value: e.value, ifSeq: 0 }))); }
+      catch (e) { failure = e; }
+    }
+    if (roomFor(review.private) !== review.target) return;
+    // What is in the schedule now is what was imported, whatever the reply said.
+    const done = review.plan.add.filter((e) => review.target.get(e.id) !== undefined).length;
+    setImportReview(null);
+    if (failure !== undefined || done < total) {
+      setNotice(`${done} of ${eventsSaid(total)} ${done === 1 ? "was" : "were"} imported. ${failure !== undefined ? `The rest could not be saved: ${explain(failure)}` : "The rest could not be saved."}`);
+      return;
+    }
+    const left = review.read.skipped.length + review.plan.same + review.plan.changed.length;
+    setInfo(`Imported ${eventsSaid(done)}${review.private ? " as Only me events" : ""}.${left > 0 ? ` ${left} in the file ${left === 1 ? "was" : "were"} left out.` : ""}`);
+  };
+  const hasMore = offered.length > 0 || portfolio.applies || canExport || importTo !== null;
   const moreRow = (run: () => void) => {
     setMoreAt(null);
     run();
@@ -969,11 +1030,11 @@ export function App() {
     <main class="schedule-app">
       <header class="bar">
         <div class="group">
-          <IconButton icon="left" label={oneDay ? "Previous day" : "Previous week"} onClick={() => { portfolio.close(); setAnchor(current => addDays(startOfDay(current), -step)); }} />
-          <IconButton icon="right" label={oneDay ? "Next day" : "Next week"} onClick={() => { portfolio.close(); setAnchor(current => addDays(startOfDay(current), step)); }} />
-          {!days.includes(startOfDay(now)) && <Button size="sm" onClick={() => { portfolio.close(); setAnchor(startOfDay(now)); }}>Today</Button>}
+          <IconButton icon="left" label={`Previous ${period}`} onClick={() => stepBy(-1)} />
+          <IconButton icon="right" label={`Next ${period}`} onClick={() => stepBy(1)} />
+          {!showsToday && <Button size="sm" onClick={() => { portfolio.close(); setAnchor(startOfDay(now)); }}>Today</Button>}
         </div>
-        <h1 class="range" aria-live="polite">{rangeTitle(days)}</h1>
+        <h1 class="range" aria-live="polite">{view === "month" ? new Date(anchor).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : rangeTitle(days)}</h1>
         <span class="grow" />
         {/* River needs the full timeline to show actual free time, so typing a search there shows the results in Agenda. */}
         <div ref={searchRegion}><Field ariaLabel="Search events" value={query} placeholder="Search" icon="search" width={170} onInput={(value) => {
@@ -1012,8 +1073,16 @@ export function App() {
             {offered.length > 0 && <MenuSep />}
             <MenuItem icon="flag" check={portfolio.open} onClick={() => moreRow(portfolio.toggle)}>Shared portfolio milestones</MenuItem>
           </>}
+          {(canExport || importTo !== null) && <>
+            {(offered.length > 0 || portfolio.applies) && <MenuSep />}
+            {canExport && <MenuItem icon="download" onClick={() => moreRow(exportEvents)}>Export to a calendar file</MenuItem>}
+            {importTo !== null && <MenuItem icon="upload" onClick={() => moreRow(() => filePicker.current?.click())}>Import a calendar file</MenuItem>}
+          </>}
         </Popover>
       )}
+
+      {importTo !== null && <input ref={filePicker} class="sr-only" type="file" accept=".ics,text/calendar" aria-label="Calendar file to import" tabIndex={-1}
+        onChange={(e) => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (file) void readCalendarFile(file); }} />}
 
       {portfolio.controls}
 
@@ -1118,6 +1187,22 @@ export function App() {
             </div>
           ))}
         </section>
+      ) : view === "month" ? (
+        <>
+          {stored.length === 0 && <p class="hint">{!canCreate ? "Nothing is planned here yet." : "Nothing is planned here yet. Choose New event to add the first one."}</p>}
+          {stored.length > 0 && q && shown.length === 0 && overlays.length === 0 && <p class="hint">No event this month matches “{query.trim()}”.</p>}
+          <MonthGrid
+            weeks={weeks}
+            month={anchor}
+            entries={shown}
+            overlays={overlays}
+            now={now}
+            hour12={hour12}
+            onOpen={openOccurrence}
+            onOpenItem={openItem}
+            onOpenDay={(day) => { setAnchor(day); chooseView("day"); }}
+          />
+        </>
       ) : (
         <>
           {stored.length === 0 && <p class="hint">{!canCreate ? "Nothing is planned here yet." : "Nothing is planned here yet. Drag on a day to add the first event."}</p>}
@@ -1147,6 +1232,10 @@ export function App() {
         </>
       )}
 
+      {importReview && (
+        <ImportDialog fileName={importReview.fileName} read={importReview.read} plan={importReview.plan} onlyMe={importReview.private}
+          onImport={() => runImport(importReview)} onClose={() => setImportReview(null)} />
+      )}
       {open?.mode === "new" && (
         <EventDialog
           key={open.id}

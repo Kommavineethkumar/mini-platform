@@ -34,7 +34,7 @@ import { estimateTokens, shouldCompact } from "../core/compact";
 import { RunSlots, remoteSteers, type RemoteCommand } from "../core/control";
 import { createGoal } from "../core/goal";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
-import { MAIN_BRANCH_ID, branchFromItem, forkConversation, switchBranch } from "../core/branch";
+import { MAIN_BRANCH_ID, MAX_BRANCHES, branchForRegenerate, branchFromItem, forkConversation, switchBranch } from "../core/branch";
 import { type BranchCompare, type CompareChoice, compareChoices, loadBranchCompare } from "./run/compare";
 import { noteFileChange, rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
 import { tellTakeBack, toldSteps, type TellTakeBack } from "../core/replay-tell";
@@ -4009,6 +4009,71 @@ export class Controller {
    * the page, file or terminal text). Nothing is taken out when the cut cannot be found safely.
    */
   async editAndResend(itemId: string, newText: string, opts: { withoutAttachments?: boolean } = {}): Promise<boolean> {
+    return this.resendFrom(itemId, newText, opts);
+  }
+
+  /**
+   * Regenerate the chat's last answer: the message before it is sent again as it was, with what it carried and the
+   * model that answered it, on a new branch. The earlier answer stays in the chat as another version of that turn (the
+   * arrows beside the message step between them), the way a branch or a fork keeps every turn. The branch and the new
+   * message are saved in one write (`resendFrom`), so a refusal leaves the chat as it was.
+   */
+  async regenerateAnswer(runId: string): Promise<boolean> {
+    const run = this.state.runs[runId] ?? (await this.loadRun(runId));
+    const conv = this.state.conv;
+    if (!conv || !run || run.conversationId !== conv.id) return false;
+    const at = conv.items.findIndex((i) => i.kind === "run" && i.runId === runId);
+    const user = at > 0 ? conv.items[at - 1] : undefined;
+    if (at < 0) return false;
+    if (at !== conv.items.length - 1 || user?.kind !== "user") {
+      this.set({ error: "Only the latest answer can be regenerated. Use “Fork from here” to try an earlier one again." });
+      return false;
+    }
+    // A bot's turn is its journal's, and mail and board work answer someone else: those are sent again, not versioned.
+    if (conv.bot || conv.mailOf || conv.workOf) {
+      this.set({ error: "A bot's answers cannot be regenerated. Send the message again instead." });
+      return false;
+    }
+    const why = this.turnBlocked(conv.id);
+    if (why) { this.set({ error: why }); return false; }
+    // Worked out on a copy: the chat in view changes only when the new turn is saved.
+    const next = structuredClone(conv);
+    const branched = branchForRegenerate(next, user.id);
+    if (!branched.ok) {
+      this.set({ error: BRANCH_REASONS[branched.reason] ?? "This answer cannot be regenerated." });
+      return false;
+    }
+    const model = run.model && this.state.models.some((m) => m.id === run.model && (!run.provider || m.provider === run.provider))
+      ? { model: run.model, ...(run.provider ? { provider: run.provider } : {}) } : undefined;
+    const sent = await this.resendFrom(user.id, user.text, {}, {
+      prefix: { ...(next.branches ? { branches: next.branches } : {}), ...(next.activeBranchId ? { activeBranchId: next.activeBranchId } : {}) },
+      ...(model ? { model } : {}),
+    });
+    if (sent && this.state.conv?.id === conv.id) {
+      this.set({ info: [
+        "The earlier answer is kept. Use the arrows beside your message to go back to it.",
+        ...(run.model && !model ? ["The model that wrote it is no longer available, so this one comes from the model chosen now."] : []),
+        ...(branched.dropped ? [`A chat keeps ${MAX_BRANCHES} versions, so the oldest one was let go.`] : []),
+      ].join(" ") });
+    }
+    return sent;
+  }
+
+  /** Whether the answer of run `runId` can be regenerated now: it is the open chat's last item, finished, and the chat is idle. */
+  canRegenerate(runId: string): boolean {
+    const conv = this.state.conv;
+    const last = conv?.items[conv.items.length - 1];
+    const before = conv?.items[conv.items.length - 2];
+    if (!conv || last?.kind !== "run" || last.runId !== runId || before?.kind !== "user") return false;
+    if (conv.bot || conv.mailOf || conv.workOf || this.state.runs[runId]?.status !== "done") return false;
+    return !this.turnBlocked(conv.id);
+  }
+
+  /**
+   * The rest of `editAndResend`. `keep` (Regenerate) adds the branch that keeps the replaced turn to the same write, and
+   * names the model the new turn runs on.
+   */
+  private async resendFrom(itemId: string, newText: string, opts: { withoutAttachments?: boolean }, keep?: { prefix: Pick<Conversation, "branches" | "activeBranchId">; model?: { provider?: string; model: string } }): Promise<boolean> {
     const conv = this.state.conv;
     const text = newText.trim();
     if (!conv || !text) return false;
@@ -4074,8 +4139,13 @@ export class Controller {
         return false;
       }
     }
+    if (keep?.model && !template?.template.model) {
+      options.provider = keep.model.provider;
+      options.model = keep.model.model;
+      options.contextWindow = windowFor(this.state.models, keep.model.provider, keep.model.model);
+    }
     return target.startReviewedEdit(turnText, attachments, {
-      conversationId: conv.id, transcript: reviewed, prefix: first.rewind.patch, stillHere: () => !left(),
+      conversationId: conv.id, transcript: reviewed, prefix: { ...first.rewind.patch, ...keep?.prefix }, stillHere: () => !left(),
     }, options);
   }
 

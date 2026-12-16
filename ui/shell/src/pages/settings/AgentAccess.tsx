@@ -59,13 +59,13 @@ export function AgentAccess(props: PageProps) {
       <SettingGroup id="rules" title="Rules" sub="The patterns behind the list above, checked before every action. Your organisation's rules win and are locked.">
         <Setting id="add-rule" title="Add rule" sub="Always allow, ask or deny a kind of action."
           help={<>The first matching rule wins. Use * as a wildcard, like <span class="mono">terminal.*</span>.</>}
-          control={<Button size="sm" icon="plus" onClick={() => setEditing({ draft: emptyDraft() })}>Add rule</Button>} />
+          control={<Button icon="plus" onClick={() => setEditing({ draft: emptyDraft() })}>Add rule</Button>} />
         <div style={{ padding: "var(--sp-1) 0 var(--sp-35)" }}>
           {rules.error && !rules.data ? <ErrorState error={rules.error} cause={rules.cause} onRetry={rules.reload} title="Mini cannot load the rules" safe="Your rules were not changed, and they still apply." />
             : rules.loading && !rules.data ? <Loading rows={3} />
             : (
               <Table<Rule> rows={list}
-                empty={<Empty icon="shield" title="No rules yet" sub="Without rules the agent follows its default mode. Add a rule to always allow, ask or deny a kind of action." action={<Button onClick={() => setEditing({ draft: emptyDraft() })}>Add rule</Button>} />}
+                empty={<Empty icon="shield" title="No rules yet" sub="Without rules the agent follows its default mode. Add a rule to always allow, ask or deny a kind of action." />}
                 columns={[
                   { key: "a", title: "Action", render: (r) => <span class="mono" style={{ fontSize: "var(--fs-sm)" }}>{r.actionPattern}</span> },
                   { key: "who", title: "Who", render: (r) => ACTOR_KINDS.find((a) => a.value === r.actorKind)?.label.replace("The built-in agent", "Agent") ?? r.actorKind },

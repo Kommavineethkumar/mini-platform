@@ -24,6 +24,7 @@ const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("b
   .find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === name);
 const click = (el: Element | null | undefined) => act(() => { (el as HTMLElement).click(); });
 const text = () => root.textContent ?? "";
+const reactions = () => [...document.querySelectorAll<HTMLElement>('[role="menu"][aria-label="Reactions"] [role="menuitem"]')];
 
 const T0 = 1_700_000_000_000;
 const MIN = 60_000;
@@ -155,12 +156,68 @@ describe("LiveBar", () => {
     expect(s.session.raiseHand).toHaveBeenLastCalledWith(false);
 
     for (const kind of Object.keys(LIVE_REACTION_MARKS) as (keyof typeof LIVE_REACTION_MARKS)[]) {
-      click(button(LIVE_REACTION_MARKS[kind].label));
+      click(button("React"));
+      click(reactions().find((i) => i.textContent?.endsWith(LIVE_REACTION_MARKS[kind].label)));
       expect(s.session.react).toHaveBeenLastCalledWith(kind);
+      expect(reactions()).toEqual([]);
     }
     expect(button("Timer")).toBeUndefined();
     expect(button("End")).toBeUndefined();
     expect(root.querySelector('[aria-label="Host controls"]')).toBeNull();
+  });
+
+  it("stays inside the Simple First budget: a guest sees two controls, a host four", () => {
+    const controls = () => [...root.querySelectorAll<HTMLButtonElement>(".live-bar button")].map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim());
+    const guest = fake(snap());
+    mount(<LiveBar session={guest.session} now={T0} />);
+    expect(controls()).toEqual(["Raise hand", "React"]);
+    const host = fake(hosting());
+    mount(<LiveBar session={host.session} now={T0} />);
+    expect(controls()).toEqual(["Raise hand", "React", "Timer", "End"]);
+  });
+
+  it("keeps the five reactions in a menu, each by its name, and wears the last one sent", () => {
+    const s = fake(snap());
+    mount(<LiveBar session={s.session} now={T0} />);
+    const open = button("React")!;
+    expect(open.getAttribute("aria-haspopup")).toBe("menu");
+    expect(open.getAttribute("aria-expanded")).toBe("false");
+    expect(open.textContent).toContain(LIVE_REACTION_MARKS.agree.glyph);
+    click(open);
+    expect(open.getAttribute("aria-expanded")).toBe("true");
+    expect(document.querySelector('[role="menu"]')!.getAttribute("aria-label")).toBe("Reactions");
+    // The picture is decoration: a screen reader hears the name alone.
+    const spoken = (el: HTMLElement) => { const c = el.cloneNode(true) as HTMLElement; for (const h of c.querySelectorAll('[aria-hidden="true"]')) h.remove(); return c.textContent; };
+    const names = reactions().map(spoken);
+    expect(names).toEqual(Object.values(LIVE_REACTION_MARKS).map((m) => m.label));
+    for (const item of reactions()) expect(item.querySelector('[aria-hidden="true"]')!.textContent).toMatch(/ $/u);
+    click(reactions().find((i) => i.textContent?.endsWith("Love")));
+    expect(s.session.react).toHaveBeenLastCalledWith("love");
+    expect(button("React")!.textContent).toContain(LIVE_REACTION_MARKS.love.glyph);
+    expect(button("React")!.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("opens the reactions from the keyboard and gives focus back to React on Escape", () => {
+    const s = fake(snap());
+    mount(<LiveBar session={s.session} now={T0} />);
+    const open = button("React")!;
+    act(() => { open.focus(); open.click(); });
+    expect(document.activeElement).toBe(reactions()[0]);
+    act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(reactions()[1]);
+    act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(reactions()).toEqual([]);
+    expect(document.activeElement).toBe(button("React"));
+    expect(s.session.react).not.toHaveBeenCalled();
+  });
+
+  it("closes the reactions when the session ends", () => {
+    const s = fake(snap());
+    mount(<LiveBar session={s.session} now={T0} />);
+    click(button("React"));
+    expect(reactions()).toHaveLength(5);
+    s.publish(snap({ state: { ...running, endedAt: T0 + MIN }, phase: "ended" }));
+    expect(reactions()).toEqual([]);
   });
 
   it("counts raised hands in words, and opens the people list when the app has one", () => {

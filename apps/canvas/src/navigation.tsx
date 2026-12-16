@@ -468,8 +468,9 @@ export function useNavigation(host: NavigationHost): Navigation {
     return () => { ro?.disconnect(); window.removeEventListener("resize", measure); };
   }, [presenting]);
   // The view glides from slide to slide (instant with reduced motion); a key pressed on the way sets off from where the
-  // picture is. A press on the stage is Next, so it does not cut the glide short.
-  useEffect(() => { if (presenting && shown && before.current) frameOn([shown], 24, Infinity, SLIDE_GLIDE, presentClear(live.current.stage())); }, [presenting, shown, boxKey, stageSize, slideTick]);
+  // picture is. A press on the stage is Next, so it does not cut the glide short. A layout effect: the glide starts in
+  // the same task as the key (PresentMode reports the slide the same way), not after the next paint.
+  useLayoutEffect(() => { if (presenting && shown && before.current) frameOn([shown], 24, Infinity, SLIDE_GLIDE, presentClear(live.current.stage())); }, [presenting, shown, boxKey, stageSize, slideTick]);
 
   // Following ends when the presenter stops or leaves: their presence no longer carries a presentation.
   const leaveRef = useRef(leave);

@@ -57,10 +57,37 @@ const ADDED_RULES: readonly string[] = [
   `@media (forced-colors: active){:root{${LOOK_VARIABLES.filter((n) => !n.endsWith("-r")).map((n) => `--c-${n}: initial !important;`).join("")}}}`,
   // The selected table row under forced colours: the --sel background is dropped, so a system-colour outline marks it (no hook).
   "@media (forced-colors:active){.tbl tr.sel td{outline:2px solid Highlight;outline-offset:-2px}}",
+  // Layered app icons (iconStack.tsx): the tokens in rules of their own, the stack and its layers, the hover, press and
+  // open moves, the one-piece forms for an icon without layers, and the reduced forms.
+  ":root, .mini{--icon-edge: rgb(18 22 38 / 0.26);--icon-fall: rgb(18 22 38 / 0.24);}",
+  ".dark, .mini.dark{--icon-edge: rgb(0 0 0 / 0.55);--icon-fall: rgb(0 0 0 / 0.5);}",
+  ":root{--t-icon-open: 420ms;--t-icon-blink: 260ms;}",
+  ".mini-icon-stack{position: relative;display: block;flex: none;transition: transform var(--t-move) var(--ease-pop);--icon-lift: 6%;--icon-lean: 5%;--icon-grow: .07;}",
+  ".mini-icon-layer{position: absolute;inset: 0;width: 100%;height: 100%;display: block;pointer-events: none;user-select: none;-webkit-user-drag: none;--d: calc(var(--i) / max(var(--n) - 1, 4));transition: transform var(--t-move) var(--ease-pop);transition-delay: calc(var(--i) * var(--t-stagger));will-change: transform;}",
+  ".mini-icon-stack.is-live > .mini-app-icon{visibility: hidden;}",
+  ".mini-icon-stack.is-lifted{transform: scale(1.04);}",
+  ".mini-icon-stack.is-lifted > .mini-icon-layer{transform: translate(calc(var(--lean-x, 0) * var(--d) * var(--icon-lean)), calc(var(--lean-y, 0) * var(--d) * var(--icon-lean) - var(--d) * var(--icon-lift))) scale(calc(1 + var(--d) * var(--icon-grow)));}",
+  ".mini-icon-stack.is-pressed{transform: scale(var(--press-scale));transition-duration: var(--t-press);}",
+  ".mini-icon-stack.is-pressed > .mini-icon-layer{transform: translateY(calc(var(--d) * 2%)) scale(calc(1 - var(--d) * .04));transition-duration: var(--t-press);transition-delay: 0ms;}",
+  ".mini-icon-stack.is-opening > .mini-icon-layer{animation: mini-icon-open var(--t-icon-open) var(--ease-pop) both;animation-delay: calc(var(--i) * var(--t-stagger));}",
+  "@keyframes mini-icon-open{0%{transform: translateY(calc(var(--d) * 3%)) scale(calc(.9 - var(--d) * .04));}}",
+  "@keyframes mini-icon-open{50%{transform: translateY(calc(var(--d) * -11%)) scale(calc(1.03 + var(--d) * .1));}}",
+  "@keyframes mini-icon-open{100%{transform: none;}}",
+  ":is(button, a, [data-icon-host]):is(:hover, :focus-visible) .mini-icon-stack.is-lively{transform: scale(1.04);}",
+  ":is(button, a, [data-icon-host]):active .mini-icon-stack.is-lively{transform: scale(var(--press-scale));transition-duration: var(--t-press);}",
+  ".mini-icon-stack.is-lively.is-opening{animation: mini-icon-pop var(--t-icon-open) var(--ease-pop) both;}",
+  "@keyframes mini-icon-pop{0%{transform: scale(.9);}}",
+  "@keyframes mini-icon-pop{50%{transform: scale(1.06);}}",
+  "@keyframes mini-icon-pop{100%{transform: none;}}",
+  ":is(button, a, [data-icon-host]):is(:hover, :focus-visible) .mini-icon-stack.is-still > .mini-app-icon{filter: brightness(1.08);}",
+  ':root[data-motion="reduced"] :is(.mini-icon-stack, .mini-icon-layer){transition: none;animation: none;}',
+  '@media (prefers-reduced-motion: reduce){:root:not([data-motion="full"]) :is(.mini-icon-stack, .mini-icon-layer){transition: none;animation: none;}}',
   // Below a 2x screen the light text box ring is a whole pixel one step lighter: a half-pixel ring can lose an edge in WebKit.
   "@media (max-resolution: 1.99dppx){.inp{box-shadow:0 0 0 1px var(--hair2),inset 0 1px 1px rgba(0,0,0,.03)}}",
   // The light button rings the same way, as token values: a whole pixel about a third lighter below a 2x screen.
   "@media (max-resolution: 1.99dppx){:root, .mini{--pill-shadow:0 0 0 1px rgba(0,0,0,.12),0 1px 1.5px rgba(0,0,0,.07),inset 0 1px 0 var(--highlight);--hover-shadow:0 0 0 1px rgba(0,0,0,.11),0 2px 6px rgba(0,0,0,.07),inset 0 1px 0 var(--highlight);--ns-pill-shadow:0 0 0 1px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.04),inset 0 1px 0 rgba(255,255,255,.8)}}",
+  // The setup card's step buttons share one width, so a short label lines up with the rest.
+  ".mk-setup-item > .btn{flex: none;min-width: 48px;}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

@@ -130,7 +130,7 @@ impl Fixture {
         self.release.send(method).unwrap();
     }
     async fn create(&self, url: &str) -> (String, Option<String>) {
-        self.cr.create(&self.browser.launch,"app",&Context::default(),Store::Personal,"pane-1",url,(400,300),1.0,false,82).await.unwrap()
+        self.cr.create(&self.browser.launch,"app",&Context::default(),Store::Personal,"pane-1",url,(400,300),1.0,false,82,false).await.unwrap()
     }
     async fn lifecycle(&self, op: &str, id: &str, instance: Option<&str>) -> MiniResult<Value> {
         let mut args=json!({"id":id,"bounds":{"x":0,"y":0,"w":640,"h":480}});
@@ -235,7 +235,7 @@ async fn adoption_fences_scoped_and_unscoped_lifecycle_calls() {
     let (mixed_id, _) = host_with_native
         .engines
         .chromium
-        .create(&f.browser.launch, "app", &Context::default(), Store::Personal, "pane-1", "about:blank", (400, 300), 1.0, false, 82)
+        .create(&f.browser.launch, "app", &Context::default(), Store::Personal, "pane-1", "about:blank", (400, 300), 1.0, false, 82, false)
         .await
         .unwrap();
     host_with_native.engines.chromium.adopt(&mixed_id, "app", "pane-2", None).await.unwrap();
@@ -1666,7 +1666,7 @@ async fn an_idle_stop_while_a_page_is_opening_refuses_the_page_instead_of_strand
     f.held.lock().unwrap().push("Target.attachToTarget");
     let (cr, launch) = (f.cr.clone(), f.browser.launch.clone());
     let create = tokio::spawn(async move {
-        cr.create(&launch, "app", &Context::default(), Store::Personal, "pane-1", "about:blank", (400, 300), 1.0, false, 82).await
+        cr.create(&launch, "app", &Context::default(), Store::Personal, "pane-1", "about:blank", (400, 300), 1.0, false, 82, false).await
     });
     let deadline = Instant::now() + Duration::from_secs(5);
     while !f.commands.lock().unwrap().iter().any(|c| c["method"] == "Target.attachToTarget") {
@@ -2000,7 +2000,7 @@ async fn real_chromium_resize_and_scroll_scenarios_stream_binary_frames_without_
         root: dir.path().join("engine"),
     };
     let (id, nav_err) = cr
-        .create(&launch, "app", &Context::default(), Store::Personal, "pane-1", "about:blank", (800, 600), 2.0, true, 82)
+        .create(&launch, "app", &Context::default(), Store::Personal, "pane-1", "about:blank", (800, 600), 2.0, true, 82, false)
         .await
         .unwrap();
     assert!(nav_err.is_none());
@@ -2149,4 +2149,222 @@ async fn clear_data_starts_no_browser_for_a_store_it_never_held() {
     assert!(!cr.clear_data(&launch, Store::Agent, &plan).await.unwrap());
     assert!(!cr.clear_data(&launch, Store::Private, &plan).await.unwrap());
     assert!(cr.browsers.lock().unwrap().is_empty());
+}
+
+// ---------------------------------------------------------------- downloads that wait for the app (CR F3-4)
+
+fn browser_ev(method: &str, params: Value) -> CdpEvent {
+    CdpEvent{received_at:Instant::now(),method:method.into(),session_id:None,params,raw_frame:None}
+}
+
+fn will_begin(guid: &str) -> CdpEvent {
+    browser_ev("Browser.downloadWillBegin",json!({"frameId":"main","guid":guid,"url":"https://files.example/report.pdf","suggestedFilename":"report.pdf"}))
+}
+
+fn progress(guid: &str, state: &str) -> CdpEvent {
+    browser_ev("Browser.downloadProgress",json!({"guid":guid,"state":state,"receivedBytes":4,"totalBytes":4}))
+}
+
+/// The `download` events sent since `events` was subscribed.
+fn download_events(events: &mut tokio::sync::broadcast::Receiver<Arc<Event>>) -> Vec<Value> {
+    let mut seen=Vec::new();
+    while let Ok(ev)=events.try_recv() { if ev.payload["event"]=="download" { seen.push(Value::Object(ev.payload.clone())); } }
+    seen
+}
+
+impl Fixture {
+    async fn create_holding(&self) -> String {
+        self.cr.create(&self.browser.launch,"app",&Context::default(),Store::Personal,"pane-1","about:blank",(400,300),1.0,false,82,true).await.unwrap().0
+    }
+    async fn route(&self, actor: Actor, app: &str, op: &str, args: Value) -> MiniResult<Value> {
+        let call=CapCall{actor,app_id:Some(app.into()),context:Context::default(),op:op.into(),args,constraints:json!({}),env:self.host.env()};
+        match super::super::WebviewRouter(self.host.engines.clone()).call(call).await? {
+            CapOutput::Json(v)=>Ok(v), _=>panic!("expected JSON"),
+        }
+    }
+    async fn answer(&self, id: &str, guid: &str, allow: bool) -> MiniResult<Value> {
+        self.route(Actor::App{app_id:"app".into()},"app","answerDownload",json!({"id":id,"downloadId":guid,"allow":allow})).await
+    }
+    fn cancels(&self, guid: &str) -> usize {
+        self.commands.lock().unwrap().iter().filter(|c| c["method"]=="Browser.cancelDownload" && c["params"]["guid"]==guid).count()
+    }
+}
+
+#[tokio::test]
+async fn a_download_that_waits_keeps_its_temporary_name_until_it_is_allowed() {
+    let f=Fixture::new().await;
+    let id=f.create_holding().await;
+    let dir=f.browser.downloads_dir.clone();
+    let mut events=f.host.state.events.subscribe();
+    assert!(f.cr.download_event("test-engine",Store::Personal,&will_begin("g-1")));
+    let started=download_events(&mut events);
+    assert_eq!(started.len(),1);
+    assert_eq!((started[0]["state"].clone(),started[0]["held"].clone(),started[0]["awaitsAnswer"].clone()),(json!("started"),json!(false),json!(true)),"CDP cannot pause it, and says so");
+    assert_eq!(started[0]["downloadId"],"g-1");
+    // The transfer finishes before the app answers: no `completed`, and the file keeps the download's id for a name.
+    std::fs::write(dir.join("g-1"),"data").unwrap();
+    f.cr.download_event("test-engine",Store::Personal,&progress("g-1","completed"));
+    let finished=download_events(&mut events);
+    assert!(finished.iter().all(|e| e["state"]!="completed"),"{finished:?}");
+    assert!(!dir.join("report.pdf").exists());
+    f.answer(&id,"g-1",true).await.unwrap();
+    let landed=download_events(&mut events);
+    assert_eq!(landed.len(),1,"{landed:?}");
+    assert_eq!(landed[0]["state"],"completed");
+    assert_eq!(landed[0]["path"],json!(dir.join("report.pdf")));
+    assert_eq!(std::fs::read_to_string(dir.join("report.pdf")).unwrap(),"data");
+    assert!(landed[0].get("held").is_none() && landed[0].get("awaitsAnswer").is_none(),"only `started` says how it waits");
+    assert_eq!(f.cancels("g-1"),0);
+    // Answered once: a second answer finds nothing waiting.
+    assert_eq!(f.answer(&id,"g-1",true).await.unwrap_err().code,ErrorCode::NotFound);
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_allowed_download_still_running_finishes_as_usual() {
+    let f=Fixture::new().await;
+    let id=f.create_holding().await;
+    let dir=f.browser.downloads_dir.clone();
+    let mut events=f.host.state.events.subscribe();
+    f.cr.download_event("test-engine",Store::Personal,&will_begin("g-2"));
+    f.answer(&id,"g-2",true).await.unwrap();
+    std::fs::write(dir.join("g-2"),"data").unwrap();
+    f.cr.download_event("test-engine",Store::Personal,&progress("g-2","completed"));
+    let seen=download_events(&mut events);
+    assert_eq!(seen.last().unwrap()["state"],"completed","{seen:?}");
+    assert!(dir.join("report.pdf").exists());
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_denied_download_is_cancelled_and_leaves_no_file() {
+    let f=Fixture::new().await;
+    let id=f.create_holding().await;
+    let dir=f.browser.downloads_dir.clone();
+    let mut events=f.host.state.events.subscribe();
+    // Still running: the transfer is cancelled, and what it wrote goes when the engine reports the cancel.
+    f.cr.download_event("test-engine",Store::Personal,&will_begin("g-3"));
+    std::fs::write(dir.join("g-3"),"part").unwrap();
+    f.answer(&id,"g-3",false).await.unwrap();
+    assert_eq!(f.cancels("g-3"),1);
+    f.cr.download_event("test-engine",Store::Personal,&progress("g-3","inProgress"));
+    f.cr.download_event("test-engine",Store::Personal,&progress("g-3","canceled"));
+    let seen=download_events(&mut events);
+    let last=seen.last().unwrap();
+    assert_eq!((last["state"].clone(),last["denied"].clone()),(json!("failed"),json!(true)),"{seen:?}");
+    assert!(seen.iter().all(|e| e["state"]!="completed"));
+    assert!(!dir.join("g-3").exists() && !dir.join("report.pdf").exists());
+    // Finished before the denial: nothing to cancel, and the finished file is deleted.
+    f.cr.download_event("test-engine",Store::Personal,&will_begin("g-4"));
+    std::fs::write(dir.join("g-4"),"data").unwrap();
+    f.cr.download_event("test-engine",Store::Personal,&progress("g-4","completed"));
+    download_events(&mut events);
+    f.answer(&id,"g-4",false).await.unwrap();
+    let seen=download_events(&mut events);
+    assert_eq!(seen.len(),1,"{seen:?}");
+    assert_eq!((seen[0]["state"].clone(),seen[0]["denied"].clone()),(json!("failed"),json!(true)));
+    assert!(!dir.join("g-4").exists() && !dir.join("report.pdf").exists());
+    assert_eq!(f.cancels("g-4"),0);
+    // A denial that crosses the transfer's last bytes still lands nothing.
+    f.cr.download_event("test-engine",Store::Personal,&will_begin("g-5"));
+    std::fs::write(dir.join("g-5"),"data").unwrap();
+    f.answer(&id,"g-5",false).await.unwrap();
+    f.cr.download_event("test-engine",Store::Personal,&progress("g-5","completed"));
+    let seen=download_events(&mut events);
+    assert_eq!(seen.last().unwrap()["denied"],true,"{seen:?}");
+    assert!(!dir.join("g-5").exists() && !dir.join("report.pdf").exists());
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_download_with_no_answer_is_denied_never_allowed() {
+    let f=Fixture::new().await;
+    f.cr.set_download_wait(Duration::from_millis(30));
+    let id=f.create_holding().await;
+    let dir=f.browser.downloads_dir.clone();
+    let mut events=f.host.state.events.subscribe();
+    f.cr.download_event("test-engine",Store::Personal,&will_begin("g-6"));
+    std::fs::write(dir.join("g-6"),"data").unwrap();
+    f.cr.download_event("test-engine",Store::Personal,&progress("g-6","completed"));
+    let denied=tokio::time::timeout(Duration::from_secs(5),async {
+        loop {
+            if let Some(e)=download_events(&mut events).into_iter().find(|e| e["denied"]==true) { break e; }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.expect("the backstop denies it");
+    assert_eq!(denied["state"],"failed");
+    assert!(!dir.join("g-6").exists() && !dir.join("report.pdf").exists());
+    assert_eq!(f.answer(&id,"g-6",true).await.unwrap_err().code,ErrorCode::NotFound,"too late to allow");
+    // One still running when the time is up is cancelled.
+    f.cr.download_event("test-engine",Store::Personal,&will_begin("g-7"));
+    tokio::time::timeout(Duration::from_secs(5),async { while f.cancels("g-7")==0 { tokio::time::sleep(Duration::from_millis(10)).await; } }).await.expect("cancelled");
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_page_that_did_not_ask_downloads_as_before_and_has_nothing_to_answer() {
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let dir=f.browser.downloads_dir.clone();
+    let mut events=f.host.state.events.subscribe();
+    f.cr.download_event("test-engine",Store::Personal,&will_begin("g-8"));
+    let started=download_events(&mut events);
+    assert!(started[0].get("held").is_none() && started[0].get("awaitsAnswer").is_none(),"{started:?}");
+    assert_eq!(f.answer(&id,"g-8",false).await.unwrap_err().code,ErrorCode::NotFound);
+    std::fs::write(dir.join("g-8"),"data").unwrap();
+    f.cr.download_event("test-engine",Store::Personal,&progress("g-8","completed"));
+    assert_eq!(download_events(&mut events)[0]["state"],"completed");
+    assert!(dir.join("report.pdf").exists());
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_cancel_of_a_waiting_download_is_a_denial() {
+    let f=Fixture::new().await;
+    let id=f.create_holding().await;
+    let dir=f.browser.downloads_dir.clone();
+    let mut events=f.host.state.events.subscribe();
+    f.cr.download_event("test-engine",Store::Personal,&will_begin("g-9"));
+    std::fs::write(dir.join("g-9"),"data").unwrap();
+    f.cr.download_event("test-engine",Store::Personal,&progress("g-9","completed"));
+    assert_eq!(f.route(Actor::App{app_id:"app".into()},"app","cancelDownload",json!({"id":id,"downloadId":"g-9"})).await.unwrap(),json!({"ok":true}));
+    assert!(download_events(&mut events).iter().any(|e| e["denied"]==true));
+    assert!(!dir.join("g-9").exists() && !dir.join("report.pdf").exists());
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn only_the_page_owner_answers_its_downloads() {
+    let f=Fixture::new().await;
+    let id=f.create_holding().await;
+    f.cr.download_event("test-engine",Store::Personal,&will_begin("g-10"));
+    let args=json!({"id":id,"downloadId":"g-10","allow":true});
+    let agent=Actor::Agent{run_id:"run_1".into(),app_id:"app".into()};
+    let e=f.route(agent,"app","answerDownload",args.clone()).await.unwrap_err();
+    assert_eq!((e.code,e.detail.as_ref().and_then(|d| d["reason"].as_str())),(ErrorCode::Forbidden,Some("agent")));
+    let mcp=Actor::External{agent_id:"x".into(),name:"x".into()};
+    assert_eq!(f.route(mcp,"app","answerDownload",args.clone()).await.unwrap_err().code,ErrorCode::Forbidden);
+    assert!(f.route(Actor::App{app_id:"other".into()},"other","answerDownload",args.clone()).await.is_err(),"another app's page");
+    for bad in [json!({"id":id,"downloadId":"g-10"}),json!({"id":id,"downloadId":"../g","allow":true}),json!({"id":id,"allow":false})] {
+        assert_eq!(f.route(Actor::App{app_id:"app".into()},"app","answerDownload",bad.clone()).await.unwrap_err().code,ErrorCode::InvalidInput,"{bad}");
+    }
+    // None of the refusals answered it: it still waits, and its owner's answer goes through.
+    assert_eq!(f.cancels("g-10"),0);
+    f.answer(&id,"g-10",false).await.unwrap();
+    assert_eq!(f.cancels("g-10"),1);
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_engine_that_cannot_hold_says_so() {
+    let f=Fixture::new().await;
+    // A page of the built-in engine (this host has no desktop) and a CEF page: both refuse in the contract's own words.
+    for id in ["wv_native_1","cef_1"] {
+        let e=f.route(Actor::App{app_id:"app".into()},"app","answerDownload",json!({"id":id,"downloadId":"d1","allow":false})).await.unwrap_err();
+        assert_eq!(e.code,ErrorCode::UnsupportedRole,"{id}");
+        assert_eq!(e.detail.as_ref().and_then(|d| d["code"].as_str()),Some("unsupported"),"{id}");
+    }
+    // `holdDownloads` must be a boolean wherever the page opens.
+    let bad=json!({"url":"about:blank","bounds":{"x":0,"y":0,"w":10,"h":10},"viewInstance":"pane-1","holdDownloads":"yes"});
+    assert_eq!(f.route(Actor::App{app_id:"app".into()},"app","create",bad).await.unwrap_err().code,ErrorCode::InvalidInput);
 }

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Browser</title>
+<g>
+<defs>
+  <linearGradient id="browser-body-1" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#47CFFF"/>
+    <stop offset="0.53" stop-color="#78CCFC"/>
+    <stop offset="1" stop-color="#22A2EC"/>
+  </linearGradient>
+</defs>
+<circle cx="32" cy="32" r="28" fill="url(#browser-body-1)"/>
+</g>
+<g>
+<path d="M5 32H59M32 6Q5 32 32 58Q59 32 32 6Z" fill="none" stroke="#1D6C9A" stroke-linecap="round" stroke-linejoin="round" stroke-width="5"/>
+</g>
+</svg>

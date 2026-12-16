@@ -101,6 +101,48 @@ export function accountStatus(status: string): { label: string; kind: "ok" | "wa
   }
 }
 
+// ---------------------------------------------------------------- sign out everywhere else
+// `POST /me/sessions/revoke-others` on the account's portal (docs/PORTAL_API.md § Auth and me). Changing the password is
+// further down (`validatePasswordChange`), through the host's own endpoint.
+
+/** The account Mini signs in to by itself (`PERSONAL_ACCOUNT_ID`, crates/mini-store): its password is Mini's, kept in the vault. */
+const PERSONAL_ACCOUNT_ID = "acct_personal";
+
+/** Whether the person can end this account's other sessions from here: signed in, and not Mini's own account. */
+export const canChangeSessions = (a: { id: string; status?: string }): boolean =>
+  a.id !== PERSONAL_ACCOUNT_ID && a.status !== "signed_out" && a.status !== "pending_approval";
+
+const places = (n: number): string => `${n} other ${n === 1 ? "place" : "places"}`;
+
+/** Toast after signing out everywhere else; `n` is how many sessions the portal ended. */
+export const signedOutElsewhereText = (n: number | undefined): string =>
+  typeof n !== "number" ? "Signed out everywhere else." : n === 0 ? "You were not signed in anywhere else." : `Signed out in ${places(n)}.`;
+
+interface Refusal { code?: unknown; message?: unknown; detail?: unknown }
+const refusalOf = (e: unknown): Refusal | undefined => (e && typeof e === "object" && typeof (e as Refusal).code === "string" ? (e as Refusal) : undefined);
+const detailOf = (r: Refusal): { code?: unknown; retryAfterSec?: unknown; retryAfterMs?: unknown } => (r.detail && typeof r.detail === "object" ? r.detail : {});
+function waitText(r: Refusal): string {
+  const d = detailOf(r);
+  const secs = typeof d.retryAfterSec === "number" ? d.retryAfterSec : typeof d.retryAfterMs === "number" ? Math.ceil(d.retryAfterMs / 1000) : 0;
+  if (secs <= 0) return "Wait a little";
+  const mins = Math.ceil(secs / 60);
+  return secs < 60 ? `Wait ${secs} ${secs === 1 ? "second" : "seconds"}` : `Wait ${mins} ${mins === 1 ? "minute" : "minutes"}`;
+}
+
+/** Why "Sign out everywhere else" did not go through. */
+export function signOutElsewhereError(e: unknown): string {
+  const r = refusalOf(e);
+  if (!r || r.code === "upstream_error" || r.code === "timeout" || r.code === "internal")
+    return "Mini could not reach the portal, so it cannot tell whether the other places were signed out. Try again.";
+  if (detailOf(r).code === "device_pending") return "This computer is waiting for approval by an administrator. Nothing was changed.";
+  switch (r.code) {
+    case "rate_limited": return `Too many attempts. ${waitText(r)}, then try again. Nothing was changed.`;
+    case "unauthenticated": return "This computer is signed out of the portal. Nothing was changed. Sign in to the portal again, then try again.";
+    case "not_found": return "This portal cannot sign out other places from here yet. Nothing was changed.";
+    default: return `${typeof r.message === "string" && r.message ? r.message : "The portal refused."} Nothing was changed.`;
+  }
+}
+
 // ---------------------------------------------------------------- the demo organisation (FLOWS.md SET-42)
 // `mini portal --seed-demo` builds the Acme demo org (crates/mini-portal/src/seed.rs) and prints its one-time passwords in the
 // terminal. Mini never starts it or reads those passwords: Settings › Accounts shows the command and opens the usual sign-in
@@ -115,6 +157,25 @@ export const DEMO_COMMAND = "mini portal --data ~/mini-demo-portal --listen 127.
 
 /** The sign-in form, filled in for the demo admin. The password is the one the terminal printed; it is never filled in. */
 export const demoConnectInitial = (): Partial<ConnectForm> => ({ mode: "signin", portal: DEMO_PORTAL_URL, email: DEMO_ADMIN_EMAIL, password: "" });
+
+/** The portal's new-password length rule (crates/mini-portal `hash_password`): 8 to 256 characters. */
+export const PASSWORD_MIN = 8;
+export const PASSWORD_MAX = 256;
+
+/** What is wrong with a change-password form before it is sent, per field; empty when it can be sent. */
+export function validatePasswordChange(f: { current: string; next: string; confirm: string }): Partial<Record<"current" | "next" | "confirm", string>> {
+  const errs: Partial<Record<"current" | "next" | "confirm", string>> = {};
+  if (!f.current) errs.current = "Enter your current password.";
+  if (f.next.length < PASSWORD_MIN) errs.next = `Use at least ${PASSWORD_MIN} characters.`;
+  else if (f.next.length > PASSWORD_MAX) errs.next = `Use at most ${PASSWORD_MAX} characters.`;
+  else if (f.current && f.next === f.current) errs.next = "Choose a password different from your current one.";
+  if (!errs.next && f.confirm !== f.next) errs.confirm = "The two new passwords do not match.";
+  return errs;
+}
+
+/** What the person reads after a change: other devices signed out, in plain words. */
+export const passwordChangedText = (revoked: number): string =>
+  revoked === 0 ? "Password changed." : `Password changed. Signed out ${revoked === 1 ? "1 other session" : `${revoked} other sessions`}.`;
 
 /** True when one of the accounts is already signed in to the demo portal (same origin, whatever was typed). */
 export const connectedToDemo = (accounts: readonly { portalUrl: string }[]): boolean =>

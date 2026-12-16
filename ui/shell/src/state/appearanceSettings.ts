@@ -97,6 +97,13 @@ export const APPEARANCE = {
     attr: "data-filter", platforms: null, prePaint: true, followsStorage: true,
     description: "A colour filter over all of Mini.",
   }),
+  // No attribute: the icons are drawn from the choice itself (state/iconPacks.ts), and the first frame draws none
+  // before the bundle has read the device's copy.
+  iconPack: setting({
+    key: "appearance.iconPack", ls: "mini.iconPack", values: ["jelly", "classic"], default: "jelly",
+    attr: null, platforms: null, prePaint: false, followsStorage: true,
+    description: "The icons Mini draws for apps: \"jelly\" is Mini's own set, \"classic\" is each app's own icon.",
+  }),
 };
 
 export type Accent = (typeof APPEARANCE.accent.values)[number];
@@ -108,6 +115,8 @@ export type WindowBackdrop = (typeof APPEARANCE.backdrop.values)[number];
 export type Contrast = (typeof APPEARANCE.contrast.values)[number];
 export type Targets = (typeof APPEARANCE.targets.values)[number];
 export type ColorFilter = (typeof APPEARANCE.colorFilter.values)[number];
+/** A named set of app icons (state/iconPacks.ts). */
+export type IconPack = (typeof APPEARANCE.iconPack.values)[number];
 
 /** Every record, in order. */
 export const APPEARANCE_SETTINGS = Object.values(APPEARANCE);

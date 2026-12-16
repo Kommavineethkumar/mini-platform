@@ -87,12 +87,15 @@ const BASE_OPS: &[&str] = &[
 ];
 /// Ops added by § 3.6.
 const ENGINE_OPS: &[&str] = &[
-    "adopt", "syncCookies", "setMuted", "setBlocked", "edit", "hitTest", "cancelDownload",
+    "adopt", "syncCookies", "setMuted", "setBlocked", "edit", "hitTest", "cancelDownload", "answerDownload",
     "frameAck", "input", "cookies.export", "cookies.import", "cookies.sync",
     // § 3.1.1
     "snapshot", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay", "watch", "origins", "anchor", "marks", "stored", "docCache",
     "setStorePolicy", "setAppearance", "clearStore", "clearStore.check", "preconnect",
     "setKeepAlive", "data.clear",
+    // Print: the downloadable Chromium engines save the page as a PDF (`chromium/print.rs`); the built-in engine opens the
+    // system print dialog (`crates/mini-desktop`, CR IDE3). An engine's row says `features.page.print` where it works.
+    "print",
 ];
 
 /// `setAppearance {scheme}`: the `prefers-color-scheme` pages in the downloadable engines report. `"system"` (None)
@@ -249,6 +252,28 @@ pub fn platform() -> &'static str {
 /// that the Browser keeps its fail-safe for an engine that cannot, and for a host older than this field.
 fn page_features() -> Value {
     json!({ "evalReturnsValues": true })
+}
+
+/// The `features.page` block of the built-in engine's row. `print` is `true` where `host.webview/print` opens the system
+/// print dialog over the page: the desktop serves the op (CR IDE3) and this is macOS. On Linux and Windows the desktop
+/// answers `unsupported` for now, so the row says nothing there and the Browser keeps its entry hidden.
+fn system_page_features(serves_print: bool) -> Value {
+    let mut page = page_features();
+    if serves_print && cfg!(target_os = "macos") {
+        page["print"] = json!(true);
+    }
+    page
+}
+
+/// The `features.page` block of a downloadable engine's row. `print` is `true` only for a Chromium the host drives over
+/// CDP, where `host.webview/print` saves the page as a PDF (`chromium/print.rs`, proven against a real Chrome by its own
+/// test). The built-in engine and CEF do not say `true`: the Browser shows "Save as PDF" only where a row does.
+fn pack_page_features(family: Option<&str>) -> Value {
+    let mut page = page_features();
+    if family == Some("chromium") {
+        page["print"] = json!(true);
+    }
+    page
 }
 
 /// What a person can use on a page of the CEF engine today: the `features.automation` flags of its engine row. A flag is
@@ -914,7 +939,7 @@ impl Engines {
             "version": null, "downloadBytes": 0, "diskBytes": 0,
             "available": self.system.is_some(),
             "reason": if self.system.is_some() { Value::Null } else { json!("This Mini has no window (mini serve), so it has no built-in engine.") },
-            "features": { "drm": drm, "page": page_features(), "automation": if self.system.is_some() {
+            "features": { "drm": drm, "page": system_page_features(self.system_has("print")), "automation": if self.system.is_some() {
                 // CONTRACT § 3.1.1: what the built-in engine of this platform really does (crates/mini-desktop/src/auto_*.rs).
                 // macOS: native input (NSEvent; scrolling falls back to the page script), prompts and the file panel are Mini's own
                 // WKUIDelegate / WKNavigationDelegate in front of wry's (auto_mac_ui.rs; compiled, not yet run on a Mac); its network
@@ -947,8 +972,10 @@ impl Engines {
                 "diskBytes": du_cached(&root), "offscreen": true,
                 "running": self.chromium.running(&app.id),
             });
+            let mut family: Option<String> = None;
             match spec {
                 Ok(spec) => {
+                    family = Some(spec.family.clone());
                     self.spec_fields(&mut e, &spec, app.enabled, local);
                     e["downloaded"] = json!(local || is_downloaded(&self.profile, &app.id, &spec));
                     // DRM comes from asking the browser itself (probed on its first start, kept per version).
@@ -966,7 +993,7 @@ impl Engines {
                     e["features"] = json!({});
                 }
             }
-            e["features"]["page"] = page_features();
+            e["features"]["page"] = pack_page_features(family.as_deref());
             out.push(e);
         }
         // EUX7: engine packs the bundled catalogue offers but this Mini has not installed, so a fresh profile can offer
@@ -984,7 +1011,7 @@ impl Engines {
             });
             self.spec_fields(&mut e, spec, true, local);
             e["features"]["drmProbed"] = json!(false);
-            e["features"]["page"] = page_features();
+            e["features"]["page"] = pack_page_features(Some(spec.family.as_str()));
             out.push(e);
         }
         if self.cef.enabled() {
@@ -2206,6 +2233,17 @@ impl WebviewRouter {
             return Err(MiniError::forbidden("Mini shows file dialogs itself; apps cannot call this."));
         }
         refuse_agent_pick(&call.actor, &op, &args)?;
+        // Whether a page's download goes ahead is the app's call for the person (the Browser applies the organization's
+        // rule), never an agent's (CONTRACT § 3.1.1). Checked before any engine sees the answer.
+        if op == mini_contract::webview_download::OP {
+            if call.actor.is_agentic() {
+                return Err(MiniError::forbidden("Only the app that opened the page answers its downloads; an agent cannot.").with_detail(json!({ "reason": "agent", "code": "forbidden" })));
+            }
+            mini_contract::webview_download::DownloadAnswer::parse(&args)?;
+        }
+        if op == "create" {
+            mini_contract::webview_download::hold_requested(&args)?;
+        }
         // Speculative DNS + TCP/TLS/QUIC preconnect on link/tab hover or URL typing (best-effort, zero error on fallback).
         if op == "preconnect" {
             let queued = args.get("url").and_then(Value::as_str).is_some_and(|u| eng.cef.preconnect(u));
@@ -2330,7 +2368,8 @@ impl WebviewRouter {
                 if let Some(p) = args.get("thirdPartyCookies").filter(|v| !v.is_null()) {
                     cr.set_store_policy(store, autoplan::parse_policy(p.as_str().unwrap_or(""))?).await;
                 }
-                let (id, navigation_error) = cr.create(&launch, &app, &call.context, store, vi, &url, size, scale, visible, quality).await?;
+                let hold = mini_contract::webview_download::hold_requested(&args)?;
+                let (id, navigation_error) = cr.create(&launch, &app, &call.context, store, vi, &url, size, scale, visible, quality, hold).await?;
                 let mut response = json!({ "id": id, "engine": launch.pack, "offscreen": true });
                 if let Some(error) = navigation_error {
                     response["loading"] = json!(false);
@@ -2475,6 +2514,10 @@ impl WebviewRouter {
                             result => result,
                         };
                     }
+                    // An engine that does not wait for an answer says so the way every engine refuses what it cannot do.
+                    if op == mini_contract::webview_download::OP && !eng.system_has(&op) {
+                        return Err(autoplan::err::unsupported("This page's engine does not hold downloads for an answer. Stop the download with cancelDownload instead."));
+                    }
                     if matches!(op.as_str(),"edit"|"setMuted"|"setBlocked"|"hitTest"|"cancelDownload") && !eng.system_has(&op) {
                         return Err(MiniError::new(ErrorCode::UnsupportedRole,format!("The native view handles {op} directly or does not support it.")));
                     }
@@ -2490,6 +2533,10 @@ impl WebviewRouter {
                     "edit" => cr.edit(&id,&app,acting_of(&call.actor,&args)?,&args).await?,
                     "hitTest" => cr.hit_test(&id,&app,chromium::coordinate(&args,"x")?,chromium::coordinate(&args,"y")?).await?,
                     "cancelDownload" => cr.cancel_download(&id,&app,arg_str(&args,"downloadId")?).await?,
+                    "answerDownload" => {
+                        let a = mini_contract::webview_download::DownloadAnswer::parse(&args)?;
+                        cr.answer_download(&id, &app, &a.download_id, a.allow).await?
+                    }
                     "navigate" => {
                         if cr.navigate(&id, &app, view_of(&args), &validate_nav_url(arg_str(&args, "url")?)?).await? {
                             json!({})
@@ -2556,6 +2603,7 @@ impl WebviewRouter {
                         json!({})
                     }
                     "capture" => cr.capture_area(&id, &app, &args).await?,
+                    "print" => cr.print_pdf(&id, &app).await?,
                     "snapshot" => cr.snapshot(&id, &app, &args).await?,
                     "frames" => cr.frames_op(&id, &app).await?,
                     "console" => cr.console_op(&id, &app, &args).await?,
@@ -2613,8 +2661,8 @@ impl Capability for WebviewRouter {
         match op {
             "navigate" | "eval" | "fillCredentials" => SideEffect::External,
             // Acting on a page, and answering what a page asks for, is acting on the outside world.
-            "edit" | "input" | "answerDialog" | "answerPermission" | "answerAuth" | "answerFileChooser" => SideEffect::External,
-            "syncCookies" | "adopt" | "setMuted" | "setBlocked" | "cancelDownload" | "cookies.import" | "cookies.sync" | "setStorePolicy" | "setAppearance" | "clearStore" | "data.clear" => SideEffect::Local,
+            "edit" | "input" | "answerDialog" | "answerPermission" | "answerAuth" | "answerFileChooser" | "answerDownload" => SideEffect::External,
+            "syncCookies" | "adopt" | "setMuted" | "setBlocked" | "cancelDownload" | "cookies.import" | "cookies.sync" | "setStorePolicy" | "setAppearance" | "clearStore" | "data.clear" | "print" => SideEffect::Local,
             _ => SideEffect::None,
         }
     }
@@ -2886,6 +2934,19 @@ mod tests {
     #[test]
     fn every_engine_says_its_scripts_return_values() {
         assert_eq!(page_features(), json!({ "evalReturnsValues": true }));
+    }
+
+    #[test]
+    fn only_a_downloadable_chromium_says_it_can_save_a_page_as_pdf() {
+        assert_eq!(pack_page_features(Some("chromium")), json!({ "evalReturnsValues": true, "print": true }));
+        // A pack of another family, or one whose engine block is not valid, says nothing about printing.
+        assert_eq!(pack_page_features(Some("webkit")), json!({ "evalReturnsValues": true }));
+        assert_eq!(pack_page_features(None), json!({ "evalReturnsValues": true }));
+        // The built-in engine's row says it prints only where the desktop serves the op and opens a dialog (macOS today).
+        assert!(system_page_features(false).get("print").is_none());
+        assert_eq!(system_page_features(true).get("print").is_some(), cfg!(target_os = "macos"));
+        assert_eq!(cef_features()["page"]["print"], json!(false));
+        assert!(ENGINE_OPS.contains(&"print"), "Browser can only call ops the engines advertise");
     }
 
     /// The ops a CEF page used to answer with a made-up success.

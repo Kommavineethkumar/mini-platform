@@ -23,13 +23,15 @@ export const modeInfo = (m: LayoutMode) => LAYOUT_MODES.find((x) => x.id === m)!
 export const layoutMode = signal<LayoutMode>("shell");
 export const isFocusedMode = (m: LayoutMode = layoutMode.value) => m !== "shell";
 
-interface AppLike { id: string; enabled?: boolean; manifest: { category?: string } }
+interface AppLike { id: string; enabled?: boolean; manifest: { category?: string; engine?: unknown; pack?: { type?: string } } }
 const tail = (id: string) => id.split(".").pop() ?? id;
 
 /** The installed, enabled app that is the surface of a focused mode; null for "shell" or when none is installed. */
 export function surfaceAppFor<A extends AppLike>(mode: LayoutMode, apps: readonly A[]): A | null {
   if (mode === "shell") return null;
-  const on = apps.filter((a) => a.enabled !== false);
+  // An engine pack (an `engine` block or `pack.type: "engine"`, like `dev.mini.engine.chromium`) shares the browser
+  // category but its own page only shows the engine's status, so it is never a surface.
+  const on = apps.filter((a) => a.enabled !== false && a.manifest.engine === undefined && a.manifest.pack?.type !== "engine");
   const want: Record<Exclude<LayoutMode, "shell">, (a: A) => boolean> = {
     browser: (a) => tail(a.id) === "browser" || a.manifest.category === "browser",
     harness: (a) => tail(a.id) === "agent" || a.manifest.category === "agent",

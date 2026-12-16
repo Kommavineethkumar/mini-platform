@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Terminal</title>
+<g>
+<defs>
+  <linearGradient id="terminal-body-1" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#B1FF4C"/>
+    <stop offset="0.53" stop-color="#CCFC78"/>
+    <stop offset="1" stop-color="#A2EC22"/>
+  </linearGradient>
+</defs>
+<path d="M10 11L31 32L10 53" fill="none" stroke="url(#terminal-body-1)" stroke-linecap="round" stroke-linejoin="round" stroke-width="11"/>
+</g>
+<g>
+<rect x="32" y="47" width="29" height="11" rx="5" fill="#6C9A1D"/>
+</g>
+</svg>

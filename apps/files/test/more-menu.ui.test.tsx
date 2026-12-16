@@ -110,14 +110,16 @@ it("bookmarks a folder from More and then lists it there as a place to go", asyn
   expect(menuItem("research")).not.toBeNull();
 });
 
-it("shows six bookmarks at once and folds the rest behind More… in the same menu", async () => {
+it("shows three bookmarks at once and folds the rest behind More… in the same menu", async () => {
   const saved = Array.from({ length: 8 }, (_, i) => `place-${i + 1}`);
   api.bookmarks.mockResolvedValueOnce({ bookmarks: saved });
   await mount();
   await vi.waitFor(() => expect(moreRow(root, "Open checkpoints")).not.toBeNull());
   await openMore(root);
-  expect(saved.slice(0, 6).every(name => menuItem(name))).toBe(true);
-  expect(menuItem("place-7")).toBeNull();
+  expect(saved.slice(0, 3).every(name => menuItem(name))).toBe(true);
+  expect(menuItem("place-4")).toBeNull();
+  // Simple first: with the sort and Trash rows, the menu still opens at about ten rows.
+  expect(document.querySelectorAll('[role="menu"] [role="menuitem"]').length).toBeLessThanOrEqual(10);
   await press(menuItem("More…"));
   expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
   const last = menuItem("place-8");

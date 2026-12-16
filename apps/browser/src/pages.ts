@@ -2744,6 +2744,24 @@ const agentDriven = (t: { agent: boolean; control?: string }) => t.agent && t.co
 /** Drop questions the engine has stopped waiting for. */
 export function sweepPrompts(now = Date.now()) { dropExpiredPrompts(now); }
 
+/** Downloads this view answered with `answerDownload` and that have not ended yet: their later events need no stop. */
+const heldDownloads = new Set<string>();
+const heldKey = (wvId: string, downloadId: string) => JSON.stringify([wvId, downloadId]);
+
+/**
+ * Answer a download the engine holds for us (CONTRACT § 3.1.1): no under the organization's `block`, yes otherwise. When the
+ * engine turns the answer down (`unsupported`, or the download is gone), a no falls back to stopping it the old way.
+ */
+function answerHeldDownload(wvId: string, downloadId: string, allow: boolean) {
+  const key = heldKey(wvId, downloadId);
+  if (heldDownloads.size >= 64) { const oldest = heldDownloads.values().next(); if (!oldest.done) heldDownloads.delete(oldest.value); }
+  heldDownloads.add(key);
+  void wv.answerDownload(wvId, downloadId, allow).catch(() => {
+    heldDownloads.delete(key);
+    if (!allow) void wv.cancelDownload(wvId, downloadId).catch(() => wv.stop(wvId).catch(() => {}));
+  });
+}
+
 function onEvent(e: WebviewEvent) {
   const tabId = wvToTab.get(e.id);
   if (!tabId) {
@@ -2832,11 +2850,21 @@ function onEvent(e: WebviewEvent) {
     case "download": {
       if (e.state === "failed" && e.downloadId && isCancellationEvent(e.id, e.downloadId)) break;
       const policy = downloadVerdict(orgPolicy.value, hostOf(e.url ?? ""));
+      // The engine waits for this answer before the file lands (CONTRACT § 3.1.1), so a blocked file is never saved. An
+      // engine that turns the answer down (an older host) gets today's stop below.
+      const heldId = e.state === "started" && e.awaitsAnswer === true ? e.downloadId : undefined;
+      const waits = !!heldId;
+      const answered = waits || (!!e.downloadId && heldDownloads.has(heldKey(e.id, e.downloadId)));
+      if (heldId) answerHeldDownload(e.id, heldId, policy.rule !== "block");
       const row = noteDownload(e, { private: tab.private, tabId, wvId: e.id, blocked: policy.rule === "block", pageUrl: tab.url });
+      if (e.state === "completed" || e.state === "failed") { if (e.downloadId) heldDownloads.delete(heldKey(e.id, e.downloadId)); }
       if (policy.rule === "block") {
-        if (e.downloadId) void wv.cancelDownload(e.id, e.downloadId).catch(() => wv.stop(e.id).catch(() => {}));
-        else if (e.state === "started") void wv.stop(e.id).catch(() => {});
-        if (e.state !== "failed") quietToast(`${row.name} was blocked. ${policy.note}`);
+        if (answered) { if (waits) quietToast(`${row.name} was blocked. ${policy.heldNote}`); }
+        else {
+          if (e.downloadId) void wv.cancelDownload(e.id, e.downloadId).catch(() => wv.stop(e.id).catch(() => {}));
+          else if (e.state === "started") void wv.stop(e.id).catch(() => {});
+          if (e.state !== "failed") quietToast(`${row.name} was blocked. ${policy.note}`);
+        }
       } else if (e.state === "started" && askWhereOn.peek()) {
         // Labs, Ask from where it asked (askDownload.ts): the note also says what on the page was just used, or that Mini couldn't
         // tell. The download itself went on above exactly as before; the organization's own line, when it has one, is said first.

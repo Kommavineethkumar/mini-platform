@@ -48,14 +48,14 @@ export function McpServers(props: PageProps) {
       <SectionHead title="Tools for the agent" sub="Tools from other programs (MCP servers) that the agent can use." />
       <SettingGroup id="mcp-servers-list" title="Servers" sub={list.data?.path ? <>Saved in <span class="mono">{list.data.path}</span></> : undefined}>
         <Setting id="add-server" title="Add server" sub="Each server needs your OK once." help="Mini starts a server only when it is needed. If you later change what it runs, Mini asks again."
-          control={<Button size="sm" icon="plus" onClick={() => setEditing({ editing: false, draft: emptyMcpDraft() })}>Add server</Button>} />
+          control={<Button icon="plus" onClick={() => setEditing({ editing: false, draft: emptyMcpDraft() })}>Add server</Button>} />
         <div style={{ padding: "var(--sp-1) 0 var(--sp-35)" }}>
         {labPremended.value && serverFix && <ErrorState title="An MCP server cannot start" error={serverFix.message} fix={serverFix} />}
         {list.error && !list.data ? <ErrorState error={list.error} cause={list.cause} onRetry={list.reload} title="Mini cannot load the servers" safe="Your servers and their settings were not changed." />
           : list.loading && !list.data ? <Loading rows={2} />
           : (
             <Table<McpServer> rows={servers}
-              empty={<Empty icon="server" title="No MCP servers" sub="Add one to give the agent more tools. Mini starts it only when it is needed." action={<Button onClick={() => setEditing({ editing: false, draft: emptyMcpDraft() })}>Add server</Button>} />}
+              empty={<Empty icon="server" title="No MCP servers" sub="Add one to give the agent more tools. Mini starts it only when it is needed." />}
               columns={[
                 { key: "n", title: "Server", render: (s) => <span><b>{s.name}</b><span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{s.transport === "stdio" ? [s.command, ...(s.args ?? [])].join(" ") : s.url}</span></span> },
                 { key: "t", title: "Tools", render: (s) => (s.tools.length ? `${s.tools.length}` : <span class="muted">Not listed yet</span>) },
@@ -79,7 +79,7 @@ export function McpServers(props: PageProps) {
         <ErrorNote error={act.error} />
         <Setting id="mcp-secrets" title="Keys and tokens" sub="Keep them in the Vault, not in a server's settings."
           help={<>Write <span class="mono">vault:&lt;item id&gt;</span> as the value and Mini fills it in when the server starts. The agent never sees it.</>}
-          control={<Button size="sm" onClick={() => props.navigate("settings", { section: "vault" })}>Open Vault</Button>} />
+          control={<Button onClick={() => props.navigate("settings", { section: "vault" })}>Open Vault</Button>} />
       </SettingGroup>
 
       {labAgentIds.value && <AgentIds wagServers={servers.filter((s) => s.wag).length} toast={props.toast} />}

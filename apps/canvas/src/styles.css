@@ -125,7 +125,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    placing transform alone. Choosing a comment rings its marker once; someone else's new comment pops the Comments count. */
 .canvas-app .fb-pin[data-arrive] { animation: canvas-pin-in var(--dur-layout) var(--ease) backwards; }
 @keyframes canvas-pin-in { from { opacity: 0; scale: .9; } }
-.canvas-app .fb-pin::after { content: ""; position: absolute; inset: -2px; border: 2px solid var(--accent); border-radius: inherit; opacity: 0; pointer-events: none; }
+/* The ring is made only while it rings: an idle ::after on every marker made each pan or zoom frame restyle twice the elements, and slower each frame. */
+.canvas-app .fb-pin[data-pulse]::after { content: ""; position: absolute; inset: -2px; border: 2px solid var(--accent); border-radius: inherit; opacity: 0; pointer-events: none; }
 .canvas-app .fb-pin[data-pulse]::after { animation: canvas-pin-pulse calc(2.5 * var(--dur-slow)) var(--ease) both; }
 @keyframes canvas-pin-pulse { from { opacity: .9; scale: 1; } to { opacity: 0; scale: 1.6; } }
 /* The Comments count, and the Chat count beside it, pop once when someone else adds to them (commentMotion.ts replay). */
@@ -139,7 +140,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @media print { .canvas-app .fb-pins, .canvas-app .annot-pins { display: none; } }
 .canvas-app .fb-pin[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .canvas-app .fb-pin:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.canvas-app .fb-thread { padding: var(--sp-1) 0 var(--sp-2); border-bottom: 1px solid var(--hair); }
+/* A row carries the pane's own surface, so one sliding past another (resolve, reopen: useFlip) covers it instead of mixing their words. */
+.canvas-app .fb-thread { padding: var(--sp-1) 0 var(--sp-2); border-bottom: 1px solid var(--hair); background: var(--side); }
 .canvas-app .fb-thread[data-resolved] .chat-body { color: var(--muted); }
 /* The frame name and the thread's actions are flush text buttons: their words line up with the comment text (12 px in). */
 .canvas-app .fb-frame { padding: var(--sp-05) var(--sp-3) 0; }
@@ -201,7 +203,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A narrow board: the notice at the bottom (Undo after a delete, an export note) would sit on the overview in the corner,
    so the overview steps aside, fading, while a notice is up. */
 @media (max-width: 760px) {
-  .canvas-app:has(> .toast-wrap) .canvas-overview[data-shown] { opacity: 0; pointer-events: none; }
+  .canvas-app:has(> .toast-wrap:not([data-leaving])) .canvas-overview[data-shown] { opacity: 0; pointer-events: none; }
+}
+/* On a narrow board or under a finger, the words being typed into a shape can sit under the overview (the on-screen
+   keyboard moves them to the bottom of what shows), so it steps aside the same way while a shape's text is edited. */
+@media (max-width: 760px), (pointer: coarse) {
+  .canvas-app:has(.text-edit) .canvas-overview[data-shown] { opacity: 0; pointer-events: none; }
 }
 /* A composer grows with what is typed (up to six rows) instead of cutting the third line in half. */
 .canvas-app .chat-input textarea, .canvas-app .wk-field textarea { field-sizing: content; max-height: calc(6 * var(--row)); overflow-y: auto; }
@@ -319,6 +326,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @keyframes canvas-msg { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .canvas-app .hint { animation: canvas-fade calc(var(--dur-slow) + var(--dur-enter)) var(--ease, ease-out) var(--dur-layout) both; }
 .canvas-app .toast-wrap { animation: canvas-rise var(--dur-enter) var(--ease, ease-out) both; }
+/* Dismissed, undone or timed out, the notice fades and lifts a little before it goes (useLeaving.ts keeps it that long,
+   inert). It is absolutely placed, so nothing around it moves; on a narrow board the overview comes back as it fades. */
+@keyframes canvas-notice-out { from { opacity: 1; transform: translate(-50%, 0); } to { opacity: 0; transform: translate(-50%, -4px); } }
+.canvas-app .toast-wrap[data-leaving] { pointer-events: none; animation: canvas-notice-out var(--dur-exit, 100ms) var(--ease-exit, ease-in) both; }
 .canvas-app .layers-pane, .canvas-app .chat { animation: canvas-slide var(--dur-enter) var(--ease, ease-out) both; }
 .canvas-app .chat-msg { animation: canvas-msg var(--dur-enter) var(--ease, ease-out) both; }
 .canvas-app .layers button { transition: background-color var(--dur-fast) var(--ease); }
@@ -332,7 +343,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .hint.first-run[data-leaving] { animation: canvas-card-out var(--dur-exit, 100ms) var(--ease-exit, ease-in) both; }
 /* A closed Layers pane slides back out the way it came, then goes (useLeaving.ts keeps it that long, inert). */
 @keyframes canvas-slide-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(12px); } }
-.canvas-app .layers-pane[data-leaving] { pointer-events: none; animation: canvas-slide-out var(--dur-exit, 140ms) var(--ease-exit, ease-in) both; }
+.canvas-app .layers-pane[data-leaving], .canvas-app .chat.feedback[data-leaving] { pointer-events: none; animation: canvas-slide-out var(--dur-exit, 140ms) var(--ease-exit, ease-in) both; }
 /* The keyboard shortcuts sheet (KeyboardHelp.tsx): the kit's dialog, arriving quicker than most (it is a glance). */
 .mini-dialog.canvas-keys { animation-duration: var(--dur-layout, 140ms); }
 :root[data-motion="reduced"] .mini-dialog.canvas-keys { animation: none; }
@@ -343,7 +354,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-keys dd { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--sp-05); margin: 0; }
 .canvas-keys .canvas-keys-or { margin: 0 var(--sp-05); color: var(--muted); font-size: var(--fs-meta); }
 /* ---------------------------------------------------------------- touch
-   A phone-sized pane: Layers and Comments open as a sheet that slides up from the bottom edge over the board, and Layers
+   A phone-sized pane: Layers and Comments open as a sheet that slides up from the bottom edge over the board, and each
    slides back down as it closes (useLeaving.ts). Escape or the close button closes either one. */
 @keyframes canvas-sheet-in { from { opacity: 0; transform: translateY(100%); } to { opacity: 1; transform: none; } }
 @keyframes canvas-sheet-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(100%); } }
@@ -351,7 +362,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .canvas-app .layers-pane, .canvas-app .chat.feedback { position: absolute; inset: auto 0 0 0; width: auto; max-width: none; max-height: 70%; border-left: 0; border-top: 1px solid var(--hair); border-radius: var(--r-xl) var(--r-xl) 0 0; box-shadow: var(--pop-shadow); animation-name: canvas-sheet-in; z-index: 6; } /* style-ok: the narrow chat's layer (6), over the board's markers and colour bar, under the notices (10) */
   .canvas-app .layers-pane { padding-bottom: var(--safe-bottom, 0px); }
   .canvas-app .chat.feedback { height: 70%; }
-  .canvas-app .layers-pane[data-leaving] { animation-name: canvas-sheet-out; }
+  .canvas-app .layers-pane[data-leaving], .canvas-app .chat.feedback[data-leaving] { animation-name: canvas-sheet-out; }
 }
 /* A finger (pointer: coarse, unless the host marked html[data-pointer="fine"]): every toolbar button, colour swatch and
    panel close button is at least 44 px square (--hit is 44 px there), and a press answers at once by easing the control a
@@ -362,6 +373,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   :root:not([data-pointer="fine"]) .canvas-app :is(.canvas-present-bar, .toast-wrap) :is(.btn, .ib) { min-width: var(--hit); min-height: var(--hit); }
   /* So is Chat's "New messages" button. */
   :root:not([data-pointer="fine"]) .canvas-app .chat-new { min-height: var(--hit); }
+  /* And the buttons in the Comments and Chat sheets (Reply, Resolve, Comment), and the rows of Layers. */
+  :root:not([data-pointer="fine"]) .canvas-app .chat .btn, :root:not([data-pointer="fine"]) .canvas-app .layers button { min-height: var(--hit); }
   /* A comment marker stays small on the board, but a finger gets a 44 px target around it (an invisible edge). */
   :root:not([data-pointer="fine"]) .canvas-app .fb-pin::before { content: ""; position: absolute; inset: min(0px, calc((100% - var(--hit)) / 2)); }
   :root:not([data-pointer="fine"]) .canvas-app .colour-bar { height: calc(var(--hit) + 8px); }
@@ -370,10 +383,16 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   :root:not([data-pointer="fine"]) .canvas-app .bar .mini-seg > button { transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
   :root:not([data-pointer="fine"]) .canvas-app .bar :is(.btn, .ib):active:not(:disabled), :root:not([data-pointer="fine"]) .canvas-app .bar .mini-seg > button:active:not([aria-selected="true"]), :root:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch):active { transform: scale(.96); transition-duration: var(--dur-fast); }
 }
-:root[data-motion="reduced"] .canvas-app :is(.layers-pane, .chat, .chat.feedback, .colour-bar), :root[data-motion="reduced"] .canvas-app .layers-pane[data-leaving] { animation: none; }
-:root[data-motion="reduced"] .canvas-app .layers-pane[data-leaving] { visibility: hidden; }
+:root[data-motion="reduced"] .canvas-app :is(.layers-pane, .chat, .chat.feedback, .colour-bar), :root[data-motion="reduced"] .canvas-app .layers-pane[data-leaving], :root[data-motion="reduced"] .canvas-app .chat.feedback[data-leaving] { animation: none; }
+:root[data-motion="reduced"] .canvas-app .layers-pane[data-leaving], :root[data-motion="reduced"] .canvas-app .chat.feedback[data-leaving] { visibility: hidden; }
 /* The notice at the bottom (after a delete or an export) appears in place, without rising. */
 :root[data-motion="reduced"] .canvas-app .toast-wrap, :root[data-motion="reduced"] .canvas-app .toast-wrap .mini-toast { animation: none; transition: none; }
+:root[data-motion="reduced"] .canvas-app .toast-wrap[data-leaving] { animation: none; visibility: hidden; }
+/* The in-app setting stops what the system setting stops below: the first-run card, the text editor and new messages
+   appear in place, and Layers rows neither ease nor ring. */
+:root[data-motion="reduced"] .canvas-app :is(.hint, .hint.first-run, .chat-msg, .text-edit, .layers button.layer-flash) { animation: none; }
+:root[data-motion="reduced"] .canvas-app .hint.first-run[data-leaving] { animation: none; visibility: hidden; }
+:root[data-motion="reduced"] .canvas-app .layers button { transition: none; }
 :root[data-motion="reduced"]:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch) { transition: none; }
 :root[data-motion="reduced"]:not([data-pointer="fine"]) .canvas-app .bar :is(.btn, .ib):active:not(:disabled), :root[data-motion="reduced"]:not([data-pointer="fine"]) .canvas-app .bar .mini-seg > button:active:not([aria-selected="true"]), :root[data-motion="reduced"]:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch):active { transform: none; }
 @media (prefers-reduced-motion: reduce) {
@@ -381,11 +400,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .canvas-app .layers-pane, .canvas-app .chat.feedback { animation: none; }
   :root:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch) { transition: none; }
   :root:not([data-pointer="fine"]) .canvas-app .bar :is(.btn, .ib):active:not(:disabled), :root:not([data-pointer="fine"]) .canvas-app .bar .mini-seg > button:active:not([aria-selected="true"]), :root:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch):active { transform: none; }
-  .canvas-app .layers-pane[data-leaving] { animation: none; visibility: hidden; }
+  .canvas-app .layers-pane[data-leaving], .canvas-app .chat.feedback[data-leaving] { animation: none; visibility: hidden; }
   .canvas-app .hint.first-run { animation: none; }
   .canvas-app .hint.first-run[data-leaving] { animation: none; visibility: hidden; }
   .canvas-app .hint, .canvas-app .toast-wrap, .canvas-app .chat, .canvas-app .chat-msg, .canvas-app .colour-bar { animation: none; }
   .canvas-app .toast-wrap .mini-toast { animation: none; transition: none; }
+  .canvas-app .toast-wrap[data-leaving] { animation: none; visibility: hidden; }
   .canvas-app .layers button { transition: none; }
   .canvas-app .layers button.layer-flash { animation: none; }
   .canvas-app .text-edit { animation: none; }

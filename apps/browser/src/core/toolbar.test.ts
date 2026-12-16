@@ -4,7 +4,7 @@ import { parseToolbarState } from "@mini/types/toolbar";
 import { addressSuggestions, enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";
 import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
-import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LENS_ITEM, LOGIN_OFFER_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
+import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LENS_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
 import { LOOK_AGAIN_LABEL } from "./lookAgain";
 
 function must<T>(x: T | null | undefined): T {
@@ -124,6 +124,17 @@ describe("toolbarItems", () => {
     expect(byId(withOffer)[LOGIN_OFFER_ITEM]?.title).toContain("northwind.example");
     const s = toolbarState(withOffer);
     expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
+  });
+  it("offers to save a login in the band only after a sign-in form was sent, in words the band can hold", () => {
+    expect(byId(base)[LOGIN_SAVE_ITEM]).toBeUndefined();
+    const save = { ...base, loginSave: { host: "northwind.example", update: false } };
+    expect(byId(save)[LOGIN_SAVE_ITEM]).toMatchObject({ icon: "key", default: "band", text: "Save login", title: "Save this login for northwind.example" });
+    const update = { ...base, loginSave: { host: "northwind.example", update: true } };
+    expect(byId(update)[LOGIN_SAVE_ITEM]).toMatchObject({ text: "Update login", name: "Update saved login", title: "Update the saved login for northwind.example" });
+    for (const input of [save, update]) {
+      const s = toolbarState(input);
+      expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
+    }
   });
   it("keeps only the bookmark in the band at rest (downloads wait in More until one runs) with tab commands in More", () => {
     const it = byId(base);

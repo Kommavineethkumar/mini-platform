@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.vault",
   "name": "Vault",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -53,6 +53,59 @@
         ]
       },
       "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "vault.login.save.v1",
+      "title": "Save a login",
+      "description": "Saves one login for a website: a new login when the vault has none for that site and sign-in name, or a new password for the one it has when the password differs. Mini asks the person before anything is written, and the answer never holds the password. Used by the Browser's Save login offer; agents may not save logins.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "site": {
+            "type": "string",
+            "description": "The website the login is for, such as example.com."
+          },
+          "username": {
+            "type": "string",
+            "description": "The sign-in name, such as an email address. May be empty."
+          },
+          "password": {
+            "type": "string",
+            "description": "The password to keep. It is never logged or sent back."
+          }
+        },
+        "required": [
+          "site",
+          "password"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "created, updated or unchanged."
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "site": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "id"
+        ]
+      },
+      "sideEffect": "local",
       "handler": "worker"
     }
   ],

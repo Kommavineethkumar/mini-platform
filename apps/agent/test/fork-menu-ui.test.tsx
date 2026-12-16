@@ -124,9 +124,10 @@ describe("The ⋯ menu on a message and an answer", () => {
     expect(c.state.convs.length).toBe(1);
     await click(ansMenus[1]);
     // The answer's copy icon is always in view under it, so its menu does not offer Copy a second time.
-    expect(menuItems()).toEqual(["Save to Notes", "Fork from here"]);
+    // (The chat's last answer also has Regenerate: test/regenerate.test.tsx.)
+    expect(menuItems()).toEqual(["Save to Notes", "Regenerate", "Fork from here"]);
     expect(root.querySelectorAll('[aria-label="Copy reply"]')).toHaveLength(2);
-    expect(document.querySelector('[role="menu"] .s')?.textContent).toBe("New chat with the history up to this answer");
+    expect([...document.querySelectorAll('[role="menu"] .s')].at(-1)?.textContent).toBe("New chat with the history up to this answer");
   });
 
   it("Save to Notes on an answer opens Notes' sheet with the reply, citing this chat; a message has none", async () => {

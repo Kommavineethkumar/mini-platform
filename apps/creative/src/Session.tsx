@@ -22,8 +22,8 @@ import { PeopleHere } from "./PeopleHere";
 import { Reconnecting } from "./Reconnecting";
 import { CardField, PASTE_CARDS, pastedCards } from "./CardField";
 import { SessionTitle, useSaveState } from "./SessionTitle";
-import { LaneSwitch, laneStep, useNarrow, useSwipe } from "./LaneSwitch";
-import { UndoNotice, useUndo } from "./undo";
+import { LaneSwitch, laneStep, useNarrow, useSwipe, useTouchOnly } from "./LaneSwitch";
+import { NoticeSlot, UndoNotice, useUndo } from "./undo";
 import { useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
 
@@ -50,6 +50,9 @@ export const STAGE_EXIT_MS = 200;
 export const STAGE_SWAP_MS = 200;
 /** The quiet line read out to people who are not the host when the host puts another card on screen. */
 export const ON_SCREEN_SAID = "The host put a card on screen.";
+/** The lines read out to everyone when the live session starts and when it ends. */
+export const SESSION_STARTED_SAID = "The session has started.";
+export const SESSION_ENDED_SAID = "The session has ended.";
 /** How long a card someone else just added stays marked as new. */
 export const ARRIVED_MS = 3000;
 /** How long the quiet "Saved" tick stays on a card after its new text is saved (its CSS fade is --dur-loop-fast). */
@@ -309,6 +312,13 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
     }
     onDrag(view);
   };
+  // Once its entrance has played, the card is marked (styles.css, `.card[data-in]`) so a move in the page, as when votes
+  // reorder the lane, does not play it again: the browser restarts a moved element's animations.
+  const onAnimationEnd = (e: AnimationEvent) => {
+    if (e.target !== e.currentTarget) return;
+    if (e.animationName === "creative-in") (e.currentTarget as HTMLElement).dataset.in = "";
+    else if (back && e.animationName === "creative-back") setBack(false);
+  };
   const onEditKey = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
     e.preventDefault();
@@ -318,7 +328,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   return (
     <li
       ref={el} style={hold !== null ? { minHeight: `${hold}px` } : undefined} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${menu ? " menu-open" : ""}${dragged ? " dragging" : ""}${dragged && lift ? " lifting" : ""}${back ? " back" : ""}`} data-card={view.id} data-flip-key={view.id}
-      onAnimationEnd={back ? (e: AnimationEvent) => { if (e.target === e.currentTarget && e.animationName === "creative-back") setBack(false); } : undefined}
+      onAnimationEnd={onAnimationEnd}
       tabIndex={current ? 0 : -1} title={cardTitle(readonly)} aria-keyshortcuts={readonly ? "ArrowUp ArrowDown ArrowLeft ArrowRight" : "ArrowUp ArrowDown ArrowLeft ArrowRight V E"}
       draggable={canDrag} onDragStart={onDragStart} onDragEnd={() => onDrag?.(null)}
       onPointerDown={(e) => { grab.current = grabbable(e.target, e.currentTarget, e.pointerType); act.look(view.id); }} onFocusIn={() => act.look(view.id)} onKeyDown={onKeyDown}
@@ -350,20 +360,23 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
         {/* Last before the gap, so coming and going it moves none of the marks beside it. */}
         {saved > 0 && <span key={saved} class="saved-mark"><Icon name="check" size={12} />Saved</span>}
         <span class="grow" />
-        <button
-          type="button" class="vote" aria-pressed={view.mine} disabled={readonly}
-          aria-label={`${view.mine ? "Take back your vote for" : "Vote for"} ${short}, ${votes}`}
-          title={view.voters.length ? `Voted by ${view.voters.join(", ")}` : "No votes yet"}
-          aria-description={votedBy(view.voters) || undefined}
-          onClick={() => act.vote(view)}
-        >
-          <Icon name="up" size={12} /><span class="vote-n"><span key={view.votes} class={tick.current ? `tick-${tick.current}` : undefined}>{view.votes}</span></span>
-        </button>
-        {!readonly && draft === null && (
-          <span class="card-more">
-            <IconButton icon="more" label={`More for ${short}`} haspopup="menu" expanded={menu !== null} onClick={(e) => setMenu(menu ? null : menuAt(e))} />
-          </span>
-        )}
+        {/* The vote and the menu stay together: in a narrow lane on touch they move to their own line as one. */}
+        <span class="card-acts">
+          <button
+            type="button" class="vote" aria-pressed={view.mine} disabled={readonly}
+            aria-label={`${view.mine ? "Take back your vote for" : "Vote for"} ${short}, ${votes}`}
+            title={view.voters.length ? `Voted by ${view.voters.join(", ")}` : readonly ? "No votes yet" : "Vote for this card"}
+            aria-description={votedBy(view.voters) || undefined}
+            onClick={() => act.vote(view)}
+          >
+            <Icon name="up" size={12} /><span class="vote-n"><span key={view.votes} class={tick.current ? `tick-${tick.current}` : undefined}>{view.votes}</span></span>
+          </button>
+          {!readonly && draft === null && (
+            <span class="card-more">
+              <IconButton icon="more" label={`More for ${short}`} haspopup="menu" expanded={menu !== null} onClick={(e) => setMenu(menu ? null : menuAt(e))} />
+            </span>
+          )}
+        </span>
       </div>
       {menu && (
         <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="Card options" onClose={() => setMenu(null)}>
@@ -567,7 +580,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
       {/* An empty lane you can write to shows no button: its add field is the way in, kept at the foot where it stays.
           The dashed space above it is only a picture of where cards go; pressing it puts the pointer in that field.
           On a new board, a lane with suggested first cards shows them there instead, one press each. */}
-      {cards.length === 0 ? (readonly ? <p class="lane-empty muted">Nothing here yet.</p> : offered ? (
+      {cards.length === 0 ? (readonly ? <p class="lane-empty muted">Nothing here yet. {lane.hint}</p> : offered ? (
         <ul ref={offerList} class="lane-starters" aria-label={`Suggested cards for ${lane.title}`}>
           {starters.map((s) => (
             <li key={s}>
@@ -731,7 +744,7 @@ function LiveHeader({ live, opening, onPeople, onStart }: { live: LiveSession; o
           <div>
             <strong>{snap.phase === "ended" ? "This session has ended." : "This session has not started."}</strong>
             <span class="muted">
-              {snap.canStart ? "Starting adds a countdown, raised hands, reactions and a card on screen." : "Someone who can host has to start it."}
+              {snap.canStart ? "Starting adds a timer, raised hands and reactions. Then use a card's More menu to put it on screen." : "Someone who can host has to start it."}
             </span>
           </div>
           {snap.canStart && (() => {
@@ -785,7 +798,24 @@ function useLeaving(on: boolean): boolean {
   return leaving && !on;
 }
 
-interface StageSwap { text: string; pending: boolean }
+interface StageSwap { id: string; text: string; pending: boolean }
+
+/**
+ * The old text fading out under the new one on the stage: only a picture. It goes by itself when the fade is over and
+ * then tells the stage. The stage itself never renders for a swap: each render of its own left a copy of its elements
+ * behind that kept the card that had been on screen in memory after it left (about 6 DOM nodes a swap, measured).
+ */
+function StageGhost({ text, pending, onDone }: { text: string; pending: boolean; onDone: () => void }) {
+  const [on, setOn] = useState(true);
+  const done = useRef(onDone);
+  done.current = onDone;
+  useLayoutEffect(() => {
+    const t = setTimeout(() => setOn(false), STAGE_SWAP_MS);
+    return () => clearTimeout(t);
+  }, []);
+  useLayoutEffect(() => { if (!on) done.current(); }, [on]);
+  return on ? <p class={`stage-text from${pending ? " pending" : ""}`} aria-hidden="true">{text}</p> : null;
+}
 
 /**
  * The card on screen for everyone: the moment the room looks at together. The stage settles in when a card is first
@@ -799,7 +829,12 @@ function Stage({ view, pending, canShow, onTakeOff, onFull, box }: {
 }) {
   const own = useRef<HTMLElement | null>(null);
   const last = useRef({ view, pending, height: null as number | null });
-  const [swap, setSwap] = useState<StageSwap | null>(null);
+  // The card that was there, chosen as the new one is drawn (StageGhost draws it; `.swapping` is set on the element).
+  const swap = useRef<StageSwap | null>(null);
+  if (last.current.view.id !== view.id) {
+    const was = last.current;
+    swap.current = motionLevel() === "full" ? { id: view.id, text: was.pending ? PENDING_TEXT : was.view.text, pending: was.pending } : null;
+  }
   // The box's height is held and eased here, on the element itself, never through a render: `held` is set while this
   // manages it (a swap playing or its ease), and `settle` is the timer that lets go once the ease is over.
   const held = useRef<number | null>(null);
@@ -827,7 +862,7 @@ function Stage({ view, pending, canShow, onTakeOff, onFull, box }: {
     const before = last.current;
     if (before.view.id === view.id) return;
     const el = own.current;
-    if (motionLevel() !== "full" || !el) { letGo(); setSwap(null); return; }
+    if (motionLevel() !== "full" || !el) { el?.classList.remove("swapping"); letGo(); return; }
     // Mid-swap or mid-ease, the box is as tall as it looks now; at rest, as tall as it was before this card came.
     const hold = held.current !== null ? el.offsetHeight : before.height;
     if (settle.current !== null) { clearTimeout(settle.current); settle.current = null; }
@@ -840,14 +875,13 @@ function Stage({ view, pending, canShow, onTakeOff, onFull, box }: {
       // A longer card eases the box open at once, under the cross-fade; a shorter one keeps the box until it is over.
       if (next > hold) { void el.offsetHeight; el.dataset.settling = ""; el.style.height = `${next}px`; }
     }
-    setSwap({ text: before.pending ? PENDING_TEXT : before.view.text, pending: before.pending });
-    const t = setTimeout(() => setSwap(null), STAGE_SWAP_MS);
-    return () => clearTimeout(t);
+    el.classList.add("swapping");
   }, [view.id]);
   // The swap is over: from the height it has now, the box eases to the new text's own height, then lets go of it.
-  useLayoutEffect(() => {
+  const swapOver = () => {
     const el = own.current;
-    if (swap || held.current === null || !el) return;
+    el?.classList.remove("swapping");
+    if (held.current === null || !el) return;
     const from = el.offsetHeight;
     delete el.dataset.settling;
     el.style.height = "";
@@ -858,7 +892,7 @@ function Stage({ view, pending, canShow, onTakeOff, onFull, box }: {
     el.dataset.settling = "";
     el.style.height = `${to}px`;
     settle.current = setTimeout(letGo, STAGE_SWAP_MS);
-  }, [swap]);
+  };
   // Remembered after every paint at rest, so a swap knows how tall the box was just before it (offsetHeight leaves out
   // the entrance's scale).
   useLayoutEffect(() => {
@@ -868,14 +902,14 @@ function Stage({ view, pending, canShow, onTakeOff, onFull, box }: {
   const ref = (el: HTMLElement | null) => { own.current = el; if (box) box.current = el; };
   return (
     <section
-      ref={ref} class={`stage${swap ? " swapping" : ""}`}
+      ref={ref} class="stage"
       aria-label={pending ? `${STAGE_LABEL}, edit waiting for confirmation` : STAGE_LABEL}
     >
       <span class="stage-label"><Icon name="eye" size={12} />{STAGE_LABEL}</span>
       <div class="stage-swap">
         {/* Keyed by the card, so the new text fades in over the old one, which fades out and is only a picture. */}
         <p key={view.id} class={`stage-text${pending ? " pending" : ""}`}>{pending ? PENDING_TEXT : view.text}</p>
-        {swap && <p class={`stage-text from${swap.pending ? " pending" : ""}`} aria-hidden="true">{swap.text}</p>}
+        {swap.current?.id === view.id && <StageGhost key={`from-${view.id}`} text={swap.current.text} pending={swap.current.pending} onDone={swapOver} />}
       </div>
       {!pending && <span key={view.id} class="muted stage-meta">{view.lane} · {view.by}</span>}
       <span class="stage-actions">
@@ -884,6 +918,25 @@ function Stage({ view, pending, canShow, onTakeOff, onFull, box }: {
       </span>
     </section>
   );
+}
+
+/** What Full view shows of a card on screen: the label, its text sized to its length, and its lane and author. */
+function FocusFace({ view, pending }: { view: StageView; pending: boolean }) {
+  return <>
+    <span class="stage-label"><Icon name="eye" size={14} />{STAGE_LABEL}</span>
+    {pending ? <p class="focus-text pending">{PENDING_TEXT}</p> : <p class={`focus-text ${focusSize(view.text)}`}>{view.text}</p>}
+    <span class="muted focus-meta">{view.lane} · {view.by}</span>
+  </>;
+}
+
+/** A picture of the card that was in Full view, fading out under the next one; it goes by itself (see StageGhost). */
+function FocusGhost({ view, pending }: { view: StageView; pending: boolean }) {
+  const [on, setOn] = useState(true);
+  useLayoutEffect(() => {
+    const t = setTimeout(() => setOn(false), STAGE_SWAP_MS);
+    return () => clearTimeout(t);
+  }, []);
+  return on ? <div class="focus-swap from" aria-hidden="true"><FocusFace view={view} pending={pending} /></div> : null;
 }
 
 /**
@@ -897,22 +950,12 @@ function FocusView({ view, card, pending, readonly, onVote, onClose }: {
   const votes = voteCount(card?.votes ?? 0);
   const short = oneLine(view.text, 40);
   // Another card put on screen cross-fades in over the last one, as on the stage, so the big text never blinks out.
+  // As on the stage, the picture of the last one goes by itself (FocusGhost): Full view never renders for a swap.
   const last = useRef({ view, pending });
-  const [from, setFrom] = useState<{ view: StageView; pending: boolean } | null>(null);
-  useLayoutEffect(() => {
-    const before = last.current;
-    if (before.view.id === view.id) return;
-    if (motionLevel() !== "full") { setFrom(null); return; }
-    setFrom(before);
-    const t = setTimeout(() => setFrom(null), STAGE_SWAP_MS);
-    return () => clearTimeout(t);
-  }, [view.id]);
+  const from = useRef<{ id: string; view: StageView; pending: boolean } | null>(null);
+  if (last.current.view.id !== view.id) from.current = motionLevel() === "full" ? { id: view.id, ...last.current } : null;
   useLayoutEffect(() => { last.current = { view, pending }; });
-  const face = (v: StageView, p: boolean) => <>
-    <span class="stage-label"><Icon name="eye" size={14} />{STAGE_LABEL}</span>
-    {p ? <p class="focus-text pending">{PENDING_TEXT}</p> : <p class={`focus-text ${focusSize(v.text)}`}>{v.text}</p>}
-    <span class="muted focus-meta">{v.lane} · {v.by}</span>
-  </>;
+  const swapping = from.current?.id === view.id ? from.current : null;
   return (
     <Dialog
       label="Full view of the card on screen" class="creative-focus" onClose={onClose}
@@ -921,7 +964,7 @@ function FocusView({ view, card, pending, readonly, onVote, onClose }: {
           <button
             type="button" class="vote focus-vote" aria-pressed={card.mine} disabled={readonly}
             aria-label={`${card.mine ? "Take back your vote for" : "Vote for"} ${short}, ${votes}`}
-            title={card.voters.length ? `Voted by ${card.voters.join(", ")}` : "No votes yet"}
+            title={card.voters.length ? `Voted by ${card.voters.join(", ")}` : readonly ? "No votes yet" : "Vote for this card"}
             aria-description={votedBy(card.voters) || undefined}
             onClick={() => onVote(card)}
           >
@@ -934,8 +977,8 @@ function FocusView({ view, card, pending, readonly, onVote, onClose }: {
     >
       <div class="focus-body" aria-live="polite">
         {/* Keyed by the card, so another card put on screen fades in afresh over a picture of the last one. */}
-        <div key={view.id} class={`focus-swap${from ? " in" : ""}`}>{face(view, pending)}</div>
-        {from && <div class="focus-swap from" aria-hidden="true">{face(from.view, from.pending)}</div>}
+        <div key={view.id} class={`focus-swap${swapping ? " in" : ""}`}><FocusFace view={view} pending={pending} /></div>
+        {swapping && <FocusGhost key={`from-${view.id}`} view={swapping.view} pending={swapping.pending} />}
       </div>
     </Dialog>
   );
@@ -1155,6 +1198,22 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   const [order, setOrder] = useState<Order>("written");
   // The person's own choice; until they make one, people show while the session runs or someone else is here.
   const [people, setPeople] = useState<boolean | null>(null);
+  // "+N" and the raised-hands count show the list and take the keyboard to it (it can be below the board on a phone);
+  // Escape in the list hands the keyboard back to what opened it.
+  const peopleList = useRef<HTMLElement>(null);
+  const peopleFrom = useRef<HTMLElement | null>(null);
+  const [peopleAsked, setPeopleAsked] = useState(0);
+  const showPeopleList = useCallback(() => {
+    peopleFrom.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setPeople(true);
+    setPeopleAsked((n) => n + 1);
+  }, []);
+  useEffect(() => {
+    const list = peopleList.current;
+    if (!peopleAsked || !list) return;
+    list.scrollIntoView({ block: "nearest" });
+    list.focus({ preventScroll: true });
+  }, [peopleAsked]);
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   // Doorway (Labs): Creative's own `labsDoorway` setting, followed live; off, people come and go as before.
@@ -1459,7 +1518,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
     const ok = await copyRecap();
     if (ok === null) return;
     dropUndo();
-    setNotice(ok ? { text: "Summary copied. Paste it into a note or a message.", tone: "ok" } : { text: "The summary could not be copied: Mini was not allowed to use the clipboard.", tone: "error" });
+    setNotice(ok ? { text: "Summary copied. Paste it into a note or a message.", tone: "ok" } : { text: "The summary could not be copied: Mini was not allowed to use the clipboard. Open Recap below and select the text instead.", tone: "error" });
   };
   const recap = useMemo(() => recapOf(board), [board]);
 
@@ -1538,6 +1597,8 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   // A narrow window shows one lane at a time, picked from the lane switch or by swiping the lanes sideways. The lane
   // that comes in slides from the side the finger moved towards (styles.css; no slide under reduced motion).
   const narrow = useNarrow();
+  // A phone or tablet with no mouse or pen moves cards with their menu only: no card there is draggable (useTouchOnly).
+  const touchOnly = useTouchOnly();
   const [laneAt, setLaneAt] = useState(0);
   const [enterFrom, setEnterFrom] = useState<"next" | "prev" | null>(null);
   const laneCount = board.lanes.length;
@@ -1581,6 +1642,25 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
     return () => clearTimeout(t);
   }, [stageId, ready, running]);
 
+  // The session starting or ending is said once in the status line, to everyone: the bar and the start section change
+  // without a word otherwise. Opening the board on a session that is already running or over is not news.
+  // The phase is read from the live session itself: the board's copy of it can lag a render behind a new live session.
+  // The line is set a moment after the status is emptied, so the same words said again are heard again; a later render
+  // must not cancel that, so the timer is only dropped by the next announcement or when the screen goes.
+  const heardPhase = useRef<{ live: LiveSession; phase: string } | undefined>(undefined);
+  const phaseSay = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(phaseSay.current), []);
+  useEffect(() => {
+    const phase = ready && live ? live.snapshot()?.phase ?? "idle" : undefined;
+    if (!live || phase === undefined) { heardPhase.current = undefined; return; }
+    const before = heardPhase.current?.live === live ? heardPhase.current.phase : undefined;
+    heardPhase.current = { live, phase };
+    if (before === undefined || before === phase || phase === "idle") return;
+    clearTimeout(phaseSay.current);
+    setSaid("");
+    phaseSay.current = setTimeout(() => setSaid(phase === "live" ? SESSION_STARTED_SAID : SESSION_ENDED_SAID), 0);
+  }, [running, ended, ready, live]);
+
   const start = useCallback(() => host(ctxRef.current.live?.start({ title: opening.title, kind: opening.kind }), START_FAILED), [host, opening.title, opening.kind]);
   // The keyboard is never left on nothing: when what had it goes (the stage or Full view as the card leaves the screen,
   // a notice put away, a card deleted), it goes to the card that was on screen, else the lane's card, else its add field.
@@ -1610,7 +1690,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
           <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && <span class="tally"> · {tallyOf(board)}</span>}</p>
         </div>
         <span class="grow" />
-        {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={() => setPeople(true)} /> : <PeopleHere peers={peers} onOverflow={() => setPeople(true)} />)}
+        {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={showPeopleList} /> : <PeopleHere peers={peers} onOverflow={showPeopleList} />)}
         {room && live && <HandsUp live={live} />}
         {room && <CollabStatusPill scope={room.scope} peers={peers} status={rs.status} compact />}
         {room && hasMenu && <IconButton icon="more" label="More" haspopup="menu" expanded={menu !== null} onClick={(e) => setMenu(menu ? null : menuAt(e))} />}
@@ -1637,7 +1717,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
       ) : notice?.tone === "error" || (notice && !offlineLine) ? (
         <Banner class="creative-notice" tone={notice.tone === "error" ? "danger" : "ok"} role={notice.tone === "error" ? "alert" : "status"} onDismiss={() => setNotice(null)}>{notice.text}</Banner>
       ) : offlineLine && (
-        <Banner class="creative-notice creative-offline" tone="info" icon="cloudoff" toneLabel="" role="status">{OFFLINE_TEXT}</Banner>
+        <NoticeSlot class="creative-offline-slot"><Banner class="creative-notice creative-offline" tone="info" icon="cloudoff" toneLabel="" role="status">{OFFLINE_TEXT}</Banner></NoticeSlot>
       )}
       {showDraft && (
         <Banner key={draft.id} class="creative-notice" tone="danger" role="alert" title={draft.reason}
@@ -1649,7 +1729,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
 
       {live && (
         <>
-          <LiveHeader live={live} opening={opening} onPeople={() => setPeople(true)} onStart={start} />
+          <LiveHeader live={live} opening={opening} onPeople={showPeopleList} onStart={start} />
           {/* One stage for as long as a card is on screen: another card cross-fades into it (see Stage). */}
           {/* The slot opens to the stage's height as it arrives, and closes under the picture of it as it leaves, so the
               board below glides rather than jumps. */}
@@ -1683,20 +1763,23 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
               active={at} onPick={showLane}
             />
           )}
+          {/* Once the lane that came in has slid into place, its cards play their own arrivals again (styles.css). */}
           <div class={`lanes${narrow ? " one" : ""}`} ref={lanesRef} onFocusIn={onLanesFocus} data-enter={narrow && enterFrom ? enterFrom : undefined}
+            onAnimationEnd={(e) => { if (e.animationName === "creative-lane-in" && (e.target as Element).parentElement === e.currentTarget) setEnterFrom(null); }}
             aria-busy={loading ? "true" : undefined}>
             {loading ? slowLoad && <BoardSkeleton /> : board.lanes.map((l, i) => (
               <LaneColumn
                 key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={add}
                 starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} others={board.cards > 0} landed={landed.ids} follow={landed.follow} arrived={arrived}
-                drag={dragging} onDrag={onDrag} onDrop={onDrop} dropAt={dropAt?.get(l.lane.id)}
+                drag={dragging} onDrag={touchOnly ? undefined : onDrag} onDrop={onDrop} dropAt={dropAt?.get(l.lane.id)}
                 panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at}
               />
             ))}
             {live && <ReactionFloat live={live} />}
           </div>
           {showPeople && live && (
-            <aside class="people" aria-label="People">
+            <aside ref={peopleList} class="people" aria-label="People" tabIndex={-1}
+              onKeyDown={(e) => { const from = peopleFrom.current; if (e.key === "Escape" && !e.defaultPrevented && from?.isConnected) { e.preventDefault(); peopleFrom.current = null; from.focus(); } }}>
               <h2>People</h2>
               <LivePeople session={live} focusLabel={focusLabel} doorway={doorway} />
             </aside>

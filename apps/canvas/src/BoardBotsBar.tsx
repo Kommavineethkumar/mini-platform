@@ -97,7 +97,7 @@ export function BoardBotsBar({ view, readOnly, canEdit }: { view: BoardBotsView;
               </select>
             </label>
             <label class="chat-input">For (optional)
-              <input ref={reason} type="text" readOnly={pending} value={purpose} maxLength={MAX_PURPOSE} placeholder="design crits"
+              <input ref={reason} type="text" readOnly={pending} value={purpose} maxLength={MAX_PURPOSE} placeholder="Design reviews"
                 onCompositionStart={() => compose(true)} onCompositionEnd={(e) => { setPurpose(e.currentTarget.value); compose(false); }}
                 onInput={(e) => setPurpose((e.currentTarget as HTMLInputElement).value)} />
             </label>
@@ -107,7 +107,7 @@ export function BoardBotsBar({ view, readOnly, canEdit }: { view: BoardBotsView;
             if (canWrite() && editing.current && !writing.current) view.listMine();
           }}>Retry bot list</Button>}
           <Button size="sm" kind="ghost" disabled={pending} onClick={() => { if (!writing.current) close(); }}>Cancel</Button>
-          <Button type="submit" size="sm" kind="primary" disabled={!chosen || pending || composing}>{pending ? "Adding…" : "Add"}</Button>
+          <Button type="submit" size="sm" kind="primary" disabled={!chosen || pending || composing}>{pending ? "Adding…" : "Add bot"}</Button>
         </form>
       )}
       {!readOnly && <ErrorNote error={problem} />}

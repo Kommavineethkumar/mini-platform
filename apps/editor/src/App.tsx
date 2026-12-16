@@ -23,7 +23,9 @@ import { GHOST_REDRAW_MS, ghostDraw, ghostDrawnText } from "./rewindGhost";
 import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
 import { RecentStore } from "./recent";
-import { wrapLinesOn } from "./settings";
+import { autosaveOn, wrapLinesOn } from "./settings";
+import { AUTOSAVE_PAUSE_MS, Autosaver, autosaveHold } from "./autosave";
+import { FORMAT_JSON_ONLY, canFormat, formatText } from "./format";
 import { gravityLab, lightPlace, placeLights } from "./placeLight";
 import { stainLab, stainLineOf, type StainMark } from "./stainMarks";
 import { numbersMasked } from "./stainNumber";
@@ -272,6 +274,11 @@ export function App() {
     return { text: st.doc.toString(), mtime: t.mtime, external: t.external, base: baseRevision(base.toString()) };
   };
 
+  // Autosave (the `autosave` setting): the ordinary Save, run for the file a moment after its last edit (autosave.ts).
+  /** Files whose last autosave failed: not tried again until a Save works, so one failure is said once. */
+  const autoFailed = useRef(new Set<string>());
+  const autosaver = useMemo(() => new Autosaver((path) => { void save(false, path); }, AUTOSAVE_PAUSE_MS), []);
+
   // ------------------------------------------------------------------ editor view
   const cbs = useRef({
     onEdits: (_v: EditorView, edits: { at: number; removed: number; inserted: number }[], from: Text, to: Text) => {
@@ -291,6 +298,7 @@ export function App() {
       if (t && t.dirty !== dirty) patchTab(p, { dirty });
       const ws = wsRef.current;
       saver.schedule(ws, p, () => draftSource(ws, p));
+      if (autosaveOn()) autosaver.touch(p);
     },
     onSelection: (v: EditorView) => {
       const m = v.state.selection.main, l = v.state.doc.lineAt(m.head);
@@ -303,6 +311,7 @@ export function App() {
     },
     onSave: () => { void save(); },
     onQuickOpen: () => { void openQuick(); },
+    onFormat: () => { formatDocument(); },
   });
 
   const newState = (core: EditorCore, doc: string | Text, lang: Lang, path: string): EditorState => {
@@ -330,6 +339,12 @@ export function App() {
       if (activeRef.current === path && view.current) view.current.dispatch({ effects: eff });
       else states.current.set(path, st.update({ effects: eff }).state);
     }
+  }), []);
+
+  // "Save automatically" changed: turned on, files with unsaved edits are saved after the usual pause; turned off, nothing waits.
+  useEffect(() => mini.on("settings", (next) => {
+    if (!autosaveOn(next)) { autosaver.clear(); return; }
+    for (const t of tabsRef.current) if (!autosaveHold(true, { ...t, dirty: t.dirty || isEdited(t.path) }, autoFailed.current.has(t.path))) autosaver.touch(t.path);
   }), []);
 
   // The view is made with the first buffer (activate), not at mount: an Editor with no file open never loads CodeMirror.
@@ -614,17 +629,47 @@ export function App() {
     openTabs.save(wsRef.current, toSession(openPaths ? openPaths.split("\n") : [], active, { line: cursor.current.line, column: cursor.current.col }));
   }, [openPaths, active, openTabs, restored, cursor]);
 
-  const save = useCallback(async (closeAfter = false) => {
-    const p = activeRef.current, v = view.current;
+  /**
+   * Format document (More, Alt+Shift+F): lay the file in front out again (format.ts; JSON only), as one undo step. Text
+   * that does not parse is not touched: the notice says why, with the line. Nothing is written to disk; the person saves.
+   */
+  const formatDocument = () => {
+    const p = activeRef.current, v = view.current, core = loadedEditorCore();
     const t = tabsRef.current.find((x) => x.path === p);
-    if (!p || !v || !t || t.kind !== "text") return false;
+    if (!p || !v || !core || !t || t.kind !== "text" || modeRef.current !== "edit") return;
+    if (!canFormat(t.lang)) { mini.ui.toast(FORMAT_JSON_ONLY); return; }
+    const r = formatText(v.state.doc.toString(), t.lang);
+    if (!r.ok) { setError(`Could not format ${t.name}. ${r.reason} Nothing was changed.`); return; }
+    setError(null);
+    if (!r.changed) { mini.ui.toast(`${t.name} is already formatted`); return; }
+    core.replaceDocOnce(v, r.text);
+    mini.ui.toast(`Formatted ${t.name}`);
+  };
+
+  /**
+   * Save the file in front, or with `autoPath` autosave that file (in front or not). An autosave asks nothing and says
+   * nothing when it works: it is held back wherever Save would need the person (autosave.ts `autosaveHold`), and a file
+   * found changed on disk gets the changed-on-disk banner instead of being written.
+   */
+  const save = useCallback(async (closeAfter = false, autoPath?: string) => {
+    const auto = autoPath !== undefined;
+    const p = auto ? autoPath : activeRef.current, v = view.current;
+    const t = tabsRef.current.find((x) => x.path === p);
+    // What is saved: the text in front as the view holds it, or for an autosave the file's own buffer, in front or not.
+    const doc = auto ? (p ? stateOf(p) : undefined)?.doc : v?.state.doc;
+    if (!p || !t || t.kind !== "text" || !doc) return false;
+    if (auto) {
+      const base = saved.current.get(p);
+      const edited = t.dirty || !base || !doc.eq(base);
+      if (folderTaken() || autosaveHold(autosaveOn(), { ...t, dirty: edited }, autoFailed.current.has(p))) return false;
+    }
     // The folder was taken back on the map: nothing is written or read, the text stays in its buffer, and the banner says why.
     if (folderTaken()) { setHeld({ kind: "save", name: t.name }); return false; }
     if (t.unavailable) { setSaveAs({ token: Symbol(), path: p, name: "", closeAfter: false, copy: true }); return false; }
     if (t.draft) { setSaveAs({ token: Symbol(), path: p, name: "", closeAfter }); return false; }
-    const doc = v.state.doc, ws = wsRef.current, seq = contextSeq.current;
+    const ws = wsRef.current, seq = contextSeq.current;
     const previous = saves.current.get(p);
-    setError(null);
+    if (!auto) setError(null);
     let pending!: Promise<boolean>;
     pending = (async () => {
       if (previous) await previous;
@@ -632,10 +677,13 @@ export function App() {
       const currentTab = () => tabsRef.current.find(tab => tab.path === p);
       const keepDraft = () => {
         patchTab(p, { external: true });
-        setError("The file changed on disk. Your draft is still open and has not overwritten it.");
+        // An autosave the person did not ask for: the changed-on-disk banner alone says it, with the ways out.
+        if (!auto) setError("The file changed on disk. Your draft is still open and has not overwritten it.");
         return false;
       };
       if (!currentTab()) return false;
+      // A Save that was under way when the pause ended has already written this text.
+      if (auto && saved.current.get(p)?.eq(doc)) return true;
       if (currentTab()?.external) return keepDraft();
       let wrote = false;
       try {
@@ -656,12 +704,14 @@ export function App() {
         else if (current) saver.schedule(ws, p, () => draftSource(ws, p)); // bind edits during the write to the new disk baseline
         patchTab(p, { dirty: !clean, mtime: st?.mtime ?? t.mtime, external: false, restored: undefined });
         setRev((r) => r + 1);
-        mini.ui.toast(`Saved ${t.name}`);
+        autoFailed.current.delete(p);
+        if (!auto) mini.ui.toast(`Saved ${t.name}`);
         if (pinsRef.current.has(p)) void act.current.refreshPlaces(); // a saved edit may have taken the kept spot with it
         return clean;
       } catch (e) {
         if (seq !== contextSeq.current) return false;
         const text = `Could not save ${t.name}: ${explain(e)}`;
+        if (auto) autoFailed.current.add(p);
         setError(text);
         if (premendedOn()) {
           // Keep the edits as a draft now, stamped after the failure: a write that stopped part way leaves the file newer than
@@ -690,6 +740,7 @@ export function App() {
     const next = list.filter((t) => t.path !== path);
     states.current.delete(path); saved.current.delete(path);
     saver.discard(wsRef.current, path); // closed without saving: the edits were given up
+    autosaver.cancel(path); autoFailed.current.delete(path);
     if (activeRef.current === path) { activeRef.current = null; stash(); }
     setTabs(next); tabsRef.current = next;
     if (activeRef.current === null && next.length) activate((next[i] ?? next[i - 1])!.path); else if (!next.length) { activeRef.current = null; setActive(null); setSel(null); }
@@ -1591,6 +1642,7 @@ export function App() {
     window.addEventListener("pagehide", onHide);
     const offCtx = mini.on("context", (ctx) => {
       saver.flush(); // drafts of the workspace being left, under its own key
+      autosaver.clear(); autoFailed.current.clear(); // a wait started in the workspace being left must not save in the next
       openTabs.flush(); // its open tabs too, still addressed to it (expectedWorkspace) before wsRef moves on
       restoring.current = true; // the cleared tab list below belongs to no workspace: keep it from overwriting either one
       restoreOwed.current = false; owedDrafts.current = []; // what a failed editor load left waiting belonged to the workspace being left
@@ -1636,6 +1688,8 @@ export function App() {
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return; // the editor's own keymap already handled it (avoids a double save)
       const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
+      // Format document: Alt+Shift+F (by the key's place, since Option changes the letter it types on a Mac).
+      if (!mod && e.altKey && e.shiftKey && (e.code === "KeyF" || (!e.code && k === "f"))) { e.preventDefault(); formatDocument(); return; }
       if (!mod || e.altKey) return;
       if (!e.shiftKey && k === "p") { e.preventDefault(); void openQuick(); }
       else if (!e.shiftKey && k === "s") { e.preventDefault(); void save(); }
@@ -1644,7 +1698,7 @@ export function App() {
       else if (e.shiftKey && (k === "e" || k === "r" || k === "x") && modeRef.current === "edit" && view.current?.hasFocus) { e.preventDefault(); void act.current.ask(k === "e" ? "explain" : k === "r" ? "review" : "fix"); }
     };
     window.addEventListener("keydown", key);
-    return () => { saver.flush(); openTabs.flush(); offCheckpoint(); offVis(); offCtx(); offOpen(); offSbOpen(); offSbAct(); offIntent(); offCmd(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("keydown", key); };
+    return () => { autosaver.clear(); saver.flush(); openTabs.flush(); offCheckpoint(); offVis(); offCtx(); offOpen(); offSbOpen(); offSbAct(); offIntent(); offCmd(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("keydown", key); };
   }, []);
 
   useEffect(() => { if (compact) setShowTree(false); else setShowTree(true); }, [compact]);
@@ -1965,11 +2019,19 @@ export function App() {
           {!tab && (
             <div class="center"><div class="welcome">
               <span class="welcome-icon" aria-hidden="true"><Icon name="code" size={20} /></span>
-              <h2 class="welcome-t">{tabs.length ? "Select a tab" : "Open a file"}</h2>
-              <p class="welcome-s">Pick a file from the sidebar, press {formatShortcut("Mod+P")} to jump by name, or {formatShortcut("Mod+Shift+F")} to find in files.</p>
-              <div class="welcome-a">
-                <Button kind="primary" icon="search" onClick={() => void openQuick()}>Open a file <Kbd>{formatShortcut("Mod+P")}</Kbd></Button>
-              </div>
+              <h2 class="welcome-t">{tabs.length ? "Select a tab" : dirs[""]?.entries?.length === 0 ? "No files yet" : "Open a file"}</h2>
+              {/* An empty workspace folder has no file to pick or find, so the welcome offers to make the first one. */}
+              {!tabs.length && dirs[""]?.entries?.length === 0 ? <>
+                <p class="welcome-s">This workspace folder is empty. Start with a new file.</p>
+                <div class="welcome-a">
+                  <Button kind="primary" icon="plus" onClick={openNewFile}>New file</Button>
+                </div>
+              </> : <>
+                <p class="welcome-s">Pick a file from the sidebar, press {formatShortcut("Mod+P")} to jump by name, or {formatShortcut("Mod+Shift+F")} to find in files.</p>
+                <div class="welcome-a">
+                  <Button kind="primary" icon="search" onClick={() => void openQuick()}>Open a file <Kbd>{formatShortcut("Mod+P")}</Kbd></Button>
+                </div>
+              </>}
             </div></div>
           )}
 
@@ -2036,6 +2098,7 @@ export function App() {
         <Popover x={moreMenu.x} y={moreMenu.y} width={220} label="More" onClose={() => setMoreMenu(null)}>
           <MenuItem icon="filter" shortcut={formatShortcut("Mod+Shift+F")} onClick={() => { setMoreMenu(null); openFind(); }}>Find in files</MenuItem>
           {showEditor && <MenuItem shortcut={formatShortcut("Mod+G")} onClick={() => { setMoreMenu(null); const v = view.current; if (v) { v.focus(); loadedEditorCore()?.gotoLine(v); } }}>Go to line</MenuItem>}
+          {showEditor && isText && canFormat(tab.lang) && <MenuItem shortcut={formatShortcut("Shift+Alt+F")} onClick={() => { setMoreMenu(null); formatDocument(); }}>Format document</MenuItem>}
           <MenuItem icon="plus" onClick={() => { setMoreMenu(null); openNewFile(); }}>New file</MenuItem>
           {isText && !tab.draft && mini.kv && !taken.includes(STORAGE_CAP) && <>
             <MenuSep />

@@ -28,26 +28,37 @@ const REDACTED: &str = "[redacted]";
 pub fn register_secret(secret: &str) {
     let mut g = SECRETS.lock().unwrap_or_else(|e| e.into_inner());
     let mut v: Vec<String> = g.as_deref().map(<[String]>::to_vec).unwrap_or_default();
-    let mut changed = false;
-    for s in [secret.to_string(), secret.replace(['-', ' '], "")] {
-        if s.len() >= 6 && !v.contains(&s) {
-            v.push(s);
-            changed = true;
-            if v.len() > 256 {
-                v.remove(0);
-            }
-        }
-    }
-    if changed {
+    if add_secret(&mut v, secret) {
         *g = Some(v.into());
     }
 }
 
+/// The list's rules, apart from the process-wide registry: both forms, in order, no duplicates, the newest 256 (the
+/// oldest go first). True when `list` changed.
+fn add_secret(list: &mut Vec<String>, secret: &str) -> bool {
+    let mut changed = false;
+    for s in [secret.to_string(), secret.replace(['-', ' '], "")] {
+        if s.len() >= 6 && !list.contains(&s) {
+            list.push(s);
+            changed = true;
+            if list.len() > 256 {
+                list.remove(0);
+            }
+        }
+    }
+    changed
+}
+
 /// Remove secrets from one piece of log text (a line or a whole event). Borrowed when nothing changed.
 pub fn scrub(text: &str) -> Cow<'_, str> {
-    let mut cur: Cow<'_, str> = Cow::Borrowed(text);
     let known: Option<Arc<[String]>> = SECRETS.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    for s in known.iter().flat_map(|k| k.iter()) {
+    scrub_with(text, known.as_deref().unwrap_or_default())
+}
+
+/// [`scrub`] against a given list of registered secrets.
+fn scrub_with<'a>(text: &'a str, known: &[String]) -> Cow<'a, str> {
+    let mut cur: Cow<'a, str> = Cow::Borrowed(text);
+    for s in known {
         if cur.contains(s.as_str()) {
             cur = Cow::Owned(cur.replace(s.as_str(), REDACTED));
         }
@@ -302,22 +313,27 @@ mod tests {
         assert_eq!(scrub("abc"), "abc");
     }
 
-    /// The snapshot keeps the old list's rules: in order, no duplicates, the newest 256 (the oldest go first), and a
-    /// scrub removes every registered value, also when several overlap in one line.
+    /// The registry keeps the list's rules: in order, no duplicates, the newest 256 (the oldest go first), and a scrub
+    /// removes every registered value, also when several overlap in one line.
+    ///
+    /// On a list of its own, not the process-wide registry: filling that one past 256 (300 values, 600 with their
+    /// dash-less forms) evicted what `registered_secrets_go_in_both_forms` had just registered whenever the two ran
+    /// at the same time. No test may fill the shared registry.
     #[test]
     fn the_secret_snapshot_keeps_order_dedup_and_the_newest_256() {
         let s = |i: usize| format!("snap-{i:03}-zq");
+        let mut list = Vec::new();
         for i in 0..300 {
-            register_secret(&s(i));
-            register_secret(&s(i)); // again: no duplicate
+            assert!(add_secret(&mut list, &s(i)));
+            assert!(!add_secret(&mut list, &s(i)), "again: no duplicate");
         }
-        let list = SECRETS.lock().unwrap().clone().unwrap();
+        assert_eq!(list.len(), 256);
         let mine: Vec<&String> = list.iter().filter(|x| x.starts_with("snap-")).collect();
-        assert!(mine.len() <= 256 && mine.windows(2).all(|w| w[0] < w[1]), "ordered, no duplicates");
-        assert_eq!(scrub(&s(0)), s(0), "the oldest was dropped");
-        assert_eq!(scrub(&format!("{} {}", s(299), s(298))), "[redacted] [redacted]");
-        register_secret("snap-xx-zq-longer");
-        register_secret("snap-xx-zq");
-        assert_eq!(scrub("a snap-xx-zq-longer b"), "a [redacted] b", "registered first, matched first");
+        assert!(mine.windows(2).all(|w| w[0] < w[1]), "ordered, no duplicates");
+        assert_eq!(scrub_with(&s(0), &list), s(0), "the oldest was dropped");
+        assert_eq!(scrub_with(&format!("{} {}", s(299), s(298)), &list), "[redacted] [redacted]");
+        add_secret(&mut list, "snap-xx-zq-longer");
+        add_secret(&mut list, "snap-xx-zq");
+        assert_eq!(scrub_with("a snap-xx-zq-longer b", &list), "a [redacted] b", "registered first, matched first");
     }
 }

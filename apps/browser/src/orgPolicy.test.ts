@@ -11,6 +11,7 @@ const wv = {
   navigate: vi.fn(async (id: string) => { setTimeout(() => events?.({ type: "webview.event", id, event: "loaded" }), 5); return {}; }),
   setBounds: vi.fn(async () => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})), close: vi.fn(async () => ({})),
   stop: vi.fn(async () => ({})), cancelDownload: vi.fn(async (_id: string, _download: string) => ({})),
+  answerDownload: vi.fn(async (_id: string, _download: string, _allow: boolean): Promise<object> => ({})),
   eval: vi.fn(async (_id: string, _s: string): Promise<any> => ({})),
   capture: vi.fn(async (_id: string): Promise<any> => { throw new Error("unsupported"); }),
   onEvent: vi.fn((fn: any) => { events = fn; return () => {}; }),
@@ -248,6 +249,79 @@ describe("downloads", () => {
     dl("started");
     expect(wv.stop).not.toHaveBeenCalled();
     expect(live.toasts.value.map((t) => t.text).join(" ")).toContain("files.example sent you a file");
+  });
+});
+
+describe("downloads the engine holds for an answer (CONTRACT § 3.1.1, CR F3-4)", () => {
+  const send = (e: Record<string, unknown>) => { if (!events) throw new Error("no event listener"); events(e); };
+  const first = () => { const d = live.downloads.value[0]; if (!d) throw new Error("no download row"); return d; };
+  const held = (downloadId: string, extra: Record<string, unknown> = {}) =>
+    send({ type: "webview.event", id: "wv1", event: "download", state: "started", downloadId, url: "https://files.example/f.zip", suggestedFilename: "f.zip", held: false, awaitsAnswer: true, ...extra });
+  const end = (downloadId: string, state: string, extra: Record<string, unknown> = {}) =>
+    send({ type: "webview.event", id: "wv1", event: "download", state, downloadId, url: "https://files.example/f.zip", ...extra });
+  const page = async () => { await open("a", "https://files.example/"); await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1")); };
+
+  it("block: answers no, never stops the page, and does not ask the person to delete a file", async () => {
+    await set(pol({ downloads: "block" }));
+    await page();
+    held("g1");
+    await flush();
+    expect(wv.answerDownload).toHaveBeenCalledWith("wv1", "g1", false);
+    expect(wv.stop).not.toHaveBeenCalled();
+    expect(wv.cancelDownload).not.toHaveBeenCalled();
+    expect(live.downloads.value[0]).toMatchObject({ name: "f.zip", blocked: true, state: "failed" });
+    const said = live.toasts.value.map((t) => t.text).join(" ");
+    expect(said).toContain("f.zip was blocked");
+    expect(said).not.toContain("delete it");
+    // The engine's own end of the denied download changes nothing and stops nothing.
+    live.toasts.value = [];
+    end("g1", "failed", { denied: true });
+    await flush();
+    expect(wv.stop).not.toHaveBeenCalled();
+    expect(wv.cancelDownload).not.toHaveBeenCalled();
+    expect(live.toasts.value).toHaveLength(0);
+    expect(statusLine(first(), Date.now())).toBe("Blocked by your organization");
+  });
+
+  it("allow and ask: answers yes and the download goes on as before", async () => {
+    await page();
+    held("g2");
+    await flush();
+    expect(wv.answerDownload).toHaveBeenLastCalledWith("wv1", "g2", true);
+    end("g2", "completed", { path: "/dl/f.zip" });
+    expect(live.downloads.value[0]).toMatchObject({ state: "completed" });
+    expect(live.downloads.value[0]?.blocked).toBeUndefined();
+    await set(pol({ downloads: "ask" }));
+    live.toasts.value = [];
+    held("g3");
+    await flush();
+    expect(wv.answerDownload).toHaveBeenLastCalledWith("wv1", "g3", true);
+    expect(live.toasts.value.map((t) => t.text).join(" ")).toContain("files.example sent you a file");
+    expect(wv.stop).not.toHaveBeenCalled();
+  });
+
+  it("an engine that turns the answer down gets the old stop under block, and nothing under allow", async () => {
+    await set(pol({ downloads: "block" }));
+    await page();
+    wv.answerDownload.mockRejectedValueOnce(Object.assign(new Error("unsupported"), { code: "unsupported_role" }));
+    held("g4");
+    await vi.waitFor(() => expect(wv.cancelDownload).toHaveBeenCalledWith("wv1", "g4"));
+    await set(pol({}));
+    wv.cancelDownload.mockClear();
+    wv.answerDownload.mockRejectedValueOnce(new Error("gone"));
+    held("g5");
+    await flush();
+    expect(wv.cancelDownload).not.toHaveBeenCalled();
+    expect(wv.stop).not.toHaveBeenCalled();
+  });
+
+  it("an engine that does not hold keeps today's stop", async () => {
+    await set(pol({ downloads: "block" }));
+    await page();
+    send({ type: "webview.event", id: "wv1", event: "download", state: "started", downloadId: "g6", url: "https://files.example/f.zip" });
+    await flush();
+    expect(wv.answerDownload).not.toHaveBeenCalled();
+    expect(wv.cancelDownload).toHaveBeenCalledWith("wv1", "g6");
   });
 });
 

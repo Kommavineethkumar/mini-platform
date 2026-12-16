@@ -262,7 +262,8 @@ describe("two people editing one mind map at the same moment", () => {
     const readText = vi.fn(async () => copied);
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText, readText } });
     const decision = "Use two reviewers for launch";
-    const pasteStatus = (person: HTMLElement) => person.querySelector('[data-mini-region="mind-paste-status"]')?.textContent ?? "";
+    // A status fading out of the notice slot (data-leaving: inert, hidden from screen readers) is gone for people.
+    const pasteStatus = (person: HTMLElement) => person.querySelector('.toast-wrap:not([data-leaving]) [data-mini-region="mind-paste-status"]')?.textContent ?? "";
     const openPaste = async () => {
       await asha.click("Command menu");
       const field = asha.el.querySelector<HTMLInputElement>('input[role="combobox"]');

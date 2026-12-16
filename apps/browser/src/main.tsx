@@ -32,6 +32,7 @@ import { startDuplicate } from "./duplicate";
 import { startWindowMemory } from "./windowMemory";
 import { startPdfLinks } from "./pdfLinks";
 import { startLoginOffer } from "./loginOffer";
+import { startLoginSave } from "./loginSave";
 import { watchPremended } from "./premended";
 import { watchClosedTabs } from "./closedTabsLab";
 import { gravityOn, watchGravity } from "./gravity";
@@ -130,6 +131,7 @@ async function start() {
     startWindowMemory();
     startPdfLinks();
     startLoginOffer();
+    startLoginSave();
   } catch (e) {
     startup.abort();
     render(<div style={{ padding: "var(--sp-4)" }}><ErrorNote error={e instanceof MiniApiError ? e : { message: (e as Error).message }} /></div>, root);

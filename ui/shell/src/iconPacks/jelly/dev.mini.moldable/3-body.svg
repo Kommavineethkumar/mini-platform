@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Moldable, layer 3</title>
+<defs>
+  <linearGradient id="moldable-body-3" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#65FFD7"/>
+    <stop offset="0.53" stop-color="#78FCD9"/>
+    <stop offset="1" stop-color="#22ECB6"/>
+  </linearGradient>
+</defs>
+<circle cx="29" cy="29" r="17" fill="url(#moldable-body-3)"/>
+</svg>

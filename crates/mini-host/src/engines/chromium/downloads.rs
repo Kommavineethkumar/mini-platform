@@ -8,6 +8,12 @@ pub(super) struct Download {
     store: Store,
     fields: Value,
     directory: PathBuf,
+    /// The page asked for the wait (`create {holdDownloads: true}`) and no answer came yet.
+    waiting: bool,
+    /// The transfer finished while it waited: the file keeps its temporary name (the download's id) until the answer.
+    finished: bool,
+    /// Denied (by the app or the backstop): the transfer is being cancelled and whatever it wrote is deleted.
+    denied: bool,
 }
 
 pub(super) fn directory(root: &std::path::Path) -> PathBuf {
@@ -63,8 +69,28 @@ fn finish(dir: &std::path::Path, guid: &str, name: &str) -> std::io::Result<Path
     Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "Too many files with this name"))
 }
 
+/// Delete what a denied download wrote under its temporary name. Chrome removes a cancelled transfer's file itself;
+/// this also covers one that finished before the denial, and one that finished as the cancel went out.
+fn discard(dir: &std::path::Path, guid: &str) {
+    match std::fs::remove_file(dir.join(guid)) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => tracing::warn!(error = %e, "could not delete a denied download"),
+    }
+}
+
 impl Chromium {
-    pub(super) fn download_event(&self, pack: &str, store: Store, ev: &CdpEvent) -> bool {
+    /// How long a download waits for `answerDownload` before it is denied (CONTRACT § 3.1.1).
+    fn download_wait(&self) -> Duration {
+        self.download_wait.lock().unwrap().unwrap_or(Duration::from_millis(mini_contract::webview_download::ANSWER_TIMEOUT_MS))
+    }
+
+    #[cfg(test)]
+    pub(super) fn set_download_wait(&self, wait: Duration) {
+        *self.download_wait.lock().unwrap() = Some(wait);
+    }
+
+    pub(super) fn download_event(self: &Arc<Self>, pack: &str, store: Store, ev: &CdpEvent) -> bool {
         if !matches!(ev.method.as_str(), "Browser.downloadWillBegin" | "Browser.downloadProgress") {
             return false;
         }
@@ -87,11 +113,25 @@ impl Chromium {
             let Some((id, t)) = owner else { return true };
             let Ok(b) = self.browser_of(&t) else { return true };
             let fields = json!({"downloadId":guid,"url":p["url"],"suggestedFilename":p["suggestedFilename"],"path":b.downloads_dir.join(guid),"state":"started","receivedBytes":0,"totalBytes":0});
-            self.page_event(&t.app_id, &id, "download", fields.clone());
-            self.downloads
-                .lock()
-                .unwrap()
-                .insert(guid.into(), Download { page: id, app: t.app_id, pack: pack.into(), store, fields, directory: b.downloads_dir.clone() });
+            let waiting = t.hold_downloads;
+            // Recorded before the app hears of it, so an answer that comes straight back finds it.
+            self.downloads.lock().unwrap().insert(
+                guid.into(),
+                Download { page: id.clone(), app: t.app_id.clone(), pack: pack.into(), store, fields: fields.clone(), directory: b.downloads_dir.clone(), waiting, finished: false, denied: false },
+            );
+            let mut started = fields;
+            if waiting {
+                // CDP has no way to pause a transfer, so the page gets the wait it asked for on the file, not on the bytes.
+                started["held"] = json!(false);
+                started["awaitsAnswer"] = json!(true);
+                let me = self.clone();
+                let (guid, wait) = (guid.to_string(), self.download_wait());
+                tokio::spawn(async move {
+                    tokio::time::sleep(wait).await;
+                    me.deny_download(&guid).await;
+                });
+            }
+            self.page_event(&t.app_id, &id, "download", started);
         } else {
             let mut downloads = self.downloads.lock().unwrap();
             let Some(d) = downloads.get_mut(guid).filter(|d| d.pack == pack && d.store == store) else { return true };
@@ -100,17 +140,30 @@ impl Chromium {
                 Some("canceled") => "failed",
                 _ => "progress",
             };
-            d.fields["state"] = json!(state);
             d.fields["receivedBytes"] = p["receivedBytes"].clone();
             d.fields["totalBytes"] = p["totalBytes"].clone();
-            if state == "completed" {
-                match finish(&d.directory, guid, d.fields["suggestedFilename"].as_str().unwrap_or("download")) {
-                    Ok(path) => d.fields["path"] = json!(path),
-                    Err(e) => {
-                        tracing::warn!(error=%e,"could not name completed download");
-                        d.fields["state"] = json!("failed");
-                    }
+            if d.denied {
+                // A denied download ends here whether the cancel or the last bytes got there first.
+                if state == "progress" {
+                    return true;
                 }
+                discard(&d.directory, guid);
+                d.fields["state"] = json!("failed");
+                d.fields["denied"] = json!(true);
+                self.page_event(&d.app, &d.page, "download", d.fields.clone());
+                downloads.remove(guid);
+                return true;
+            }
+            if state == "completed" && d.waiting {
+                // Finished before the answer: it keeps its temporary name, and `completed` waits for an allow.
+                d.finished = true;
+                d.fields["state"] = json!("progress");
+                self.page_event(&d.app, &d.page, "download", d.fields.clone());
+                return true;
+            }
+            d.fields["state"] = json!(state);
+            if state == "completed" {
+                land(d, guid);
             }
             self.page_event(&d.app, &d.page, "download", d.fields.clone());
             if state != "progress" {
@@ -120,14 +173,101 @@ impl Chromium {
         true
     }
 
-    pub async fn cancel_download(&self, id: &str, app: &str, guid: &str) -> MiniResult<Value> {
+    /// `answerDownload {id, downloadId, allow}`: the answer to a download of a page that asked for the wait.
+    pub async fn answer_download(self: &Arc<Self>, id: &str, app: &str, guid: &str, allow: bool) -> MiniResult<Value> {
+        let t = self.tab_of(id, app)?;
+        let waiting = self
+            .downloads
+            .lock()
+            .unwrap()
+            .get(guid)
+            .is_some_and(|d| d.page == id && d.app == app && d.pack == t.pack && d.store == t.store && d.waiting);
+        if !waiting {
+            return Err(crate::engines::autoplan::err::not_found("That download is not waiting for an answer (answered, timed out, finished, or from another page)."));
+        }
+        if allow {
+            let mut downloads = self.downloads.lock().unwrap();
+            let Some(d) = downloads.get_mut(guid).filter(|d| d.waiting) else {
+                return Err(crate::engines::autoplan::err::not_found("That download is not waiting for an answer any more."));
+            };
+            d.waiting = false;
+            if d.finished {
+                d.fields["state"] = json!("completed");
+                land(d, guid);
+                self.page_event(&d.app, &d.page, "download", d.fields.clone());
+                downloads.remove(guid);
+            }
+        } else if !self.deny_download(guid).await {
+            return Err(crate::engines::autoplan::err::not_found("That download is not waiting for an answer any more."));
+        }
+        Ok(json!({}))
+    }
+
+    /// Deny a download that still waits for its answer: cancel the transfer and delete what it wrote. `false` when it
+    /// was not waiting (answered, or gone). Used by `answerDownload {allow: false}` and by the backstop.
+    async fn deny_download(self: &Arc<Self>, guid: &str) -> bool {
+        let (pack, store) = {
+            let mut downloads = self.downloads.lock().unwrap();
+            let Some(d) = downloads.get_mut(guid).filter(|d| d.waiting) else { return false };
+            d.waiting = false;
+            d.denied = true;
+            if d.finished {
+                discard(&d.directory, guid);
+                d.fields["state"] = json!("failed");
+                d.fields["denied"] = json!(true);
+                self.page_event(&d.app, &d.page, "download", d.fields.clone());
+                downloads.remove(guid);
+                return true;
+            }
+            (d.pack.clone(), d.store)
+        };
+        let browser = self.browsers.lock().unwrap().get(&(pack, store)).cloned();
+        let cancelled = match browser {
+            Some(b) => b.cdp.send("Browser.cancelDownload", json!({ "guid": guid }), None).await.is_ok(),
+            None => false,
+        };
+        if !cancelled {
+            // The engine went away with the transfer: nothing will report its end, so say it here.
+            if let Some(d) = self.downloads.lock().unwrap().remove(guid) {
+                discard(&d.directory, guid);
+                let mut fields = d.fields;
+                fields["state"] = json!("failed");
+                fields["denied"] = json!(true);
+                self.page_event(&d.app, &d.page, "download", fields);
+            }
+        }
+        true
+    }
+
+    pub async fn cancel_download(self: &Arc<Self>, id: &str, app: &str, guid: &str) -> MiniResult<Value> {
         let (t, b) = self.owned(id, app)?;
-        let allowed = self.downloads.lock().unwrap().get(guid).is_some_and(|d| d.page == id && d.app == app && d.pack == t.pack && d.store == t.store);
+        let (allowed, waiting) = self
+            .downloads
+            .lock()
+            .unwrap()
+            .get(guid)
+            .filter(|d| d.page == id && d.app == app && d.pack == t.pack && d.store == t.store)
+            .map_or((false, false), |d| (true, d.waiting));
         if !allowed {
             return Err(MiniError::not_found("This page has no such active download."));
         }
+        // A download that waits for its answer may already be finished under its temporary name; a cancel is a denial.
+        if waiting && self.deny_download(guid).await {
+            return Ok(json!({"ok":true}));
+        }
         b.cdp.send("Browser.cancelDownload", json!({"guid":guid}), None).await?;
         Ok(json!({"ok":true}))
+    }
+}
+
+/// Give a finished download its own name in the downloads folder; a failure to do so makes it a failed download.
+fn land(d: &mut Download, guid: &str) {
+    match finish(&d.directory, guid, d.fields["suggestedFilename"].as_str().unwrap_or("download")) {
+        Ok(path) => d.fields["path"] = json!(path),
+        Err(e) => {
+            tracing::warn!(error=%e,"could not name completed download");
+            d.fields["state"] = json!("failed");
+        }
     }
 }
 

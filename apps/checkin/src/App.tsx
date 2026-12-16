@@ -443,14 +443,15 @@ export function App() {
         </div>; })}
         <div class="actions"><Button disabled={picked.size === 0} onClick={() => { const chosen = gathered.items.filter((i: Candidate) => currentPicked.current.has(i.key)).map((i: Candidate) => ({ ...i, bucket: currentMoved.current[i.key] ?? i.bucket })); if (!chosen.length) return; draftRevision.current++; const d = composeDraft(chosen); setForm(f => ({ ...f, ...mergeDraft(f, d) })); if (!healthTouched.current) setHealth(d.suggestedHealth); setNotice("Selected items added to your draft."); }}>Add to draft</Button></div>
       </section> : null}
-      {([["done", "Completed"], ["next", "Up next"], ["blockers", "Blockers"]] as const).map(([field, label]) => (
+      {/* Each box says what goes in it, so an empty check-in is easy to start. */}
+      {([["done", "Completed", "What you finished since your last check-in"], ["next", "Up next", "What you will work on next"], ["blockers", "Blockers", "Anything in your way, or leave it empty"]] as const).map(([field, label, hint]) => (
         <div key={field} onCompositionStart={() => { if (activeContext.current === ctx) composingDraft.current.add(field); }}
           onCompositionEnd={event => {
             if (activeContext.current !== ctx || !(event.target instanceof HTMLTextAreaElement)) return;
             patch(field, event.target.value);
             composingDraft.current.delete(field);
           }}>
-          <TextArea label={label} value={form[field]} onInput={value => patch(field, value)} rows={3} />
+          <TextArea label={label} value={form[field]} onInput={value => patch(field, value)} rows={3} placeholder={hint} />
         </div>
       ))}
       {heldCheckin && <div class="stack">

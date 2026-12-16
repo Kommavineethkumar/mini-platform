@@ -587,6 +587,8 @@ mod slim {
         description: &'a str,
         #[serde(skip_serializing_if = "Option::is_none")]
         icon: Option<&'a String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        icon_layers: Option<&'a Vec<String>>,
         category: &'a str,
         #[serde(skip_serializing_if = "Option::is_none")]
         audience: Option<&'a String>,
@@ -669,6 +671,7 @@ mod slim {
                 publisher: &m.publisher,
                 description: &m.description,
                 icon: m.icon.as_ref(),
+                icon_layers: m.icon_layers.as_ref(),
                 category: &m.category,
                 audience: m.audience.as_ref(),
                 entry: &m.entry,
@@ -697,6 +700,7 @@ pub fn app_json_view(app: &InstalledApp, view: ManifestView) -> Value {
         "version": app.version,
         "name": app.manifest.name,
         "icon": format!("/api/v1/apps/{}/icon", app.id),
+        "iconLayers": icon_layer_count(&app.manifest),
         "kind": app.manifest.effective_kind(),
         "manifest": manifest_json(&app.manifest, view),
         "scope": app.scope,
@@ -2223,6 +2227,73 @@ pub fn local_listing_file(package_id: &str, file: &str) -> Option<Vec<u8>> {
         }
     }
     res
+}
+
+/// How many icon layers the manifest lists (0 when it has none). Listings carry this beside the icon URL.
+pub fn icon_layer_count(m: &Manifest) -> usize {
+    m.icon_layers.as_ref().map_or(0, Vec::len)
+}
+
+/// The largest icon layer the host serves.
+const MAX_ICON_LAYER_BYTES: usize = 64 * 1024;
+
+/// A layer file's text when it is an SVG within the size limit; `None` otherwise.
+fn icon_layer_text(bytes: Vec<u8>) -> Option<String> {
+    let svg = String::from_utf8(bytes).ok()?;
+    (svg.len() <= MAX_ICON_LAYER_BYTES && svg.contains("<svg")).then_some(svg)
+}
+
+/// Layer `n` (0-based, back to front) of an installed app's icon: bundled for a first-party app, else read from its folder.
+/// `None` when the app has no such layer, or the file is missing, over 64 KB or not an SVG.
+pub fn app_icon_layer(app: &InstalledApp, n: usize) -> Option<String> {
+    if is_first_party(app) {
+        if let Some(bundled) = local_icon_layer(&app.id, n) {
+            return Some(bundled);
+        }
+    }
+    let path = app.manifest.icon_layers.as_ref()?.get(n)?;
+    if !mini_contract::icon_layer_path_ok(path) {
+        return None;
+    }
+    let file = std::fs::File::open(app.dir.join(path)).ok()?;
+    let mut bytes = Vec::new();
+    file.take(MAX_ICON_LAYER_BYTES as u64 + 1).read_to_end(&mut bytes).ok()?;
+    icon_layer_text(bytes)
+}
+
+/// Layer `n` of a bundled package's icon, read from the package zip and remembered like [`local_icon`].
+pub fn local_icon_layer(package_id: &str, n: usize) -> Option<String> {
+    type Layers = std::sync::Mutex<std::collections::HashMap<(String, usize), Option<String>>>;
+    static LAYERS: std::sync::OnceLock<Layers> = std::sync::OnceLock::new();
+    let map = LAYERS.get_or_init(Default::default);
+    let key = (package_id.to_string(), n);
+    if let Ok(g) = map.lock() {
+        if let Some(hit) = g.get(&key) {
+            return hit.clone();
+        }
+    }
+    let svg = (|| {
+        let bytes = local_package_slice(package_id).ok()?;
+        let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
+        let name = {
+            let m = zip.by_name("manifest.json").ok()?;
+            let manifest: Manifest = serde_json::from_reader(m).ok()?;
+            manifest.icon_layers?.get(n)?.clone()
+        };
+        if !mini_contract::icon_layer_path_ok(&name) {
+            return None;
+        }
+        let f = zip.by_name(&name).ok()?;
+        let mut bytes = Vec::new();
+        f.take(MAX_ICON_LAYER_BYTES as u64 + 1).read_to_end(&mut bytes).ok()?;
+        icon_layer_text(bytes)
+    })();
+    if let Ok(mut g) = map.lock() {
+        if g.len() < 512 {
+            g.insert(key, svg.clone());
+        }
+    }
+    svg
 }
 
 pub fn local_icon(package_id: &str) -> Option<String> {

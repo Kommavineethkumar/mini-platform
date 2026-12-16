@@ -562,7 +562,7 @@ try {
     /** Open Mini's palette and put `text` in its field, as a paste does. */
     const paste = async (text) => {
       await page.getByRole("button", { name: /Search, open or ask/ }).first().click();
-      await page.waitForFunction(() => document.activeElement?.tagName === "INPUT" && /search everything/i.test(document.activeElement.getAttribute("placeholder") ?? ""));
+      await page.waitForFunction(() => document.activeElement?.tagName === "INPUT" && /search/i.test(document.activeElement.getAttribute("placeholder") ?? ""));
       await page.keyboard.insertText(text);
     };
     await paste(`${link}&run=delete`);

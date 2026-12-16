@@ -1,4 +1,4 @@
-// About: this build (version, build, host, engine, Copy version: SET-31), updates (manual today: UPD-03) and Licences (docs/LICENSING.md "About > Licences", PL-36, PL-37).
+// About: this build (version, build, host, engine, Copy version: SET-31), updates (check, download, Install and restart: UPD-03) and Licences (docs/LICENSING.md "About > Licences", PL-36, PL-37).
 // The notices are embedded in the host binary and served at /licenses/*, so this works in the desktop window and in `mini serve`.
 import { useEffect, useState } from "preact/hooks";
 import { Button, EmptyPanel, ErrorNote, Field, Toggle, textPx, useAutoChunk } from "@mini/kit";
@@ -8,8 +8,9 @@ import { useAction, useLoad } from "../common/hooks";
 import { Loading } from "../common/ui";
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { useCoreSettings } from "./core";
-import { APP_UPDATE_SETTING, appUpdate, appUpdateLine, checkAppUpdate, downloadAction, downloadAppUpdate, refreshAppUpdate } from "../../state/appUpdate";
+import { APP_UPDATE_SETTING, appUpdate, appUpdateLine, checkAppUpdate, downloadAction, downloadAppUpdate, installAction, installAppUpdate, installing, refreshAppUpdate } from "../../state/appUpdate";
 import { DataLocation, realDeps as dataDeps } from "./AboutData";
+import { MiniMark } from "./MiniMark";
 import { NO_RELEASE_PAGE, UPDATES_MANUAL, buildLine, engineLine, hostLine, releasePage, versionLine, versionText } from "./aboutModel";
 import type { ShellOs } from "./dataLocationModel";
 
@@ -163,17 +164,19 @@ export function Updates() {
   const [checking, setChecking] = useState(false);
   const s = appUpdate.value;
   const dl = downloadAction(s);
+  const inst = installAction(s, installing.value);
   useEffect(() => { void refreshAppUpdate(); }, []);
   const check = async () => { setChecking(true); try { await checkAppUpdate(); } finally { setChecking(false); } };
   return (
     <SettingGroup id="updates-group" title="Updates">
       <ManualUpdates available={s?.available} />
       <Setting id="app-update" title="Mini updates" sub={appUpdateLine(s) || "Looks at the release page for a newer Mini."}
-        help="Mini tells you about a new version and links to its release page. It downloads one only when you ask, and keeps it only if it matches the checksum the project signed. It does not install anything by itself."
+        help="Mini tells you about a new version and links to its release page. It downloads one only when you ask, and keeps it only if it matches the checksum the project signed. It installs one only when you choose Install and restart: it checks the download against the project's release key again, and keeps the Mini you have until the new one has started."
         control={
           <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}>
             {s?.available && <a class="btn" href={s.available.url} target="_blank" rel="noopener noreferrer">See Mini {s.available.version}</a>}
             {dl && <Button kind="primary" disabled={dl.disabled} onClick={() => void downloadAppUpdate()}>{dl.label}</Button>}
+            {inst && <Button kind="primary" disabled={inst.disabled} onClick={() => void installAppUpdate()}>{inst.label}</Button>}
             {s?.configured !== false && <Button disabled={checking} onClick={() => void check()}>{checking ? "Checking…" : "Check now"}</Button>}
           </span>} />
       {s?.configured !== false && (
@@ -186,7 +189,7 @@ export function Updates() {
   );
 }
 
-/** UPD-03: updates are installed by hand; Open release page uses the link About already has (or the newer version's page). */
+/** UPD-03: how an update gets installed (by Install and restart where Mini can replace itself, by hand elsewhere); Open release page uses the link About already has (or the newer version's page). */
 export function ManualUpdates({ available, repo = releaseRepo }: { available?: { url: string } | null; repo?: string }) {
   const page = releasePage(repo, available);
   return (
@@ -205,7 +208,7 @@ export function About() {
   const d = notices.data;
   return (
     <>
-      <SectionHead title="About" sub={st?.version ? `Mini ${st.version}` : "Mini"} />
+      <SectionHead title="About" sub={st?.version ? `Mini ${st.version}` : "Mini"} right={<MiniMark />} />
       <BuildRows />
       <SettingGroup id="licence-group" title="Licence">
         <Setting id="licence" title="Mini licence" sub="Mini is open software under the Apache License 2.0."

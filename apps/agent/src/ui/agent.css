@@ -1277,8 +1277,9 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-steer-ask-opts { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); }
 .ag-steer-ask-opt { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
 .ag-steer-ask-help, .ag-steer-ask-foot { font-size: var(--fs-meta); color: var(--muted); }
-.ag-slash-unknown { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-25); font-size: var(--fs-meta); color: var(--warn-ink); }
-.ag-skill-run { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-25); font-size: var(--fs-meta); color: var(--muted); }
+/* Notes above the message box start where its text starts. */
+.ag-slash-unknown { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-05); font-size: var(--fs-meta); color: var(--warn-ink); }
+.ag-skill-run { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-05); font-size: var(--fs-meta); color: var(--muted); }
 .ag-queue-chip.ag-queue-edit { height: auto; max-width: 100%; width: 100%; padding: var(--sp-1) var(--sp-15) var(--sp-1) 9px; border-radius: var(--r-lg); }
 .ag-queue-edit .inp { height: 24px; font-size: var(--fs-sm); }
 
@@ -2021,3 +2022,8 @@ button.todo-strip:hover { background: var(--hover); }
 :root[data-merged] .ag-panel { --ag-strip: calc(max(36px, var(--hit)) + 1px); }
 :root[data-merged]:not([data-plane]) .ag-panel { background: linear-gradient(to bottom, transparent var(--ag-strip), var(--ground) var(--ag-strip)); }
 :root[data-merged] .ag-panel .ag-head.merged, :root[data-merged][data-plane] .ag-panel .ag-head.merged { box-sizing: border-box; height: var(--ag-strip); background: transparent; border-bottom: 1px solid transparent; }
+
+/* Background AI as a page in Settings: the same inset as a settings card, so its lines do not touch the frame's edge. */
+.ag-bg-page { gap: var(--sp-2); padding: var(--sp-4) var(--sp-5); overflow-y: auto; }
+.ag-bg-page > * { margin: 0; }
+.ag-bg-page > p { max-width: 64ch; line-height: 1.5; }

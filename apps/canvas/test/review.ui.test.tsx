@@ -57,7 +57,7 @@ it("does not post an old shape comment after closing Inspect", async () => {
   const comment = () => [...el.querySelectorAll("button")].find(b => b.textContent === "Comment");
   await typeIn(input(el, "Comment on this rectangle"), "Unsent review comment");
   const stale = comment();
-  const close = el.querySelector<HTMLButtonElement>('button[aria-label="Close Inspect"]');
+  const close = el.querySelector<HTMLButtonElement>('button[aria-label="Close inspect"]');
   if (!stale || !close) throw new Error("Missing Inspect controls");
   await act(async () => { close.click(); stale.click(); });
   expect(onClose).toHaveBeenCalledOnce();
@@ -143,7 +143,7 @@ describe("Inspect", () => {
     const width = input(el, "Width in pixels");
     await typeIn(width, "245");
     width.focus();
-    const close = el.querySelector<HTMLButtonElement>('button[aria-label="Close Inspect"]');
+    const close = el.querySelector<HTMLButtonElement>('button[aria-label="Close inspect"]');
     const reply = [...el.querySelectorAll("button")].find(b => b.textContent === "Reply in Comments");
     if (!close || !reply) throw new Error("Missing Inspect controls");
     await act(async () => { close.click(); width.blur(); reply.click(); });
@@ -161,7 +161,7 @@ describe("Inspect", () => {
     const { el, writes, props } = mount({ selection: [F] });
     const fill = () => must(el.querySelector<HTMLButtonElement>('[aria-label="Fill"] [data-fill="danger"]'));
     const clip = () => must([...el.querySelectorAll("button")].find(button => button.textContent?.trim() === "Clip to frame"));
-    const close = must(el.querySelector<HTMLButtonElement>('button[aria-label="Close Inspect"]'));
+    const close = must(el.querySelector<HTMLButtonElement>('button[aria-label="Close inspect"]'));
     const oldFill = fill(), oldClip = clip();
     await act(() => { close.click(); oldFill.click(); oldClip.click(); });
     expect(writes).toEqual([]);

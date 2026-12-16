@@ -49,6 +49,28 @@ export interface WebviewCreateOptions {
   /** Pixel ratio for off-screen engines. */
   scale?: number;
   thirdPartyCookies?: "allow" | "block";
+  /** Show the native view as soon as it exists. Omitted: the host's default (hidden until `show`). */
+  visible?: boolean;
+  /** The project whose storage the page uses (a project storage key, e.g. `local:<id>`). Omitted: the app's own store. */
+  project?: string;
+  /** Downloads on this page wait for `answerDownload` where the engine can (CONTRACT § 3.1.1, F3-4). Omitted: they start at once. */
+  holdDownloads?: boolean;
+}
+
+/** What the host answered to `host.webview/create`, beyond the id (CONTRACT § 3.1.1). Older hosts send only `id`. */
+export interface WebviewCreated {
+  id: string;
+  /** The engine the host actually used. */
+  engine?: string;
+  kind?: string;
+  offscreen?: boolean;
+  /** The first navigation failed; the page exists and shows the host's error page. */
+  navigationError?: string;
+  loading?: boolean;
+  canGoBack?: boolean;
+  canGoForward?: boolean;
+  loadVersion?: number;
+  [k: string]: unknown;
 }
 
 /** A page of this app as `host.webview/list` reports it. */
@@ -60,6 +82,8 @@ export interface Webview {
   /** true = native desktop webview, false = `<iframe>` fallback (limited: no back/forward, no events beyond load). */
   readonly native: boolean;
   readonly iframe?: HTMLIFrameElement;
+  /** The host's full answer to `create` (native only). */
+  readonly created?: WebviewCreated;
   navigate(url: string): Promise<void>;
   /** `radius`: bottom-corner radius of the page in shell CSS px (0 or absent: square; hosts that cannot round ignore it). */
   setBounds(b: Bounds, radius?: number): Promise<void>;
@@ -78,6 +102,12 @@ export interface Webview {
   eval<T = unknown>(script: string): Promise<T>;
   /** The page as it is on screen: base64 PNG (`png`/`data`). Native pages only. */
   capture(opts?: { area?: unknown; format?: "png" | "jpeg"; quality?: number }): Promise<{ png?: string; data?: string; mime?: string; width?: number; height?: number; scale?: number }>;
+  /**
+   * Print the page (CR IDE3). With no `toPdf` the system print dialog opens over the page and the promise resolves once
+   * it is shown; with `toPdf` the page comes back as a base64 PDF. On macOS the PDF is the page at its own size, so
+   * `pageSize`, `margins` and `landscape` answer `unsupported`. Native pages only.
+   */
+  print(opts?: { toPdf?: boolean | { pageSize?: string | { width: number; height: number }; margins?: number | { top: number; right: number; bottom: number; left: number }; landscape?: boolean } }): Promise<{ mime?: string; data?: string }>;
   /**
    * Any other `host.webview` op on this page with its id filled in (`snapshot`, `input`, `console`, `network`,
    * `answerPermission` … CONTRACT § 3.1.1). An op the engine cannot do rejects `unsupported_role`.
@@ -113,22 +143,22 @@ export function makeWebview(d: WebviewDeps) {
   }
 
   async function create(opts: WebviewCreateOptions): Promise<Webview> {
-    let id: string;
+    let created: WebviewCreated;
     try {
       const viewInstance = opts.viewInstance ?? d.viewInstance?.();
-      const r = await d.cap<{ id: string }>("host.webview", "create", {
+      const r = await d.cap<WebviewCreated>("host.webview", "create", {
         url: opts.url, bounds: await boundsOf(opts.container, opts.bounds),
+        ...(opts.visible !== undefined ? { visible: !!opts.visible } : {}),
         ...(opts.private !== undefined ? { private: !!opts.private } : {}), ...(opts.agent !== undefined ? { agent: !!opts.agent } : {}),
-        ...(viewInstance ? { viewInstance } : {}),
+        ...(viewInstance ? { viewInstance } : {}), ...(opts.project ? { project: opts.project } : {}), ...(opts.holdDownloads !== undefined ? { holdDownloads: !!opts.holdDownloads } : {}),
         ...(opts.engine ? { engine: opts.engine } : {}), ...(opts.scale ? { scale: opts.scale } : {}), ...(opts.thirdPartyCookies ? { thirdPartyCookies: opts.thirdPartyCookies } : {}),
       });
-      id = String(r.id);
+      created = { ...r, id: String(r.id) };
     } catch (e) {
       if (e instanceof MiniApiError && FALLBACK_CODES.has(e.code) && opts.container) return iframeWebview(opts);
       throw e;
     }
-    const subs = new Set<(e: WebviewEvent) => void>();
-    const offEvents = d.hostEvent("webview.event", (e) => { if (e.id === id) { const ev = withKind(e); subs.forEach((cb) => cb(ev)); } });
+    const id = created.id;
     let offRo: (() => void) | undefined;
     // Keep the native view glued to the container: resize/scroll of the container and shell-reported moves of the iframe.
     if (opts.container && !opts.bounds) {
@@ -138,10 +168,26 @@ export function makeWebview(d: WebviewDeps) {
       const offRect = d.onRect(sync);
       offRo = () => { ro?.disconnect(); offRect(); };
     }
+    return nativeWebview(id, created, offRo);
+  }
+
+  /** A handle on a native page this app already has open (by id), for example one it adopted or created in an earlier
+   *  frame. Nothing is sent to the host until an op is called; ops on a page the app does not own fail as the host says. */
+  function attach(id: string): Webview {
+    if (typeof id !== "string" || !id) throw new MiniApiError("invalid_input", "mini.webview.attach needs a page id.");
+    return nativeWebview(id, undefined);
+  }
+
+  function nativeWebview(id: string, created: WebviewCreated | undefined, offRo?: () => void): Webview {
+    // Listen to the host only while someone is subscribed, so a page whose events nobody reads (or that is closed by id
+    // through `call`, never through `close()`) leaves no listener behind.
+    const subs = new Set<(e: WebviewEvent) => void>();
+    let offHost: (() => void) | undefined;
+    const offEvents = () => { offHost?.(); offHost = undefined; };
     const callRaw = <T = unknown>(op: string, args: Record<string, unknown> = {}) => d.cap<T>("host.webview", op, { ...args, id });
     const call = (op: string, args: Record<string, unknown> = {}) => callRaw(op, args).then(() => undefined);
     return {
-      id, native: true,
+      id, native: true, created,
       navigate: (url) => call("navigate", { url }),
       setBounds: (bounds, radius) => call("setBounds", { bounds, ...(radius !== undefined ? { radius } : {}) }),
       show: () => call("show"), hide: () => call("hide"),
@@ -150,9 +196,14 @@ export function makeWebview(d: WebviewDeps) {
       find: async (text, backwards) => { const r = await callRaw<Partial<FindResult> | null>("find", { text, ...(backwards !== undefined ? { backwards } : {}) }); return { ...r, found: !!r?.found }; },
       eval: async <T = unknown>(script: string) => (await callRaw<{ result: T }>("eval", { script })).result,
       capture: (o = {}) => callRaw("capture", o as Record<string, unknown>),
+      print: (o = {}) => callRaw("print", o as Record<string, unknown>),
       call: callRaw,
       async close() { offRo?.(); offEvents(); subs.clear(); await call("close"); },
-      on(cb) { subs.add(cb); return () => { subs.delete(cb); }; },
+      on(cb) {
+        subs.add(cb);
+        offHost ??= d.hostEvent("webview.event", (e) => { if (e.id === id) { const ev = withKind(e); for (const f of subs) f(ev); } });
+        return () => { subs.delete(cb); if (subs.size === 0) offEvents(); };
+      },
     };
   }
 
@@ -180,6 +231,7 @@ export function makeWebview(d: WebviewDeps) {
       async reload() { const s = frame.src; frame.src = "about:blank"; frame.src = s; },
       async stop() { try { frame.contentWindow?.stop(); } catch { /* cross-origin: nothing to stop */ } },
       zoom: () => unsupported("zoom()"), find: () => unsupported("find()"), eval: () => unsupported("eval()"), capture: () => unsupported("capture()"),
+      print: () => unsupported("print()"),
       call: (op) => unsupported(`The "${op}" op`),
       async close() { subs.clear(); frame.remove(); },
       on(cb) { subs.add(cb); return () => { subs.delete(cb); }; },
@@ -192,7 +244,7 @@ export function makeWebview(d: WebviewDeps) {
     return Array.isArray(r) ? r : r?.webviews ?? [];
   }
 
-  return { create, list };
+  return { create, attach, list };
 }
 
 /** The host sends `event`; older SDK code read `kind`. Deliver both. */

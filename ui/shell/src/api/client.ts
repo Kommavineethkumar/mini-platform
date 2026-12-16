@@ -8,6 +8,7 @@ import type { McpServer, McpServersResponse } from "../pages/settings/mcpServers
 import type { AgentIdsStatus } from "../pages/settings/agentIdsModel";
 import { RelayRpc } from "@mini/sdk/relay-rpc";
 import { handPressing } from "@mini/types/remoteHand";
+import { packIcon, packLayers } from "../state/iconPacks";
 import { PREVIEW } from "../state/packPreview";
 import { noteWindowCall } from "../state/windowCalls";
 import type { RelayConfig, RelayDevice, RelayLink, RelayPair, RelayScope, RelaySession, RelaySnapshot, RelayTest, RelayWarpTest } from "../pages/relay/model";
@@ -224,6 +225,19 @@ export interface AppUpdateStatus {
   stage: { state: AppUpdateStageState; error: string | null } | null;
   /** False in a build without a release page or release key: it cannot check a download, so none is offered. */
   canDownload: boolean;
+  /** Installing the checked download (host: `app_update_install.rs`). Absent on a host from before it could install. */
+  install?: {
+    /** "Install and restart" can replace this copy of Mini. */
+    supported: boolean;
+    /** Where it cannot: what to do instead, in the host's words. Only when `available` is set. */
+    help: string | null;
+    /** False where the checked download would be of no use (a system package, a read-only place). */
+    usesDownload: boolean;
+    /** The version just put in place; Mini is restarting into it. */
+    installed: string | null;
+    /** The last update that did not start, and the version Mini went back to. */
+    rolledBack: { failed: string; kept: string } | null;
+  };
   error: string | null;
 }
 export interface UpdatesPayload { updates: UpdateOfferWire[]; probation?: { appId: string; version: string; scope?: { kind: string; id?: string | null }; at?: number }[]; checkedAt?: number }
@@ -533,7 +547,7 @@ export type SlimCapability = { id: CapabilityId; [constraint: string]: unknown }
  */
 export type SlimManifest = Pick<
   Manifest,
-  "id" | "name" | "version" | "publisher" | "description" | "icon" | "category" | "audience" | "entry" | "views" | "widgets" | "intents" | "provides" | "consumes" | "kind" | "pack" | "surfaces" | "topbar" | "intro"
+  "id" | "name" | "version" | "publisher" | "description" | "icon" | "iconLayers" | "category" | "audience" | "entry" | "views" | "widgets" | "intents" | "provides" | "consumes" | "kind" | "pack" | "surfaces" | "topbar" | "intro"
 > & { needsComputer?: boolean; actions: SlimAction[]; capabilities: SlimCapability[] };
 /** An app in the shell's `apps` list: an installed app row with a slim manifest. */
 export type ShellApp = Omit<InstalledApp, "manifest"> & { manifest: SlimManifest; manifestView?: "slim" };
@@ -577,6 +591,9 @@ export const api = {
   removeAccount: (id: string) => req("DELETE", `/api/v1/accounts/${id}`),
   /** Re-read the account's organisations and workspaces from its portal (after something was created there). */
   refreshAccount: (id: string) => req<AccountNode>("POST", `/api/v1/accounts/${id}/refresh`),
+  /** Change the account's portal password; the portal signs out its other sessions and this computer stays signed in. */
+  changeAccountPassword: (id: string, currentPassword: string, newPassword: string) =>
+    req<{ ok: true; otherSessionsRevoked: number }>("POST", `/api/v1/accounts/${encodeURIComponent(id)}/password`, { currentPassword, newPassword }),
   // Environments are client-local: plain HTTP to this host, never through the relay (an `init` with anything beyond `signal`
   // makes `RelayRpc.request` hand the call to HTTP). Failures reject with a `HostError` (`code`, `message`).
   environments: () => req<{ environments: EnvironmentView[] }>("GET", "/api/v1/environments", undefined, HTTP_ONLY),
@@ -669,6 +686,8 @@ export const api = {
   appUpdateCheck: () => req<AppUpdateStatus>("POST", "/api/v1/app-update/check"),
   /** Start fetching the newer Mini; answers at once with stage `downloading`, the end comes as the `app.update.stage` event. */
   appUpdateDownload: () => req<AppUpdateStatus>("POST", "/api/v1/app-update/download"),
+  /** Check the held download again, put it in place of the installed Mini (the old one is kept) and restart. */
+  appUpdateInstall: () => req<AppUpdateStatus>("POST", "/api/v1/app-update/install"),
   updates: () => req<UpdatesPayload>("GET", `/api/v1/updates${q({ context: "current" })}`),
   updateApp: async (id: string, o: { version?: string; scope?: { kind: string; id?: string }; expectedSource?: string; expectedSha256?: string } = {}): Promise<{ status: "updated"; app: InstalledApp } | { status: "review"; review: InstallReview }> => {
     const r = await req<any>("POST", `/api/v1/apps/${encodeURIComponent(id)}/update`, o);
@@ -721,7 +740,15 @@ export const api = {
     if (!r.ok) throw new HostError(r.status, d?.error ?? { code: "internal", message: r.statusText });
     return d as T;
   },
-  iconUrl: (id: string) => `${base}/api/v1/apps/${id}/icon`,
+  /** Where an app's icon is drawn from: the icon pack in use when it has one for this app (state/iconPacks.ts), else the app's own from the host. */
+  iconUrl: (id: string) => packIcon(id) ?? `${base}/api/v1/apps/${id}/icon`,
+  /**
+   * The layers of the icon `iconUrl` gives, back first, as image URLs. They come from the pack when the icon does;
+   * otherwise from the app itself, which has `own` of them (the length of its manifest's `iconLayers`). Fewer than two
+   * means the icon is one piece.
+   */
+  iconLayers: (id: string, own: number): Promise<readonly string[]> =>
+    packIcon(id) ? packLayers(id) : Promise.resolve(Array.from({ length: own > 1 ? own : 0 }, (_, n) => `${base}/api/v1/apps/${id}/icon/${n}`)),
   /** What a .minipkg on this computer is and asks for (host `POST /packages/inspect`); nothing is installed. */
   inspectPackage: (path: string) => req<PackageInspect>("POST", "/api/v1/packages/inspect", { path }),
   publish: (b: { path?: string; base64?: string; account: string; scope: { kind: string; id?: string } }) => req<any>("POST", "/api/v1/packages/publish", b),

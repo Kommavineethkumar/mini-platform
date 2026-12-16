@@ -108,7 +108,7 @@ async fn usable(path: &Path) -> bool {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .kill_on_drop(true);
-    let Ok(mut child) = command.spawn() else {
+    let Ok(mut child) = spawn_when_not_busy(&mut command).await else {
         return false;
     };
     match tokio::time::timeout(Duration::from_secs(5), child.wait()).await {
@@ -117,6 +117,28 @@ async fn usable(path: &Path) -> bool {
             let _ = child.kill().await;
             let _ = child.wait().await;
             false
+        }
+    }
+}
+
+/// Spawn, waiting out "Text file busy". A binary [`install`] has just written can still be open for writing in a child
+/// that another thread of the host forked while the file was being written: the child holds the handle until its own
+/// exec closes it, and until then the kernel refuses to run the file. That clears within moments, so retry with a
+/// short backoff (about 1.3 s in all) rather than call the verified download unusable on this machine.
+async fn spawn_when_not_busy(
+    command: &mut tokio::process::Command,
+) -> std::io::Result<tokio::process::Child> {
+    let mut delay = Duration::from_millis(10);
+    loop {
+        match command.spawn() {
+            Err(e)
+                if e.kind() == std::io::ErrorKind::ExecutableFileBusy
+                    && delay <= Duration::from_millis(640) =>
+            {
+                tokio::time::sleep(delay).await;
+                delay *= 2;
+            }
+            spawned => return spawned,
         }
     }
 }
@@ -229,5 +251,39 @@ mod tests {
         install(temp.path(), &target, true, &compressed).unwrap();
         assert_eq!(std::fs::read(target).unwrap(), b"bin");
         assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 1);
+    }
+
+    /// A binary [`install`] just wrote can still be open for writing in a child that another thread of the host forked
+    /// meanwhile; the child keeps that handle until its own exec, and until then running the binary fails with "Text
+    /// file busy". The first run after a download waits that out instead of reporting the verified binary as unable to
+    /// run on this machine.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_new_binary_still_open_for_writing_in_a_forked_child_is_waited_for() {
+        let temp = tempfile::tempdir().unwrap();
+        let binary = temp.path().join("cloudflared");
+        crate::test_exec::write_executable(&binary, "#!/bin/sh\nexit 0\n");
+        // Stands in for that child: holds a write handle on the binary for a moment, then lets go.
+        let mut holder = std::process::Command::new("/bin/sh")
+            .args(["-c", "exec 3>>\"$1\"; echo held; exec sleep 0.3", "sh"])
+            .arg(&binary)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        std::io::BufRead::read_line(
+            &mut std::io::BufReader::new(holder.stdout.take().unwrap()),
+            &mut line,
+        )
+        .unwrap();
+        assert_eq!(line, "held\n");
+        let busy = std::process::Command::new(&binary).status().unwrap_err();
+        assert_eq!(
+            busy.kind(),
+            std::io::ErrorKind::ExecutableFileBusy,
+            "the hazard is in place"
+        );
+        assert!(usable(&binary).await);
+        holder.wait().unwrap();
     }
 }

@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanvasRoom } from "../src/collab";
 import type { Doc, ShapeId } from "../src/model";
 import { CONSTRAIN_MS, READOUT_FADE_MS, constrainEase, readoutFade, sizeText } from "../src/motion";
-import { draw } from "../src/render";
+import { READOUT_FINGER_GAP, READOUT_GAP, draw, readoutBox } from "../src/render";
+import { setFinger } from "../src/handleHover";
 import { createSnapper } from "../src/snap";
 import { Layout } from "../src/spatial";
 import { angleTo, squareTo, step, type Ctx, type Input, type Mode } from "../src/tools";
@@ -90,6 +91,19 @@ describe("drawing motion", () => {
   });
 });
 
+describe("the size pill under a finger", () => {
+  const board = { w: 390, h: 680 };
+  it("sits beside a mouse pointer, and above a finger, centred on it, where the finger does not hide it", () => {
+    expect(readoutBox(100, 300, 60, 20, board)).toEqual({ x: 100 + READOUT_GAP, y: 300 + READOUT_GAP });
+    expect(readoutBox(100, 300, 60, 20, board, true)).toEqual({ x: 70, y: 300 - READOUT_FINGER_GAP - 20 });
+  });
+  it("goes below a finger at the top edge, and stays inside the board", () => {
+    expect(readoutBox(100, 30, 60, 20, board, true)).toEqual({ x: 70, y: 30 + READOUT_FINGER_GAP });
+    expect(readoutBox(385, 300, 60, 20, board, true).x).toBe(390 - 60 - 4);
+    expect(readoutBox(10, 300, 60, 20, board, true).x).toBe(4);
+  });
+});
+
 describe("the draw loop while drawing", () => {
   const A = "a:1" as ShapeId;
   let host: DrawLoopHost, el: HTMLElement, frames: Map<number, () => void>, clock = 0, drawn: ReturnType<typeof recorder>[];
@@ -158,6 +172,16 @@ describe("the draw loop while drawing", () => {
     later(READOUT_FADE_MS);
     expect(texts(4)).toEqual([]);
     expect(frames.size).toBe(0);
+  });
+
+  it("draws the size above the point when a finger draws, and beside it for a mouse", () => {
+    const pill = (i: number) => drawn[i]!.calls.find((c) => c.op === "fillText")!.args[2] as number;
+    setFinger(host.mode, true);
+    set({ kind: "drawing", shape: "rect", from, to: { x: 250, y: 130 } });
+    expect(pill(0)).toBeLessThan(130);
+    setFinger(host.mode, false);
+    set({ kind: "drawing", shape: "rect", from, to: { x: 250, y: 131 } });
+    expect(pill(1)).toBeGreaterThan(131);
   });
 
   it("Shift eases the draft to a square over a few frames and the size says the square", () => {

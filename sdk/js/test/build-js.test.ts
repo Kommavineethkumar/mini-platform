@@ -338,12 +338,25 @@ describe("build-js incremental orchestration", () => {
     await run();
     expect(calls).toEqual([["ui/kit"], ["ui/shell", "apps/notes", "apps/remote"]]);
 
-    // Delete one .minipkg -> repacks only that app without rebuilding Vite dist/.
+    // Delete one .minipkg -> restores the identical bytes from the shared pack cache without rebuilding or re-zipping.
     calls.length = 0;
-    rmSync(join(root, "packages/.local/dev.test.notes.minipkg"));
+    const notesPkg = join(root, "packages/.local/dev.test.notes.minipkg");
+    const notesBytes = readFileSync(notesPkg);
+    rmSync(notesPkg);
+    const rRestoredPkg = await run();
+    expect(calls).toEqual([]);
+    expect(rRestoredPkg.packed).toEqual([]);
+    expect(rRestoredPkg.restored).toEqual(["notes"]);
+    expect(readFileSync(notesPkg)).toEqual(notesBytes);
+
+    // Delete it again with the shared cache off -> repacks only that app without rebuilding Vite dist/.
+    rmSync(notesPkg);
+    vi.stubEnv("MINI_NO_CACHE", "1");
     const rMissingPkg = await run();
+    vi.unstubAllEnvs();
     expect(calls).toEqual([]);
     expect(rMissingPkg.packed).toEqual(["notes"]);
+    expect(readFileSync(notesPkg)).toEqual(notesBytes);
 
     // Delete ui/shell/dist -> rebuilds only ui/shell, skips apps and pack.
     calls.length = 0;
@@ -381,6 +394,31 @@ describe("build-js incremental orchestration", () => {
     writeFileSync(join(root, "node_modules/.cache/mini-build.json"), "{broken json");
     await run();
     expect(calls).toEqual([["sdk/js", "sdk/types", "ui/kit"], ["ui/shell", "apps/notes", "apps/remote"]]);
+  });
+
+  it("records a shared-cache restore so the next unchanged build leaves the package alone", async () => {
+    const root = makeWorkspace();
+    const calls: string[][] = [];
+    const run = () => buildJs({ root, quiet: true, runCheckCase: () => {}, runBuild: makeStubBuilder(root, calls) });
+    const notesPkg = join(root, "packages/.local/dev.test.notes.minipkg");
+    await run();
+    const notesBytes = readFileSync(notesPkg);
+
+    // An empty listing/ changes the pack inputs but not the pack bytes.
+    const listing = join(root, "apps/notes/listing");
+    mkdirSync(listing);
+    expect((await run()).packed).toEqual(["notes"]);
+    expect(readFileSync(notesPkg)).toEqual(notesBytes);
+
+    // Back to the first inputs: their pack is in the shared cache and is byte-identical to the one on disk.
+    rmSync(listing, { recursive: true });
+    calls.length = 0;
+    await expect(run()).resolves.toMatchObject({ rebuilt: [], packed: [], restored: ["notes"] });
+    expect(readFileSync(notesPkg)).toEqual(notesBytes);
+
+    // Nothing changed since: no pack and no second restore.
+    await expect(run()).resolves.toMatchObject({ rebuilt: [], packed: [], restored: [], skippedAll: true });
+    expect(calls).toEqual([]);
   });
 
   it("invalidates warm output when Vite build environment changes", async () => {

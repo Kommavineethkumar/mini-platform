@@ -56,8 +56,21 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Its slot opens to its height (creative-slot-open, with the stage's), so what is below eases down to make room. */
 .creative-undo-slot { flex: none; display: grid; grid-template-rows: minmax(0, 1fr); animation: creative-slot-open var(--dur-enter) var(--ease, ease-out) backwards; }
 .creative-undo-slot > .creative-undo { align-self: start; }
-@media (prefers-reduced-motion: reduce) { .creative-undo, .creative-undo-slot { animation: none; } }
-:root[data-motion="reduced"] .creative-undo, :root[data-motion="reduced"] .creative-undo-slot { animation: none; }
+/* A long page scrolled far down (a phone, Home's list) still shows the Undo for what was just removed: the notice stays
+   at the top of the screen while it is offered. */
+.creative-app > .creative-undo-slot { position: sticky; top: 0; z-index: 3; /* style-ok: local stacking, the notice stays over the cards it scrolls past */ background: var(--ground); }
+/* The offline line has the same slot: its words are there from the first frame, and the board eases down for them. */
+.creative-offline { animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
+.creative-offline-slot { flex: none; display: grid; grid-template-rows: minmax(0, 1fr); animation: creative-slot-open var(--dur-enter) var(--ease, ease-out) backwards; }
+.creative-offline-slot > .creative-offline { align-self: start; }
+/* A notice put away (Undo, Dismiss, back online): a still picture of it (slide.ts closeNotice) fades and lifts a little
+   as its slot closes, in the kit's exit time, so what is below eases up. It takes no presses. */
+@keyframes creative-notice-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(calc(var(--sp-1) * -1)); } }
+.creative-notice-exit { flex: none; display: grid; grid-template-rows: minmax(0, 0fr); pointer-events: none; animation: creative-slot-close var(--dur-exit) var(--ease-exit, ease-in) both; }
+.creative-notice-exit > * { align-self: start; min-height: 0; margin: var(--sp-2) var(--sp-3) 0; animation: creative-notice-out var(--dur-exit) var(--ease-exit, ease-in) both; }
+@media (prefers-reduced-motion: reduce) { .creative-undo, .creative-undo-slot, .creative-offline, .creative-offline-slot { animation: none; } .creative-notice-exit { display: none; animation: none; } }
+:root[data-motion="reduced"] .creative-undo, :root[data-motion="reduced"] .creative-undo-slot, :root[data-motion="reduced"] .creative-offline, :root[data-motion="reduced"] .creative-offline-slot { animation: none; }
+:root[data-motion="reduced"] .creative-notice-exit { display: none; animation: none; }
 .creative-app .hint { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-3); color: var(--muted); font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- the list of sessions */
@@ -137,7 +150,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .live-mark { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--danger); font-weight: var(--fw-semibold); }
 .creative-app .live-dot { position: relative; width: 7px; height: 7px; border-radius: var(--r-round); background: var(--danger); }
 .creative-app .live-dot::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-round); background: var(--danger); opacity: 0; }
-.creative-app .join { flex: none; margin-inline-start: auto; padding: 1px var(--sp-25); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--accent); color: var(--on-accent); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+/* White ink sits on --accent-fill (the kit's accent, darkened where it is too light for white), never on the bare accent. */
+.creative-app .join { flex: none; margin-inline-start: auto; padding: 1px var(--sp-25); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--accent-fill); color: var(--on-accent); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 
 /* ---------------------------------------------------------------- a session */
 .creative-app .start { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25); margin: var(--sp-25) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); border: 1px dashed var(--hair); border-radius: var(--c-card-r, var(--r-md)); }
@@ -190,7 +204,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .stage-swap { flex: 1 1 100%; display: grid; min-width: 0; }
 .creative-app .stage-swap > .stage-text { grid-area: 1 / 1; }
 .creative-app .stage-text.from { pointer-events: none; }
-.creative-app .stage-actions { flex: none; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); margin-inline-start: auto; }
+/* At a large text size the two buttons may not fit beside each other: the row takes the stage's width at most and its
+   buttons wrap inside it, at the end, rather than running past the stage's edge. */
+.creative-app .stage-actions { flex: 0 1 auto; min-width: 0; display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--sp-15); margin-inline-start: auto; }
 /* Full view: the card on screen, big, over the whole window (a kit Dialog, so focus, Escape and focus return are the
    kit's). The shorter the text, the larger the type; never below the stage's own size. */
 .creative-app .mini-dialog.creative-focus { --dlg-top: max(var(--sp-4), var(--traffic-clear)); top: var(--dlg-top); bottom: var(--sp-4); left: var(--sp-4); right: var(--sp-4); width: auto !important; max-width: none; max-height: none; transform: none; animation: creative-stage var(--dur-enter) var(--ease, ease-out) both; }
@@ -229,13 +245,18 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .creative-reconnect[data-shown="true"] { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .creative-app .creative-reconnect { transition: none; animation: none; } }
 :root[data-motion="reduced"] .creative-app .creative-reconnect { transition: none; animation: none; }
-.creative-app .work.with-people { grid-template-columns: minmax(0, 1fr) 240px; }
+.creative-app .work.with-people { grid-template-columns: minmax(0, 1fr) 288px; }
 .creative-app .lanes { position: relative; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); }
 /* Someone's reaction, near the bottom of the board: the mark rises a little and fades. It sits in the board's bottom
    margin, over the add fields at most and never over a card, and it takes no presses. Under reduced motion a still
    line says who reacted instead. */
 .creative-app .react-float { position: absolute; inset-inline: 0; bottom: calc(-1 * var(--sp-3)); z-index: 1; /* style-ok: local stacking, the reaction floats above its own card */ display: flex; justify-content: center; align-items: flex-end; gap: var(--sp-2); height: 0; overflow: visible; pointer-events: none; }
 .creative-app .react-float-mark { font-size: var(--fs-lead); line-height: var(--lh-flat); animation: creative-react var(--dur-loop-fast) var(--ease, ease-out) both; }
+/* The live bar's reactions menu (a portal, outside .creative-app): each row's mark stands where an icon would, so the
+   empty icon column is not drawn and the marks line up with the menu's edge like the icons of every other menu. */
+.mini-menu[aria-label="Reactions"] .mi-ic:empty { display: none; }
+/* Forced colours drop the warm wash of a raised hand, leaving only a hairline: the pressed hand fills with Highlight. */
+@media (forced-colors: active) { .creative-app .live-bar .live-hand[aria-pressed="true"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; } }
 .creative-app .react-float-line { padding: 1px var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--ground); color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 .creative-app .lane { min-height: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); border: 1px solid var(--hair); border-top: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
 .creative-app .lane h2, .creative-app .people h2 { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
@@ -248,7 +269,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .lane > .lane-starters { flex: 1; min-height: 72px; overflow: visible; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--sp-1); padding: var(--sp-2); border: 1px dashed var(--hair); border-radius: var(--c-card-r, var(--r-sm)); }
 .creative-app .starter { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; padding: var(--sp-05) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--ground); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; animation: creative-in var(--dur-enter) var(--ease, ease-out) both; transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .creative-app .starter svg { flex: none; color: var(--k-ink); }
-.creative-app .starter span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A suggestion is the very words it adds, so at a large text size it wraps inside the lane rather than being cut. */
+.creative-app .lane-starters > li { max-width: 100%; }
+.creative-app .starter span { min-width: 0; overflow-wrap: anywhere; }
 .creative-app .starter:hover { border-color: var(--k); background: var(--k-wash); color: var(--k-ink); }
 .creative-app .starter:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .creative-app .lane-starters li:nth-child(2) .starter { animation-delay: calc(var(--dur-enter) / 4); }
@@ -273,7 +296,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .card-field { min-width: 0; }
 .creative-app .card-field-box { position: relative; }
 .creative-app .card-input { display: block; height: auto; min-height: var(--field-h); padding: var(--sp-15) var(--sp-25); line-height: var(--lh, 1.4); font: inherit; font-size: var(--field-fs); resize: none; overflow-y: hidden; white-space: pre-wrap; overflow-wrap: anywhere; transition: height var(--dur-fast) var(--ease); }
-.creative-app .card-field-trailing { position: absolute; inset-inline-end: var(--sp-15); top: 0; height: var(--field-h); display: flex; align-items: center; }
+/* A lane's hint ("Add to the shortlist") stays on the field's one line in a narrow lane, ending in "…" rather than cut in half. */
+.creative-app .card-input::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Shown only while the field is empty (one line), so it spans the field's height and stays centred on that line at any text size. */
+.creative-app .card-field-trailing { position: absolute; inset-inline-end: var(--sp-15); inset-block: 0; display: flex; align-items: center; }
 .creative-app .card-field-foot { display: flex; align-items: center; gap: var(--sp-15); min-height: 1.5em; margin-top: var(--sp-05); color: var(--muted); font-size: var(--fs-sm); animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
 .creative-app .chars-left { flex: none; font-variant-numeric: tabular-nums; }
 .creative-app .lane-add > :first-child { flex: 1; min-width: 0; }
@@ -309,6 +335,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .voted-by-ic { display: flex; flex: none; margin-top: var(--sp-05); color: var(--muted); }
 .creative-app .card-edit > :first-child { flex: 1 1 100%; min-width: 0; }
 .creative-app .card-foot { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
+.creative-app .card-acts { flex: none; display: inline-flex; align-items: center; gap: var(--sp-15); }
 .creative-app .card-foot .by { color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .creative-app .on-screen { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; color: var(--k-ink); font-size: var(--fs-sm); }
 /* The tag fades in when the host puts the card on screen, and out when it comes off (Session keeps it for a moment). */
@@ -360,6 +387,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .vote-n > span { display: inline-block; }
 
 .creative-app .people { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
+/* Long names take a second line before they are cut, and a "Make host" that wraps under a raised hand keeps to the row's end. */
+.creative-app .people .live-person-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: break-word; }
+.creative-app .people .live-people > li > button:last-child { margin-inline-start: auto; }
 
 /* The recap: folded under the board, one quiet row until it is opened. It never takes the board's place: open, it
    keeps to a share of the height and scrolls on its own. */
@@ -370,7 +400,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .recap-toggle svg { flex: none; color: var(--muted); transition: transform var(--dur-fast) var(--ease); }
 .creative-app .recap-name { font-weight: var(--fw-semibold); }
 /* Opening eases the height in from nothing and fades the words up, in 200 ms. */
-.creative-app .recap-body { display: grid; grid-template-rows: 1fr; animation: creative-recap var(--dur-enter) var(--ease, ease-out) both; }
+/* Clipped, so nothing in the opening recap (its padding, a heading) shows below the card before its rows are there. */
+.creative-app .recap-body { display: grid; grid-template-rows: 1fr; overflow: hidden; animation: creative-recap var(--dur-enter) var(--ease, ease-out) both; }
 .creative-app .recap-inner { min-height: 0; max-height: 40vh; overflow: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 var(--sp-25) var(--sp-25); }
 .creative-app .recap-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--sp-2) var(--sp-35); }
 .creative-app .recap h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
@@ -392,6 +423,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    reduced motion all of it is simply there. */
 @property --recap-n { syntax: "<integer>"; inherits: false; initial-value: 0; }
 .creative-app .recap-lanes li, .creative-app .recap-top li { animation: creative-in var(--dur-enter) var(--ease, ease-out) both; animation-delay: calc(var(--i, 0) * var(--t-stagger) * 3); }
+/* The headings, the "No votes yet" line and the foot come in with the first row: hidden from the first frame (both), so
+   the opening body never shows a sliver of words before its rows. */
+.creative-app .recap-cols h3, .creative-app .recap-cols p, .creative-app .recap-foot { animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
+@media (prefers-reduced-motion: reduce) { .creative-app .recap-cols h3, .creative-app .recap-cols p, .creative-app .recap-foot { animation: none; } }
+:root[data-motion="reduced"] .creative-app .recap-cols h3, :root[data-motion="reduced"] .creative-app .recap-cols p, :root[data-motion="reduced"] .creative-app .recap-foot { animation: none; }
 .creative-app .recap-n { display: inline-grid; font-variant-numeric: tabular-nums; }
 .creative-app .recap-n > span, .creative-app .recap-n::after { grid-area: 1 / 1; text-align: end; }
 .creative-app .recap-n > span { animation: creative-count-under var(--dur-slow) var(--ease-linear) both; }
@@ -409,6 +445,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app.session { overflow-y: auto; }
   .creative-app .work, .creative-app .work.with-people { flex: none; grid-template-columns: minmax(0, 1fr); }
   .creative-app .lanes { grid-template-columns: minmax(0, 1fr); }
+  .creative-app .lane > ul, .creative-app .people { overflow: visible; }
+}
+/* A short window (a phone turned on its side): the lanes keep their columns, but the page scrolls as one, so the header,
+   the stage and each lane's cards and add field all have room instead of being squeezed into what is left. */
+@media (max-height: 560px) {
+  .creative-app.session { overflow-y: auto; }
+  .creative-app .work { flex: none; }
   .creative-app .lane > ul, .creative-app .people { overflow: visible; }
 }
 /* One lane at a time in a narrow window (LaneSwitch.tsx): the lane names sit above it as tabs, each with its count; the
@@ -432,9 +475,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .lane-switch-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .creative-app .lane-switch-count { flex: none; font-variant-numeric: tabular-nums; }
 @media (forced-colors: active) { .creative-app .lane-switch { border: 1px solid ButtonText; } .creative-app .lane-switch > button.on { outline: 2px solid Highlight; outline-offset: -2px; } .creative-app .lane-thumb { display: none; } }
-/* The lane that comes in slides from the side the finger moved towards (next: from the end side, before: the start side). */
-@keyframes creative-lane-in { from { opacity: 0; transform: translateX(calc(32px * var(--lane-from, 1))); } to { opacity: 1; transform: none; } }
+/* The lane that comes in slides from the side the finger moved towards (next: from the end side, before: the start side).
+   It starts mostly there (.6), so the lane is never blank between the tap and the slide. */
+@keyframes creative-lane-in { from { opacity: .6; transform: translateX(calc(32px * var(--lane-from, 1))); } to { opacity: 1; transform: none; } }
 .creative-app .lanes.one[data-enter] > .lane:not([hidden]) { animation: creative-lane-in var(--dur-enter) var(--ease, ease-out) both; }
+/* A lane that was hidden would replay every card's arrival from nothing as it is shown, so the lane would look blank:
+   while it slides in, its cards are simply there (their arrival takes no time and is over when the slide is). */
+.creative-app .lanes.one[data-enter] > .lane:not([hidden]) .card:not(.back) { animation-duration: 0s; }
 .creative-app .lanes.one[data-enter="prev"], .creative-app .lanes.one[data-enter="next"]:dir(rtl) { --lane-from: -1; }
 .creative-app .lanes.one[data-enter="prev"]:dir(rtl) { --lane-from: 1; }
 @media (prefers-reduced-motion: reduce) { .creative-app .lanes.one[data-enter] > .lane:not([hidden]) { animation: none; } }
@@ -448,6 +495,22 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .vote { min-width: 44px; }
   .creative-app .lane-switch > button { min-height: max(44px, var(--seg-h)); }
   .creative-app .card .ib, .creative-app .lane-add .ib, .creative-app .card-edit .btn { min-width: 44px; min-height: 44px; }
+  /* The live bar's own controls (Raise hand, React, Timer, End) and the reactions menu (a portal, outside .creative-app). */
+  .creative-app .live-bar .btn, .mini-menu[aria-label="Reactions"] .mi { min-height: 44px; }
+  /* Every other button and icon button of Creative's own (the header, the stage, People, the Recap, notices, Home's rows
+     and kind choice) and the rows of its card and session menus (portals, outside .creative-app). */
+  .creative-app :is(.btn, .ib), .mini-menu:is([aria-label="Card options"], [aria-label="Session options"]) .mi { min-height: 44px; }
+  .creative-app .ib, .creative-app .live-bar .btn { min-width: 44px; }
+  .creative-app .kind-seg > button { min-height: max(44px, var(--seg-h)); }
+  /* With those targets a narrow lane (a tablet with People beside the lanes) cannot fit the name, the marks, the vote and
+     the menu on one line: the vote and the menu move together to a line of their own, at the end, rather than out of
+     the card. */
+  .creative-app .card-foot { flex-wrap: wrap; row-gap: var(--sp-1); }
+  .creative-app .card-acts { margin-inline-start: auto; }
+  /* The title (pressed to rename it) takes a finger-high target without moving the header: it reaches over the space
+     above and below its line, past the heading's own clipping. */
+  .creative-app .title-line h1:has(.title-button) { overflow: visible; }
+  .creative-app .title-button { position: relative; z-index: 1; /* style-ok: local stacking, the title's target over the line below it */ vertical-align: top; padding-block: var(--sp-3); margin-block: calc(-1 * var(--sp-3)); }
   .creative-app .lane-switch > button { transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
   .creative-app .starter { transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
   /* The card menu shows on any touch screen, not only where nothing can hover. */
@@ -457,8 +520,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @media (pointer: coarse) and (prefers-reduced-motion: no-preference) {
   :root:not([data-motion="reduced"]) .creative-app :is(.card:not(:has(.card-edit)):active:not(:has(button:active)), .vote:active:not(:disabled), .lane-switch > button:active, .starter:active) { transform: scale(.98); }
 }
-/* The add field stays clear of an on-screen keyboard when it is brought into view (--bottom-inset, kit tokens.css). */
+/* The add field and a card's edit form (its Save and Cancel too) stay clear of an on-screen keyboard when they are
+   brought into view (CardField scrolls the form; --bottom-inset, kit tokens.css). */
 .creative-app .lane-add { scroll-margin-bottom: var(--bottom-inset, 0px); }
+.creative-app .card-edit { scroll-margin-bottom: var(--bottom-inset, 0px); }
 /* ---------------------------------------------------------------- motion
    Small and quick: things arrive, lift a little under the pointer and confirm a vote. Only a live dot loops, slowly. */
 @keyframes creative-fade { from { opacity: 0; } to { opacity: 1; } }
@@ -475,16 +540,25 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A card's entrance fills backwards only: once it has played, the card's transform is its own again, so a card can
    slide to a new place when votes reorder its lane (useFlip in LaneColumn) and still lift under the pointer. */
 .creative-app .card { animation: creative-in var(--dur-enter) var(--ease, ease-out) backwards; }
+/* Played once: moving the card in the page (votes reorder the lane) would start it again (CardItem sets data-in). */
+.creative-app .card[data-in]:not(.back) { animation: none; }
 .creative-app .session-row { transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
-.creative-app .session-row:hover { transform: translateY(-1px); box-shadow: var(--hover-shadow); }
+/* Lifts under a pointer that can hover only: a phone keeps :hover on the last thing tapped, so it would stay lifted. */
+@media (hover: hover) { .creative-app .session-row:hover { transform: translateY(-1px); box-shadow: var(--hover-shadow); } }
 /* A session that leaves the list: a still picture of its row (slide.ts) fades and sinks a little where it was, while the
    rows below move up into its place (useFlip in Home). Opacity and transform only, so nothing else is laid out again. */
 @keyframes creative-row-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(.97); } }
+/* The picture's layer holds the row's place inside the lists (they are its frame) and clips the picture to it. */
+.creative-app .session-lists { position: relative; }
+.creative-app .row-ghost { position: absolute; overflow: clip; pointer-events: none; }
 .creative-app .session-row.leave { pointer-events: none; animation: creative-row-out var(--dur-exit) var(--ease-exit, ease-in) both; }
 .creative-app .card { transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
-.creative-app .card:hover { transform: translateY(-1px); box-shadow: var(--hover-shadow); }
-/* The card on screen keeps its ring while it lifts under the pointer. */
-.creative-app .card.on:hover:not(.dragging) { box-shadow: inset 0 0 0 1px var(--k), var(--hover-shadow); }
+/* As the rows, a card lifts under a pointer that can hover only (a tapped card does not stay lifted on a phone); the
+   card on screen keeps its ring while it lifts. A press shows on touch instead (:active, above). */
+@media (hover: hover) {
+  .creative-app .card:hover { transform: translateY(-1px); box-shadow: var(--hover-shadow); }
+  .creative-app .card.on:hover:not(.dragging) { box-shadow: inset 0 0 0 1px var(--k), var(--hover-shadow); }
+}
 .creative-app .vote { transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
 .creative-app .vote[aria-pressed="true"] svg { animation: creative-pop var(--dur-slow) var(--ease, ease-out); }
 .creative-app .recap.open .recap-toggle svg { transform: rotate(90deg); }
@@ -519,14 +593,17 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The one slow loop: a live session's dot breathes out a soft ring, every two and a half seconds. */
 @keyframes creative-live { 0% { opacity: .5; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(2.6); } }
 .creative-app .live-dot::after { animation: creative-live var(--dur-loop-slow) var(--ease, ease-out) infinite; }
-@media (prefers-reduced-motion: reduce) { .creative-app .card-more, .creative-app .row-tools, .creative-app .session-row, .creative-app .card, .creative-app .vote, .creative-app .lane-well, .creative-app .starter, .creative-app .kind-start, .creative-app .key-hint, .creative-app .recap-toggle, .creative-app .recap-toggle svg, .creative-app .session-time-line > span, .creative-app .card.dragging, .creative-app .lane-switch > button, .creative-app .stage[data-settling], .creative-app .card-input { transition: none; } .creative-app .stage.swapping .stage-text:not(.from), .creative-app .stage-text.from, .creative-app .stage.swapping .stage-meta, .creative-app .on-screen, .creative-app .card-field-foot, .creative-app .drop-here, .creative-app .session-row.arrive, .creative-app .session-row.leave, .creative-app .session-search, .creative-app .no-match, .creative-app .card, .creative-app .stage, .creative-app .stage-slot, .creative-app .vote svg, .creative-app .kind-guide, .creative-app .starter, .creative-app .vote-n > span, .creative-app .landed-mark, .creative-app .new-mark, .creative-app .keys-line, .creative-app .recap-body, .creative-app .recap-said, .creative-app .live-dot::after, .creative-app .react-float-mark { animation: none; } .creative-app .stage.leaving, .creative-app .stage-slot.closing, .creative-app .session-row.leave, .creative-app .stage-text.from, .creative-app .on-screen.leaving { display: none; } .creative-app .session-row:hover, .creative-app .card:hover { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .creative-app .card-more, .creative-app .row-tools, .creative-app .session-row, .creative-app .card, .creative-app .vote, .creative-app .lane-well, .creative-app .starter, .creative-app .kind-start, .creative-app .key-hint, .creative-app .recap-toggle, .creative-app .recap-toggle svg, .creative-app .session-time-line > span, .creative-app .card.dragging, .creative-app .lane-switch > button, .creative-app .stage[data-settling], .creative-app .card-input { transition: none; } .creative-app .stage.swapping .stage-text:not(.from), .creative-app .stage-text.from, .creative-app .stage.swapping .stage-meta, .creative-app .on-screen, .creative-app .card-field-foot, .creative-app .drop-here, .creative-app .session-row.arrive, .creative-app .session-row.leave, .creative-app .session-search, .creative-app .no-match, .creative-app .card, .creative-app .stage, .creative-app .stage-slot, .creative-app .vote svg, .creative-app .vote[aria-pressed="true"] svg, .creative-app .vote-n > .tick-up, .creative-app .vote-n > .tick-down, .creative-app .recap-said:not(:empty), .creative-app .kind-guide, .creative-app .starter, .creative-app .vote-n > span, .creative-app .landed-mark, .creative-app .new-mark, .creative-app .keys-line, .creative-app .recap-body, .creative-app .recap-said, .creative-app .live-dot::after, .creative-app .react-float-mark { animation: none; } .creative-app .stage.leaving, .creative-app .stage-slot.closing, .creative-app .session-row.leave, .creative-app .stage-text.from, .creative-app .on-screen.leaving { display: none; } .creative-app .session-row:hover, .creative-app .card:hover { transform: none; } }
 /* Mini's own Reduce Motion setting (Settings > Appearance) as well as the system's: the new moments are instant. */
-:root[data-motion="reduced"] .creative-app .session-row.arrive, :root[data-motion="reduced"] .creative-app .session-row.leave, :root[data-motion="reduced"] .creative-app .kind-guide, :root[data-motion="reduced"] .creative-app .session-search, :root[data-motion="reduced"] .creative-app .no-match, :root[data-motion="reduced"] .creative-app .stage, :root[data-motion="reduced"] .creative-app .stage-slot, :root[data-motion="reduced"] .creative-app .vote-n > span, :root[data-motion="reduced"] .creative-app .landed-mark, :root[data-motion="reduced"] .creative-app .new-mark, :root[data-motion="reduced"] .creative-app .keys-line, :root[data-motion="reduced"] .creative-app .recap-body, :root[data-motion="reduced"] .creative-app .recap-said, :root[data-motion="reduced"] .creative-app .live-dot::after, :root[data-motion="reduced"] .creative-app .drop-here, :root[data-motion="reduced"] .creative-app .react-float-mark { animation: none; }
+:root[data-motion="reduced"] .creative-app .session-row.arrive, :root[data-motion="reduced"] .creative-app .session-row.leave, :root[data-motion="reduced"] .creative-app .kind-guide, :root[data-motion="reduced"] .creative-app .session-search, :root[data-motion="reduced"] .creative-app .no-match, :root[data-motion="reduced"] .creative-app .stage, :root[data-motion="reduced"] .creative-app .stage-slot, :root[data-motion="reduced"] .creative-app .vote-n > span, :root[data-motion="reduced"] .creative-app .landed-mark, :root[data-motion="reduced"] .creative-app .new-mark, :root[data-motion="reduced"] .creative-app .keys-line, :root[data-motion="reduced"] .creative-app .recap-body, :root[data-motion="reduced"] .creative-app .recap-said, :root[data-motion="reduced"] .creative-app .live-dot::after, :root[data-motion="reduced"] .creative-app .vote[aria-pressed="true"] svg, :root[data-motion="reduced"] .creative-app .drop-here, :root[data-motion="reduced"] .creative-app .react-float-mark { animation: none; }
 :root[data-motion="reduced"] .creative-app .recap-toggle svg, :root[data-motion="reduced"] .creative-app .session-time-line > span, :root[data-motion="reduced"] .creative-app .card.dragging, :root[data-motion="reduced"] .creative-app .card, :root[data-motion="reduced"] .creative-app .vote, :root[data-motion="reduced"] .creative-app .starter, :root[data-motion="reduced"] .creative-app .lane-switch > button, :root[data-motion="reduced"] .creative-app .card-input { transition: none; }
 :root[data-motion="reduced"] .creative-app .stage[data-settling] { transition: none; }
 :root[data-motion="reduced"] .creative-app .card-field-foot, :root[data-motion="reduced"] .creative-app .stage.swapping .stage-text:not(.from), :root[data-motion="reduced"] .creative-app .stage-text.from, :root[data-motion="reduced"] .creative-app .stage.swapping .stage-meta, :root[data-motion="reduced"] .creative-app .on-screen { animation: none; }
 :root[data-motion="reduced"] .creative-app .stage.leaving, :root[data-motion="reduced"] .creative-app .stage-slot.closing, :root[data-motion="reduced"] .creative-app .session-row.leave, :root[data-motion="reduced"] .creative-app .stage-text.from, :root[data-motion="reduced"] .creative-app .on-screen.leaving { display: none; }
 :root[data-motion="reduced"] .creative-app .session-row { transition: none; }
+/* As under the system's setting: a row or card does not lift under the pointer (:where keeps the media rule's weight, so a
+   card picked up for a drag is still drawn lifted). */
+:where(:root[data-motion="reduced"]) .creative-app .session-row:hover, :where(:root[data-motion="reduced"]) .creative-app .card:hover { transform: none; }
 
 /* High contrast. Under forced colours the washes, dots and fills below are dropped by the system, so each mark keeps
    an edge in a system colour, a dot or skeleton bar keeps its fill, and a pressed vote is filled like a selection.

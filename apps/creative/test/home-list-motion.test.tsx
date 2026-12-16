@@ -44,6 +44,7 @@ function show(back?: string) {
 const named = (name: string) => [...root.querySelectorAll<HTMLElement>("button")].find(b => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === name);
 const rowOf = (id: string) => root.querySelector<HTMLElement>(`.sessions [data-session="${id}"]`);
 const ghosts = () => root.querySelectorAll<HTMLElement>(".session-row.leave");
+const css = readFileSync(resolve(__dirname, "../src/styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
 beforeEach(() => {
   document.documentElement.setAttribute("data-motion", "full");
@@ -77,9 +78,21 @@ it("fades a removed row out where it was, as a still picture that cannot be pres
   expect(ghost.hasAttribute("data-session")).toBe(false);
   expect(ghost.classList.contains("arrive")).toBe(false);
   expect(ghost.querySelector("[aria-label]")).toBeNull();
-  expect(ghost.style.position).toBe("fixed");
-  // The picture is outside the lists, so the rows that stay are the only ones a person can reach.
+  // The picture rides with the lists (a notice easing in above pushes both down together), in its own layer that holds
+  // the row's place and clips it there, so it never slides over the heading above it.
+  const layer = ghost.parentElement!;
+  expect(layer.classList.contains("row-ghost")).toBe(true);
+  expect(layer.parentElement?.classList.contains("session-lists")).toBe(true);
+  expect(layer.getAttribute("aria-hidden")).toBe("true");
+  expect([layer.style.top, layer.style.left, layer.style.width, layer.style.height]).toEqual(["0px", "0px", "300px", "48px"]);
+  // It is outside every section and list, so the rows that stay are the only ones a person can reach.
   expect(ghost.closest(".sessions")).toBeNull();
+  expect(ghost.closest("ul")).toBeNull();
+});
+
+it("clips the row's picture to its place in the lists, and gives the lists the frame it is placed in", () => {
+  expect(css).toContain(".creative-app .session-lists { position: relative; }");
+  expect(css).toContain(".creative-app .row-ghost { position: absolute; overflow: clip; pointer-events: none; }");
 });
 
 it("leaves no picture under reduced motion", async () => {

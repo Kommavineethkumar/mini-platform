@@ -382,11 +382,14 @@ async fn a_lagged_reader_can_resume_after_a_failed_permission_check() {
         .unwrap()
         .starts_with(b"event: ready"));
     perf_bench::send(&w, 0, "missed during lag").await;
-    // Overflow the live channel without pushing the message out of the replay log.
-    for _ in 0..2048 {
+    // Overflow the live channel without pushing the message out of the replay log. Only durable
+    // frames can lag a reader: presence goes to a newest-wins ring that never marks it lagged.
+    let overflow = crate::events::CONN_QUEUE_CAPACITY * 2;
+    assert!(overflow < crate::events::REPLAY_CAPACITY);
+    for _ in 0..overflow {
         w.store
             .events()
-            .publish_collab_presence(crate::events::CollabDraft {
+            .publish_collab_ops(crate::events::CollabDraft {
                 org_id: "o".into(),
                 actor_id: "u0".into(),
                 workspace_id: "ws".into(),

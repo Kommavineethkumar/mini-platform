@@ -150,6 +150,29 @@ it("eases the start section in when a running session ends, and keeps the recap"
   expect(section()).toBeNull();
 });
 
+it("says once that the session started and that it ended, but not on opening one already running", async () => {
+  const said = () => root.querySelector("main.creative-app > .sr-only[role=status]")?.textContent;
+  await open(scheduled, [card]);
+  expect(said()).toBe("");
+  await live(hosting());
+  await wait(0);
+  expect(said()).toBe("The session has started.");
+  await live({ ...hosting() });
+  await wait(0);
+  expect(said()).toBe("The session has started.");
+  await live(ended());
+  await wait(0);
+  expect(said()).toBe("The session has ended.");
+  await live(hosting());
+  await wait(0);
+  expect(said()).toBe("The session has started.");
+  await act(() => render(null, root));
+  fx.snap = hosting();
+  await open(scheduled, [card]);
+  await wait(0);
+  expect(said()).toBe("");
+});
+
 it("does not ease in a session that was already over when opened", async () => {
   fx.snap = ended();
   await open(scheduled, [card]);

@@ -29,6 +29,7 @@ const identity = (channel: Channel, account: ChannelAccount) =>
 /** What the channel keeps in the keystore, as a sentence names it: its one field ("bot token"), or "credentials". */
 const secret = (channel: Channel) => (channel.credentials.length === 1 ? (channel.credentials[0]?.label ?? "credential").toLowerCase() : "credentials");
 const helpText = { whiteSpace: "pre-line" } as const;
+const stepList = { margin: 0, paddingLeft: "var(--sp-4)", lineHeight: 1.5 } as const;
 const stacked = { flexDirection: "column", alignItems: "stretch", gap: "var(--sp-2)" } as const;
 const side = { display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" } as const;
 
@@ -83,7 +84,11 @@ function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: (
   });
   const remove = () => { setAsking(false); return run(() => api.removeChannel(channel.id)); };
 
-  const setupHelp = channel.setupHelp && <div class="hint" style={helpText}>{channel.setupHelp}</div>;
+  // Setup that runs to several lines is a numbered list, so each step reads on its own; one line stays a plain hint.
+  const steps = (channel.setupHelp ?? "").split("\n").map((l) => l.trim().replace(/^\d+\.\s+/, "")).filter(Boolean);
+  const setupHelp = channel.setupHelp && (steps.length > 1
+    ? <ol class="hint" style={stepList}>{steps.map((l, i) => <li key={i}>{l}</li>)}</ol>
+    : <div class="hint" style={helpText}>{channel.setupHelp}</div>);
   const credentialFields = <>
     {setupHelp}
     {fields.map((f) => (

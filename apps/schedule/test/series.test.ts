@@ -179,7 +179,7 @@ describe("words and validation of a series", () => {
   });
 
   it("refuses a series that cannot be drawn", () => {
-    expect(eventProblem({ ...event(), repeat: "yearly" })).toBe("Choose how the event repeats.");
+    expect(eventProblem({ ...event(), repeat: "hourly" })).toBe("Choose how the event repeats.");
     expect(eventProblem(event({ repeat: "daily", until: "2024-02-31" }))).toBe("The day the repeat ends is not a real day.");
     expect(eventProblem(event({ repeat: "daily", until: "2024-02-01" }))).toBe("The repeat ends before the event starts.");
     expect(eventProblem(event({ repeat: "daily", skipped: ["soon"] }))).toBe("The list of skipped days is not valid.");
