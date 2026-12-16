@@ -38,6 +38,7 @@ import type { TidyAction } from "./Tidy";
 import { ArrangeMenu, BoardMoreMenu, ShapePicker, type MoreRow } from "./boardMenus";
 import { MENU_SHORTCUT } from "./navigation";
 import { FirstRunCard } from "./FirstRun";
+import { KeyboardHelpSheet, shortcutGroups, useKeyboardHelp } from "./KeyboardHelp";
 import { AnnotateLayer } from "./AnnotateLayer";
 import { ExportMenu } from "./ExportMenu";
 import { COLLAB_LIMITS } from "@mini/types";
@@ -235,6 +236,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   // The shape tab shows the shape tool in use, else the last one used (a key or the picker can choose any of them).
   const lastShape = useRef(FIRST_SHAPE);
   const [allNotes, setAllNotes] = useState(false);
+  const keysHelp = useKeyboardHelp(!nav.presenting);
   const inUse = SHAPE_TOOLS.find((t) => t.value === tool);
   if (inUse) lastShape.current = inUse;
   const tabs = TOOLS.filter((t) => TAB_TOOLS.includes(t.value) || t === lastShape.current);
@@ -373,6 +375,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const toggleCommenting = () => { setCommenting(!commenting); setComposeFor(null); };
   if (canAnnotate) moreRest.push({ label: "Comment for the Agent", icon: "agent", check: commenting, run: toggleCommenting });
   if (placeBoard(room) && kv) moreRest.push({ label: "Pin this board", icon: "bookmark", check: pinnedNow, run: () => void togglePin() });
+  moreRest.push({ label: "Keyboard shortcuts", icon: "keyboard", shortcut: "?", run: keysHelp.show });
 
   return (
     <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined} data-presenting={nav.presenting ? "" : undefined}>
@@ -562,6 +565,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {mermaid.overlay}
       {past.overlay}
       {diagram.overlay}
+      {keysHelp.open && <KeyboardHelpSheet groups={shortcutGroups({ tools: TOOLS, readOnly, comment: canAnnotate })} onClose={keysHelp.close} />}
     </div>
   );
 }

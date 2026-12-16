@@ -255,7 +255,17 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A closed Layers pane slides back out the way it came, then goes (useLeaving.ts keeps it that long, inert). */
 @keyframes canvas-slide-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(12px); } }
 .canvas-app .layers-pane[data-leaving] { pointer-events: none; animation: canvas-slide-out var(--dur-exit, 140ms) var(--ease-exit, ease-in) both; }
+/* The keyboard shortcuts sheet (KeyboardHelp.tsx): the kit's dialog, arriving quicker than most (it is a glance). */
+.mini-dialog.canvas-keys { animation-duration: var(--dur-layout, 140ms); }
+:root[data-motion="reduced"] .mini-dialog.canvas-keys { animation: none; }
+.canvas-keys .canvas-keys-group h3 { margin: 0 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.canvas-keys dl { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; }
+.canvas-keys dl > div { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.canvas-keys dt { color: var(--ink); }
+.canvas-keys dd { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--sp-05); margin: 0; }
+.canvas-keys .canvas-keys-or { margin: 0 var(--sp-05); color: var(--muted); font-size: var(--fs-meta); }
 @media (prefers-reduced-motion: reduce) {
+  .mini-dialog.canvas-keys { animation: none; }
   .canvas-app .layers-pane[data-leaving] { animation: none; visibility: hidden; }
   .canvas-app .hint.first-run { animation: none; }
   .canvas-app .hint.first-run[data-leaving] { animation: none; visibility: hidden; }
