@@ -108,8 +108,10 @@ export function SessionTitle({ title, rename, onError, save }: TitleProps) {
   const word = save ? <span class="save-state" data-state={save} title={SAVE_HINTS[save]}>{SAVE_WORDS[save]}</span> : null;
 
   if (draft !== null) {
+    // The screen keeps its one heading while the title is being edited, for people who move by headings.
     return (
       <form class="title-edit" onSubmit={(e) => { e.preventDefault(); save_(); }}>
+        <h1 class="sr-only">{draft.base}</h1>
         <input
           ref={input} class="inp title-input" aria-label="Session title" value={draft.text} maxLength={LIMITS.title}
           onInput={(e) => setDraft({ ...draft, text: (e.currentTarget as HTMLInputElement).value.slice(0, LIMITS.title) })}

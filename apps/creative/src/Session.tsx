@@ -366,6 +366,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   return (
     <section
       class={`lane${takes ? " can-drop" : ""}${takes && over ? " drop-over" : ""}`} aria-label={lane.title} id={panel} hidden={hidden}
+      role={panel ? "tabpanel" : undefined}
       onDragEnter={onDragOver} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onLaneDrop}
     >
       <h2>{lane.title}{cards.length > 0 && <span class="count">{cards.length}</span>}{takes && over && <span class="drop-here">Drop here</span>}</h2>

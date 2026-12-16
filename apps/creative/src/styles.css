@@ -25,14 +25,15 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .title-line h1 { min-width: 0; }
 .creative-app .title-button { max-width: 100%; padding: 0 var(--sp-05); margin: 0 calc(-1 * var(--sp-05)); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background-color var(--dur-fast) var(--ease); }
 .creative-app .title-button:hover { background: var(--sel); }
-.creative-app .title-button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+/* The h1 clips what overflows it, so the title's ring sits inside its edge. */
+.creative-app .title-button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .creative-app .title-edit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; }
 .creative-app .title-input { min-width: 12em; max-width: 32em; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
 .creative-app .title-changed { flex-basis: 100%; font-size: var(--fs-sm); color: var(--danger-ink); }
 .creative-app .save-word:empty { display: none; }
 .creative-app .save-state { flex: none; font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; animation: creative-fade 150ms var(--ease, ease-out) both; }
 .creative-app .save-state[data-state="failed"], .creative-app .save-state[data-state="offline"] { color: var(--warn-ink); }
-.creative-app .kind-item { display: inline-flex; align-items: center; gap: 5px; }
+.creative-app .kind-item { display: inline-flex; align-items: center; gap: var(--sp-1); }
 /* Raised hands, in words, beside the people in the header. */
 .creative-app .hands-up { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); padding: 1px var(--sp-15); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); color: var(--ink); font-size: var(--fs-sm); white-space: nowrap; }
 .creative-app.session .heading .kind-item { color: var(--k-ink); }
@@ -46,8 +47,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .new > :first-child { flex: 1 1 220px; min-width: 0; }
 /* The kind of a new session: one row of four choices under the title, a sliding indicator behind the chosen one, its one-line hint below. */
 .creative-app .kind-pick { flex: 1 1 100%; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
-.creative-app .kind-seg { position: relative; display: inline-flex; flex-wrap: wrap; align-self: flex-start; max-width: 100%; padding: 2px; gap: 2px; border-radius: var(--c-seg-r, var(--r-md)); background: var(--c-seg-c, var(--fill2)); isolation: isolate; }
-.creative-app .kind-seg > button { position: relative; z-index: 1; min-height: var(--seg-h); padding: 0 10px; border: 0; border-radius: var(--c-thumb-r, var(--r-sm)); display: inline-flex; align-items: center; gap: 5px; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: 500; white-space: nowrap; cursor: pointer; transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.creative-app .kind-seg { position: relative; display: inline-flex; flex-wrap: wrap; align-self: flex-start; max-width: 100%; padding: var(--sp-05); gap: var(--sp-05); border-radius: var(--c-seg-r, var(--r-md)); background: var(--c-seg-c, var(--fill2)); isolation: isolate; }
+.creative-app .kind-seg > button { position: relative; z-index: 1; min-height: var(--seg-h); padding: 0 var(--sp-25); border: 0; border-radius: var(--c-thumb-r, var(--r-sm)); display: inline-flex; align-items: center; gap: var(--sp-1); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: 500; white-space: nowrap; cursor: pointer; transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .creative-app .kind-seg > button:hover { color: var(--ink); }
 .creative-app .kind-seg > button[aria-checked="true"] { color: var(--ink); }
 .creative-app .kind-seg > button[aria-checked="true"] svg { color: var(--k-ink); }
@@ -71,13 +72,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .session-meta { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 .creative-app .session-meta .when { overflow: hidden; text-overflow: ellipsis; }
 /* A kind said as a chip: its icon and its word on the kind's wash. */
-.creative-app .kind-chip { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 1px var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.creative-app .kind-chip { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); padding: 1px var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 /* The four kinds on an empty list: what each is for, one line each, and one press starts a session of that kind.
    Secondary cards: the form's "Open session" stays the one primary button. */
 .creative-app .kinds-guide { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--sp-15); width: min(560px, 100%); margin-top: var(--sp-2); text-align: left; }
 .creative-app .kind-guide { display: flex; animation: creative-in 200ms var(--ease, ease-out) both; }
 .creative-app .kind-start { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); min-height: 112px; padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-left: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
-.creative-app .kind-start:hover:not(:disabled) { border-color: var(--k); box-shadow: 0 4px 14px rgb(0 0 0 / 8%); }
+.creative-app .kind-start:hover:not(:disabled) { border-color: var(--k); box-shadow: var(--hover-shadow); }
 .creative-app .kind-start:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .creative-app .kind-start:disabled { opacity: .6; cursor: default; }
 .creative-app .kind-start-go { display: inline-flex; align-items: center; gap: var(--sp-05); margin-top: auto; color: var(--k-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
@@ -95,8 +96,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .no-match { animation: creative-fade 200ms var(--ease, ease-out) both; }
 /* A session on now: a small dot beside the word Live (never the dot alone), its time left, and a Join pill. */
 .creative-app .live-mark { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--danger); font-weight: var(--fw-semibold); }
-.creative-app .live-dot { position: relative; width: 7px; height: 7px; border-radius: 50%; background: var(--danger); }
-.creative-app .live-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--danger); opacity: 0; }
+.creative-app .live-dot { position: relative; width: 7px; height: 7px; border-radius: var(--r-round); background: var(--danger); }
+.creative-app .live-dot::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-round); background: var(--danger); opacity: 0; }
 .creative-app .join { flex: none; margin-left: auto; padding: 1px var(--sp-25); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--accent); color: var(--on-accent); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 
 /* ---------------------------------------------------------------- a session */
@@ -116,7 +117,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* The card the host put on screen: the one thing everyone is asked to look at. Its words are the largest on the page,
    it carries the session's colour down its side, and a plain label says what it is. */
-.creative-app .stage { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-3); margin: var(--sp-25) var(--sp-3) 0; padding: var(--sp-3) var(--sp-35); border: 1px solid var(--k); border-left-width: 4px; border-radius: var(--c-card-r, var(--r-md)); background: var(--k-wash); box-shadow: 0 6px 20px rgb(0 0 0 / 6%); }
+.creative-app .stage { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-3); margin: var(--sp-25) var(--sp-3) 0; padding: var(--sp-3) var(--sp-35); border: 1px solid var(--k); border-left-width: 4px; border-radius: var(--c-card-r, var(--r-md)); background: var(--k-wash); box-shadow: var(--hover-shadow); }
 .creative-app .stage-label { flex: 1 1 100%; display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--k-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .creative-app .stage-text { flex: 1 1 100%; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: 1.3; white-space: pre-wrap; overflow-wrap: anywhere; }
 .creative-app .stage-text.pending { font-size: var(--fs-lead); font-weight: normal; }
@@ -137,7 +138,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .lane { min-height: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); border: 1px solid var(--hair); border-top: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
 .creative-app .lane h2, .creative-app .people h2 { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 /* The lane's count: a small pill in the session's colour, the number itself says it. */
-.creative-app .lane .count { min-width: 20px; padding: 0 var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-xs, var(--fs-sm)); font-weight: var(--fw-semibold); line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+.creative-app .lane .count { min-width: 20px; padding: 0 var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
 /* An empty lane shows where cards will go: a soft dashed space with a plus, above its add field. */
 .creative-app .lane-well { flex: 1; min-height: 72px; display: grid; place-items: center; border: 1px dashed var(--hair); border-radius: var(--c-card-r, var(--r-sm)); color: var(--muted); cursor: text; transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .creative-app .lane-well:hover, .creative-app .lane:focus-within .lane-well { border-color: var(--k); background: var(--k-wash); color: var(--k-ink); }
@@ -165,7 +166,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .chars-left { flex: none; font-variant-numeric: tabular-nums; }
 .creative-app .lane-add > :first-child { flex: 1; min-width: 0; }
 
-.creative-app .card { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-sm)); background: var(--ground); box-shadow: 0 1px 2px rgb(0 0 0 / 5%); }
+.creative-app .card { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-sm)); background: var(--ground); box-shadow: var(--c-card-sh, none); }
 .creative-app .card.on { border-color: var(--k); box-shadow: inset 0 0 0 1px var(--k); }
 /* A card reached with the keyboard: one clear ring inside its edge, so a scrolling lane does not clip it. */
 .creative-app .card:focus { outline: none; }
@@ -184,7 +185,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .landed-mark { border: 1px solid var(--k); color: var(--k-ink); }
 /* A card someone else just added: the word New with a dot, for a few seconds. */
 .creative-app .new-mark { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; padding: 0 var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-sm); line-height: 18px; animation: creative-in 200ms var(--ease, ease-out) both; }
-.creative-app .new-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--k); }
+.creative-app .new-dot { width: 6px; height: 6px; border-radius: var(--r-round); background: var(--k); }
 .creative-app .card.arrived { border-color: var(--k); }
 /* A moved card already arrives in its new lane with the usual entrance; the ring and the words say where it went,
    then fade with the card's own border transition. */
@@ -247,9 +248,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    one shown is also bold and ticked. A finger swiping sideways changes the lane, so the browser keeps only up and down. */
 .creative-app .lane[hidden] { display: none; }
 .creative-app .lanes.one { touch-action: pan-y pinch-zoom; }
-.creative-app .lanes.one > .lane > h2 { display: none; }
-.creative-app .lane-switch { display: flex; padding: 2px; gap: 2px; border-radius: var(--c-seg-r, var(--r-md)); background: var(--c-seg-c, var(--fill2)); }
-.creative-app .lane-switch > button { flex: 1 1 0; min-width: 0; min-height: var(--seg-h); padding: 0 var(--sp-15); border: 0; border-radius: var(--c-thumb-r, var(--r-sm)); display: inline-flex; align-items: center; justify-content: center; gap: 5px; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: 500; cursor: pointer; transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+/* The tab above names the lane shown, so its heading steps out of sight but stays for people who move by headings. */
+.creative-app .lanes.one > .lane > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.creative-app .lane-switch { display: flex; padding: var(--sp-05); gap: var(--sp-05); border-radius: var(--c-seg-r, var(--r-md)); background: var(--c-seg-c, var(--fill2)); }
+.creative-app .lane-switch > button { flex: 1 1 0; min-width: 0; min-height: var(--seg-h); padding: 0 var(--sp-15); border: 0; border-radius: var(--c-thumb-r, var(--r-sm)); display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: 500; cursor: pointer; transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .creative-app .lane-switch > button:hover { color: var(--ink); }
 .creative-app .lane-switch > button.on { background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); color: var(--ink); font-weight: var(--fw-semibold); }
 .creative-app .lane-switch > button.on svg { flex: none; color: var(--k-ink); }
@@ -285,9 +287,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A session row plays its arrival only when it is new to the list (Home adds .arrive), not each time a search shows it again. */
 .creative-app .session-row.arrive, .creative-app .card { animation: creative-in 200ms var(--ease, ease-out) both; }
 .creative-app .session-row { transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
-.creative-app .session-row:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgb(0 0 0 / 8%); }
+.creative-app .session-row:hover { transform: translateY(-1px); box-shadow: var(--hover-shadow); }
 .creative-app .card { transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
-.creative-app .card:hover { transform: translateY(-1px); box-shadow: 0 3px 10px rgb(0 0 0 / 7%); }
+.creative-app .card:hover { transform: translateY(-1px); box-shadow: var(--hover-shadow); }
 .creative-app .vote { transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .creative-app .vote[aria-pressed="true"] svg { animation: creative-pop 260ms var(--ease, ease-out); }
 .creative-app .recap.open .recap-toggle svg { transform: rotate(90deg); }
@@ -323,6 +325,22 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :root[data-motion="reduced"] .creative-app .recap-toggle svg, :root[data-motion="reduced"] .creative-app .session-time-line > span, :root[data-motion="reduced"] .creative-app .card.dragging, :root[data-motion="reduced"] .creative-app .card-input { transition: none; }
 :root[data-motion="reduced"] .creative-app .card-field-foot { animation: none; }
 :root[data-motion="reduced"] .creative-app .stage.leaving { display: none; }
+
+/* High contrast. Under forced colours the washes, dots and fills below are dropped by the system, so each mark keeps
+   an edge in a system colour, a dot or skeleton bar keeps its fill, and a pressed vote is filled like a selection.
+   With more contrast asked for, the chips drawn only by a soft wash get an edge in their own ink. */
+@media (forced-colors: active) {
+  .creative-app .kind-chip, .creative-app .join, .creative-app .lane .count, .creative-app .top-mark, .creative-app .new-mark { outline: 1px solid CanvasText; outline-offset: -1px; }
+  .creative-app .live-dot, .creative-app .live-dot::after, .creative-app .new-dot { forced-color-adjust: none; background: CanvasText; }
+  .creative-app .lane-skel .skel-bar { forced-color-adjust: none; background: GrayText; }
+  .creative-app .lane.can-drop:not(.drop-over) { outline: 1px dashed GrayText; outline-offset: -2px; }
+  .creative-app .vote[aria-pressed="true"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+  .creative-app .vote[aria-pressed="true"]:focus-visible { outline-offset: 2px; }
+  .creative-app .kind-thumb { display: none; }
+}
+@media (prefers-contrast: more) {
+  .creative-app .kind-chip, .creative-app .lane .count, .creative-app .top-mark, .creative-app .new-mark { box-shadow: inset 0 0 0 1px currentColor; }
+}
 
 /* Under a look the one-token fallback var(--row, var(--sel)) read the row height as a colour, so these hovers drew no fill; they take the selection tint they were written to take. */
 @media not ((forced-colors: active) or (prefers-contrast: more)) {
