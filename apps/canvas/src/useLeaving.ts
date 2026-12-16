@@ -3,7 +3,7 @@
 // With `ms` at 0 (less motion, or a close that must be instant) it goes in the same render, with no leaving frame.
 import { useEffect, useState } from "preact/hooks";
 
-/** How long the Layers pane takes to slide and fade out once closed: a little over the kit's exit duration (--dur-exit), so the CSS exit always finishes first. */
+/** How long the Layers or Comments pane takes to slide and fade out once closed: a little over the kit's exit duration (--dur-exit), so the CSS exit always finishes first. */
 export const PANE_EXIT_MS = 140;
 
 export interface Leaving {

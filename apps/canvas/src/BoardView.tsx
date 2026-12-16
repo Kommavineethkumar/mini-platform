@@ -246,6 +246,13 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const unavailable = rs.status === "closed" || rs.status === "access-removed";
   // The Layers pane slides out when closed; a canvas that has gone away takes it at once, and so does less motion.
   const layersPane = useLeaving(!unavailable && layersOpen, unavailable || reducedMotion() ? 0 : PANE_EXIT_MS);
+  // Comments slides away as it closes, as Layers does. Each opening is a fresh panel: one opened again while the last
+  // is still leaving starts anew rather than taking over the closed one.
+  const feedbackPane = useLeaving(feedbackOpen && !!room && !!feedbackMod, unavailable || reducedMotion() ? 0 : PANE_EXIT_MS);
+  const feedbackOpenings = useRef(0);
+  const feedbackWasOpen = useRef(false);
+  if (feedbackOpen && !feedbackWasOpen.current) feedbackOpenings.current++;
+  feedbackWasOpen.current = feedbackOpen;
   const closeLayers = (e: MouseEvent | KeyboardEvent) => {
     const button = e.currentTarget as HTMLElement;
     const focused = button.contains(button.ownerDocument.activeElement);
@@ -414,9 +421,12 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   useLayoutEffect(() => {
     const lost = lostFocus.current;
     lostFocus.current = null;
-    if (!lost || lost.from.isConnected) return;
+    // A panel sliding away (useLeaving.ts) is gone for the keyboard, though still on screen.
+    const leaving = !!lost?.from.isConnected && lost.from.hasAttribute("data-leaving");
+    if (!lost || (lost.from.isConnected && !leaving)) return;
     const doc = lost.from.ownerDocument;
-    if (doc.activeElement && doc.activeElement !== doc.body) return;
+    const active = doc.activeElement;
+    if (active && active !== doc.body && !(leaving && lost.from.contains(active))) return;
     const board = canvasRef.current;
     const label = lost.to === "comments" ? "Comments" : lost.to === "chat" ? "Chat" : null;
     const toggle = label ? board?.closest(".canvas-app")?.querySelector<HTMLButtonElement>(`.bar button[aria-label^="${label}"]`) : null;
@@ -668,8 +678,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         {chatOpen && chat.status !== "off" && chatMod && <chatMod.ChatPanel key={JSON.stringify([chat.identity, chatDraftKey, draftWorkspace])} chat={chat} peers={rs.peers} readingVisible={!nav.presenting && !past.open && shown}
           draftStorage={kv?.compareExchange && draftWorkspace && chatDraftKey ? { kv, workspace: draftWorkspace, key: chatDraftKey } : undefined}
           closeRequest={chatCloseRequest} onClose={() => setChatOpen(false)} />}
-        {feedbackOpen && room && feedbackMod && (
-          <feedbackMod.FeedbackPanel room={feedback.room} state={fs} error={feedback.error} onRetryOpen={feedback.retry} views={views} focus={focus} frameName={commentFrameName} me={me}
+        {feedbackPane.mounted && room && feedbackMod && (
+          <feedbackMod.FeedbackPanel key={feedbackOpenings.current} leaving={feedbackPane.leaving} room={feedback.room} state={fs} error={feedback.error} onRetryOpen={feedback.retry} views={views} focus={focus} frameName={commentFrameName} me={me}
             draftStorage={kv?.compareExchange ? { kv, workspace: mini.context.workspace } : undefined}
             framesReady={rs.status === "live"} frameExists={(id) => store.current.doc.get(id)?.kind === "frame"}
             {...(team && rs.status === "live" ? { reviewQueue: { board: room, current: reviewQueueCurrent,

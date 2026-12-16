@@ -93,11 +93,14 @@ describe("touch targets", () => {
 
 describe("Layers and Comments on a phone-sized pane", () => {
   const narrow = block("(max-width: 560px)", "canvas-sheet-in");
-  it("open as a sheet from the bottom edge that slides up, and slide back down as Layers closes", () => {
+  it("open as a sheet from the bottom edge that slides up, and slide back down as Layers or Comments closes", () => {
     const sheet = decls(narrow, /\.layers-pane, \.canvas-app \.chat\.feedback/);
     expect(sheet).toMatch(/inset: auto 0 0 0/);
     expect(sheet).toMatch(/animation-name: canvas-sheet-in/);
     expect(decls(narrow, /\.layers-pane\[data-leaving\]/)).toMatch(/animation-name: canvas-sheet-out/);
+    expect(decls(narrow, /\.chat\.feedback\[data-leaving\]/)).toMatch(/animation-name: canvas-sheet-out/);
+    // On a wide pane both slide out to the side.
+    expect(decls(css, /\.chat\.feedback\[data-leaving\]/)).toMatch(/animation: canvas-slide-out var\(--dur-exit/);
     expect(css).toMatch(/@keyframes canvas-sheet-in \{ from \{ opacity: 0; transform: translateY\(100%\); \}/);
     expect(css).toMatch(/@keyframes canvas-sheet-out \{[^}]*\} to \{ opacity: 0; transform: translateY\(100%\); \}/);
   });
@@ -110,6 +113,7 @@ describe("less motion", () => {
 
   it("turns the sheets, the press and the swatch transition off for the system setting", () => {
     expect(decls(media, /\.layers-pane, \.canvas-app \.chat\.feedback/)).toMatch(/animation: none/);
+    for (const pane of [/\.layers-pane\[data-leaving\]/, /\.chat\.feedback\[data-leaving\]/]) expect(decls(media, pane)).toMatch(/animation: none; visibility: hidden/);
     expect(decls(media, /:is\(\.colour-chip, \.review-swatch\) $/)).toMatch(/transition: none/);
     expect(decls(media, /:active/)).toMatch(/transform: none/);
   });
@@ -117,6 +121,8 @@ describe("less motion", () => {
   it("does the same for Mini's own less-motion setting", () => {
     expect(inReduced(/:is\(\.layers-pane, \.chat, \.chat\.feedback, \.colour-bar\)/, /animation: none/)).toBe(true);
     expect(inReduced(/\.layers-pane\[data-leaving\]/, /visibility: hidden/)).toBe(true);
+    expect(inReduced(/\.chat\.feedback\[data-leaving\]/, /visibility: hidden/)).toBe(true);
+    expect(inReduced(/\.chat\.feedback\[data-leaving\]/, /animation: none/)).toBe(true);
     expect(inReduced(/:is\(\.colour-chip, \.review-swatch\) $/, /transition: none/)).toBe(true);
     expect(inReduced(/\.bar :is\(\.btn, \.ib\):active/, /transform: none/)).toBe(true);
   });

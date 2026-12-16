@@ -13,6 +13,7 @@ import type { ShapeId } from "./model";
 import { ReviewQueue, type ReviewQueueSource } from "./ReviewQueue";
 import { feedbackDraftKey, frameDraftPrefix, readRemovedFrameDrafts, useFeedbackDraft, type RemovedFrameDrafts } from "./frameDraft";
 import { useFeedbackRoom, type FeedbackRoom } from "./panelHooks";
+import { leavingProps } from "./useLeaving";
 import { BoardBotsBar, TagList, tagChoices } from "./BoardBotsBar";
 import "./feedback.css";
 import { insertTag, isBotAuthor, isMyBot, statusLine, type BoardBot, type TagStatus } from "./boardBots";
@@ -59,6 +60,8 @@ export interface FeedbackProps {
   onShow(frame: ShapeId | null): void;
   onClose(): void;
   closeRequest?: { current?: (() => void) | undefined };
+  /** Closed and on its way out (useLeaving.ts): still shown while it slides away, but out of reach. */
+  leaving?: boolean;
   /** Tag a bot on the board (Labs): the board's bots, their status per thread, and adding or removing one. */
   tagBots?: BoardBotsView;
   /** Review round (Labs): names the shape a thread is pinned to, while it is on the canvas. */
@@ -365,7 +368,7 @@ export function FeedbackPanel(p: FeedbackProps) {
   const title = focus ? `Comments on ${p.frameName(focus)}` : "Comments";
 
   return (
-    <aside class="chat feedback" aria-label={title} data-mini-region="feedback" data-mini-region-label="Comments" onKeyDown={(e) => {
+    <aside class="chat feedback" aria-label={title} data-mini-region="feedback" data-mini-region-label="Comments" {...leavingProps(!!p.leaving)} onKeyDown={(e) => {
       // Escape closes Comments (on a phone, the sheet) as its close button does, unless a field, menu or dialog used it.
       if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.repeat || closeReview) return;
       e.preventDefault();

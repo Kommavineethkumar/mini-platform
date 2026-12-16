@@ -4845,7 +4845,7 @@ describe("Comments on frames", () => {
     expect(field("Comment on Frame 1")?.value).toBe(final);
     await hide();
     await click(button("Discard drafts and close"));
-    expect(host.querySelector(".feedback")).toBeNull();
+    expect(host.querySelector(".feedback:not([data-leaving])")).toBeNull();
     expect([net.log.length, relay.log.length]).toEqual(writes);
   });
 
@@ -4888,7 +4888,7 @@ describe("Comments on frames", () => {
     await hide();
     if (surface === "toolbar") {
       await click(button("Discard drafts and close"));
-      expect(host.querySelector(".feedback")).toBeNull();
+      expect(host.querySelector(".feedback:not([data-leaving])")).toBeNull();
       await click(toggle());
       await waitFor(() => expect(field("Comment on Frame 1")?.value).toBe(""));
     } else {
@@ -4902,7 +4902,7 @@ describe("Comments on frames", () => {
       expect(host.querySelector(".feedback")).not.toBeNull();
     }
     await hide(); // The clean pane closes normally.
-    expect(host.querySelector(".feedback")).toBeNull();
+    expect(host.querySelector(".feedback:not([data-leaving])")).toBeNull();
     expect([net.log.length, relay.log.length]).toEqual(before);
   });
 
@@ -4973,7 +4973,7 @@ describe("Comments on frames", () => {
     }
     if (outcome === "still queued") {
       await click(button("Close comments"));
-      expect(host.querySelector(".feedback")).toBeNull(); // Pending delivery is not an unsent draft.
+      expect(host.querySelector(".feedback:not([data-leaving])")).toBeNull(); // Pending delivery is not an unsent draft.
       expect(button("Discard drafts and close")).toBeNull();
     }
     expect(calls).toBe(1);
@@ -5058,7 +5058,7 @@ describe("Comments on frames", () => {
     }
     if (outcome === "still queued") {
       await click(button("Close comments"));
-      expect(host.querySelector(".feedback")).toBeNull(); // Pending delivery is not an unsent draft.
+      expect(host.querySelector(".feedback:not([data-leaving])")).toBeNull(); // Pending delivery is not an unsent draft.
       expect(button("Discard drafts and close")).toBeNull();
     }
     expect(calls).toBe(1);
@@ -6902,7 +6902,7 @@ describe("Canvas chat and Comments, focus and the count", () => {
     discard.focus();
     expect(document.activeElement).toBe(discard);
     await click(discard);
-    expect(host.querySelector(".chat.feedback")).toBeNull();
+    expect(host.querySelector(".chat.feedback:not([data-leaving])")).toBeNull();
     expect(document.activeElement).toBe(host.querySelector('.bar button[aria-label^="Comments"]'));
   });
 });

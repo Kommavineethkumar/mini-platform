@@ -34,8 +34,11 @@ export interface Scene {
   peers: readonly PeerMarks[];
   marquee: Rect | null;
   draft: { kind: BoxKind; rect: Rect } | null;
-  /** A connector being drawn, not in the doc yet: its line so far, and the shape its loose end would attach to. */
-  link?: { path: ConnectorPath | null; over: ShapeId | null } | null;
+  /**
+   * A connector being drawn, not in the doc yet: its line so far, and the shape its loose end would attach to. Once let
+   * go, the same dashed line fades (`alpha`, 0..1) as the drawn connector grows over it, so the line never pulls back.
+   */
+  link?: { path: ConnectorPath | null; over: ShapeId | null; alpha?: number } | null;
   /** The text shape under the text field: the field draws its text. */
   editing: ShapeId | null;
   handles: boolean;
@@ -601,6 +604,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     if (over) outline(g, over, pal.accent, zoom, true);
     if (line) {
       g.save(); g.setLineDash([4 / zoom, 4 / zoom]);
+      if (scene.link.alpha !== undefined) g.globalAlpha = Math.max(0, Math.min(1, scene.link.alpha));
       drawConnector(g, { stroke: "accent", fromHead: "none", toHead: "arrow" }, line, pal, zoom, false);
       g.restore();
     }

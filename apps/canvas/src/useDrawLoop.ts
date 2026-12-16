@@ -6,10 +6,11 @@ import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { reducedMotion } from "@mini/kit";
 import type { CollabPeer } from "@mini/types";
 import { liveDrag, type CanvasRoom } from "./collab";
-import { connectorPath } from "./connector";
+import { connectorPath, type ConnectorPath } from "./connector";
 import { connectorBetween, reattachOps } from "./connectorOps";
+import { tellGlide } from "./glideSignal";
 import { hoverOf } from "./handleHover";
-import { HANDLE_HOVER_SCALE, arrival, between, betweenRects, constrainEase, glideOffset, growth, guideFade, handleGrow, leaving, readoutFade, selectionBoxEase, selectionFade, sizeText } from "./motion";
+import { GLIDE_MS, HANDLE_HOVER_SCALE, arrival, between, betweenRects, constrainEase, glideOffset, growth, guideFade, handleGrow, leaving, readoutFade, selectionBoxEase, selectionFade, sizeText } from "./motion";
 import { isBox, isConnector, isOpaque, shifted, toLocal, topLevel, type Rect, type Shape, type ShapeId } from "./model";
 import { readPalette } from "./palette";
 import { draw, selectionBounds, type Departed, type Ghost, type Palette, type Scene } from "./render";
@@ -237,23 +238,32 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       if (b && !isConnector(doc.get(id))) from.set(id, { x: b.x + (o?.dx ?? 0), y: b.y + (o?.dy ?? 0) });
     }
     glides.current = from.size ? { t0: t, from } : null;
-    if (from.size) invalidate();
+    if (!from.size) return;
+    invalidate();
+    tellGlide(GLIDE_MS);
   };
-  // Connectors I just drew, and when: each line grows from its start to its end.
-  const grows = useRef(new Map<ShapeId, number>());
+  // Connectors I just drew, and when: each line grows from its start to its end. The dashed line shown while drawing
+  // it (the last one painted) stays under it and fades as it grows, so the line never pulls back to its start.
+  const grows = useRef(new Map<ShapeId, { t0: number; draft: ConnectorPath | null }>());
+  const lastDraft = useRef<ConnectorPath | null>(null);
   const grow = (id: ShapeId) => {
+    const draft = lastDraft.current;
+    lastDraft.current = null;
     if (reducedMotion()) return;
-    grows.current.set(id, now());
+    grows.current.set(id, { t0: now(), draft });
     invalidate();
   };
-  /** The connectors still growing, and how much of each shows. */
+  /** The connectors still growing, and how much of each shows; and the dashed line drawn under the first, fading. */
   const growing = (t: number, doc: Layout["doc"]) => {
     const out = new Map<ShapeId, number>();
-    for (const [id, t0] of grows.current) {
-      const k = doc.has(id) && !reducedMotion() ? growth(t - t0) : null;
-      if (k !== null) out.set(id, k); else grows.current.delete(id);
+    let under: { path: ConnectorPath; alpha: number } | null = null;
+    for (const [id, g] of grows.current) {
+      const k = doc.has(id) && !reducedMotion() ? growth(t - g.t0) : null;
+      if (k === null) { grows.current.delete(id); continue; }
+      out.set(id, k);
+      if (g.draft && !under) under = { path: g.draft, alpha: 1 - k };
     }
-    return out;
+    return { parts: out, under };
   };
   // A shape that is new on the board and selected at the same paint is one I just made and was handed, as Duplicate
   // or Add a connected shape do: it settles in like a shape just placed. A connector grows instead (`grow`), and a
@@ -405,17 +415,22 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const placed = glidingNow?.size || inFlight.resized || tall ? placedWith(glidingNow ?? undefined, inFlight.resized, tall) : moved();
     placePins(placed);
     welcome(t, doc, selRef.current);
-    const growingNow = growing(t, doc), settling = arriving(t, doc), fadingIn = fading(t, selRef.current, m.kind === "idle" || m.kind === "editingText");
+    const grown = growing(t, doc), growingNow = grown.parts, settling = arriving(t, doc), fadingIn = fading(t, selRef.current, m.kind === "idle" || m.kind === "editingText");
     const gone = ghosts(t, doc), guides = guidesNow(t, m.kind === "idle");
     const look = handleLook(t, m), group = groupBoxNow(t, selRef.current, placed, m.kind === "idle" || m.kind === "editingText");
+    const drafted = m.kind === "connecting" && !m.id ? draftLine(m.fixed, inFlight.tip ?? m.tip) : null;
+    // Kept for `grow`, which comes as the gesture lets go, before the next paint; any other paint forgets it.
+    lastDraft.current = drafted;
     draw(g, {
       layout, moved: placed, selection: selRef.current,
       peers: peers().map((p) => ({ hue: p.hue, name: p.name, selection: (p.selection ?? []).filter((id): id is ShapeId => doc.has(id as ShapeId)) })),
       marquee: m.kind === "selecting" ? rectFrom(m.from, m.to) : null,
       draft: inFlight.draft,
-      link: m.kind === "connecting" ? { path: m.id ? null : draftLine(m.fixed, inFlight.tip ?? m.tip), over: "shape" in m.tip ? m.tip.shape : null }
+      link: m.kind === "connecting" ? { path: drafted, over: "shape" in m.tip ? m.tip.shape : null }
         // A dragged mind map node: the node it would hang from if let go here.
-        : m.kind === "dragging" && m.moved ? { path: null, over: host.mindOver(m.ids, { x: m.from.x + m.dx, y: m.from.y + m.dy }) } : null,
+        : m.kind === "dragging" && m.moved ? { path: null, over: host.mindOver(m.ids, { x: m.from.x + m.dx, y: m.from.y + m.dy }) }
+        // A connector just drawn: the dashed line it was drawn with, fading as the connector grows over it.
+        : grown.under ? { path: grown.under.path, over: null, alpha: grown.under.alpha } : null,
       editing: m.kind === "editingText" ? m.id : null,
       handles: !roomRef.current?.readOnly && m.kind !== "dragging",
       guides: guides.guides,
@@ -437,6 +452,12 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   const paintRef = useRef(paint);
   paintRef.current = paint;
   const invalidate = () => { dirty.current = true; if (!frameReq.current) frameReq.current = raf(() => paintRef.current()); };
+  /** Paint now, instead of at the next frame (which is no longer asked for). */
+  const paintNow = () => {
+    if (frameReq.current) { unraf(frameReq.current); frameReq.current = 0; }
+    dirty.current = true;
+    paintRef.current();
+  };
 
   // A marker just rendered is placed before it is shown, not on the next paint.
   useLayoutEffect(() => placePins(moved()), host.deps);
@@ -445,7 +466,9 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const stage = stageRef.current;
     if (!stage) return;
     const clearRect = () => { canvasRect.current = null; };
-    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => { clearRect(); invalidate(); }) : null;
+    // A new stage size (a side panel opening or closing, the window resized) is painted in the same frame: the canvas is
+    // sized by CSS, so waiting for the next frame would show the old picture stretched to the new size for a frame.
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => { clearRect(); paintNow(); }) : null;
     ro?.observe(stage);
     window.addEventListener("resize", clearRect);
     window.addEventListener("scroll", clearRect, true);

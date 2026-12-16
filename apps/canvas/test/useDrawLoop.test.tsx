@@ -103,6 +103,21 @@ describe("useDrawLoop", () => {
     expect(host.canvasRef.current?.height).toBe(Math.round(600 * (window.devicePixelRatio || 1)));
   });
 
+  it("paints a new stage size in the same frame, so the old picture is never shown stretched, and asks for no frame", () => {
+    let resized: (() => void) | undefined;
+    vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { resized = cb; } observe() {} disconnect() {} unobserve() {} });
+    mount();
+    api.invalidate();
+    expect(frames.size).toBe(1);
+    host.canvasRect.current = {} as DOMRect;
+    must(resized)();
+    expect(paints(), "painted at once, not at the next frame").toBe(1);
+    expect(frames.size, "the frame asked for before is no longer needed").toBe(0);
+    expect(host.canvasRect.current).toBeNull();
+    flush();
+    expect(paints()).toBe(1);
+  });
+
   it("a change of <html> classes forgets the palette and repaints", async () => {
     mount();
     document.documentElement.className = "dark";
