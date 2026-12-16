@@ -3,6 +3,7 @@ import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BusyButton, Button, Chip, Dialog, ErrorCard, ErrorNote, Icon, Skeleton, Tile } from "@mini/kit";
 import { api } from "../../api/client";
+import { packIcon } from "../../state/iconPacks";
 import { labKind, labPremended } from "../../state/labSignals";
 import { humanError } from "./errors";
 import { failureNote, horizonWords, reconnectDelay, UNDO_HORIZON_MS, type FixPart, type StagedFix, type TrialResult } from "./fixPlanners";
@@ -524,12 +525,16 @@ function useIconData(url: string | undefined): string | null | undefined {
   return v;
 }
 
-/** App glyph as a rich squircle tile. Package icons are validated as safe SVG data URLs (see svg.ts) and drawn via <img>. */
+/**
+ * App glyph as a rich squircle tile. The icon pack in use comes first for an app it draws (state/iconPacks.ts): those
+ * files are the shell's own. Otherwise the package's icon, validated as a safe SVG data URL (see svg.ts). Drawn via <img>.
+ */
 export function AppIcon({ icon, appId, name, category, size = 40 }: { icon?: string; appId?: string; name?: string; category?: string; size?: number }) {
-  const inline = iconSource(icon);
-  const remote = inline?.kind === "url" ? inline.url : !inline && appId ? api.iconUrl(appId) : undefined;
+  const packed = appId ? packIcon(appId) : undefined;
+  const inline = packed ? undefined : iconSource(icon);
+  const remote = packed ? undefined : inline?.kind === "url" ? inline.url : !inline && appId ? api.iconUrl(appId) : undefined;
   const fetched = useIconData(remote);
-  const src = inline?.kind === "data" ? inline.url : fetched ?? undefined;
+  const src = packed ?? (inline?.kind === "data" ? inline.url : fetched ?? undefined);
   const radius = Math.round(size * 0.225);
   if (src) {
     return (
@@ -541,7 +546,7 @@ export function AppIcon({ icon, appId, name, category, size = 40 }: { icon?: str
         width={size}
         height={size}
         class="mini-app-icon"
-        style={{ width: size, height: size, flex: "none", objectFit: "contain", display: "inline-block" } as JSX.CSSProperties}
+        style={{ width: size, height: size, flex: "none", objectFit: "contain", display: "inline-block", "--mini-icon-size": `${size}px` } as JSX.CSSProperties}
       />
     );
   }

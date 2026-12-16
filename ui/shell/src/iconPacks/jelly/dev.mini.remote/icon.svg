@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Remote</title>
+<g>
+<path d="M8 18H56M8 46H56" fill="none" stroke="#451D9A" stroke-linecap="round" stroke-linejoin="round" stroke-width="8"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="remote-body-2" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#C1A6FF"/>
+    <stop offset="0.53" stop-color="#A278FC"/>
+    <stop offset="1" stop-color="#6222EC"/>
+  </linearGradient>
+</defs>
+<circle cx="21" cy="18" r="13" fill="url(#remote-body-2)"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="remote-body2-3" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#C1A6FF"/>
+    <stop offset="0.53" stop-color="#A278FC"/>
+    <stop offset="1" stop-color="#6222EC"/>
+  </linearGradient>
+</defs>
+<circle cx="43" cy="46" r="13" fill="url(#remote-body2-3)"/>
+</g>
+</svg>

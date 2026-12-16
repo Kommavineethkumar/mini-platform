@@ -8,6 +8,7 @@ import type { McpServer, McpServersResponse } from "../pages/settings/mcpServers
 import type { AgentIdsStatus } from "../pages/settings/agentIdsModel";
 import { RelayRpc } from "@mini/sdk/relay-rpc";
 import { handPressing } from "@mini/types/remoteHand";
+import { packIcon } from "../state/iconPacks";
 import { PREVIEW } from "../state/packPreview";
 import { noteWindowCall } from "../state/windowCalls";
 import type { RelayConfig, RelayDevice, RelayLink, RelayPair, RelayScope, RelaySession, RelaySnapshot, RelayTest, RelayWarpTest } from "../pages/relay/model";
@@ -712,7 +713,8 @@ export const api = {
     if (!r.ok) throw new HostError(r.status, d?.error ?? { code: "internal", message: r.statusText });
     return d as T;
   },
-  iconUrl: (id: string) => `${base}/api/v1/apps/${id}/icon`,
+  /** Where an app's icon is drawn from: the icon pack in use when it has one for this app (state/iconPacks.ts), else the app's own from the host. */
+  iconUrl: (id: string) => packIcon(id) ?? `${base}/api/v1/apps/${id}/icon`,
   /** What a .minipkg on this computer is and asks for (host `POST /packages/inspect`); nothing is installed. */
   inspectPackage: (path: string) => req<PackageInspect>("POST", "/api/v1/packages/inspect", { path }),
   publish: (b: { path?: string; base64?: string; account: string; scope: { kind: string; id?: string } }) => req<any>("POST", "/api/v1/packages/publish", b),

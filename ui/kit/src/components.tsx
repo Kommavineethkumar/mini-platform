@@ -920,7 +920,7 @@ export function AppIcon({ src, size = 16, fallback = "box" }: { src: string; siz
       width={size}
       height={size}
       class="mini-app-icon"
-      style={{ width: size, height: size, flex: "none", display: "block", objectFit: "contain", userSelect: "none" }}
+      style={{ width: size, height: size, flex: "none", display: "block", objectFit: "contain", userSelect: "none", "--mini-icon-size": `${size}px` } as JSX.CSSProperties}
     />
   );
 }

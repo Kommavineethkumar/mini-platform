@@ -917,3 +917,20 @@ html[data-theme-wipe]::view-transition-old(mini-theme-wipe) { display: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .grip::before { transition: background-color var(--t-quick) var(--e-quick), box-shadow var(--t-quick) var(--e-quick); } }
 :root[data-motion="reduced"] .island.rest .rest-label { transition: opacity var(--dur-base) linear; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .island.rest .rest-label { transition: opacity var(--dur-base) linear; } }
+
+/* Jelly icons stand free, with no plate behind them, and are pale along the top, so on a light ground the edge is
+   lost. A short shadow gives it back: a hairline where the shape meets the ground, and a soft one that falls down and
+   a little to the right, since the shapes are lit from the upper left (their shine sits there). Both scale with the
+   icon (--mini-icon-size, set by the icon itself), so a 13 px icon in the sidebar is not smudged and a 64 px one in
+   the Library is not flat. Only Jelly: the pack's image URLs end in #jelly (state/iconPacks.ts).
+   On a dark ground a shadow has little to darken, so there it is black and heavier: it shows on raised surfaces
+   (cards, menus, the Library) and fades to nothing on the darkest ones, where the icons are already clear. */
+img.mini-app-icon[src$="#jelly"] {
+  --jelly-s: var(--mini-icon-size, 24px);
+  --jelly-edge: rgb(18 22 38 / 0.26);
+  --jelly-fall: rgb(18 22 38 / 0.24);
+  filter:
+    drop-shadow(0 calc(var(--jelly-s) * 0.012) calc(var(--jelly-s) * 0.012) var(--jelly-edge))
+    drop-shadow(calc(var(--jelly-s) * 0.02) calc(var(--jelly-s) * 0.045) calc(var(--jelly-s) * 0.05) var(--jelly-fall));
+}
+.dark img.mini-app-icon[src$="#jelly"] { --jelly-edge: rgb(0 0 0 / 0.55); --jelly-fall: rgb(0 0 0 / 0.5); }
