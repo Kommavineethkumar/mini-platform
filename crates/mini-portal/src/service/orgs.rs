@@ -454,12 +454,38 @@ pub fn remove_member(
 /// - every other org the person is active in must also be owned by the caller, so an owner of one
 ///   org can never reach into another org's data through a shared account;
 /// - the account must have a local password (identity-provider accounts reset there).
+///
+/// The HTTP route asks the owner for their own password again (and their two-step code) before it calls this
+/// (`http::member_password_reset`).
 pub fn issue_member_password_reset(
     tx: &mut dyn Tx,
     user: &User,
     key: &str,
     member_id: &str,
 ) -> MiniResult<Value> {
+    let (org, target) = check_member_password_reset(tx, user, key, member_id)?;
+    let (code, expires_at) =
+        crate::recovery::put_code(tx, member_id, crate::recovery::OWNER_TTL_MS)?;
+    audit(
+        tx,
+        Some(&org.id),
+        Some(user),
+        "auth.recovery_issued",
+        "user",
+        member_id,
+        json!({"channel": "org_owner"}),
+    )?;
+    Ok(json!({"code": code, "expiresAt": expires_at, "email": target.email}))
+}
+
+/// Every guard of [`issue_member_password_reset`], writing nothing. The route runs it once before it asks for the
+/// owner's password, so someone who may not issue a code is told so without typing one, and issuing runs it again.
+pub fn check_member_password_reset(
+    tx: &mut dyn Tx,
+    user: &User,
+    key: &str,
+    member_id: &str,
+) -> MiniResult<(Org, User)> {
     let org = find_org(tx, key)?;
     if !caller_is_owner(tx, user, &org.id)? {
         return Err(MiniError::forbidden(
@@ -498,18 +524,7 @@ pub fn issue_member_password_reset(
             "This account signs in with an identity provider. Reset the password there.",
         ));
     }
-    let (code, expires_at) =
-        crate::recovery::put_code(tx, member_id, crate::recovery::OWNER_TTL_MS)?;
-    audit(
-        tx,
-        Some(&org.id),
-        Some(user),
-        "auth.recovery_issued",
-        "user",
-        member_id,
-        json!({"channel": "org_owner"}),
-    )?;
-    Ok(json!({"code": code, "expiresAt": expires_at, "email": target.email}))
+    Ok((org, target))
 }
 
 /// How long after a removal the person can be brought back.
