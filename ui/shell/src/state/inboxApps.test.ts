@@ -83,6 +83,15 @@ describe("an app's notification", () => {
     expect(appNotes.value.map((n) => [n.text, n.readAt !== null])).toEqual([["Your recipe ran", false], ["Docs is back", true]]);
   });
 
+  it("keeps the list for this session when this device will not store it", () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("QuotaExceededError"); });
+    send("dev.mini.browser", "one");
+    send("dev.mini.browser", "two");
+    expect(appNotes.value.map((n) => n.text)).toEqual(["two", "one"]);
+    markAppNoteRead(appNotes.value[1].id);
+    expect(appNotesCount.value).toBe(1);
+  });
+
   it("follows what another window did to the list", () => {
     send("dev.mini.browser", "Docs is back");
     localStorage.setItem(APP_NOTES_KEY, JSON.stringify({ v: 1, notes: [] }));

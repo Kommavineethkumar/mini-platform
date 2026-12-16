@@ -34,8 +34,12 @@ const withViews = (notes: AppNote[]): AppNote[] => notes.map((n) => {
   return { ...rest, view: v };
 });
 
-/** The list as storage has it (another window may have changed it), or the one in memory when storage cannot be read. */
+/** The last write did not take (private mode, or storage is full): the list in memory is the one to go on from. */
+let unsaved = false;
+
+/** The list as storage has it (another window may have changed it), or the one in memory when storage cannot be used. */
 function current(): AppNote[] {
+  if (unsaved) return appNotes.peek();
   let raw: string | null;
   try { raw = local()?.getItem(APP_NOTES_KEY) ?? null; } catch { return appNotes.peek(); }
   if (raw === null) return local() ? [] : appNotes.peek();
@@ -52,7 +56,8 @@ function change(fn: (notes: AppNote[]) => AppNote[]): void {
   try {
     if (next.length) local()?.setItem(APP_NOTES_KEY, JSON.stringify(serializeNotes(next)));
     else local()?.removeItem(APP_NOTES_KEY);
-  } catch { /* private mode or full: kept for this session */ }
+    unsaved = false;
+  } catch { unsaved = true; /* private mode or full: kept for this session */ }
 }
 
 let prefs: KeepPrefs | null = null;
@@ -132,6 +137,7 @@ export function resetAppNotesForTest(): void {
   setToastGate(null, "inbox");
   if (typeof window !== "undefined") window.removeEventListener("storage", onStorage);
   wired = false;
+  unsaved = false;
   prefs = null;
   quietly = null;
   views.clear();
