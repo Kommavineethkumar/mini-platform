@@ -62,6 +62,18 @@ describe("the Agent ships starter skills", () => {
     expect(folders.length).toBeLessThanOrEqual(6);
   });
 
+  it("ships the browsing recaps and the writing helper", () => {
+    for (const name of ["recap-my-browsing", "weekly-reading-digest", "improve-writing"]) expect(folders).toContain(name);
+  });
+
+  it("makes the history reads ask first, skip the agent's own visits and say private tabs are not recorded", () => {
+    for (const s of shipped.filter((x) => x.folder === "recap-my-browsing" || x.folder === "weekly-reading-digest")) {
+      expect(s.body).toMatch(/asked to allow/i);
+      expect(s.body).toMatch(/agent opened itself/i);
+      expect(s.body).toMatch(/private tabs are never recorded/i);
+    }
+  });
+
   describe.each(shipped.map((x) => [x.folder, x] as const))("%s", (folder, s) => {
     it("is a real SKILL.md the host will read", () => {
       expect(existsSync(s.path)).toBe(true);
