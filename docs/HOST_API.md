@@ -263,7 +263,7 @@ Optional fields (PAR8, PAR15; details in `crates/mini-caps/src/model/mod.rs`):
 
 | Method | Path | Who | Purpose |
 | --- | --- | --- | --- |
-| GET | `/engines` | S, C, A with `host.webview`, an engine pack | `{engines: [...], current, platform}` |
+| GET | `/engines` | S, C, A with `host.webview`, an engine pack | `{engines: [...], current, platform, catalogPacks: true}`; an engine pack the bundled catalog offers but this Mini has not installed is a row with `installed: false` and its `downloadBytes` (CONTRACT § 3.6) |
 | POST | `/engines/{id}/download` | S | start or resume the artifact download → `{id, phase, received, total}`; progress as `engine.progress` |
 | DELETE | `/engines/{id}/download` | S | free the artifact's disk → `{id, freedBytes, stopped}` |
 | POST | `/engines/switch` | S | `{to, migrate?}` → `{from, to, cookies: {moved, skipped}, notMoved, warnings}` |

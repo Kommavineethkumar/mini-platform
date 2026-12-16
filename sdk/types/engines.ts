@@ -238,6 +238,7 @@ export interface EngineEntry {
   family: EngineFamily | null;
   label: string;
   builtIn: boolean;
+  /** `false` for an engine pack the bundled catalog offers but this Mini has not installed (EUX7): picking it installs the pack. */
   installed: boolean;
   downloaded: boolean;
   available: boolean;
@@ -280,4 +281,6 @@ export interface EnginesList {
   platform: string;
   developerMode: boolean;
   developerModeAllowed: boolean;
+  /** `true`: `engines` already has an `installed: false` row for each engine pack the catalog offers (EUX7). Absent from an older host. */
+  catalogPacks?: boolean;
 }
