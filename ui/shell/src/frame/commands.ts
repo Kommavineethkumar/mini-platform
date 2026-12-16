@@ -12,6 +12,7 @@ import { recordLabCommand } from "../state/labUse";
 import { RECEIPT_COMMANDS, RECEIPT_PALETTE_COMMANDS } from "./receiptCommands";
 import { GLANCE_COMMANDS, GLANCE_PALETTE_COMMANDS } from "./glanceCommands";
 import { QUIET_COMMANDS, QUIET_PALETTE_COMMANDS } from "./quietCommands";
+import { FULL_SCREEN_COMMANDS, FULL_SCREEN_PALETTE_COMMANDS } from "./fullScreenCommands";
 import { FOCUS_DIM_COMMANDS, FOCUS_DIM_PALETTE_COMMANDS } from "./focusDimCommands";
 import { PANE_TRUST_COMMANDS, PANE_TRUST_PALETTE_COMMANDS } from "./paneTrustCommands";
 
@@ -240,6 +241,8 @@ export const COMMANDS: Record<string, () => void> = {
   // Glance-safe: who's looking (labs.glance; frame/glanceCommands.ts).
   ...GLANCE_COMMANDS,
   ...QUIET_COMMANDS,
+  // Full screen, and leaving it (frame/fullScreenCommands.ts).
+  ...FULL_SCREEN_COMMANDS,
   // Focus dims the world (labs.focusdim; frame/focusDimCommands.ts).
   ...FOCUS_DIM_COMMANDS,
   // The pane's Trust ledger sheet for the focused pane (labs.touch; frame/paneTrustCommands.ts).
@@ -355,6 +358,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
 
   ...GLANCE_PALETTE_COMMANDS,
   ...QUIET_PALETTE_COMMANDS,
+  ...FULL_SCREEN_PALETTE_COMMANDS,
   ...FOCUS_DIM_PALETTE_COMMANDS,
   ...PANE_TRUST_PALETTE_COMMANDS,
 

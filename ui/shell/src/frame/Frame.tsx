@@ -102,6 +102,7 @@ import { ResumeStrip, resumeShown } from "./ResumeStrip";
 import { WhatsNewMount } from "./WhatsNew";
 import { FirstRunChoice } from "./FirstRunChoice";
 import { layoutMode, wireLayoutMode } from "../state/layoutMode";
+import { fullScreen, fullScreenAvailable, isFullScreenKey } from "../state/fullScreen";
 import { exitSkin, shellSkin, shellStageMode, stageHostResize, stagedSidebarMode, toggleSkin, wireStageMode } from "../state/stageMode";
 import { desktopAppearance, sidebarResizing, layout as layoutState, wireKindFixes } from "../state/store";
 import { wireLedgerLinks } from "./PaneTouch";
@@ -255,6 +256,9 @@ function useGlobalKeys() {
         const skip = combo !== "Mod+Shift+E" && (overlay || (combo !== "Escape" && (field || ((combo === "Enter" || combo === "Delete") && control))));
         if (!skip && handleLayoutEditKey(combo)) { e.preventDefault(); e.stopPropagation(); return; }
       }
+      // F11 toggles full screen on Windows and Linux (a Mac keeps F11 for the system; frame/fullScreenCommands.ts). It is also the way
+      // out, so it is never refused for the launcher strip while the window is full screen.
+      if (isFullScreenKey(e) && (fullScreen.peek() || fullScreenAvailable(shellStageMode.peek() === "launcher-strip"))) { e.preventDefault(); e.stopPropagation(); runCommandSoon("toggleFullScreen"); return; }
       // The Look panel (⌘⇧L / Ctrl+Shift+L), before the Browser's ⌘L: it does nothing while the layout editor is on or Mini is locked.
       if (!e.repeat && !e.isComposing && !e.defaultPrevented && isQuickStyleKey(e, isMac)) { e.preventDefault(); e.stopPropagation(); toggleQuickStyle(); return; }
       // Fallback for Mac hosts without the native Cmd+S menu item. Keep their existing Save precedence.
@@ -263,7 +267,8 @@ function useGlobalKeys() {
         if (!editableSaveTarget(e) && !topbarShortcut(e, isMac)) { e.preventDefault(); e.stopPropagation(); toggleSidebar(); fastUse("sidebar"); return; }
       }
       // Focus mode (⌘⇧\\) and peeking at the hidden sidebar (⌘⌥\\): by code, as Shift and Alt change what `\\` types.
-      if (e.code === "Backslash" && (isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && (e.shiftKey !== e.altKey) && !e.repeat && !e.isComposing && !e.defaultPrevented) {
+      // Not AltGr (Ctrl+Alt on Windows): a German keyboard types a backslash with it.
+      if (e.code === "Backslash" && (isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && (e.shiftKey !== e.altKey) && !e.repeat && !e.isComposing && !e.defaultPrevented && !e.getModifierState?.("AltGraph")) {
         e.preventDefault(); e.stopPropagation();
         if (e.shiftKey) runCommandSoon("focusMode"); else { runCommandSoon("peekSidebar"); fastUse("sidebar"); }
         return;
