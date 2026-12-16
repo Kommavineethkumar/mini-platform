@@ -450,4 +450,17 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
   - Integrator (`docs/CONTRACT.md`, `sdk/types`): add the page flags `features.page.print` and `features.page.savePdf`. A missing flag means true. Only an explicit `false` hides the control.
   - Integrator (`docs/design/default-surface.md`): the More menu gains two rows, each shown only when the page can do it.
 - **Not part of this row:** Linux and Windows PDF save, and an agent tool that saves a page as a PDF.
+
+## recent-tabs-C-SHELL — Ctrl+Tab from the shell frame needs a release signal
+
+- **From:** browser (branch `browser/recent-tabs-switcher`).
+- **Why:** the Browser now opens a list of your last five tabs on Ctrl+Tab and lands when Control is let go. When the shell frame has the keyboard (sidebar, rail, palette), `ui/shell/src/frame/browserKeys.ts` turns Ctrl+Tab into `browser.nextTab` and `browser.prevTab` with no key-up signal, so there Ctrl+Tab still steps one tab along the strip.
+- **Needs:** Shell (frame): send Control down, Tab and Control up to the Browser as one switch (new commands such as `browser.recentTabBack` plus a release message), or forward Ctrl+Tab, Ctrl+Shift+Tab and the Control release to the Browser's own window so its listener handles them. The Browser needs no further change for the second option.
+- **Status:** open
+
+## recent-tabs-C-DESKTOP — Ctrl+Tab from a focused native page
+
+- **From:** browser (branch `browser/recent-tabs-switcher`).
+- **Why:** a native page that has the keyboard does not pass Ctrl+Tab to the Browser: `PAGE_SHELL_KEYS` in `crates/mini-desktop/src/autostate.rs` has no Tab combo. This was read from the code and not confirmed by running the app, so the recent tabs list may not open while a page has focus.
+- **Needs:** Desktop: add Ctrl+Tab and Ctrl+Shift+Tab to the keys a focused page hands to the shell, and also hand over the Control key release, so the Browser can land the switch.
 - **Status:** open

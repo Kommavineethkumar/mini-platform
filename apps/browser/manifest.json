@@ -2286,6 +2286,26 @@
       "handler": "ui"
     },
     {
+      "id": "browser.tabs.recent.v1",
+      "title": "Switch to your last tab",
+      "description": "Goes to the tab you had open just before this one. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Goes to the tab you had open just before this one" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
       "id": "browser.widget.tabs.v1",
       "title": "Open tabs widget",
       "description": "The tabs that are open now (never private tabs), as a widget.",
