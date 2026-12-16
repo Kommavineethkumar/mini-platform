@@ -147,6 +147,7 @@ jobs:
             packages/.local
             node_modules/.cache/mini-build.json
             .git/mini-build-cache/js-pkg-cache
+            .git/mini-build-cache/js-pack-cache
           key: mini-js-build-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'sdk/**', 'ui/**', 'apps/**', 'assets/**', 'tools/build-js.mjs', 'tools/pack-apps.mjs') }}
           restore-keys: |
             mini-js-build-${{ runner.os }}-
@@ -323,6 +324,7 @@ jobs:
             packages/.local
             node_modules/.cache/mini-build.json
             .git/mini-build-cache/js-pkg-cache
+            .git/mini-build-cache/js-pack-cache
           key: mini-js-build-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'sdk/**', 'ui/**', 'apps/**', 'assets/**', 'tools/build-js.mjs', 'tools/pack-apps.mjs') }}
           restore-keys: |
             mini-js-build-${{ runner.os }}-

@@ -19,6 +19,8 @@ import {
   detectFastLinkerEnv,
   formatBytes,
   formatDuration,
+  hydrateDebugTarget,
+  publishDebugTarget,
   WORKSPACE_DEPS,
 } from "./build.mjs";
 import { pruneProfileTarget } from "./cargo-gc.mjs";
@@ -145,6 +147,9 @@ export async function runRustTests(argv = process.argv.slice(2), root = REPO_ROO
 
   const slot = acquireWorktreeSlot(cacheRoot, "test-rust");
   try {
+    // Hydrate target/debug from shared zero-copy worktree seed (~80ms, 0 extra bytes) if absent.
+    try { hydrateDebugTarget(root, targetDir, { headless: !includeDesktop }); } catch {}
+
     const jobs = computeConcurrency({ activeSlots: slot.activeSlots, memPerWorkerMb: 1200, maxCap: 8 });
     const linker = detectFastLinkerEnv(root);
     const cargoEnv = {
@@ -188,6 +193,9 @@ export async function runRustTests(argv = process.argv.slice(2), root = REPO_ROO
       if (tail) console.error(tail.replace(/^/gm, "    | "));
       return { ok: false, total: crates.length, cached: cached.length, ran: toRun.length, failed: toRun.length };
     }
+
+    // Publish compact zero-copy debug seed so other worktrees hydrate in ~80ms at 0 extra bytes.
+    try { publishDebugTarget(root, targetDir, ownHashes, { headless: !includeDesktop }); } catch {}
 
     if (passthrough.length === 0) {
       for (const item of toRun) {

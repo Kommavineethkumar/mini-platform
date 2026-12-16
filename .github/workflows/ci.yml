@@ -38,6 +38,7 @@ jobs:
       js: ${{ steps.filter.outputs.js }}
       rust: ${{ steps.filter.outputs.rust }}
       desktop: ${{ steps.filter.outputs.desktop }}
+      portal_policy: ${{ steps.filter.outputs.portal_policy }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,6 +50,7 @@ jobs:
             echo "js=true" >> "$GITHUB_OUTPUT"
             echo "rust=true" >> "$GITHUB_OUTPUT"
             echo "desktop=true" >> "$GITHUB_OUTPUT"
+            echo "portal_policy=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           base="${{ github.event.pull_request.base.sha || github.event.before }}"
@@ -59,7 +61,7 @@ jobs:
           fi
           echo "Changed files:"
           echo "$files" | head -n 40
-          js=false; rust=false; desktop=false
+          js=false; rust=false; desktop=false; portal_policy=false
           if echo "$files" | grep -qE '^(apps/|ui/|sdk/|tools/|assets/|package\.json|pnpm-|tsconfig|biome\.json|\.github/workflows/ci\.yml)'; then
             js=true
           fi
@@ -69,9 +71,13 @@ jobs:
           if echo "$files" | grep -qE '^(crates/(mini-desktop|mini-host|mini-contract|mini-caps|mini-store|mini-seal|mini-trust)/|Cargo\.|rust-toolchain\.toml|\.github/workflows/ci\.yml)'; then
             desktop=true
           fi
+          if echo "$files" | grep -qE '^(apps/portal/|crates/(mini-host|mini-caps|mini-contract)/|Cargo\.|rust-toolchain\.toml|\.github/workflows/ci\.yml)'; then
+            portal_policy=true
+          fi
           echo "js=$js" >> "$GITHUB_OUTPUT"
           echo "rust=$rust" >> "$GITHUB_OUTPUT"
           echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
+          echo "portal_policy=$portal_policy" >> "$GITHUB_OUTPUT"
 
   js:
     name: JavaScript checks
@@ -89,12 +95,15 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      # Portal policy tests run mini-host and mini-caps tests offline.
+      # Portal policy tests run mini-host and mini-caps tests offline; skip Rust setup when portal/host didn't change.
       - uses: ./.github/actions/rust-toolchain
+        if: ${{ needs.changes.outputs.portal_policy == 'true' }}
       - uses: Swatinem/rust-cache@v2
+        if: ${{ needs.changes.outputs.portal_policy == 'true' }}
         with:
           key: ci-js-policy
       - name: Fetch policy test dependencies
+        if: ${{ needs.changes.outputs.portal_policy == 'true' }}
         run: cargo fetch --locked
 
       - name: Restore incremental JS typecheck and test pass caches
@@ -175,6 +184,7 @@ jobs:
             packages/.local
             node_modules/.cache/mini-build.json
             .git/mini-build-cache/js-pkg-cache
+            .git/mini-build-cache/js-pack-cache
           key: mini-js-build-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'sdk/**', 'ui/**', 'apps/**', 'assets/**', 'tools/build-js.mjs', 'tools/pack-apps.mjs') }}
           restore-keys: |
             mini-js-build-${{ runner.os }}-

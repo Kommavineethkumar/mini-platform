@@ -646,6 +646,8 @@ export async function buildJs({
   const appsDir = join(root, "apps");
   const activeApps = pkgs.filter((p) => p.group === "apps" && existsSync(join(p.dir, "dist/manifest.json")));
 
+  const usePackCache = !force && runPack === packAll && process.env.MINI_NO_CACHE !== "1";
+  const packCacheDir = usePackCache ? join(getSharedCacheRoot(root), "js-pack-cache") : null;
   const nextPackInputs = new Map();
   const stalePackApps = [];
   for (const app of activeApps) {
@@ -663,7 +665,18 @@ export async function buildJs({
       pkgSha = hashFileCached(pkgPath, toPosix(relative(root, pkgPath)), st, prevStats, nextStats, false, root, "", packagesDir, `${manifest.id}.minipkg`, dirtyFlag).sha;
     }
     const upToDate = !force && prev && prev.id === manifest.id && prev.inputHash === packInputHash && pkgSha !== null && prev.pkgSha256 === pkgSha;
-    if (!upToDate) stalePackApps.push(app.folder);
+    if (!upToDate) {
+      const cachedPkg = packCacheDir ? join(packCacheDir, `${manifest.id}-${packInputHash.slice(0, 24)}.minipkg`) : null;
+      if (cachedPkg && existsSync(cachedPkg)) {
+        try {
+          mkdirSync(packagesDir, { recursive: true });
+          rmSync(pkgPath, { force: true });
+          try { linkSync(cachedPkg, pkgPath); } catch { copyFileSync(cachedPkg, pkgPath); }
+          continue;
+        } catch {}
+      }
+      stalePackApps.push(app.folder);
+    }
   }
 
   const activeIds = new Set([...nextPackInputs.values()].map(({ id }) => id));
@@ -679,12 +692,26 @@ export async function buildJs({
     packed = res.packed.map((p) => p.name);
     const nextPacks = {};
     const prunedCatalogEntries = {};
+    const storePackDir = runPack === packAll && process.env.MINI_NO_CACHE !== "1" ? join(getSharedCacheRoot(root), "js-pack-cache") : null;
+    if (storePackDir) mkdirSync(storePackDir, { recursive: true });
     for (const [folder, info] of nextPackInputs) {
       const pkgPath = join(packagesDir, `${info.id}.minipkg`);
       if (existsSync(pkgPath)) {
         const st = lstatSync(pkgPath);
         const sha = hashFileCached(pkgPath, toPosix(relative(root, pkgPath)), st, {}, nextStats, false, root, "", packagesDir, `${info.id}.minipkg`).sha;
         nextPacks[folder] = { id: info.id, inputHash: info.inputHash, pkgSha256: sha };
+        if (storePackDir) {
+          const cachedPkg = join(storePackDir, `${info.id}-${info.inputHash.slice(0, 24)}.minipkg`);
+          if (!existsSync(cachedPkg)) {
+            const tmpPkg = `${cachedPkg}.${process.pid}.tmp`;
+            try {
+              try { linkSync(pkgPath, tmpPkg); } catch { copyFileSync(pkgPath, tmpPkg); }
+              renameSync(tmpPkg, cachedPkg);
+            } catch {
+              rmSync(tmpPkg, { force: true });
+            }
+          }
+        }
         const key = `${info.id}.minipkg:${sha}`;
         if (catalogCache[key]) prunedCatalogEntries[key] = catalogCache[key];
       }
