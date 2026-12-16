@@ -3,9 +3,11 @@
 // Builds vnodes directly (never innerHTML), so model output cannot inject markup.
 import { Icon, IconSwapButton } from "@mini/kit";
 import type { ComponentChildren, JSX } from "preact";
+import { Fragment } from "preact";
 import { memo } from "preact/compat";
 import { copyText } from "./copy";
 import { CodeCallOpen } from "./copyCall";
+import { tableTsv } from "./tableText";
 
 const SAFE_URL = /^(https?:|mailto:)/i;
 const WORD = /[A-Za-z0-9]/;
@@ -104,6 +106,60 @@ function tableAt(lines: string[], i: number): { aligns: Align[]; head: string[] 
 const startsBlock = (lines: string[], i: number) =>
   FENCE.test(lines[i]) || HEADING.test(lines[i]) || LIST.test(lines[i]) || RULE.test(lines[i]) || QUOTE.test(lines[i]) || !!tableAt(lines, i);
 
+// ---------------------------------------------------------------- table cells
+
+const CELL_BREAK = /`[^`\n]+`|<br\s*\/?>/gi;
+
+/**
+ * A table cell: inline Markdown, plus `<br>` as a line break and lines that start with a list marker as a short list.
+ * A cell with no break is read exactly as `inline` reads it, so a lone "- n/a" stays text. No other HTML is parsed.
+ */
+function cellContent(text: string): ComponentChildren[] {
+  if (!/<br/i.test(text)) return inline(text);
+  const segments: string[] = [];
+  let from = 0;
+  for (const m of text.matchAll(CELL_BREAK)) {
+    if (m[0][0] === "`") continue; // a break written inside code stays as typed
+    segments.push(text.slice(from, m.index));
+    from = m.index + m[0].length;
+  }
+  if (!segments.length) return inline(text);
+  segments.push(text.slice(from));
+  const lines = segments.map((x) => x.trim());
+  while (lines.length && !lines[0]) lines.shift();
+  while (lines.length && !lines[lines.length - 1]) lines.pop();
+
+  const out: ComponentChildren[] = [];
+  let run: { ordered: boolean; first: number; items: string[] } | undefined;
+  let afterText = false;
+  let k = 0;
+  const endRun = () => {
+    if (!run) return;
+    const items = run.items.map((t, n) => <li key={n}>{inline(t)}</li>);
+    out.push(run.ordered
+      ? <ol key={k++} class="md-list md-cell-list" start={run.first === 1 ? undefined : run.first}>{items}</ol>
+      : <ul key={k++} class="md-list md-cell-list">{items}</ul>);
+    run = undefined;
+  };
+  for (const line of lines) {
+    const item = line ? LIST.exec(line) : null;
+    if (item) {
+      const ordered = /\d/.test(item[2]);
+      if (run && run.ordered !== ordered) endRun();
+      run ??= { ordered, first: ordered ? Number.parseInt(item[2], 10) : 1, items: [] };
+      run.items.push(item[3]);
+      afterText = false;
+      continue;
+    }
+    endRun();
+    if (afterText) out.push(<br key={k++} />);
+    out.push(<Fragment key={k++}>{inline(line)}</Fragment>);
+    afterText = true;
+  }
+  endRun();
+  return out;
+}
+
 // ---------------------------------------------------------------- lists
 
 interface Item { text: string; task?: boolean; children: ComponentChildren[] }
@@ -178,6 +234,12 @@ function list(lines: string[], start: number, depth: number, key: number): { nod
 const cell: JSX.CSSProperties = { padding: "5px var(--sp-25)", borderBottom: "1px solid var(--hair)", verticalAlign: "top" };
 const badge: JSX.CSSProperties = { fontFamily: "var(--mono)", fontSize: "var(--fs-micro)", letterSpacing: ".04em", textTransform: "uppercase", color: "var(--term-ink)", opacity: 0.75, pointerEvents: "none", userSelect: "none" };
 
+/** Copies the table beside the pressed button as tab-separated text, as it is on screen now. */
+function copyTable(e: MouseEvent): Promise<boolean> | false {
+  const table = (e.currentTarget as HTMLElement | null)?.closest(".md-table-box")?.querySelector("table");
+  return table ? copyText(tableTsv(table)) : false;
+}
+
 function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
   const blocks: ComponentChildren[] = [];
   let i = 0;
@@ -234,17 +296,20 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       while (i < lines.length && lines[i].trim() && lines[i].includes("|")) rows.push(cells(lines[i++]));
       const align = (c: number): JSX.CSSProperties => ({ ...cell, textAlign: table.aligns[c] ?? "left" });
       blocks.push(
-        <div key={k++} class="md-table-wrap" tabIndex={0} role="region" aria-label="Table" style={{ overflowX: "auto", margin: "0 0 var(--sp-2)", border: "1px solid var(--hair)", borderRadius: "var(--r-md)" }}>
-          <table class="md-table" style={{ borderCollapse: "collapse", width: "100%", fontSize: "var(--fs-meta)" }}>
-            <thead>
-              <tr>{table.head.map((c, j) => <th key={j} scope="col" style={{ ...align(j), fontWeight: 650, background: "var(--wash)", whiteSpace: "nowrap" }}>{inline(c)}</th>)}</tr>
-            </thead>
-            <tbody>
-              {rows.map((r, n) => (
-                <tr key={n}>{table.head.map((_, j) => <td key={j} style={{ ...align(j), ...(n === rows.length - 1 ? { borderBottom: 0 } : {}) }}>{inline(r[j] ?? "")}</td>)}</tr>
-              ))}
-            </tbody>
-          </table>
+        <div key={k++} class="md-table-box">
+          <div class="md-table-wrap" tabIndex={0} role="region" aria-label="Table" style={{ overflowX: "auto", border: "1px solid var(--hair)", borderRadius: "var(--r-md)" }}>
+            <table class="md-table" style={{ borderCollapse: "collapse", width: "100%", fontSize: "var(--fs-meta)" }}>
+              <thead>
+                <tr>{table.head.map((c, j) => <th key={j} scope="col" style={{ ...align(j), fontWeight: 650, background: "var(--wash)", whiteSpace: "nowrap" }}>{cellContent(c)}</th>)}</tr>
+              </thead>
+              <tbody>
+                {rows.map((r, n) => (
+                  <tr key={n}>{table.head.map((_, j) => <td key={j} style={{ ...align(j), ...(n === rows.length - 1 ? { borderBottom: 0 } : {}) }}>{cellContent(r[j] ?? "")}</td>)}</tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <IconSwapButton class="md-table-copy" icon="copy" activeIcon="check" label="Copy table" activeLabel="Copied" size={13} onClick={copyTable} />
         </div>,
       );
       continue;

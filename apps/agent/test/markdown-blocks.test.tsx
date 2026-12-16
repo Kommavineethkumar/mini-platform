@@ -77,3 +77,79 @@ describe("Markdown", () => {
     expect(el.querySelectorAll("p.md-p .caret")).toHaveLength(1);
   });
 });
+
+describe("Markdown table cells", () => {
+  const html = (text: string) => {
+    const el = document.createElement("div");
+    document.body.append(el);
+    act(() => render(<Markdown text={text} />, el));
+    return el;
+  };
+  const tbl = (cellText: string) => `| h |\n|---|\n| ${cellText} |`;
+
+  it("leaves a cell without a break as it was", () => {
+    const el = html(tbl("- n/a"));
+    expect(el.querySelector("td")?.textContent).toBe("- n/a");
+    expect(el.querySelector("td ul, td br")).toBeNull();
+  });
+  it("shows a break as two lines", () => {
+    const td = html(tbl("a<br>b")).querySelector("td") as HTMLElement;
+    expect(td.querySelectorAll("br")).toHaveLength(1);
+    expect(td.textContent).toBe("ab");
+  });
+  it("reads <BR/> and <br /> as breaks too", () => {
+    expect(html(tbl("a<BR/>b<br />c")).querySelectorAll("td br")).toHaveLength(2);
+  });
+  it("turns marker lines into a list once a break is present", () => {
+    const td = html(tbl("- x<br>- y")).querySelector("td") as HTMLElement;
+    expect(td.querySelectorAll("ul.md-cell-list > li")).toHaveLength(2);
+    expect(td.querySelector("br")).toBeNull();
+  });
+  it("shows text, list and text for a cell that mixes them", () => {
+    const td = html(tbl("Intro<br>- x<br>- y<br>after")).querySelector("td") as HTMLElement;
+    expect(td.firstChild?.textContent).toBe("Intro");
+    expect(td.querySelectorAll("li")).toHaveLength(2);
+    expect(td.lastChild?.textContent).toBe("after");
+    expect(td.querySelector("br")).toBeNull();
+  });
+  it("numbers a list from its first number", () => {
+    const ol = html(tbl("3) a<br>4) b")).querySelector("td ol") as HTMLOListElement;
+    expect(ol.getAttribute("start")).toBe("3");
+    expect(ol.querySelectorAll("li")).toHaveLength(2);
+  });
+  it("keeps a break written inside backticks as code", () => {
+    const td = html(tbl("`a<br>b`")).querySelector("td") as HTMLElement;
+    expect(td.querySelector("code")?.textContent).toBe("a<br>b");
+    expect(td.querySelector("br")).toBeNull();
+  });
+  it("never parses other HTML", () => {
+    const td = html(tbl("<script>x</script><b>y</b><br class=x>")).querySelector("td") as HTMLElement;
+    expect(td.querySelector("script, b")).toBeNull();
+    expect(td.textContent).toContain("<b>y</b>");
+  });
+  it("lets a header cell hold a break", () => {
+    expect(html("| a<br>b |\n|---|\n| 1 |").querySelectorAll("th br")).toHaveLength(1);
+  });
+});
+
+describe("Copy table button", () => {
+  it("sits beside each table, outside the scrolling part, labelled Copy table", () => {
+    const el = document.createElement("div");
+    document.body.append(el);
+    act(() => render(<Markdown text={"| a |\n|---|\n| 1 |\n\n| b |\n|---|\n| 2 |"} />, el));
+    const boxes = el.querySelectorAll(".md-table-box");
+    expect(boxes).toHaveLength(2);
+    const btn = boxes[0].querySelector("button.md-table-copy") as HTMLButtonElement;
+    expect(btn.getAttribute("aria-label")).toBe("Copy table");
+    expect(boxes[0].querySelector(".md-table-wrap")?.contains(btn)).toBe(false);
+  });
+  it("copies the table as tab-separated text", async () => {
+    const writes: string[] = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => void writes.push(t) } });
+    const el = document.createElement("div");
+    document.body.append(el);
+    act(() => render(<Markdown text={"| Item | Qty |\n|---|---|\n| Apple | 3 |\n| =x | a<br>b |"} />, el));
+    await act(async () => { (el.querySelector("button.md-table-copy") as HTMLButtonElement).click(); });
+    expect(writes).toEqual(["Item\tQty\nApple\t3\n'=x\t\"a\nb\""]);
+  });
+});
