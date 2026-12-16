@@ -41,3 +41,25 @@ it("stops listening when the host refuses the watch", async () => {
   await expect(fs.watch("missing", () => {})).rejects.toThrow("nothing to watch");
   expect(subs.size).toBe(0);
 });
+
+it("asks for a whole folder tree and says when changes could not be listed", async () => {
+  const { fs, cap, emit } = setup(async () => ({ watchId: "fsw_1", recursive: true, overflow: "depth" }));
+  const seen: unknown[] = [];
+  const over: string[] = [];
+  const stop = await fs.watch(DIR, (c) => seen.push(c), { recursive: true, ignore: ["dist"], maxEntries: 500, onOverflow: (r) => over.push(r) });
+  expect(cap).toHaveBeenCalledWith("host.fs", "watch", { path: DIR, recursive: true, ignore: ["dist"], maxEntries: 500 });
+  expect(over).toEqual(["depth"]);
+  emit("fsw_1", [{ name: "src/app/a.ts", kind: "created" }]);
+  emit("fsw_1", [{ kind: "overflow", reason: "entries" }]);
+  emit("fsw_1", [{ kind: "overflow", reason: "made up" }]);
+  emit("fsw_2", [{ kind: "overflow", reason: "changes" }]);
+  expect(seen).toEqual([[{ name: "src/app/a.ts", kind: "created" }]]);
+  expect(over).toEqual(["depth", "entries"]);
+  stop();
+});
+
+it("sends no tree options for a plain watch", async () => {
+  const { fs, cap } = setup();
+  await fs.watch(DIR, () => {}, { ignore: ["dist"], maxDepth: 2 });
+  expect(cap).toHaveBeenCalledWith("host.fs", "watch", { path: DIR });
+});

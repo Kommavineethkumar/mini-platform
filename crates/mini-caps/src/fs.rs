@@ -1,6 +1,6 @@
 //! `host.fs` — files inside granted roots only (CONTRACT § 3).
 //!
-//! `watch` polls (no extra dependency, same behaviour on every OS): see [`watch`].
+//! `watch` reports changes to a file, a folder or (with `recursive`) a whole folder tree: see [`watch`].
 use crate::roots::Roots;
 use crate::util::*;
 use base64::Engine;
@@ -95,8 +95,16 @@ fn run(call: CapCall) -> MiniResult<Value> {
             if !exists {
                 return Err(MiniError::not_found("nothing to watch at that path"));
             }
+            let tree = match args.get("recursive") {
+                None | Some(Value::Null) | Some(Value::Bool(false)) => None,
+                Some(Value::Bool(true)) if path.is_dir() => Some(watch::Tree::from_args(args)?),
+                Some(Value::Bool(true)) => {
+                    return Err(MiniError::invalid("`recursive` needs a folder; that path is a file"));
+                }
+                Some(_) => return Err(MiniError::invalid("`recursive` must be true or false")),
+            };
             let owner = app_id_of(&call);
-            watch::start(call.env.clone(), &owner, path, raw)
+            watch::start(call.env.clone(), &owner, path, raw, tree)
         }
         "rename" => {
             roots.require_write()?;
