@@ -35,7 +35,7 @@ impl Native {
         let _ = id;
     }
 
-    fn build_aux(&mut self, target: &EventLoopWindowTarget<UserEvent>, id: &str, url: String, title: &str, w: f64, h: f64, style: AuxStyle) -> Option<AuxWin> {
+    fn build_aux(&mut self, target: &EventLoopWindowTarget<UserEvent>, id: &str, url: String, title: &str, (w, h): (f64, f64), style: AuxStyle) -> Option<AuxWin> {
         let wb = crate::titlebar::floating_panel_builder(title, w, h);
         let window = match wb.build(target) {
             Ok(win) => Rc::new(win),
@@ -261,7 +261,7 @@ impl Native {
         }
         if self.island.is_none() {
             let url = crate::ipc::island_url(&self.environments.local.url);
-            self.island = self.build_aux(target, ISLAND_WINDOW, url, "Mini Island", crate::island::PILL_W, crate::island::PILL_H, AuxStyle::Island);
+            self.island = self.build_aux(target, ISLAND_WINDOW, url, "Mini Island", (crate::island::PILL_W, crate::island::PILL_H), AuxStyle::Island);
         }
         let fullscreen = self.windows.get(MAIN_WINDOW).is_some_and(|w| w.window.fullscreen().is_some());
         let presenting = self.glance.latest().and_then(|m| m.get("audience")).and_then(Value::as_str) == Some("presenting");
@@ -317,7 +317,7 @@ impl Native {
         self.hide_menubar();
         if self.palette.is_none() {
             let url = crate::ipc::palette_url(&self.environments.local.url);
-            self.palette = self.build_aux(target, PALETTE_WINDOW, url, "Mini Command Palette", PALETTE_W, PALETTE_H, AuxStyle::QuickEntry(14.0));
+            self.palette = self.build_aux(target, PALETTE_WINDOW, url, "Mini Command Palette", (PALETTE_W, PALETTE_H), AuxStyle::QuickEntry(14.0));
         }
         // What was copied since the last poll is in the history the palette shows (the stale apps rescan in
         // `push_palette_state`, off the main thread).
@@ -379,7 +379,7 @@ impl Native {
         self.hide_palette();
         if self.menubar.is_none() {
             let url = crate::ipc::menubar_url(&self.environments.local.url);
-            self.menubar = self.build_aux(target, MENUBAR_WINDOW, url, "Mini", MENUBAR_W, MENUBAR_H, AuxStyle::Glass(12.0));
+            self.menubar = self.build_aux(target, MENUBAR_WINDOW, url, "Mini", (MENUBAR_W, MENUBAR_H), AuxStyle::Glass(12.0));
         }
         let anchor = tray_logical_anchor(target, phys_x, phys_y, phys_w, phys_h);
         let work_area = {

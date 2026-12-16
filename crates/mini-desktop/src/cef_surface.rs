@@ -423,14 +423,15 @@ pub(crate) mod mac_impl {
         });
     }
     /// Visible window-coordinate rects per CEF page id (`id -> (window, rect)`) for `lift.rs` transparent holes.
-    static VISIBLE_RECTS: OnceLock<Mutex<HashMap<String, (String, (f64, f64, f64, f64))>>> = OnceLock::new();
+    type VisibleRects = HashMap<String, (String, (f64, f64, f64, f64))>;
+    static VISIBLE_RECTS: OnceLock<Mutex<VisibleRects>> = OnceLock::new();
     static WAKE_PENDING: AtomicBool = AtomicBool::new(false);
     static FIRST_FRAME_LOGGED: AtomicBool = AtomicBool::new(false);
 
     fn latest_frames() -> &'static Mutex<HashMap<u64, PendingFrame>> {
         LATEST_FRAMES.get_or_init(|| Mutex::new(HashMap::new()))
     }
-    fn visible_rects_map() -> &'static Mutex<HashMap<String, (String, (f64, f64, f64, f64))>> {
+    fn visible_rects_map() -> &'static Mutex<VisibleRects> {
         VISIBLE_RECTS.get_or_init(|| Mutex::new(HashMap::new()))
     }
 
@@ -604,7 +605,9 @@ pub(crate) mod mac_impl {
         ((pt.x - page_left(this)).round() as i32, y.round() as i32)
     }
 
+    /// Takes the same fields as `encode_bin_cmd` (the 32-byte wire packet), minus the page key it looks up.
     #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
     fn send_bin_for_view(this: *const NSView, op: u8, sub: u8, button: u8, x: i32, y: i32, dx: i32, dy: i32, modifiers: u32) {
         LOCAL_TARGETS.with(|cell| {
             let map = cell.borrow();
@@ -1285,7 +1288,7 @@ mod tests {
             assert_eq!(p[1], CEF_BIN_KEY);
             assert_ne!(p[1], CEF_BIN_EDIT);
             assert_eq!(u64::from_le_bytes(p[4..12].try_into().unwrap()), 0xAB_CDEF);
-            assert_eq!(le_i32(p, 12), i32::from(macos_vk(0x08, b'c' as u16)));
+            assert_eq!(le_i32(p, 12), macos_vk(0x08, b'c' as u16));
             assert_eq!(le_i32(p, 16), 0x08);
             assert_ne!(u32::from_le_bytes(p[28..32].try_into().unwrap()) & EVENTFLAG_COMMAND_DOWN, 0);
         }

@@ -2549,8 +2549,11 @@ enum PopOpenPlan {
     NotFound,
 }
 
-fn resolve_pop_open<'a>(pops: impl IntoIterator<Item = (&'a str, &'a str, &'a str, Option<&'a Value>, &'a [WindowInfo])>, req: &WindowRequest) -> PopOpenPlan {
-    let list: Vec<(&str, &str, &str, Option<&Value>, &[WindowInfo])> = pops.into_iter().collect();
+/// One open pop window as `resolve_pop_open` sees it: `(window id, app id, view id, params, views)`.
+type PopEntry<'a> = (&'a str, &'a str, &'a str, Option<&'a Value>, &'a [WindowInfo]);
+
+fn resolve_pop_open<'a>(pops: impl IntoIterator<Item = PopEntry<'a>>, req: &WindowRequest) -> PopOpenPlan {
+    let list: Vec<PopEntry<'_>> = pops.into_iter().collect();
     if let Some(inst) = req.instance.as_deref() {
         let win_id = inst.strip_prefix("pop_").unwrap_or(inst);
         if list.iter().any(|(id, app_id, view_id, _, views)| *id == win_id && ((*app_id == req.app_id && *view_id == req.view_id) || views.iter().any(|v| v.app_id == req.app_id && v.view_id == req.view_id))) {

@@ -729,7 +729,7 @@ mod tests {
         for i in 1..=6u32 {
             r.push(i);
         }
-        let even = |v: &u32| v % 2 == 0;
+        let even = |v: &u32| v.is_multiple_of(2);
         let (rows, next) = r.read(Some(0), 2, even);
         assert_eq!(rows, vec![(2, 2), (4, 4)]);
         assert_eq!(next, 4);
