@@ -159,7 +159,10 @@ try {
     await f.getByText("Make a note: buy oat milk").first().waitFor({ timeout: 10000 });
     await f.getByRole("button", { name: "New chat" }).first().click();
     await f.locator("#ag-input").fill("Make a note: book the dentist for Friday");
-    await f.locator("#ag-input").press("Enter");
+    // A click on Send leaves the cursor in the box, so the next words can be typed at once.
+    await f.getByRole("button", { name: "Send", exact: true }).click();
+    await sleep(200);
+    assert(await f.locator("#ag-input").evaluate((el) => el.ownerDocument.activeElement === el), "focus stays in the message box after a click on Send");
     // queue a follow-up while it works
     await sleep(300);
     await f.locator("#ag-input").fill("Then say hi");

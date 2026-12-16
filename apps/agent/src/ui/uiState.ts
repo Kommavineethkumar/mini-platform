@@ -388,6 +388,9 @@ export interface UiState {
   imageLoss?: number;
   recoveredDraftModel?: { original: string; chosen?: string };
   attaching?: string;
+  /** Tabs that could not be read for the message and are worth another try, with the error line that told it: "Try again"
+   *  shows only while `error` still holds that line, so a later, different error never offers a retry that is not its own. */
+  attachRetry?: { tabs: { id: string; title: string }[]; error: string };
   error?: string;
   /** A short result line ("Summarized 12 earlier messages."), cleared by the next send. */
   info?: string;

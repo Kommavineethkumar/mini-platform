@@ -17,7 +17,7 @@ describe("pageStarters", () => {
 
   it("gives one sum-up chip for the viewed tab", () => {
     const out = pageStarters([tab("a", "Morning news", { active: true })]);
-    expect(out).toEqual([{ slug: "sum-up-page", label: "Sum up “Morning news”", prompt: SUM_PROMPT }]);
+    expect(out).toEqual([{ slug: "sum-up-page", label: "Sum up “Morning news”", prompt: SUM_PROMPT, tab: { id: "a", title: "Morning news" } }]);
   });
 
   it("pins the slugs away from the skill name", () => {

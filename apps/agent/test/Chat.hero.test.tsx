@@ -74,6 +74,15 @@ describe("starters for the page being viewed", () => {
     expect(String(send.mock.calls[0]?.[0])).not.toContain("Research");
   });
 
+  it("reads that page and sends it with the message when the chip is pressed, leaving the box alone", async () => {
+    const { c, send } = await start(async () => [page]);
+    const sendPage = vi.spyOn(c, "sendPage").mockResolvedValue(true);
+    await act(async () => { chip("sum-up-page")?.click(); });
+    expect(sendPage).toHaveBeenCalledTimes(1);
+    expect(sendPage.mock.calls[0]?.[0]).toEqual({ id: "t1", title: "How rate limits work" });
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("keeps the fixed starters when the tab list fails", async () => {
     await start(async () => { throw new Error("no browser"); });
     expect(chip("sum-up-page")).toBeNull();

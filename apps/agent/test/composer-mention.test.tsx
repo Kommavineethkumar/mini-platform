@@ -386,16 +386,16 @@ describe("@tab: Controller.attach with a tab", () => {
     const { c } = start(async () => readOf({ tabId: "other" }));
     await c.attach(page, undefined, pick);
     expect(chips(c)).toEqual([]);
-    expect(c.state.error).toBe("Could not read that tab.");
+    expect(c.state.error).toBe("Could not read “Morning news”: it could not be read.");
     expect(c.state.attaching).toBeUndefined();
   });
 
   it.each([
-    ["not_found", "That tab was closed."],
-    ["request_expired", "There was no answer in time. Try again."],
-    ["request_denied", "That tab was not shared."],
-    ["forbidden", "That tab was not shared."],
-    ["internal", "Could not read that tab."],
+    ["not_found", "Could not read “Morning news”: it was closed."],
+    ["request_expired", "Could not read “Morning news”: there was no answer in time."],
+    ["request_denied", "Could not read “Morning news”: it was not shared."],
+    ["forbidden", "Could not read “Morning news”: it was not shared."],
+    ["internal", "Could not read “Morning news”: it could not be read."],
   ])("says %s in plain words and attaches nothing", async (code, words) => {
     const { c } = start(async () => ({ status: "denied", error: { code, message: "The person pressed Stop on the agent's tab (browser.read.v1)" }, invocation: "i" }));
     await c.attach(page, undefined, pick);
@@ -407,10 +407,10 @@ describe("@tab: Controller.attach with a tab", () => {
   it("says a pending answer and a thrown read in plain words", async () => {
     const pending = start(async () => ({ status: "pending", request: "r", expiresAt: 1, invocation: "i" }));
     await pending.c.attach(page, undefined, pick);
-    expect(pending.c.state.error).toBe("Waiting for an answer in the Browser.");
+    expect(pending.c.state.error).toBe("Waiting for an answer in the Browser to read “Morning news”.");
     const thrown = start(() => Promise.reject(new Error("browser.read.v1 timed out")));
     await thrown.c.attach(page, undefined, pick);
-    expect(thrown.c.state.error).toBe("Could not read that tab.");
+    expect(thrown.c.state.error).toBe("Could not read “Morning news”: it could not be read.");
     expect(chips(thrown.c)).toEqual([]);
     expect(thrown.c.state.attaching).toBeUndefined();
   });
@@ -519,7 +519,8 @@ describe("@tab: Controller.attachTabGroup", () => {
     const { c } = start(async (a, input) => ((input as { tabId: string }).tabId === "g1" ? Promise.reject(new Error("boom")) : byTab(a, input)));
     await c.attachTabGroup(page, group(3));
     expect(chips(c).map((x) => x.refId)).toEqual(["g0", "g2"]);
-    expect(c.state.error).toBe(tabReadError("failed"));
+    expect(c.state.error).toBe(tabReadError("failed", undefined, "G1"));
+    expect(c.state.attachRetry).toEqual({ tabs: [{ id: "g1", title: "G1" }], error: c.state.error });
   });
 });
 
