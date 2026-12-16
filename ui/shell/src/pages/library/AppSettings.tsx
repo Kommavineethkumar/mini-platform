@@ -22,6 +22,7 @@ import { POLICY_OPTIONS, historyText, policyText, policyValue, type HistoryRow }
 import { refreshUpdates } from "../../state/updates";
 import { insideApp, kindLabel, type Screenshot } from "./logic";
 import { HostAddOns } from "./AddOnLoad";
+import { SearchProviderRow } from "./SearchProviderRow";
 import { AppAgentTouch } from "./AppAgentTouch";
 import { agentsFor, type AppAgentYes } from "./appAgentYeses";
 import { FourCells } from "./InstallFlow";
@@ -439,6 +440,7 @@ export function AppSettings(props: {
             <SettingRow title="Comes from" sub={sourceText(a.source)} />
             <SettingRow title="Enabled" sub={a.enabled ? "Its views and actions are available." : "Turned off. Its data stays."}
               control={a.required ? <Locked text="Managed" /> : <Toggle label={`Enable ${m.name}`} on={a.enabled} disabled={toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) void app.reload(); }} />} />
+            {m.search && <SearchProviderRow appId={a.id} appName={m.name} />}
           </div>
           <ErrorNote error={toggle.error} />
         </Section></div>

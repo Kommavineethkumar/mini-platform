@@ -72,6 +72,7 @@ import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
 import { calculate, type CalcResult } from "../state/calc";
 import { matchQuicklinks, parseQuicklinks, QUICKLINKS_KEY, type Quicklink, type QuicklinkMatch } from "../state/quicklinks";
 import { botPictures, clearBotPictures, loadBotPictures } from "../state/botPictures";
+import { loadSearchProviders, searchProvidersOff } from "../state/searchProviders";
 import { CROSS_MIN_CHARS, botTriggerInput, checkHit, currentHits, failureNotice, hitTarget, matches, searchSources, searchWorkspace, type CrossHit, type CrossKind, type CrossResult } from "../state/crossSearch";
 import { openLink, openUrl } from "../state/openUrl";
 import { LINK_GROUP_KEY, LINK_GROUP_TITLE, LINK_MISS_ID, LINK_ROW_ID, linkRow } from "./palette/linkRow";
@@ -499,7 +500,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const reelOn = labReel.value && scope === "all" && !locked && !scopedOn;
   // The Themes stop paints this window, so the floating palette (a window of its own) leaves it out.
   // Search providers installed apps declare in their manifests (CONTRACT § 3.17), asked beside the built-in sources.
-  const sources = useMemo(() => searchSources(apps.value, actions), [apps.value, actions]);
+  // An app the person switched off for search is not asked; until that choice is read, only what came with Mini is.
+  useEffect(() => { void loadSearchProviders(); }, []);
+  const sources = useMemo(() => searchSources(apps.value, actions, searchProvidersOff.value), [apps.value, actions, searchProvidersOff.value]);
   const stops = useMemo(() => (reelOn ? reelStops(actions, sources).filter((st) => !(standalone && st.id === "themes")) : []), [reelOn, actions, sources, standalone]);
   const source: ReelSource = reelOn && stops.some((st) => st.id === reel) ? reel : "everywhere";
   const reelFocus = source !== "everywhere";

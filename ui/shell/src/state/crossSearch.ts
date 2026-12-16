@@ -14,6 +14,7 @@
 // them beside the built-in sources above, which stay as a fallback table for the apps that had a source before the
 // declaration existed (a declared provider for an action the table already calls is not asked twice). Every source,
 // built in or declared, gets the same timeout and the same few rows; one that is slow or fails is named and left out.
+import { REEL_STOPS } from "../frame/palette/reel";
 import type { BotAvatarState } from "@mini/kit";
 import { botLookOf, type ActionInfo, type BotLookInfo, type Context, type InvokeRequest, type InvokeResponse } from "@mini/types";
 
@@ -180,7 +181,9 @@ export interface SearchSource {
 }
 
 /** An installed app as far as this reads it (a row of the shell's `apps` list). */
-export interface SearchApp { id: string; enabled?: boolean; manifest: { name?: string; search?: unknown } }
+export interface SearchApp { id: string; enabled?: boolean; firstParty?: boolean; manifest: { name?: string; search?: unknown } }
+
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 const hasControl = (t: string) => [...t].some((c) => c < " " || c === "\u007f");
 const key = (v: unknown, fallback: string): string | null => (v === undefined ? fallback : typeof v === "string" && KEY.test(v) ? v : null);
@@ -190,11 +193,15 @@ const optKey = (v: unknown): string | null | undefined => (v === undefined ? und
  * The providers to ask: one per installed, switched-on app that declares `search` and whose action is its own, read-only
  * and answered by its worker. The host checks the declaration at install; it is checked again here because the palette
  * runs the action as the person. A declaration that does not hold is skipped, never guessed at.
+ * `off` is the set of apps the person switched off for search (`state/searchProviders.ts`); leave it out to ask them all.
  */
-export function searchSources(apps: readonly SearchApp[], actions: readonly ActionInfo[]): SearchSource[] {
+export function searchSources(apps: readonly SearchApp[], actions: readonly ActionInfo[], off?: ReadonlySet<string> | null): SearchSource[] {
   const out: SearchSource[] = [];
   for (const app of apps) {
     if (out.length >= MAX_PROVIDERS) break;
+    // What is typed in Mini's search goes to every provider asked. The person can switch an app's provider off in its
+    // settings (`off`); while that choice has not been read (`null`), only what came with Mini is asked.
+    if (off === null ? app.firstParty !== true : off?.has(app.id)) continue;
     const p = app.manifest?.search as Record<string, unknown> | undefined;
     if (app.enabled === false || !p || typeof p !== "object" || Array.isArray(p) || typeof p.action !== "string") continue;
     const actionId = p.action;
@@ -209,7 +216,10 @@ export function searchSources(apps: readonly SearchApp[], actions: readonly Acti
     if (!query || !results || !id || !title || limit === null || snippet === null || openParam === null || limit === query) continue;
     const appName = str(app.manifest.name) || a.appName || app.id;
     const said = str(p.label).trim();
-    const label = said && said.length <= 40 && !hasControl(said) ? said : appName;
+    // A label is the app's own word for its rows. One that is the name of a place Mini searches by itself ("Notes",
+    // "Files") or of another installed app would pass its rows off as theirs, so the app's own name is used instead.
+    const borrowed = REEL_STOPS.some((x) => sameName(x.label, said)) || apps.some((o) => o.id !== app.id && sameName(str(o.manifest?.name), said));
+    const label = said && said.length <= 40 && !hasControl(said) && !borrowed ? said : appName;
     const openView = open && typeof open.view === "string" && open.view.length <= 100 ? open.view : undefined;
     out.push({ appId: app.id, appName, label, action: actionId, query, ...(limit ? { limit } : {}), results, id, title, ...(snippet ? { snippet } : {}), ...(openParam ? { openParam } : {}), ...(openParam && openView ? { openView } : {}) });
   }
@@ -228,6 +238,8 @@ export function hitsFromProvider(out: unknown, s: SearchSource): CrossHit[] {
   const listed = own(out as Record<string, unknown>, s.results);
   if (!Array.isArray(listed)) return [];
   const hits: CrossHit[] = [];
+  // The app's real name always comes first, whatever it calls its rows.
+  const from = s.label === s.appName ? s.appName : `${s.appName} · ${s.label}`;
   for (const row of arr(listed.slice(0, PROVIDER_ROWS_READ))) {
     if (hits.length >= PER_KIND) break;
     const title = clip(str(own(row, s.title)), 80);
@@ -236,7 +248,7 @@ export function hitsFromProvider(out: unknown, s: SearchSource): CrossHit[] {
     const ref = typeof rawId === "string" && rawId ? rawId.slice(0, 500) : typeof rawId === "number" && Number.isFinite(rawId) ? String(rawId) : title;
     const snippet = s.snippet ? clip(str(own(row, s.snippet)), 96) : "";
     hits.push({
-      id: `found:${s.appId}:${ref}`, kind: "found", title, sub: snippet ? `${s.label} · ${snippet}` : s.label, appId: s.appId, ref, hay: snippet,
+      id: `found:${s.appId}:${ref}`, kind: "found", title, sub: snippet ? `${from} · ${snippet}` : from, appId: s.appId, ref, hay: snippet,
       ...(s.openParam ? { openParam: s.openParam } : {}), ...(s.openView ? { openView: s.openView } : {}),
     });
   }
