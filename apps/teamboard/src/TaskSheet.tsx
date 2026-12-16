@@ -82,6 +82,14 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     return proposalPending(mini.kv, {account, workspace, project:task.projectId, actor:meId, task:task.id});
   }, [account, workspace, task.projectId, meId, task.id]);
   const canEdit = data.can.write;
+  const taskTitle = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    // A view-only sheet can have a disabled first field and leave a deep-linked task's focus on the page.
+    // Only recover focus in this document, when no existing control owns it.
+    const title = taskTitle.current;
+    const doc = title?.ownerDocument;
+    if (!canEdit && title && doc?.hasFocus() && doc.activeElement === doc.body) title.focus({ preventScroll: true });
+  }, [canEdit, sheet]);
   const canDelete = canEdit && (task.createdBy.id === meId || data.can.delete);
   const [title, paintTitle] = useState(task.title);
   const titleReview = useRef({ sheet, value: task.title });
@@ -757,7 +765,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
         </Popover>
       )}
       <Sheet label={`Task: ${task.title}`} width={440} onClose={close}
-        title={<input class="sheet-title" aria-label="Task title" value={title} readOnly={!canEdit || saving} maxLength={200} onInput={(e) => editDraft(() => setTitle(e.currentTarget.value))}
+        title={<input ref={taskTitle} class="sheet-title" aria-label="Task title" value={title} readOnly={!canEdit || saving} maxLength={200} onInput={(e) => editDraft(() => setTitle(e.currentTarget.value))}
           onCompositionStart={() => startTaskComposition("title")} onCompositionEnd={e => finishTaskComposition("title", e.currentTarget.value)} />}
         sub={<><span class="sheet-sub"><AssigneeMark task={task} size={16} /> {colName}{data.board.project ? ` · ${data.board.project.name}` : data.board.workspace ? ` · ${data.board.workspace.name}` : ""}</span>
           <div role="status">{followPaused && hasFollowDraft() ? "Following paused to keep your draft open." : null}</div></>}

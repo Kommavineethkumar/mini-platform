@@ -130,3 +130,16 @@ it("shows Insert decision template only once the task is marked as a decision", 
   expect(button("Unmark decision")).toBeDefined();
   expect(button("Insert decision template")).toBeDefined();
 });
+
+it("focuses the read-only title when opening a task into a focused document with no active control", async () => {
+  const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  try {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    expect(document.activeElement).toBe(document.body);
+    await show(task, { write: false });
+    const title = must(root.querySelector<HTMLInputElement>('input[aria-label="Task title"]'));
+    expect(root.querySelector<HTMLSelectElement>("#ts-col")?.disabled).toBe(true);
+    expect(title.readOnly).toBe(true);
+    expect(document.activeElement).toBe(title);
+  } finally { hasFocus.mockRestore(); }
+});
