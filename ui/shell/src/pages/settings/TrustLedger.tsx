@@ -984,7 +984,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
         {sources.length > 0 && <Select ariaLabel="Source" value={source} onChange={pickSource} options={sources} />}
         {canAdd && (
           <span ref={(el) => { addRef.current = el?.querySelector("button") ?? null; }}>
-            <Button size="sm" icon="plus" expanded={adding} disabled={adding} onClick={() => { setRenewing(undefined); setAdding(true); }}>Add a line</Button>
+            <Button icon="plus" expanded={adding} disabled={adding} onClick={() => { setRenewing(undefined); setAdding(true); }}>Add a line</Button>
           </span>
         )}
         <ExportMenu disabled={shown.length === 0 || failed} onPick={(ext) => void exportShown(ext)} />
@@ -1211,7 +1211,7 @@ function ExportMenu({ disabled, onPick }: { disabled: boolean; onPick: (ext: "js
   const pick = (ext: "json" | "csv") => { setAt(undefined); onPick(ext); };
   return (
     <>
-      <Button size="sm" icon="download" haspopup="menu" expanded={!!at} disabled={disabled}
+      <Button icon="download" haspopup="menu" expanded={!!at} disabled={disabled}
         onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt({ x: r.left, y: r.bottom + 4 }); }}>Export lines</Button>
       {at && (
         <Popover x={at.x} y={at.y} width={200} label="Export lines" onClose={() => setAt(undefined)}>
