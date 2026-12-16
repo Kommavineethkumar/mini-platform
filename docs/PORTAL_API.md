@@ -42,6 +42,7 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `POST /auth/register` | `{token, user, invite}` (`invite` = the accepted invite result, or null) |
 | `POST /auth/login` | `{token, user, device}` |
 | `POST /auth/verify-password` | `{valid}` (`true` only for the caller's own password) |
+| `POST /me/password` · `POST /me/sessions/revoke-others` | `{ok: true, sessionsRevoked}` (how many other sessions were signed out) |
 | `POST /auth/logout`, `DELETE` on workspaces/projects/templates | `{ok: true}` |
 | `GET /me` | `{user, orgs:[…]}` (tree as in HOST_API contexts); `GET /me/devices` → `{devices}` |
 | `GET /orgs` · `GET/POST/PATCH /orgs/{o}` | `{orgs}` · `{org}` (`{id, slug, name, logoSvg, color, createdAt, createdBy, role}`) |
@@ -162,6 +163,12 @@ Auth and me
 * `POST /auth/verify-password {password}` (bearer token required) → `{valid: true|false}`. Answers whether `password` is the signed-in account's password, and nothing else. It creates no device or token and writes no audit row, and the password is never logged. A wrong password counts against the account's `login` failure budget (the same counter as `POST /auth/login`, so the two cannot be used to guess faster than one); a right one clears it. `400` when `password` is missing, `401` without a good token, `403 device_pending` for a pending device, `429` + `Retry-After` when the account or the client address is limited.
 * `POST /auth/logout`, `GET /me` → `{user, orgs:[{id,name,role, workspaces:[{id,name,role, projects:[…]}]}]}`
 * `GET /me/devices`
+* `POST /me/password {currentPassword, newPassword}` (bearer token required) → `{ok: true, sessionsRevoked}`. The signed-in person replaces their own local password. `newPassword` follows the same rule as `POST /auth/register` (at least 8 characters, at most 256 bytes) and must differ from the current one. On success every other session of the account is signed out (their tokens are deleted, as `POST /auth/recover` does, and their live streams end); the session that made the call stays signed in, and `sessionsRevoked` counts the others. The new hash, the revocation and the audit row `auth.password_changed` (`detail: {sessionsRevoked}`) are one transaction, in which the caller's session and the stored password are checked again. Neither password is logged or audited. Refusals change nothing:
+  * `403 forbidden`, `detail: {code: "wrong_password", field: "currentPassword"}` when `currentPassword` is not the account's password. It is `403`, not `401`, because the session is good: a client must not treat it as signed out. It counts against the account's `login` failure budget (the same counter as `POST /auth/login` and `POST /auth/verify-password`); a success clears it.
+  * `400 invalid_input` for a `newPassword` that is too short or too long (the same body as `register`), for one equal to the current password (`detail.code: "same_password"`), for a missing field, and for an account with no local password, such as one that signs in through an identity provider (`detail.code: "no_local_password"`).
+  * `401 unauthenticated` without a good token, including a session that expired or was signed out while the request was in flight. `403 device_pending` for a pending device.
+  * `429 rate_limited` + `Retry-After` when the account's failure budget or the client address's `login` bucket is spent. The address bucket is charged for every call, as for `login`.
+* `POST /me/sessions/revoke-others` (bearer token required, no body) → `{ok: true, sessionsRevoked}`. Signs out every other session of the caller, on every device and browser, and keeps the one that asked. The password does not change and devices stay listed in `GET /me/devices`. Audit `auth.sessions_revoked` (`detail: {sessionsRevoked}`). `401` without a good token, `403 device_pending` for a pending device.
 
 Organisations
 * `GET /orgs` (mine), `POST /orgs {name, slug}` (operator or anyone on a self-serve portal; creator = owner; applies default template), `GET/PATCH /orgs/{org}`

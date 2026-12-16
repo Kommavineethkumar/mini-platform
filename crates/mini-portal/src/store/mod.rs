@@ -203,6 +203,8 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     fn touch_device(&mut self, id: &str, now: i64) -> MiniResult<()>;
     fn delete_token(&mut self, id: &str) -> MiniResult<()>;
     fn delete_user_tokens(&mut self, user_id: &str) -> MiniResult<u64>;
+    /// Deletes every token of the user except `keep_token_id`; returns how many went.
+    fn delete_other_user_tokens(&mut self, user_id: &str, keep_token_id: &str) -> MiniResult<u64>;
     fn delete_device_tokens(&mut self, device_id: &str) -> MiniResult<u64>;
     /// Deletes up to `limit` tokens that expired at or before `now`; returns how many went.
     fn delete_expired_tokens(&mut self, now: i64, limit: usize) -> MiniResult<u64>;

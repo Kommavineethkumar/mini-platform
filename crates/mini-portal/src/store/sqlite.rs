@@ -3589,6 +3589,12 @@ impl Tx for SqliteTx<'_> {
     fn delete_user_tokens(&mut self, user_id: &str) -> MiniResult<u64> {
         self.delete_tokens_returning("DELETE FROM tokens WHERE user_id = ?1 RETURNING token_hash", [user_id])
     }
+    fn delete_other_user_tokens(&mut self, user_id: &str, keep_token_id: &str) -> MiniResult<u64> {
+        self.delete_tokens_returning(
+            "DELETE FROM tokens WHERE user_id = ?1 AND id <> ?2 RETURNING token_hash",
+            params![user_id, keep_token_id],
+        )
+    }
     fn delete_device_tokens(&mut self, device_id: &str) -> MiniResult<u64> {
         self.delete_tokens_returning("DELETE FROM tokens WHERE device_id = ?1 RETURNING token_hash", [device_id])
     }
@@ -9436,6 +9442,10 @@ mod tests {
             ("set_password_hash", (true, true), w(|t| t.set_password_hash("v", "changed").unwrap())),
             ("delete_token", (true, true), w(|t| t.delete_token("t").unwrap())),
             ("delete_user_tokens", (true, true), w(|t| assert_eq!(t.delete_user_tokens("u").unwrap(), 2))),
+            ("delete_other_user_tokens", (true, true), w(|t| {
+                assert_eq!(t.delete_other_user_tokens("u", "t2").unwrap(), 1);
+                assert!(t.token_by_hash("h2").unwrap().is_some() && t.token_by_hash("h").unwrap().is_none());
+            })),
             ("delete_device_tokens", (true, true), w(|t| assert_eq!(t.delete_device_tokens("d").unwrap(), 1))),
             ("delete_expired_tokens", (true, true), w(|t| assert_eq!(t.delete_expired_tokens(5, 10).unwrap(), 1))),
             ("update_device", (true, true), w(|t| {
