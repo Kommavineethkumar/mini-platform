@@ -17,7 +17,7 @@ import type { Navigation } from "./navigation";
 import type { Picture, Target } from "./annotate";
 import type { Placed } from "./spatial";
 import { mini, type Kv, } from "@mini/sdk";
-import { AutoChunkSentinel, Badge, Button, CollabStatusPill, DoorCursor, DoorwayStack, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Spinner, Toast, useAutoChunk, type useCollabRoom, type useDoorway } from "@mini/kit";
+import { AutoChunkSentinel, Badge, Button, CollabStatusPill, DoorCursor, DoorwayStack, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Toast, useAutoChunk, type useCollabRoom, type useDoorway } from "@mini/kit";
 import { readSession, type Session, type WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import type { Note } from "./feedback";
@@ -48,6 +48,7 @@ import { prefersLessMotion, revealLayerRow } from "./deleteNotice";
 import { PANE_EXIT_MS, leavingProps, useLeaving } from "./useLeaving";
 import { BoardOverview, type OverviewApi } from "./Overview";
 import { ColourBar } from "./ColourBar";
+import { BoardLoading } from "./BoardLoading";
 
 /** The Agent's place in the kit presence palette: its cursor is always this colour, with its name beside it. */
 const AGENT_HUE = 5;
@@ -361,6 +362,12 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       ))}
     </fieldset>
   ) });
+  // Offline is a quiet fact, not a problem: it yields to any error and to a paste waiting on the shared board.
+  if (rs.status === "offline" && !error && !mind.pasteStatus) notes.push({ key: "offline", node: (
+    <p class="board-offline" data-mini-region="offline-note" data-mini-region-label="Offline note">
+      {readOnly ? "You are offline. The board may be out of date." : "You are offline. Changes are kept on this device and sent when you are back."}
+    </p>
+  ) });
 
   // The More menu: what a person reaches for now and then, each row only when it applies. The rest waits behind "More…".
   const moreDaily: MoreRow[] = [];
@@ -437,7 +444,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         </div>
       )}
       <div class="main">
-        <div ref={stageRef} class="stage" data-mini-region="off">
+        <div ref={stageRef} class="stage" data-mini-region="off" aria-busy={room && rs.status === "loading" ? "true" : undefined}>
           <canvas ref={canvasRef} hidden={unavailable} style={unavailable ? { display: "none" } : undefined} tabIndex={unavailable ? -1 : 0} role="img" aria-label={unavailable ? undefined : `Canvas with ${count} ${count === 1 ? "shape" : "shapes"}${selection.length ? `, ${selection.length} selected` : ""}`}
             onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel} onLostPointerCapture={onPointerCancel}
             onPointerLeave={() => sendCursor(null)} onDblClick={onDblClick} onWheel={onWheel} />
@@ -499,7 +506,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           <ColourBar doc={store.current.doc} bounds={(id) => store.current.bounds(id)} selection={selection} vp={vp} stageRef={stageRef}
             off={readOnly || nav.presenting || past.open || !!editing} commit={(ops) => commit(ops)} say={(text) => sayDone(text, true)} />
           {p.overview?.on && p.overview.needed && !nav.presenting && <BoardOverview ov={p.overview} />}
-          {room && rs.status === "loading" && <div class="hint"><Spinner /> Loading the canvas</div>}
+          <BoardLoading on={!!room && rs.status === "loading"} />
           {room && readOnly && rs.status !== "loading" && !count && <div class="hint">Nothing on this canvas yet.</div>}
           {room && !readOnly && <FirstRunCard show={rs.status !== "loading" && !count} tools={TOOLS} menuShortcut={MENU_SHORTCUT} />}
           </>}

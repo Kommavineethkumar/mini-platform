@@ -10,6 +10,18 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .bar .sel-group { padding-left: var(--sp-15); border-left: 1px solid var(--hair); }
 .canvas-app .cap-note { flex: none; margin: 0; padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--warn-wash); color: var(--ink2); font-size: var(--fs-sm); }
 /* The notes under the toolbar share one slot; the rest wait behind a quiet "Show N more notes". */
+/* Offline is a calm line, not a warning: the board keeps working and sends the changes later. */
+.canvas-app .board-offline { flex: none; margin: 0; padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--side); color: var(--muted); font-size: var(--fs-sm); }
+/* While the board opens (BoardLoading.tsx): a few soft blocks where shapes will be, breathing in opacity only. */
+.canvas-app .board-skeleton { position: absolute; inset: 0; pointer-events: none; animation: canvas-fade 200ms var(--ease, ease-out) both; }
+.canvas-app .board-skeleton span { position: absolute; border-radius: var(--r-xl); background: var(--hair); animation: canvas-skeleton 1.4s ease-in-out infinite alternate; }
+.canvas-app .board-skeleton span:nth-child(1) { left: 14%; top: 18%; width: 22%; height: 18%; }
+.canvas-app .board-skeleton span:nth-child(2) { left: 44%; top: 22%; width: 16%; height: 14%; animation-delay: 120ms; }
+.canvas-app .board-skeleton span:nth-child(3) { left: 20%; top: 50%; width: 30%; height: 16%; animation-delay: 240ms; }
+.canvas-app .board-skeleton span:nth-child(4) { left: 58%; top: 46%; width: 20%; height: 22%; animation-delay: 360ms; }
+@keyframes canvas-skeleton { from { opacity: .45; } to { opacity: .9; } }
+:root[data-motion="reduced"] .canvas-app .board-skeleton, :root[data-motion="reduced"] .canvas-app .board-skeleton span { animation: none; }
+@media (prefers-reduced-motion: reduce) { .canvas-app .board-skeleton, .canvas-app .board-skeleton span { animation: none; } }
 .canvas-app .canvas-notes { flex: none; display: flex; flex-direction: column; min-height: 0; }
 .canvas-app .canvas-notes .note-more { align-self: flex-start; margin: var(--sp-05) var(--sp-3); color: var(--muted); }
 /* A quiet fold for options most people skip (chat draft options, workshop decision options). */
