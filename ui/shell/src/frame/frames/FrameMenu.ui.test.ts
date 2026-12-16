@@ -13,7 +13,7 @@ const s = vi.hoisted(() => ({
 vi.mock("../../state/store", async () => {
   const { signal: sig } = await import("@preact/signals");
   return {
-    activeLabel: sig({ workspace: "Personal" }),
+    activeLabel: sig<{ workspace: string; project?: string }>({ workspace: "Personal" }),
     agentApp: sig({ id: "dev.mini.agent" }),
     agentPanelOpen: sig(false),
     focused: sig({ id: "v1", appId: "dev.mini.dashboard" }),
@@ -32,9 +32,16 @@ vi.mock("../LayoutPicker", () => ({ LayoutPicker: () => h("div", { role: "menu",
 vi.mock("../sidebar/WorkspaceMenu", () => ({ WorkspaceMenu: () => h("div", { role: "menu", "aria-label": "Switch workspace" }) }));
 
 import { FRAME_MENU_LABEL, FrameMenuButton, anchorOf, type FrameMenuEntry } from "./FrameMenu";
+import type { Signal } from "@preact/signals";
+import { activeLabel as shellLabel } from "../../state/store";
+
+const activeLabel = shellLabel as Signal<typeof shellLabel.value>;
 
 let root: HTMLElement | undefined;
-beforeEach(() => { for (const f of Object.values(s)) f.mockClear(); });
+beforeEach(() => {
+  activeLabel.value = { workspace: "Personal", org: undefined, project: undefined, account: undefined };
+  for (const f of Object.values(s)) f.mockClear();
+});
 afterEach(() => {
   if (root) { act(() => render(null, root!)); root.remove(); root = undefined; }
   document.body.innerHTML = "";
@@ -74,6 +81,20 @@ it("lists every entry in order when nothing is omitted, the pane rows behind Mor
   for (const [i, re] of want.entries()) expect(got[i]).toMatch(re);
   expect(document.activeElement).toBe(item(/^1 pane/));
   expect(document.querySelector('[role="menu"]')?.getAttribute("aria-label")).toBe(FRAME_MENU_LABEL);
+});
+
+it("names the confirmed project with its workspace, or just the workspace when no project is known", () => {
+  open(mount());
+  const hint = () => item(/^Switch workspace/).querySelector(".mi-sub")?.textContent;
+  expect(hint()).toContain("Now: Personal");
+  act(() => { activeLabel.value = { ...activeLabel.value, workspace: "Client Work", project: "Design" }; });
+  expect(hint()).toContain("Now: Design · Client Work");
+  act(() => { activeLabel.value = { ...activeLabel.value, project: "Delivery" }; });
+  expect(hint()).toContain("Now: Delivery · Client Work");
+  expect(hint()).not.toContain("Design");
+  act(() => { activeLabel.value = { ...activeLabel.value, project: undefined }; });
+  expect(hint()).toContain("Now: Client Work");
+  expect(hint()).not.toContain("Delivery");
 });
 
 it("leaves out what the frame already shows, and then keeps the pane rows in their place", () => {

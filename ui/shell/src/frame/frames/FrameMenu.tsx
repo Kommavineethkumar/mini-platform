@@ -46,11 +46,14 @@ function MenuBody({ omit, close, to }: { omit: ReadonlySet<FrameMenuEntry>; clos
   const run = (f: () => void) => () => { close(); f(); };
   const mode = Math.min(layout.value.mode, maxPanes.value);
   const f = focused.value;
-  const ws = activeLabel.value.workspace;
+  const { workspace, project } = activeLabel.value;
+  const place = project ? project + " · " + workspace : workspace;
+  // Keep the confirmed destination readable without giving this one menu a different width or another row.
+  const here = place ? <span style={{ display: "block", whiteSpace: "normal", overflowWrap: "anywhere" }}>Now: {place}</span> : undefined;
   const agent = agentOpen();
   const sections: JSX.Element[][] = [];
   const top: JSX.Element[] = [];
-  if (has("workspace")) top.push(<MenuItem key="ws" icon="layers" sub={ws ? `Now: ${ws}` : undefined} onClick={() => to("workspace")}>Switch workspace…</MenuItem>);
+  if (has("workspace")) top.push(<MenuItem key="ws" icon="layers" sub={here} onClick={() => to("workspace")}>Switch workspace…</MenuItem>);
   if (has("library")) top.push(<MenuItem key="lib" icon="grid" onClick={run(() => openOnStage(() => openCore("library")))}>Library</MenuItem>);
   if (has("settings")) top.push(<MenuItem key="set" icon="gear" onClick={run(() => openOnStage(() => openCore("settings")))}>Settings</MenuItem>);
   const counts: JSX.Element[] = [];
