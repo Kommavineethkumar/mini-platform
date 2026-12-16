@@ -1784,7 +1784,15 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
     if (fillingLogin) return;
     // Vault asks the person to approve each fill and waits for the answer: say so while it does.
     setFillingLogin(true); setMsg(null);
-    try { await mini.vault.fill({ webviewId: wv, itemId: id }); signedInThrough(tab.id, host); mini.ui.toast("Login filled"); onClose(); } catch (e) { setMsg(vaultRefusal(e, "fill") ?? ((e as Error)?.message || "Couldn’t fill the login.")); setFillingLogin(false); }
+    try {
+      await mini.vault.fill({ webviewId: wv, itemId: id });
+      signedInThrough(tab.id, host);
+      mini.ui.toast("Login filled");
+      onClose();
+    } catch (e) {
+      setMsg(vaultRefusal(e, "fill") ?? ((e as Error)?.message || "Couldn’t fill the login."));
+      setFillingLogin(false);
+    }
   };
   const status = sec === "secure" ? "Connection is secure" : sec === "insecure" ? "Connection is not secure" : sec === "local" ? "Local address on this device" : "Built-in page";
   if (storageOpen) return <AgentStorageView tab={tab} onClose={() => setStorageOpen(false)} />;
