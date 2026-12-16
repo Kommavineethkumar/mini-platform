@@ -27,6 +27,7 @@ const IDS = {
   close: "browser.tabs.closeUnpinned.v1", tidy: "browser.tabs.tidy.v1", mute: "browser.site.mute.v1",
   markdown: "browser.page.copyMarkdownLink.v1", reopen: "browser.tabs.reopenAll.v1",
   recent: "browser.tabs.recent.v1", bookmarkAll: "browser.tabs.bookmarkAll.v1", bookmarkGroup: "browser.tabs.bookmarkGroup.v1",
+  backToPin: "browser.tabs.backToPin.v1", newInGroup: "browser.tabs.newInGroup.v1",
 } as const;
 const DAY = 86_400_000;
 type Handler = (input: unknown, ctx?: UiHandlerCtx) => Promise<unknown>;
@@ -401,5 +402,56 @@ describe("Bookmark all tabs and Bookmark this group", () => {
     expect(await run(IDS.bookmarkGroup, ctxOf(user))).toEqual({ ok: true });
     expect(bookmarks.peek().items.map((b) => b.url).sort()).toEqual(["https://a.example/", "https://b.example/"]);
     expect(bookmarks.peek().folders.map((f) => f.name)).toEqual(["Trip"]);
+  });
+});
+
+describe("Back to the pinned page and New tab in this group", () => {
+  const BACK = IDS.backToPin, IN_GROUP = IDS.newInGroup;
+  const pinned = (id: string, extra: Record<string, unknown> = {}) => open(id, { pinned: true, ...extra });
+  const urlOf = (id: string) => tabs.peek().tabs.find((t) => t.id === id)?.url;
+
+  it("are command bar actions with plain titles, answered by the view", () => {
+    const actions = (manifest as unknown as { actions: Array<{ id: string; title: string; handler: string; sideEffect: string }> }).actions;
+    expect(actions.find((a) => a.id === BACK)).toMatchObject({ title: "Back to the pinned page", handler: "ui", sideEffect: "local" });
+    expect(actions.find((a) => a.id === IN_GROUP)).toMatchObject({ title: "New tab in this group", handler: "ui", sideEffect: "local" });
+    expect(PALETTE_ACTION_IDS).toContain(BACK);
+    expect(PALETTE_ACTION_IDS).toContain(IN_GROUP);
+  });
+
+  it("refuse an assistant, and a task", async () => {
+    await fresh(() => open("a"));
+    for (const id of [BACK, IN_GROUP]) {
+      expect(await refusal(id, ctxOf({ kind: "agent" }))).toMatchObject({ code: "conflict", message: "Only you can run this from the command bar." });
+      expect(await refusal(id, ctxOf(user, { task: "t1" }))).toMatchObject({ code: "conflict" });
+    }
+  });
+
+  it("Back to the pinned page says what is missing: a tab, a pin, or that it is already there", async () => {
+    await noTabs();
+    expect(await refusal(BACK, ctxOf(user))).toMatchObject({ code: "conflict", message: "Open a tab first." });
+    visible.value = true;
+    await fresh(() => open("plain"));
+    expect(await refusal(BACK, ctxOf(user))).toMatchObject({ code: "conflict", message: "Pin this tab first." });
+    await fresh(() => open("hush", { private: true }));
+    expect(await refusal(BACK, ctxOf(user))).toMatchObject({ code: "conflict", message: "Pin this tab first." });
+    await fresh(() => pinned("home"));
+    expect(await refusal(BACK, ctxOf(user))).toMatchObject({ code: "conflict", message: "This tab is already on its pinned page." });
+  });
+
+  it("New tab in this group opens at the end of the group and joins it; outside a group it is an ordinary tab", async () => {
+    await fresh(() => open("a"), () => open("b"), () => open("c"));
+    await dispatch({ type: "createGroup", id: "g1", name: "Trip", tabId: "a" });
+    await dispatch({ type: "setGroup", id: "b", group: "g1" });
+    await front("a");
+    expect(await run(IN_GROUP, ctxOf(user))).toEqual({ ok: true });
+    const list = tabs.peek().tabs;
+    const made = list.find((t) => t.id === tabs.peek().activeId);
+    expect(made?.group).toBe("g1");
+    expect(made?.private).toBeFalsy();
+    expect(list.findIndex((t) => t.id === made?.id)).toBe(list.findIndex((t) => t.id === "b") + 1);
+    await front("c");
+    await run(IN_GROUP, ctxOf(user));
+    expect(tabs.peek().tabs.find((t) => t.id === tabs.peek().activeId)?.group ?? null).toBeNull();
+    expect(urlOf("a")).toBe("https://a.example/");
   });
 });

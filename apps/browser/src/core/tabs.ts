@@ -643,10 +643,8 @@ export function groupOpens(actions: TabAction[], on: boolean, s: TabsState): Tab
   if (!on || !actions.some(plain)) return actions;
   const active = s.activeId ? findTab(s.tabs, s.activeId) : undefined;
   const group = active && !active.private && !active.agent ? active.group : null;
-  if (!group || !s.groups.some((g) => g.id === group)) return actions;
-  let last: Tab | undefined;
-  for (const t of s.tabs) if (t.group === group) last = t;
-  if (!last || last.private) return actions;
+  const last = group ? groupTail(s, group) : undefined;
+  if (!last) return actions;
   let after = last.id;
   return actions.map((a): TabAction => {
     if (!plain(a) || a.type !== "open") return a;
@@ -654,6 +652,17 @@ export function groupOpens(actions: TabAction[], on: boolean, s: TabsState): Tab
     after = a.id;
     return placed;
   });
+}
+
+/**
+ * The tab a new tab of `group` follows: the group's last tab, or nothing when the group is not in `s` or its last tab is private
+ * (a private tab never has an ordinary tab placed after it).
+ */
+export function groupTail(s: TabsState, group: string): Tab | undefined {
+  if (!s.groups.some((g) => g.id === group)) return undefined;
+  let last: Tab | undefined;
+  for (const t of s.tabs) if (t.group === group) last = t;
+  return last && !last.private ? last : undefined;
 }
 
 function reduce(s: TabsState, a: TabAction): TabsState {
