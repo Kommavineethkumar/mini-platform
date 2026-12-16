@@ -322,6 +322,39 @@ it("opens the latest listed revision without being blocked by cached older detai
 });
 
 
+it.each([false, true])("keeps the reviewer’s place through a page-text retry (moved away: %s)", async moved => {
+  document.body.append(root);
+  const elsewhere = document.body.appendChild(document.createElement("button"));
+  elsewhere.textContent = "Another Portal control";
+  let complete!: () => void;
+  const held = new Promise<void>(resolve => { complete = resolve; });
+  try {
+    world.reader = false;
+    world.failFallback = true;
+    const openReader = await open();
+    await act(async () => openReader.click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Page text temporarily unavailable"));
+    const retry = must([...root.querySelectorAll("button")].find(button => button.textContent === "Retry page text"));
+    retry.focus();
+    expect(retry.ownerDocument.activeElement).toBe(retry);
+    world.failFallback = false;
+    world.fallbackHold = held;
+    await act(async () => { retry.click(); retry.click(); });
+    expect(retry.ownerDocument.activeElement, "The pending page read must not move focus to the document body").not.toBe(retry.ownerDocument.body);
+    const region = must(root.querySelector<HTMLElement>('[role="group"][aria-label="Review page text"]'));
+    expect(region.ownerDocument.activeElement).toBe(region);
+    expect(region.querySelector('[role="status"]')?.textContent).toBe("Reading page text…");
+    if (moved) elsewhere.focus();
+    await act(async () => { complete(); await held; });
+    await vi.waitFor(() => expect(region.textContent).toContain("Launch plan. Budget revised."));
+    expect(region.querySelector('section[aria-label="Text of revision 2, page 1"]')).not.toBeNull();
+    expect(region.ownerDocument.activeElement).toBe(moved ? elsewhere : region);
+    expect(world.fallbackReads).toBe(2);
+    expect(world.sent).toEqual([{ intent: "open.review", data: { review: { reviewId: "drv_1", revision: 2, page: 1 } } }]);
+  } finally { complete(); await held; elsewhere.remove(); root.remove(); }
+});
+
+
 it("retries an unavailable page-text fallback without reopening Reader", async () => {
   world.reader = false;
   world.failFallback = true;

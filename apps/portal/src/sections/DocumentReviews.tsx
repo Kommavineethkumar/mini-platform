@@ -70,15 +70,20 @@ function ReviewNotes({ open, projectId, listedRevision, isOpen }: { open: OpenRe
   const [notice, setNotice] = useState("");
   const [opening, setOpening] = useState<"reader" | "page">();
   const flight = useRef<object>();
+  const pageText = useRef<HTMLDivElement>(null);
   const [failedPage, showFailedPage] = useState<{ ref: ReviewRef; revision: number }>();
   const currentFailedPage = useRef<typeof failedPage>();
   const setFailedPage = (page?: typeof failedPage) => { currentFailedPage.current = page; showFailedPage(page); };
   useLayoutEffect(() => () => { flight.current = undefined; }, []);
-  const openRef = async (ref: ReviewRef, revision: number, retry?: NonNullable<typeof failedPage>) => {
+  const openRef = async (ref: ReviewRef, revision: number, retry?: NonNullable<typeof failedPage>, source?: EventTarget | null) => {
     if (!isOpen() || flight.current || ref.reviewId !== id || ref.revision !== revision ||
         (retry && currentFailedPage.current !== retry)) return;
     const request = {};
     flight.current = request;
+    // The retry button is replaced by status and page text. Keep keyboard focus at that spot,
+    // without changing focus for someone who clicked from elsewhere or moved while waiting.
+    const region = pageText.current;
+    if (region && source === region.ownerDocument.activeElement) region.focus({ preventScroll: true });
     const current = () => isOpen() && flight.current === request;
     setOpening(retry ? "page" : "reader");
     setError("");
@@ -139,18 +144,23 @@ function ReviewNotes({ open, projectId, listedRevision, isOpen }: { open: OpenRe
                 onClick={() => void openNote(n)}>Open in Reader</Button>
             </div>
           ))}
-          {(opening || notice) && <p role="status" class="muted">
-            {opening === "reader" ? "Checking Reader…" : opening === "page" ? "Reading page text…" : notice}
-          </p>}
-          {error && <div role="alert" class="muted">{error}</div>}
-          {failedPage && <Button size="sm" disabled={!!opening} onClick={() => void openRef(failedPage.ref, failedPage.revision, failedPage)}>Retry page text</Button>}
-          {fallback && (
-            <section aria-label={`Text of revision ${fallback.revision}, page ${fallback.view.page}`} style={{ padding: "var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--fill2)" }}>
-              <div class="muted">Reader is not installed, so here is the text of revision {fallback.revision}, page {fallback.view.page}.</div>
-              {fallback.view.hasText
-                ? <p style={{ whiteSpace: "pre-wrap" }}>{fallback.view.before}{fallback.view.quote && <mark>{fallback.view.quote}</mark>}{fallback.view.after}</p>
-                : <p>This page has no text layer (it looks like a scan). Install Reader to see the page itself.</p>}
-            </section>
+          {(opening || notice || error || failedPage || fallback) && (
+            <div ref={pageText} tabIndex={-1} role="group" aria-label="Review page text"
+              style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+              {(opening || notice) && <p role="status" class="muted">
+                {opening === "reader" ? "Checking Reader…" : opening === "page" ? "Reading page text…" : notice}
+              </p>}
+              {error && <div role="alert" class="muted">{error}</div>}
+              {failedPage && <Button size="sm" disabled={!!opening} onClick={(event) => void openRef(failedPage.ref, failedPage.revision, failedPage, event.currentTarget)}>Retry page text</Button>}
+              {fallback && (
+                <section aria-label={`Text of revision ${fallback.revision}, page ${fallback.view.page}`} style={{ padding: "var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--fill2)" }}>
+                  <div class="muted">Reader is not installed, so here is the text of revision {fallback.revision}, page {fallback.view.page}.</div>
+                  {fallback.view.hasText
+                    ? <p style={{ whiteSpace: "pre-wrap" }}>{fallback.view.before}{fallback.view.quote && <mark>{fallback.view.quote}</mark>}{fallback.view.after}</p>
+                    : <p>This page has no text layer (it looks like a scan). Install Reader to see the page itself.</p>}
+                </section>
+              )}
+            </div>
           )}
         </div>
       )}
