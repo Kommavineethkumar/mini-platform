@@ -25,7 +25,7 @@ export function BlockedMoveDialog({ title, columnName, blockers, onCancel, onCon
     <Dialog title={onConfirm ? "Move a blocked task?" : "This task is blocked"} sub={title} width={420} onClose={cancel}
       footer={onConfirm
         ? <><Button onClick={cancel}>Cancel</Button><Button kind="primary" icon="right" onClick={confirm}>Move anyway</Button></>
-        : <Button kind="primary" onClick={cancel}>OK</Button>}>
+        : <Button kind="primary" onClick={cancel}>Close</Button>}>
       <div class="gate">
         {onConfirm
           ? <p class="gate-p">This task is still waiting on unfinished work. Moving it to <b>{columnName}</b> starts it before that work is done.</p>

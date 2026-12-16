@@ -95,7 +95,7 @@ export function CircleIt() {
               {p.undo && <Button size="sm" class="ink-first" onClick={() => { void inkUndo(); }}>Undo</Button>}
               <Button size="sm" kind="ghost" onClick={leave(closeInk)}>Close</Button>
             </>}
-            {p.state === "info" && <Button size="sm" kind="ghost" onClick={leave(closeInk)}>OK</Button>}
+            {p.state === "info" && <Button size="sm" kind="ghost" onClick={leave(closeInk)}>Close</Button>}
           </div>
         </section>
       )}

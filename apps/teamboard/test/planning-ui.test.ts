@@ -927,7 +927,7 @@ describe("the blocked-move gate", () => {
     expect(d.textContent).toContain("Write docs");
     expect(d.textContent).toContain("A project manager or admin can start it");
     expect(button("Move anyway", d)).toBeUndefined();
-    await click(button("OK", d));
+    await click(button("Close", d));
     expect(dialog()).toBeNull();
     expect(sent("POST", /\/move$/)).toHaveLength(0);
     expect(must(host.querySelector(".tb-cols .col:nth-child(1)"), "host.querySelector(\".tb-cols .col:nth-ch").textContent).toContain("Blocked work");
@@ -960,7 +960,7 @@ describe("the blocked-move gate", () => {
     expect(d.textContent).toContain("This task is blocked");
     expect(d.textContent).toContain("Security sign-off");
     expect(button("Move anyway", d)).toBeUndefined();
-    await click(button("OK", d));
+    await click(button("Close", d));
     expect(dialog()).toBeNull();
     expect(must(host.querySelector(".tb-cols .col:nth-child(1)"), "host.querySelector(\".tb-cols .col:nth-ch").textContent).toContain("Loose task");
     expect(sdk.mini.ui.toast).not.toHaveBeenCalled();
