@@ -31,7 +31,7 @@ import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
 import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, searchChoice, settings, tabs, uid, wakeSnoozed } from "../state";
 import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, startSidebarPublisher } from "../sidebar";
-import { activate, closedCount, closeTab, copyAndToast, loadClosed, newTab, openTab, reopenClosedTab, switchableTabs } from "../tabActions";
+import { activate, closedCount, closeTab, copyAndToast, loadClosed, newTab, openTab, reopenClosedTab, reopenClosedWindow, switchableTabs } from "../tabActions";
 import { elementView } from "../elementView";
 import { startSiteZoom, zoomTab } from "../siteZoom";
 import { BookmarkDialog, bookmarkedToast, type BookmarkChoice, type BookmarkRemoveProblem, type BookmarkSaveProblem } from "./BookmarkDialog";
@@ -704,6 +704,7 @@ export function Main() {
       }
       case "browser.reader": void toggleReader(); break;
       case "browser.reopenClosedTab": void reopenClosed(); break;
+      case "browser.reopenWindow": void reopenWindow(); break;
       case "browser.inspect": void inspect(); break;
       case "browser.inspectPick": void inspect("pick"); break;
       // Agent storage: what agents saved for this site. The page menu, the toolbar menu and the More menu offer it only on a site; the command (command bar, app menu, ⌥⌘K) opens it on any tab, and the view says in words why a private tab or a page that is not on the web has nothing.
@@ -750,6 +751,18 @@ export function Main() {
       quietToast(e ? `Reopened ${(e.title || displayUrl(e.url)).slice(0, 50)}` : "No closed tabs to reopen");
     } catch {
       quietToast("Couldn’t confirm a closed tab reopened. Check your open tabs before trying again.");
+    }
+  }
+  // The window comes back on the tab that was in front; the others it showed never closed and are in the tab list.
+  async function reopenWindow() {
+    try {
+      const r = await reopenClosedWindow();
+      quietToast(r.kind === "opened" ? (r.others > 0 ? "Reopened your window. Its other tabs are in the tab list." : "Reopened your window.")
+        : r.kind === "none" ? "No closed window to reopen."
+        : r.kind === "elsewhere" ? "That window’s tabs are open in another window now."
+        : "Couldn’t reopen the window. Your tabs are still here.");
+    } catch {
+      quietToast("Couldn’t reopen the window. Your tabs are still here.");
     }
   }
   async function inspect(mode: "open" | "pick" = "open") {
@@ -803,6 +816,8 @@ export function Main() {
     // Mod+Alt+P: the profile panel (Option changes `key` on a Mac, so the physical key counts too). With the bar in the shell's band there is no chip here.
     if ((k === "p" || e.code === "KeyP") && e.altKey && !e.shiftKey) { e.preventDefault(); openAtBar("identity", ".br-bar .id-chip", 300); }
     else if ((k === "p" || e.code === "KeyP") && e.shiftKey && !e.altKey) { e.preventDefault(); if (!e.repeat) runCommand("browser.pinTab"); }
+    // ⌥⇧⌘T: reopen the window closed last (Option changes `key` on a Mac, so the physical key counts).
+    else if (e.code === "KeyT" && e.shiftKey && e.altKey) { e.preventDefault(); if (!e.repeat) runCommand("browser.reopenWindow"); }
     else if (k === "t" && e.shiftKey) { e.preventDefault(); if (!e.repeat) runCommand("browser.reopenClosedTab"); }
     else if (k === "t") { e.preventDefault(); runCommand("browser.newTab"); }
     else if (k === "n" && e.shiftKey) { e.preventDefault(); if (!e.repeat) runCommand("browser.newPrivateTab"); }

@@ -27,6 +27,7 @@ const BROWSER_MENU_ITEMS: NativeAppMenuItem[] = [
   { id: "browser.newTab", label: "New Tab", shortcut: "t" },
   { id: "browser.newPrivateTab", label: "New Private Tab", shortcut: "Shift+n" },
   { id: "browser.reopenClosedTab", label: "Reopen Closed Tab", shortcut: "Shift+t" },
+  { id: "browser.reopenWindow", label: "Reopen Closed Window", shortcut: "Alt+Shift+t" },
   { id: "browser.pinTab", label: "Pin or Unpin Tab", shortcut: "Shift+p" },
   { separator: true },
   { id: "browser.focusAddress", label: "Open Location…", shortcut: "l" },

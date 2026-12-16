@@ -373,3 +373,35 @@ it("an app with only a params listener is receipt-only: a move is refused at int
   expect(taken).toEqual([]);
   expect(ownerOfTab("b")).toBe("main");
 });
+
+// Reopen closed window (reopenClosedWindow in tabActions.ts): a new pop-out window takes the front tab of the window that
+// closed, naming that window (which no longer runs) as `adoptFrom`. The move is the one "Move to new window" uses.
+it("a_window_reopened_for_a_tab_nobody_holds_takes_it", async () => {
+  delete owners.value.a; owners.value = { ...owners.value }; // the closed window's claim has run out
+  const w = popWindow({ tabId: "a", adoptFrom: "pop_win_1", moveTab: true, reportMissingMove: true });
+  await w.load();
+  expect(w.inits[0]).toMatchObject({ resume: false, handoff: expect.any(String) });
+  expect(taken).toEqual(["a"]);
+  expect(ownerOfTab("a")).toBe(ME);
+  expect(w.h.stateApplied).toBe(true);
+  expect(ownerOfTab("b")).toBe("main"); // the others stay where they are
+});
+
+it("a_dead_adoptFrom_is_accepted_as_a_holder_that_is_not_running", async () => {
+  // Closed a moment ago: its claim on the tab has not run out yet, and it is the window the move names.
+  owners.value = { ...owners.value, a: { instance: "pop_win_1", at: Date.now() - 1000 } };
+  const w = popWindow({ tabId: "a", adoptFrom: "pop_win_1", moveTab: true, reportMissingMove: true });
+  await w.load();
+  expect(taken).toEqual(["a"]);
+  expect(ownerOfTab("a")).toBe(ME);
+  expect(w.h.stateApplied).toBe(true);
+});
+
+it("a reopened window does not take a tab another window opened since", async () => {
+  // The closed window's tab was moved on to a running window: the reopen finds it held by someone else and leaves it there.
+  owners.value = { ...owners.value, a: { instance: "pop_win_3", at: Date.now() } };
+  const w = popWindow({ tabId: "a", adoptFrom: "pop_win_1", moveTab: true, reportMissingMove: true });
+  await w.load();
+  expect(taken).toEqual([]);
+  expect(ownerOfTab("a")).toBe("pop_win_3");
+});

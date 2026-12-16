@@ -230,7 +230,7 @@ const trails = new Map<string, Trail>();
 const trailOf = (tab: Tab): Trail => trailAt(trails.get(tab.id), tab.url);
 const trailState = (t: Trail) => ({ canBack: canBack(t), canForward: canForward(t) });
 const held = (tabId: string) => !!pages.value[tabId]?.wvId || !!iframeSrc.value[tabId];
-const heldTabs = () => [...new Set([...Object.entries(pages.value).filter(([, p]) => p.wvId).map(([id]) => id), ...Object.keys(iframeSrc.value)])];
+export const heldTabs = () => [...new Set([...Object.entries(pages.value).filter(([, p]) => p.wvId).map(([id]) => id), ...Object.keys(iframeSrc.value)])];
 const iframeIsolationError = (tab: Tab) => tab.private || tab.agent ? "Private and agent tabs require an isolated browser engine; they cannot open in a preview frame."
   : tab.profile ? "Project profiles need a browser engine that keeps their sign-ins apart; a preview frame would share them." : undefined;
 const iframeReplacementError = "The preview frame cannot confirm that the replacement page loaded. The existing page was kept.";

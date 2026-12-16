@@ -80,6 +80,16 @@ describe("browserShortcutCommand", () => {
     const ctrlAlt = { ...key("k", "KeyK", { alt: true }), metaKey: false, ctrlKey: true };
     expect(browserShortcutCommand(ctrlAlt, true)).toBe("browser.agentStorage");
   });
+  it("reopens the closed window with ⌥⇧⌘T and Ctrl+Alt+Shift+T, by the physical key, and leaves ⇧⌘T for the closed tab", () => {
+    expect(browserShortcutCommand(key("ˇ", "KeyT", { shift: true, alt: true }), true)).toBe("browser.reopenWindow");
+    expect(browserShortcutCommand(key("T", "KeyT", { shift: true, alt: true }), true)).toBe("browser.reopenWindow");
+    const ctrlAlt = { ...key("T", "KeyT", { shift: true, alt: true }), metaKey: false, ctrlKey: true };
+    expect(browserShortcutCommand(ctrlAlt, true)).toBe("browser.reopenWindow");
+    expect(browserShortcutCommand(key("T", "KeyT", { shift: true }), true)).toBe("browser.reopenClosedTab");
+    expect(browserShortcutCommand(key("†", "KeyT", { alt: true }), true)).toBeNull();
+    expect(browserShortcutCommand({ ...ctrlAlt, getModifierState: (k: string) => k === "AltGraph" } as unknown as KeyboardEvent, true)).toBeNull();
+    expect(browserKeyOnce("browser.reopenWindow")).toBe(true);
+  });
   it("leaves ⌘K, ⇧⌥⌘K, a bare K, AltGr+K and a held-down chord's neighbours alone", () => {
     expect(browserShortcutCommand(key("k", "KeyK"), true)).toBeNull();
     expect(browserShortcutCommand(key("K", "KeyK", { shift: true, alt: true }), true)).toBeNull();

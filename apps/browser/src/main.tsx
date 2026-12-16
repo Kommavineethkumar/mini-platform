@@ -29,6 +29,7 @@ import { startAskAuth } from "./askAuth";
 import { startAskDialog } from "./askDialog";
 import { startHighlightsLive } from "./highlightsLive";
 import { startDuplicate } from "./duplicate";
+import { startWindowMemory } from "./windowMemory";
 import { startPdfLinks } from "./pdfLinks";
 import { startLoginOffer } from "./loginOffer";
 import { watchPremended } from "./premended";
@@ -126,6 +127,7 @@ async function start() {
     startAskAuth({ run: (tabId, script) => evalIn(tabId, script), engine: (tabId, a) => anchorIn(tabId, a), tabOf: (tabId) => tabs.peek().tabs.find((t) => t.id === tabId) });
     startHighlightsLive();
     startDuplicate();
+    startWindowMemory();
     startPdfLinks();
     startLoginOffer();
   } catch (e) {

@@ -16,6 +16,8 @@ export function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string |
   // Agent storage (⌥⌘K, Ctrl+Alt+K): by the physical key, as Option changes what K types on a Mac. Not where Ctrl+Alt is AltGr, which
   // types a letter on many keyboards. Checked before the Alt guard below, which keeps every other Alt chord for the page.
   if (code === "KeyK" && e.altKey && !e.shiftKey && !e.getModifierState?.("AltGraph")) return "browser.agentStorage";
+  // Reopen the closed window (⌥⇧⌘T, Ctrl+Alt+Shift+T): by the physical key too, for the same reasons. ⇧⌘T stays Reopen Closed Tab.
+  if (code === "KeyT" && e.altKey && e.shiftKey && !e.getModifierState?.("AltGraph")) return "browser.reopenWindow";
   const k = e.key.toLowerCase();
   // Reader (BRW-07): ⇧⌘R, as in other browsers; ⌥⌘R, its older key, still works where the page does not have the keyboard.
   // The physical key only on non-Latin layouts (Option types ® on a Mac, which is not a-z), so on Dvorak and Colemak ⇧⌘P (the R key) stays Pin.
@@ -49,4 +51,4 @@ export function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string |
 }
 
 /** Commands that must be sent once while a key is held: the frame still consumes the repeats. */
-export const browserKeyOnce = (cmd: string): boolean => cmd === "browser.reopenClosedTab" || cmd === "browser.pinTab";
+export const browserKeyOnce = (cmd: string): boolean => cmd === "browser.reopenClosedTab" || cmd === "browser.reopenWindow" || cmd === "browser.pinTab";
