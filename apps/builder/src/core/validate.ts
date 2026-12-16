@@ -213,7 +213,7 @@ export function validateDraft(d: Draft): Issue[] {
 }
 
 /** The checks every draft gets last: its First look note, the contract check of its manifest, and the size of what ships. */
-function finish(d: Draft, out: Issue[], manifest: any, files: Record<string, string>): Issue[] {
+function finish(d: Draft, out: Issue[], manifest: Record<string, unknown>, files: Record<string, string>): Issue[] {
   const add = (...a: Parameters<typeof issue>) => out.push(issue(...a));
   // ---- First look (Labs): the note members see the first time they open this version
   const viewIds = (Array.isArray(manifest.views) ? manifest.views : []).map((v: any) => String(v?.id));
