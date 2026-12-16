@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, Icon, IconButton, motionLevel, rovingNext, Spinner, useFieldId, type CollabRoomState } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
-import { defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type Opening, type SessionInfo } from "./model";
+import { dateText, defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type Opening, type SessionInfo } from "./model";
 import { useFlipSettled } from "./flipSettled";
 import { explain, ME, type Room } from "./rooms";
 import { fadeOutRow } from "./slide";
@@ -95,11 +95,13 @@ function typingIn(target: EventTarget | null): boolean {
 }
 
 const SHORT: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
+const DAY: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
+const TIME: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
 
 function whenText(row: Listed): string {
-  if (row.starts === undefined || row.ends === undefined) return `Started here ${new Date(row.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
-  const end = new Date(row.ends).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  return `${new Date(row.starts).toLocaleString(undefined, SHORT)} – ${end}`;
+  if (row.starts === undefined || row.ends === undefined) return `Started here ${dateText(row.at, DAY)}`;
+  const end = dateText(row.ends, TIME);
+  return `${dateText(row.starts, SHORT)} – ${end}`;
 }
 
 /** Brings a session's row into view when it is off screen: smoothly, or at once under reduced motion. */

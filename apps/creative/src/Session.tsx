@@ -13,7 +13,7 @@ import {
   useAutoChunk, useCollabRoom, useDoorway, useLiveSession, type CollabPeerLike,
 } from "@mini/kit";
 import {
-  boardOf, cardIdsOf, endsView, isKind, KIND_ICON, KIND_LABEL, laneOf, LANES, lanesOf, LIMITS, movedCards, newCards, nextEndsTick, oneLine, recapDay, recapOf, recapText, removalOf, roomOf, STARTERS, tallyOf, topOf, validItem, voteId,
+  boardOf, cardIdsOf, endsView, isKind, keepViews, KIND_ICON, KIND_LABEL, laneOf, LANES, lanesOf, LIMITS, movedCards, newCards, nextEndsTick, oneLine, recapDay, recapOf, recapText, removalOf, roomOf, STARTERS, tallyOf, topOf, validItem, voteId,
   cardCount, voteCount, votedBy, type Board, type Card, type CardView, type Item, type Kind, type Lane, type LaneView, type Opening, type Recap,
 } from "./model";
 import { copyText, explain, ME, sessionPeople, useRoom, type Room } from "./rooms";
@@ -426,6 +426,11 @@ interface LaneProps {
   others?: boolean;
 }
 
+/** The longest a lane out of sight waits for an idle moment before it draws its cards. */
+const COLD_LANE_MS = 1500;
+const NO_CARDS: CardView[] = [];
+const NO_KEYS: string[] = [];
+
 /** How long folded-away suggestions may stay if their fade never reports its end (a hidden tab, a test page). */
 const FOLD_MAX_MS = 1000;
 type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
@@ -456,7 +461,23 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
     onDrop?.(lane.id);
   };
   const chunk = useAutoChunk(cards.length, { initial: 40, step: 40, resetKey: lane.id });
-  const visibleCards = chunk.hasMore ? cards.slice(0, chunk.shown) : cards;
+  // A lane out of sight (one lane at a time, on a phone) draws its cards once the screen is idle, not in the same moment
+  // as the lane that is shown: opening a big session on a slow phone then draws a third of the cards before its first
+  // frame. Shown, a lane draws its cards at once, and keeps them when it is hidden again.
+  const [warm, setWarm] = useState(!hidden);
+  useEffect(() => {
+    if (warm) return;
+    if (!hidden) { setWarm(true); return; }
+    const idle = typeof requestIdleCallback === "function" ? requestIdleCallback : null;
+    if (idle) {
+      const h = idle(() => setWarm(true), { timeout: COLD_LANE_MS });
+      return () => cancelIdleCallback(h);
+    }
+    const t = setTimeout(() => setWarm(true), 0);
+    return () => clearTimeout(t);
+  }, [warm, hidden]);
+  const cold = hidden && !warm;
+  const visibleCards = cold ? NO_CARDS : chunk.hasMore ? cards.slice(0, chunk.shown) : cards;
   const top = useMemo(() => topOf(cards), [cards]);
   // The card Tab stops on in this lane: the last one focused while it is still here, else the first.
   const [focused, setFocused] = useState<string | null>(null);
@@ -520,8 +541,11 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
   const list = useRef<HTMLUListElement>(null);
   // When votes reorder the lane, or a card comes or goes, the cards slide to their new places instead of jumping
   // (transform only; under reduced motion they are simply there).
-  const flipKeys = useMemo(() => visibleCards.map((c) => c.id), [visibleCards]);
-  useFlipSettled(flipKeys, list, { selector: ".card[data-flip-key]" });
+  // A hidden lane (one lane at a time) is not measured: its cards have no place on screen, and places taken there made
+  // the first reorder after it was shown fly every card in from the top. Shown again, it measures afresh.
+  const flipKeys = useMemo(() => (hidden ? NO_KEYS : visibleCards.map((c) => c.id)), [visibleCards, hidden]);
+  const unseen = useRef<HTMLUListElement>(null);
+  useFlipSettled(flipKeys, hidden ? unseen : list, { selector: ".card[data-flip-key]" });
   // The lane under a dragged card draws a line where the card will go; it glides (transform only) if that place moves.
   const lineAt = takes && over && dropAt !== undefined && visibleCards.length > 0 ? dropAt : null;
   const [lineY, setLineY] = useState<number | null>(null);
@@ -712,7 +736,8 @@ function SessionTime({ starts, ends }: { starts: number; ends: number }) {
   );
 }
 
-function LiveHeader({ live, opening, onPeople, onStart }: { live: LiveSession; opening: Opening; onPeople: () => void; onStart: () => Promise<unknown> | void }) {
+// Memo: it follows the live session on its own, so a vote or a lane change on the board does not draw it again.
+const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart }: { live: LiveSession; opening: Opening; onPeople: () => void; onStart: () => Promise<unknown> | void }) {
   const snap = useLiveSession(live);
   // While a start is in flight the button says "Starting…" with the kit spinner and takes no second press. The two
   // labels share one slot (the unseen one is ::after), so the button keeps its width, and the new one fades in.
@@ -763,7 +788,7 @@ function LiveHeader({ live, opening, onPeople, onStart }: { live: LiveSession; o
       )}
     </>
   );
-}
+});
 
 interface StageView { id: string; text: string; lane: string; by: string }
 
@@ -1089,7 +1114,7 @@ const rowIn = (i: number) => ({ "--i": Math.min(i, RECAP_STAGGER_ROWS - 1) } as 
  * one action that copies it as text. It reads the board only, so it works the same for someone who can only look.
  * When the session ends it opens itself once, without taking the keyboard from someone who is busy elsewhere.
  */
-function RecapPanel({ recap, canCopy, onCopy, ended = false, session }: { recap: Recap; canCopy: boolean; onCopy: () => Promise<boolean | null>; ended?: boolean; session: string }) {
+const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, ended = false, session }: { recap: Recap; canCopy: boolean; onCopy: () => Promise<boolean | null>; ended?: boolean; session: string }) {
   const [open, setOpen] = useState(false);
   const [said, setSaid] = useState<{ ok: boolean } | null>(null);
   const [copiedWidth, setCopiedWidth] = useState<number | null>(null);
@@ -1172,7 +1197,17 @@ function RecapPanel({ recap, canCopy, onCopy, ended = false, session }: { recap:
       )}
     </section>
   );
-}
+});
+
+// The parts around the board that follow their own data (the people here, raised hands, reactions, the title, the
+// people list), drawn again only when what they are given changes: the board re-renders on every vote and lane change.
+const SessionTitleM = memo(SessionTitle);
+const PeopleHereM = memo(PeopleHere);
+const HandsUpM = memo(HandsUp);
+const ReactionFloatM = memo(ReactionFloat);
+const ReconnectingM = memo(Reconnecting);
+const StatusPill = memo(CollabStatusPill);
+const PeopleList = memo(LivePeople);
 
 interface SessionProps {
   opening: Opening;
@@ -1237,7 +1272,10 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
   // While a session runs, everyone sees the lanes of the kind it was started as.
   const kind: Kind = running && isKind(liveKind) ? liveKind : opening.kind;
   const laneOptions = useMemo<LaneOption[]>(() => LANES[kind].map((l) => ({ value: l.id, label: l.title })), [kind]);
-  const board = useMemo(() => boardOf(rs.entries, kind, me.id, order === "votes"), [rs.entries, kind, me.id, order]);
+  // Cards and lanes that did not change keep their objects, so a vote or a new card re-renders only what it touched.
+  const lastBoard = useRef<Board | null>(null);
+  const board = useMemo(() => keepViews(lastBoard.current, boardOf(rs.entries, kind, me.id, order === "votes")), [rs.entries, kind, me.id, order]);
+  lastBoard.current = board;
   const cards = useMemo(() => new Map(board.lanes.flatMap((l) => l.cards.map((c) => [c.id, c] as const))), [board]);
   // The lane can optimistically show my edit, but that view is not what teammates have on their stage.
   const shown = spot !== null && cards.has(spot) ? room?.get(spot) : undefined;
@@ -1521,6 +1559,9 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
     setNotice(ok ? { text: "Summary copied. Paste it into a note or a message.", tone: "ok" } : { text: "The summary could not be copied: Mini was not allowed to use the clipboard. Open Recap below and select the text instead.", tone: "error" });
   };
   const recap = useMemo(() => recapOf(board), [board]);
+  const copyRecapNow = useRef(copyRecap);
+  copyRecapNow.current = copyRecap;
+  const onRecapCopy = useCallback(() => copyRecapNow.current(), []);
 
   // The undo notice yields to anything that needs the person more: an error, or a card draft to review.
   const undoShown = !!undoOffer && !rs.readOnly && notice?.tone !== "error" && !showDraft;
@@ -1686,13 +1727,13 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
       <header class="bar">
         <IconButton icon="left" label="All sessions" onClick={onBack} />
         <div class="heading">
-          <SessionTitle title={opening.title} rename={rs.readOnly ? undefined : renameTo} onError={renameFailed} save={room ? saveState : null} />
+          <SessionTitleM title={opening.title} rename={rs.readOnly ? undefined : renameTo} onError={renameFailed} save={room ? saveState : null} />
           <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && <span class="tally"> · {tallyOf(board)}</span>}</p>
         </div>
         <span class="grow" />
-        {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={showPeopleList} /> : <PeopleHere peers={peers} onOverflow={showPeopleList} />)}
-        {room && live && <HandsUp live={live} />}
-        {room && <CollabStatusPill scope={room.scope} peers={peers} status={rs.status} compact />}
+        {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={showPeopleList} /> : <PeopleHereM peers={peers} onOverflow={showPeopleList} />)}
+        {room && live && <HandsUpM live={live} />}
+        {room && <StatusPill scope={room.scope} peers={peers} status={rs.status} compact />}
         {room && hasMenu && <IconButton icon="more" label="More" haspopup="menu" expanded={menu !== null} onClick={(e) => setMenu(menu ? null : menuAt(e))} />}
       </header>
       {menu && (
@@ -1756,7 +1797,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
 
       {(room || loading) && (
         <div class={`work${showPeople && live ? " with-people" : ""}`}>
-          {room && <Reconnecting reconnecting={reconnecting} />}
+          {room && <ReconnectingM reconnecting={reconnecting} />}
           {narrow && !loading && (
             <LaneSwitch
               lanes={board.lanes.map((l) => ({ id: l.lane.id, title: l.lane.title, count: l.cards.length, panel: `${laneUid}-${l.lane.id}` }))}
@@ -1775,18 +1816,18 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
                 panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at}
               />
             ))}
-            {live && <ReactionFloat live={live} />}
+            {live && <ReactionFloatM live={live} />}
           </div>
           {showPeople && live && (
             <aside ref={peopleList} class="people" aria-label="People" tabIndex={-1}
               onKeyDown={(e) => { const from = peopleFrom.current; if (e.key === "Escape" && !e.defaultPrevented && from?.isConnected) { e.preventDefault(); peopleFrom.current = null; from.focus(); } }}>
               <h2>People</h2>
-              <LivePeople session={live} focusLabel={focusLabel} doorway={doorway} />
+              <PeopleList session={live} focusLabel={focusLabel} doorway={doorway} />
             </aside>
           )}
         </div>
       )}
-      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={copyRecap} ended={ended} session={opening.session} />}
+      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} ended={ended} session={opening.session} />}
       {room && keysLine && <p class="keys-line muted">{rs.readOnly ? READ_KEYS : CARD_KEYS}</p>}
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
       <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>
