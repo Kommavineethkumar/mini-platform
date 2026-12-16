@@ -37,6 +37,11 @@ describe("copy names", () => {
     expect(draftPath("../up", null)).toBe("-up.txt");
     expect(draftPath("query.sql", "javascript")).toBe("query.sql");
   });
+
+  it("does not cut a long snippet name in the middle of an emoji", () => {
+    expect(draftPath("a".repeat(79) + "😀", "markdown")).toBe(`${"a".repeat(79)}.md`);
+    expect(draftPath("a".repeat(78) + "😀", "markdown")).toBe(`${"a".repeat(78)}😀.md`);
+  });
 });
 
 describe("a duplicate for Passing paper", () => {

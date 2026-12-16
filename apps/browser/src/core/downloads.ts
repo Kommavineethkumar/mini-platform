@@ -106,7 +106,8 @@ export function canRetry(
 export function downloadOpenData(d: Download): { path: string; mime: "application/pdf"; kinFrom?: string } {
   return { path: d.path ?? "", mime: "application/pdf", ...(d.tabId && !d.private ? { kinFrom: d.tabId } : {}) };
 }
-const bytes = (n: number) => n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)} MB` : n >= 1000 ? `${(n / 1000).toFixed(1)} KB` : `${n} B`;
+// From 999,950 B the KB figure would round up to "1000.0 KB", so megabytes start there.
+const bytes = (n: number) => n >= 999_950 ? `${(n / 1_000_000).toFixed(1)} MB` : n >= 1000 ? `${(n / 1000).toFixed(1)} KB` : `${n} B`;
 
 export const inProgress = (list: Download[]) => list.filter((d) => d.state === "started").length;
 

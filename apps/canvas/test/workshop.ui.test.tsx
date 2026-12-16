@@ -1593,19 +1593,19 @@ describe("a facilitated workshop", () => {
       const confirmed = must(b.room.entries().find(row => row.value.kind === "idea" && row.value.text === ready));
       const update = vi.spyOn(b.room, "update");
       const ballots = () => update.mock.calls.filter(([id]) => id.startsWith("v:"));
-      const target = must(b.button("Vote for: " + pending));
+      const target = must(b.button(`Vote for: ${pending}`));
       // An ordinary button activation must not create an entry for the unconfirmed idea.
       await act(() => { target.click(); });
       expect(ballots(), "the local optimistic idea is not yet eligible for a shared vote").toHaveLength(0);
       expect(target.disabled).toBe(true);
-      expect(b.button("Vote for: " + ready)?.disabled).toBe(false);
-      await b.click("Vote for: " + ready);
+      expect(b.button(`Vote for: ${ready}`)?.disabled).toBe(false);
+      await b.click(`Vote for: ${ready}`);
       expect(ballots()).toHaveLength(1);
       expect(ballots()[0]?.[1]).toMatchObject({ kind: "ballot", ideas: [confirmed.id] });
 
       await act(() => release());
       await vi.waitFor(() => expect(numberedIdea(b.room, pending)).toBe(true));
-      await b.click("Vote for: " + pending);
+      await b.click(`Vote for: ${pending}`);
       expect(ballots()).toHaveLength(2);
       expect(ballots()[1]?.[1]).toMatchObject({ kind: "ballot", ideas: [confirmed.id, local?.id] });
       const ballot = ballotId(must(sessionIn(net)).id, ben.id);

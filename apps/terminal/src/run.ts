@@ -40,6 +40,10 @@ export function runTail(text: string): { text: string; truncated: boolean } {
   const lines = text.replace(/\s+$/, "").split("\n");
   let out = lines.slice(-RUN_TAIL_LINES).join("\n");
   let truncated = lines.length > RUN_TAIL_LINES;
-  if (out.length > RUN_TAIL_CHARS) { out = out.slice(out.length - RUN_TAIL_CHARS); truncated = true; }
+  if (out.length > RUN_TAIL_CHARS) {
+    out = out.slice(out.length - RUN_TAIL_CHARS);
+    if ((out.charCodeAt(0) & 0xfc00) === 0xdc00) out = out.slice(1); // the cut fell inside a surrogate pair: drop the lone half
+    truncated = true;
+  }
   return { text: out, truncated };
 }

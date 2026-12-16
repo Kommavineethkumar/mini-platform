@@ -14,7 +14,7 @@
 import { BROWSER_APP_ID } from "./startPage";
 import { columnSlots, dockOf, type ShellLayout, type ViewItem } from "./layout";
 import {
-  colorOf, foldCutoff, foldLabel, foldsAwayFlat, hourLabel, keyOf, laterOf, nowLabel, pilesOf, present, startOfDay, timeOf,
+  colorOf, foldCutoff, foldLabel, foldsAwayFlat, hourLabel, keyOf, laterOf, needsPerson, nowLabel, pilesOf, present, startOfDay, timeOf,
   type EntryKind, type Pile, type SbEntry,
 } from "./sidebarModel";
 
@@ -206,7 +206,9 @@ export function buildThread(entries: readonly SbEntry[], now: number, appName: (
       id: pile.id, pile, time, label: hourLabel(time), color: pile.color, open: pile.id === openId, live: isLive(pile), forward: pileForward(ctx, pile),
     };
     beads.push(b);
-    if (!b.open && b.time < cutoff) {
+    // A stack holding a row that needs the person stays on the spine however old it is. A run alone does not hold it (as it
+    // does in a list of chats): one old finished run would keep "Chats and runs" out of the fold for good.
+    if (!b.open && b.time < cutoff && !pile.entries.some(needsPerson)) {
       old.push(b);
       if (b.time < earliest) earliest = b.time;
     } else {

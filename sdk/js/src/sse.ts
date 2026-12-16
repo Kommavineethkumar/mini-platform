@@ -71,6 +71,7 @@ export async function* sseEvents(body: ReadableStream<Uint8Array>, signal?: Abor
   const reader = body.getReader();
   const dec = new TextDecoder("utf-8");
   const parser = new SSEParser();
+  let endsCr = false;
   const cancel = () => { void reader.cancel().catch(() => undefined); };
   if (signal?.aborted) cancel();
   else signal?.addEventListener("abort", cancel, { once: true });
@@ -78,11 +79,15 @@ export async function* sseEvents(body: ReadableStream<Uint8Array>, signal?: Abor
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      for (const ev of parser.feed(dec.decode(value, { stream: true }))) yield ev;
+      const text = dec.decode(value, { stream: true });
+      if (text) endsCr = text.charCodeAt(text.length - 1) === 13;
+      for (const ev of parser.feed(text)) yield ev;
     }
     if (signal?.aborted) throw signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
     const tail = dec.decode();
-    if (tail) for (const ev of parser.feed(tail)) yield ev;
+    if (tail) { endsCr = false; for (const ev of parser.feed(tail)) yield ev; }
+    // The parser holds a final lone \r back in case a \n follows. At the end of the stream none will: it ended a line.
+    if (endsCr) for (const ev of parser.feed("\n")) yield ev;
   } finally {
     signal?.removeEventListener("abort", cancel);
     cancel();

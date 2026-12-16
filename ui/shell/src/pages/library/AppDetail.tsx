@@ -15,7 +15,7 @@ import { apps as appsSignal } from "../../state";
 import { activeContext, appById } from "../../state/store";
 import { openApp as openShellApp } from "../../state/launcher";
 import { useLoad } from "../common/hooks";
-import { AppIcon, Cap, Chips } from "../common/ui";
+import { AppIcon, Cap, Chips, Loading } from "../common/ui";
 import { Screenshots } from "./Screenshots";
 import { contextKey } from "./savedCatalog";
 import { AppWidgets } from "../widgets/Gallery";
@@ -225,7 +225,7 @@ export function AppDetail(props: {
       )}
       <div>
         <Cap>Versions</Cap>
-        {versions.loading && !versions.data ? <div class="muted" style={{ fontSize: textPx(12.5) }}>Loading…</div>
+        {versions.loading && !versions.data ? <Loading rows={2} />
           : <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
               {versions.unavailable && <>
                 <p class="muted" style={{ margin: 0, fontSize: textPx(12.5) }}>Version history couldn’t be loaded. Showing the listed version only.</p>

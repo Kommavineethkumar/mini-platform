@@ -303,12 +303,15 @@ const allBeforeCutoff = (n: Node, cutoff: number): boolean => {
 /** The fold's name: "Earlier" once its oldest row is from before today. */
 export const foldLabel = (earliest: number, now: number): string => (earliest < startOfDay(now) ? "Earlier" : "Earlier today");
 
+/** A row that needs the person: open, the agent's (so a live or waiting run, state/agentRow.ts), working, unread or badged. */
+export const needsPerson = (e: SbEntry): boolean =>
+  !!(e.selected || e.state?.active || e.state?.agent || e.state?.loading || e.state?.unread || e.state?.badge);
+
 /**
- * A row that must stay in sight: open, the agent's (so a live or waiting run, state/agentRow.ts), working, unread or badged,
- * or a run (its chat's live line). A fold never hides something that needs the person.
+ * A row that must stay in sight: one that needs the person, or a run (its chat's live line). A fold never hides something
+ * that needs the person.
  */
-export const holdsOpen = (e: SbEntry): boolean =>
-  !!(e.selected || e.state?.active || e.state?.agent || e.state?.loading || e.state?.unread || e.state?.badge) || e.kind === "run";
+export const holdsOpen = (e: SbEntry): boolean => needsPerson(e) || e.kind === "run";
 
 /** How many chats, tasks or sessions a list shows before the rest fold away (docs/dev/SIMPLE_FIRST.md: near ten rows). */
 export const SECTION_FRESH_MAX = 5;

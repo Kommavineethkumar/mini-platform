@@ -28,7 +28,7 @@ function toCode(k: string): string | null {
   if (/^f\d{1,2}$/i.test(k)) { const c = k.toUpperCase(); return FKEY.test(c) ? c : null; }
   const alias: Record<string, string> = { space: "Space", enter: "Enter", return: "Enter", esc: "Escape", escape: "Escape", tab: "Tab", up: "ArrowUp", down: "ArrowDown", left: "ArrowLeft", right: "ArrowRight" };
   const name = k.toLowerCase();
-  return Object.hasOwn(alias, name) ? alias[name]! : null; // own names only: "constructor" is not a key
+  return Object.hasOwn(alias, name) ? (alias[name] ?? null) : null; // own names only: "constructor" is not a key
 }
 
 /** Parse an accelerator; null when it is not one. `mac` decides what `Mod` means. */

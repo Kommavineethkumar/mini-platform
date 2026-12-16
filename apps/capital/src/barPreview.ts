@@ -88,7 +88,8 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
 /** One line, invisible characters made visible, long ones cut. */
 export const short = (s: string, n = NAME_MAX): string => {
   const t = s.replace(HIDDEN, "�").replace(/\s+/g, " ").trim();
-  return t.length <= n ? t : `${t.slice(0, n - 1)}…`;
+  // A cut that lands inside an emoji drops its first half too, so no broken character is shown.
+  return t.length <= n ? t : `${t.slice(0, n - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;
 };
 const quoted = (v: unknown, fallback: string): string => (str(v).trim() ? `“${short(str(v))}”` : fallback);
 const fitLabel = (...tries: string[]): string => tries.find((t) => t.length <= LABEL_MAX) ?? `${(tries[tries.length - 1] ?? "").slice(0, LABEL_MAX - 1)}…`;

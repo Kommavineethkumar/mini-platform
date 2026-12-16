@@ -14,11 +14,12 @@ import { sidebarEntries, sidebarLayout } from "./sidebar";
 import type { SbEntry } from "./sidebarModel";
 import { apps, canUndoLayoutChange, layout, layoutHistory, toasts, undoLayout, winW } from "./store";
 import { PALETTE_COMMANDS, runCommand } from "../frame/commands";
+import { must } from "../testSupport";
 
 const v = (id: string, appId: string, slot: ViewItem["slot"] = "pane", extra: Partial<ViewItem> = {}): ViewItem => ({ id, appId, viewId: "main", slot, ...extra });
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, category: "productivity", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane", "dock", "sidebar-panel"] }] } }) as never;
 const row = (appId: string, id: string, extra: Partial<SbEntry> = {}): SbEntry => ({ appId, id, kind: "tab", title: id, state: { active: true }, ...extra });
-const split = (a: string, b: string, ids = ["p1", "p2"]): ShellLayout => ({ mode: 2, items: [v(ids[0]!, a), v(ids[1]!, b)] });
+const split = (a: string, b: string, ids = ["p1", "p2"]): ShellLayout => ({ mode: 2, items: [v(must(ids[0]), a), v(must(ids[1]), b)] });
 const stored = () => { const s = localStorage.getItem(TAPE_KEY); return s ? (JSON.parse(s).moments as TapeMoment[]) : null; };
 const stand = (l?: ShellLayout) => { if (l) layout.value = l; vi.advanceTimersByTime(TAPE_DWELL_MS + 10); };
 const NOW = new Date(2026, 11, 9, 15, 0).getTime();
@@ -63,9 +64,9 @@ describe("with the lab on", () => {
     vi.advanceTimersByTime(TAPE_DWELL_MS - 1000);
     expect(stored()).toBeNull();
     vi.advanceTimersByTime(2000);
-    const m = stored()!;
+    const m = must(stored());
     expect(m).toHaveLength(1);
-    expect(m[0]!.panes.map((p) => [p.appId, p.address])).toEqual([["browser", "https://github.com/mini/pull/12"], ["notes", undefined]]);
+    expect(must(m[0]).panes.map((p) => [p.appId, p.address])).toEqual([["browser", "https://github.com/mini/pull/12"], ["notes", undefined]]);
     expect(JSON.stringify(m)).not.toMatch(/Fix the dock|tab=files/);
   });
 
@@ -76,16 +77,16 @@ describe("with the lab on", () => {
     expect(stored()).toHaveLength(1);
     sidebarEntries.value = [row("browser", "t1", { url: "https://github.com/mini/issues" })];
     stand();
-    expect(stored()!.map((m) => m.panes[0]!.address)).toEqual(["https://github.com/mini/pull/12", "https://github.com/mini/issues"]);
+    expect(must(stored()).map((m) => must(m.panes[0]).address)).toEqual(["https://github.com/mini/pull/12", "https://github.com/mini/issues"]);
   });
 
   it("leaves a blank for a private row, and every pane blank while Presenting", () => {
     sidebarEntries.value = [row("browser", "t1", { url: "https://bank.example/", private: true })];
     stand(split("browser", "notes"));
-    expect(stored()![0]!.panes[0]).toMatchObject({ blank: true, appId: "" });
+    expect(must(must(stored())[0]).panes[0]).toMatchObject({ blank: true, appId: "" });
     presenting.value = true;
     stand();
-    const last = stored()!.at(-1)!;
+    const last = must(must(stored()).at(-1));
     expect(last.panes.every((p) => p.blank)).toBe(true);
     expect(JSON.stringify(stored())).not.toMatch(/bank\.example/);
   });
@@ -109,11 +110,11 @@ describe("with the lab on", () => {
 
   it("puts the desk back through the saved-layout path, with one undo step", () => {
     stand(split("browser", "notes"));
-    const first = tapeRecord().moments[0]!;
+    const first = must(tapeRecord().moments[0]);
     stand({ mode: 1, items: [v("t", "term")] });
     expect(restoreMoment(first.id)).toBe(true);
     expect(columns(layout.value).map((c) => c.appId)).toEqual(["browser", "notes"]);
-    expect(toasts.value.at(-1)!.text).toMatch(/Put the desk back like today/);
+    expect(must(toasts.value.at(-1)).text).toMatch(/Put the desk back like today/);
     expect(toasts.value.at(-1)?.action).toBe("Undo last layout change");
     expect(canUndoLayoutChange.value).toBe(true);
     expect(undoLayout()).toBe(true);

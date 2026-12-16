@@ -84,5 +84,24 @@ it("hides the chat rows and their fold with the section, and keeps the tab fold 
   expect(root.querySelector('[aria-label="Earlier today, 2 tabs"]')?.getAttribute("aria-expanded")).toBe("true");
   act(() => { folded.value = new Set(["chat"]); });
   expect(shown()).not.toContain("Chat 1");
-  expect([...root.querySelectorAll("button[aria-label]")].some((b) => b.getAttribute("aria-label")?.endsWith("chats"))).toBe(false);
+  expect([...root.querySelectorAll("button[aria-label]")].some((b) => /^Earlier.*chats$/.test(b.getAttribute("aria-label") ?? ""))).toBe(false);
+  expect(root.querySelector('[aria-label="Earlier today, 2 tabs"]')?.getAttribute("aria-expanded")).toBe("true");
+  expect(shown()).toContain("Old mail");
+});
+
+it("restores a remembered-open chat fold on first render", () => {
+  folded.value = new Set(["open:earlier:chat"]);
+  act(() => render(h(Sidebar, { sheet: false }), root));
+  expect(chatFold().getAttribute("aria-expanded")).toBe("true");
+  expect(shown()).toContain("Chat 9");
+});
+
+it("keeps the chat fold open after the sidebar is remounted, and stores it on this device", () => {
+  act(() => render(h(Sidebar, { sheet: false }), root));
+  act(() => chatFold().click());
+  act(() => render(null, root));
+  act(() => render(h(Sidebar, { sheet: false }), root));
+  expect(chatFold().getAttribute("aria-expanded")).toBe("true");
+  expect(shown()).toContain("Chat 9");
+  expect(JSON.stringify(Object.values(localStorage))).toContain("open:earlier:chat");
 });

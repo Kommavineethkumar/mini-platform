@@ -32,7 +32,7 @@ Mini is used in many places and cultures. Words, icons and colours do not mean t
    else is secondary, ghost, or in a menu. Two buttons that do the same thing is a bug: keep one.
 2. **Budgets for what shows by default.**
    * A toolbar or header shows **at most about 6 controls** (plus the primary action). The rest go in one "More" menu.
-   * A navigation list (sidebar, Settings, an app's side tabs) shows **at most about 10 rows** before a "More" group.
+   * A navigation list (sidebar, Settings, an app's side tabs) shows **at most about 10 rows** before a "More" group. The sidebar as a whole stays within about 10 rows; each chat, task or session list keeps about five of them in sight so several lists fit in that budget.
    * A row of tabs shows **at most about 5 tabs**. The rest go behind a "More" tab, select or menu.
    * A menu shows **at most about 10 rows**; longer lists open more rows in place with a "More…" row.
    * A settings card shows **at most about 6 rows**; the rest go under a "More options" disclosure.
@@ -69,7 +69,7 @@ Use what is already here before inventing a pattern.
 | Hide extra rows in a settings page | `<details class="set-disc">` with a `<summary>` that names what is inside ("More privacy options"), as in `pages/relay/index.tsx`. Rows inside stay in the DOM, so search jumps still find them. |
 | Hide extra Settings sections | The `MORE_SECTIONS` set in `ui/shell/src/pages/settings/index.tsx`: they show under a "More settings" toggle and whenever one of them is open. Keep `GROUPS` as it is so links and tests still hold. |
 | Extra rows in a shell menu | A "More…" row inside the same `<Popover>` that flips a `useState` flag and shows the rows in place (the kit has no submenu, and `frame/popups.audit.test.ts` refuses hand-made menus). |
-| Extra rows in a sidebar list | The shared `EarlierFold` row in `frame/sidebar/rows.tsx`. Chats, tasks and sessions keep at most five rows in sight, those open, working or waiting on you first and then the most recent from this part of the day (`splitEarlierNodes` / `splitEarlierEntries` in `state/sidebarModel.ts`); the rest sit in an "Earlier today" / "Earlier" row that opens in place and remembers being opened on this device. |
+| Extra rows in a sidebar list | The shared `EarlierFold` row in `frame/sidebar/rows.tsx`. Chats, tasks and sessions keep about five rows in sight: every row that is open, working, waiting on you, unread or badged stays, however many there are, and the most recent from this part of the day fill what is left of the five (`splitEarlierNodes` / `splitEarlierEntries` in `state/sidebarModel.ts`); the rest sit in an "Earlier today" / "Earlier" row that opens in place and remembers being opened on this device. |
 | An overflow menu in an app | The kit's `Popover` + `MenuItem` (+ `MenuSep`) opened by an `IconButton icon="more" label="More"` with `haspopup`. |
 | A technical detail | A muted secondary line, a `title`, or `<details><summary>Technical details</summary>`. |
 | A new default-on feature | Add it to `docs/design/default-surface.md` and keep that budget at ten. |

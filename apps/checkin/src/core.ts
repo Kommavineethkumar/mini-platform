@@ -46,7 +46,8 @@ export function boardCandidates(tasks: unknown, doneColumn = "done", today = new
   if (!Array.isArray(tasks)) return null;
   return tasks.flatMap((x): Candidate[] => {
     const t = rec(x); if (!t || !str(t.title) || !str(t.id)) return [];
-    const task = t as unknown as Task;
+    // Only the title and id are checked above: a board row can lack a column, labels or a due date, or carry odd ones.
+    const task = { ...t, column: typeof t.column === "string" ? t.column : "", columnId: typeof t.columnId === "string" ? t.columnId : undefined, labels: Array.isArray(t.labels) ? t.labels.filter(l => typeof l === "string") : [], due: typeof t.due === "string" ? t.due : null } as unknown as Task;
     const bucket: Bucket = doneTask(task, doneColumn) ? "done" : isBlocked(task) || overdue(task, today, doneColumn) ? "blockers" : "today";
     return [{ key: `board:${task.id}`, source: "board", bucket, title: oneLine(task.title), detail: bucket === "blockers" ? (isBlocked(task) ? "Blocked" : "Overdue") : undefined }];
   });

@@ -694,7 +694,7 @@ export function sampleValue(def: FieldDef, today: string): FieldValue {
   switch (def.type) {
     case "select": return def.options?.[0]?.id;
     case "multiselect": return (def.options ?? []).slice(0, 2).map((o) => o.id);
-    case "number": return Math.min(Math.max(def.min ?? 0, 5), def.max ?? 5);
+    case "number": return Math.min(Math.max(def.min ?? 5, 5), def.max ?? Infinity);
     case "date": return today;
     case "checkbox": return true;
     case "tags": return ["example"];

@@ -128,3 +128,17 @@ describe("helping with maps", () => {
     expect(() => suggestMap("list", null)).not.toThrow();
   });
 });
+
+describe("keys that need quoting", () => {
+  it("a table built from the first row's keys shows the values under a key with a space", () => {
+    const d = applyMap("table", { rows: "$.rows" }, { rows: [{ "First name": "Ada", n: 1 }] });
+    expect(d.columns).toEqual(["First name", "n"]);
+    expect(d.rows).toEqual([["Ada", 1]]);
+  });
+
+  it("suggests a path that parses for a key with a space", () => {
+    const m = suggestMap("metric", { "open tasks": 4 });
+    expect(m.value).toBe("$['open tasks']");
+    expect(applyMap("metric", m, { "open tasks": 4 }).value).toBe(4);
+  });
+});

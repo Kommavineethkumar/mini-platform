@@ -85,3 +85,12 @@ describe("narration and echo filters", () => {
     expect(echoesSpoken("show me my calendar", said, 3000)).toBe(false);
   });
 });
+
+describe("numbers are words", () => {
+  it("a transcript of only digits is speech, and a different number is not an echo", () => {
+    expect(isNonSpeech("42")).toBe(false);
+    expect(isNonSpeech("9 1 1.")).toBe(false);
+    expect(echoesSpoken("the answer is 17", [{ text: "The answer is 42.", at: 0 }], 1000)).toBe(false);
+    expect(echoesSpoken("the answer is 42", [{ text: "The answer is 42.", at: 0 }], 1000)).toBe(true);
+  });
+});
