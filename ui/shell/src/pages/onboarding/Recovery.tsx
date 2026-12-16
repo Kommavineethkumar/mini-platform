@@ -67,7 +67,7 @@ export function PassphraseSetup({ why, onDone, cta = "Set passphrase" }: { why?:
   };
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
-      <div class="muted" style={{ fontSize: "var(--fs-body)", lineHeight: 1.5 }}>{why ? `Mini cannot use a keychain on this computer (${why}). ` : ""}Choose a passphrase. Mini asks for it every time it starts, and it protects your chats, terminal text and history. It cannot be recovered; the recovery key on the next step can.</div>
+      <div class="muted" style={{ fontSize: "var(--fs-body)", lineHeight: 1.5 }}>{why ? `Mini cannot use a keychain on this computer: ${why.replace(/[.\s]+$/, "")}. ` : ""}Choose a passphrase. Mini asks for it every time it starts, and it protects your chats, terminal text and history. It cannot be recovered; the recovery key on the next step can.</div>
       <Field label="Passphrase" type={shown ? "text" : "password"} value={p} onInput={setP} autoFocus />
       <Field label="Repeat passphrase" type={shown ? "text" : "password"} value={p2} onInput={setP2} onEnter={() => void go()} error={problem && p2 ? problem : undefined} />
       <Checkbox checked={shown} onChange={setShown} label="Show passphrase" />

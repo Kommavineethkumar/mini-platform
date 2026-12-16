@@ -102,7 +102,7 @@ export function Appearance(props: PageProps) {
   return (
     <>
       <SectionHead title="Appearance" sub="How Mini looks" />
-      <SettingGroup title="Look">
+      <SettingGroup>
         <LookSetting />
         <GlassHereSetting />
         <MaterialSetting />
