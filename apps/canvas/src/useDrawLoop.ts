@@ -26,6 +26,8 @@ const MAX_GHOSTS = 200;
 const MAX_GLIDES = 200;
 /** How many shapes taken off the board are remembered, so an undo brings them back settling in. */
 const MAX_DEPARTED = 500;
+/** How far past the stage's edge a comment marker may be (in stage pixels) and still be moved: more than half a marker. */
+const PIN_MARGIN = 64;
 
 export const raf = (cb: () => void): number => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(cb) : (setTimeout(cb, 16) as unknown as number));
 export const unraf = (n: number) => (typeof cancelAnimationFrame === "function" ? cancelAnimationFrame(n) : clearTimeout(n));
@@ -130,16 +132,29 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   const moved = (): Map<ShapeId, Placed> => placedWith();
 
   const pinsRef = useRef<HTMLDivElement>(null);
+  /** Where each marker was last put, in stage pixels: one off the stage then and now is not moved again (see placePins). */
+  const pinAt = useRef(new WeakMap<HTMLElement, Pt>());
   const placePins = (placed: ReadonlyMap<ShapeId, Placed>) => {
     // Markers follow the viewport itself, as every other overlay on the board does, not the picture easing to it.
-    const layout = store.current, v = vpRef.current, hidden = layout.hidden;
+    const layout = store.current, v = vpRef.current, hidden = layout.hidden, at = pinAt.current;
+    // Read before any marker is moved, so the size does not cost a layout. Unmeasured (0), every marker is placed.
+    const stage = stageRef.current, sw = stage?.clientWidth ?? 0, sh = stage?.clientHeight ?? 0;
+    const off = (x: number, y: number) => sw > 0 && sh > 0 && (x < -PIN_MARGIN || y < -PIN_MARGIN || x > sw + PIN_MARGIN || y > sh + PIN_MARGIN);
+    const focused = typeof document !== "undefined" ? document.activeElement : null;
     // Comment markers on a frame's top-right corner; Comments to the Agent pins (Labs) on any shape's top-left one.
     for (const [box, right] of [[pinsRef.current, true], [annotPinsRef.current, false]] as const) {
       for (const el of Array.from(box?.children ?? []) as HTMLElement[]) {
         const id = (el.dataset.frame ?? el.dataset.shape) as ShapeId, p = placed.get(id);
         const b = hidden.has(id) ? undefined : p ? placedBounds(p) : layout.bounds(id);
         el.style.visibility = b ? "" : "hidden";
-        if (b) el.style.transform = `translate(${(b.x + (right ? b.w : 0) - v.x) * v.zoom}px, ${(b.y - v.y) * v.zoom}px) translate(-50%, -50%)`;
+        if (!b) continue;
+        const x = (b.x + (right ? b.w : 0) - v.x) * v.zoom, y = (b.y - v.y) * v.zoom, was = at.get(el);
+        // Each moved marker costs a style recalc (about 0.1 ms on a fast machine): a marker that was off the stage
+        // and still is cannot be seen either way, so a pan or zoom over a board with many of them moves only those
+        // that show. The focused one is always placed.
+        if (was && off(was.x, was.y) && off(x, y) && el !== focused) continue;
+        at.set(el, { x, y });
+        el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
       }
     }
   };

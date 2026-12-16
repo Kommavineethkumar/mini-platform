@@ -187,6 +187,30 @@ describe("useDrawLoop", () => {
     expect(gone.style.visibility).toBe("hidden");
   });
 
+  it("leaves a marker that was off the stage and still is where it was, and places it again once it shows", () => {
+    mount();
+    const pin = document.createElement("div");
+    pin.dataset.frame = A;
+    api.pinsRef.current = document.createElement("div");
+    api.pinsRef.current.append(pin);
+    const at = (x: number) => { host.vpRef.current = { x, y: 0, zoom: 1 }; api.placePins(api.moved()); return pin.style.transform; };
+    const b = must(host.store.current.bounds(A)), right = b.x + b.w;
+    // The stage is 800 wide: panned far to the right, the marker is off its left edge.
+    const off = at(2000);
+    expect(off).toContain(`translate(${right - 2000}px, ${b.y}px)`);
+    // Further still: off then and now, so it is not moved (moving it would cost a style recalc for nothing).
+    expect(at(3000)).toBe(off);
+    // Back where it shows: placed again.
+    expect(at(0)).toContain(`translate(${right}px, ${b.y}px)`);
+    // The focused one is always placed, wherever it is.
+    pin.tabIndex = 0;
+    document.body.append(api.pinsRef.current);
+    pin.focus();
+    at(2000);
+    expect(at(3000)).toContain(`translate(${right - 3000}px, ${b.y}px)`);
+    api.pinsRef.current.remove();
+  });
+
   it("hides both comment pins when a teammate folds their branch and restores them on unfold", () => {
     mount();
     const line = "a:3" as ShapeId;

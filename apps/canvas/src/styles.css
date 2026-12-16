@@ -125,7 +125,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    placing transform alone. Choosing a comment rings its marker once; someone else's new comment pops the Comments count. */
 .canvas-app .fb-pin[data-arrive] { animation: canvas-pin-in var(--dur-layout) var(--ease) backwards; }
 @keyframes canvas-pin-in { from { opacity: 0; scale: .9; } }
-.canvas-app .fb-pin::after { content: ""; position: absolute; inset: -2px; border: 2px solid var(--accent); border-radius: inherit; opacity: 0; pointer-events: none; }
+/* The ring is made only while it rings: an idle ::after on every marker made each pan or zoom frame restyle twice the elements, and slower each frame. */
+.canvas-app .fb-pin[data-pulse]::after { content: ""; position: absolute; inset: -2px; border: 2px solid var(--accent); border-radius: inherit; opacity: 0; pointer-events: none; }
 .canvas-app .fb-pin[data-pulse]::after { animation: canvas-pin-pulse calc(2.5 * var(--dur-slow)) var(--ease) both; }
 @keyframes canvas-pin-pulse { from { opacity: .9; scale: 1; } to { opacity: 0; scale: 1.6; } }
 /* The Comments count, and the Chat count beside it, pop once when someone else adds to them (commentMotion.ts replay). */
