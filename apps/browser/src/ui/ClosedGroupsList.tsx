@@ -28,7 +28,7 @@ export function ClosedGroupsList({ groups, onReopen }: { groups: readonly Closed
         return (
           <div class="hist-row" key={g.id}>
             <span class="time num">{TIME.format(g.closedAt)}</span>
-            <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: "50%", flex: "none", background: color || "currentColor", opacity: color ? 1 : 0.4 }} />
+            <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: "var(--r-pill)", flex: "none", background: color || "currentColor", opacity: color ? 1 : 0.4 }} />
             <span class="lnk" style={{ cursor: "default" }}>{name} · {tabs}</span>
             <Button size="sm" kind="ghost" busy={pending === g.id} disabled={!!pending && pending !== g.id}
               label={`Reopen group ${name}, ${tabs}`} onClick={() => void reopen(g.id)}>Reopen</Button>
