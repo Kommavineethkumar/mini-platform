@@ -22,7 +22,7 @@ mod stores;
 
 use pages::current_url;
 use shell::{build_shell, native_frame, snapshot, window_chrome};
-use browser::{builder_for, store_supported, apply_policy, attach_automation, capture_view, eval_agent, inspect_view, native_input, set_blocked, set_view_devtools, AutoPage};
+use browser::{builder_for, store_supported, apply_policy, attach_automation, capture_view, pdf_view, print_view, eval_agent, inspect_view, native_input, set_blocked, set_view_devtools, AutoPage};
 use crate::platform::{Backend, Current, on_screen};
 use crate::app::UserEvent;
 use crate::automation::{self, CookiePolicy};

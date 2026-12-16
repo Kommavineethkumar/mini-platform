@@ -1492,6 +1492,32 @@ pub fn snapshot(wk: &WKWebView, format: SnapFormat, done: SnapDone) {
     unsafe { wk.takeSnapshotWithConfiguration_completionHandler(config.as_deref(), &handler) };
 }
 
+/// The page as one PDF page of `width` x `height` points (`createPDFWithConfiguration:completionHandler:`). The
+/// handler runs on the main thread; `done` gets the PDF bytes or WebKit's own reason.
+pub fn page_pdf(wk: &WKWebView, width: f64, height: f64, done: Box<dyn FnOnce(Result<Vec<u8>, String>) + 'static>) {
+    use block2::RcBlock;
+    use objc2_web_kit::WKPDFConfiguration;
+    let Some(mtm) = MainThreadMarker::new() else {
+        done(Err("the page can only be saved from the main thread".into()));
+        return;
+    };
+    let slot = std::cell::RefCell::new(Some(done));
+    let handler = RcBlock::new(move |data: *mut objc2_foundation::NSData, error: *mut NSError| {
+        let Some(done) = slot.borrow_mut().take() else { return };
+        // SAFETY: WebKit passes either live data or an error for the duration of the call.
+        match unsafe { data.as_ref() } {
+            Some(d) => done(Ok(d.to_vec())),
+            None => {
+                let msg = unsafe { error.as_ref() }.map_or_else(|| "no data".into(), |e| e.localizedDescription().to_string());
+                done(Err(msg))
+            }
+        }
+    });
+    let config = unsafe { WKPDFConfiguration::new(mtm) };
+    unsafe { config.setRect(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, height))) };
+    unsafe { wk.createPDFWithConfiguration_completionHandler(Some(&config), &handler) };
+}
+
 type SnapDone = Box<dyn FnOnce(Result<String, String>) + 'static>;
 
 /// An `IOSurface` (`IOSurfaceRef`), opaque, as Core Image's method signature encodes it.
