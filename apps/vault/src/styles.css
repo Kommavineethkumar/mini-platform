@@ -591,7 +591,7 @@ h1, h2, h3, p { margin: 0; }
 .transfer-list { margin: var(--sp-1) 0 var(--sp-2); padding-left: var(--sp-4); color: var(--ink2); font-size: var(--fs-sm); line-height: 1.5; }
 .transfer-rows { color: var(--muted); font-size: var(--fs-meta); margin-bottom: var(--sp-2); }
 .transfer-rows summary { cursor: pointer; width: fit-content; border-radius: var(--r-sm, 4px); }
-.transfer-rows summary:focus-visible { outline: none; box-shadow: 0 0 0 1.5px var(--focus-ring); }
+.transfer-rows summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .transfer-rows ul { margin: var(--sp-1) 0 0; padding-left: var(--sp-4); max-height: 180px; overflow: auto; overflow-wrap: anywhere; }
 .transfer-card .field > input[type="file"] { padding: var(--sp-15) var(--sp-2); font-size: var(--fs-sm); }
 .reuse-note {
@@ -603,5 +603,5 @@ h1, h2, h3, p { margin: 0; }
   font-size: var(--fs-sm);
   line-height: 1.45;
 }
-.reuse-note > svg { flex: none; margin-top: 2px; color: var(--warn-ink, var(--muted)); }
+.reuse-note > svg { flex: none; margin-top: var(--sp-05); color: var(--warn-ink, var(--muted)); }
 .reuse-note small { display: block; color: var(--muted); font-size: var(--fs-meta); }

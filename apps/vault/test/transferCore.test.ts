@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Item } from "../src/core";
 import { parseCsv } from "../src/csv";
-import { MAX_IMPORT_BYTES, exportCsv, exportFileName, fileProblem, formatLabel, readLoginCsv, runImport, skipSummary, type ImportPlan } from "../src/transfer";
+import { MAX_IMPORT_BYTES, exportCsv, exportFileName, fileProblem, formatLabel, readLoginCsv, runImport, skipSummary, type ImportPlan } from "../src/transferCore";
 
 const chrome = 'name,url,username,password,note\nExample,https://example.com/login,ava@example.com,"p,a""ss\nword",\nShop,https://shop.example/,ava,shop-pass,"Card on file"\n';
 const firefox = '"url","username","password","httpRealm","formActionOrigin","guid","timeCreated","timeLastUsed","timePasswordChanged"\r\n"https://accounts.example.org","ava","fx-pass",,"https://accounts.example.org","{d6c1}","1700000000000","1700000000001","1700000000002"\r\n';

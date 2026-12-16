@@ -1,11 +1,11 @@
 // The two cards behind More → "Import logins…" and "Export list…". The reading, planning and writing rules are in
-// transfer.ts; this file is the steps a person sees. A password read from a file lives in this component's state only
+// transferCore.ts; this file is the steps a person sees. A password read from a file lives in this component's state only
 // between "here is what I found" and the end of the import, is never drawn, and is dropped when the app is hidden.
 import { Banner, Button, IconButton } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { refusalMessage } from "./approval";
 import type { Item } from "./core";
-import { exportCsv, exportFileName, fileProblem, formatLabel, readLoginCsv, runImport, skipSummary, type ImportOutcome, type ImportPlan, type NewLogin, type Skipped } from "./transfer";
+import { exportCsv, exportFileName, fileProblem, formatLabel, readLoginCsv, runImport, skipSummary, type ImportOutcome, type ImportPlan, type NewLogin, type Skipped } from "./transferCore";
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const SHOWN_ROWS = 30;
