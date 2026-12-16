@@ -297,7 +297,7 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
 
       {taken && (
         <Dialog alert title={`A bot named "${taken.title}" already exists`} width={440} onClose={dismissConflict}
-          footer={<><Button kind="primary" onClick={() => resolveConflict(taken, "replace")}>Replace it</Button><Button onClick={() => resolveConflict(taken, "both")}>Keep both</Button><Button onClick={dismissConflict}>Cancel</Button></>}>
+          footer={<><Button onClick={dismissConflict}>Cancel</Button><Button onClick={() => resolveConflict(taken, "both")}>Keep both</Button><Button kind="primary" onClick={() => resolveConflict(taken, "replace")}>Replace it</Button></>}>
           <p class="bot-create-ask">Replace it gives that bot this template's settings, triggers and test cases. Keep both makes a new bot under a name of its own. Nothing has been changed yet.</p>
         </Dialog>
       )}
