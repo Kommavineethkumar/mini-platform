@@ -109,6 +109,57 @@ it("opens a workspace from its row and offers a way back", async () => {
   await findText("at:workspaces:");
 });
 
+
+it.each(["member", "viewer"])("shows the invited workspace’s confirmed %s role even before the account tree catches up", async role => {
+  state.workspaces = [ws("product", "Product", "member"), ws("platform", "Platform", role)];
+  state.meWorkspaces = [{ ...state.workspaces[0] as object, projects: [] }];
+  state.projectRead = async path => ({ projects: path === "/workspaces/platform/projects"
+    ? [{ id: "platform-handoff", slug: "handoff", name: "First team handoff" }]
+    : [{ id: "product-handoff", slug: "handoff", name: "Unrelated project" }] });
+  mount();
+  await findText("Platform");
+  const open = root.querySelector<HTMLButtonElement>('[aria-label="Open Platform"]');
+  if (!open) throw new Error("Missing confirmed Platform membership");
+  await act(() => open.click());
+  await findText("at:workspaces:platform");
+  await findText("First team handoff");
+  expect(root.textContent).toContain(role === "member" ? "You are a member" : "You are a viewer");
+  expect(root.textContent).not.toContain("You are not a member of this workspace");
+  expect(root.textContent).not.toContain("Unrelated project");
+  // The label doesn't grant edit or admin actions from an earlier or absent tree.
+  expect(root.textContent).not.toContain("Edit team");
+  expect(state.requests.every(req => req.startsWith("GET "))).toBe(true);
+});
+
+it("uses a current no-role receipt and distinguishes an unavailable membership refresh", async () => {
+  const workspace = ws("platform", "Platform", undefined, { role: null });
+  state.workspaces = [workspace];
+  state.meWorkspaces = [{ ...workspace, role: "member", projects: [] }];
+  const read = vi.fn().mockResolvedValueOnce({ workspaces: [workspace] });
+  let finish!: (result: unknown) => void;
+  const pending = new Promise(resolve => { finish = resolve; });
+  read.mockImplementationOnce(async () => { await pending; throw { status: 503, message: "Workspace directory unavailable" }; })
+    .mockResolvedValueOnce({ workspaces: [{ ...workspace, role: "viewer" }] });
+  state.directoryRead = read;
+  try {
+    await act(() => render(h(Harness, { workspace: "platform" }), root));
+    await findText("Platform");
+    expect(root.textContent).toContain("You are not a member of this workspace");
+    expect(root.textContent).not.toContain("You are a member");
+    await act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate")); });
+    await findText("Checking workspace membership");
+    expect(root.textContent).not.toContain("You are not a member of this workspace");
+    await act(async () => { finish(null); await pending; });
+    await findText("Could not confirm your workspace membership");
+    expect(root.textContent).not.toContain("You are not a member of this workspace");
+    await click("Try again");
+    await findText("You are a viewer");
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(state.requests.every(req => req.startsWith("GET "))).toBe(true);
+  } finally { finish(null); await pending; }
+});
+
+
 it.each([false, true])("distinguishes duplicate Mine workspace names with known slugs (reversed: %s)", async reversed => {
   const alpha = ws("internal-a", "General", "member", { slug: "engineering" });
   const beta = ws("internal-b", "General", "member", { slug: "design-team" });

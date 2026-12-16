@@ -66,6 +66,15 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
   const missingLinkedWorkspace = keepLinkedSelection && !list.loading && !list.error && list.data !== undefined && !ws;
   const linkedWorkspaceNotice = <p class="muted" role="status">This workspace isn’t in your current list.</p>;
   const myRole = (id: string) => s.org.workspaces.find((w) => bare(w.id) === bare(id))?.role;
+  // The directory carries the caller's current role, even before the account tree catches up
+  // after an invite. Keep the tree fallback only for older portals that omit the role.
+  const listedRole = ws && (ws.role === undefined ? myRole(ws.id) : ws.role);
+  const membershipWords = list.loading ? "Checking workspace membership…" :
+    list.error ? "Could not confirm your workspace membership." :
+    listedRole === "admin" ? "You are a workspace admin" :
+    listedRole === "viewer" ? "You are a viewer" :
+    listedRole ? "You are a member" :
+    s.isAdmin ? "You can manage this as an organisation admin" : "You are not a member of this workspace";
   const canCreateWs = can(s.role, "workspaces.create");
   const wsAdmin = !!ws && (s.isAdmin || myRole(ws.id) === "admin");
   const canManageSharedActions = !!ws && (wsAdmin || (s.role !== "guest" && myRole(ws.id) === "member" &&
@@ -130,7 +139,7 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
                 <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", flexWrap: "wrap" }}>
                   <div style={{ flex: "1 1 180px", minWidth: 0 }}>
                     <div style={{ fontSize: 17, fontWeight: 650 }}>{ws.name}</div>
-                    <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{myRole(ws.id) ? <>You are {myRole(ws.id) === "admin" ? "a workspace admin" : myRole(ws.id) === "viewer" ? "a viewer" : "a member"}</> : s.isAdmin ? "You can manage this as an organisation admin" : "You are not a member of this workspace"}</div>
+                    <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{membershipWords}</div>
                   </div>
                   {/* "New workspace" is the page's primary when the person can create one. */}
                   {staffs && <Button kind={canCreateWs ? undefined : "primary"} icon="users" onClick={() => setDlg({ kind: "team", ws })}>Edit team</Button>}
