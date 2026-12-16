@@ -115,7 +115,7 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </canvas>
 <div class="fb-pins">
 </div>
-<div class="colour-bar" role="toolbar" aria-label="Colour" data-below="" style="left: 8px; top: 150px;">
+<div class="colour-bar" role="group" aria-label="Colour" data-below="" style="left: 8px; top: 150px;">
 <button type="button" class="colour-chip" data-fill="neutral" title="Neutral" aria-label="Neutral" aria-pressed="false">
 </button>
 <button type="button" class="colour-chip" data-fill="accent" title="Accent" aria-label="Accent" aria-pressed="true">

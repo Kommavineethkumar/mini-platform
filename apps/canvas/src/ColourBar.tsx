@@ -81,7 +81,8 @@ export function ColourBar(p: ColourBarProps) {
     if (ops.length && p.commit(ops)) p.say?.(`${ids.length === 1 ? "Colour" : `Colour of ${ids.length} shapes`} changed to ${FILL_LABEL[fill]}.`);
   };
   return (
-    <div class="colour-bar" role="toolbar" aria-label={ids.length === 1 ? "Colour" : `Colour of ${ids.length} shapes`}
+    // A group, not a toolbar: Tab reaches each chip, and a toolbar would promise arrow keys between them instead.
+    <div class="colour-bar" role="group" aria-label={ids.length === 1 ? "Colour" : `Colour of ${ids.length} shapes`}
       data-below={at.below ? "" : undefined} style={{ left: at.x, top: at.y }}>
       {BAR_FILLS.map((f) => (
         <button key={f} type="button" class="colour-chip" data-fill={f} title={FILL_LABEL[f]} aria-label={FILL_LABEL[f]} aria-pressed={now === f}

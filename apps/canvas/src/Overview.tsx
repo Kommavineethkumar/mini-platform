@@ -53,6 +53,19 @@ export function overviewMap(content: Rect, view: Rect, w = OVERVIEW_W, h = OVERV
   const scale = Math.min(Math.max(1, w - pad * 2) / ww, Math.max(1, h - pad * 2) / wh);
   return { scale, x: x0, y: y0, ox: (w - ww * scale) / 2, oy: (h - wh * scale) / 2 };
 }
+/** Whether the system forces its own colours (a Windows contrast theme). Pixels on a canvas are not adjusted by it. */
+export function forcedColours(): boolean {
+  try { return globalThis.matchMedia?.("(forced-colors: active)").matches ?? false; } catch { return false; }
+}
+
+/**
+ * The colours the overview paints with. The theme's muted and accent colours can vanish on the system's background
+ * under forced colours, so there the shapes take the text colour and the part on screen the highlight colour.
+ */
+export function overviewInks(pal: Pick<Palette, "muted" | "accent">, forced: boolean): { shape: string; view: string } {
+  return forced ? { shape: "CanvasText", view: "Highlight" } : { shape: pal.muted, view: pal.accent };
+}
+
 export const toMini = (m: OverviewMap, p: Pt): Pt => ({ x: (p.x - m.x) * m.scale + m.ox, y: (p.y - m.y) * m.scale + m.oy });
 export const toWorld = (m: OverviewMap, p: Pt): Pt => ({ x: (p.x - m.ox) / m.scale + m.x, y: (p.y - m.oy) / m.scale + m.y });
 
@@ -105,7 +118,7 @@ export interface OverviewApi {
   handlers: Pick<JSX.HTMLAttributes<HTMLCanvasElement>, "onPointerDown" | "onPointerMove" | "onPointerUp" | "onPointerCancel" | "onLostPointerCapture">;
 }
 
-interface Painted { layout: Layout; doc: Doc; v: Viewport; w: number; h: number; dpr: number; pal: Palette; canvas: HTMLCanvasElement | null }
+interface Painted { layout: Layout; doc: Doc; v: Viewport; w: number; h: number; dpr: number; pal: Palette; forced: boolean; canvas: HTMLCanvasElement | null }
 interface Drag { id: number; map: OverviewMap; from: Pt; grab: Pt; inside: boolean; moved: boolean }
 
 export function useOverview(host: OverviewHost): OverviewApi {
@@ -126,10 +139,11 @@ export function useOverview(host: OverviewHost): OverviewApi {
     if (!stage || !pal) return;
     const layout = h.layout(), v = h.shown(), w = stage.clientWidth, sh = stage.clientHeight;
     const dpr = (typeof window !== "undefined" && window.devicePixelRatio) || 1;
+    const forced = forcedColours();
     const was = last.current;
     if (was && was.layout === layout && was.doc === layout.doc && was.v.x === v.x && was.v.y === v.y && was.v.zoom === v.zoom
-      && was.w === w && was.h === sh && was.dpr === dpr && was.pal === pal && was.canvas === c) return;
-    last.current = { layout, doc: layout.doc, v, w, h: sh, dpr, pal, canvas: c };
+      && was.w === w && was.h === sh && was.dpr === dpr && was.pal === pal && was.forced === forced && was.canvas === c) return;
+    last.current = { layout, doc: layout.doc, v, w, h: sh, dpr, pal, forced, canvas: c };
     if (content.current?.doc !== layout.doc) content.current = contentOf(layout);
     const all = content.current.all, view = viewRect(v, w, sh);
     // While a drag is under way the overview keeps the map it started with, so the board stays still under the hand.
@@ -147,14 +161,15 @@ export function useOverview(host: OverviewHost): OverviewApi {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, OVERVIEW_W, OVERVIEW_H);
     g.lineWidth = 1;
+    const ink = overviewInks(pal, forced);
     for (const b of content.current.boxes) {
       const p = toMini(m, b.r), bw2 = Math.max(1, b.r.w * m.scale), bh2 = Math.max(1, b.r.h * m.scale);
-      if (b.frame) { g.globalAlpha = 0.6; g.strokeStyle = pal.muted; g.strokeRect(p.x + 0.5, p.y + 0.5, bw2, bh2); }
-      else { g.globalAlpha = 0.4; g.fillStyle = pal.muted; g.fillRect(p.x, p.y, bw2, bh2); }
+      if (b.frame) { g.globalAlpha = 0.6; g.strokeStyle = ink.shape; g.strokeRect(p.x + 0.5, p.y + 0.5, bw2, bh2); }
+      else { g.globalAlpha = 0.4; g.fillStyle = ink.shape; g.fillRect(p.x, p.y, bw2, bh2); }
     }
     const vp = toMini(m, view), vw = view.w * m.scale, vh = view.h * m.scale;
-    g.globalAlpha = 0.25; g.fillStyle = pal.accent; g.fillRect(vp.x, vp.y, vw, vh);
-    g.globalAlpha = 1; g.lineWidth = 1.5; g.strokeStyle = pal.accent; g.strokeRect(vp.x, vp.y, vw, vh);
+    g.globalAlpha = 0.25; g.fillStyle = ink.view; g.fillRect(vp.x, vp.y, vw, vh);
+    g.globalAlpha = 1; g.lineWidth = 1.5; g.strokeStyle = ink.view; g.strokeRect(vp.x, vp.y, vw, vh);
   };
   /** Paint again whatever the last paint saw: the map may change once a drag lets go, or the canvas is new. */
   const repaint = () => { last.current = null; paint(); };
@@ -224,10 +239,14 @@ export function useOverview(host: OverviewHost): OverviewApi {
   return { on, needed, set, paint, canvasRef, boxRef, mounted, handlers };
 }
 
-/** The overview itself, in the stage's bottom corner. Hidden (faded out) until some of the board is out of view. */
+/**
+ * The overview itself, in the stage's bottom corner. Hidden (faded out) until some of the board is out of view. It is a
+ * pointer shortcut only: it takes no focus and screen readers skip it. The keyboard way around the board is Zoom to fit
+ * and the zoom keys, from the toolbar or the command menu (which also has Hide overview).
+ */
 export function BoardOverview({ ov }: { ov: OverviewApi }): JSX.Element {
   return (
-    <div ref={ov.mounted} class="canvas-overview" title="Overview: click or drag to move around the board">
+    <div ref={ov.mounted} class="canvas-overview" aria-hidden="true" title="Overview: click or drag to move around the board">
       <canvas ref={ov.canvasRef} aria-hidden="true" style={{ width: OVERVIEW_W, height: OVERVIEW_H }} {...ov.handlers} />
     </div>
   );

@@ -306,3 +306,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .canvas-app .colour-bar { animation: none; }
   .canvas-app .canvas-overview { transition: none; }
 }
+/* Forced colours (Windows contrast themes): washes and shadows are dropped there, so the newer pieces keep an edge or a
+   state with system colours, as the kit does (tokens.css). The colour chips all look alike there; each keeps its name
+   (label and tooltip) and the current one keeps its check. The overview's picture is painted with system colours (Overview.tsx). */
+@media (forced-colors: active) {
+  .canvas-app .colour-bar { outline: 1px solid CanvasText; }
+  .canvas-app .colour-chip[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; border-color: HighlightText; color: HighlightText; }
+  .canvas-app .layers button[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .canvas-app .board-skeleton span { border: 1px solid GrayText; }
+  .canvas-app .hint.first-run { border: 1px solid CanvasText; }
+}

@@ -8,7 +8,7 @@ import { boardCommands, registerAll, type BoardActions } from "../src/boardComma
 import { createRegistry, type CommandContext } from "../src/commands";
 import { type BoxShape, type Doc, type Shape, type ShapeId } from "../src/model";
 import {
-  BoardOverview, centredOn, contentBeyond, overviewMap, OVERVIEW_H, OVERVIEW_KEY, OVERVIEW_W, readOverviewOn, toMini, toWorld, useOverview,
+  BoardOverview, centredOn, contentBeyond, overviewInks, overviewMap, OVERVIEW_H, OVERVIEW_KEY, OVERVIEW_W, readOverviewOn, toMini, toWorld, useOverview,
   viewRect, type OverviewApi, type OverviewHost,
 } from "../src/Overview";
 import type { Palette } from "../src/render";
@@ -42,6 +42,13 @@ describe("overview maths", () => {
   });
 });
 
+describe("overview colours", () => {
+  it("paints with the theme, or with system colours when the system forces its own", () => {
+    expect(overviewInks({ muted: "m", accent: "a" }, false)).toEqual({ shape: "m", view: "a" });
+    expect(overviewInks({ muted: "m", accent: "a" }, true)).toEqual({ shape: "CanvasText", view: "Highlight" });
+  });
+});
+
 describe("overview choice and commands", () => {
   beforeEach(() => localStorage.removeItem(OVERVIEW_KEY));
 
@@ -71,15 +78,17 @@ describe("overview choice and commands", () => {
 describe("overview painting", () => {
   let root: HTMLDivElement, stage: HTMLDivElement;
   const fills: number[] = [];
+  const inks: string[] = [];
   beforeEach(() => {
     localStorage.removeItem(OVERVIEW_KEY);
     fills.length = 0;
+    inks.length = 0;
     root = document.createElement("div");
     stage = document.createElement("div");
     Object.defineProperty(stage, "clientWidth", { value: 800 });
     Object.defineProperty(stage, "clientHeight", { value: 600 });
     document.body.append(root, stage);
-    const ctx = { setTransform() {}, clearRect() {}, strokeRect() {}, fillRect: () => fills.push(1), globalAlpha: 1, lineWidth: 1, strokeStyle: "", fillStyle: "" };
+    const ctx = { setTransform() {}, clearRect() {}, strokeRect() { inks.push(this.strokeStyle); }, fillRect() { fills.push(1); inks.push(this.fillStyle); }, globalAlpha: 1, lineWidth: 1, strokeStyle: "", fillStyle: "" };
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => ctx as unknown as CanvasRenderingContext2D);
   });
   afterEach(() => { render(null, root); root.remove(); stage.remove(); vi.restoreAllMocks(); });
@@ -121,6 +130,27 @@ describe("overview painting", () => {
     view.current = { x: 10, y: 0, zoom: 1 };
     api().paint();
     expect(fills.length).toBeGreaterThan(after);
+  });
+
+  it("is skipped by screen readers and takes no focus: the command menu and Zoom to fit are the keyboard way", () => {
+    const layout = new Layout(docOf([["a1:1", shape()], ["a1:2", shape({ x: 3000 })]]));
+    const { box } = mount(layout, { current: { x: 0, y: 0, zoom: 1 } });
+    expect(box()?.getAttribute("aria-hidden")).toBe("true");
+    expect(box()?.querySelector("canvas")?.getAttribute("aria-hidden")).toBe("true");
+    expect(box()?.querySelectorAll("[tabindex], button, a, input")).toHaveLength(0);
+    expect(box()?.getAttribute("title")).toBe("Overview: click or drag to move around the board");
+  });
+
+  it("paints with system colours under forced colours, and again when that turns on", () => {
+    let forced = false;
+    vi.spyOn(window, "matchMedia").mockImplementation((q: string) => ({ matches: q.includes("forced-colors") && forced, media: q } as MediaQueryList));
+    const layout = new Layout(docOf([["a1:1", shape()], ["a1:2", shape({ x: 3000 })]]));
+    const { api } = mount(layout, { current: { x: 0, y: 0, zoom: 1 } });
+    expect(new Set(inks)).toEqual(new Set(["m", "a"]));
+    inks.length = 0;
+    forced = true;
+    act(() => api().paint());
+    expect(new Set(inks)).toEqual(new Set(["CanvasText", "Highlight"]));
   });
 
   it("turned off, it is gone and the choice is kept on this device", () => {

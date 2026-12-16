@@ -93,7 +93,9 @@ describe("the colour bar on the board", () => {
     await press("pointerdown", 190, 290);
     expect(bar()).toBeNull();
     await press("pointerup", 190, 290);
-    expect(bar()?.getAttribute("role")).toBe("toolbar");
+    // A labelled group of toggle buttons: Tab reaches each chip (a toolbar would promise arrow keys instead).
+    expect(bar()?.getAttribute("role")).toBe("group");
+    expect(bar()?.getAttribute("aria-label")).toBe("Colour");
     const buttons = [...(bar()?.querySelectorAll("button") ?? [])];
     expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["Neutral", "Accent", "Green", "Blue", "Red", "Purple"]);
     expect(buttons.every((b) => b.title === b.getAttribute("aria-label"))).toBe(true);
