@@ -10,6 +10,7 @@ type Snap = Record<string, unknown>;
 const fx = vi.hoisted(() => ({
   room: undefined as unknown,
   snap: undefined as unknown as Record<string, unknown>,
+  lookAt: vi.fn(), clipboard: vi.fn(), external: vi.fn(),
 }));
 
 vi.mock("@mini/sdk", async original => ({
@@ -23,6 +24,7 @@ vi.mock("@mini/sdk", async original => ({
     settings: {},
     on: () => () => {},
     ui: { setTitle: () => {} },
+    request: fx.external, cap: fx.external, portal: { request: fx.external }, kv: { set: fx.external },
   },
   liveSession: () => ({
     snapshot: () => fx.snap,
@@ -30,7 +32,7 @@ vi.mock("@mini/sdk", async original => ({
     close() {},
     start: vi.fn(async () => ({ ok: true })),
     spotlight: vi.fn(async () => ({ ok: true })),
-    lookAt: vi.fn(),
+    lookAt: fx.lookAt,
     end: vi.fn(async () => ({ ok: true })),
     takeOver: vi.fn(async () => ({ ok: true })),
     passHost: vi.fn(async () => ({ ok: true })),
@@ -60,11 +62,16 @@ const twoCards = () => [
   { id: "v:c1:amy", value: { t: "vote", card: "c1", by: { id: "amy", name: "Amy" }, at: 3 } },
 ];
 
-function fakeRoom(entries: unknown[]) {
+function fakeRoom(entries: unknown[], project = false, workspaceId = "platform", name = "s.x1") {
   let rows = (entries as { id: string; value: Record<string, unknown>; pending?: true }[]).map(row => ({ ...row, seq: 1 }));
   const listeners = new Map<string, Set<() => void>>();
+  const emit = (kind: string) => [...(listeners.get(kind) ?? [])].forEach(fn => fn());
   const room = {
-    scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by, role: "member" },
+    name,
+    scope: { kind: project ? "project" : "personal", key: project ? "j/a/o/" + workspaceId + "/atlas" : "k",
+      account: project ? "a" : undefined, orgId: project ? "o" : undefined, projectId: project ? "atlas" : undefined,
+      workspaceId, label: { workspace: "Platform", project: "Atlas" }, self: by, role: "member",
+      capabilities: { isPersonal: !project, canRead: true, canWrite: true, canArrange: true } },
     status: "live", readOnly: false as boolean, capabilities: { canRead: true },
     entries: () => rows, arrangement: () => ({}), presence: () => [], subscribe: (kind: string, fn: () => void) => {
       const set = listeners.get(kind) ?? new Set();
@@ -73,6 +80,10 @@ function fakeRoom(entries: unknown[]) {
     },
     get: (id: string) => rows.find(row => row.id === id), close: vi.fn(),
     accessListeners: () => listeners.get("access")?.size ?? 0,
+    emit,
+    statusAs(status: string) { room.status = status; emit("status"); },
+    canRead(allowed: boolean) { room.capabilities.canRead = allowed; emit("access"); },
+    remove(id: string) { rows = rows.filter(row => row.id !== id); emit("change"); },
     setRole(role: "viewer" | "member") {
       room.readOnly = role === "viewer"; room.scope.role = role;
       listeners.get("access")?.forEach(fn => fn());
@@ -95,8 +106,8 @@ afterEach(async () => {
   for (const n of document.body.querySelectorAll("[role=menu]")) n.remove();
 });
 
-async function open(entries: unknown[] = twoCards()) {
-  const room = fakeRoom(entries);
+async function open(entries: unknown[] = twoCards(), project = false, workspace?: string, name?: string) {
+  const room = fakeRoom(entries, project, workspace, name);
   fx.room = room;
   await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
@@ -424,4 +435,119 @@ it("shows the first card’s genuine conflict after a second card starts and suc
   await act(async () => { confirmSecond({}); });
   expect(conflict()).toContain("This idea changed");
   expect(room.update).toHaveBeenCalledTimes(2);
+});
+
+const decisions = () => [
+  ...twoCards().map(row => row.value.t !== "card" ? row : { ...row, value: { ...row.value, lane: "decided" } }),
+  { id: "waiting", value: { t: "card", text: "A private pending decision", lane: "decided", by, at: 4 }, pending: true },
+  { id: "shortlisted", value: { t: "card", text: "An unconfirmed candidate", lane: "shortlist", by, at: 5 } },
+];
+const briefButton = (text: string) => { const chosen = card(text); return chosen && named(chosen, "Preview decision brief"); };
+const briefPane = () => root.querySelector<HTMLElement>('section[aria-label="Private decision brief"]');
+const briefText = () => briefPane()?.querySelector(".card-text")?.textContent;
+const noEffects = (room: Awaited<ReturnType<typeof open>>) => {
+  expect(room.update).not.toHaveBeenCalled(); expect(room.patch).not.toHaveBeenCalled(); expect(room.batch).not.toHaveBeenCalled();
+  expect(fx.lookAt).not.toHaveBeenCalled(); expect(fx.external).not.toHaveBeenCalled(); expect(fx.clipboard).not.toHaveBeenCalled();
+};
+async function takeBrief(text: string) {
+  const entry = briefButton(text);
+  expect(entry).toBeDefined();
+  await act(() => {
+    entry?.focus();
+    entry?.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    entry?.click();
+  });
+}
+
+it("locally previews just the selected committed decision for a viewer without exposing authors, votes or any other card", async () => {
+  fx.lookAt.mockClear(); fx.external.mockClear(); fx.clipboard.mockClear();
+  const clip = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: fx.clipboard } });
+  try {
+    fx.snap = hosting();
+    const room = await open(decisions(), true);
+    await act(() => room.setRole("viewer"));
+    expect(briefButton("An unconfirmed candidate")).toBeUndefined();
+    expect(briefButton("A private pending decision")).toBeUndefined();
+    expect(briefPane()).toBeNull();
+    await takeBrief("Customer day");
+    expect(briefText()).toBe("Customer day");
+    const pane = briefPane()!;
+    expect(pane.textContent).toContain("Not shared.");
+    expect(pane.textContent).not.toMatch(/Rico|Amy|Hack week|private pending|candidate|vote/i);
+    expect(pane.querySelectorAll("button")).toHaveLength(1);
+    expect(document.activeElement).toBe(pane);
+    await act(() => { pane.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(briefPane()).toBeNull();
+    expect(document.activeElement).toBe(briefButton("Customer day"));
+    await takeBrief("Hack week");
+    expect(briefText()).toBe("Hack week");
+    expect(root.querySelectorAll('section[aria-label="Private decision brief"]')).toHaveLength(1);
+    await click(named(briefPane()!, "Close preview"));
+    expect(briefPane()).toBeNull();
+    noEffects(room);
+  } finally { if (clip) Object.defineProperty(navigator, "clipboard", clip); else Reflect.deleteProperty(navigator, "clipboard"); }
+});
+
+it("retires a brief on exact card sequence changes and after removed access even when it is immediately restored", async () => {
+  fx.lookAt.mockClear(); fx.external.mockClear();
+  const room = await open(decisions(), true);
+  await takeBrief("Customer day");
+  await act(() => room.revise("c1", "Another decision changed in the same room"));
+  expect(briefText()).toBe("Customer day");
+  await act(() => room.revise("c2", "Customer day"));
+  expect(briefPane()).toBeNull();
+  expect(document.activeElement).toBe(root.querySelector(".heading h1"));
+  await takeBrief("Customer day");
+  await act(() => { room.canRead(false); room.canRead(true); });
+  expect(briefPane()).toBeNull();
+  await takeBrief("Customer day");
+  await act(() => room.remove("c2"));
+  expect(briefPane()).toBeNull();
+  expect(briefButton("Customer day")).toBeUndefined();
+  noEffects(room);
+});
+
+it("never restores a retired brief across offline, replaced, closed, viewer or project transitions", async () => {
+  fx.lookAt.mockClear(); fx.external.mockClear();
+  const room = await open(decisions(), true);
+  await takeBrief("Customer day");
+  await act(() => { room.statusAs("offline"); room.statusAs("live"); });
+  expect(briefPane()).toBeNull();
+  await takeBrief("Customer day");
+  await act(() => room.emit("replaced"));
+  expect(briefPane()).toBeNull();
+  await takeBrief("Customer day");
+  await act(() => { room.scope.self = { id: "different-viewer", name: "Other member" }; room.emit("access"); });
+  expect(briefPane()).toBeNull();
+  await takeBrief("Customer day");
+  await act(() => room.statusAs("closed"));
+  expect(briefPane()).toBeNull();
+  expect(briefButton("Customer day")).toBeUndefined();
+  await act(() => render(null, root));
+  const other = await open(decisions(), true, "other-platform");
+  expect(briefPane()).toBeNull();
+  await takeBrief("Customer day");
+  expect(briefText()).toBe("Customer day");
+  noEffects(room);
+  noEffects(other);
+});
+
+it("refuses stale card buttons from a different room, personal scope or a newer same-worded revision", async () => {
+  fx.lookAt.mockClear(); fx.external.mockClear();
+  await open(decisions(), false);
+  expect(briefButton("Customer day")).toBeUndefined();
+  await act(() => render(null, root));
+  const wrongRoom = await open(decisions(), true, "platform", "s.same-label-different-room");
+  expect(briefButton("Customer day")).toBeUndefined();
+  noEffects(wrongRoom);
+  await act(() => render(null, root));
+  const room = await open(decisions(), true);
+  const held = briefButton("Customer day")!;
+  expect(held).toBeDefined();
+  await act(() => { room.revise("c2", "Customer day"); held.click(); });
+  expect(briefPane()).toBeNull();
+  await takeBrief("Customer day");
+  expect(briefText()).toBe("Customer day");
+  noEffects(room);
 });

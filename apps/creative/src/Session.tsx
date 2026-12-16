@@ -5,7 +5,7 @@
 // The board is always usable. Starting the session adds what a room of people needs while they are together: a host,
 // a countdown, raised hands, reactions, and one card put on screen for everyone. All of that is the SDK's live layer.
 import { memo } from "preact/compat";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, liveSession, mini, type LiveSession } from "@mini/sdk";
 import {
   AutoChunkSentinel, Banner, Button, CollabStatusPill, DoorwayPresence, doorwayLab, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, MenuItem, MenuSep, Popover, PresenceStack, Spinner,
@@ -33,8 +33,27 @@ interface Notice { text: string; tone: "ok" | "error"; decision?: DecisionAttemp
 
 interface CardMenuTarget { room: Room<Item>; role: string; seq: number; card: Card }
 
+type BriefTarget = { room: Room<Item>; scope: string; id: string; seq: number; card: Card };
+type Brief = { target: BriefTarget; button: HTMLButtonElement; stop: () => void };
+
+// Only an already visible, live project room can supply a brief. This is not a Portal audience check.
+function briefScope(room: Room<Item> | null, name: string, kind: Kind): string | undefined {
+  if (!room || room.name !== name || room.status !== "live" || !room.capabilities.canRead || kind !== "brainstorm") return;
+  const { key, account, orgId, workspaceId, projectId, self, role, kind: scopeKind } = room.scope;
+  if (scopeKind !== "project" || !key || !account || !orgId || !workspaceId || !projectId || !self?.id || !role) return;
+  return JSON.stringify([key, account, orgId, workspaceId, projectId, self.id, role]);
+}
+function confirmedDecision(room: Room<Item>, id: string, card: Card) {
+  const entry = room.get(id);
+  // Do not substitute a new entry or show a clipped version of the wording a person selected.
+  return card.lane === "decided" && card.text.trim() && card.text.length <= LIMITS.text && entry &&
+    entry.value === card && !entry.pending && Number.isSafeInteger(entry.seq) && entry.seq > 0 ? entry : undefined;
+}
+
 interface CardActions {
   menuTarget(c: CardView): CardMenuTarget | undefined;
+  briefTarget(c: CardView, scope: string): BriefTarget | undefined;
+  preview(target: BriefTarget, button: HTMLButtonElement): void;
   vote(c: CardView): void;
   move(c: CardView, lane: string, reviewed: CardMenuTarget): void;
   rewrite(c: CardView, text: string): void;
@@ -46,9 +65,9 @@ interface CardActions {
 type LaneOption = { value: string; label: string };
 type CardMenu = { at: MenuAt; target: CardMenuTarget; options: LaneOption[] };
 
-interface CardProps { view: CardView; laneOptions: LaneOption[]; lane: Lane; readonly: boolean; onScreen: boolean; canShow: boolean; act: CardActions }
+interface CardProps { view: CardView; laneOptions: LaneOption[]; lane: Lane; readonly: boolean; onScreen: boolean; canShow: boolean; briefScope?: string; briefId: string; briefCard?: string; act: CardActions }
 
-const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act }: CardProps) {
+const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, briefScope, briefId, briefCard, act }: CardProps) {
   const [draft, setDraft] = useState<string | null>(null);
   // The menu acts on exactly the card and role it was opened for, not whichever view arrives next.
   const [menu, setMenu] = useState<CardMenu | null>(null);
@@ -83,6 +102,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   };
   const { card } = view;
   const short = oneLine(card.text, 40);
+  const brief = briefScope && draft === null && card.lane === "decided" ? act.briefTarget(view, briefScope) : undefined;
   const save = () => {
     const text = (draft ?? "").trim();
     if (text !== "" && text !== card.text) act.rewrite(view, text);
@@ -124,6 +144,10 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
           </span>
         )}
       </div>
+      {brief && <button type="button" class="btn sm ghost" style={{ alignSelf: "start", justifyContent: "start" }}
+        aria-expanded={briefCard === view.id} aria-controls={briefCard === view.id ? briefId : undefined}
+        onPointerDown={e => e.stopPropagation()} onFocusIn={e => e.stopPropagation()}
+        onClick={e => act.preview(brief, e.currentTarget)}>Preview decision brief</button>}
       {shownMenu && (
         <Popover x={shownMenu.at.x} y={shownMenu.at.y} width={MENU_WIDTH} label="Card options" onClose={() => closeMenu(shownMenu)}>
           {canShow && (
@@ -141,9 +165,9 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
   );
 });
 
-interface LaneProps { view: LaneView; laneOptions: LaneOption[]; readonly: boolean; spot: string | null; canShow: boolean; act: CardActions; onAdd: (lane: string, text: string) => void }
+interface LaneProps { view: LaneView; laneOptions: LaneOption[]; readonly: boolean; spot: string | null; canShow: boolean; briefScope?: string; briefId: string; briefCard?: string; act: CardActions; onAdd: (lane: string, text: string) => void }
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, briefScope, briefId, briefCard, act, onAdd }: LaneProps) {
   const [text, setText] = useState("");
   const { lane, cards } = view;
   const chunk = useAutoChunk(cards.length, { initial: 40, step: 40, resetKey: lane.id });
@@ -160,7 +184,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
       {/* An empty lane you can write to says nothing: its add field is the way in, kept at the foot where it stays. */}
       {cards.length === 0 ? (readonly ? <p class="lane-empty muted">Nothing here yet.</p> : <span class="grow" />) : (
         <ul>
-          {visibleCards.map((c) => <CardItem key={c.id} view={c} laneOptions={laneOptions} lane={lane} readonly={readonly} onScreen={spot === c.id} canShow={canShow} act={act} />)}
+          {visibleCards.map((c) => <CardItem key={c.id} view={c} laneOptions={laneOptions} lane={lane} readonly={readonly} onScreen={spot === c.id} canShow={canShow} briefScope={briefScope} briefId={briefId} briefCard={briefCard} act={act} />)}
           {chunk.hasMore && <li aria-hidden="true" style={{ listStyle: "none", padding: 0, margin: 0 }}><AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} /></li>}
         </ul>
       )}
@@ -234,7 +258,8 @@ function LiveHeader({ live, onPeople, onStart }: { live: LiveSession; onPeople: 
 }
 
 export function Session({ opening, onBack }: { opening: Opening; onBack: () => void }) {
-  const { room, error } = useRoom<Item>(roomOf(opening.session), validItem);
+  const roomName = roomOf(opening.session);
+  const { room, error } = useRoom<Item>(roomName, validItem);
   const rs = useCollabRoom<Item, unknown>(room);
   const [live, setLive] = useState<LiveSession | null>(null);
   const [order, setOrder] = useState<Order>("written");
@@ -242,6 +267,12 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
   const [people, setPeople] = useState<boolean | null>(null);
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [brief, setBrief] = useState<Brief | null>(null);
+  const activeBrief = useRef<Brief | null>(null);
+  const briefPane = useRef<HTMLElement>(null);
+  const briefId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
   // Doorway (Labs): Creative's own `labsDoorway` setting, followed live; off, people come and go as before.
   const [doorway, setDoorway] = useState(() => { try { return doorwayLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   useEffect(() => { try { return mini.on("settings", (s) => setDoorway(doorwayLab(s))); } catch { return undefined; } }, []);
@@ -276,12 +307,62 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
     void p?.then((r) => { if (!r.ok) setNotice({ text: liveRefusalText(r.reason), tone: "error" }); });
   }, []);
 
-  const ctxRef = useRef({ room, entries: rs.entries, me, spot, canShow, live, notice });
-  ctxRef.current = { room, entries: rs.entries, me, spot, canShow, live, notice };
+  const activeScope = briefScope(room, roomName, kind);
+  const ctxRef = useRef({ room, roomName, kind, entries: rs.entries, me, spot, canShow, live, notice });
+  ctxRef.current = { room, roomName, kind, entries: rs.entries, me, spot, canShow, live, notice };
+  const isCurrentBrief = useCallback((target: BriefTarget) => {
+    const now = ctxRef.current;
+    return now.room === target.room && briefScope(now.room, now.roomName, now.kind) === target.scope &&
+      confirmedDecision(target.room, target.id, target.card)?.seq === target.seq;
+  }, []);
+  const closeBrief = useCallback((opened: Brief, explicit = false) => {
+    if (activeBrief.current !== opened) return;
+    activeBrief.current = null;
+    opened.stop();
+    if (briefPane.current?.contains(opened.button.ownerDocument.activeElement))
+      returnFocus.current = explicit && isCurrentBrief(opened.target) ? opened.button : heading.current;
+    setBrief(null);
+  }, [isCurrentBrief]);
+  const shownBrief = brief && activeBrief.current === brief && isCurrentBrief(brief.target) ? brief : null;
+  useLayoutEffect(() => {
+    if (brief && !shownBrief) closeBrief(brief);
+    if (shownBrief) briefPane.current?.focus({ preventScroll: false });
+    else {
+      const dest = returnFocus.current;
+      returnFocus.current = null;
+      (dest?.isConnected ? dest : dest ? heading.current : null)?.focus({ preventScroll: true });
+    }
+  }, [brief, shownBrief, closeBrief]);
+  useLayoutEffect(() => () => { activeBrief.current?.stop(); activeBrief.current = null; }, []);
   const decisionOrder = useRef(0);
   const lastLookRef = useRef<{ live: LiveSession | null; id: string | null }>({ live: null, id: null });
 
   const act = useMemo<CardActions>(() => ({
+    briefTarget(c, scope) {
+      const now = ctxRef.current;
+      if (!now.room || briefScope(now.room, now.roomName, now.kind) !== scope) return;
+      const checked = confirmedDecision(now.room, c.id, c.card);
+      if (checked) return { room: now.room, scope, id: c.id, seq: checked.seq, card: c.card };
+    },
+    preview(target, button) {
+      if (!button.isConnected || !isCurrentBrief(target)) return;
+      const previous = activeBrief.current;
+      if (previous?.target.id === target.id && previous.target.room === target.room && previous.target.seq === target.seq) {
+        closeBrief(previous, true);
+        return;
+      }
+      previous?.stop();
+      const opened: Brief = { target, button, stop: () => { for (const off of offs) off(); } };
+      const check = () => { if (!isCurrentBrief(target)) closeBrief(opened); };
+      const offs = [
+        target.room.subscribe("access", () => closeBrief(opened)),
+        target.room.subscribe("replaced", () => closeBrief(opened)),
+        target.room.subscribe("status", check),
+        target.room.subscribe("change", check),
+      ];
+      activeBrief.current = opened;
+      setBrief(opened);
+    },
     menuTarget(c) {
       const r = ctxRef.current.room;
       if (!r || r.readOnly || (r.status !== "live" && r.status !== "offline")) return;
@@ -359,7 +440,7 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
       lastLookRef.current = { live: lv, id };
       lv.lookAt(id);
     },
-  }), [failed, host]);
+  }), [closeBrief, failed, host, isCurrentBrief]);
 
   const add = useCallback((lane: string, text: string) => {
     const { room: r, me: self } = ctxRef.current;
@@ -383,7 +464,7 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
       <header class="bar">
         <IconButton icon="left" label="All sessions" onClick={onBack} />
         <div class="heading">
-          <h1>{opening.title}</h1>
+          <h1 ref={heading} tabIndex={-1}>{opening.title}</h1>
           <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && ` · ${board.cards === 1 ? "1 card" : `${board.cards} cards`}`}</p>
         </div>
         <span class="grow" />
@@ -423,11 +504,25 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
         </>
       )}
 
+      {shownBrief && (
+        <section ref={briefPane} id={briefId} role="region" aria-label="Private decision brief" tabIndex={-1}
+          class="creative-notice" style={{ padding: "var(--sp-3)", borderBlock: "1px solid var(--hair)" }}
+          onKeyDown={e => {
+            if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); closeBrief(shownBrief, true); }
+          }}>
+          <strong>Private decision brief</strong>
+          <p class="muted">Not shared. This preview includes only the selected card’s text.</p>
+          <p class="card-text">{shownBrief.target.card.text}</p>
+          <Button size="sm" onClick={() => closeBrief(shownBrief, true)}>Close preview</Button>
+        </section>
+      )}
+
       {room && (
         <div class={`work${showPeople && live ? " with-people" : ""}`}>
           <div class="lanes">
             {board.lanes.map((l) => (
-              <LaneColumn key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={add} />
+              <LaneColumn key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} briefScope={l.lane.id === "decided" ? activeScope : undefined}
+                briefId={briefId} briefCard={shownBrief?.target.id} act={act} onAdd={add} />
             ))}
           </div>
           {showPeople && live && (
