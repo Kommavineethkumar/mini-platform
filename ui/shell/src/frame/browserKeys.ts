@@ -18,6 +18,8 @@ export function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string |
   if (code === "KeyK" && e.altKey && !e.shiftKey && !e.getModifierState?.("AltGraph")) return "browser.agentStorage";
   // Reopen the closed window (⌥⇧⌘T, Ctrl+Alt+Shift+T): by the physical key too, for the same reasons. ⇧⌘T stays Reopen Closed Tab.
   if (code === "KeyT" && e.altKey && e.shiftKey && !e.getModifierState?.("AltGraph")) return "browser.reopenWindow";
+  // AltGr types a character on many keyboards (Windows reports it as Ctrl+Alt, Linux as Alt): never a Browser chord.
+  if (e.getModifierState?.("AltGraph")) return null;
   const k = e.key.toLowerCase();
   // Reader (BRW-07): ⇧⌘R, as in other browsers; ⌥⌘R, its older key, still works where the page does not have the keyboard.
   // The physical key only on non-Latin layouts (Option types ® on a Mac, which is not a-z), so on Dvorak and Colemak ⇧⌘P (the R key) stays Pin.

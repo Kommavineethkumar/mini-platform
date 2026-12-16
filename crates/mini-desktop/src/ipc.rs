@@ -309,6 +309,8 @@ pub enum WindowOp {
     Grow { edge: GrowEdge, by: f64 },
     /// A pop-out only: keep the window above other windows (`true`), or let it take its normal place again.
     Float(bool),
+    /// Put this window into full screen (`true`) or back (`false`). A window already there is left alone.
+    FullScreen(bool),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1032,6 +1034,10 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
                 let on = v.get("value").and_then(|x| x.as_bool()).ok_or_else(|| MiniError::invalid("value must be true or false."))?;
                 Ok(ShellIpc::Window(WindowOp::Float(on)))
             }
+            Some("fullscreen") => {
+                let on = v.get("value").and_then(|x| x.as_bool()).ok_or_else(|| MiniError::invalid("value must be true or false."))?;
+                Ok(ShellIpc::Window(WindowOp::FullScreen(on)))
+            }
             _ => Err(MiniError::invalid("Unknown window operation.")),
         },
         Some("log") => {
@@ -1289,8 +1295,21 @@ mod tests {
         for (op, want) in [("minimize", WindowOp::Minimize), ("zoom", WindowOp::Zoom), ("titleDoubleClick", WindowOp::TitleDoubleClick), ("close", WindowOp::Close), ("startDrag", WindowOp::StartDrag), ("firstPaint", WindowOp::FirstPaint), ("moveBack", WindowOp::MoveBack)] {
             assert_eq!(parse(&format!(r#"{{"type":"window","op":"{op}"}}"#)).unwrap(), ShellIpc::Window(want));
         }
-        assert!(parse(r#"{"type":"window","op":"fullscreen"}"#).is_err());
         assert!(parse(r#"{"type":"window"}"#).is_err());
+    }
+
+    #[test]
+    fn window_fullscreen_parses_a_boolean_only() {
+        assert_eq!(parse(r#"{"type":"window","op":"fullscreen","value":true}"#).unwrap(), ShellIpc::Window(WindowOp::FullScreen(true)));
+        assert_eq!(parse(r#"{"type":"window","op":"fullscreen","value":false}"#).unwrap(), ShellIpc::Window(WindowOp::FullScreen(false)));
+        for bad in [
+            r#"{"type":"window","op":"fullscreen"}"#,
+            r#"{"type":"window","op":"fullscreen","value":"yes"}"#,
+            r#"{"type":"window","op":"fullscreen","value":1}"#,
+            r#"{"type":"window","op":"fullscreen","value":null}"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]
@@ -2004,6 +2023,7 @@ mod tests {
             WindowOp::Stage(StageOp::Full),
             WindowOp::Grow { edge: GrowEdge::Right, by: 10.0 },
             WindowOp::Float(true),
+            WindowOp::FullScreen(true),
         ]
         .into_iter()
         .map(ShellIpc::Window)

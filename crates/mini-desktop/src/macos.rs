@@ -1264,7 +1264,13 @@ pub fn is_full_screen(window: &Window) -> bool {
 /// Enter macOS full screen (its own Space), as the View menu's item does, unless `window` is in it already. Call it on
 /// a window that is on screen: a hidden one does not take native full screen well. Does nothing off the main thread.
 pub fn enter_full_screen(window: &Window) {
-    if MainThreadMarker::new().is_none() || is_full_screen(window) {
+    set_full_screen(window, true);
+}
+
+/// Enter (`on`) or leave full screen with the same native toggle as the View menu's item, and do nothing when the window is
+/// already as wanted. Does nothing off the main thread.
+pub fn set_full_screen(window: &Window, on: bool) {
+    if MainThreadMarker::new().is_none() || is_full_screen(window) == on {
         return;
     }
     if let Some(win) = ns_window(window) {

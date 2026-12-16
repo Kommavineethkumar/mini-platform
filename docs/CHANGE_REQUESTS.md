@@ -471,4 +471,20 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **From:** browser (branch `agent/tab-tools`).
 - **Why:** Chat can now rename, recolour and dissolve tab groups through `browser.tabs.group.v1` (`edit`, `dissolve`), and `browser.tabs.list.v1` and `browser.tabs.export.v1` carry project names. Row B3b in `docs/PARITY_PLAN.md` still says the action only groups by titles and hosts. Collapse and expand were left out on purpose: `Group.collapsed` has no reader yet.
 - **Needs:** Integrator: update the B3b status text in `docs/PARITY_PLAN.md`. Whoever publishes collapsed state (`group-header-menu`) needs an `sdk/types` change first.
+
+## fullscreen-C-DOCS — the `window fullscreen` row for the desktop contract
+
+- **From:** shell (branch `shell/keyboard-layouts-fullscreen`).
+- **Why:** the shell now asks the desktop to enter or leave full screen with `{type:"window", op:"fullscreen", value:true|false}` (`crates/mini-desktop/src/ipc.rs`, `WindowOp::FullScreen`). `value` must be a boolean; anything else is refused. The desktop acts only when the window is not already as asked, and refuses to enter while the window is hidden, minimized or the launcher strip. It then reports the real state through `__MINI_SHELL__.fullScreen(on)`, which is what the shell follows.
+- **Needs:** Integrator (`docs/CONTRACT.md`, the `window` ops table, after `float`): add the `fullscreen` row with the above.
+- **Status:** open
+
+## fullscreen-C-KEYS — F11 from app frames and native pages
+
+- **From:** shell (branch `shell/keyboard-layouts-fullscreen`).
+- **Why:** F11 toggles full screen on Windows and Linux only while the shell's own document has the keyboard (`ui/shell/src/frame/Frame.tsx`). While an app view or a web page has it, F11 does nothing, because the shell key table has no F11 and a focused page does not hand it over.
+- **Needs:**
+  - Integrator (`sdk/types/shellKeys.ts`, `sdk/js/src/shellKeys.ts`): add a bare `F11` to the keys an app frame forwards, with no modifier and Windows and Linux only.
+  - Desktop (`crates/mini-desktop/src/autostate.rs`, `PAGE_SHELL_KEYS`): add F11 to the keys a focused page hands to the shell, on Windows and Linux only.
+  - Shell: `receiveShellKey` then runs `toggleFullScreen`; no further shell change is expected.
 - **Status:** open
