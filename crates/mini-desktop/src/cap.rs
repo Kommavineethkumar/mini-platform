@@ -2,7 +2,7 @@
 //! command to the main thread (behind the [`MainThread`] trait, so the routing is testable without a window).
 
 use crate::automation::{Answer, AutoOp, CaptureArea, CookiePolicy, ImageFormat, RawEvent};
-use crate::ops::{Bounds, Op, Secret, Store};
+use crate::ops::{Bounds, Op, PdfOptions, Secret, Store};
 use crate::registry::{Entry, Registry};
 use mini_contract::{
     new_id, Actor, BoxFuture, CapCall, CapOutput, Capability, Context, ErrorCode, HostEnv, MiniError, MiniResult, SideEffect,
@@ -40,6 +40,9 @@ pub enum NativeCmd {
     /// `{mime, data, width, height, scale}`: base64 image of the page (no `data:` prefix). `area` is already
     /// resolved (never a ref): the viewport, the whole page, or a rectangle in viewport CSS pixels.
     Capture { id: String, area: CaptureArea, format: ImageFormat, quality: u8 },
+    /// Print the page (CR IDE3). `pdf: None` opens the system print dialog and replies `{}` once it is shown;
+    /// `Some` replies `{mime: "application/pdf", data}` (base64). Engines that cannot print answer `unsupported`.
+    Print { id: String, pdf: Option<PdfOptions> },
     /// Run `__miniAutomation.<func>(...args)` (assets/automation/page-agent.js) in the page's isolated world.
     /// Replies with the JSON text the agent returned (see [`crate::automation::unwrap_agent`]).
     Agent { id: String, func: String, args: Vec<Value> },
@@ -366,6 +369,7 @@ impl Core {
             }
             Op::List => Ok(json!({ "webviews": self.registry.list_json(&app) })),
             Op::Capture { id, area, format, quality } => self.capture(&id, area, format, quality).await,
+            Op::Print { id, pdf } => self.send(NativeCmd::Print { id, pdf }, self.timeouts.script).await,
             // An app types and clicks only as its view, under the generation seen now; agents and the person act on
             // whichever view shows the page (the trusted path).
             Op::Auto(AutoOp::Input(mut a)) => {
@@ -593,6 +597,7 @@ mod tests {
                     NativeCmd::Fill { id, .. } => format!("fill {id}"),
                     NativeCmd::Zoom { id, factor } => format!("zoom {id} {factor}"),
                     NativeCmd::Capture { id, .. } => format!("capture {id}"),
+                    NativeCmd::Print { id, pdf } => format!("print {id} {}", pdf.is_some()),
                     NativeCmd::Agent { id, func, .. } => format!("agent {id} {func}"),
                     NativeCmd::Frames { id } => format!("frames {id}"),
                     NativeCmd::NativeInput { id, events } => format!("native {id} {}", events.len()),
@@ -630,6 +635,8 @@ mod tests {
                     NativeCmd::Fill { .. } => Ok(json!({ "filled": true })),
                     NativeCmd::NativeInput { .. } => Ok(json!({ "trusted": true })),
                     NativeCmd::Capture { .. } => Ok(json!({ "mime": "image/png", "data": "iVBORw0KGgo=", "width": 2, "height": 2, "scale": 1.0 })),
+                    NativeCmd::Print { pdf: Some(_), .. } => Ok(json!({ "mime": "application/pdf", "data": "JVBERi0=" })),
+                    NativeCmd::Print { pdf: None, .. } => Ok(json!({})),
                     NativeCmd::CookiesExport { .. } => Ok(json!({ "cookies": [] })),
                     NativeCmd::SiteData { .. } => Ok(json!({ "entries": [] })),
                     NativeCmd::SetBlocked { hosts, .. } => Ok(json!({ "ok": true, "blocked": hosts.len() })),
@@ -741,7 +748,7 @@ mod tests {
         for op in ["navigate", "eval", "fillCredentials", "cookies.export", "cookies.import"] {
             assert_eq!(cap.op_side_effect(op), SideEffect::External, "{op}");
         }
-        for op in ["create", "setBounds", "show", "hide", "back", "forward", "reload", "stop", "close", "closeAll", "find", "zoom", "list", "capture", "snapshot", "frames", "console", "network", "inspect", "overlay"] {
+        for op in ["create", "setBounds", "show", "hide", "back", "forward", "reload", "stop", "close", "closeAll", "find", "zoom", "list", "capture", "print", "snapshot", "frames", "console", "network", "inspect", "overlay"] {
             assert_eq!(cap.op_side_effect(op), SideEffect::None, "{op}");
         }
         for op in ["input", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser"] {
@@ -786,6 +793,7 @@ mod tests {
             ("show", json!({"id": id})),
             ("zoom", json!({"id": id, "factor": 2})),
             ("capture", json!({"id": id})),
+            ("print", json!({"id": id, "toPdf": true})),
         ] {
             let e = run(&cap, app_call("b", op, args)).await.unwrap_err();
             assert_eq!(e.code, ErrorCode::Forbidden, "{op}");
@@ -1139,6 +1147,19 @@ mod tests {
         let v = run(&cap, app_call("a", "capture", json!({"id": id}))).await.unwrap();
         assert!(v["png"].as_str().unwrap().starts_with("iVBOR"));
         assert_eq!(mock.seen().last().unwrap(), &format!("capture {id}"));
+    }
+
+    #[tokio::test]
+    async fn print_opens_the_dialog_or_returns_a_pdf_of_the_owners_page() {
+        let (cap, mock, _) = setup();
+        let id = create(&cap, "a", "v").await;
+        let v = run(&cap, app_call("a", "print", json!({"id": id}))).await.unwrap();
+        assert_eq!(v, json!({}));
+        assert_eq!(mock.seen().last().unwrap(), &format!("print {id} false"));
+        let v = run(&cap, app_call("a", "print", json!({"id": id, "toPdf": true}))).await.unwrap();
+        assert_eq!(v["mime"], "application/pdf");
+        assert!(v["data"].as_str().unwrap().starts_with("JVBER"));
+        assert_eq!(mock.seen().last().unwrap(), &format!("print {id} true"));
     }
 
     #[tokio::test]

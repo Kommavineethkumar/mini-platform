@@ -7,6 +7,7 @@ import { useSession, type Session } from "../session";
 import { bare, fmtDate, inviteWhen, parseEmails, restoreRefusal } from "../util";
 import { mini, plainText, toPortalError } from "../host";
 import { OffboardSheet } from "./Offboarding";
+import { MemberPasswordResetDialog, canResetPasswords } from "./MemberPasswordReset";
 import { AccessReviews } from "./AccessReviews";
 import type { Invite, InviteCreated, Member } from "../types";
 import { inviteBatchJournal, type InviteBatch } from "../inviteBatchJournal";
@@ -47,6 +48,7 @@ export function Members() {
   const dq = useDebounced(q);
   const [inviting, setInviting] = useState(s.nav.params.invite === "1");
   const [offboard, setOffboard] = useState<Member | null>(null);
+  const [resetting, setResetting] = useState<Member | null>(null);
   const [busy, wrap] = useBusy();
 
   const [breadcrumbs, setBreadcrumbs] = useState<{ filter: string; cursors: string[] }>({ filter: "", cursors: [] });
@@ -155,6 +157,7 @@ export function Members() {
   // Offboard and Remove show on the row under the pointer or keyboard focus (always on touch and in narrow panes, portal.css).
   const actions = (m: Member) => m.userId === s.me.user.id ? null : (
     <span class="portal-rowacts">
+      {m.status === "active" && canResetPasswords(s.role, s.isOperator) && <Button size="sm" onClick={() => setResetting(m)}>Reset password</Button>}
       {m.status === "active" && <Button size="sm" onClick={() => setOffboard(m)}>Offboard</Button>}
       <IconButton icon="trash" label={`Remove ${m.name}`} onClick={async () => {
         if (!(await confirmMember(m, { title: `Remove ${memberLabel(m)} now?`, body: "They lose access straight away. For 30 days you can restore them from Removed people under More actions. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
@@ -282,6 +285,7 @@ export function Members() {
 
       {inviting && manage && <InviteDialog key={JSON.stringify([s.account, s.org.id, s.me.user.id])} onClose={() => setInviting(false)} onSent={() => { pickTab("invited"); void refresh(); }} />}
       {offboard && <OffboardSheet member={offboard} onClose={() => setOffboard(null)} onDone={refresh} />}
+      {resetting && <MemberPasswordResetDialog org={org} member={resetting} onClose={() => setResetting(null)} />}
     </Page>
   );
 }

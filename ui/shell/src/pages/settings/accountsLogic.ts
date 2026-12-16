@@ -116,6 +116,25 @@ export const DEMO_COMMAND = "mini portal --data ~/mini-demo-portal --listen 127.
 /** The sign-in form, filled in for the demo admin. The password is the one the terminal printed; it is never filled in. */
 export const demoConnectInitial = (): Partial<ConnectForm> => ({ mode: "signin", portal: DEMO_PORTAL_URL, email: DEMO_ADMIN_EMAIL, password: "" });
 
+/** The portal's new-password length rule (crates/mini-portal `hash_password`): 8 to 256 characters. */
+export const PASSWORD_MIN = 8;
+export const PASSWORD_MAX = 256;
+
+/** What is wrong with a change-password form before it is sent, per field; empty when it can be sent. */
+export function validatePasswordChange(f: { current: string; next: string; confirm: string }): Partial<Record<"current" | "next" | "confirm", string>> {
+  const errs: Partial<Record<"current" | "next" | "confirm", string>> = {};
+  if (!f.current) errs.current = "Enter your current password.";
+  if (f.next.length < PASSWORD_MIN) errs.next = `Use at least ${PASSWORD_MIN} characters.`;
+  else if (f.next.length > PASSWORD_MAX) errs.next = `Use at most ${PASSWORD_MAX} characters.`;
+  else if (f.current && f.next === f.current) errs.next = "Choose a password different from your current one.";
+  if (!errs.next && f.confirm !== f.next) errs.confirm = "The two new passwords do not match.";
+  return errs;
+}
+
+/** What the person reads after a change: other devices signed out, in plain words. */
+export const passwordChangedText = (revoked: number): string =>
+  revoked === 0 ? "Password changed." : `Password changed. Signed out ${revoked === 1 ? "1 other session" : `${revoked} other sessions`}.`;
+
 /** True when one of the accounts is already signed in to the demo portal (same origin, whatever was typed). */
 export const connectedToDemo = (accounts: readonly { portalUrl: string }[]): boolean =>
   accounts.some((a) => normalisePortalUrl(a.portalUrl) === DEMO_PORTAL_URL);

@@ -14,10 +14,22 @@ pub fn issue(tx: &mut dyn Tx, email: &str) -> MiniResult<String> {
     let email = service::normalize_email(email)?;
     let (user, hash) = tx.user_by_email(&email)?.ok_or_else(|| MiniError::not_found("No such local-password account."))?;
     if !hash.starts_with("$argon2") { return Err(MiniError::invalid("This account has no local password. Use the identity provider.")); }
-    let code = setup_code::generate();
-    tx.recovery_put(&user.id, &setup_code::hash_code(&code), now_ms() + TTL_MS)?;
+    let (code, _) = put_code(tx, &user.id, TTL_MS)?;
     service::audit(tx, None, None, "auth.recovery_issued", "user", &user.id, json!({"channel": "server_console"}))?;
     Ok(code)
+}
+
+/// How long an owner-issued code lasts. Longer than the console code because the owner has to
+/// hand it to the person by another channel.
+pub const OWNER_TTL_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// Store a fresh one-time code for `user_id` (replacing any earlier one) and return it with its expiry.
+/// Callers own the authorization check and the audit row.
+pub(crate) fn put_code(tx: &mut dyn Tx, user_id: &str, ttl_ms: i64) -> MiniResult<(String, i64)> {
+    let code = setup_code::generate();
+    let expires_at = now_ms() + ttl_ms;
+    tx.recovery_put(user_id, &setup_code::hash_code(&code), expires_at)?;
+    Ok((code, expires_at))
 }
 
 /// Atomic under the store's write transaction: code consumption, password change, session revocation and audit.

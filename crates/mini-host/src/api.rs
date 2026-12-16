@@ -72,6 +72,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/accounts", get(list_accounts).post(connect_account))
         .route("/accounts/{id}", delete(delete_account))
         .route("/accounts/{id}/refresh", post(refresh_account))
+        .route("/accounts/{id}/password", post(change_account_password))
         .route("/portal/{account}/{*path}", any(portal_proxy))
         .route("/collab/{scope_kind}/{scope_id}/{room}", get(collab_room).delete(collab_room))
         .route("/collab/{scope_kind}/{scope_id}/{room}/{action}", post(collab_action).get(collab_action))
@@ -516,6 +517,20 @@ async fn refresh_account(State(s): State<S>, c: Caller, Path(id): Path<String>) 
     c.need_shell()?;
     portal::refresh_me(&s, &id).await?;
     ok(portal::account_tree(&portal::account(&s, &id)?))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ChangePasswordBody {
+    current_password: String,
+    new_password: String,
+}
+
+/// `POST /api/v1/accounts/{id}/password`: the person changes their portal password from Settings. A remote session
+/// is refused at the gateway (only refresh may write to an account there), so this is the person at this machine.
+async fn change_account_password(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<ChangePasswordBody>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(portal::change_password(&s, &id, &b.current_password, &b.new_password).await?)
 }
 
 async fn delete_account(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {

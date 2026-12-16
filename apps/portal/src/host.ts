@@ -95,18 +95,27 @@ export const isForbidden = (e: unknown) => toPortalError(e).code === "forbidden"
 
 // ---------------------------------------------------------------- direct host calls
 
+/** A too-large upload (413) is the person's file, not a fault in Mini; the SDK has no code of its own for it. */
+const withUploadLimit = (e: unknown): unknown =>
+  e instanceof MiniApiError && e.status === 413 && e.code === "internal" ? new MiniApiError("invalid_input", e.message, 413, e.detail) : e;
+
+/**
+ * Call the host with the app token. Through `mini.request` whenever the SDK talks to the same host (a `FormData` body goes
+ * as multipart there too); the direct `fetch` is only for a Portal pointed at another host than the SDK's.
+ */
 async function hostRequest<T>(method: string, path: string, body?: unknown): Promise<T> {
   if (!init) throw new PortalError("not_ready", "Portal is still starting.");
   if (typeof mini.request === "function" && mini.hostUrl === init.hostUrl) {
     try { return await mini.request<T>(method, path, body); }
-    catch (e) { throw toPortalError(e); }
+    catch (e) { throw toPortalError(withUploadLimit(e)); }
   }
+  const form = typeof FormData !== "undefined" && body instanceof FormData;
   let r: Response;
   try {
     r = await fetch(`${init.hostUrl}${path}`, {
       method,
-      headers: { Authorization: `Bearer ${init.token}`, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: { Authorization: `Bearer ${init.token}`, ...(body !== undefined && !form ? { "Content-Type": "application/json" } : {}) },
+      body: body === undefined ? undefined : form ? (body as FormData) : JSON.stringify(body),
     });
   } catch {
     throw new PortalError("network_error", "Could not reach Mini on this computer.");
@@ -116,7 +125,8 @@ async function hostRequest<T>(method: string, path: string, body?: unknown): Pro
   if (text) { try { data = JSON.parse(text); } catch { data = text; } }
   if (!r.ok) {
     const err = data && typeof data === "object" ? data.error : null;
-    throw toPortalError(new MiniApiError(err?.code ?? (r.status === 403 ? "forbidden" : r.status === 404 ? "not_found" : "internal"), String(err?.message ?? r.statusText), r.status));
+    const code = err?.code ?? (r.status === 403 ? "forbidden" : r.status === 404 ? "not_found" : r.status === 413 ? "invalid_input" : "internal");
+    throw toPortalError(new MiniApiError(code, String(err?.message ?? r.statusText), r.status));
   }
   return data as T;
 }
@@ -131,24 +141,10 @@ export const publishPackage = (body: { path: string; account: string; scope: { k
 
 /** Upload a .minipkg picked in the browser through the host's portal proxy (portal `POST /packages`, multipart). */
 export async function uploadPackage(account: string, file: File, o: { scopeKind: string; scopeId?: string; availability?: string }): Promise<PublishResult> {
-  if (!init) throw new PortalError("not_ready", "Portal is still starting.");
   const form = new FormData();
   form.append("scopeKind", o.scopeKind);
   if (o.scopeId) form.append("scopeId", o.scopeId);
   if (o.availability) form.append("availability", o.availability);
   form.append("file", file, file.name);
-  let r: Response;
-  try {
-    r = await fetch(`${init.hostUrl}/api/v1/portal/${encodeURIComponent(account)}/packages`, { method: "POST", headers: { Authorization: `Bearer ${init.token}` }, body: form });
-  } catch {
-    throw new PortalError("network_error", "Could not reach Mini on this computer.");
-  }
-  const text = await r.text();
-  let data: any = null;
-  if (text) { try { data = JSON.parse(text); } catch { data = text; } }
-  if (!r.ok) {
-    const err = data && typeof data === "object" ? data.error : null;
-    throw toPortalError(new MiniApiError(err?.code ?? (r.status === 403 ? "forbidden" : r.status === 413 ? "invalid_input" : "internal"), String(err?.message ?? r.statusText), r.status));
-  }
-  return data as PublishResult;
+  return hostRequest<PublishResult>("POST", `/api/v1/portal/${encodeURIComponent(account)}/packages`, form);
 }

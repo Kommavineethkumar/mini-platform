@@ -26,6 +26,7 @@ pub use widgets::{normalize_widget_style, RunStats, WidgetClaim, WidgetDetail, W
 pub mod redaction; // AK9: presentation levels, the one redaction function for widget output
 pub mod topbar; // AK17: the `topbar` block, fixed top-bar actions
 pub mod topbar_activities; // AK18: proactive top-bar activities, triggers, limits, DND, presentation
+pub mod language_pack; // CR IDE4: the `pack.languagePack` block of language packs
 pub mod background; // AK11: the `background` block, triggers and budgets of services and background work
 pub use background::{BackgroundBlock, BackgroundTrigger};
 pub mod events_allowlist; // AK11/AK18: the one registry of host events third-party code may subscribe to

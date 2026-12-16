@@ -427,6 +427,13 @@ pub fn router(state: PortalState) -> Router {
         .route("/auth/recover", post(recover).route_layer(middleware::from_fn_with_state(
             state.clone(), recovery_rate_limit,
         )))
+        .route(
+            "/auth/password",
+            post(change_password).route_layer(middleware::from_fn_with_state(
+                (state.clone(), Class::Login),
+                rate_limit,
+            )),
+        )
         .route("/auth/logout", post(logout))
         .route("/me", get(me))
         .route("/me/devices", get(me_devices))
@@ -442,6 +449,7 @@ pub fn router(state: PortalState) -> Router {
         )
         .route("/orgs/{org}/members/{user}/offboard", post(offboard_member))
         .route("/orgs/{org}/members/{user}/restore", post(restore_member))
+        .route("/orgs/{org}/members/{user}/password-reset", post(member_password_reset))
         .route("/orgs/{org}/invites", get(list_invites).post(create_invite))
         .route("/orgs/{org}/invites/operations/{operation}", get(get_invite_operation))
         .route("/orgs/{org}/invites/{id}/replacement", get(get_invite_replacement).post(replace_invite))
@@ -1339,6 +1347,54 @@ async fn verify_password_route(
     }
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ChangePasswordIn {
+    current_password: String,
+    new_password: String,
+}
+
+/// `POST /auth/password`: change the signed-in account's password. The current password is checked
+/// against the same per-account failure budget as `login`; other sessions are signed out.
+async fn change_password(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    JsonIn(b): JsonIn<ChangePasswordIn>,
+) -> Response {
+    let account = c.user.email.trim().to_ascii_lowercase();
+    if let Err(limited) = s.inner.limiter.login_allowed(&account) {
+        return limited.into_response();
+    }
+    let email = account.clone();
+    let found = match s.store.read(move |tx| tx.user_by_email(&email)).await {
+        Ok(f) => f,
+        Err(e) => return ApiError(e).into_response(),
+    };
+    let Some((_, current)) = found else {
+        return ApiError(MiniError::new(ErrorCode::Unauthenticated, "Sign in to continue.")).into_response();
+    };
+    match verify_password(b.current_password, current).await {
+        Ok(true) => s.inner.limiter.login_succeeded(&account),
+        Ok(false) => {
+            s.inner.limiter.login_failed(&account);
+            return ApiError(MiniError::new(
+                ErrorCode::Unauthenticated,
+                "Your current password is incorrect.",
+            ))
+            .into_response();
+        }
+        Err(e) => return ApiError(e).into_response(),
+    }
+    let hash = match hash_password(b.new_password).await {
+        Ok(h) => h,
+        Err(e) => return ApiError(e).into_response(),
+    };
+    match s.store.write(move |tx| service::change_password(tx, &c, &hash)).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => ApiError(e).into_response(),
+    }
+}
+
 async fn logout(State(s): State<PortalState>, AuthAllowPending(c): AuthAllowPending) -> ApiResult {
     let v = s.store.write(move |tx| service::logout(tx, &c)).await?;
     Ok(Json(v))
@@ -1474,6 +1530,14 @@ async fn restore_member(
     Path((org, user)): Path<(String, String)>,
 ) -> ApiResult {
     write!(s, c, |tx, u| orgs::restore_member(tx, u, &org, &user))
+}
+
+async fn member_password_reset(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, user)): Path<(String, String)>,
+) -> ApiResult {
+    write!(s, c, |tx, u| orgs::issue_member_password_reset(tx, u, &org, &user))
 }
 
 async fn delete_member(
