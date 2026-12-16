@@ -27,7 +27,7 @@ import { SideChat } from "./SideChat";
 import { imageSrc } from "./images";
 import { lazyModule } from "./lazy";
 import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
-import { TURN_RAIL_MAX, TURN_RAIL_PANE_MIN, TurnRail } from "./TurnRail";
+import { TURN_RAIL_MAX, TURN_RAIL_PANE_MIN, TurnRail, longEnoughForRail } from "./TurnRail";
 import { pinChat, useThreadPlace } from "./chatPlace";
 import { CheckpointPicker } from "./Checkpoints";
 import { ReplayButton, ReplayUndoToast } from "./Replay";
@@ -499,14 +499,19 @@ const CHAT_FILTERS: [ChatFilter, string][] = [["all", "All"], ["bots", "Bots"], 
 /** Is a chat stopped on the person: an approval or a question it cannot go on without? */
 const needsYou = (x: ConversationSummary) => x.lastStatus === "waiting" && !x.archived;
 
-/** How many chats want the person: those waiting on them, and those that finished unseen (the open chat aside). */
-export function attention(s: Pick<UiState, "convs" | "conv">): { needs: number; unread: number } {
+/**
+ * How many chats want the person: those waiting on them, and those that finished unseen (the open chat is never unseen).
+ * The chat list's "Needs you" chip counts every chat it lists, the open one too; with `openChat: false` the open chat is
+ * left out of the waiting count as well, for a count shown beside the chat itself, whose own approval card already asks.
+ */
+export function attention(s: Pick<UiState, "convs" | "conv">, { openChat = true }: { openChat?: boolean } = {}): { needs: number; unread: number } {
   let needs = 0;
   let unread = 0;
   for (const x of s.convs) {
     if (x.archived) continue;
-    if (needsYou(x)) needs++;
-    else if (x.unread && s.conv?.id !== x.id) unread++;
+    if (needsYou(x)) {
+      if (openChat || s.conv?.id !== x.id) needs++;
+    } else if (x.unread && s.conv?.id !== x.id) unread++;
   }
   return { needs, unread };
 }
@@ -810,7 +815,9 @@ export function Chat({ c }: { c: Controller }) {
   const [asideOpen, setAsideOpen] = useState(false);
   const closeAside = useCallback(() => setAsideOpen(false), []);
   const closeLook = useCallback(() => setLookOpen(false), []);
-  const waiting = attention(s);
+  // The header's count is about the other chats: the open one shows its own approval card.
+  const waiting = attention(s, { openChat: false });
+  const waitingWords = [waiting.needs > 0 && `${waiting.needs} waiting on you`, waiting.unread > 0 && `${waiting.unread} unread`].filter(Boolean).join(", ");
   // The backdrop is a choice (settings `lookBackdrop`): the artwork, or the plain ground.
   const art = useLook().backdrop === "forest";
   // In Mini's shell the sidebar already lists the chats and the top band names the view: the list here starts closed.
@@ -963,6 +970,7 @@ export function Chat({ c }: { c: Controller }) {
     { icon: "kanban", label: "Bot work", on: page === "work", extra: true, onPick: () => togglePage("work") },
     ...(page === "chat" && conv && checkpoints ? [{ icon: "flag", label: "Checkpoints", on: !!s.checkpointsOpen, extra: true, onPick: () => c.toggleCheckpoints() }] : []),
     ...(currentRun ? [{ icon: "history", label: "Open run inspector", extra: true, onPick: () => openRun(c, currentRun.id) }] : []),
+    ...(typeof c.toggleFollowRemote === "function" ? [{ icon: "sync", label: "Switch to chats started from another device", on: s.followRemote !== false, extra: true, onPick: () => c.toggleFollowRemote() }] : []),
     { icon: "gear", label: "Appearance", on: lookOpen, extra: true, onPick: () => setLookOpen((v) => !v) },
   ];
 
@@ -979,7 +987,7 @@ export function Chat({ c }: { c: Controller }) {
           <span class="ag-list-toggle">
             <IconButton icon="sidebar" label={listOpen ? "Hide chats" : "Show chats"} expanded={listOpen} color={onArt} onClick={() => setShowList(!listOpen)} />
             {!listOpen && waiting.needs + waiting.unread > 0 && (
-              <span class={`ag-attn${waiting.needs ? " needs" : ""}`} role="status" aria-label={[waiting.needs && `${waiting.needs} waiting on you`, waiting.unread && `${waiting.unread} unread`].filter(Boolean).join(", ")}>{waiting.needs + waiting.unread}</span>
+              <span class={`ag-attn${waiting.needs ? " needs" : ""}`} role="status" aria-label={waitingWords} title={waitingWords}>{waiting.needs + waiting.unread}</span>
             )}
           </span>
           {!hosted && (
@@ -989,7 +997,8 @@ export function Chat({ c }: { c: Controller }) {
               <span class="title">{title}</span>
             </>
           )}
-          {page === "chat" && pillStatus && pillStatus !== "done" && <StatusPill status={pillStatus} />}
+          {/* Done and stopped say nothing new: the thread's own card and footer already do. */}
+          {page === "chat" && pillStatus && pillStatus !== "done" && pillStatus !== "stopped" && <StatusPill status={pillStatus} />}
           {page === "chat" && (imode !== "act" || activeBranch || conv?.forkOf || conv?.worktree) && (
             <span class="ag-topbar-badges">
               {imode !== "act" && <Pill kind="agent" icon={IMODE_INFO[imode].icon}>{IMODE_INFO[imode].label} mode</Pill>}
@@ -1003,14 +1012,6 @@ export function Chat({ c }: { c: Controller }) {
             </span>
           )}
           <span style={{ flex: 1 }} />
-          {typeof c.toggleFollowRemote === "function" && (
-            <Button size="sm" kind="ghost" class={`ag-follow${s.followRemote !== false ? " on" : ""}`} icon={s.followRemote !== false ? "sync" : "pin"}
-              pressed={s.followRemote !== false}
-              title={s.followRemote !== false ? "Following: a prompt from Remote opens its chat here. Click to stay on this chat" : "Not following: prompts from Remote stay in their own chats. Click to follow them"}
-              onClick={() => c.toggleFollowRemote()}>
-              <span class="ag-follow-word">{s.followRemote !== false ? "Following" : "Follow"}</span>
-            </Button>
-          )}
           {/* Narrow, Stop is a square button like the rest (its name is still "Stop"), so the bar holds one row. */}
           {page === "chat" && s.session.running && (compact
             ? <IconButton icon="stop" label="Stop" color={onArt} onClick={() => c.stop()} />
@@ -1023,8 +1024,8 @@ export function Chat({ c }: { c: Controller }) {
                 {s.foreignStop === foreign.runId ? "Stopping…" : "Stop"}
               </Button>
             ))}
-          {v2 && <IconButton icon="search" label="Command palette" shortcut="Mod+K" haspopup="dialog" expanded={!!s.paletteOpen} color={onArt} onClick={() => c.togglePalette()} />}
-          {v2 && <IconButton icon="info" label="Inspector" active={!!s.inspectorOpen} pressed={!!s.inspectorOpen} color={onArt} onClick={() => c.toggleInspector()} />}
+          {v2 && <IconButton icon="search" label="Search" shortcut="Mod+K" haspopup="dialog" expanded={!!s.paletteOpen} color={onArt} onClick={() => c.togglePalette()} />}
+          {v2 && <IconButton icon="info" label="Details" active={!!s.inspectorOpen} pressed={!!s.inspectorOpen} color={onArt} onClick={() => c.toggleInspector()} />}
           <HeaderMore items={moreItems} color={onArt} attention={moreAttention} />
           {!hero && <IconButton icon="edit" label="New chat" shortcut="Mod+Shift+O" color={onArt} onClick={() => { c.newChat(); setPage("chat"); }} />}
         </header>
@@ -1044,7 +1045,7 @@ export function Chat({ c }: { c: Controller }) {
           safe={s.session.text ? <>Your message is kept: “{s.session.text}”</> : "Nothing more runs until you send again."}
           todo="Check the run before resending." attrs={{ "data-mini-region": "session-error", "data-mini-region-label": "Run error" }} />}
         <div class="ag-thread-pane">
-        {conv && page === "chat" && railRoom && paneRoom && <TurnRail key={conv.id} items={conv.items} />}
+        {conv && page === "chat" && railRoom && paneRoom && longEnoughForRail(conv.items) && <TurnRail key={conv.id} items={conv.items} />}
         <div class="ag-scroll mini-scroll-fade-top" ref={attachScroll} data-mini-region="thread" data-mini-region-label="Conversation">
           {!s.ready ? (
             <div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /><Skeleton width="40%" /></div>

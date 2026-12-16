@@ -36,7 +36,7 @@ export function keyLabel(keys: string, mac = isMac()): string {
 export const SHORTCUTS: readonly { keys: string; label: string; group: string }[] = [
   { keys: "mod+k", label: "Open the command palette", group: "Workspace" },
   { keys: "mod+/", label: "Show keyboard shortcuts", group: "Workspace" },
-  { keys: "mod+i", label: "Show or hide the inspector", group: "Workspace" },
+  { keys: "mod+i", label: "Show or hide details", group: "Workspace" },
   { keys: "mod+shift+b", label: "Open Bot Studio", group: "Workspace" },
   { keys: "mod+shift+m", label: "Open memory", group: "Workspace" },
   { keys: "mod+shift+y", label: "Cycle Act, Plan and Review", group: "Workspace" },
@@ -97,7 +97,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     run: () => openView(c, { view: "nightcrew", slot: "full-page" }) });
   out.push({ id: "memory", label: "Open memory", group: "Workspace", icon: "note", keys: "mod+shift+m", run: () => c.openMemory() });
   out.push({ id: "memory.notes", label: "Show memory in Notes", group: "Workspace", icon: "note", words: "kept shelf notes memory", run: () => c.openMemoryInNotes() });
-  out.push({ id: "inspector", label: s.inspectorOpen ? "Hide the inspector" : "Show the inspector", group: "Workspace", icon: "sidebar", keys: "mod+i", words: "run plan files context", run: () => c.toggleInspector() });
+  out.push({ id: "inspector", label: s.inspectorOpen ? "Hide details" : "Show details", group: "Workspace", icon: "sidebar", keys: "mod+i", words: "inspector run plan files context", run: () => c.toggleInspector() });
   out.push({ id: "inspector.changes", label: "Show the changes", group: "Workspace", icon: "branch", keys: "mod+shift+d", words: "git diff status stage commit files", run: () => c.toggleInspector(true, "files") });
   out.push({ id: "inspector.timeline", label: "Show this chat's timeline", group: "Workspace", icon: "clock", keys: "mod+shift+l", words: "history events approvals", run: () => c.toggleInspector(true, "timeline") });
   if (c.mini.git) out.push({ id: "chat.worktree", label: "New worktree thread…", group: "Chats", icon: "branch", keys: "mod+shift+w", words: "git branch isolated parallel", run: () => c.set({ worktreeDialog: true }) });
@@ -106,6 +106,9 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   if (waitingRequest) out.push({ id: "run.review", label: "Review the request the run is waiting on", group: "Run", icon: "shield", keys: "mod+shift+enter", words: "approve allow permission",
     run: () => { if (sameChat() && c.waitingRequest()?.request === waitingRequest) c.reviewWaitingRequest(); } });
   out.push({ id: "inspector.context", label: "Inspect context, pins and rules", group: "Workspace", icon: "layers", words: "tokens breakdown permission", run: () => c.toggleInspector(true, "context") });
+  if (typeof c.toggleFollowRemote === "function") {
+    out.push({ id: "remote.follow", label: s.followRemote !== false ? "Stop following chats started from another device" : "Follow chats started from another device", group: "Workspace", icon: "sync", words: "switch remote prompt phone another device open here", run: () => c.toggleFollowRemote() });
+  }
   out.push({ id: "shortcuts", label: "Keyboard shortcuts", group: "Workspace", icon: "keyboard", keys: "mod+/", run: () => c.toggleShortcuts(true) });
   for (const m of INTERACTION_MODES) {
     out.push({ id: `imode.${m}`, label: `Switch to ${IMODE_LABEL[m]}`, group: "Mode", icon: IMODE_ICON[m], sub: s.interactionMode === m ? "Current" : undefined, words: "interaction mode", run: () => c.setInteractionMode(m) });

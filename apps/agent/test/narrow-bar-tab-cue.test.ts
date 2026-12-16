@@ -15,12 +15,10 @@ const rule = (selector: string, from = "") => {
 
 describe("the header bar in a phone-width pane", () => {
   const narrow = "@container ag-workspace (max-width: 400px)";
-  it("fits one row at 360px: the buttons touch, Following is a square icon button, the sides are narrower", () => {
-    // List toggle + Following + eleven 26px icon buttons = 338px; with 8px sides that is 354px of the 360.
+  it("fits one row at 360px: the buttons touch and the sides are narrower", () => {
+    // List toggle + eleven 26px icon buttons = 312px; with 8px sides that is 328px of the 360.
     expect(rule(".ag-topbar", narrow)).toContain("gap: 0");
     expect(rule(".ag-topbar", narrow)).toContain("padding-inline: var(--sp-2)");
-    expect(rule(".ag-topbar .ag-follow", narrow)).toContain("width: var(--icon-hit)");
-    expect(rule(".ag-topbar .ag-follow", narrow)).toContain("padding-inline: 0");
   });
 
   it("hides no button and leaves the wide bar as it was", () => {

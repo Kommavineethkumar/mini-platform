@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { botLook } from "@mini/kit";
 import { Chat } from "../src/ui/Chat";
+import { TURN_RAIL_SHOWS_AT } from "../src/ui/TurnRail";
 import { Composer, ensembleText } from "../src/ui/parts";
 import { Controller, REMOTE_PROMPT_EVENT, STREAM_NOTIFY_MS } from "../src/ui/controller";
 import { templateChoices } from "../src/ui/bots/draft";
@@ -550,7 +551,7 @@ describe("zero idle work", () => {
     expect(c.livePoll().polling).toBe(false);
   });
 
-  it("not following (the top bar toggle, or Remote's own), a Remote prompt updates the list but keeps the open chat", async () => {
+  it("not following (the row of the More menu, or Remote's own), a Remote prompt updates the list but keeps the open chat", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
     const s = stub();
     const c = new Controller(s.mini as never, init);
@@ -721,15 +722,14 @@ describe("Long chats", () => {
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
   });
 
-  it("hides the turn rail while the thread pane is narrower than its gutter needs, and shows it again when it widens", async () => {
+  it("draws the turn rail only from six messages up, hides it while the thread pane is narrower than its gutter needs, and shows it again when it widens", async () => {
     const { c } = await setup();
     await act(async () => { await c.newChat(); });
-    const items = [
-      { kind: "user" as const, id: "u1", text: "One", at: 1 },
-      { kind: "note" as const, id: "a1", text: "Reply", at: 1 },
-      { kind: "user" as const, id: "u2", text: "Two", at: 2 },
-      { kind: "note" as const, id: "a2", text: "Reply", at: 2 },
-    ];
+    // The rail needs a chat long enough to want a map: six messages.
+    const items = Array.from({ length: TURN_RAIL_SHOWS_AT }, (_, i) => [
+      { kind: "user" as const, id: `u${i + 1}`, text: `Question ${i + 1}`, at: i + 1 },
+      { kind: "note" as const, id: `a${i + 1}`, text: "Reply", at: i + 1 },
+    ]).flat();
     let paneWidth = 800;
     const observers: Array<() => void> = [];
     const widthDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
@@ -747,6 +747,11 @@ describe("Long chats", () => {
       Object.defineProperty(root.querySelector(".ag-scroll"), "clientHeight", { configurable: true, value: 600 });
       paneWidth = 900;
       await act(() => { for (const cb of observers) cb(); });
+      expect(root.querySelector(".ag-turnrail")).not.toBeNull();
+      // One message short of a chat that wants a map: room is not enough.
+      await act(() => { c.set({ conv: { ...c.state.conv, items: items.slice(0, -2) } as Conv }); });
+      expect(root.querySelector(".ag-turnrail")).toBeNull();
+      await act(() => { c.set({ conv: { ...c.state.conv, items } as Conv }); });
       expect(root.querySelector(".ag-turnrail")).not.toBeNull();
       paneWidth = 700;
       await act(() => { for (const cb of observers) cb(); });
