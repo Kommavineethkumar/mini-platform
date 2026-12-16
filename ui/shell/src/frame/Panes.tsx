@@ -80,7 +80,8 @@ import { entries as sidebarRows } from "../state/sidebar";
 import { paneAsking } from "../state/askPulse";
 import { paneEnvironment } from "../state/environments";
 import "./magnet.css";
-import { arrivePane, attachPane, measurePanes, reseatPanes, settlePane, shiftPanes, type PaneBox } from "./paneSettle";
+import { arrivePane, attachPane, measurePanes, reseatPanes, settlePane, shiftPanes, swipeInPane, type PaneBox } from "./paneSettle";
+import { stepDir } from "../state/stepMotion";
 import "./tabDrop.css";
 
 export { PaneBandActions, ViewActions } from "./ViewActions";
@@ -357,6 +358,9 @@ export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver, ed
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || slideOver || settleInfo?.id === item.id || lastAttached.peek() === item.id || lastAbsorbed.peek()?.ids.includes(item.id)) return;
+    // Brought on screen by a swipe or an arrow step (state/stepMotion.ts): it comes in from the side the step came from.
+    const dir = stepDir();
+    if (dir && swipeInPane(el, dir)) return;
     arrivePane(el);
   }, []);
   // A pane a sidebar drop just placed comes in from its neighbour's side (magnet.css flashes the seam they now share).
