@@ -179,7 +179,7 @@ An app may offer an interface to other apps (`provides`) or use one (`consumes`)
 | `external` | sends data out or acts on a site/service | asks |
 | `destructive` | deletes, overwrites, spends, pushes | asks; org policy may route to admins |
 
-People acting through the UI are not asked for their own actions on their own apps.
+People acting through the UI are not asked for their own actions on their own apps. The same holds for an app calling its own action with its own token, `destructive` included and in normal mode as in `--dev`: the column above is for agents, and an app is asked only when a person's rule for `any` caller says so or the call carries `stain` (HOST_API.md, `POST /api/v1/actions/invoke`). Another app's `destructive` action needs an `actions.invoke` grant that covers it (with an `actions` list, one that names it exactly) and is then decided the same way.
 
 ## 3. Capabilities
 

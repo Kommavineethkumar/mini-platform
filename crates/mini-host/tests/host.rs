@@ -1334,6 +1334,59 @@ async fn fixture_a_ac1_uninstall_stops_owned_work() {
     t.host.stop().await.unwrap();
 }
 
+/// CHANGE_REQUESTS SA4: in normal mode (not `serve --dev`), an app's own `destructive` action run with the app's own token
+/// (a person's click in its view) runs without a request. Another app reaches it only through an `actions.invoke` grant that
+/// names it, and then needs no request either; agents and external agents are asked; a person's `any` rule still decides.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_apps_own_destructive_action_needs_no_approval_in_normal_mode() {
+    let t = start(true).await;
+    let (_, status) = t.get("/api/v1/status", &t.shell).await;
+    assert_eq!(status["dev"], false, "this host runs in normal mode: {status}");
+    t.install(&notes_pkg(&t.pkgs), json!({ "kind": "user" }), &[]).await;
+    let (st, r) = t.post("/api/v1/apps/dev.test.notes/token", &t.shell, json!({ "view": "main", "instance": "i1" })).await;
+    assert_eq!(st, 200, "{r}");
+    let notes = r["token"].as_str().unwrap().to_string();
+    let pending = |t: &T| {
+        let shell = t.shell.clone();
+        let url = t.url("/api/v1/requests?status=pending");
+        async move { call("GET", url, Some(shell), None).await.1.as_array().cloned().unwrap_or_default() }
+    };
+
+    // The app's own destructive action, on the route `mini.invoke` uses: it runs as the app, and nobody is asked.
+    let (st, r) = t.post("/api/v1/actions/invoke", &notes, json!({ "action": "notes.purge.v1", "input": {} })).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "{r}");
+    assert_eq!(r["output"]["actor"]["kind"], "app", "{r}");
+    assert!(pending(&t).await.is_empty(), "no request for the app's own action");
+
+    // Another app: only with an actions.invoke grant that names the action (the install review is where the person decides).
+    let named = simple_pkg(&t.pkgs, "dev.test.named", json!([{ "id": "actions.invoke", "actions": ["notes.purge.v1"], "reason": "Clean up" }]));
+    t.install(&named, json!({ "kind": "user" }), &["actions.invoke"]).await;
+    let named = t.app_token("dev.test.named").await;
+    let (st, r) = t.post("/api/v1/actions/invoke", &named, json!({ "action": "notes.purge.v1", "input": {} })).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "{r}");
+    let plain = simple_pkg(&t.pkgs, "dev.test.plain", json!([]));
+    t.install(&plain, json!({ "kind": "user" }), &[]).await;
+    let plain = t.app_token("dev.test.plain").await;
+    let (st, r) = t.post("/api/v1/actions/invoke", &plain, json!({ "action": "notes.purge.v1", "input": {} })).await;
+    assert_eq!((st, r["error"]["code"].as_str()), (403, Some("capability_not_declared")), "{r}");
+    assert!(pending(&t).await.is_empty());
+
+    // An agent is asked for the same action, in any mode.
+    let ext = t.external_token("Claude Code").await;
+    for mode in ["ask", "full"] {
+        t.put("/api/v1/settings", &t.shell, json!({ "agent.mode": mode })).await;
+        let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.purge.v1", "input": {} })).await;
+        assert_eq!((st, r["status"].as_str()), (202, Some("pending")), "{mode}: {r}");
+    }
+
+    // A person's own rule for every caller still applies to the app's own call.
+    let (st, rule) = t.post("/api/v1/rules", &t.shell, json!({ "actorKind": "any", "actionPattern": "notes.purge.v1", "decision": "ask" })).await;
+    assert_eq!(st, 200, "{rule}");
+    let (st, r) = t.post("/api/v1/actions/invoke", &notes, json!({ "action": "notes.purge.v1", "input": {} })).await;
+    assert_eq!((st, r["status"].as_str()), (202, Some("pending")), "{r}");
+    t.host.stop().await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn actions_invoke_wait_lets_a_worker_wait_for_its_own_request() {
     let t = start(true).await;
