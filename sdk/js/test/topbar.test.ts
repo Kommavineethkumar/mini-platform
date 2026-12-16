@@ -105,9 +105,9 @@ describe("the first-party apps' default actions", () => {
   const read = (app: string) => JSON.parse(readFileSync(new URL(`../../../apps/${app}/manifest.json`, import.meta.url), "utf8"));
   const titles = (app: string) => topbarStripModel(read(app)).visible.map((a) => a.title);
 
-  it("Notes shows New note and Search; focusing Terminal swaps them for New tab and Clear", () => {
+  it("Notes shows New note and Search; focusing Terminal swaps them for Clear", () => {
     expect(titles("notes")).toEqual(["New note", "Search"]);
-    expect(titles("terminal")).toEqual(["New tab", "Clear"]);
+    expect(titles("terminal")).toEqual(["Clear"]);
     expect(titles("browser")).toEqual(["New tab", "Reader"]);
     expect(titles("agent")).toEqual(["New chat"]);
   });
