@@ -42,12 +42,12 @@ export function previewOf(path: string, text: string, size = new TextEncoder().e
       ...(limited ? { summary: `Showing the first ${MAX_TABLE_PREVIEW_ROWS} rows. More rows are in the file.` } : {}),
     };
   }
-  if (["md", "markdown"].includes(extension)) return { kind: "markdown", size, content: text, outline: text.split("\n").filter((line) => /^#{1,6}\s/.test(line)).map((line) => line.replace(/^#{1,6}\s*/, "")).slice(0, 80) };
+  if (["md", "markdown"].includes(extension)) return { kind: "markdown", size, content: text, outline: text.split(/\r?\n/).filter((line) => /^#{1,6}\s/.test(line)).map((line) => line.replace(/^#{1,6}\s*/, "")).slice(0, 80) };
   if (extension === "json" || extension === "jsonc") {
     try { const tree = JSON.parse(text); return { kind: "json", size, tree, content: JSON.stringify(tree, null, 2), source: text }; }
     catch { return { kind: "code", size, content: text, language: "JSON" }; }
   }
-  if (["html", "htm"].includes(extension)) return { kind: "html", size, source: text, content: text.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ").replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/\s+/g, " ").trim() };
+  if (["html", "htm"].includes(extension)) return { kind: "html", size, source: text, content: text.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ").replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/gi, " ").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&amp;/gi, "&").replace(/\s+/g, " ").trim() };
   return { kind: codeExt.has(extension) ? "code" : "text", size, content: text, ...(codeExt.has(extension) ? { language: extension.toUpperCase() } : {}) };
 }
 

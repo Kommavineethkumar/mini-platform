@@ -30,11 +30,16 @@ describe("format", () => {
     expect(expiresIn(40_000, 0)).toBe("expires in 40 s");
     expect(expiresIn(2 * 3_600_000, 0)).toBe("expires in 2 h");
     expect(expiresIn(0, 10)).toBe("expired");
+    expect(expiresIn(3_599_000, 0)).toBe("expires in 1 h");
+    expect(expiresIn(3_569_000, 0)).toBe("expires in 59 min");
   });
   it("formats sizes and words", () => {
     expect(bytes(512)).toBe("512 B");
     expect(bytes(3.2 * 1024 * 1024)).toBe("3.2 MB");
     expect(bytes(undefined)).toBe("Unknown");
+    expect(bytes(1024 * 1024 - 1)).toBe("1.0 MB");
+    expect(bytes(1024 ** 3 - 1)).toBe("1.0 GB");
+    expect(bytes(1023 * 1024)).toBe("1023 KB");
     expect(plural(1, "view")).toBe("1 view");
     expect(plural(3, "view")).toBe("3 views");
     expect(humanizeId("dev.mini.team-board")).toBe("Team board");

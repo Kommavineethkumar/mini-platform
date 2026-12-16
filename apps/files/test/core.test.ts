@@ -30,6 +30,14 @@ describe("safe previews", () => {
     expect(previewOf("blob.bin", "\0data")).toMatchObject({ kind: "binary" });
     expect(previewOf("large.txt", "oversize", 100, 10)).toMatchObject({ kind: "oversize" });
   });
+
+  it("decodes an HTML entity once, so an escaped entity stays text", () => {
+    expect(previewOf("page.html", "<p>Write &amp;lt; for a less-than sign</p>").content).toBe("Write &lt; for a less-than sign");
+  });
+
+  it("keeps a carriage return out of the outline of a Markdown file with Windows line ends", () => {
+    expect(previewOf("notes.md", "# Title\r\n\r\ntext\r\n## Part\r\n").outline).toEqual(["Title", "Part"]);
+  });
 });
 
 describe("checkpoint helpers", () => {
