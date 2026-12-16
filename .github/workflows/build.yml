@@ -28,6 +28,7 @@ env:
   CARGO_PROFILE_RELEASE_LTO: "off"
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "256"
   CARGO_PROFILE_RELEASE_DEBUG: "0"
+  MINI_PORTAL_TEST_FAST_KDF: "1"
 
 jobs:
   # Licence policy on every change: the generated notices must match the lock files, and every dependency (Rust and
@@ -145,6 +146,7 @@ jobs:
             apps/*/dist
             packages/.local
             node_modules/.cache/mini-build.json
+            .git/mini-build-cache/js-pkg-cache
           key: mini-js-build-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'sdk/**', 'ui/**', 'apps/**', 'assets/**', 'tools/build-js.mjs', 'tools/pack-apps.mjs') }}
           restore-keys: |
             mini-js-build-${{ runner.os }}-
@@ -310,6 +312,20 @@ jobs:
             exit 1
           fi
           "$CHROME" --version
+
+      - name: Restore incremental JS build cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ui/shell/dist
+            sdk/js/dist
+            apps/*/dist
+            packages/.local
+            node_modules/.cache/mini-build.json
+            .git/mini-build-cache/js-pkg-cache
+          key: mini-js-build-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'sdk/**', 'ui/**', 'apps/**', 'assets/**', 'tools/build-js.mjs', 'tools/pack-apps.mjs') }}
+          restore-keys: |
+            mini-js-build-${{ runner.os }}-
 
       - name: JavaScript dependencies
         run: pnpm install --frozen-lockfile --prefer-offline

@@ -2556,6 +2556,7 @@ name = "mini-contract"
 version = "0.1.1-beta.2"
 dependencies = [
  "futures-core",
+ "log",
  "semver",
  "serde",
  "serde_json",
