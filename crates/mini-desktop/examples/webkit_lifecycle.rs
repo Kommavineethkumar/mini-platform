@@ -59,7 +59,10 @@ fn main() -> anyhow::Result<()> {
         ensure!(wk.isHiddenOrHasHiddenAncestor(), "a hidden page was visible");
         view.set_visible(true)?;
         container.set_visible(true);
+        container.sync_layout(&wk);
         ensure!(!wk.isHiddenOrHasHiddenAncestor(), "show did not reach the webview");
+        ensure!(wk.frame().origin == NSPoint::new(0.0, 0.0) && wk.frame().size.width == resized.w && wk.frame().size.height == resized.h,
+            "revealing the page moved or resized the webview");
         container.set_visible(false);
         ensure!(wk.isHiddenOrHasHiddenAncestor(), "a hidden page was visible");
         drop(wk);
