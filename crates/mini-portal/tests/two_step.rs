@@ -193,6 +193,54 @@ fn wrong_codes_share_the_login_failure_budget() {
     assert_eq!(login(&p, Some(&code(&secret, 1))).0, 200, "the code that waited was not used up");
 }
 
+/// Guesses shaped like a recovery code are wrong codes like any other: they spend the same budget.
+#[test]
+fn wrong_recovery_codes_share_the_login_failure_budget() {
+    let p = start();
+    let (t, _) = p.register(EMAIL, "Ann", None);
+    let (secret, codes) = enrol(&p, &t);
+    p.portal.as_ref().unwrap().state().set_rate_limits(RateLimits {
+        login_failures: Bucket::new(2, Duration::from_secs(60)),
+        ..RateLimits::default()
+    });
+    assert_eq!(login(&p, Some("ABCD-EFGH-JKLM-NPQR")).1["error"]["detail"]["code"], "two_step_invalid");
+    assert_eq!(login(&p, Some("WXYZ-2345-6789-ABCD")).1["error"]["detail"]["code"], "two_step_invalid");
+    assert_eq!(login(&p, Some(&codes[0])).0, 429, "a real recovery code waits too");
+    assert_eq!(login(&p, Some(&code(&secret, 1))).0, 429);
+    p.portal.as_ref().unwrap().state().set_rate_limits(RateLimits::default());
+    assert_eq!(login(&p, Some(&codes[0])).0, 200, "the code that waited was not used up");
+    assert_eq!(status(&p, &t)["recoveryCodesLeft"], 9);
+}
+
+/// Sessions made with the password alone do not outlive the moment two-step sign-in goes on: confirming signs every
+/// other session of the account out, in the same write, and keeps the one that asked.
+#[test]
+fn turning_it_on_signs_the_other_sessions_out() {
+    let p = start();
+    let (t, _) = p.register(EMAIL, "Ann", None);
+    let elsewhere = token(login(&p, None));
+    let phone = p.ok(p.call("POST", "/auth/login", None, Some(json!({"email": EMAIL, "password": PASSWORD, "device": {"name": "Phone", "os": "ios", "miniVersion": "1.0.0"}}))));
+    let phone = phone["token"].as_str().unwrap().to_owned();
+    let (other, _) = p.register("bob@acme.test", "Bob", None);
+
+    let setup = p.ok(p.post("/me/two-step/setup", &t, json!({"password": PASSWORD})));
+    let secret = setup["secret"].as_str().unwrap().to_owned();
+    // Setting it up, and a wrong code, end nothing.
+    assert_eq!(p.post("/me/two-step/confirm", &t, json!({"code": code(&secret, 5)})).0, 403);
+    assert_eq!(p.get("/me", &elsewhere).0, 200);
+    assert_eq!(p.get("/me", &phone).0, 200);
+
+    let done = p.ok(p.post("/me/two-step/confirm", &t, json!({"code": code(&secret, 0)})));
+    assert_eq!(done["otherSessionsRevoked"], 2, "{done}");
+    assert_eq!(p.get("/me", &elsewhere).0, 401, "a session from before two-step sign-in is signed out");
+    assert_eq!(p.get("/me", &phone).0, 401, "and so is a device's");
+    assert_eq!(p.get("/me", &t).0, 200, "the session that turned it on stays");
+    assert_eq!(p.get("/me", &other).0, 200, "another person's session is not touched");
+    assert_eq!(audit(&p, "auth.two_step_on")[0].detail["otherSessionsRevoked"], 2);
+    // Signing in again elsewhere now takes the code.
+    assert_eq!(login(&p, None).1["error"]["detail"]["code"], "two_step_required");
+}
+
 #[test]
 fn turning_it_off_needs_the_password_and_a_code() {
     let p = start();

@@ -84,6 +84,7 @@ describe("turning two-step sign-in on", () => {
     expect(calls).toHaveBeenLastCalledWith("acct_a", "POST", "me/two-step/setup", { password: "correct horse" });
     expect(document.querySelector('[data-testid="two-step-key"]')?.textContent).toContain("GEZD GNBV GY3T QOJQ");
     expect(input("password")).toBeNull();
+    expect(document.body.textContent, "said before it happens").toContain("Turning it on signs you out on your other devices.");
 
     await fill("code", "12345");
     await click("Turn on");
@@ -94,6 +95,7 @@ describe("turning two-step sign-in on", () => {
     const shown = document.querySelector('[data-testid="recovery-codes"]')?.textContent ?? "";
     for (const c of CODES) expect(shown).toContain(c);
     expect(document.body.textContent).toContain("They are shown only now.");
+    expect(document.body.textContent, "and after").toContain("Two-step sign-in is on. Your other devices were signed out and have to sign in again.");
     expect(document.body.textContent).not.toContain("GEZD");
     await click("I saved them");
     expect(toast).toHaveBeenCalledWith("Two-step sign-in is on.");

@@ -25,7 +25,8 @@ type Stage =
   | { at: "turn-off" | "new-codes"; status: TwoStepStatus };
 
 /**
- * Two-step sign-in for one account. Off: the password, then the setup key and a first code, then the recovery codes,
+ * Two-step sign-in for one account. Off: the password, then the setup key and a first code (the portal signs the
+ * account's other sessions out as it turns on, and the form says so before and after), then the recovery codes,
  * shown once. On: how many recovery codes are left, new codes, or turn it off (the password and a code each time).
  * Nothing typed here is kept after the request, and the setup key and the recovery codes are in memory only while shown.
  */
@@ -119,14 +120,14 @@ export function TwoStepDialog({ acct, onClose, onDone }: { acct: AccountNode; on
       body = <>
         <div style={{ fontSize: "var(--fs-body)" }}>In your authenticator app, add an account and enter this setup key. Then type the 6-digit code the app shows.</div>
         <div data-testid="two-step-key"><Code copy>{groupKey(stage.secret)}</Code></div>
-        {codeField("Code from the app", "Two-step sign-in turns on when this code is right. Until then nothing changes.", true)}
+        {codeField("Code from the app", "Two-step sign-in turns on when this code is right. Until then nothing changes. Turning it on signs you out on your other devices.", true)}
         <div class="hint">This key is shown only now. Anyone who has it can make your codes, so do not keep it anywhere but the app.</div>
       </>;
       footer = <>{cancel}<BusyButton kind="primary" onClick={confirm} busy={busy} busyLabel="Turning on…">Turn on</BusyButton></>;
       break;
     case "codes":
       body = <>
-        <div role="status" style={{ fontSize: "var(--fs-body)" }}>{stage.fresh ? "These are your new recovery codes. The old ones no longer work." : "Two-step sign-in is on."} Save these recovery codes somewhere safe, such as a password manager or a printed page. Each one signs you in once if you lose your phone.</div>
+        <div role="status" style={{ fontSize: "var(--fs-body)" }}>{stage.fresh ? "These are your new recovery codes. The old ones no longer work." : "Two-step sign-in is on. Your other devices were signed out and have to sign in again."} Save these recovery codes somewhere safe, such as a password manager or a printed page. Each one signs you in once if you lose your phone.</div>
         <div data-testid="recovery-codes"><Code copy>{stage.codes.join("\n")}</Code></div>
         <div class="hint">They are shown only now. If you lose your phone and these codes, an owner of your organisation or the person who runs the portal can give you a one-time reset code.</div>
       </>;
