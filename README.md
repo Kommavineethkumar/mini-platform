@@ -135,6 +135,10 @@ scripts/build.sh --debug      # debug build -> target/debug/mini (used by the te
 
 On macOS no extra packages are needed, and you can double-click `Build Mini.command`. On Linux the window also needs `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libsoup-3.0-dev` and `libjavascriptcoregtk-4.1-dev`.
 
+On Windows, run `scripts\build.ps1` in PowerShell (`-Debug` and `-Headless` match the flags above), or double-click `Run Mini.cmd` to build, start the demo portal and open Mini.
+
+To make installers, run `scripts/package-macos.sh`, `scripts/package-linux.sh` or `scripts\package-windows.ps1` (`scripts/package-windows.sh` cross-builds from Linux or macOS). They write to `dist/`. How a release is made is in [docs/RELEASING.md](docs/RELEASING.md), and what is published and how to check it is in [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md).
+
 ## External agents
 
 Claude Code, Codex, Cursor or any other AI assistant that supports MCP can use the actions of the apps you have installed. Mini must be running.
