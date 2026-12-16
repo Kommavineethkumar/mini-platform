@@ -40,7 +40,7 @@ describe("Composer: Research and Ensemble in the Mode menu", () => {
     const picks = [...root.querySelectorAll<HTMLButtonElement>("button.pick")].map((b) => b.textContent ?? "");
     expect(picks.some((t) => t.includes("Research"))).toBe(false);
     expect(picks.some((t) => t.includes("Double-check"))).toBe(false);
-    expect(modeButton().getAttribute("aria-label")).toBe("Mode: Ask");
+    expect(modeButton().getAttribute("aria-label")).toBe("Mode: Act, Ask first");
   });
 
   it("toggles both from checkbox rows, keeps the menu open, and names them on the Mode button", async () => {
@@ -53,11 +53,11 @@ describe("Composer: Research and Ensemble in the Mode menu", () => {
     await act(() => { row("Research").click(); });
     await draw();
     expect(row("Research").getAttribute("aria-checked")).toBe("true");
-    expect(modeButton().getAttribute("aria-label")).toBe("Mode: Ask, Research on");
+    expect(modeButton().getAttribute("aria-label")).toBe("Mode: Act, Ask first, Research on");
     await act(() => { row("Double-check").click(); });
     await draw();
     expect(row("Double-check").getAttribute("aria-checked")).toBe("true");
-    expect(modeButton().getAttribute("aria-label")).toBe("Mode: Ask, Research on, Double-check on");
+    expect(modeButton().getAttribute("aria-label")).toBe("Mode: Act, Ask first, Research on, Double-check on");
     await act(() => { row("Research").click(); });
     expect(calls).toEqual(["research:true", "ensemble:true", "research:false"]);
   });

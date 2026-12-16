@@ -820,9 +820,6 @@ button.bot-working-open:hover { background: var(--wash); }
 .ag-checkpoint-list li { border-left: 2px solid var(--agent-line); border-radius: 0 var(--r-md) var(--r-md) 0; }
 
 /* ---------------------------------------------------------------- power composer and queue */
-.ag-imode-seg { display: inline-flex; padding: var(--sp-05); gap: var(--sp-05); border-radius: var(--c-seg-r, 9px); background: var(--c-seg-c, var(--fill2)); }
-.ag-imode-seg button { height: 24px; padding: 0 9px; border: 0; border-radius: var(--c-thumb-r, 7px); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); }
-.ag-imode-seg button[aria-pressed="true"], .ag-imode-seg button[aria-selected="true"], .ag-imode-seg button[aria-checked="true"] { background: var(--c-thumb-c, var(--raised)); color: var(--ink); box-shadow: var(--c-thumb-sh, var(--card-shadow)); }
 .ag-plus-menu, .ag-mention-menu { min-width: 200px; max-width: min(340px, calc(100vw - 24px)); max-height: 300px; overflow: auto; padding: var(--sp-1); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--raised)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); font-size: var(--fs-sm); }
 .ag-plus-menu button, .ag-mention-menu [role="option"], .ag-mention-menu button { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: 30px; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; color: var(--ink); font: inherit; text-align: left; }
 .ag-plus-menu button:hover, .ag-mention-menu [role="option"]:hover, .ag-mention-menu [aria-selected="true"], .ag-mention-menu button:hover { background: var(--sel); }
@@ -1026,7 +1023,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .bs-runs .bs-run-chip { margin-left: var(--sp-15); }
 
 /* focus rings: the kit's one ring colour, so a segmented control sits beside kit buttons without a second look */
-.ag-filter-bar button:focus-visible, .ag-turn-actions button:focus-visible, .ag-imode-seg button:focus-visible, .ag-plus-menu button:focus-visible, .ag-mention-menu button:focus-visible,
+.ag-filter-bar button:focus-visible, .ag-turn-actions button:focus-visible, .ag-plus-menu button:focus-visible, .ag-mention-menu button:focus-visible,
 .ag-queue-chip button:focus-visible, .ag-palette-item:focus-visible, .diff-more:focus-visible, .plan-risks-toggle:focus-visible, .steps-toggle:focus-visible,
 .bot-create-template:focus-visible, .bots-template:focus-visible, .bots-card-open:focus-visible, .bot-advanced-summary:focus-visible, .bs-bot:focus-visible, .bs-tpl:focus-visible, .bs-day:focus-visible, .bs-table-wrap:focus-visible, .bs-state-json:focus-visible, .diff-scroll:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .ag-palette-input:focus-visible { box-shadow: inset 0 -2px 0 var(--focus-ring); }
@@ -1084,7 +1081,7 @@ button.bot-working-open:hover { background: var(--wash); }
   .bs-bot { min-height: 44px; }
   .bs-tpl, .bs-day, .ag-palette-item, .ag-plus-menu button, .ag-mention-menu button, .ag-mention-menu [role="option"] { min-height: 40px; }
   .bs-trigger-card, .bs-handoff-row, .bs-dlq-row { min-height: 44px; }
-  .ag-filter-bar button, .ag-imode-seg button, .ag-turn-actions button { height: 36px; min-width: 36px; }
+  .ag-filter-bar button, .ag-turn-actions button { height: 36px; min-width: 36px; }
   .ag-queue-chip { height: 32px; }
   .ag-queue-chip button:not(.ag-queue-how):not(.btn) { width: 28px; height: 28px; }
   .ag-queue-chip .ag-queue-how { height: 26px; padding: 0 9px; }
@@ -1099,7 +1096,7 @@ button.bot-working-open:hover { background: var(--wash); }
   .bs-sidebar, .bs-card, .bs-stat, .bs-trigger-card, .bs-handoff-row, .bs-dlq-row, .bs-preview-card, .bs-circuit, .bs-badge, .bs-table-wrap,
   .ag-inspector, .ag-inspector-sheet, .ag-palette, .ag-plus-menu, .ag-mention-menu, .ag-queue-chip, .ag-fork-badge, .ag-ctx-bar,
   .diff-card, .plan-card, .review-card, .review-finding, .ag-wt-done, .term-view, .read-view, .subagent-card, .ask-part, .md-table-wrap { border: 1px solid CanvasText; box-shadow: none; }
-  .bs-bot[aria-current="true"], .bs-tpl[aria-pressed="true"], .bs-day[aria-pressed="true"], .ag-palette-item[aria-selected="true"], .ag-filter-bar button[aria-pressed="true"], .ag-imode-seg button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .bs-bot[aria-current="true"], .bs-tpl[aria-pressed="true"], .bs-day[aria-pressed="true"], .ag-palette-item[aria-selected="true"], .ag-filter-bar button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .bs-dot, .ag-status-dot { border: 1px solid CanvasText; }
   .diff-add { border-left: 3px solid Highlight; }
   .diff-del { border-left: 3px dashed CanvasText; }

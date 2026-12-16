@@ -104,26 +104,50 @@ const review = { summary: "One thing to fix.", verdict: "changes_requested" as c
 // ===========================================================================================================================
 
 describe("1 · Composer: Act / Plan / Review", () => {
-  it("switches the interaction mode with a click and with the arrow keys, and says so in the top bar", async () => {
+  it("switches the interaction mode from the one Mode menu, and says so in the top bar", async () => {
     const { c } = await setup();
     await show(c);
-    const seg = byLabel("Interaction mode", root)!;
-    const radios = () => [...seg.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
-    expect(radios().map((r) => r.textContent?.trim())).toEqual(["Act", "Plan", "Review"]);
-    expect(radios().map((r) => r.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
+    expect(byLabel("Interaction mode", root)).toBeNull();
+    const button = () => root.querySelector<HTMLButtonElement>('button[aria-label^="Mode:"]')!;
+    const menu = () => root.querySelector('[role="menu"][aria-label="Mode"]');
+    const radios = () => [...menu()!.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
+    const doing = () => radios().slice(0, 3);
+    expect(button().textContent?.trim()).toBe("Mode:Act");
     expect(root.querySelector(".ag-topbar-badges")).toBeNull();
-    await click(radios()[1]);
+    await click(button());
+    expect([...menu()!.querySelectorAll(".menu-head")].map((h) => h.textContent)).toEqual(["What it does", "How much it asks"]);
+    expect(doing().map((r) => r.querySelector(".l")?.textContent?.trim())).toEqual(["Act", "Plan", "Review"]);
+    expect(doing().map((r) => r.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
+    await click(doing()[1]);
     expect(c.state.interactionMode).toBe("plan");
-    expect(radios()[1]!.getAttribute("aria-checked")).toBe("true");
-    expect(radios().map((r) => r.tabIndex)).toEqual([-1, 0, -1]);
+    expect(menu()).toBeNull();
+    expect(button().textContent?.trim()).toBe("Mode:Plan");
     expect(root.querySelector(".ag-topbar-badges")!.textContent).toContain("Plan mode");
     expect(input().placeholder).toContain("plan");
-    await key(radios()[1]!, "ArrowRight");
+    await click(button());
+    expect(doing().map((r) => r.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
+    await click(doing()[2]);
     expect(c.state.interactionMode).toBe("review");
     expect(input().placeholder).toContain("review");
-    await key(radios()[2]!, "ArrowRight");
+    await click(button());
+    await click(doing()[0]);
     expect(c.state.interactionMode).toBe("act");
     expect(root.querySelector(".ag-topbar-badges")).toBeNull();
+  });
+
+  it("names how much it asks on the Mode button only when that is not the usual", async () => {
+    const { c } = await setup();
+    await show(c);
+    const button = () => root.querySelector<HTMLButtonElement>('button[aria-label^="Mode:"]')!;
+    expect(button().textContent?.trim()).toBe("Mode:Act");
+    expect(button().getAttribute("aria-label")).toBe("Mode: Act, Ask first");
+    await click(button());
+    const asks = [...root.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="Mode"] [role="menuitemradio"]')].slice(3);
+    expect(asks.map((r) => r.querySelector(".l")?.textContent?.trim())).toEqual(["Ask first", "Make changes in Mini", "Look only"]);
+    await click(asks[2]);
+    expect(c.state.mode).toBe("read");
+    expect(button().textContent?.trim()).toBe("Mode:Act · Look only");
+    expect(button().getAttribute("aria-label")).toBe("Mode: Act, Look only");
   });
 
   it("keeps the composer's existing controls and names every button", async () => {

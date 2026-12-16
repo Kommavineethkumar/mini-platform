@@ -15,6 +15,7 @@ import { bringable } from "../core/chatBring";
 import { dayLabel } from "../core/stream/days";
 import { UI_SLASH_COMMANDS, mentionAt, type AtMention, type MentionKind } from "../core/templates";
 import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate, type RunOwnerView } from "../core/types";
+import { readSettings } from "../core/settings";
 import { modelKey } from "../platform/common";
 import { TodoList, attIcon, kTokens, openModelSettings, openView, toast, toastError } from "./common";
 import { FILE_SEARCH_WAIT_MS, NO_FILE_FOUND, SLASH_FILTERS, attachedLine, fileSearchQuery, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, type FileMatch, type OpenTab, type SlashFilter } from "./composerAdd";
@@ -83,32 +84,54 @@ function Menu({ children, onClose, label, align = "left", width = 280, below }: 
   );
 }
 
-const MODE_INFO: Record<Mode, { label: string; sub: string; icon: string }> = {
-  ask: { label: "Ask", sub: "Asks before changing anything", icon: "hand" },
-  full: { label: "Full", sub: "Changes Mini data; asks for external and destructive", icon: "shield" },
-  read: { label: "Read", sub: "Only reads; never changes anything", icon: "eye" },
+/** How much the agent asks before it changes anything. The ids are the stored `Mode` values; the words are what a person reads. */
+const MODE_INFO: Record<Mode, { label: string; sub: string }> = {
+  ask: { label: "Ask first", sub: "Asks before changing anything" },
+  full: { label: "Make changes in Mini", sub: "Changes Mini data; asks for external and destructive" },
+  read: { label: "Look only", sub: "Only reads; never changes anything" },
 };
+
+/** The permission a message box starts with; the button names a permission only when it is another one. */
+const DEFAULT_PERMISSION: Mode = "ask";
 
 const RESEARCH_TITLE = "Research: read more sources, cite them, allow more steps";
 
+/** What a new conversation's message box asks in Act mode (the empty-thread hero): the question a first-time person answers. */
+export const HERO_ACT_PLACEHOLDER = "What should Mini do?";
+
+export const IMODE_INFO: Record<InteractionMode, { label: string; sub: string; icon: string; placeholder: string }> = {
+  act: { label: "Act", sub: "Carries out the request", icon: "play", placeholder: "Ask the agent to do something" },
+  plan: { label: "Plan", sub: "Investigates read-only and proposes a plan for you to approve", icon: "list", placeholder: "Describe what to plan; nothing changes until you approve" },
+  review: { label: "Review", sub: "Reads and reports findings; changes nothing", icon: "eye", placeholder: "Say what to review; nothing is changed" },
+};
+
+/**
+ * The one Mode menu: what the next message does (Act, Plan or Review), how much it asks before changing anything,
+ * and, outside the hero, Research and Double-check. The button names the mode, and the permission only when it is not the usual one.
+ */
 function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean }) {
   const [open, setOpen] = useState(false);
+  const imode = s.interactionMode ?? "act";
+  const asks = s.mode === DEFAULT_PERMISSION ? "" : MODE_INFO[s.mode].label;
   // Outside the hero, Research and Ensemble live in this menu; the button's name says when either is on.
   const extras = hero ? "" : `${s.research ? ", Research on" : ""}${s.ensemble ? `, ${ENSEMBLE_LABEL} on` : ""}`;
+  const row = (checked: boolean, onPick: () => void, label: string, sub: string, icon?: string) => (
+    <button type="button" role="menuitemradio" aria-checked={checked} class="mrow" onClick={() => { onPick(); setOpen(false); }}>
+      <span class="l">{icon && <Icon name={icon} size={12} />}{label}<span style={{ flex: 1 }} />{checked && <Icon name="check" size={13} />}</span>
+      <span class="s">{sub}</span>
+    </button>
+  );
   return (
     <span style={{ position: "relative" }}>
-      <button type="button" class="pick" aria-haspopup="menu" aria-expanded={open} aria-label={`Mode: ${MODE_INFO[s.mode].label}${extras}`} onClick={() => setOpen(!open)}>
-        {hero ? <span class="pick-k">Mode:</span> : <Icon name={MODE_INFO[s.mode].icon} size={12} />}{MODE_INFO[s.mode].label}<Icon name="down" size={hero ? 13 : 11} />
+      <button type="button" class="pick" aria-haspopup="menu" aria-expanded={open} aria-label={`Mode: ${IMODE_INFO[imode].label}, ${MODE_INFO[s.mode].label}${extras}`} onClick={() => setOpen(!open)}>
+        {hero ? <span class="pick-k">Mode:</span> : <Icon name={IMODE_INFO[imode].icon} size={12} />}{IMODE_INFO[imode].label}{asks && ` · ${asks}`}<Icon name="down" size={hero ? 13 : 11} />
       </button>
       {open && (
         <Menu label="Mode" onClose={() => setOpen(false)}>
-          <div class="menu-head">Mode</div>
-          {(["ask", "full", "read"] as Mode[]).map((m) => (
-            <button type="button" role="menuitemradio" aria-checked={s.mode === m} class="mrow" onClick={() => { c.setMode(m); setOpen(false); }}>
-              <span class="l">{MODE_INFO[m].label}<span style={{ flex: 1 }} />{s.mode === m && <Icon name="check" size={13} />}</span>
-              <span class="s">{MODE_INFO[m].sub}</span>
-            </button>
-          ))}
+          <div class="menu-head">What it does</div>
+          {INTERACTION_MODES.map((m) => row(imode === m, () => c.setInteractionMode(m), IMODE_INFO[m].label, IMODE_INFO[m].sub, IMODE_INFO[m].icon))}
+          <div class="menu-head">How much it asks</div>
+          {(["ask", "full", "read"] as Mode[]).map((m) => row(s.mode === m, () => c.setMode(m), MODE_INFO[m].label, MODE_INFO[m].sub))}
           <div class="s muted" style={{ fontSize: 11.5, padding: "var(--sp-15) var(--sp-2)" }}>Mini's agent mode setting and your rules decide what is enforced.</div>
           {!hero && <>
             <div class="menu-head">Options</div>
@@ -132,10 +155,24 @@ export function displayModelName(label: string): string {
   return /^[A-Z0-9][A-Za-z0-9.]*(-[A-Z0-9][A-Za-z0-9.]*)+$/.test(label) ? label.replace(/-/g, " ") : label;
 }
 
+/**
+ * A `family:tag` id (no spaces) reads as its family in title case, with the tag kept apart:
+ * "inkling-2-mini:26b-a5b-q4" is "Inkling 2 Mini", tag "26b-a5b-q4". Any other name has no tag and is left to `displayModelName`.
+ */
+function familyAndTag(label: string): { name: string; tag?: string } {
+  const m = /^([^\s:]+):(\S+)$/.exec(label);
+  if (!m) return { name: displayModelName(label) };
+  const [, family = "", tag] = m;
+  return { name: family.split(/[-_]+/).filter(Boolean).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" "), tag };
+}
+
 /** The one spelling of a model's name: the card, the thread composer, the menu and the button's label all use it. */
 function modelLabel(m: ModelInfo): string {
-  return displayModelName(m.name ?? m.id);
+  return familyAndTag(m.name ?? m.id).name;
 }
+
+/** The model's name as the host gives it, for the button's tooltip: the one place a raw id may show. */
+const modelFullName = (m: ModelInfo) => m.name ?? m.id;
 
 /** A popover that is not a menu (it holds a radio group and a slider): Escape or a click outside closes it and focus goes back. */
 function Pop({ children, onClose, label, width = 300 }: { children: ComponentChildren; onClose: () => void; label: string; width?: number }) {
@@ -177,7 +214,7 @@ const Chevrons = () => (
 );
 
 const modelSub = (m: ModelInfo, grouped = false) =>
-  [grouped ? "" : m.provider, !grouped && m.providerKind && m.providerKind !== m.provider ? m.providerKind : "", m.contextWindow ? `${kTokens(m.contextWindow)} context` : "", m.default ? "default" : ""].filter(Boolean).join(" · ");
+  [familyAndTag(m.name ?? m.id).tag ?? "", grouped ? "" : m.provider, !grouped && m.providerKind && m.providerKind !== m.provider ? m.providerKind : "", m.contextWindow ? `${kTokens(m.contextWindow)} context` : "", m.default ? "default" : ""].filter(Boolean).join(" · ");
 
 /**
  * The picker's options, grouped under each provider's name ("Claude Code · naga", "Codex", "Ollama") once
@@ -238,13 +275,16 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
   // Older states (and tests) may carry only `thinking`; the effort shown follows it.
   const effort: EffortLevel = s.effort ?? effortFor(s.thinking);
   const info = EFFORT_INFO[effort];
+  // The button names the effort only when it is not the one the person's settings start from.
+  const usual = effortFor(readSettings(c.mini?.settings).thinking);
+  const fullName = cur ? modelFullName(cur) : picked;
   const options = modelOptions(s.models, s.modelProviders);
   return (
     <span class="pick-model" style={{ position: "relative" }}>
-      <button type="button" class="pick" aria-haspopup="dialog" aria-expanded={open} aria-label={`Model: ${cur || unavailable ? label : "none"}, effort ${info.label}`} title={cur || unavailable ? `${label} · effort ${info.label}` : undefined} onClick={() => setOpen(!open)}>
+      <button type="button" class="pick" aria-haspopup="dialog" aria-expanded={open} aria-label={`Model: ${cur || unavailable ? label : "none"}, effort ${info.label}`} title={cur || unavailable ? `${fullName}${unavailable ? " · unavailable" : ""} · effort ${info.label}` : undefined} onClick={() => setOpen(!open)}>
         {hero && <Spark />}
         <span class="pick-label">{label}</span>
-        {hero ? <span class="pick-k">({info.label})</span> : <><span class="pick-sep" aria-hidden="true" /><Icon name="zap" size={12} />{info.label}</>}
+        {effort !== usual && (hero ? <span class="pick-k">({info.label})</span> : <><span class="pick-sep" aria-hidden="true" /><Icon name="zap" size={12} />{info.label}</>)}
         <Icon name="down" size={hero ? 13 : 11} />
       </button>
       {open && (
@@ -507,42 +547,6 @@ export function MentionMenu({ s, items, active, onPick }: { s: UiState; items: M
         <button type="button" role="option" aria-selected={i === active} class="mrow" title={it.sub ? `@${it.label}\n${it.sub}` : `@${it.label}`} onMouseDown={(e) => { e.preventDefault(); onPick(it); }}>
           <span class="l"><BotFaceOf s={s} id={it.kind === "bot" ? it.id : undefined} otherwise={<Icon name={it.icon} size={12} />} /><span class="t">@{it.label}</span></span>
           {it.sub && <span class="s">{it.sub}</span>}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------- interaction mode
-
-/** What a new conversation's message box asks in Act mode (the empty-thread hero): the question a first-time person answers. */
-export const HERO_ACT_PLACEHOLDER = "What should Mini do?";
-
-export const IMODE_INFO: Record<InteractionMode, { label: string; sub: string; icon: string; placeholder: string }> = {
-  act: { label: "Act", sub: "Carries out the request", icon: "play", placeholder: "Ask the agent to do something" },
-  plan: { label: "Plan", sub: "Investigates read-only and proposes a plan for you to approve", icon: "list", placeholder: "Describe what to plan; nothing changes until you approve" },
-  review: { label: "Review", sub: "Reads and reports findings; changes nothing", icon: "eye", placeholder: "Say what to review; nothing is changed" },
-};
-
-/** Act, Plan or Review for the next message. */
-export function InteractionModeSeg({ c, s }: { c: Controller; s: UiState }) {
-  if (typeof c.setInteractionMode !== "function") return null;
-  const cur = s.interactionMode ?? "act";
-  const move = (e: KeyboardEvent) => {
-    const d = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
-    if (!d) return;
-    e.preventDefault();
-    const next = INTERACTION_MODES[(INTERACTION_MODES.indexOf(cur) + d + INTERACTION_MODES.length) % INTERACTION_MODES.length]!;
-    c.setInteractionMode(next);
-    const box = e.currentTarget as HTMLElement;
-    requestAnimationFrame(() => box.querySelector<HTMLElement>('[aria-checked="true"]')?.focus());
-  };
-  return (
-    <div class="ag-imode-seg" role="radiogroup" aria-label="Interaction mode" onKeyDown={move} style={{ display: "inline-flex", gap: "var(--sp-05)", flex: "none" }}>
-      {INTERACTION_MODES.map((m) => (
-        <button type="button" role="radio" aria-checked={cur === m} tabIndex={cur === m ? 0 : -1} class="pick" title={`${IMODE_INFO[m].label}: ${IMODE_INFO[m].sub}`}
-          style={cur === m ? { background: "var(--agent-wash)", color: "var(--agent-ink)" } : undefined} onClick={() => c.setInteractionMode(m)}>
-          <Icon name={IMODE_INFO[m].icon} size={12} />{IMODE_INFO[m].label}
         </button>
       ))}
     </div>
@@ -1739,7 +1743,6 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
           <div class="bar" style={{ rowGap: "var(--sp-1)" }} data-mini-region="composer/toolbar" data-mini-region-label="Message box toolbar">
             {!compact && !hero && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onPickDocuments={pickDocuments} onInsert={insert} />}
             {mic && dict.listening ? <Listening d={dict} /> : <>
-            {!compact && <InteractionModeSeg c={c} s={s} />}
             <ModePicker c={c} s={s} hero={!!hero} />
             <ModelPicker c={c} s={s} hero={!!hero} />
             </>}
