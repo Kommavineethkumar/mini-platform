@@ -199,7 +199,7 @@ pub(super) fn print_view(c: &Child, pdf: Option<crate::ops::PdfOptions>, done: B
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (c, pdf);
-        done(Err(automation::err::unsupported("Printing is not available on this system yet.")));
+        done(Err(crate::automation::err::unsupported("Printing is not available on this system yet.")));
     }
     #[cfg(target_os = "macos")]
     match pdf {
