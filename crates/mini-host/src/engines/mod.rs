@@ -54,6 +54,22 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
+/// Characters that make a file name read differently from what it is: control characters, soft hyphen, zero-width and
+/// bidirectional marks, overrides and isolates (a right-to-left override turns "photo<RLO>gpj.exe" into "photoexe.jpg"),
+/// word joiner and invisible operators, the byte order mark, interlinear marks and the invisible tag characters. Joiners
+/// (U+200C, U+200D) stay: emoji and several scripts need them. The browser's name check (`core/downloads.ts`) drops the same set.
+fn is_hidden_name_char(c: char) -> bool {
+    c.is_control()
+        || matches!(c,
+            '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{200B}' | '\u{200E}'..='\u{200F}' | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}' | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}' | '\u{E0000}'..='\u{E007F}')
+}
+
+/// A downloaded file's name without its hidden characters, so the name on disk is the one a person is shown.
+pub fn clean_download_name(name: &str) -> String {
+    name.chars().filter(|c| !is_hidden_name_char(*c)).collect()
+}
+
 pub const SETTING: &str = "browser.engine";
 pub const SYSTEM: &str = "system";
 pub const CEF_ENGINE_ID: &str = "cef";
