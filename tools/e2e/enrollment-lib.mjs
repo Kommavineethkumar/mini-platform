@@ -51,6 +51,11 @@ export async function runEnrollment({ shellWalk }) {
     const field = await visible(`Fill ${label}`, dialog.getByLabel(label, { exact: true }));
     await field.fill(value);
   }
+  async function verifyPortalAddress() {
+    const field = await visible("Verify the address to use in Mini", page.getByLabel("Portal address", { exact: true }));
+    assert.equal(await field.inputValue(), report.url);
+    assert.equal(await field.getAttribute("readonly"), "");
+  }
   async function localTarget(binary) {
     const socket = createServer();
     await new Promise((ok, no) => socket.once("error", no).listen(0, "127.0.0.1", ok));
@@ -154,6 +159,7 @@ export async function runEnrollment({ shellWalk }) {
     assert.equal(landing.status(), 200);
     await visible("Verify invite organisation", page.getByRole("heading", { name: `Join ${name}`, exact: true }));
     await visible("Verify invite workspace", page.getByText(`Workspaces: ${workspace.name}`));
+    assert.equal(await page.getByLabel("Portal address", { exact: true }).isVisible(), false);
     assert.equal(await page.getByLabel("Email").inputValue(), email);
     assert.equal(await page.getByLabel("Email").getAttribute("readonly"), "");
     await shot(page, "invite-link.png", "Invitation landing");
@@ -161,12 +167,14 @@ export async function runEnrollment({ shellWalk }) {
     await fill("Password", password, page);
     await click("Enroll through invitation", page.getByRole("button", { name: "Create account and join" }));
     await visible("Verify successful enrollment", page.getByRole("heading", { name: `You joined ${name} as member` }));
+    await verifyPortalAddress();
     await shot(page, "invite-success.png", "Invitation accepted");
 
     step = "Recover an accepted invitation";
     const recovery = await page.goto(invite.url);
     assert.equal(recovery.status(), 200);
     await visible("Verify generic sign in", page.getByRole("heading", { name: "Sign in to continue" }));
+    assert.equal(await page.getByLabel("Portal address", { exact: true }).isVisible(), false);
     assert.equal(await page.getByLabel("Email").inputValue(), "");
     assert.equal(await page.getByText(name, { exact: false }).count(), 0);
     assert.equal(await page.getByText(email, { exact: false }).count(), 0);
@@ -175,6 +183,7 @@ export async function runEnrollment({ shellWalk }) {
     await fill("Password", password, page);
     await click("Sign in to recover invitation", page.getByRole("button", { name: "Sign in and continue" }));
     await visible("Verify recovered enrollment", page.getByRole("heading", { name: `You joined ${name} as member` }));
+    await verifyPortalAddress();
 
     step = "Verify enrolled membership through portal API";
     const session = await api("/auth/login", { email, password });
