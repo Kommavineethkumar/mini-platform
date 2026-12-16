@@ -1,5 +1,6 @@
 // Small motions on the live board that confirm what just happened: the view easing to where a zoom button or key
-// sends it, a shape just placed settling in, and a selection outline fading in instead of popping. All of it is
+// sends it, a shape just placed settling in, a selection outline fading in instead of popping, a shape taken off the
+// board fading away, and a snap guide fading once the drag lets go. All of it is
 // pure arithmetic over elapsed time, so the draw loop and the viewport stay in charge of when frames are asked for,
 // and pictures and exports never see any of it.
 import type { Viewport } from "./tools";
@@ -50,4 +51,24 @@ export function arrival(elapsed: number): { scale: number; alpha: number } | nul
 export function selectionFade(elapsed: number): number | null {
   if (!(elapsed < SELECT_FADE_MS)) return null;
   return easeOutCubic(Math.max(0, elapsed) / SELECT_FADE_MS);
+}
+
+/** How long a shape taken off the board takes to fade and shrink away. */
+export const LEAVE_MS = 120;
+/** A shape taken off the board shrinks to this much of its size as it fades. */
+export const LEAVE_TO_SCALE = 0.92;
+/** How long a snap guide takes to fade once the drag that showed it lets go. */
+export const GUIDE_FADE_MS = 150;
+
+/** How a shape taken off the board `elapsed` ms ago is drawn: shrinking a little and fading; null once it has gone. */
+export function leaving(elapsed: number): { scale: number; alpha: number } | null {
+  if (!(elapsed < LEAVE_MS)) return null;
+  const e = easeOutCubic(Math.max(0, elapsed) / LEAVE_MS);
+  return { scale: 1 - (1 - LEAVE_TO_SCALE) * e, alpha: 1 - e };
+}
+
+/** How opaque a snap guide let go of `elapsed` ms ago is; null once it has faded out. */
+export function guideFade(elapsed: number): number | null {
+  if (!(elapsed < GUIDE_FADE_MS)) return null;
+  return 1 - easeOutCubic(Math.max(0, elapsed) / GUIDE_FADE_MS);
 }

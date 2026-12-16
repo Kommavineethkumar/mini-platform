@@ -183,8 +183,6 @@ export function App() {
   const linkOpen = useRef<(params: unknown) => void>(() => {});
   const retirePresentation = useRef<() => void>(() => {});
   const boardEpoch = useRef(0);
-  // Access can change without a new Room. Retire only notices, not the edits themselves.
-  const mindPasteNoticeEpoch = useRef(0);
   // One listener for view params, so a host that keeps one handler per event still reaches every use.
   useEffect(() => mini.on("command", (c) => {
     if (c.name !== "view.params") return;
@@ -323,7 +321,7 @@ export function App() {
   }, [dupActs]);
 
   // Drawing (useDrawLoop.ts): at most once per animation frame, and only when something changed.
-  const { invalidate, arrive, moved, localRect, pinsRef, placePins } = useDrawLoop({
+  const { invalidate, arrive, leave, rejoin, moved, localRect, pinsRef, placePins } = useDrawLoop({
     roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), deps: [pins, vp, rs.entries],
@@ -364,14 +362,7 @@ export function App() {
         invalidate();
       },
     });
-    const offAccess = room.subscribe("access", ({ readOnly }) => { if (readOnly) mindPasteNoticeEpoch.current++; });
-    const offStatus = room.subscribe("status", ({ status }) => {
-      if (status === "closed" || status === "access-removed") mindPasteNoticeEpoch.current++;
-    });
-    return () => {
-      mindPasteNoticeEpoch.current++;
-      offAccess(); offStatus(); edits.current = null;
-    };
+    return () => { edits.current = null; };
   }, [room]);
   const commit = (ops: DocOp[], extend = false) => edits.current?.commit(ops, extend) ?? false;
   const travel = (dir: "undo" | "redo") => { if (mode.current.kind === "idle") edits.current?.travel(dir); };
@@ -471,24 +462,17 @@ export function App() {
     return board && (() => roomRef.current === board && boardEpoch.current === epoch &&
       (board.status === "live" || board.status === "offline") && board.capabilities.canRead);
   };
-  const pasteTarget = () => {
-    const board = roomRef.current, epoch = boardEpoch.current;
-    if (!board) return null;
-    return () => roomRef.current === board && boardEpoch.current === epoch &&
-      board.status !== "closed" && board.status !== "access-removed" && !board.readOnly;
-  };
   // Mind maps (mindmap.tsx): its keys, text and drops are handed over below, one line each.
   const mind = useMindMap({
     ready: !!room && rs.status !== "loading", readOnly, get selection() { return selRef.current; }, layout: () => store.current,
     copyTarget: readableCopyTarget,
-    pasteTarget,
-    stage: () => stageRef.current, viewport: () => vpRef.current, nextId: () => nextId(), fits,
-    shared: () => roomRef.current?.scope.kind !== "personal",
-    pasteNoticeTarget: () => {
-      const epoch = mindPasteNoticeEpoch.current, target = pasteTarget();
-      return () => mindPasteNoticeEpoch.current === epoch && target?.() === true;
+    pasteTarget: () => {
+      const board = roomRef.current, epoch = boardEpoch.current;
+      if (!board) return null;
+      return () => roomRef.current === board && boardEpoch.current === epoch &&
+        board.status !== "closed" && board.status !== "access-removed" && !board.readOnly;
     },
-    commit: (ops, extend, onSettled) => edits.current?.commit(ops, extend, onSettled) ?? false,
+    stage: () => stageRef.current, viewport: () => vpRef.current, nextId: () => nextId(), commit: (ops, extend) => commit(ops, extend), fits,
     setSelection: (ids) => setSelection(ids),
     edit: (id, opts) => { if (opts?.fresh) fresh.current = id; dispatch({ type: "edit", id }); if (opts?.text !== undefined) setDraft(opts.text); },
     font: () => (palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null))?.font ?? null,
@@ -543,6 +527,9 @@ export function App() {
     const offs = [
       room.subscribe("change", (e) => {
         let doc: Map<ShapeId, Shape>;
+        // What is taken off fades away from where it was drawn; one that went not long ago and comes back settles in.
+        const was = store.current.doc;
+        if (e.removed.length) leave(e.removed.filter((id): id is ShapeId => was.has(id as ShapeId)));
         // An entry can come back in canvas coordinates too: a refused conversion puts back what the room holds.
         const coords = coordsOf(room.arrangement());
         if (legacy.current || e.entries.some((x) => isAbsolute(x, coords))) doc = reread(room);
@@ -552,6 +539,7 @@ export function App() {
           for (const id of e.removed) doc.delete(id as ShapeId);
         }
         store.current.update(doc);
+        rejoin(e.entries.flatMap((x) => (was.has(x.id as ShapeId) ? [] : [x.id as ShapeId])));
         if (e.removed.length && selRef.current.some((id) => !doc.has(id))) setSelection(selRef.current.filter((id) => doc.has(id)));
         const m = mode.current;
         if (m.kind === "editingText" && !doc.has(m.id)) {

@@ -175,6 +175,15 @@ describe("usePointerInput", () => {
     expect(host.mode.current).toEqual({ kind: "idle" });
   });
 
+  it("while the board is pulled along the cursor is a closed hand, and plain again once let go", () => {
+    api.onPointerDown(at(500, 50, { button: 1 }));
+    expect(host.mode.current.kind).toBe("panning");
+    api.onPointerMove(at(520, 60));
+    expect(host.canvasRef.current!.style.cursor).toBe("grabbing");
+    api.onPointerUp(at(520, 60));
+    expect(host.canvasRef.current!.style.cursor).toBe("");
+  });
+
   it("a move sends the cursor in board coordinates, rounded", () => {
     host.vpRef.current = { ...host.vpRef.current, x: 100, y: 0, zoom: 2 };
     api.onPointerMove(at(51, 31));

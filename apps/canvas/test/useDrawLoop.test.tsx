@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanvasRoom } from "../src/collab";
 import type { Doc, Shape, ShapeId } from "../src/model";
-import { ARRIVE_MS, SELECT_FADE_MS } from "../src/motion";
+import { ARRIVE_MS, GUIDE_FADE_MS, LEAVE_MS, SELECT_FADE_MS } from "../src/motion";
 import { createSnapper } from "../src/snap";
 import { Layout, placedBounds } from "../src/spatial";
 import type { Mode } from "../src/tools";
@@ -285,6 +285,76 @@ describe("useDrawLoop motion", () => {
     api.invalidate();
     later(1);
     expect(alphas(0)).toEqual([]);
+    expect(frames.size).toBe(0);
+  });
+
+  /** Take A off the board, as a change from the room does: the draw loop hears of it first, then the store drops it. */
+  const remove = () => {
+    act(() => api.leave([A]));
+    host.store.current.update(new Map([[B, rect({ x: 300, y: 20 })]]) as Doc);
+    api.invalidate();
+  };
+
+  it("a shape taken off fades away over a few frames, then the board stops asking for frames", () => {
+    remove();
+    later(LEAVE_MS / 2);
+    const first = alphas(0);
+    expect(first).toHaveLength(1);
+    expect(first[0]).toBeGreaterThan(0);
+    expect(first[0]).toBeLessThan(1);
+    expect(frames.size).toBe(1);
+    later(LEAVE_MS);
+    expect(alphas(1)).toEqual([]);
+    expect(frames.size).toBe(0);
+  });
+
+  it("a shape that faded away and comes back, as an undo brings it, settles in", () => {
+    remove();
+    later(LEAVE_MS * 2);
+    later(LEAVE_MS * 2);
+    expect(frames.size).toBe(0);
+    host.store.current.update(new Map([[A, rect({ x: 10, y: 20 })], [B, rect({ x: 300, y: 20 })]]) as Doc);
+    act(() => api.rejoin([A, B]));
+    const before = drawn.length;
+    later(ARRIVE_MS / 2);
+    // Only A settles in: B never left.
+    expect(must(drawn[before]).calls.filter((c) => c.op === "=globalAlpha").slice(grid)).toHaveLength(1);
+    expect(frames.size).toBe(1);
+    // A second time back is plain: it is no longer remembered as gone.
+    later(ARRIVE_MS);
+    act(() => api.rejoin([A]));
+    expect(frames.size).toBe(0);
+  });
+
+  it("snap guides fade out after the drag lets go of them instead of vanishing", () => {
+    const guides = vi.spyOn(host.snapper, "guides").mockReturnValue([{ x1: 0, y1: 10, x2: 200, y2: 10 }]);
+    api.invalidate();
+    later(1);
+    expect(alphas(0)).toEqual([]);
+    expect(frames.size).toBe(0);
+    guides.mockReturnValue([]);
+    api.invalidate();
+    later(1);
+    later(GUIDE_FADE_MS / 2);
+    const mid = alphas(2);
+    expect(mid).toHaveLength(1);
+    expect(mid[0]).toBeGreaterThan(0);
+    expect(mid[0]).toBeLessThan(1);
+    later(GUIDE_FADE_MS);
+    expect(alphas(3)).toEqual([]);
+    expect(must(drawn[3]).calls.some((c) => c.op === "lineTo" && c.args[0] === 200)).toBe(false);
+    expect(frames.size).toBe(0);
+  });
+
+  it("with reduced motion a shape taken off and a guide let go of are gone at once", () => {
+    document.documentElement.setAttribute("data-motion", "reduced");
+    const guides = vi.spyOn(host.snapper, "guides").mockReturnValue([{ x1: 0, y1: 10, x2: 200, y2: 10 }]);
+    api.invalidate();
+    later(1);
+    guides.mockReturnValue([]);
+    remove();
+    later(1);
+    expect(alphas(1)).toEqual([]);
     expect(frames.size).toBe(0);
   });
 

@@ -22,9 +22,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .stage { position: relative; flex: 1; min-width: 0; overflow: hidden; touch-action: none; }
 .canvas-app canvas { display: block; width: 100%; height: 100%; cursor: default; }
 .canvas-app canvas:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.canvas-app:not([data-readonly])[data-tool="rect"] canvas,
-.canvas-app:not([data-readonly])[data-tool="ellipse"] canvas,
-.canvas-app:not([data-readonly])[data-tool="frame"] canvas { cursor: crosshair; }
+/* Every tool that draws (each kind of shape, and the connector) shows a crosshair; text shows the text cursor. The
+   crosshair rule is kept as specific as one tool's rule, so the annotate cursor further down still wins over it. */
+.canvas-app:not([data-readonly])[data-tool]:not(:where([data-tool="select"], [data-tool="text"])) canvas { cursor: crosshair; }
 .canvas-app:not([data-readonly])[data-tool="text"] canvas { cursor: text; }
 
 .canvas-app .hint { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-body); pointer-events: none; text-align: center; }

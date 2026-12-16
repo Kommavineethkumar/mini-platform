@@ -7,14 +7,19 @@ import type { CollabPeer } from "@mini/types";
 import { liveDrag, type CanvasRoom } from "./collab";
 import { connectorPath } from "./connector";
 import { connectorBetween, reattachOps } from "./connectorOps";
-import { arrival, selectionFade } from "./motion";
-import { isBox, isConnector, shifted, toLocal, topLevel, type Rect, type Shape, type ShapeId } from "./model";
+import { arrival, guideFade, leaving, selectionFade } from "./motion";
+import { isBox, isConnector, isOpaque, shifted, toLocal, topLevel, type Rect, type Shape, type ShapeId } from "./model";
 import { readPalette } from "./palette";
-import { draw, type Palette } from "./render";
-import type { createSnapper } from "./snap";
+import { draw, type Departed, type Ghost, type Palette } from "./render";
+import type { Guide, createSnapper } from "./snap";
 import { placedBounds, type Layout, type Placed } from "./spatial";
 import { rectFrom, type Mode, type Pt, type Tip, type Viewport } from "./tools";
 import { applyLinear, invert } from "./transform";
+
+/** A change that takes more shapes than this off the board at once is not animated. */
+const MAX_GHOSTS = 200;
+/** How many shapes taken off the board are remembered, so an undo brings them back settling in. */
+const MAX_DEPARTED = 500;
 
 export const raf = (cb: () => void): number => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(cb) : (setTimeout(cb, 16) as unknown as number));
 export const unraf = (n: number) => (typeof cancelAnimationFrame === "function" ? cancelAnimationFrame(n) : clearTimeout(n));
@@ -49,6 +54,13 @@ export interface DrawLoopApi {
   invalidate(): void;
   /** A shape I just placed: it settles in over the next few frames (not with reduced motion). */
   arrive(id: ShapeId): void;
+  /**
+   * These shapes are leaving the board: each fades and shrinks away over the next few frames (not with reduced
+   * motion). Call it before the store drops them, while it still knows where they are drawn.
+   */
+  leave(ids: readonly ShapeId[]): void;
+  /** These shapes are back on the board: one that faded away not long ago, as an undo brings it back, settles in. */
+  rejoin(ids: readonly ShapeId[]): void;
   /** Where shapes are drawn away from the doc: my drag or resize in progress, teammates' live drags, and what they hold. */
   moved(): Map<ShapeId, Placed>;
   peers(): readonly CollabPeer[];
@@ -123,6 +135,57 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     arrivals.current.set(id, now());
     invalidate();
   };
+  // Shapes taken off the board, as they were last drawn, fading away; and the ones that went, so one an undo brings
+  // back settles in again. A change that takes many shapes off at once (a board replaced) is not animated.
+  const departures = useRef<{ t0: number; shapes: (Departed & { id: ShapeId })[] }[]>([]);
+  const departed = useRef(new Set<ShapeId>());
+  const leave = (ids: readonly ShapeId[]) => {
+    if (!ids.length || ids.length > MAX_GHOSTS || reducedMotion()) return;
+    const layout = store.current, { doc, tree, hidden } = layout, going = new Set(ids), shapes: (Departed & { id: ShapeId })[] = [];
+    for (const id of going.size === 1 ? going : tree.order.filter((id) => going.has(id))) {
+      const s = doc.get(id);
+      if (!s || isOpaque(s) || hidden.has(id)) continue;
+      const clips = layout.clipOf(id);
+      if (isConnector(s)) { const line = layout.path(id); if (line) shapes.push({ id, shape: s, line, clips }); continue; }
+      const m = layout.transform(id);
+      if (m) shapes.push({ id, shape: s, m, clips });
+    }
+    for (const id of ids) {
+      departed.current.delete(id);
+      departed.current.add(id);
+    }
+    // Only the latest few are remembered: an undo much later brings a shape back plainly.
+    for (const id of departed.current) { if (departed.current.size <= MAX_DEPARTED) break; departed.current.delete(id); }
+    if (!shapes.length) return;
+    departures.current.push({ t0: now(), shapes });
+    invalidate();
+  };
+  const rejoin = (ids: readonly ShapeId[]) => {
+    for (const id of ids) if (departed.current.delete(id)) arrive(id);
+  };
+  /** The shapes still fading away, and how far along. One already back on the board is not drawn twice. */
+  const ghosts = (t: number, doc: Layout["doc"]): Ghost[] => {
+    const out: Ghost[] = [];
+    departures.current = departures.current.filter((d) => {
+      const l = leaving(t - d.t0);
+      if (l) for (const s of d.shapes) if (!doc.has(s.id)) out.push({ ...s, ...l });
+      return l !== null;
+    });
+    return out;
+  };
+  // Snap guides: the last ones a drag showed, when it let go of them and what was selected then, so they fade instead
+  // of vanishing. They belong to what was just moved: another gesture, or another selection, takes them away at once.
+  const NONE = { guides: [] as readonly Guide[], since: null, sel: null };
+  const lastGuides = useRef<{ guides: readonly Guide[]; since: number | null; sel: readonly ShapeId[] | null }>(NONE);
+  const guidesNow = (t: number, idle: boolean): { guides: readonly Guide[]; alpha?: number } => {
+    const live = snapper.guides(), last = lastGuides.current, sel = selRef.current;
+    if (live.length) { lastGuides.current = { guides: live, since: null, sel }; return { guides: live }; }
+    if (!last.guides.length) return { guides: live };
+    if (last.since === null) last.since = t;
+    const alpha = !idle || last.sel !== sel || reducedMotion() ? null : guideFade(t - last.since);
+    if (alpha === null) { lastGuides.current = NONE; return { guides: live }; }
+    return { guides: last.guides, alpha };
+  };
   /** The shapes still settling in, and how far along. */
   const arriving = (t: number, doc: Layout["doc"]) => {
     const out = new Map<ShapeId, { scale: number; alpha: number }>();
@@ -171,6 +234,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const m = mode.current, layout = store.current, { doc } = layout, placed = moved();
     placePins(placed);
     const t = now(), settling = arriving(t, doc), fadingIn = fading(t, selRef.current, m.kind === "idle" || m.kind === "editingText");
+    const gone = ghosts(t, doc), guides = guidesNow(t, m.kind === "idle");
     draw(g, {
       layout, moved: placed, selection: selRef.current,
       peers: peers().map((p) => ({ hue: p.hue, name: p.name, selection: (p.selection ?? []).filter((id): id is ShapeId => doc.has(id as ShapeId)) })),
@@ -181,13 +245,15 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
         : m.kind === "dragging" && m.moved ? { path: null, over: host.mindOver(m.ids, { x: m.from.x + m.dx, y: m.from.y + m.dy }) } : null,
       editing: m.kind === "editingText" ? m.id : null,
       handles: !roomRef.current?.readOnly && m.kind !== "dragging",
-      guides: snapper.guides(),
+      guides: guides.guides,
       grid: true,
+      ...(guides.alpha !== undefined ? { guideAlpha: guides.alpha } : {}),
+      ...(gone.length ? { leaving: gone } : {}),
       ...(settling.size ? { arriving: settling } : {}),
       ...(fadingIn.size ? { selectionAlpha: fadingIn } : {}),
     }, shown(), { w, h, dpr }, palette.current);
     // Still under way: paint again at the next frame. Once all of it has finished, no more frames are asked for.
-    if (settling.size || fadingIn.size) invalidate();
+    if (settling.size || fadingIn.size || gone.length || guides.alpha !== undefined) invalidate();
   };
   // The frame runs the latest render's paint, whichever render asked for it.
   const paintRef = useRef(paint);
@@ -219,5 +285,5 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     };
   }, []);
 
-  return { invalidate, arrive, moved, peers, localRect, pinsRef, placePins };
+  return { invalidate, arrive, leave, rejoin, moved, peers, localRect, pinsRef, placePins };
 }

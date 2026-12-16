@@ -46,7 +46,18 @@ export interface Scene {
   arriving?: ReadonlyMap<ShapeId, { scale: number; alpha: number }>;
   /** Selection outlines fading in (motion.ts `selectionFade`), by shape. Live board only. */
   selectionAlpha?: ReadonlyMap<ShapeId, number>;
+  /** Shapes just taken off the board, fading away (motion.ts `leaving`), in paint order, over the rest. Live board only. */
+  leaving?: readonly Ghost[];
+  /** How opaque the snap guides are: below 1 while guides a drag let go of fade out. */
+  guideAlpha?: number;
 }
+
+/** A shape no longer on the board, as it was last drawn: a box by its world transform, a connector by its line. */
+export type Departed =
+  | { shape: BoxShape; m: Mat; clips: readonly Clip[] }
+  | { shape: Connector; line: ConnectorPath; clips: readonly Clip[] };
+/** A shape fading away: as it was last drawn, drawn `scale` times as large about its middle, `alpha` opaque. */
+export type Ghost = Departed & { scale: number; alpha: number };
 
 export { TEXT_SIZE };
 const layouts = new Map<string, string[]>();
@@ -451,6 +462,14 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     }
     drawShape(g, s, m, pal, zoom, id === editing);
   }
+  for (const ghost of scene.leaving ?? []) {
+    cutTo(ghost.clips);
+    g.save();
+    g.globalAlpha = ghost.alpha;
+    if ("line" in ghost) drawConnector(g, ghost.shape, ghost.line, pal, zoom, false);
+    else drawShape(g, ghost.shape, scaledAbout(ghost.m, ghost.shape.w / 2, ghost.shape.h / 2, ghost.scale), pal, zoom, false);
+    g.restore();
+  }
   cutTo(NO_CLIP);
 
   for (const p of scene.peers) {
@@ -499,6 +518,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   }
   if (scene.guides?.length) {
     g.save();
+    if (scene.guideAlpha !== undefined) g.globalAlpha = scene.guideAlpha;
     g.lineWidth = 1 / zoom; g.strokeStyle = pal.accent;
     g.beginPath();
     for (const l of scene.guides) { g.moveTo(l.x1, l.y1); g.lineTo(l.x2, l.y2); }

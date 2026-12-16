@@ -379,9 +379,10 @@ export function usePointerInput(host: PointerHost): PointerApi {
     sendCursor({ x: Math.round(at.x), y: Math.round(at.y) });
     const m = mode.current;
     if (activePointer.current === e.pointerId && m.kind !== "idle" && m.kind !== "editingText") dispatch({ type: "move", at, screen, over: m.kind === "connecting" ? boxAtPoint(store.current, at.x, at.y) : null });
-    // Over a handle, and for as long as it is dragged, the cursor shows which way it pulls; elsewhere the stylesheet's cursor for the tool.
+    // Over a handle, and for as long as it is dragged, the cursor shows which way it pulls; a closed hand while the
+    // board is pulled along; elsewhere the stylesheet's cursor for the tool.
     const now = mode.current, grip = now.kind === "resizing" ? { handle: now.handle, rot: now.rot } : now.kind === "idle" ? handleUnder(at) : null;
-    const cursor = grip ? handleCursor(grip.handle, grip.rot) : "";
+    const cursor = grip ? handleCursor(grip.handle, grip.rot) : now.kind === "panning" ? "grabbing" : "";
     const el = canvasRef.current;
     if (el && el.style.cursor !== cursor) el.style.cursor = cursor;
   };
