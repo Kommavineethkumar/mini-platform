@@ -5,6 +5,7 @@
 // stored. Passwords and cookies are never read or kept here: those boxes wait for host readers (MOVING-BUILT.md).
 import { signal } from "@preact/signals";
 import { api } from "../api/client";
+import { noteBookmarksMoved } from "./firstWeek";
 import { activeWorkspaceId, appById } from "./store";
 import {
   boxOf, finishBox, fromStored, newMove, NO_READERS, pressMoveIn, setCount, sourceOf, toStored, undoBox, unreadableFile, type BoxKind, type BoxResult, type Move, type Readers, type SourceId,
@@ -225,6 +226,7 @@ export async function moveIn(): Promise<void> {
         if (ws === home) pendingHtml = null;
         const into = r.out.foldersAdded ? ` into ${n(r.out.foldersAdded, "new folder")}` : "";
         land({ ok: true, count: added, ...(r.out.batch ? { batch: r.out.batch } : {}), note: `Moved ${n(added, "bookmark")}${into}. They are in the Browser's Bookmarks page.` });
+        noteBookmarksMoved();
         continue;
       }
       // Nothing else can move from the shell today: a box with no mover goes back to packed with the reason.

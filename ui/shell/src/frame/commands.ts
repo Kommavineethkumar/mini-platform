@@ -76,6 +76,7 @@ import { PANE_COMMANDS, canRestorePairSplit, canUndoLayout, paneAvailable, paneR
 import { RECALL_PREFIX, RECALL_THING_PREFIX, runRecallCommand, runRecallThingCommand } from "./recallCommands";
 import { canGlide, glideCommand } from "./glideCommands";
 import { MISE_PREFIX, MISE_PUT_BACK, misePaletteCommands, runMiseCommand } from "./miseCommands";
+import { FIRST_WEEK_DO, FIRST_WEEK_SKIP, firstWeekPaletteCommands, runFirstWeekCommand } from "./firstWeekCommands";
 import { NEXT_DO, NEXT_NOT_NOW, nextThingPaletteCommands, runNextThingCommand } from "./nextThingCommands";
 import { DESKTAB_NAMES, deskTabPaletteCommands, runDeskTabCommand } from "./deskTabCommands";
 import { TILE_OPEN, TILE_PREFIX, TILE_UNDO, intentTilePaletteCommands, runIntentTileCommand } from "./intentTileCommands";
@@ -393,6 +394,8 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     ...misePaletteCommands(),
     // The next thing (labs.nextthing; frame/nextThingCommands.ts): the one suggestion of the moment, and Not now.
     ...nextThingPaletteCommands(),
+    // First-week steps (state/firstWeek.ts; frame/firstWeekCommands.ts): the one step to take now, and Not now.
+    ...firstWeekPaletteCommands(),
     // Intent tiling (labs.intenttile; frame/intentTileCommands.ts): open the field, and Undo arrangement.
     ...intentTilePaletteCommands(),
     // Seasons (labs.seasons; frame/seasonsCommands.ts): change season, go back one step, edit seasons.
@@ -451,6 +454,8 @@ export function runCommand(name: string): boolean {
   if (name.startsWith(MISE_PREFIX) || name === MISE_PUT_BACK) return runMiseCommand(name);
   // The next thing (labs.nextthing; frame/nextThingCommands.ts).
   if (name === NEXT_DO || name === NEXT_NOT_NOW) return runNextThingCommand(name);
+  // First-week steps (state/firstWeek.ts; frame/firstWeekCommands.ts).
+  if (name === FIRST_WEEK_DO || name === FIRST_WEEK_SKIP) return runFirstWeekCommand(name);
   // Intent tiling (labs.intenttile; frame/intentTileCommands.ts): arrange for the words typed, or undo that.
   if (name.startsWith(TILE_PREFIX) || name === TILE_UNDO || name === TILE_OPEN) return runIntentTileCommand(name);
   // Seasons (labs.seasons; frame/seasonsCommands.ts).
