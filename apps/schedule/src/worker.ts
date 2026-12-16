@@ -6,7 +6,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { READ_CAP, islandsWidget, nextWidget, scheduleRooms, storedEvents, type ScheduleWidget } from "./widgets";
 import { riverLab } from "./river";
 import type { Stored } from "./model";
-import { dueReminders, pruneSent, reminderText, remindersOn } from "./reminders";
+import { REMINDER_ACTIVITY_ID, dueReminders, joinActionId, pruneSent, reminderCard, reminderText, remindersOn, type Due } from "./reminders";
 
 export type ScheduleActions = {
   "schedule.widget.next.v1": { input: Record<string, never> | undefined; output: ScheduleWidget };
@@ -22,7 +22,9 @@ const SENT_KEY = "schedule.reminders.sent.v1";
 const ME_MAX = 8;
 const ME_ID_MAX = 200;
 const NOT_ON = "Mini could not turn reminders on. Allow Schedule to use notifications and schedules, then try again.";
-type Told = { sent: Record<string, number>; shown?: number };
+/** `via` is how the shown reminder was told: a card, or the one text line (also what a version before cards wrote: no `via`). */
+type Via = "activity" | "island";
+type Told = { sent: Record<string, number>; shown?: number; via?: Via };
 
 async function arm(ctx: WorkerCtx): Promise<void> {
   await ctx.cap("schedule", "set", { id: ALARM_ID, every: 1, catchUp: false, action: "schedule.reminder.tick.v1", input: {}, label: "Meeting reminders", enabled: true });
@@ -41,16 +43,38 @@ async function readMe(ctx: WorkerCtx): Promise<string[]> {
 }
 async function readTold(ctx: WorkerCtx): Promise<Told> {
   const v = await readKv(ctx, SENT_KEY);
-  const r = typeof v === "object" && v !== null ? v as { sent?: unknown; shown?: unknown } : {};
+  const r = typeof v === "object" && v !== null ? v as { sent?: unknown; shown?: unknown; via?: unknown } : {};
   const sent: Record<string, number> = {};
   if (typeof r.sent === "object" && r.sent !== null) for (const [k, n] of Object.entries(r.sent)) if (typeof n === "number") sent[k] = n;
-  return { sent, ...(typeof r.shown === "number" ? { shown: r.shown } : {}) };
+  return { sent, ...(typeof r.shown === "number" ? { shown: r.shown } : {}), ...(r.via === "activity" || r.via === "island" ? { via: r.via } : {}) };
 }
-/** Takes the note down from the island (once), when it was showing one. */
+const takeDownLine = (ctx: WorkerCtx) => ctx.cap("notify", "island", { state: "rest", text: "" });
+/** Takes the card or the text line down from the island (once), when it was showing one. */
 async function clearNote(ctx: WorkerCtx, told: Told): Promise<void> {
   if (told.shown === undefined) return;
-  await ctx.cap("notify", "island", { state: "rest", text: "" });
+  if (told.via === "activity") await ctx.cap("notify", "activity", { op: "end", id: REMINDER_ACTIVITY_ID, dismissAfterMs: 0 });
+  else await takeDownLine(ctx);
   await writeKv(ctx, SENT_KEY, { sent: told.sent });
+}
+
+/** Shows the reminder as a card with a countdown (and Join when the event has a call); the text line if the card is refused. */
+async function tell(ctx: WorkerCtx, told: Told, due: Due[], now: number, me: readonly string[]): Promise<Via> {
+  const card = reminderCard(due, now, me);
+  const join = card.joinEventId ? joinActionId(card.joinEventId) : null;
+  try {
+    await ctx.cap("notify", "activity", {
+      op: "start", id: REMINDER_ACTIVITY_ID, kind: "generic", title: card.title, subtitle: card.subtitle, icon: "cal", priority: "high",
+      startedAt: now, endsAt: card.endsAt, staleAt: card.staleAt, ...(join ? { actions: [{ id: join, label: "Join" }] } : {}),
+    });
+  } catch {
+    await ctx.cap("notify", "island", { state: "working", text: reminderText(due, now, me) });
+    // A card shown earlier would sit beside the text line (and its Join button would outlive the line).
+    if (told.shown !== undefined && told.via === "activity") await ctx.cap("notify", "activity", { op: "end", id: REMINDER_ACTIVITY_ID, dismissAfterMs: 0 }).catch(() => {});
+    return "island";
+  }
+  // A text line an older version left up would sit beside the card.
+  if (told.shown !== undefined && told.via !== "activity") await takeDownLine(ctx).catch(() => {});
+  return "activity";
 }
 
 async function readEvents(ctx: WorkerCtx): Promise<Stored[]> {
@@ -92,7 +116,7 @@ export default defineWorker<ScheduleActions>({
     }
   },
 
-  // Runs every minute while reminders are on: tells one line for the person's events about to start, then takes it down.
+  // Runs every minute while reminders are on: shows one card for the person's events about to start, then takes it down.
   async "schedule.reminder.tick.v1"(_input, ctx) {
     const told = await readTold(ctx);
     if (!remindersOn(ctx.settings)) {
@@ -107,10 +131,10 @@ export default defineWorker<ScheduleActions>({
     try {
       const first = due[0];
       if (first) {
-        await ctx.cap("notify", "island", { state: "working", text: reminderText(due, now, me) });
+        const via = await tell(ctx, told, due, now, me);
         const sent = { ...told.sent };
         for (const d of due) sent[d.key] = d.start;
-        await writeKv(ctx, SENT_KEY, { sent: pruneSent(sent, now), shown: first.start });
+        await writeKv(ctx, SENT_KEY, { sent: pruneSent(sent, now), shown: first.start, via });
         return { told: due.length };
       }
       if (told.shown !== undefined && told.shown <= now) await clearNote(ctx, told);

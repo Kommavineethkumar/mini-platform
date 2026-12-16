@@ -5,6 +5,7 @@
 // "A private event starts in N min" with no title, host or names. A team event shows its title and who is coming. The
 // island has no lock-screen redaction, so that team line is plain text wherever the island shows.
 import { MINUTE, expandEvents, type Occurrence, type Person, type Stored } from "./model";
+import { pickJoinable } from "./joinAction";
 
 /** The setting that turns reminders on. Off by default. The same key is declared in manifest.json (a test checks they match). */
 const REMINDER_KEY = "meetingReminders";
@@ -15,6 +16,8 @@ const TITLE_MAX = 120;
 const NAME_MAX = 30;
 const NAMES_MAX = 3;
 const SENT_MAX = 200;
+const CARD_TITLE_MAX = 80;
+const CARD_SUBTITLE_MAX = 120;
 const SENT_KEEP_MS = 2 * 60 * MINUTE;
 
 export const remindersOn = (settings: unknown): boolean =>
@@ -72,6 +75,41 @@ export function reminderText(due: Due[], now: number, me: readonly string[]): st
   }
   const tail = due.length > 1 ? ` · +${due.length - 1} more` : "";
   return head.length + tail.length > LINE_MAX ? `${cut(head, LINE_MAX - tail.length - 1).trimEnd()}…${tail}` : head + tail;
+}
+
+/** The card's id in the island (one card at a time: a newer reminder replaces the older one). */
+export const REMINDER_ACTIVITY_ID = "meeting-reminder";
+const JOIN_PREFIX = "join.";
+/** An action id is at most 64 lowercase letters, digits and `. _ -`; after "join." an event id of this shape fits. */
+const SAFE_EVENT_ID = /^[a-z0-9-]{1,59}$/;
+
+/** The id of the Join button for an event, or null when the event id cannot be carried in an action id. */
+export const joinActionId = (eventId: string): string | null => (SAFE_EVENT_ID.test(eventId) ? `${JOIN_PREFIX}${eventId}` : null);
+/** The event a pressed action id joins, or null when it is not one of ours. */
+export function eventIdOfJoin(actionId: unknown): string | null {
+  if (typeof actionId !== "string" || !actionId.startsWith(JOIN_PREFIX)) return null;
+  const id = actionId.slice(JOIN_PREFIX.length);
+  return SAFE_EVENT_ID.test(id) ? id : null;
+}
+
+/** What the island card shows. `joinEventId` is set only when a Join button is offered. */
+export interface ReminderCard { title: string; subtitle: string; endsAt: number; staleAt: number; joinEventId?: string }
+
+/**
+ * The card for the due events: the first one's title and who is coming (privacy as in `reminderText`: a private event is
+ * told generically), the rest only counted. The island counts down to `endsAt`; if the one-minute check ever stops, the card
+ * dims a minute after the start instead of claiming the event is still ahead. Join is offered for the first event only,
+ * and never for a private one: its card stays free of anything that points at the event.
+ */
+export function reminderCard(due: Due[], now: number, me: readonly string[]): ReminderCard {
+  const first = due[0];
+  if (!first) return { title: "An event", subtitle: "Starting soon", endsAt: now, staleAt: now + MINUTE };
+  const names = first.o.private ? "" : namesOf(first.o, me);
+  const title = first.o.private ? "A private event" : clean(first.o.value.title, CARD_TITLE_MAX) || "An event";
+  const more = due.length > 1 ? ` · +${due.length - 1} more` : "";
+  const subtitle = cut(`${names ? `With ${names}` : "Starting soon"}${more}`, CARD_SUBTITLE_MAX);
+  const joinable = !first.o.private && joinActionId(first.o.eventId) !== null && "occ" in pickJoinable([first.o], first.o.eventId, now);
+  return { title, subtitle, endsAt: first.start, staleAt: first.start + MINUTE, ...(joinable ? { joinEventId: first.o.eventId } : {}) };
 }
 
 /** Forget reminders whose event began over two hours ago, and keep at most the newest 200. */

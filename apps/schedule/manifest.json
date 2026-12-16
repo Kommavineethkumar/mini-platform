@@ -41,7 +41,7 @@
     },
     {
       "id": "notify",
-      "reason": "Tell you a few minutes before one of your events starts, at the top of Mini"
+      "reason": "Show a card at the top of Mini a few minutes before one of your events starts, with a Join button when the event has a call"
     },
     {
       "id": "schedule",
@@ -228,7 +228,7 @@
       "key": "meetingReminders",
       "type": "boolean",
       "title": "Remind me before my events",
-      "description": "Shows a note at the top of Mini 5 minutes before an event of yours starts. A private event shows no title. Team events show their title and who is coming. Works while Mini is open; open Schedule once after you turn it on.",
+      "description": "Shows a card at the top of Mini 5 minutes before an event of yours starts, counting down to the start. Team events show their title, who is coming and a Join button when the event has a call. A private event shows no title and no Join button. Works while Mini is open; open Schedule once after you turn it on.",
       "default": false
     }
   ],

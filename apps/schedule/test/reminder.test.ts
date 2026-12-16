@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { collabScopeKey } from "@mini/types";
 import { PRIVATE_ROOM, type Person, type ScheduleEvent, type Stored } from "../src/model";
-import { LEAD_MIN, dueReminders, ownOccurrences, pruneSent, reminderText, remindersOn } from "../src/reminders";
+import { LEAD_MIN, REMINDER_ACTIVITY_ID, dueReminders, eventIdOfJoin, joinActionId, ownOccurrences, pruneSent, reminderCard, reminderText, remindersOn } from "../src/reminders";
 import { App } from "../src/App";
 
 // The app is drawn at the end of this file with a stand-in for the host: `mini` and the collab room hook are replaced.
@@ -183,6 +183,69 @@ describe("reminderText", () => {
   });
 });
 
+describe("reminderCard", () => {
+  const soon = { start: NOW + 3 * MIN, end: NOW + 30 * MIN };
+  const link = "https://meet.example/x";
+  const due = (events: Stored[]) => dueReminders(events, NOW, IDS, {});
+
+  it("a team event with a link is its title, who is coming, the start time, and a Join button for that event", () => {
+    const card = reminderCard(due([mine("evt-1", { ...soon, title: "Design review", link, attendees: [me, { id: "u2", name: "Ana" }] })]), NOW, IDS);
+    expect(card).toEqual({ title: "Design review", subtitle: "With Rico, Ana", endsAt: soon.start, staleAt: soon.start + MIN, joinEventId: "evt-1" });
+    expect(REMINDER_ACTIVITY_ID).toBe("meeting-reminder");
+  });
+
+  it("PRIVACY: a private occurrence has the generic title and no names, and never a Join button, even with a link", () => {
+    const card = reminderCard(due([stored("p", { ...soon, title: "Secret surgery", host: rico, attendees: [me], link }, true)]), NOW, IDS);
+    expect(card).toEqual({ title: "A private event", subtitle: "Starting soon", endsAt: soon.start, staleAt: soon.start + MIN });
+  });
+
+  it("has no Join button for an event with no call, an http link, or an id the action cannot carry", () => {
+    expect(reminderCard(due([mine("a", { ...soon })]), NOW, IDS).joinEventId).toBeUndefined();
+    expect(reminderCard(due([mine("a", { ...soon, link: "http://meet.example/x" })]), NOW, IDS).joinEventId).toBeUndefined();
+    expect(reminderCard(due([mine("A_B", { ...soon, link })]), NOW, IDS).joinEventId).toBeUndefined();
+    expect(reminderCard(due([mine("x".repeat(60), { ...soon, link })]), NOW, IDS).joinEventId).toBeUndefined();
+  });
+
+  it("with a live session in a team room offers Join", () => {
+    const card = reminderCard(due([mine("l", { ...soon, live: true })]), NOW, IDS);
+    expect(card.joinEventId).toBe("l");
+  });
+
+  it("counts the rest, and the first event decides what is told", () => {
+    const card = reminderCard(due([
+      mine("a", { start: NOW + 2 * MIN, end: NOW + 30 * MIN, title: "First", link }),
+      mine("b", { ...soon, title: "Second" }),
+    ]), NOW, IDS);
+    expect(card).toMatchObject({ title: "First", subtitle: "With Rico · +1 more", joinEventId: "a" });
+    const priv = reminderCard(due([stored("p", { start: NOW + 2 * MIN, end: NOW + 30 * MIN }, true), mine("b", { ...soon, title: "Second" })]), NOW, IDS);
+    expect(priv).toMatchObject({ title: "A private event", subtitle: "Starting soon · +1 more" });
+    expect(JSON.stringify(priv)).not.toContain("Second");
+  });
+
+  it("cuts a long title to 80 and a long subtitle to 120, without control characters, an emoji half or a broken line", () => {
+    const names: Person[] = Array.from({ length: 3 }, (_, i) => ({ id: `n${i}`, name: "N".repeat(30) }));
+    const [host = rico] = names;
+    const card = reminderCard(due([mine("a", { ...soon, title: `${"😀".repeat(100)}\u202e\n`, host, attendees: [me, ...names] })]), NOW, IDS);
+    expect([...card.title].length).toBeLessThanOrEqual(80);
+    expect(card.title).not.toMatch(/[\u202e\n]/);
+    expect([...(card.subtitle ?? "")].length).toBeLessThanOrEqual(120);
+  });
+
+  it("an empty title is told as an event", () => {
+    expect(reminderCard(due([mine("a", { ...soon, title: "  " })]), NOW, IDS).title).toBe("An event");
+  });
+});
+
+describe("the Join action id", () => {
+  it("round-trips a safe event id and refuses a wrong prefix, an empty, long, uppercase or slashed one, and a non-string", () => {
+    expect(joinActionId("abc-123")).toBe("join.abc-123");
+    expect(eventIdOfJoin("join.abc-123")).toBe("abc-123");
+    expect(joinActionId("x".repeat(59))).toBe(`join.${"x".repeat(59)}`);
+    for (const bad of ["x".repeat(60), "", "ABC", "a/b", "a b"]) expect(joinActionId(bad)).toBeNull();
+    for (const bad of ["open.abc", "join.", `join.${"x".repeat(60)}`, "join.ABC", "join.a/b", "abc", 5, null, undefined, {}]) expect(eventIdOfJoin(bad)).toBeNull();
+  });
+});
+
 describe("pruneSent", () => {
   it("drops starts over 2 hours old and caps the map at 200", () => {
     const old = { "o|1": NOW - 3 * 3_600_000, "k|2": NOW - 3_600_000 };
@@ -221,10 +284,11 @@ function harness(opts: { settings?: Record<string, unknown>; context?: Record<st
     return {};
   });
   const ctx = { context: opts.context ?? { workspace: "local:home" }, settings: opts.settings ?? { meetingReminders: true }, cap, invoke: async () => undefined, log } as never;
-  const islands = () => calls.filter((c) => c.cap === "notify").map((c) => c.args);
+  const islands = () => calls.filter((c) => c.cap === "notify" && c.op === "island").map((c) => c.args);
+  const cards = () => calls.filter((c) => c.cap === "notify" && c.op === "activity").map((c) => c.args);
   const writes = () => calls.filter((c) => c.cap === "storage.kv" && c.op === "set").map((c) => c.args.key as string);
   const schedules = () => calls.filter((c) => c.cap === "schedule");
-  return { kv, calls, log, ctx, islands, writes, schedules };
+  return { kv, calls, log, ctx, islands, cards, writes, schedules };
 }
 const saved = (o: Partial<ScheduleEvent>) => ({ value: event(o), seq: 1 });
 const worker = async () => (await import("../src/worker")).default;
@@ -258,26 +322,29 @@ describe("the reminder tick", () => {
     clock(NOW);
     const h = harness({ kv: { [`${ONLY_ME}/e/a`]: saved(SOON) } });
     expect(await tick(h)).toEqual({ told: 1 });
-    expect(h.islands()).toEqual([{ state: "working", text: "A private event starts in 3 min" }]);
-    expect(h.kv.get(SENT_KEY)).toMatchObject({ sent: { [`me:a|${SOON.start}`]: SOON.start }, shown: SOON.start });
+    expect(h.cards()).toMatchObject([{ op: "start", id: "meeting-reminder", kind: "generic", title: "A private event", subtitle: "Starting soon", endsAt: SOON.start }]);
+    expect(h.islands()).toEqual([]);
+    expect(h.kv.get(SENT_KEY)).toMatchObject({ sent: { [`me:a|${SOON.start}`]: SOON.start }, shown: SOON.start, via: "activity" });
     expect(await tick(h)).toEqual({ told: 0 });
-    expect(h.islands()).toHaveLength(1);
+    expect(h.cards()).toHaveLength(1);
   });
 
   it("PRIVACY: an Only me event puts no title or name in the island, the log or anything it writes", async () => {
     clock(NOW);
     const h = harness({ kv: { [`${ONLY_ME}/e/a`]: saved({ ...SOON, title: "Hidden diagnosis", host: { id: "u7", name: "Dr Quill" }, attendees: [{ id: "u8", name: "Pat Ient" }] }) } });
     await tick(h);
-    const seen = JSON.stringify([h.islands(), h.log.mock.calls, [...h.kv.entries()].filter(([k]) => !k.startsWith("collab/"))]);
+    const seen = JSON.stringify([h.cards(), h.islands(), h.log.mock.calls, [...h.kv.entries()].filter(([k]) => !k.startsWith("collab/"))]);
     for (const secret of ["Hidden diagnosis", "Dr Quill", "Pat Ient"]) expect(seen).not.toContain(secret);
-    expect(h.islands()).toEqual([{ state: "working", text: "A private event starts in 3 min" }]);
+    expect(h.cards()).toMatchObject([{ op: "start", id: "meeting-reminder", kind: "generic", title: "A private event", subtitle: "Starting soon", endsAt: SOON.start }]);
+    expect(h.cards()[0]).not.toHaveProperty("actions");
   });
 
   it("treats a personal-workspace room like Only me", async () => {
     clock(NOW);
     const h = harness({ kv: { [`${PERSONAL}/e/a`]: saved({ ...SOON, title: "Home thing" }) } });
     await tick(h);
-    expect(h.islands()).toEqual([{ state: "working", text: "A private event starts in 3 min" }]);
+    expect(h.cards()).toMatchObject([{ op: "start", id: "meeting-reminder", kind: "generic", title: "A private event", subtitle: "Starting soon", endsAt: SOON.start }]);
+    expect(h.cards()[0]).not.toHaveProperty("actions");
   });
 
   it("shows a team event's title and names only to people who host or are invited, once their id is saved", async () => {
@@ -285,10 +352,10 @@ describe("the reminder tick", () => {
     const team = { [`${teamPrefix()}/e/t`]: saved({ ...SOON, title: "Design review", attendees: [me] }) };
     const h = harness({ context: teamContext, kv: team });
     expect(await tick(h)).toEqual({ told: 0 });
-    expect(h.islands()).toEqual([]);
+    expect(h.cards()).toEqual([]);
     h.kv.set(ME_KEY, [me.id]);
     expect(await tick(h)).toEqual({ told: 1 });
-    expect(h.islands()).toEqual([{ state: "working", text: "Design review starts in 3 min · with Rico" }]);
+    expect(h.cards()).toMatchObject([{ op: "start", title: "Design review", subtitle: "With Rico", endsAt: SOON.start }]);
   });
 
   it("sends rest once after the event has started, then stays quiet", async () => {
@@ -297,9 +364,10 @@ describe("the reminder tick", () => {
     await tick(h);
     clock(SOON.start + MIN);
     await tick(h);
-    expect(h.islands()).toEqual([{ state: "working", text: "A private event starts in 3 min" }, { state: "rest", text: "" }]);
+    expect(h.cards()).toMatchObject([{ op: "start" }, { op: "end", id: "meeting-reminder", dismissAfterMs: 0 }]);
+    expect(h.islands()).toEqual([]);
     await tick(h);
-    expect(h.islands()).toHaveLength(2);
+    expect(h.cards()).toHaveLength(2);
   });
 
   it("does not record the reminder when the island call is refused, so the next minute tries again", async () => {
@@ -328,7 +396,77 @@ describe("the reminder tick", () => {
       kv: { [ME_KEY]: [me.id], [`${teamPrefix("other")}/e/t`]: saved({ ...SOON, attendees: [me] }), [`${teamPrefix()}/e/ok`]: saved({ ...SOON, title: "Mine", attendees: [me] }) },
     });
     await tick(h);
-    expect(h.islands()).toEqual([{ state: "working", text: "Mine starts in 3 min · with Rico" }]);
+    expect(h.cards()).toMatchObject([{ title: "Mine", subtitle: "With Rico" }]);
+  });
+
+  it("starts a card with a countdown, a stale time and a Join button for a team event with a call", async () => {
+    clock(NOW);
+    const h = harness({ context: teamContext, kv: { [ME_KEY]: [me.id], [`${teamPrefix()}/e/t`]: saved({ ...SOON, title: "Design review", attendees: [me], link: "https://meet.example/x" }) } });
+    await tick(h);
+    expect(h.cards()).toEqual([{
+      op: "start", id: "meeting-reminder", kind: "generic", title: "Design review", subtitle: "With Rico", icon: "cal", priority: "high",
+      startedAt: NOW, endsAt: SOON.start, staleAt: SOON.start + MIN, actions: [{ id: "join.t", label: "Join" }],
+    }]);
+  });
+
+  it("falls back to the one text line when the card is refused", async () => {
+    clock(NOW);
+    const h = harness({ kv: { [`${ONLY_ME}/e/a`]: saved(SOON) } });
+    const cap = h.ctx as unknown as { cap: (c: string, op: string, a: Record<string, unknown>) => Promise<unknown> };
+    const inner = cap.cap;
+    cap.cap = async (c, op, a) => { if (op === "activity") throw new Error("no"); return inner(c, op, a); };
+    expect(await tick(h)).toEqual({ told: 1 });
+    expect(h.islands()).toEqual([{ state: "working", text: "A private event starts in 3 min" }]);
+    expect(h.kv.get(SENT_KEY)).toMatchObject({ shown: SOON.start, via: "island" });
+    clock(SOON.start + MIN);
+    await tick(h);
+    expect(h.islands()).toEqual([{ state: "working", text: "A private event starts in 3 min" }, { state: "rest", text: "" }]);
+  });
+
+  it("ends an earlier card when a later reminder can only be shown as the text line", async () => {
+    clock(NOW);
+    const h = harness({ kv: { [`${ONLY_ME}/e/a`]: saved(SOON), [SENT_KEY]: { sent: {}, shown: NOW + MIN, via: "activity" } } });
+    const cap = h.ctx as unknown as { cap: (c: string, op: string, a: Record<string, unknown>) => Promise<unknown> };
+    const inner = cap.cap;
+    cap.cap = async (c, op, a) => { if (op === "activity" && a.op === "start") throw new Error("no"); return inner(c, op, a); };
+    await tick(h);
+    expect(h.islands()).toEqual([{ state: "working", text: "A private event starts in 3 min" }]);
+    expect(h.cards().filter((c) => c.op === "end")).toEqual([{ op: "end", id: "meeting-reminder", dismissAfterMs: 0 }]);
+    expect(h.kv.get(SENT_KEY)).toMatchObject({ via: "island" });
+  });
+
+  it("takes a card down with an end that leaves nothing behind, and clears a line an older version wrote", async () => {
+    clock(NOW);
+    const card = harness({ kv: { [SENT_KEY]: { sent: {}, shown: NOW - 1, via: "activity" } } });
+    await tick(card);
+    expect(card.cards()).toEqual([{ op: "end", id: "meeting-reminder", dismissAfterMs: 0 }]);
+    expect(card.islands()).toEqual([]);
+    expect(card.kv.get(SENT_KEY)).toEqual({ sent: {} });
+    const old = harness({ kv: { [SENT_KEY]: { sent: {}, shown: NOW - 1 } } });
+    await tick(old);
+    expect(old.islands()).toEqual([{ state: "rest", text: "" }]);
+    expect(old.cards()).toEqual([]);
+  });
+
+  it("with the setting off takes down a card it showed earlier", async () => {
+    clock(NOW);
+    const h = harness({ settings: {}, kv: { [SENT_KEY]: { sent: {}, shown: NOW + 60_000, via: "activity" } } });
+    await tick(h);
+    expect(h.cards()).toEqual([{ op: "end", id: "meeting-reminder", dismissAfterMs: 0 }]);
+  });
+
+  it("turning reminders off in the app takes down a card too", async () => {
+    const h = harness({ settings: {}, kv: { [SENT_KEY]: { sent: {}, shown: NOW + 60_000, via: "activity" } } });
+    await sync(h);
+    expect(h.cards()).toEqual([{ op: "end", id: "meeting-reminder", dismissAfterMs: 0 }]);
+  });
+
+  it("clears an older text line when the next reminder is a card", async () => {
+    clock(NOW);
+    const h = harness({ kv: { [`${ONLY_ME}/e/a`]: saved(SOON), [SENT_KEY]: { sent: {}, shown: NOW + 1000 } } });
+    await tick(h);
+    expect(h.islands()).toEqual([{ state: "rest", text: "" }]);
+    expect(h.cards()).toHaveLength(1);
   });
 });
 
