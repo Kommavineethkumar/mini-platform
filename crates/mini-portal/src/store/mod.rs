@@ -10,6 +10,7 @@ pub mod project_access_request;
 pub mod external_review;
 pub mod review_coverage;
 pub mod sqlite;
+pub mod two_step;
 pub mod webhook_inbox;
 
 use crate::events::EventHub;
@@ -170,7 +171,7 @@ pub struct WalkthroughShareReceipt {
 
 /// One unit of work inside a database transaction. All methods are synchronous; [`Store`] runs them
 /// on the blocking thread pool so the async runtime is never blocked.
-pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_review::ExternalReviewTx + doc_review::DocReviewTx + knowledge::KnowledgeTx + review_coverage::ReviewCoverageTx + workspace_access::WorkspaceAccessTx + project_access_request::ProjectAccessTx + webhook_inbox::WebhookInboxTx {
+pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_review::ExternalReviewTx + doc_review::DocReviewTx + knowledge::KnowledgeTx + review_coverage::ReviewCoverageTx + workspace_access::WorkspaceAccessTx + project_access_request::ProjectAccessTx + webhook_inbox::WebhookInboxTx + two_step::TwoStepTx {
     // users
     fn user_count(&mut self) -> MiniResult<i64>;
     fn insert_user(&mut self, u: &User, password_hash: &str) -> MiniResult<()>;
