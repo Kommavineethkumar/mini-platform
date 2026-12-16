@@ -3,6 +3,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL, MAX_COPY_FILE_BYTES, MAX_COPY_ITEMS, MAX_COPY_TOTAL_BYTES, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, TRASH_DIR, TRASH_PREFIX, type Checkpoint, type FileEntry, type RestoreReview, type TrashItem, formatBytes, isImage, isPdf, nextFreeName, previewOf, contentHash, unifiedDiff } from "./core";
 import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, WORKSPACE } from "./policy";
 import { checkpointNameShown } from "./checkpointName";
+import { MAX_ZIP_BYTES, MAX_ZIP_FILE_BYTES, MAX_ZIP_INPUT_BYTES, MAX_ZIP_ITEMS, ZipWriter, base64ToBytes, bytesToBase64, readZip, unzipItem } from "./zip";
 import { type FilesUndo, undoBookmark, undoMove, undoRename, undoRestore, undoTrash, undoWrite } from "./undo";
 
 export type FilesActions = {
@@ -17,6 +18,8 @@ export type FilesActions = {
   "files.trash.restore.v1": { input: { id: string }; output: { path: string; from: string; keptBoth: boolean } };
   "files.trash.empty.v1": { input: undefined; output: { removed: number } };
   "files.copy.v1": { input: { path: string; to?: string }; output: { path: string; from: string; files: number; bytes: number; skipped: number } };
+  "files.zip.v1": { input: { path: string }; output: { path: string; from: string; files: number; bytes: number; skipped: number } };
+  "files.unzip.v1": { input: { path: string }; output: { path: string; from: string; files: number; bytes: number; skipped: number } };
   "files.move.v1": { input: { path: string; to: string }; output: { path: string; from: string; trackingIncomplete?: true; undo?: FilesUndo } };
   "files.checkpoint.create.v1": { input: { path: string; label?: string }; output: { checkpoint: Checkpoint; deduplicated: boolean } };
   "files.checkpoint.list.v1": { input: { path?: string; limit?: number } | undefined; output: { checkpoints: Checkpoint[] } };
@@ -60,6 +63,8 @@ const kv = {
 const hostPath = (path: string) => path ? `${WORKSPACE}/${path}` : WORKSPACE;
 const stat = (ctx: WorkerCtx, path: string) => ctx.cap<{ exists?: boolean; kind?: string; size?: number; mtime?: number | null }>("host.fs", "stat", { path: hostPath(path) });
 const listWire = async (ctx: WorkerCtx, path: string) => (await ctx.cap<{ entries?: EntryWire[] }>("host.fs", "list", { path: hostPath(path) })).entries ?? [];
+/** A file's exact bytes. The base64 text they arrive as is let go here, so the caller never holds both. */
+const readBytes = async (ctx: WorkerCtx, path: string) => base64ToBytes((await ctx.cap<{ content: string }>("host.fs", "read", { path: hostPath(path), encoding: "base64" })).content);
 const readWire = async (ctx: WorkerCtx, path: string) => ctx.cap<{ content: string; size?: number }>("host.fs", "read", { path: hostPath(path) });
 
 async function checkpointRows(ctx: WorkerCtx): Promise<StoredCheckpoint[]> {
@@ -265,16 +270,23 @@ async function renameToFreeName(ctx: WorkerCtx, from: string, folder: string, na
 }
 
 type CopyPlan = { folders: string[]; files: { rel: string; size: number }[]; bytes: number; skipped: number };
+/** What one walk may take in, and the words its refusals use. */
+type PlanLimits = { verb: string; done: string; items: number; fileBytes: number; totalBytes: number };
+const COPY_LIMITS: PlanLimits = { verb: "copy", done: "copied", items: MAX_COPY_ITEMS, fileBytes: MAX_COPY_FILE_BYTES, totalBytes: MAX_COPY_TOTAL_BYTES };
+const ZIP_LIMITS: PlanLimits = { verb: "compress", done: "compressed", items: MAX_ZIP_ITEMS, fileBytes: MAX_ZIP_FILE_BYTES, totalBytes: MAX_ZIP_INPUT_BYTES };
 
-/** Walk what would be copied without reading it, so a copy that is too big is refused before anything is written. */
-async function planCopy(ctx: WorkerCtx, from: string, kind: string, size: number): Promise<CopyPlan> {
+/**
+ * Walk what would be copied (or compressed) without reading it, so a job that is too big is refused before anything is
+ * written. The walk itself is bounded: it stops at the first item past the limit, however many the folder lists.
+ */
+async function planCopy(ctx: WorkerCtx, from: string, kind: string, size: number, limits: PlanLimits = COPY_LIMITS): Promise<CopyPlan> {
   const plan: CopyPlan = { folders: [], files: [], bytes: 0, skipped: 0 };
-  const tooMany = () => coded("invalid_input", `This folder holds more than ${MAX_COPY_ITEMS} items, the most Files can copy at once. Nothing was copied.`);
+  const tooMany = () => coded("invalid_input", `This folder holds more than ${limits.items} items, the most Files can ${limits.verb} at once. Nothing was ${limits.done}.`);
   const add = (rel: string, name: string, bytes: number) => {
-    if (bytes > MAX_COPY_FILE_BYTES) throw coded("invalid_input", `“${name}” is larger than ${formatBytes(MAX_COPY_FILE_BYTES)}, the most Files can copy. Nothing was copied.`);
+    if (bytes > limits.fileBytes) throw coded("invalid_input", `“${name}” is larger than ${formatBytes(limits.fileBytes)}, the most Files can ${limits.verb}. Nothing was ${limits.done}.`);
     plan.files.push({ rel, size: bytes });
     plan.bytes += bytes;
-    if (plan.bytes > MAX_COPY_TOTAL_BYTES) throw coded("invalid_input", `This folder is larger than ${formatBytes(MAX_COPY_TOTAL_BYTES)}, the most Files can copy at once. Nothing was copied.`);
+    if (plan.bytes > limits.totalBytes) throw coded("invalid_input", `This folder is larger than ${formatBytes(limits.totalBytes)}, the most Files can ${limits.verb} at once. Nothing was ${limits.done}.`);
   };
   if (kind !== "dir") { add("", leafOf(from), size); return plan; }
   const todo = [{ rel: "", depth: 0 }];
@@ -283,7 +295,7 @@ async function planCopy(ctx: WorkerCtx, from: string, kind: string, size: number
       const rel = dir.rel ? `${dir.rel}/${entry.name}` : entry.name;
       // What Files never opens (secrets, keys), links and odd names stay behind; the caller is told how many.
       if (pathSafety(`${from}/${rel}`).blocked || entry.name.includes("\\") || (entry.kind !== "dir" && entry.kind !== "file") || dir.depth >= 32) { plan.skipped++; continue; }
-      if (plan.folders.length + plan.files.length >= MAX_COPY_ITEMS) throw tooMany();
+      if (plan.folders.length + plan.files.length >= limits.items) throw tooMany();
       if (entry.kind === "dir") { plan.folders.push(rel); todo.push({ rel, depth: dir.depth + 1 }); }
       else add(rel, entry.name, entry.size);
     }
@@ -619,6 +631,104 @@ export default defineWorker<FilesActions>({
       }
     }
     return { path: to, from, files: copied, bytes: plan.bytes, skipped: plan.skipped };
+  },
+
+  async "files.zip.v1"(input, ctx) {
+    const from = requireItemPath(input?.path, "The workspace folder itself cannot be compressed. Open it and compress a folder inside.");
+    const source = await stat(ctx, from);
+    if (!source.exists) throw coded("not_found", `${from} no longer exists.`);
+    if (source.kind !== "dir" && source.kind !== "file") throw coded("invalid_input", `${from} is a link, which Files does not compress.`);
+    // The same bounded walk as a copy: too many items or too many bytes is refused here, before one file is read.
+    const plan = await planCopy(ctx, from, source.kind, source.size ?? 0, ZIP_LIMITS);
+    const name = leafOf(from), folder = parentPath(from);
+    const zip = new ZipWriter();
+    let files = 0;
+    if (source.kind === "dir") {
+      // The folder itself is the one item at the top of the zip, as desktop tools write it.
+      zip.add(name, null, source.mtime);
+      for (const rel of plan.folders) zip.add(`${name}/${rel}`, null);
+    }
+    for (const file of plan.files) {
+      let data: Uint8Array;
+      try { data = await readBytes(ctx, file.rel ? `${from}/${file.rel}` : from); }
+      catch (error) {
+        // The host itself keeps some credential files closed. Those stay out, like the ones Files blocks.
+        if (source.kind !== "dir" || (error as { code?: unknown } | null)?.code !== "forbidden") throw error;
+        plan.skipped++;
+        continue;
+      }
+      zip.add(file.rel ? `${name}/${file.rel}` : name, data);
+      files++;
+      if (zip.size > MAX_ZIP_BYTES) throw coded("invalid_input", `The zip of “${name}” would be larger than ${formatBytes(MAX_ZIP_BYTES)}, the most Files can write. Nothing was compressed.`);
+    }
+    const size = zip.size;
+    // The bytes are let go once they are text, so only one copy of the zip waits for the write.
+    const content = bytesToBase64(zip.finish());
+    const dot = source.kind === "dir" ? -1 : name.lastIndexOf(".");
+    const zipName = `${dot > 0 ? name.slice(0, dot) : name}.zip`;
+    for (let attempt = 0; ; attempt++) {
+      const to = requireOutsideTrash(joinPath(folder, nextFreeName(zipName, (await listWire(ctx, folder)).map((e) => e.name))));
+      try {
+        // "create" never replaces: a name taken since the listing fails here and the next one is tried.
+        await ctx.cap("host.fs", "create", { path: hostPath(to), content, encoding: "base64" });
+        return { path: to, from, files, bytes: size, skipped: plan.skipped };
+      } catch (error) {
+        if (attempt >= 4 || !(await stat(ctx, to)).exists) throw error;
+      }
+    }
+  },
+
+  async "files.unzip.v1"(input, ctx) {
+    const from = requireItemPath(input?.path, "Choose a .zip file to extract.");
+    const name = leafOf(from), folder = parentPath(from);
+    const source = await stat(ctx, from);
+    if (!source.exists) throw coded("not_found", `${from} no longer exists.`);
+    if (source.kind !== "file" || !/.\.zip$/i.test(name)) throw coded("invalid_input", `${from} is not a .zip file.`);
+    // A zip far past the limit (2 GB, say) is refused from its size: none of it is read.
+    if ((source.size ?? 0) > MAX_ZIP_BYTES) throw coded("invalid_input", `“${name}” is larger than ${formatBytes(MAX_ZIP_BYTES)}, the most Files can extract. Nothing was extracted.`);
+    // The new folder is named after the zip. It is never Trash (whatever the letter case) or a folder Files blocks.
+    const want = name.slice(0, -4).trim() || "zip";
+    if (inTrash(joinPath(folder, want).toLowerCase())) throw coded("invalid_input", TRASH_MANAGED);
+    requireOutsideTrash(joinPath(folder, want));
+    const bytes = await readBytes(ctx, from);
+    // Every item is checked here, before anything is written: paths that leave the folder, links, sizes and counts.
+    let items = readZip(bytes);
+    // One folder at the top of the zip becomes the new folder itself, so "docs.zip" does not unpack to "docs/docs".
+    const tops = new Set(items.map((item) => item.path.split("/")[0] ?? ""));
+    const top = tops.size === 1 ? [...tops][0] ?? "" : "";
+    if (top && items.some((item) => item.path.length > top.length)) {
+      items = items.filter((item) => item.path !== top).map((item) => ({ ...item, path: item.path.slice(top.length + 1) }));
+    }
+    // What Files never opens (secrets, keys) stays in the zip; the caller is told how many.
+    const wanted = items.filter((item) => !pathSafety(`${joinPath(folder, want)}/${item.path}`).blocked);
+    const skipped = items.length - wanted.length;
+    let to = "";
+    for (let attempt = 0; !to; attempt++) {
+      const candidate = joinPath(folder, nextFreeName(want, (await listWire(ctx, folder)).map((e) => e.name), "dir"));
+      // Not recursive, so `created` tells a folder this call made from one that was already there.
+      const made = await ctx.cap<{ created?: boolean }>("host.fs", "mkdir", { path: hostPath(candidate), recursive: false });
+      if (made?.created !== false) to = candidate;
+      else if (attempt >= 4) throw new Error(`Files could not find a free name for the folder of “${name}”. Try again.`);
+    }
+    let files = 0, total = 0;
+    try {
+      for (const item of wanted) if (item.dir) await ctx.cap("host.fs", "mkdir", { path: hostPath(`${to}/${item.path}`), recursive: true });
+      for (const item of wanted) {
+        if (item.dir) continue;
+        // One file at a time, each stopped at the size the zip promised and checked against the zip's checksum.
+        await ctx.cap("host.fs", "create", { path: hostPath(`${to}/${item.path}`), content: bytesToBase64(unzipItem(bytes, item)), encoding: "base64", createDirs: true });
+        files++; total += item.size;
+      }
+    } catch (error) {
+      const failure = error as { message?: unknown; code?: unknown } | null;
+      const tail = typeof failure?.message === "string" && failure.message ? ` ${failure.message}` : "";
+      const told = (message: string) => Object.assign(new Error(message), typeof failure?.code === "string" ? { code: failure.code } : {});
+      // `to` did not exist before this call made it, so removing it only removes this call's own partial folder.
+      try { await ctx.cap("host.fs", "remove", { path: hostPath(to), recursive: true }); }
+      catch { throw told(`Files could not finish extracting “${name}”. A partial folder may remain at ${to}.${tail}`); }
+      throw told(`Files could not finish extracting “${name}”, so the partial folder was removed.${tail}`);
+    }
+    return { path: to, from, files, bytes: total, skipped };
   },
 
   async "files.move.v1"(input, ctx) {

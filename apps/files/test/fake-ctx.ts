@@ -2,7 +2,8 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 
 /** `ctx.cap` is generic in its result; the fake answers with one fixed shape per op, so it vouches for the type here. */
 const reply = <T>(value: unknown): T => value as T;
-type FileRec = { content: string; kind: string; mtime: number };
+/** `bytes` holds the exact bytes of a file that is not text (a picture, a zip); `content` is then only a lossy reading of them. */
+type FileRec = { content: string; kind: string; mtime: number; bytes?: Uint8Array };
 const ROOT = "${workspace}";
 /** `flags.caseInsensitive` makes host.fs rename treat "A.txt" and "a.txt" as the same destination, like the default macOS disk. */
 export function fakeCtx(initial: Record<string, string> = {}, afterKvSet?: (key: string, value: unknown) => Promise<void>) {
@@ -12,9 +13,11 @@ export function fakeCtx(initial: Record<string, string> = {}, afterKvSet?: (key:
   const unreadable = new Set<string>();
   /** Folders made with mkdir (a folder with files in it exists without being listed here). */
   const dirs = new Set<string>();
-  const b64 = { encode: (text: string) => Buffer.from(text, "utf8").toString("base64"), decode: (data: string) => Buffer.from(data, "base64").toString("utf8") };
+  const b64 = { encode: (text: string) => Buffer.from(text, "utf8").toString("base64") };
   const flags = { caseInsensitive: false };
   const calls: { capability: string; op: string; args: any }[] = [];
+  const sizeOf = (file: FileRec) => file.bytes?.byteLength ?? new TextEncoder().encode(file.content).length;
+  const validText = (bytes: Buffer) => Buffer.from(bytes.toString("utf8"), "utf8").equals(bytes);
   const rel = (path: string) => path === ROOT ? "" : path.startsWith(`${ROOT}/`) ? path.slice(ROOT.length + 1) : path;
   const ctx: WorkerCtx = {
     actor: { kind: "user" }, context: { workspace: "local:ws_1" }, settings: {},
@@ -51,7 +54,7 @@ export function fakeCtx(initial: Record<string, string> = {}, afterKvSet?: (key:
       switch (op) {
         case "stat": {
           const file = files.get(path);
-          if (file) return reply({ exists: true, kind: file.kind, size: new TextEncoder().encode(file.content).length, mtime: file.mtime });
+          if (file) return reply({ exists: true, kind: file.kind, size: sizeOf(file), mtime: file.mtime });
           if (descendants.length || dirs.has(path)) return reply({ exists: true, kind: "dir", size: 0, mtime: 100 });
           return reply({ exists: false });
         }
@@ -61,22 +64,26 @@ export function fakeCtx(initial: Record<string, string> = {}, afterKvSet?: (key:
           const entries = [...names].map((name) => {
             const full = path ? `${path}/${name}` : name;
             const file = files.get(full);
-            return { name, kind: file?.kind ?? "dir", size: file ? new TextEncoder().encode(file.content).length : 0, mtime: file?.mtime ?? 100 };
+            return { name, kind: file?.kind ?? "dir", size: file ? sizeOf(file) : 0, mtime: file?.mtime ?? 100 };
           });
           return reply({ entries });
         }
         case "read": {
           const file = files.get(path);
           if (!file) throw new Error("not found");
-          const size = new TextEncoder().encode(file.content).length;
-          if (args.encoding === "base64") return reply({ content: b64.encode(file.content), encoding: "base64", size });
-          if (unreadable.has(path)) throw new Error("file is not valid UTF-8 text; read it with encoding \"base64\"");
+          const size = sizeOf(file);
+          if (size > 10 * 1024 * 1024) throw Object.assign(new Error("file is larger than 10 MB"), { code: "invalid_input" });
+          if (args.encoding === "base64") return reply({ content: file.bytes ? Buffer.from(file.bytes).toString("base64") : b64.encode(file.content), encoding: "base64", size });
+          if (unreadable.has(path) || file.bytes) throw new Error("file is not valid UTF-8 text; read it with encoding \"base64\"");
           return reply({ content: file.content, size });
         }
         case "write": files.set(path, { content: args.content, kind: "file", mtime: Date.now() }); return reply({ ok: true });
         case "create": {
           if (files.has(path) || descendants.length || dirs.has(path)) throw new Error("something already exists at that path");
-          files.set(path, { content: args.encoding === "base64" ? b64.decode(args.content ?? "") : args.content ?? "", kind: "file", mtime: Date.now() });
+          const raw = args.encoding === "base64" ? Buffer.from(args.content ?? "", "base64") : undefined;
+          if (raw && raw.byteLength > 10 * 1024 * 1024) throw Object.assign(new Error("content is larger than 10 MB"), { code: "invalid_input" });
+          // Bytes that are not text are kept exactly; text stays a plain string, as every older test reads it.
+          files.set(path, { content: raw ? raw.toString("utf8") : args.content ?? "", kind: "file", mtime: Date.now(), ...(raw && !validText(raw) ? { bytes: new Uint8Array(raw) } : {}) });
           return reply({ ok: true });
         }
         case "mkdir": {

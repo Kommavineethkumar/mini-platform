@@ -20,6 +20,7 @@ import { tellMoved } from "./kinMoved";
 import { comparisonShown } from "./comparisonShown";
 import { checkpointNameShown } from "./checkpointName";
 import { MoreMenu, type MoreRow } from "./MoreMenu";
+import { ImagePreview } from "./ImagePreview";
 import { itemCount, jsonKind, kindWord } from "./previewWords";
 
 // Keep path labels and actions in one small local helper set.
@@ -961,6 +962,27 @@ export function App() {
       refreshShownFolder();
     });
   };
+  const compressItem = (target: string) => {
+    if (!itemsAvailable()) return;
+    const draft = holdsDraft(target);
+    void runItem(async (current) => {
+      const out = await api.zip(target);
+      if (!current()) return;
+      if (out?.from !== target || typeof out.path !== "string" || !out.path || out.path === target) throw new Error("Files could not confirm this zip. Check the folder before trying again.");
+      mini.ui.toast(`Compressed as ${basename(out.path)}.${draft ? " Your unsaved edits are not in the zip." : ""}${leftBehind(out.skipped)}`);
+      refreshShownFolder();
+    });
+  };
+  const extractItem = (target: string) => {
+    if (!itemsAvailable()) return;
+    void runItem(async (current) => {
+      const out = await api.unzip(target);
+      if (!current()) return;
+      if (out?.from !== target || typeof out.path !== "string" || !out.path || out.path === target) throw new Error("Files could not confirm this extraction. Check the folder before trying again.");
+      mini.ui.toast(`Extracted to ${basename(out.path)}.${leftBehind(out.skipped)}`);
+      refreshShownFolder();
+    });
+  };
   const trashItem = (target: string) => {
     if (!itemsAvailable()) return;
     const go = () => void runItem(async (current) => {
@@ -1591,7 +1613,8 @@ export function App() {
       return <EmptyPanel fill icon="file" title={basename(selection)} body={preview.summary} attrs={{ role: "group", "aria-label": "PDF document" }}
         action={{ label: "Open in Reader", icon: "reader", disabled: readerOpening.has(readerKey(selection)), onClick: () => void openInReader(selection, request, workspace) }}>Open in Reader for page view, reflow, search, and citations.</EmptyPanel>;
     }
-    if (["image", "binary", "oversize"].includes(preview.kind)) return <EmptyPanel fill icon={preview.kind === "image" ? "image" : "file"} title={basename(selection)} body={preview.summary}>{preview.kind === "image" ? "Image previews are metadata only." : undefined}</EmptyPanel>;
+    if (preview.kind === "image") return <ImagePreview path={selection} name={basename(selection)} size={preview.size} summary={preview.summary} />;
+    if (["binary", "oversize"].includes(preview.kind)) return <EmptyPanel fill icon="file" title={basename(selection)} body={preview.summary} />;
     if (preview.kind === "csv") return <div class="csv-wrap"><table>{preview.summary && <caption>{preview.summary}</caption>}<tbody>{(preview.rows ?? []).map((row, ri) => <tr key={ri}>{row.map((cell, ci) => ri === 0 ? <th key={ci} scope="col">{cell}</th> : <td key={ci}>{cell}</td>)}</tr>)}</tbody></table></div>;
     const content = edit ? draft : preview.kind === "html" ? preview.content ?? "" : preview.content ?? "";
     if (preview.kind === "json" && !edit && preview.tree !== undefined) return <div class="json-tree" role="tree" aria-label="JSON preview">{memoJsonTree}</div>;
@@ -1646,6 +1669,7 @@ export function App() {
     { key: "duplicate-folder", label: "Duplicate folder", icon: "copy", disabled: itemBusy, onSelect: () => duplicateItem(path) },
     { key: "copy-folder", label: "Copy folder to…", icon: "copy", disabled: itemBusy, onSelect: () => openPicker("Copy", path) },
     { key: "move-folder", label: "Move folder to…", icon: "move", disabled: itemBusy, onSelect: () => openPicker("Move", path) },
+    { key: "zip-folder", label: "Compress folder to zip", icon: "file", disabled: itemBusy, onSelect: () => compressItem(path) },
     { key: "trash-folder", label: "Move folder to Trash", icon: "trash", disabled: itemBusy, onSelect: () => trashItem(path) },
   ] : [];
   const folderActions = <><IconButton icon="plus" label="New file" onClick={() => openFolderName("create")} /><MoreMenu label="More" menuLabel="Folder actions" groups={[folderRows, sortRows, trashRows, bookmarkRows.slice(0, BOOKMARKS_SHOWN)]} extra={[...folderItemRows, ...bookmarkRows.slice(BOOKMARKS_SHOWN)]} /></>;
@@ -1756,6 +1780,9 @@ export function App() {
           { key: "duplicate-file", label: "Duplicate", icon: "copy", disabled: itemBusy, onSelect: () => duplicateItem(selection) },
           { key: "copy-file", label: "Copy to…", icon: "copy", disabled: itemBusy, onSelect: () => openPicker("Copy", selection) },
           { key: "move-file", label: "Move to…", icon: "move", disabled: itemBusy, onSelect: () => openPicker("Move", selection) },
+        ], [
+          ...(/.\.zip$/i.test(selection) ? [{ key: "unzip-file", label: "Extract zip", icon: "folder", disabled: itemBusy, onSelect: () => extractItem(selection) }] : []),
+          { key: "zip-file", label: "Compress to zip", icon: "file", disabled: itemBusy, onSelect: () => compressItem(selection) },
         ], [
           { key: "trash-file", label: "Move to Trash", icon: "trash", disabled: itemBusy, onSelect: () => trashItem(selection) },
         ]]} />}</div>

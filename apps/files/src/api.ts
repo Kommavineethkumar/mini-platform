@@ -17,6 +17,10 @@ export const api = {
   /** Leave `to` out to duplicate beside the original. */
   copy: (path: string, to?: string) => files.call("files.copy.v1", to === undefined ? { path } : { path, to }),
   move: (path: string, to: string) => files.call("files.move.v1", { path, to }),
+  /** Makes "name.zip" beside the file or folder. */
+  zip: (path: string) => files.call("files.zip.v1", { path }),
+  /** Extracts into a new folder beside the zip. */
+  unzip: (path: string) => files.call("files.unzip.v1", { path }),
   createCheckpoint: (path: string, label?: string) => files.call("files.checkpoint.create.v1", { path, label }),
   checkpoints: (path?: string) => files.call("files.checkpoint.list.v1", path ? { path } : {}),
   diff: (id: string) => files.call("files.checkpoint.diff.v1", { id }),

@@ -273,6 +273,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .text-preview textarea { flex: 1; min-width: 0; min-height: 200px; resize: none; border: 0; outline: 0; padding: var(--sp-4) 18px; background: transparent; color: var(--ink); font: var(--fs-sm)/1.65 var(--mono); tab-size: 2; }
 .outline { display: flex; flex-direction: column; gap: 5px; width: min(180px, 32%); flex: none; overflow: auto; border-right: 1px solid var(--hair); padding: var(--sp-3); color: var(--muted); font-size: calc(11.5px * var(--text-scale)); }
 
+/* A picture from the workspace: fitted to the pane, never larger than it is, on a wash so transparent ones read. */
+.image-wrap { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; min-width: 0; min-height: 0; overflow: auto; padding: var(--sp-4); background: var(--wash); }
+.image-preview { max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; }
 .csv-wrap { width: 100%; overflow: auto; padding: var(--sp-25); }
 .csv-wrap table { border-collapse: collapse; width: 100%; font-size: var(--fs-sm); }
 .csv-wrap th, .csv-wrap td { border-bottom: 1px solid var(--hair); padding: var(--sp-15) var(--sp-2); text-align: left; vertical-align: top; }
