@@ -9,8 +9,6 @@ const store = new Map<string, unknown>();
 const startCall = vi.hoisted(() => vi.fn());
 const context: { workspace?: string; account?: string; org?: string; project?: string } = {};
 const frameContextListeners = new Set<() => void>();
-const announceFrameContext = () => { for (const receive of frameContextListeners) receive(); };
-let useAtomicBookmarks = false;
 vi.mock("../mini", () => ({
   standalone: false, isVisible: () => true, iframeRect: async () => null, refreshRect: async () => null, hostRole: async () => null, viewId: () => "main", viewInstance: () => "i1", viewParams: () => ({}),
   ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
@@ -22,14 +20,7 @@ vi.mock("../mini", () => ({
       return () => { frameContextListeners.delete(receive); };
     },
     kv: { get: async (k: string) => store.get(k), set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { store.delete(k); }, list: async () => [] },
-    ui: { toast: vi.fn(), openView: vi.fn() }, cap: vi.fn(async (capability?: string, op?: string, args?: { key: string; expected: { value?: unknown }; replacement: { value?: unknown } }) => {
-      if (useAtomicBookmarks && capability === "storage.kv" && op === "compareExchange" && args?.key === "browser.bookmarks") {
-        if (JSON.stringify(store.get(args.key)) !== JSON.stringify(args.expected.value)) return { swapped: false };
-        store.set(args.key, structuredClone(args.replacement.value));
-        return { swapped: true };
-      }
-      return {};
-    }), request: vi.fn(async () => ({})),
+    ui: { toast: vi.fn(), openView: vi.fn() }, cap: vi.fn(async () => ({})), request: vi.fn(async () => ({})),
   },
 }));
 
