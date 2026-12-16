@@ -23,7 +23,7 @@ import { Reconnecting } from "./Reconnecting";
 import { CardField, PASTE_CARDS, pastedCards } from "./CardField";
 import { SessionTitle, useSaveState } from "./SessionTitle";
 import { LaneSwitch, laneStep, useNarrow, useSwipe } from "./LaneSwitch";
-import { UndoNotice, useUndo } from "./undo";
+import { NoticeSlot, UndoNotice, useUndo } from "./undo";
 import { useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
 
@@ -1637,7 +1637,7 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
       ) : notice?.tone === "error" || (notice && !offlineLine) ? (
         <Banner class="creative-notice" tone={notice.tone === "error" ? "danger" : "ok"} role={notice.tone === "error" ? "alert" : "status"} onDismiss={() => setNotice(null)}>{notice.text}</Banner>
       ) : offlineLine && (
-        <Banner class="creative-notice creative-offline" tone="info" icon="cloudoff" toneLabel="" role="status">{OFFLINE_TEXT}</Banner>
+        <NoticeSlot class="creative-offline-slot"><Banner class="creative-notice creative-offline" tone="info" icon="cloudoff" toneLabel="" role="status">{OFFLINE_TEXT}</Banner></NoticeSlot>
       )}
       {showDraft && (
         <Banner key={draft.id} class="creative-notice" tone="danger" role="alert" title={draft.reason}
@@ -1683,7 +1683,9 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
               active={at} onPick={showLane}
             />
           )}
+          {/* Once the lane that came in has slid into place, its cards play their own arrivals again (styles.css). */}
           <div class={`lanes${narrow ? " one" : ""}`} ref={lanesRef} onFocusIn={onLanesFocus} data-enter={narrow && enterFrom ? enterFrom : undefined}
+            onAnimationEnd={(e) => { if (e.animationName === "creative-lane-in" && (e.target as Element).parentElement === e.currentTarget) setEnterFrom(null); }}
             aria-busy={loading ? "true" : undefined}>
             {loading ? slowLoad && <BoardSkeleton /> : board.lanes.map((l, i) => (
               <LaneColumn
