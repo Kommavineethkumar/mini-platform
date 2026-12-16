@@ -17,7 +17,7 @@ import {
   cardCount, voteCount, votedBy, type Board, type Card, type CardView, type Item, type Kind, type Lane, type LaneView, type Opening, type Recap,
 } from "./model";
 import { copyText, explain, ME, sessionPeople, useRoom, type Room } from "./rooms";
-import { HandsUp, ReactionFloat } from "./liveSignals";
+import { ReactionFloat } from "./liveSignals";
 import { PeopleHere } from "./PeopleHere";
 import { Reconnecting } from "./Reconnecting";
 import { CardField, PASTE_CARDS, pastedCards } from "./CardField";
@@ -1227,11 +1227,10 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, ended = fa
   );
 });
 
-// The parts around the board that follow their own data (the people here, raised hands, reactions, the title, the
+// The parts around the board that follow their own data (the people here, reactions, the title, the
 // people list), drawn again only when what they are given changes: the board re-renders on every vote and lane change.
 const SessionTitleM = memo(SessionTitle);
 const PeopleHereM = memo(PeopleHere);
-const HandsUpM = memo(HandsUp);
 const ReactionFloatM = memo(ReactionFloat);
 const ReconnectingM = memo(Reconnecting);
 const StatusPill = memo(CollabStatusPill);
@@ -1788,7 +1787,6 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
         </div>
         <span class="grow" />
         {room && (doorway ? <SessionDoorway room={room} peers={rs.room === room ? peers : []} onOverflow={showPeopleList} /> : <PeopleHereM peers={peers} onOverflow={showPeopleList} />)}
-        {room && live && <HandsUpM live={live} />}
         {room && <StatusPill scope={room.scope} peers={peers} status={rs.status} compact />}
         {room && hasMenu && <IconButton icon="more" label="More" haspopup="menu" expanded={menu !== null} onClick={(e) => setMenu(menu ? null : menuAt(e))} />}
       </header>

@@ -261,3 +261,53 @@ describe("the live bar on a narrow screen in styles.css", () => {
     expect(block).toContain(".creative-app .live-bar > .live-bursts { flex: 1 1 0; min-width: 0; flex-wrap: nowrap; overflow: hidden; }");
   });
 });
+
+describe("raised hands, said where they are needed and no more", () => {
+  const amyUp = { id: "amy", name: "Amy", hue: null, me: false, host: false, hand: 5, reaction: null, focus: null };
+  const withHand = (snap: Record<string, unknown>, hands: Record<string, unknown>[]): Record<string, unknown> => ({
+    ...snap, hands, people: [...(snap.people as unknown[]).filter((p) => !hands.some((h) => h.id === (p as { id: string }).id)), ...hands],
+  });
+
+  it("lets the host notice a hand: the bar's count, the person in People and one spoken line, not a header pill too", async () => {
+    fx.snap = hosting(null);
+    await open(cards);
+    await live(withHand(hosting(null), [amyUp]));
+    await flush();
+    expect(root.querySelector(".bar")!.textContent).not.toMatch(/hands? up/i);
+    expect(root.querySelector(".live-bar .live-hands")?.getAttribute("aria-label")).toBe("Amy has a hand up. Show people");
+    expect([...root.querySelectorAll(".people li")].some((li) => li.textContent?.includes("Amy") && li.textContent.includes("Hand up"))).toBe(true);
+    expect(status()).toContain("Amy raised a hand");
+  });
+
+  it("shows the person who raised it that it is up, and the count still takes the keyboard to People", async () => {
+    const mine = { ...me, hand: 5 };
+    const up = { ...withHand(guest(null), [mine]), me: { id: "me", name: "Rico", hand: true, host: false } };
+    fx.snap = up;
+    await open(cards);
+    expect(root.querySelector(".bar")!.textContent).not.toMatch(/hands? up/i);
+    expect(root.querySelector(".live-bar .live-hand")?.getAttribute("aria-pressed")).toBe("true");
+    await click(root.querySelector(".live-bar .live-hands"));
+    await flush();
+    expect(document.activeElement?.matches("aside.people")).toBe(true);
+  });
+});
+
+describe("the board making room in styles.css", () => {
+  const css = readFileSync(resolve(__dirname, "../src/styles.css"), "utf8");
+  it("eases the lanes narrower as the people column opens on a wide window, still under reduced motion", () => {
+    const wide = css.slice(css.indexOf("@media not all and (max-width: 760px)"));
+    const block = wide.slice(0, wide.indexOf("\n}\n"));
+    expect(block).toContain("grid-template-columns: minmax(0, 1fr) 0px;");
+    expect(block).toContain("transition: grid-template-columns var(--dur-slow) var(--ease);");
+    expect(block).toContain(".creative-app .work.with-people { grid-template-columns: minmax(0, 1fr) calc(288px + var(--sp-3)); }");
+    expect(css).toContain("@media (prefers-reduced-motion: reduce) { .creative-app .work { transition: none; } }");
+    expect(css).toContain(':root[data-motion="reduced"] .creative-app .work { transition: none; }');
+  });
+
+  it("opens a band above the lane tabs on a narrow screen while Reconnecting shows, so it covers no tab", () => {
+    const narrow = css.slice(css.indexOf("@media (max-width: 760px)"));
+    const block = narrow.slice(0, narrow.indexOf("\n}\n"));
+    expect(block).toContain(".creative-app .work:has(> .creative-reconnect[data-shown]) { padding-top: calc(var(--sp-3) + var(--fs-sm) * 2);");
+    expect(css).toContain(":root[data-motion=\"reduced\"] .creative-app .work, :root[data-motion=\"reduced\"] .creative-app .work:has(> .creative-reconnect[data-shown]) { transition: none; }");
+  });
+});
