@@ -53,6 +53,8 @@ export interface WebviewCreateOptions {
   visible?: boolean;
   /** The project whose storage the page uses (a project storage key, e.g. `local:<id>`). Omitted: the app's own store. */
   project?: string;
+  /** Downloads on this page wait for `answerDownload` where the engine can (CONTRACT § 3.1.1, F3-4). Omitted: they start at once. */
+  holdDownloads?: boolean;
 }
 
 /** What the host answered to `host.webview/create`, beyond the id (CONTRACT § 3.1.1). Older hosts send only `id`. */
@@ -148,7 +150,7 @@ export function makeWebview(d: WebviewDeps) {
         url: opts.url, bounds: await boundsOf(opts.container, opts.bounds),
         ...(opts.visible !== undefined ? { visible: !!opts.visible } : {}),
         ...(opts.private !== undefined ? { private: !!opts.private } : {}), ...(opts.agent !== undefined ? { agent: !!opts.agent } : {}),
-        ...(viewInstance ? { viewInstance } : {}), ...(opts.project ? { project: opts.project } : {}),
+        ...(viewInstance ? { viewInstance } : {}), ...(opts.project ? { project: opts.project } : {}), ...(opts.holdDownloads !== undefined ? { holdDownloads: !!opts.holdDownloads } : {}),
         ...(opts.engine ? { engine: opts.engine } : {}), ...(opts.scale ? { scale: opts.scale } : {}), ...(opts.thirdPartyCookies ? { thirdPartyCookies: opts.thirdPartyCookies } : {}),
       });
       created = { ...r, id: String(r.id) };

@@ -29,6 +29,14 @@ describe("mini.webview.create", () => {
     expect("visible" in body || "project" in body).toBe(false);
   });
 
+  it("passes holdDownloads through so the engine can wait for answerDownload (F3-4)", async () => {
+    const { d } = deps();
+    await makeWebview(d).create({ url: "https://a.test/", bounds, holdDownloads: true });
+    expect(d.cap).toHaveBeenLastCalledWith("host.webview", "create", expect.objectContaining({ holdDownloads: true }));
+    await makeWebview(d).create({ url: "https://a.test/", bounds });
+    expect("holdDownloads" in (d.cap.mock.calls.at(-1)?.[2] as Record<string, unknown>)).toBe(false);
+  });
+
   it("keeps the host's full answer", async () => {
     const { d } = deps({ id: 7, engine: "chromium", navigationError: "dns" });
     const w = await makeWebview(d).create({ url: "https://a.test/", bounds });
