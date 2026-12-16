@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { copyLinkFlags, copyRowsOf, linksOf, linksText, shareable } from "./tabLinks";
+import { copyLinkFlags, copyRowsOf, linksOf, linksText, shareable, shareableTabs } from "./tabLinks";
 import { EXPORT_CHARS_PERSON } from "./tabsMarkdown";
 import { emptyTabs, tabsReducer as r } from "./tabs";
 import type { TabAction } from "./tabs";
@@ -117,5 +117,27 @@ describe("whether the copy rows are worth offering", () => {
   it("gives the same answer again for the same list of tabs", () => {
     const s = three();
     expect(copyLinkFlags(s)).toBe(copyLinkFlags({ tabs: s.tabs }));
+  });
+});
+
+describe("the tabs a bookmark folder is made from", () => {
+  it("lists the shareable tabs in strip order, each address once", () => {
+    let s = open(open(open(emptyTabs(), "a"), "b"), "c");
+    s = withTab(s, "b", { private: true });
+    s = open(s, "d", { url: "https://a.example/page" });
+    expect(shareableTabs(s, "window").map(({ tab }) => tab.id)).toEqual(["a", "c"]);
+  });
+
+  it("keeps to one group", () => {
+    let s = three();
+    s = withTab(withTab(s, "a", { group: "g" }), "c", { group: "g" });
+    expect(shareableTabs(s, { group: "g" }).map(({ url }) => url)).toEqual(["https://a.example/page", "https://c.example/page"]);
+  });
+
+  it("leaves out snoozed, agent and internal tabs", () => {
+    let s = three();
+    s = withTab(withTab(s, "a", { snoozedUntil: 9e12 }), "b", { agent: true });
+    s = open(s, "e", { url: "mini://settings" });
+    expect(shareableTabs(s, "window").map(({ tab }) => tab.id)).toEqual(["c"]);
   });
 });

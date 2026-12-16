@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { folderUrls, OPEN_ALL_CAP, readBookmarkOrder, removeBookmark, restoreBookmark, sortBookmarks } from "./bookmarks";
+import { addBookmark, BOOKMARK_TABS_MAX, defaultFolderName, emptyBookmarks, FOLDER_NAME_MAX, folderUrls, OPEN_ALL_CAP, planTabBookmarks, readBookmarkOrder, removeBookmark, restoreBookmark, sortBookmarks, undoTabBookmarks, uniqueFolderName } from "./bookmarks";
 import type { Bookmark, BookmarksState } from "./types";
 
 const mark = (id: string, url: string, folder: string | null): Bookmark => ({ id, url, title: id, folder, addedAt: 1 });
@@ -89,5 +89,90 @@ describe("restoreBookmark", () => {
     const s = three();
     const gone: BookmarksState = { folders: [{ id: "g", name: "Other" }], items: [] };
     expect(restoreBookmark(gone, s.items[0], 0).items[0].folder).toBeNull();
+  });
+});
+
+describe("planTabBookmarks", () => {
+  const pages = (...ids: string[]) => ids.map((id) => ({ url: `https://${id}.test/`, title: `Page ${id}` }));
+  let n = 0;
+  const opts = (extra: Partial<Parameters<typeof planTabBookmarks>[2]> = {}) => ({ folderName: "Trip", folderId: "f1", newId: () => `b${++n}`, at: 5, ...extra });
+
+  it("puts every page in a new folder, in order", () => {
+    n = 0;
+    const plan = planTabBookmarks(emptyBookmarks(), pages("a", "b"), opts());
+    expect(plan.added).toBe(2);
+    expect(plan.state.folders).toEqual([{ id: "f1", name: "Trip" }]);
+    expect(plan.state.items.map((b) => [b.url, b.folder, b.addedAt])).toEqual([["https://a.test/", "f1", 5], ["https://b.test/", "f1", 5]]);
+    expect(plan.ids).toEqual(["b1", "b2"]);
+  });
+
+  it("skips a page that is already bookmarked and leaves it where it is", () => {
+    const start = addBookmark(emptyBookmarks(), { id: "old", url: "https://a.test", title: "A", folder: null, at: 1 });
+    const plan = planTabBookmarks(start, pages("a", "b"), opts());
+    expect(plan.alreadyHad).toBe(1);
+    expect(plan.added).toBe(1);
+    expect(plan.state.items.find((b) => b.id === "old")?.folder).toBeNull();
+  });
+
+  it("makes no folder when every page is already saved", () => {
+    const start = addBookmark(emptyBookmarks(), { id: "old", url: "https://a.test/", title: "A", at: 1 });
+    const plan = planTabBookmarks(start, pages("a"), opts());
+    expect(plan.added).toBe(0);
+    expect(plan.state).toBe(start);
+  });
+
+  it("counts two tabs on one address once", () => {
+    const plan = planTabBookmarks(emptyBookmarks(), [...pages("a"), { url: "https://www.a.test", title: "again" }], opts());
+    expect(plan.added).toBe(1);
+  });
+
+  it("stops at the cap and says how many were left out", () => {
+    const many = Array.from({ length: BOOKMARK_TABS_MAX + 3 }, (_, i) => ({ url: `https://s.test/${i}`, title: "t" }));
+    const plan = planTabBookmarks(emptyBookmarks(), many, opts());
+    expect(plan.added).toBe(BOOKMARK_TABS_MAX);
+    expect(plan.left).toBe(3);
+  });
+
+  it("falls back to the address for an empty title and cuts a long one", () => {
+    const plan = planTabBookmarks(emptyBookmarks(), [{ url: "https://a.test/", title: "  " }, { url: "https://b.test/", title: "x".repeat(900) }], opts());
+    expect(plan.state.items[0]?.title).toBe("https://a.test/");
+    expect(plan.state.items[1]?.title.length).toBe(300);
+  });
+});
+
+describe("uniqueFolderName", () => {
+  const withFolders = (...names: string[]): BookmarksState => ({ items: [], folders: names.map((name, i) => ({ id: `f${i}`, name })) });
+  it("keeps a free name", () => expect(uniqueFolderName(withFolders("Other"), "Trip")).toBe("Trip"));
+  it("adds a number to a taken name, ignoring case", () => {
+    expect(uniqueFolderName(withFolders("trip"), "Trip")).toBe("Trip (2)");
+    expect(uniqueFolderName(withFolders("Trip", "Trip (2)"), "Trip")).toBe("Trip (3)");
+  });
+  it("cuts a long name before numbering it", () => {
+    const long = "n".repeat(200);
+    const first = uniqueFolderName(withFolders(), long);
+    expect(first.length).toBe(FOLDER_NAME_MAX);
+    const second = uniqueFolderName(withFolders(first), long);
+    expect(second.length).toBeLessThanOrEqual(FOLDER_NAME_MAX);
+    expect(second.endsWith(" (2)")).toBe(true);
+  });
+  it("names an unnamed result by date", () => expect(defaultFolderName(undefined, new Date(2026, 11, 16))).toBe("Open tabs, 16 Dec 2026"));
+  it("uses the group's own name", () => expect(defaultFolderName("  Trip ", new Date(2026, 11, 16))).toBe("Trip"));
+});
+
+describe("undoTabBookmarks", () => {
+  it("removes what was saved and the folder when it is empty", () => {
+    const plan = planTabBookmarks(emptyBookmarks(), [{ url: "https://a.test/", title: "A" }], { folderName: "Trip", folderId: "f1", newId: () => "b1", at: 1 });
+    expect(undoTabBookmarks(plan.state, { folderId: "f1", ids: ["b1"] })).toEqual(emptyBookmarks());
+  });
+  it("keeps the folder, and pages added to it since, when it is not empty", () => {
+    const plan = planTabBookmarks(emptyBookmarks(), [{ url: "https://a.test/", title: "A" }], { folderName: "Trip", folderId: "f1", newId: () => "b1", at: 1 });
+    const later = addBookmark(plan.state, { id: "b9", url: "https://z.test/", title: "Z", folder: "f1", at: 2 });
+    const undone = undoTabBookmarks(later, { folderId: "f1", ids: ["b1"] });
+    expect(undone.folders).toHaveLength(1);
+    expect(undone.items.map((b) => b.id)).toEqual(["b9"]);
+  });
+  it("changes nothing when it is already gone", () => {
+    const s = emptyBookmarks();
+    expect(undoTabBookmarks(s, { folderId: "f1", ids: ["b1"] })).toBe(s);
   });
 });
