@@ -48,11 +48,14 @@ __mini_cwd() {
   printf '\033]7;file://%s%s\007' "${HOSTNAME-}" "$out"
 }
 
-# Before a command runs: its text, what its first word stands for if that is an alias, then the start mark.
+# Before a command runs: its text, a note when your history did not keep it, what its first word stands for if
+# that is an alias, then the start mark. A line typed with a leading space, or one your history leaves out
+# (HISTCONTROL, history turned off), is never kept in Mini's command history either.
 __mini_emit() {
   local line=${1:0:4096} word value
   if command -v base64 >/dev/null 2>&1; then
     printf '\033]7771;cmd;%s\007' "$(__mini_b64 "$line")"
+    [ -n "${2-}" ] && printf '\033]7771;nokeep;\007'
     word=${line%%[[:space:]]*}
     if [ -n "$word" ] && value=$(alias -- "$word" 2>/dev/null) && [ -n "$value" ]; then
       # `alias cc` prints: alias cc='claude --resume'
@@ -92,18 +95,20 @@ __mini_debug() {
   __mini_at_prompt=
   # The typed line is the newest history entry ("  42  text"). If history did not take it (a leading space
   # with ignorespace), its number has not moved: fall back to the command bash is about to run.
-  local line num
+  local line num nokeep=
   line=$(HISTTIMEFORMAT='' builtin history 1 2>/dev/null)
   line=${line#"${line%%[![:space:]]*}"}
   num=${line%%[!0-9]*}
-  line=${line#"$num"}; line=${line#\*}
+  # After the number comes one mark (`*` for an edited entry, else a space), a space, then the line as typed.
+  line=${line#"$num"}; line=${line:2}
+  case $line in [[:space:]]*) nokeep=1 ;; esac
   line=${line#"${line%%[![:space:]]*}"}
   if [ -z "$num" ] || [ "$num" = "$__mini_hist" ]; then
-    line=${BASH_COMMAND-}
+    line=${BASH_COMMAND-} nokeep=1
   else
     __mini_hist=$num
   fi
-  __mini_emit "$line"
+  __mini_emit "$line" "$nokeep"
   return 0
 }
 
@@ -117,7 +122,7 @@ fi
 # The command start: through bash-preexec when your setup already uses it, else our own DEBUG trap, and
 # only if no other DEBUG trap is set (then Mini sees prompts and folders, but not command starts).
 if [ -n "${bash_preexec_imported-}${__bp_imported-}" ]; then
-  __mini_bp_preexec() { __mini_emit "$1"; }
+  __mini_bp_preexec() { case $1 in [[:space:]]*) __mini_emit "$1" 1 ;; *) __mini_emit "$1" ;; esac; }
   preexec_functions+=(__mini_bp_preexec)
 elif [ -z "$(trap -p DEBUG)" ]; then
   trap '__mini_debug' DEBUG

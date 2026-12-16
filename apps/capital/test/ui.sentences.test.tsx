@@ -29,7 +29,7 @@ import type { Sentence } from "../src/sentences";
 const host = document.createElement("div"); document.body.append(host);
 const row = (i: number, back: number, over: Record<string, unknown> = {}) => ({ id: `h${i}`, date: day(back), status: "completed", category: "Learning", workMode: "human", startTime: "09:00", score: 3, output: "", interruptions: 0, ...over });
 async function mount() { await act(async () => { render(<App />, host); }); await act(async () => { await Promise.resolve(); }); }
-async function openPatterns() { await act(async () => { [...host.querySelectorAll<HTMLButtonElement>("nav button")].find((b) => b.textContent === "7-Day Patterns")!.click(); }); }
+async function openPatterns() { await act(async () => { [...host.querySelectorAll<HTMLButtonElement>("nav button")].find((b) => b.textContent === "7-day patterns")!.click(); }); }
 
 beforeEach(() => {
   state.settings = {}; state.handlers.clear(); state.calls = [];

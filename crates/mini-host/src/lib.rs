@@ -72,6 +72,7 @@ pub mod portal;
 pub mod portal_reads; // a short, opt-in memory of `portal.api` GET answers (CHANGE_REQUESTS portal-kept-PK1)
 pub mod portal_gateway; // the org model gateway summary cached per org, lent to `ModelCap` through `org_policy`
 pub mod proactive; // AK18: proactive top-bar activities, the trigger engine
+pub mod quicklinks; // the core setting `palette.quicklinks`: the palette's own links, checked on write
 pub mod protect;
 pub mod receipts;
 pub mod release;

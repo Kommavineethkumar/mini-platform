@@ -214,9 +214,9 @@ describe("Widget Preview tab", () => {
   it("sits beside the app view when the manifest declares widgets, with the size toggle", async () => {
     await open("live", {}, "Code");
     await vi.waitFor(() => expect(tabs().length).toBeGreaterThan(0));
-    expect(tabs()).toEqual(expect.arrayContaining(["Widget Preview"]));
-    expect(tabs().slice(0, 2)).toEqual(["View", "Widget Preview"]);
-    const tab = tabEls().find((t) => t.textContent!.trim() === "Widget Preview")!;
+    expect(tabs()).toEqual(expect.arrayContaining(["Widget preview"]));
+    expect(tabs().slice(0, 2)).toEqual(["View", "Widget preview"]);
+    const tab = tabEls().find((t) => t.textContent!.trim() === "Widget preview")!;
     await act(async () => { tab.click(); });
     await settle();
     expect([...root.querySelectorAll('[aria-label="Tile size"] button')].map((b) => b.textContent)).toEqual(["sm", "md", "lg"]);
@@ -225,7 +225,7 @@ describe("Widget Preview tab", () => {
   it("is absent when there are no widgets", async () => {
     await open("botpack", {}, "Code");
     await vi.waitFor(() => expect(tabs().length).toBeGreaterThan(0));
-    expect(tabs()).not.toContain("Widget Preview");
+    expect(tabs()).not.toContain("Widget preview");
   });
 });
 

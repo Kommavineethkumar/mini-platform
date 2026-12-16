@@ -1,11 +1,16 @@
 // Palette quicklinks (P5): the core setting `palette.quicklinks` is a list of `{title, url, icon?}`. A `{query}` in the
 // URL is replaced with what the person typed after the title, URL-encoded ("Docs mini sdk" → …?q=mini%20sdk). Pure.
+// The host checks a write with the same limits (crates/mini-host/src/quicklinks.rs).
 
 export interface Quicklink { title: string; url: string; icon?: string }
 export interface QuicklinkMatch { link: Quicklink; query: string; url: string; needsQuery: boolean; score: number }
 
 export const QUICKLINKS_KEY = "palette.quicklinks";
 const MAX = 50;
+/** The longest name kept, in characters. */
+export const QUICKLINK_TITLE_MAX = 80;
+/** The longest address kept (the host refuses longer ones). */
+export const QUICKLINK_URL_MAX = 2048;
 
 /** Only web and mail links: no `javascript:`, `data:`, `file:` or app-internal schemes. */
 export function safeUrl(url: string): boolean {
@@ -19,8 +24,8 @@ export function parseQuicklinks(raw: unknown): Quicklink[] {
   for (const x of raw) {
     if (!x || typeof x !== "object") continue;
     const { title, url, icon } = x as Record<string, unknown>;
-    if (typeof title !== "string" || !title.trim() || typeof url !== "string" || !safeUrl(url)) continue;
-    out.push({ title: title.trim().slice(0, 80), url: url.trim(), ...(typeof icon === "string" && icon.trim() ? { icon: icon.trim() } : {}) });
+    if (typeof title !== "string" || !title.trim() || typeof url !== "string" || !safeUrl(url) || url.trim().length > QUICKLINK_URL_MAX) continue;
+    out.push({ title: title.trim().slice(0, QUICKLINK_TITLE_MAX), url: url.trim(), ...(typeof icon === "string" && icon.trim() && icon.trim().length <= 64 ? { icon: icon.trim() } : {}) });
     if (out.length >= MAX) break;
   }
   return out;

@@ -285,6 +285,33 @@ fn argon2_semaphore() -> &'static tokio::sync::Semaphore {
     })
 }
 
+#[cfg(debug_assertions)]
+static FAST_KDF_FOR_TESTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Opts integration tests into minimal Argon2id parameters (64 KiB, t=1, p=1) in debug builds.
+/// Compiled out of release builds so production binaries always use full OWASP defaults.
+#[cfg(debug_assertions)]
+#[doc(hidden)]
+pub fn enable_fast_kdf_for_tests() {
+    FAST_KDF_FOR_TESTS.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(debug_assertions)]
+fn test_fast_argon2() -> Option<argon2::Argon2<'static>> {
+    if cfg!(test)
+        || FAST_KDF_FOR_TESTS.load(std::sync::atomic::Ordering::Relaxed)
+        || std::env::var_os("MINI_PORTAL_TEST_FAST_KDF").is_some()
+    {
+        let params = argon2::Params::new(64, 1, 1, Some(32)).expect("valid test argon2 params");
+        return Some(argon2::Argon2::new(
+            argon2::Algorithm::Argon2id,
+            argon2::Version::V0x13,
+            params,
+        ));
+    }
+    None
+}
+
 pub(crate) async fn hash_password(password: String) -> MiniResult<String> {
     if password.chars().count() < 8 || password.len() > 256 {
         return Err(MiniError::invalid(
@@ -297,7 +324,11 @@ pub(crate) async fn hash_password(password: String) -> MiniResult<String> {
         .map_err(|_| MiniError::internal("password worker unavailable"))?;
     blocking(move || {
         use argon2::PasswordHasher;
-        argon2::Argon2::default()
+        #[cfg(debug_assertions)]
+        let hasher = test_fast_argon2().unwrap_or_default();
+        #[cfg(not(debug_assertions))]
+        let hasher = argon2::Argon2::default();
+        hasher
             .hash_password(password.as_bytes())
             .map(|h| h.to_string())
             .map_err(|e| MiniError::internal(format!("password hashing failed: {e}")))
@@ -2547,6 +2578,7 @@ async fn change_rollout_stage(
 struct PendingQ {
     org: Option<String>,
     scope: Option<String>,
+    project: Option<String>,
 }
 
 async fn pending_listings(
@@ -2558,7 +2590,8 @@ async fn pending_listings(
         tx,
         u,
         q.org.as_deref(),
-        q.scope.as_deref()
+        q.scope.as_deref(),
+        q.project.as_deref()
     ))
 }
 

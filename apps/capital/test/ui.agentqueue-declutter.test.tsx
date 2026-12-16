@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Agent Queue: one primary, statuses in plain words, and "Hand to Agent" only where it still applies.
+// Agent queue: one primary, statuses in plain words, and "Hand to Agent" only where it still applies.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -14,7 +14,7 @@ const row = () => host.querySelector("article");
 
 afterEach(() => { render(null, host); });
 
-describe("Capital Agent Queue, decluttered", () => {
+describe("Capital Agent queue, decluttered", () => {
   it("shows a queued task in words, with Hand to Agent", async () => {
     await act(() => render(view([{ id: "t1", title: "Sort mail", status: "queued" }]), host));
     expect(row()?.querySelector("p")?.textContent).toBe("Queued");

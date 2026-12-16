@@ -26,29 +26,37 @@ export const KIND_HINT: Record<Kind, string> = {
   review: "Say what works, ask questions and list what to change.",
 };
 
-export interface Lane { id: string; title: string; add: string }
+/** The title a session gets when someone starts it in one click, without naming it: its kind and the short date, such
+ *  as "Brainstorm · Dec 16". The date follows the person's locale (or `locale`), so the words stay translatable. */
+export function defaultTitle(kind: Kind, now: number, locale?: string): string {
+  const day = new Date(now).toLocaleDateString(locale, { month: "short", day: "numeric" });
+  return `${KIND_LABEL[kind]} · ${day}`;
+}
+
+/** A lane; `hint` is the one quiet line an empty lane shows once the board has other cards (8 words at most). */
+export interface Lane { id: string; title: string; add: string; hint: string }
 
 /** The lanes of each kind of session. A card always starts in the first one. */
 export const LANES: Record<Kind, readonly Lane[]> = {
   meeting: [
-    { id: "agenda", title: "Agenda", add: "Add a topic" },
-    { id: "notes", title: "Notes", add: "Add a note" },
-    { id: "actions", title: "Actions", add: "Add an action" },
+    { id: "agenda", title: "Agenda", add: "Add a topic", hint: "Topics to talk about." },
+    { id: "notes", title: "Notes", add: "Add a note", hint: "What people said and found out." },
+    { id: "actions", title: "Actions", add: "Add an action", hint: "Who does what, by when." },
   ],
   brainstorm: [
-    { id: "ideas", title: "Ideas", add: "Add an idea" },
-    { id: "shortlist", title: "Shortlist", add: "Add to the shortlist" },
-    { id: "decided", title: "Decided", add: "Add a decision" },
+    { id: "ideas", title: "Ideas", add: "Add an idea", hint: "Any idea, big or small." },
+    { id: "shortlist", title: "Shortlist", add: "Add to the shortlist", hint: "The ideas worth keeping." },
+    { id: "decided", title: "Decided", add: "Add a decision", hint: "What the group agreed on." },
   ],
   build: [
-    { id: "todo", title: "To build", add: "Add something to build" },
-    { id: "doing", title: "Building", add: "Add what is being built" },
-    { id: "done", title: "Done", add: "Add what is done" },
+    { id: "todo", title: "To build", add: "Add something to build", hint: "What to build next." },
+    { id: "doing", title: "Building", add: "Add what is being built", hint: "What is being built now." },
+    { id: "done", title: "Done", add: "Add what is done", hint: "What is finished." },
   ],
   review: [
-    { id: "good", title: "Works well", add: "Add what works" },
-    { id: "question", title: "Questions", add: "Add a question" },
-    { id: "change", title: "To change", add: "Add a change" },
+    { id: "good", title: "Works well", add: "Add what works", hint: "What works and should stay." },
+    { id: "question", title: "Questions", add: "Add a question", hint: "Anything that is not clear yet." },
+    { id: "change", title: "To change", add: "Add a change", hint: "What to change, and why." },
   ],
 };
 
@@ -163,6 +171,28 @@ export function listSessions(entries: Iterable<Entry<SessionInfo>>, now: number)
   out.earlier.sort((a, b) => when(b) - when(a) || a.session.localeCompare(b.session));
   return out;
 }
+
+/** The list of sessions offers a search field only when it is longer than this. */
+export const SEARCH_FROM = 8;
+
+/** Text folded for matching: lower case, accents and extra spaces gone, so "Cafe" finds "Café". */
+function fold(text: string): string {
+  return text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase().replace(/\s+/g, " ").trim();
+}
+
+/**
+ * The sessions whose title holds every word of the query, in any order, kept in their sections and in the order
+ * `listSessions` gave them. An empty query keeps the list as it is.
+ */
+export function filterSessions(list: SessionList, query: string): SessionList {
+  const words = fold(query).split(" ").filter(Boolean);
+  if (words.length === 0) return list;
+  const keep = (r: Listed) => { const t = fold(r.title); return words.every((w) => t.includes(w)); };
+  return { now: list.now.filter(keep), next: list.next.filter(keep), earlier: list.earlier.filter(keep) };
+}
+
+/** How many rows a list of sessions holds across its sections. */
+export const sessionCount = (list: SessionList): number => list.now.length + list.next.length + list.earlier.length;
 
 // ---------------------------------------------------------------- the board
 
@@ -323,4 +353,117 @@ export function summaryOf(title: string, kind: Kind, board: Board): string {
     }
   }
   return `${out.join("\n")}\n`;
+}
+
+/** How many cards the recap names as the ones with the most votes. */
+export const RECAP_TOP = 3;
+
+export interface RecapCard { id: string; text: string; lane: string; votes: number }
+export interface Recap {
+  /** Each lane in order, with how many cards it holds. */
+  lanes: { id: string; title: string; cards: number }[];
+  /** The cards with the most votes, most first (a tie goes to the card written first); only cards with a vote. */
+  top: RecapCard[];
+  cards: number;
+  votes: number;
+}
+
+/** What a session came to, at a glance: cards per lane, the cards with the most votes, and the total. */
+export function recapOf(board: Board, max = RECAP_TOP): Recap {
+  const all: (RecapCard & { at: number })[] = [];
+  const lanes = board.lanes.map(({ lane, cards }) => {
+    for (const c of cards) if (c.votes > 0) all.push({ id: c.id, text: oneLine(c.card.text), lane: lane.title, votes: c.votes, at: c.card.at });
+    return { id: lane.id, title: lane.title, cards: cards.length };
+  });
+  all.sort((a, b) => b.votes - a.votes || a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const top = all.slice(0, Math.max(0, max)).map(({ at: _at, ...c }) => c);
+  return { lanes, top, cards: board.cards, votes: board.votes };
+}
+
+/** A lane's share of the recap in plain words: "2 cards", "1 card", "No cards". */
+export const cardCount = (n: number): string => n === 0 ? "No cards" : n === 1 ? "1 card" : `${n} cards`;
+export const voteCount = (n: number): string => n === 1 ? "1 vote" : `${n} votes`;
+
+/**
+ * Who voted for a card, in a short line for the card menu and for screen readers: every name when there are five or
+ * fewer ("Voted by Asha, Ben and Cy"), else the first two and a count ("Voted by Asha, Ben and 4 others"). Empty when
+ * nobody voted, so nothing extra shows.
+ */
+export function votedBy(voters: readonly string[]): string {
+  const n = voters.length;
+  if (n === 0) return "";
+  if (n === 1) return `Voted by ${voters[0]}`;
+  if (n <= 5) return `Voted by ${voters.slice(0, -1).join(", ")} and ${voters[n - 1]}`;
+  return `Voted by ${voters[0]}, ${voters[1]} and ${n - 2} others`;
+}
+
+/** The day a recap is for, in the person's own words for dates: "16 December 2026" or "December 16, 2026". */
+export function recapDay(at: number, locale?: string): string {
+  try { return new Date(at).toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" }); } catch { return new Date(at).toDateString(); }
+}
+
+/**
+ * The recap as a clean Markdown outline, to paste into a note or a message: the title, the kind and the day, then each
+ * lane with its cards and their votes. Within a lane the cards go by votes, so what the room chose reads first.
+ */
+export function recapText(title: string, kind: Kind, board: Board, day: string): string {
+  const head = [KIND_LABEL[kind], day.trim(), tallyOf(board) || "No cards"].filter((s) => s !== "").join(" · ");
+  const out = [`# ${oneLine(title, LIMITS.title)}`, "", head];
+  for (const { lane, cards } of board.lanes) {
+    out.push("", `## ${lane.title}`, "");
+    if (cards.length === 0) { out.push("No cards."); continue; }
+    const sorted = [...cards].sort((a, b) => b.votes - a.votes || a.card.at - b.card.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    for (const c of sorted) out.push(`- ${c.card.text.replace(/\s+/g, " ").trim()}${c.votes > 0 ? ` (${voteCount(c.votes)})` : ""}`);
+  }
+  return `${out.join("\n")}\n`;
+}
+
+/**
+ * How long a running session has left, in plain words for its row on the list: "12 min left", "1 hr 5 min left".
+ * The list ticks once a minute, so a part minute counts as a whole one; nothing when the session is over.
+ */
+export function timeLeft(ends: number, now: number): string {
+  const ms = ends - now;
+  if (!(ms > 0)) return "";
+  const mins = Math.ceil(ms / 60_000);
+  if (mins < 60) return `${mins} min left`;
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return m === 0 ? `${h} hr left` : `${h} hr ${m} min left`;
+}
+
+/** Under this much time left, a running session says "Almost out of time" in words and takes the warning tone. */
+export const ALMOST_OUT_MS = 2 * 60_000;
+
+/**
+ * The scheduled time left in a running session, for the slim line under its live bar: the words to show, how much of
+ * the planned time is left (0 to 1, for the line's width) and its tone. Words come first; the line only echoes them.
+ */
+export interface EndsView { text: string; share: number; tone: "ok" | "low" | "up" }
+export function endsView(starts: number, ends: number, now: number): EndsView {
+  const ms = ends - now;
+  if (!(ms > 0)) return { text: "Time is up", share: 0, tone: "up" };
+  const share = Math.min(1, Math.max(0, ms / (ends - starts)));
+  if (ms < ALMOST_OUT_MS) return { text: `Almost out of time · ${timeLeft(ends, now)}`, share, tone: "low" };
+  return { text: timeLeft(ends, now), share, tone: "ok" };
+}
+
+/** How long until the words of endsView change: the next whole minute before the end, so the line ticks on time. */
+export function nextEndsTick(ends: number, now: number): number | null {
+  const ms = ends - now;
+  if (!(ms > 0)) return null;
+  return ms % 60_000 || 60_000;
+}
+
+/** The cards on a board that were not there before and that someone else wrote: what just arrived from the room. */
+export function newCards(before: ReadonlySet<string>, board: Board, me: string): string[] {
+  const out: string[] = [];
+  for (const l of board.lanes) for (const c of l.cards) if (!before.has(c.id) && c.card.by.id !== me) out.push(c.id);
+  return out;
+}
+
+/** Each card id on a board, to compare with the next one (see newCards). */
+export function cardIdsOf(board: Board): Set<string> {
+  const out = new Set<string>();
+  for (const l of board.lanes) for (const c of l.cards) out.add(c.id);
+  return out;
 }

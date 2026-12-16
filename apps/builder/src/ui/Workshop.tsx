@@ -135,6 +135,12 @@ export function Workshop({ store, onInstall, firstLook = false }: { store: Works
           {mine.map((r) => (
             <li key={r.id} data-submission={r.id}>
               <span><strong>{r.name}</strong> <span class="mono">{r.version}</span></span> <Status row={r} />
+              {store.kind === "local" && canAuthor && r.author === me.id && /^[a-f0-9]{64}$/i.test(r.sha256) && (
+                <details style={{ maxWidth: "100%" }}>
+                  <summary>Package fingerprint <span class="mono">{short(r.sha256)}</span></summary>
+                  <code style={{ overflowWrap: "anywhere" }}>{r.sha256}</code>
+                </details>
+              )}
               {r.status === "rejected" && <Banner class="note" tone="warn" role="note">Rejected: {r.reason || "no reason was given"}</Banner>}
               {r.status === "pending" && canAuthor && (
                 <button class="btn sm" disabled={busy} aria-label={`Withdraw ${r.name} ${r.version}`} onClick={() => run(() => store.withdraw(r.id))}>Withdraw</button>

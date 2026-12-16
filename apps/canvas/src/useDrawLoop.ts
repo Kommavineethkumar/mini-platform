@@ -1,18 +1,30 @@
 // The draw loop: the board is painted at most once per animation frame, and only when something changed
 // (`invalidate`). What is painted is the doc as it stands plus what is in flight (`moved`): my drag or resize,
-// teammates' live drags, a connector end on its way somewhere else. Comment markers follow the same picture.
+// teammates' live drags, a connector end on its way somewhere else; and, for the picture only, shapes still gliding to
+// where Align, Distribute or Tidy put them (`glide`). Comment markers follow the same picture.
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
+import { reducedMotion } from "@mini/kit";
 import type { CollabPeer } from "@mini/types";
 import { liveDrag, type CanvasRoom } from "./collab";
 import { connectorPath } from "./connector";
 import { connectorBetween, reattachOps } from "./connectorOps";
-import { isBox, isConnector, shifted, toLocal, topLevel, type Rect, type Shape, type ShapeId } from "./model";
+import { hoverOf } from "./handleHover";
+import { HANDLE_HOVER_SCALE, arrival, between, betweenRects, constrainEase, glideOffset, growth, guideFade, handleGrow, leaving, readoutFade, selectionBoxEase, selectionFade, sizeText } from "./motion";
+import { isBox, isConnector, isOpaque, shifted, toLocal, topLevel, type Rect, type Shape, type ShapeId } from "./model";
 import { readPalette } from "./palette";
-import { draw, type Palette } from "./render";
-import type { createSnapper } from "./snap";
+import { draw, selectionBounds, type Departed, type Ghost, type Palette, type Scene } from "./render";
+import type { Guide, createSnapper } from "./snap";
 import { placedBounds, type Layout, type Placed } from "./spatial";
-import { rectFrom, type Mode, type Pt, type Tip, type Viewport } from "./tools";
+import { onGrow, shownHeight, sizeEditor } from "./textFit";
+import { CLICK_SLOP, angleTo, drawnTo, keepAspect, rectFrom, squareTo, type Handle, type Mode, type Pt, type Tip, type Viewport } from "./tools";
 import { applyLinear, invert } from "./transform";
+
+/** A change that takes more shapes than this off the board at once is not animated. */
+const MAX_GHOSTS = 200;
+/** An Align, Distribute or Tidy that moves more shapes than this puts them in place at once, without gliding. */
+const MAX_GLIDES = 200;
+/** How many shapes taken off the board are remembered, so an undo brings them back settling in. */
+const MAX_DEPARTED = 500;
 
 export const raf = (cb: () => void): number => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(cb) : (setTimeout(cb, 16) as unknown as number));
 export const unraf = (n: number) => (typeof cancelAnimationFrame === "function" ? cancelAnimationFrame(n) : clearTimeout(n));
@@ -22,6 +34,8 @@ export interface DrawLoopHost {
   store: { current: Layout };
   mode: { current: Mode };
   vpRef: { current: Viewport };
+  /** What to paint when it is not `vpRef`: the view easing after a zoom button, key or Zoom to fit (useViewport.ts). */
+  shownRef?: { current: Viewport };
   selRef: { current: ShapeId[] };
   snapper: ReturnType<typeof createSnapper>;
   canvasRef: { current: HTMLCanvasElement | null };
@@ -36,6 +50,8 @@ export interface DrawLoopHost {
   dirty: { current: boolean };
   /** The node a dragged mind map node would hang from if let go at `at`. */
   mindOver: (ids: ShapeId[], at: Pt) => ShapeId | null;
+  /** Called after each paint of the board, with nothing to say what changed: the overview (Overview.tsx) checks that itself. */
+  afterPaint?: () => void;
   /** What the markers depend on besides the picture: they are placed again, before they show, when any of it changes. */
   deps: readonly unknown[];
 }
@@ -43,6 +59,23 @@ export interface DrawLoopHost {
 export interface DrawLoopApi {
   /** Something changed: paint at the next frame. */
   invalidate(): void;
+  /** A shape I just placed: it settles in over the next few frames (not with reduced motion). */
+  arrive(id: ShapeId): void;
+  /**
+   * These shapes are leaving the board: each fades and shrinks away over the next few frames (not with reduced
+   * motion). Call it before the store drops them, while it still knows where they are drawn.
+   */
+  leave(ids: readonly ShapeId[]): void;
+  /** These shapes are back on the board: one that faded away not long ago, as an undo brings it back, settles in. */
+  rejoin(ids: readonly ShapeId[]): void;
+  /**
+   * These shapes are about to be moved by Align, Distribute or Tidy: call it before the change, while the store still
+   * has them where they were. The doc moves at once; only the picture glides them from there over the next few frames
+   * (not with reduced motion, nor for more than a couple of hundred shapes), and the connectors they hold follow.
+   */
+  glide(ids: readonly ShapeId[]): void;
+  /** A connector I just drew: its line grows from its start to its end over the next few frames (not with reduced motion). */
+  grow(id: ShapeId): void;
   /** Where shapes are drawn away from the doc: my drag or resize in progress, teammates' live drags, and what they hold. */
   moved(): Map<ShapeId, Placed>;
   peers(): readonly CollabPeer[];
@@ -59,16 +92,21 @@ export interface DrawLoopApi {
 export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   const { roomRef, store, mode, vpRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, palette, canvasRect, frameReq, dirty } = host;
 
+  const shown = (): Viewport => (host.shownRef ?? vpRef).current;
   const peers = (): readonly CollabPeer[] => roomRef.current?.presence() ?? [];
   const localRect = (id: ShapeId, r: Rect): Rect => {
     const layout = store.current, c = toLocal(layout, layout.tree.parents.get(id) ?? "root", { x: r.x + r.w / 2, y: r.y + r.h / 2 });
     return { x: c.x - r.w / 2, y: c.y - r.h / 2, w: r.w, h: r.h };
   };
-  const moved = (): Map<ShapeId, Placed> => {
+  /**
+   * Where shapes are drawn away from the doc; `extra` shifts some top-level shapes further, by a world offset, and
+   * `resized` is the box to draw the shape being resized at, when not where the hand has it (easing as Shift goes down or up).
+   */
+  const placedWith = (extra?: ReadonlyMap<ShapeId, { dx: number; dy: number }>, resized?: Rect | null, tall?: { id: ShapeId; h: number } | null): Map<ShapeId, Placed> => {
     const layout = store.current, { doc, tree } = layout, changes = new Map<ShapeId, Shape>();
-    const shift = (ids: ShapeId[], dx: number, dy: number) => {
+    const shift = (ids: ShapeId[], dx: number, dy: number, further = false) => {
       for (const id of topLevel(tree, ids.filter((i) => doc.has(i)))) {
-        const s = doc.get(id), parent = tree.parents.get(id);
+        const s = (further ? changes.get(id) : undefined) ?? doc.get(id), parent = tree.parents.get(id);
         if (!s || parent == null) continue;
         const by = applyLinear(invert(layout.space(parent)), { x: dx, y: dy });
         changes.set(id, shifted(s, by));
@@ -77,17 +115,22 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     for (const p of peers()) { const d = liveDrag(p); if (d && (d.dx || d.dy)) shift(d.ids, d.dx, d.dy); }
     const m = mode.current;
     if (m.kind === "dragging" && m.moved) shift(m.ids, m.dx - m.written.x, m.dy - m.written.y);
-    if (m.kind === "resizing") { const s = doc.get(m.id); if (isBox(s)) changes.set(m.id, { ...s, ...localRect(m.id, m.rect) }); }
+    if (m.kind === "resizing") { const s = doc.get(m.id); if (isBox(s)) changes.set(m.id, { ...s, ...localRect(m.id, resized ?? m.rect) }); }
     // A connector's end being dragged somewhere else: the line as it would be if dropped here.
     if (m.kind === "connecting" && m.id) {
       const s = doc.get(m.id), [op] = reattachOps(layout, m.id, m.end, m.tip);
       if (isConnector(s) && op?.op === "update") changes.set(m.id, { ...s, ...op.patch } as Shape);
     }
+    if (extra) for (const [id, o] of extra) shift([id], o.dx, o.dy, true);
+    // A sticky or text box growing to hold what is being typed into it (textFit.ts).
+    if (tall && m.kind === "editingText" && m.id === tall.id) { const s = doc.get(tall.id); if (isBox(s) && s.h !== tall.h) changes.set(tall.id, { ...s, h: tall.h }); }
     return changes.size ? layout.preview(changes) : new Map();
   };
+  const moved = (): Map<ShapeId, Placed> => placedWith();
 
   const pinsRef = useRef<HTMLDivElement>(null);
   const placePins = (placed: ReadonlyMap<ShapeId, Placed>) => {
+    // Markers follow the viewport itself, as every other overlay on the board does, not the picture easing to it.
     const layout = store.current, v = vpRef.current, hidden = layout.hidden;
     // Comment markers on a frame's top-right corner; Comments to the Agent pins (Labs) on any shape's top-left one.
     for (const [box, right] of [[pinsRef.current, true], [annotPinsRef.current, false]] as const) {
@@ -105,6 +148,244 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const layout = store.current, c = from && connectorBetween(layout, from, to);
     return c ? connectorPath(c, layout.boxAt, layout.space(c.parent.id)) : null;
   };
+  // Motion that confirms an action (motion.ts): when each shape I placed arrived, and when each selected shape was
+  // selected. Each lasts a few frames; the loop asks for frames only while one is still under way.
+  const arrivals = useRef(new Map<ShapeId, number>());
+  const selSeen = useRef<{ ids: readonly ShapeId[]; since: Map<ShapeId, number> }>({ ids: [], since: new Map() });
+  const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+  const arrive = (id: ShapeId) => {
+    if (reducedMotion()) return;
+    arrivals.current.set(id, now());
+    invalidate();
+  };
+  // Shapes taken off the board, as they were last drawn, fading away; and the ones that went, so one an undo brings
+  // back settles in again. A change that takes many shapes off at once (a board replaced) is not animated.
+  const departures = useRef<{ t0: number; shapes: (Departed & { id: ShapeId })[] }[]>([]);
+  const departed = useRef(new Set<ShapeId>());
+  const leave = (ids: readonly ShapeId[]) => {
+    if (!ids.length || ids.length > MAX_GHOSTS || reducedMotion()) return;
+    const layout = store.current, { doc, tree, hidden } = layout, going = new Set(ids), shapes: (Departed & { id: ShapeId })[] = [];
+    for (const id of going.size === 1 ? going : tree.order.filter((id) => going.has(id))) {
+      const s = doc.get(id);
+      if (!s || isOpaque(s) || hidden.has(id)) continue;
+      const clips = layout.clipOf(id);
+      if (isConnector(s)) { const line = layout.path(id); if (line) shapes.push({ id, shape: s, line, clips }); continue; }
+      const m = layout.transform(id);
+      if (m) shapes.push({ id, shape: s, m, clips });
+    }
+    for (const id of ids) {
+      departed.current.delete(id);
+      departed.current.add(id);
+    }
+    // Only the latest few are remembered: an undo much later brings a shape back plainly.
+    for (const id of departed.current) { if (departed.current.size <= MAX_DEPARTED) break; departed.current.delete(id); }
+    if (!shapes.length) return;
+    departures.current.push({ t0: now(), shapes });
+    invalidate();
+  };
+  const rejoin = (ids: readonly ShapeId[]) => {
+    for (const id of ids) if (departed.current.delete(id)) arrive(id);
+  };
+  /** The shapes still fading away, and how far along. One already back on the board is not drawn twice. */
+  const ghosts = (t: number, doc: Layout["doc"]): Ghost[] => {
+    const out: Ghost[] = [];
+    departures.current = departures.current.filter((d) => {
+      const l = leaving(t - d.t0);
+      if (l) for (const s of d.shapes) if (!doc.has(s.id)) out.push({ ...s, ...l });
+      return l !== null;
+    });
+    return out;
+  };
+  // Snap guides: the last ones a drag showed, when it let go of them and what was selected then, so they fade instead
+  // of vanishing. They belong to what was just moved: another gesture, or another selection, takes them away at once.
+  const NONE = { guides: [] as readonly Guide[], since: null, sel: null };
+  const lastGuides = useRef<{ guides: readonly Guide[]; since: number | null; sel: readonly ShapeId[] | null }>(NONE);
+  const guidesNow = (t: number, idle: boolean): { guides: readonly Guide[]; alpha?: number } => {
+    const live = snapper.guides(), last = lastGuides.current, sel = selRef.current;
+    if (live.length) { lastGuides.current = { guides: live, since: null, sel }; return { guides: live }; }
+    if (!last.guides.length) return { guides: live };
+    if (last.since === null) last.since = t;
+    const alpha = !idle || last.sel !== sel || reducedMotion() ? null : guideFade(t - last.since);
+    if (alpha === null) { lastGuides.current = NONE; return { guides: live }; }
+    return { guides: last.guides, alpha };
+  };
+  // Shapes Align, Distribute or Tidy just moved: where each was drawn before the change, in world space, and since when.
+  // The doc already has them in their new place; the picture eases them there. One glide at a time: a second one
+  // starts from where the first had them drawn.
+  const glides = useRef<{ t0: number; from: Map<ShapeId, { x: number; y: number }> } | null>(null);
+  /** How far each gliding shape is still drawn from its place in the doc, in world space; null once none is. */
+  const gliding = (t: number, idle: boolean): Map<ShapeId, { dx: number; dy: number }> | null => {
+    const g = glides.current;
+    if (!g) return null;
+    // A gesture takes over at once: the hand moves shapes where the doc has them.
+    if (!idle || reducedMotion()) { glides.current = null; return null; }
+    const layout = store.current, out = new Map<ShapeId, { dx: number; dy: number }>();
+    for (const [id, from] of g.from) {
+      const b = layout.bounds(id);
+      if (!b) continue;
+      const o = glideOffset(t - g.t0, from.x - b.x, from.y - b.y);
+      if (!o) { glides.current = null; return null; }
+      if (Math.abs(o.dx) > 0.01 || Math.abs(o.dy) > 0.01) out.set(id, o);
+    }
+    return out;
+  };
+  const glide = (ids: readonly ShapeId[]) => {
+    if (!ids.length || ids.length > MAX_GLIDES || reducedMotion() || mode.current.kind !== "idle") return;
+    const layout = store.current, { doc, tree } = layout, t = now(), still = gliding(t, true), from = new Map<ShapeId, { x: number; y: number }>();
+    for (const id of topLevel(tree, ids.filter((i) => doc.has(i)))) {
+      const b = layout.bounds(id), o = still?.get(id);
+      if (b && !isConnector(doc.get(id))) from.set(id, { x: b.x + (o?.dx ?? 0), y: b.y + (o?.dy ?? 0) });
+    }
+    glides.current = from.size ? { t0: t, from } : null;
+    if (from.size) invalidate();
+  };
+  // Connectors I just drew, and when: each line grows from its start to its end.
+  const grows = useRef(new Map<ShapeId, number>());
+  const grow = (id: ShapeId) => {
+    if (reducedMotion()) return;
+    grows.current.set(id, now());
+    invalidate();
+  };
+  /** The connectors still growing, and how much of each shows. */
+  const growing = (t: number, doc: Layout["doc"]) => {
+    const out = new Map<ShapeId, number>();
+    for (const [id, t0] of grows.current) {
+      const k = doc.has(id) && !reducedMotion() ? growth(t - t0) : null;
+      if (k !== null) out.set(id, k); else grows.current.delete(id);
+    }
+    return out;
+  };
+  // A shape that is new on the board and selected at the same paint is one I just made and was handed, as Duplicate
+  // or Add a connected shape do: it settles in like a shape just placed. A connector grows instead (`grow`), and a
+  // change that brings many at once puts them down plainly.
+  const lastSeen = useRef<{ doc: Layout["doc"] | null; sel: readonly ShapeId[] }>({ doc: null, sel: [] });
+  const welcome = (t: number, doc: Layout["doc"], sel: readonly ShapeId[]) => {
+    const seen = lastSeen.current;
+    lastSeen.current = { doc, sel };
+    if (!seen.doc || seen.doc === doc || seen.sel === sel || reducedMotion()) return;
+    const was = new Set(seen.sel), fresh = sel.filter((id) => !was.has(id) && !seen.doc!.has(id) && doc.has(id) && !isConnector(doc.get(id)) && !arrivals.current.has(id));
+    if (fresh.length > MAX_GLIDES) return;
+    for (const id of fresh) arrivals.current.set(id, t);
+  };
+  /** The shapes still settling in, and how far along. */
+  const arriving = (t: number, doc: Layout["doc"]) => {
+    const out = new Map<ShapeId, { scale: number; alpha: number }>();
+    for (const [id, t0] of arrivals.current) {
+      const a = doc.has(id) ? arrival(t - t0) : null;
+      if (a) out.set(id, a); else arrivals.current.delete(id);
+    }
+    return out;
+  };
+  /**
+   * The selection outlines still fading in, and how far along. A shape that stays selected does not fade again, and
+   * while a drag, a resize or any other gesture is under way the outline shows in full: it is what the hand is moving.
+   */
+  const fading = (t: number, sel: readonly ShapeId[], still: boolean) => {
+    const seen = selSeen.current;
+    if (seen.ids !== sel) {
+      const was = new Set(seen.ids), since = new Map<ShapeId, number>(), motion = !reducedMotion();
+      for (const id of sel) {
+        const t0 = seen.since.get(id);
+        if (t0 !== undefined) since.set(id, t0);
+        // Seen first at this paint: counted from a frame ago, so the outline shows on the very first frame.
+        else if (!was.has(id) && motion) since.set(id, t - 16);
+      }
+      selSeen.current = { ids: sel, since };
+    }
+    const out = new Map<ShapeId, number>();
+    if (!still) { selSeen.current.since.clear(); return out; }
+    for (const [id, t0] of selSeen.current.since) {
+      const a = selectionFade(t - t0);
+      if (a === null) selSeen.current.since.delete(id); else out.set(id, a);
+    }
+    return out;
+  };
+  // Shift held while drawing: the preview eases between the shape as dragged (0) and held square (1). Each gesture
+  // starts where it is, so a press with Shift already down does not ease at all.
+  const squared = useRef<{ gesture: Pt | null; to: number; from: number; t0: number }>({ gesture: null, to: 0, from: 0, t0: 0 });
+  /** How far the shape being drawn is from as dragged to held square, 0..1, and whether it is still easing. */
+  const squareness = (t: number, gesture: Pt, on: boolean): { k: number; easing: boolean } => {
+    const q = squared.current, to = on ? 1 : 0;
+    if (q.gesture !== gesture || reducedMotion()) { squared.current = { gesture, to, from: to, t0: t }; return { k: to, easing: false }; }
+    if (q.to !== to) {
+      const was = constrainEase(q.from, q.to, t - q.t0) ?? q.to;
+      squared.current = { gesture, to, from: was, t0: t };
+    }
+    const cur = squared.current, k = constrainEase(cur.from, cur.to, t - cur.t0);
+    return k === null ? { k: cur.to, easing: false } : { k, easing: true };
+  };
+  /** The draft of a box or a new connector in flight, eased toward held square; and the size to show beside the pointer, if any. */
+  const drafting = (t: number, m: Mode, zoom: number) => {
+    if (m.kind === "drawing") {
+      const { k, easing } = squareness(t, m.from, !!m.square);
+      const shown = rectFrom(m.from, between(m.to, squareTo(m.from, m.to), k)), end = rectFrom(m.from, drawnTo(m));
+      // A press that has not gone past a click shows no size: it places a shape of the default size instead.
+      const dragged = Math.max(Math.abs(m.to.x - m.from.x), Math.abs(m.to.y - m.from.y)) * zoom >= CLICK_SLOP;
+      return { draft: { kind: m.shape, rect: shown }, tip: null, easing, readout: dragged ? { text: sizeText(end.w, end.h), at: m.to } : null };
+    }
+    if (m.kind === "connecting" && m.id === null && "at" in m.tip) {
+      const { k, easing } = squareness(t, m.start, !!m.square), raw = m.tip.at, end = m.square ? angleTo(m.start, raw) : raw;
+      const loose = !!m.fixed && "at" in m.fixed, dragged = Math.max(Math.abs(raw.x - m.start.x), Math.abs(raw.y - m.start.y)) * zoom >= CLICK_SLOP;
+      // The size of a line from a point: how far across and down it goes. From a shape it starts at that shape's edge, so none is shown.
+      return { draft: null, tip: { at: between(raw, angleTo(m.start, raw), k) } as Tip, easing, readout: loose && dragged ? { text: sizeText(end.x - m.start.x, end.y - m.start.y), at: raw } : null };
+    }
+    if (m.kind === "resizing") {
+      // Shift held while resizing: the box eases between as dragged and with the shape's proportions kept.
+      const { k, easing } = squareness(t, m.from, !!m.keep), free = m.free ?? m.rect;
+      const resized = easing ? betweenRects(free, keepAspect(m.start, m.rot, m.handle, free), k) : null;
+      const changed = m.rect.w !== m.start.w || m.rect.h !== m.start.h;
+      return { draft: null, tip: null, easing, resized, readout: m.free && changed ? { text: sizeText(m.rect.w, m.rect.h), at: m.at ?? m.from } : null };
+    }
+    squared.current.gesture = null;
+    return { draft: null, tip: null, easing: false, readout: null };
+  };
+  /**
+   * How the resize handles look: the one under the pointer grows (and the one it left shrinks back), and while one is
+   * dragged it stays grown and the rest fade. With reduced motion a handle is grown or not, at once.
+   */
+  const handleLook = (t: number, m: Mode): { look: NonNullable<Scene["handleLook"]> | null; easing: boolean } => {
+    const active = m.kind === "resizing" ? m.handle : null, hv = hoverOf(mode), still = reducedMotion();
+    const grow: Partial<Record<Handle, number>> = {};
+    let easing = false;
+    if (hv?.on) {
+      const k = still ? null : handleGrow(t - hv.onSince, true);
+      grow[hv.on] = k ?? HANDLE_HOVER_SCALE;
+      easing ||= k !== null;
+    }
+    if (hv?.off && hv.off !== hv.on && !still) {
+      const k = handleGrow(t - hv.offSince, false);
+      if (k !== null) { grow[hv.off] = k; easing = true; }
+    }
+    return { look: active || hv?.on || easing ? { grow, active } : null, easing };
+  };
+  // The dashed box around several selected shapes: when the selection changes it eases from where it was drawn to
+  // where it goes, instead of jumping. A drag or a resize moves it with the hand.
+  const groupSeen = useRef<{ sel: readonly ShapeId[]; from: Rect | null; t0: number; shown: Rect | null }>({ sel: [], from: null, t0: 0, shown: null });
+  const groupBoxNow = (t: number, sel: readonly ShapeId[], placed: ReadonlyMap<ShapeId, Placed>, idle: boolean): { box: Rect | null; easing: boolean } => {
+    const target = selectionBounds(store.current, placed, sel), seen = groupSeen.current;
+    if (seen.sel !== sel) {
+      // Only a box that was already showing moves; one that appears fades in with the outlines.
+      groupSeen.current = { sel, from: seen.shown && target && !reducedMotion() ? seen.shown : null, t0: t, shown: seen.shown };
+    }
+    const cur = groupSeen.current, k = cur.from && idle ? selectionBoxEase(t - cur.t0) : null;
+    if (k === null) cur.from = null;
+    const box = target && cur.from && k !== null ? betweenRects(cur.from, target, k) : target;
+    cur.shown = box;
+    return { box, easing: k !== null };
+  };
+  // The size shown while drawing: the last one, and when the drag let go of it, so it fades instead of vanishing.
+  const lastReadout = useRef<{ text: string; at: Pt; since: number | null } | null>(null);
+  const readoutNow = (t: number, live: { text: string; at: Pt } | null, m: Mode): { text: string; at: Pt; alpha?: number } | null => {
+    // Not in print, and not with reduced motion once let go: it goes at once.
+    const printing = typeof matchMedia === "function" && matchMedia("print").matches;
+    if (live && !printing) { lastReadout.current = { ...live, since: null }; return live; }
+    const last = lastReadout.current;
+    if (!last || printing || reducedMotion() || (m.kind !== "idle" && m.kind !== "editingText")) { lastReadout.current = null; return null; }
+    if (last.since === null) last.since = t;
+    const alpha = readoutFade(t - last.since);
+    if (alpha === null) { lastReadout.current = null; return null; }
+    return { text: last.text, at: last.at, alpha };
+  };
   const paint = () => {
     frameReq.current = 0;
     if (!dirty.current) return;
@@ -117,21 +398,40 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const g = canvas.getContext("2d");
     if (!g) return;
     palette.current ??= readPalette(stage);
-    const m = mode.current, layout = store.current, { doc } = layout, placed = moved();
+    const m = mode.current, layout = store.current, { doc } = layout, t = now(), glidingNow = gliding(t, m.kind === "idle");
+    const inFlight = drafting(t, m, shown().zoom), readout = readoutNow(t, inFlight.readout, m);
+    const fit = m.kind === "editingText" ? shownHeight(m.id, t) : null, tall = fit && m.kind === "editingText" ? { id: m.id, h: fit.h } : null;
+    if (tall) sizeEditor(tall.id, tall.h * shown().zoom);
+    const placed = glidingNow?.size || inFlight.resized || tall ? placedWith(glidingNow ?? undefined, inFlight.resized, tall) : moved();
     placePins(placed);
+    welcome(t, doc, selRef.current);
+    const growingNow = growing(t, doc), settling = arriving(t, doc), fadingIn = fading(t, selRef.current, m.kind === "idle" || m.kind === "editingText");
+    const gone = ghosts(t, doc), guides = guidesNow(t, m.kind === "idle");
+    const look = handleLook(t, m), group = groupBoxNow(t, selRef.current, placed, m.kind === "idle" || m.kind === "editingText");
     draw(g, {
       layout, moved: placed, selection: selRef.current,
       peers: peers().map((p) => ({ hue: p.hue, name: p.name, selection: (p.selection ?? []).filter((id): id is ShapeId => doc.has(id as ShapeId)) })),
       marquee: m.kind === "selecting" ? rectFrom(m.from, m.to) : null,
-      draft: m.kind === "drawing" ? { kind: m.shape, rect: rectFrom(m.from, m.to) } : null,
-      link: m.kind === "connecting" ? { path: m.id ? null : draftLine(m.fixed, m.tip), over: "shape" in m.tip ? m.tip.shape : null }
+      draft: inFlight.draft,
+      link: m.kind === "connecting" ? { path: m.id ? null : draftLine(m.fixed, inFlight.tip ?? m.tip), over: "shape" in m.tip ? m.tip.shape : null }
         // A dragged mind map node: the node it would hang from if let go here.
         : m.kind === "dragging" && m.moved ? { path: null, over: host.mindOver(m.ids, { x: m.from.x + m.dx, y: m.from.y + m.dy }) } : null,
       editing: m.kind === "editingText" ? m.id : null,
       handles: !roomRef.current?.readOnly && m.kind !== "dragging",
-      guides: snapper.guides(),
+      guides: guides.guides,
       grid: true,
-    }, vpRef.current, { w, h, dpr }, palette.current);
+      ...(guides.alpha !== undefined ? { guideAlpha: guides.alpha } : {}),
+      ...(gone.length ? { leaving: gone } : {}),
+      ...(settling.size ? { arriving: settling } : {}),
+      ...(fadingIn.size ? { selectionAlpha: fadingIn } : {}),
+      ...(growingNow.size ? { growing: growingNow } : {}),
+      ...(readout ? { readout } : {}),
+      ...(look.look ? { handleLook: look.look } : {}),
+      ...(group.box ? { groupBox: group.box } : {}),
+    }, shown(), { w, h, dpr }, palette.current);
+    host.afterPaint?.();
+    // Still under way: paint again at the next frame. Once all of it has finished, no more frames are asked for.
+    if (settling.size || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined || look.easing || group.easing || fit?.easing) invalidate();
   };
   // The frame runs the latest render's paint, whichever render asked for it.
   const paintRef = useRef(paint);
@@ -152,8 +452,10 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     // The theme lives in classes and attributes on <html>: read its colours again when they change.
     const mo = new MutationObserver(() => { palette.current = null; invalidate(); });
     mo.observe(document.documentElement, { attributes: true });
+    const offGrow = onGrow(invalidate);
     invalidate();
     return () => {
+      offGrow();
       ro?.disconnect();
       mo.disconnect();
       window.removeEventListener("resize", clearRect);
@@ -163,5 +465,5 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     };
   }, []);
 
-  return { invalidate, moved, peers, localRect, pinsRef, placePins };
+  return { invalidate, arrive, leave, rejoin, glide, grow, moved, peers, localRect, pinsRef, placePins };
 }

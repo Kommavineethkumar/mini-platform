@@ -21,7 +21,8 @@ import { contextKey } from "./savedCatalog";
 import { AppWidgets } from "../widgets/Gallery";
 import { blockLine } from "./blockLine";
 import { BlockWords } from "./BlockWords";
-import { askedCapabilities, entryByline, homepageOf, entryStatus, insideApp, kindLabel, sourceFrom, sourceText, worksWith, type RichEntry } from "./logic";
+import { askedCapabilities, entryByline, homepageOf, entryStatus, insideApp, kindLabel, sourceFrom, sourceText, worksWith, type EnginePackView, type RichEntry } from "./logic";
+import { EngineFacts } from "./EngineFacts";
 import { AddOnWarningNote } from "./AddOnLoad";
 import { AddOnDiagram } from "./AddOnParts";
 import { ThemePreview, entryPack } from "./ThemeShelf";
@@ -89,7 +90,9 @@ function useVersions(e: RichEntry) {
 }
 
 export function AppDetail(props: {
-  entry: RichEntry; all?: RichEntry[]; tree: ContextsTree | undefined; onClose: () => void; onGet: () => void; onUpdate: () => void; onSettings: () => void;
+  entry: RichEntry; all?: RichEntry[];
+  /** EUX1: an engine pack's plain name, download size and availability; its button opens Settings › Browser engine (`onGet`). */
+  engine?: EnginePackView; tree: ContextsTree | undefined; onClose: () => void; onGet: () => void; onUpdate: () => void; onSettings: () => void;
   /** Add-on performance warning (labs.addonperf): open System Monitor on this app's add-ons, and say an add-on was turned off. */
   openApp?: (appId: string, viewId?: string, params?: unknown) => void; onChanged?: () => void; toast?: (t: string) => void;
 }) {
@@ -132,12 +135,12 @@ export function AppDetail(props: {
   const shellApp = e.installed ? appById.value.get(e.packageId) : undefined;
   const openable = Boolean(shellApp?.enabled && shellApp.manifest.views?.length) && !e.updateAvailable;
   return (
-    <Sheet title={e.name} sub={entryByline(e, props.tree)} width={440} onClose={() => { versions.leave(); props.onClose(); }}
+    <Sheet title={props.engine?.label ?? e.name} sub={entryByline(e, props.tree)} width={440} onClose={() => { versions.leave(); props.onClose(); }}
       footer={<>
         {e.installed && <Button onClick={props.onSettings}>Settings</Button>}
         {openable && shellApp && <Button kind="primary" onClick={() => { openShellApp(shellApp); props.onClose(); }}>Open</Button>}
         {e.updateAvailable && <Button kind="primary" onClick={props.onUpdate}>Update to {e.version}</Button>}
-        {!e.installed && !blockedHere && !block && <Button kind="primary" onClick={props.onGet}>Install</Button>}
+        {!e.installed && !blockedHere && !block && <Button kind="primary" onClick={props.onGet}>{props.engine ? "Set up in Settings" : "Install"}</Button>}
       </>}>
       {blockedHere && <div role="status" style={{ display: "flex", gap: "var(--sp-2)", padding: "var(--sp-2) var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--danger-wash)", fontSize: "var(--fs-sm)" }}>
         Version {blockedHere.version} was blocked by the portal operator{blockedHere.blockedAt ? ` on ${new Date(blockedHere.blockedAt).toLocaleDateString()}` : ""}. {e.installed ? "Your copy keeps working, but it can’t be reinstalled or updated to this version." : "It can’t be installed."} Ask your admin for the reason.
@@ -157,6 +160,7 @@ export function AppDetail(props: {
       </div>
       {e.installed && props.openApp && <AddOnWarningNote hostId={e.packageId} hostName={e.name} openApp={props.openApp} toast={props.toast} onTurnedOff={props.onChanged} />}
       <p style={{ margin: 0, fontSize: "var(--fs-body)" }}>{e.summary || e.description || "No description."}</p>
+      {props.engine && <EngineFacts engine={props.engine} />}
       {e.screenshots && e.screenshots.length > 0 && <Screenshots shots={e.screenshots} />}
       {updateNotes && (
         <div data-testid="whats-new">

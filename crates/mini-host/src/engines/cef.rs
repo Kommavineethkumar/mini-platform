@@ -5082,6 +5082,23 @@ mod tests {
             assert!(app_event(&mut rig).is_none(), "one dialog is one event");
         }
 
+        /// CHANGE_REQUESTS EUX2: the helper reads `CanGoBack`/`CanGoForward` from the browser for each address change, and the
+        /// app gets them as they are; a report without them stays without them (unknown, not `false`).
+        #[tokio::test]
+        async fn navigated_reaches_the_app_with_the_browsers_back_and_forward_and_never_invents_them() {
+            let mut rig = rig();
+            let url = "https://example.com/two";
+            rig.rt.on_helper_event(json!({ "event": "navigated", "id": "cef_1", "url": url, "canGoBack": true, "canGoForward": false }));
+            let ev = app_event(&mut rig).expect("the app is told");
+            assert_eq!((ev.kind.as_str(), ev.app_id.as_deref()), ("webview.event", Some("app")));
+            assert_eq!((&ev.payload["event"], &ev.payload["url"]), (&json!("navigated"), &json!(url)));
+            assert_eq!((&ev.payload["canGoBack"], &ev.payload["canGoForward"]), (&json!(true), &json!(false)));
+            assert_eq!(&*rig.rt.pool.lock().unwrap().tabs["cef_1"].url, url);
+            rig.rt.on_helper_event(json!({ "event": "navigated", "id": "cef_1", "url": "https://example.com/three" }));
+            let ev = app_event(&mut rig).expect("the app is told");
+            assert!(!ev.payload.contains_key("canGoBack") && !ev.payload.contains_key("canGoForward"), "{:?}", ev.payload);
+        }
+
         #[tokio::test]
         async fn only_a_prompt_carries_default_text_and_a_long_message_is_cut() {
             let mut rig = rig();

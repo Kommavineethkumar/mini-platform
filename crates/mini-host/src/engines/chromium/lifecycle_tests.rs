@@ -29,6 +29,8 @@ struct Fixture {
     /// Per session, the frame tree `Page.getFrameTree` answers (default: the session's main frame alone, `main` for the
     /// page's session and `<session>-frame` for a child's).
     trees: Arc<Mutex<HashMap<String, Value>>>,
+    /// What `Page.getNavigationHistory` answers (default: the second of three entries, so both ways are open).
+    history: Arc<Mutex<Value>>,
     release: tokio::sync::mpsc::UnboundedSender<&'static str>,
     server: tokio::task::JoinHandle<()>,
 }
@@ -55,6 +57,8 @@ impl Fixture {
         let target_title = title.clone();
         let trees: Arc<Mutex<HashMap<String, Value>>> = Arc::new(Mutex::new(HashMap::new()));
         let frame_trees = trees.clone();
+        let history = Arc::new(Mutex::new(json!({"currentIndex":1,"entries":[{"id":1},{"id":2},{"id":3}]})));
+        let nav_history = history.clone();
         let (release, mut released) = tokio::sync::mpsc::unbounded_channel::<&'static str>();
         let server = tokio::spawn(async move {
             let (socket, _) = listener.accept().await.unwrap();
@@ -64,7 +68,7 @@ impl Fixture {
                     "Target.createTarget" => json!({"targetId":"target"}),
                     "Target.attachToTarget" => json!({"sessionId":"session"}),
                     "Page.navigate" => if v["params"]["url"].as_str().is_some_and(|u| u.ends_with(".zip")) { json!({"errorText":"net::ERR_ABORTED"}) } else { json!({"errorText":"net::ERR_CONNECTION_REFUSED"}) },
-                    "Page.getNavigationHistory" => json!({"currentIndex":1,"entries":[{"id":1},{"id":2},{"id":3}]}),
+                    "Page.getNavigationHistory" => nav_history.lock().unwrap().clone(),
                     "Page.addScriptToEvaluateOnNewDocument" => json!({"identifier":format!("script-{}",v["id"])}),
                     "Runtime.evaluate" => json!({"result":{"type":"boolean","value":evaluates.lock().unwrap().clone()}}),
                     "Target.getTargetInfo" => json!({"targetInfo":{"targetId":"target","title":target_title.lock().unwrap().clone()}}),
@@ -118,7 +122,7 @@ impl Fixture {
             last_used:Mutex::new(Instant::now()), stopping:Default::default(), warm_target:Mutex::new(None), kill:Mutex::new(None), done:watch::channel(false).1,
         });
         cr.browsers.lock().unwrap().insert((browser.pack.clone(),Store::Personal),browser.clone());
-        Self {_dir:dir,host,cr,browser,commands,failing,held,gone,gone_ctx,eval_value,title,trees,release,server}
+        Self {_dir:dir,host,cr,browser,commands,failing,held,gone,gone_ctx,eval_value,title,trees,history,release,server}
     }
     /// Stop withholding `method` and answer the commands of it withheld so far.
     fn release(&self, method: &'static str) {
@@ -1850,6 +1854,30 @@ async fn one_document_is_reported_loaded_once() {
         for ev in document_load(&session,url) { f.cr.on_event("test-engine",Store::Personal,ev); }
         let again=load_reports(&f,&mut events,&id,1).await;
         assert_eq!(kinds(&again),["loading","navigated","loaded"],"{again:?}");
+    }
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn navigated_carries_back_and_forward_from_the_pages_own_history() {
+    // CHANGE_REQUESTS EUX2: the Browser enables Back and Forward from `navigated`. The engine reads the browser's history for
+    // every address it reports, so the flags follow the history list, not a guess (first page: neither; then back; then forward).
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let session=f.cr.tab_of(&id,"app").unwrap().session.clone();
+    let mut events=f.host.state.events.subscribe();
+    let steps=[
+        ("http://127.0.0.1/one",json!({"currentIndex":0,"entries":[{"id":1}]}),(false,false)),
+        ("http://127.0.0.1/two",json!({"currentIndex":1,"entries":[{"id":1},{"id":2}]}),(true,false)),
+        ("http://127.0.0.1/one",json!({"currentIndex":0,"entries":[{"id":1},{"id":2}]}),(false,true)),
+    ];
+    for (url,history,(back,forward)) in steps {
+        *f.history.lock().unwrap()=history;
+        for ev in document_load(&session,url) { f.cr.on_event("test-engine",Store::Personal,ev); }
+        let reports=load_reports(&f,&mut events,&id,1).await;
+        let navigated=&reports.iter().find(|(k,_)| k=="navigated").unwrap_or_else(|| panic!("{url}: {reports:?}")).1;
+        assert_eq!(navigated["url"],json!(url));
+        assert_eq!((navigated["canGoBack"].clone(),navigated["canGoForward"].clone()),(json!(back),json!(forward)),"{url}: {navigated}");
     }
     f.lifecycle("close",&id,None).await.unwrap();
 }

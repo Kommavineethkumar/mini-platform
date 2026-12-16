@@ -353,7 +353,7 @@ it("leaves both terminals untouched when an old history result fires on tab swit
   document.body.append(root);
   await act(() => render(<App />, root));
   await vi.waitFor(() => expect(fixture.panes.has("one")).toBe(true));
-  fixture.panes.get("one")?.onCommand?.("fixture history line", "one");
+  fixture.panes.get("one")?.onCommand?.("fixture history line", "one", false);
   const opener = async () => { const row = moreRow("Command history…"); await act(() => row.click()); };
   const item = () => root.querySelector<HTMLElement>('[aria-label="Command history"] [role="option"]');
   await opener();

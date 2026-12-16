@@ -270,7 +270,7 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
   return (
     <div class="bsx-bench">
       <section class="bs-card" aria-label="Sandbox test bench">
-        <div class="bs-card-title"><Icon name="shield" size={13} />Sandbox Test Bench<span class="muted">Nothing it writes or sends leaves the sandbox</span></div>
+        <div class="bs-card-title"><Icon name="shield" size={13} />Sandbox test bench<span class="muted">Nothing it writes or sends leaves the sandbox</span></div>
         <div class="bs-fields">
           <Select label="Fire as" value={triggerId} options={[{ value: "", label: "Ad-hoc event or prompt" }, ...triggers.map((t) => ({ value: t.id, label: `${t.label}${t.enabled ? "" : " (off)"}` }))]} onChange={(v) => { edit("triggerId", v); setError(""); }} />
           {!triggerId && <div><label class="lbl">Event topic (optional)<input class="inp" value={event} maxLength={BOT_LIMITS.eventTopic} placeholder="deploy.finished" onInput={(e) => edit("event", e.currentTarget.value)} /></label></div>}

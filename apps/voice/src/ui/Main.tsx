@@ -302,7 +302,7 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
             </div>
             <ErrorSteps steps={s.error.steps} />
             <div class="btns">
-              <Button size="sm" kind="primary" icon={s.error.kind === "mic_grant" ? "mic" : "refresh"} onClick={() => void v.call("retry")}>{s.error.kind === "mic_grant" ? "Allow Microphone" : "Try again"}</Button>
+              <Button size="sm" kind="primary" icon={s.error.kind === "mic_grant" ? "mic" : "refresh"} onClick={() => void v.call("retry")}>{s.error.kind === "mic_grant" ? "Allow microphone" : "Try again"}</Button>
               {s.error.kind === "mic_missing" && <Button size="sm" icon="gear" onClick={() => { void v.call("end"); onSettings("device"); }}>Choose input device</Button>}
               {s.error.kind === "transcribe" && <Button size="sm" icon="gear" onClick={openModels}>Models</Button>}
               <Button size="sm" kind="ghost" onClick={() => void v.call("end")}>Dismiss</Button>

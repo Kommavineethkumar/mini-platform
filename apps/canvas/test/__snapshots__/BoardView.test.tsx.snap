@@ -65,7 +65,7 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </span>
 <span class="group">
 <button type="button" class="btn ghost sm" aria-label="Zoom to fit, now 100%">
-<span class="num">100%</span>
+<span class="num zoom-readout">100%</span>
 </button>
 <button type="button" class="ib mini-ib" aria-label="Export" title="Export as PNG or SVG" aria-expanded="false" aria-haspopup="menu">
 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
@@ -114,6 +114,24 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 <canvas tabindex="0" role="img" aria-label="Canvas with 2 shapes, 1 selected" width="800" height="600">
 </canvas>
 <div class="fb-pins">
+</div>
+<div class="colour-bar" role="group" aria-label="Colour" data-below="" style="left: 8px; top: 150px;">
+<button type="button" class="colour-chip" data-fill="neutral" title="Neutral" aria-label="Neutral" aria-pressed="false">
+</button>
+<button type="button" class="colour-chip" data-fill="accent" title="Accent" aria-label="Accent" aria-pressed="true">
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.14" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">
+<path d="M20 6 9 17l-5-5">
+</path>
+</svg>
+</button>
+<button type="button" class="colour-chip" data-fill="ok" title="Green" aria-label="Green" aria-pressed="false">
+</button>
+<button type="button" class="colour-chip" data-fill="progress" title="Blue" aria-label="Blue" aria-pressed="false">
+</button>
+<button type="button" class="colour-chip" data-fill="danger" title="Red" aria-label="Red" aria-pressed="false">
+</button>
+<button type="button" class="colour-chip" data-fill="private" title="Purple" aria-label="Purple" aria-pressed="false">
+</button>
 </div>
 </div>
 <div class="layers-pane">
@@ -176,7 +194,7 @@ exports[`the board view > draws an empty board with its first-run card 1`] = `
 </span>
 <span class="group">
 <button type="button" class="btn ghost sm" aria-label="Zoom to fit, now 100%">
-<span class="num">100%</span>
+<span class="num zoom-readout">100%</span>
 </button>
 <button type="button" class="ib mini-ib" aria-label="Export" title="Export as PNG or SVG" aria-expanded="false" aria-haspopup="menu">
 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-grow: 0; flex-shrink: 0; flex-basis: auto;">

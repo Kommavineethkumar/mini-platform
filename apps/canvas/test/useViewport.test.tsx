@@ -6,6 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Shape, ShapeId } from "../src/model";
 import { Layout } from "../src/spatial";
+import { ZOOM_EASE_MS } from "../src/motion";
 import { HOME, useViewport, VP_DEBOUNCE_MS, type ViewportApi, type ViewportHost, ZOOM_MAX, ZOOM_MIN } from "../src/useViewport";
 import { rect } from "./fixtures/boards";
 
@@ -138,5 +139,87 @@ describe("useViewport", () => {
     expect(vi.getTimerCount()).toBe(1);
     unmount();
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("useViewport easing", () => {
+  let frames: Map<number, () => void>;
+  let clock = 0;
+  /** Run the frames asked for so far, `ms` later. */
+  const frame = (ms = 16) => { clock += ms; const due = [...frames.values()]; frames.clear(); act(() => { for (const cb of due) cb(); }); };
+  beforeEach(() => {
+    let n = 0;
+    frames = new Map();
+    clock = 0;
+    vi.stubGlobal("requestAnimationFrame", (cb: () => void) => { frames.set(++n, cb); return n; });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => { frames.delete(id); });
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+    act(() => api.setViewport({ x: 0, y: 0, zoom: 1 }, true));
+  });
+  afterEach(() => { document.documentElement.removeAttribute("data-motion"); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it("a zoom button is where it is going at once, while what is painted eases there and then stops asking for frames", () => {
+    act(() => api.zoomBy(2));
+    const to = { x: 200, y: 150, zoom: 2 };
+    expect(api.vp).toEqual(to);
+    expect(api.vpRef.current).toEqual(to);
+    expect(api.shownRef.current).toEqual({ x: 0, y: 0, zoom: 1 });
+    frame(ZOOM_EASE_MS / 2);
+    const mid = api.shownRef.current;
+    expect(mid.zoom).toBeGreaterThan(1);
+    expect(mid.zoom).toBeLessThan(2);
+    // About the middle of the stage the whole way.
+    expect(mid.x + 400 / mid.zoom).toBeCloseTo(400, 9);
+    frame(ZOOM_EASE_MS);
+    expect(api.shownRef.current).toBe(api.vpRef.current);
+    expect(frames.size).toBe(0);
+  });
+
+  it("Zoom to fit eases too", () => {
+    layout = new Layout(new Map<ShapeId, Shape>([["a:1" as ShapeId, rect({ w: 100, h: 100 })]]));
+    act(() => api.fit());
+    expect(api.vp).toEqual({ x: -350, y: -250, zoom: 1 });
+    expect(api.shownRef.current).toEqual({ x: 0, y: 0, zoom: 1 });
+    expect(frames.size).toBe(1);
+    frame(ZOOM_EASE_MS);
+    expect(api.shownRef.current).toEqual({ x: -350, y: -250, zoom: 1 });
+    expect(frames.size).toBe(0);
+  });
+
+  it("a second press eases on from where the picture is, not from where it was going", () => {
+    act(() => api.zoomBy(2));
+    frame(ZOOM_EASE_MS / 2);
+    const mid = api.shownRef.current;
+    act(() => api.zoomBy(2));
+    expect(api.vpRef.current.zoom).toBe(4);
+    expect(api.shownRef.current).toEqual(mid);
+    expect(frames.size).toBe(1);
+  });
+
+  it("a wheel, a pan or a press on the board ends the easing on the spot", () => {
+    act(() => api.zoomBy(2));
+    frame();
+    wheel({ deltaX: 10 });
+    expect(api.shownRef.current).toBe(api.vpRef.current);
+    expect(frames.size).toBe(0);
+    act(() => api.zoomBy(2));
+    frame();
+    act(() => { window.dispatchEvent(new Event("pointerdown")); });
+    expect(api.shownRef.current).toBe(api.vpRef.current);
+    expect(frames.size).toBe(0);
+  });
+
+  it("with reduced motion the picture jumps there at once", () => {
+    document.documentElement.setAttribute("data-motion", "reduced");
+    act(() => api.zoomBy(2));
+    expect(api.shownRef.current).toBe(api.vpRef.current);
+    expect(frames.size).toBe(0);
+  });
+
+  it("unmount mid-way leaves no frame behind", () => {
+    act(() => api.zoomBy(2));
+    expect(frames.size).toBe(1);
+    unmount();
+    expect(frames.size).toBe(0);
   });
 });

@@ -28,6 +28,10 @@ function __mini_preexec --on-event fish_preexec
     set -l line (string sub -l 4096 -- "$argv[1]" | string join ' ')
     if command -q base64
         printf '\e]7771;cmd;%s\a' (__mini_b64 "$line")
+        # A line typed with a leading space is never kept in Mini's command history (fish leaves it out of its own).
+        if string match -qr -- '^\s' "$line"
+            printf '\e]7771;nokeep;\a'
+        end
         # A fish alias is a function that wraps another command: `function cc --wraps=claude ...`.
         set -l word (string match -r '^\S+' -- (string trim -- "$line"))
         if test -n "$word"; and functions -q -- $word

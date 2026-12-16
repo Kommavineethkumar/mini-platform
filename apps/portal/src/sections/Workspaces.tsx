@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, IconButton, MenuItem, MenuSep, Popover, Section, Select, Sheet, TextArea, Tile, Who, textPx } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, MoreMenu, Page, confirmDialog, run, useResource, PageHead } from "../kitx";
-import { can } from "../perms";
+import { can, WS_ROLES } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
 import { NameDialog } from "./dialogs";
@@ -66,6 +66,11 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
   const missingLinkedWorkspace = keepLinkedSelection && !list.loading && !list.error && list.data !== undefined && !ws;
   const linkedWorkspaceNotice = <p class="muted" role="status">This workspace isn’t in your current list.</p>;
   const myRole = (id: string) => s.org.workspaces.find((w) => bare(w.id) === bare(id))?.role;
+  const sessionRole = ws && myRole(ws.id);
+  // A linked member view can have a newer membership directory than the session tree.
+  // Retained rows can still disagree during refresh. That disagreement never enables actions.
+  const roleUnconfirmed = keepLinkedSelection && !s.isAdmin &&
+    WS_ROLES.some(role => ws?.role === role) && ws?.role !== sessionRole;
   const canCreateWs = can(s.role, "workspaces.create");
   const wsAdmin = !!ws && (s.isAdmin || myRole(ws.id) === "admin");
   const canManageSharedActions = !!ws && (wsAdmin || (s.role !== "guest" && myRole(ws.id) === "member" &&
@@ -130,7 +135,7 @@ export function Workspaces({ manage, back, keepLinkedSelection = false }: { mana
                 <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", flexWrap: "wrap" }}>
                   <div style={{ flex: "1 1 180px", minWidth: 0 }}>
                     <div style={{ fontSize: textPx(17), fontWeight: 650 }}>{ws.name}</div>
-                    <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{myRole(ws.id) ? <>You are {myRole(ws.id) === "admin" ? "a workspace admin" : myRole(ws.id) === "viewer" ? "a viewer" : "a member"}</> : s.isAdmin ? "You can manage this as an organisation admin" : "You are not a member of this workspace"}</div>
+                    <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{roleUnconfirmed ? "Workspace role not confirmed" : sessionRole ? <>You are {sessionRole === "admin" ? "a workspace admin" : sessionRole === "viewer" ? "a viewer" : "a member"}</> : s.isAdmin ? "You can manage this as an organisation admin" : "You are not a member of this workspace"}</div>
                   </div>
                   {/* "New workspace" is the page's primary when the person can create one. */}
                   {staffs && <Button kind={canCreateWs ? undefined : "primary"} icon="users" onClick={() => setDlg({ kind: "team", ws })}>Edit team</Button>}

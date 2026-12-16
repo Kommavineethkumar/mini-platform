@@ -11,6 +11,7 @@ const wv = {
 };
 const cap = vi.fn(async (..._a: any[]): Promise<any> => ({}));
 const vaultList = vi.fn(async (..._a: any[]): Promise<any[]> => []);
+const vaultStatus = vi.fn(async (): Promise<{ locked: boolean; count: number } | undefined> => undefined);
 const kvSet = vi.fn(async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); });
 const toast = vi.fn();
 const toastError = vi.fn();
@@ -23,7 +24,7 @@ vi.mock("../mini", () => ({
   standalone: false, isVisible: () => true,
   mini: {
     kv: { get: async (k: string) => store.get(k), set: kvSet, delete: async () => {}, list: async () => [] },
-    ui: { toast, toastError }, cap, vault: { list: vaultList }, on: () => () => {}, handle: () => {},
+    ui: { toast, toastError }, cap, vault: { list: vaultList, status: vaultStatus }, on: () => () => {}, handle: () => {},
   },
 }));
 
@@ -33,7 +34,7 @@ const Live = await import("../live");
 let root: HTMLElement;
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
-  Object.values(wv).forEach((f) => f.mockClear()); cap.mockReset().mockResolvedValue({}); vaultList.mockReset().mockResolvedValue([]); kvSet.mockClear(); toast.mockClear(); toastError.mockClear(); store.clear();
+  Object.values(wv).forEach((f) => f.mockClear()); cap.mockReset().mockResolvedValue({}); vaultList.mockReset().mockResolvedValue([]); vaultStatus.mockReset().mockResolvedValue(undefined); kvSet.mockClear(); toast.mockClear(); toastError.mockClear(); store.clear();
   Live.prompts.value = []; Live.sitePerms.value = {};
 });
 afterEach(() => { render(null, root); root.remove(); document.body.innerHTML = ""; });
@@ -122,6 +123,37 @@ describe("HTTP sign-in", () => {
     expect(document.body.textContent).toContain("couldn't sign in with “Staging admin” here (The vault is locked.)");
     expect(Live.prompts.value).toHaveLength(1);
     expect((document.body.querySelector("input") as HTMLInputElement).value).toBe("root");
+  });
+  it("says it waits for the person while Vault asks to list or fill (CR SEC2), and says a no or no answer plainly", async () => {
+    const status = () => document.body.querySelector("[role=status][aria-live=polite]")?.textContent;
+    let listed: (v: { id: number; title: string }[]) => void = () => {};
+    vaultStatus.mockResolvedValue({ locked: false, count: 1 });
+    vaultList.mockReturnValueOnce(new Promise<{ id: number; title: string }[]>((r) => { listed = r; }));
+    await mount(h(AuthDialog, { prompt: prompt() }));
+    expect(status()).toBe("Looking in Vault. Waiting for your approval…");
+    // Typing is not held up meanwhile.
+    expect((document.body.querySelector("input") as HTMLInputElement).disabled).toBe(false);
+    await act(async () => { listed([{ id: 7, title: "Staging admin" }]); await new Promise((r) => setTimeout(r, 0)); });
+    expect(status()).toBe("");
+    let filled: (e: unknown) => void = () => {};
+    cap.mockReturnValueOnce(new Promise((_, no) => { filled = no; }));
+    await act(async () => { btn(/Staging admin/).click(); });
+    expect(status()).toBe("Waiting for your approval…");
+    await act(async () => { filled(Object.assign(new Error("Nobody answered the request in time."), { code: "request_expired" })); await new Promise((r) => setTimeout(r, 0)); });
+    expect(status()).toBe("");
+    expect(document.body.textContent).toContain("Nobody answered Vault’s request in time, so the login wasn’t filled. Type the password instead.");
+    expect(Live.prompts.value).toHaveLength(1);
+    render(null, root);
+    vaultList.mockRejectedValueOnce(Object.assign(new Error("The request was denied."), { code: "request_denied" }));
+    await mount(h(AuthDialog, { prompt: prompt() }));
+    expect(document.body.textContent).toContain("The request to use Vault was declined, so Vault didn’t share saved logins. Type the password instead.");
+    expect(status()).toBe("");
+  });
+  it("asks Vault nothing when its status says there is nothing to list", async () => {
+    vaultStatus.mockResolvedValue({ locked: true, count: 0 });
+    await mount(h(AuthDialog, { prompt: prompt() }));
+    expect(vaultList).not.toHaveBeenCalled();
+    expect(document.body.querySelector("[role=status][aria-live=polite]")?.textContent).toBe("");
   });
   it("says a sign-in that went through, typed or from the vault, for the tab and host, never a cancel, a failure or a proxy", async () => {
     const { onSignedIn } = await import("../signIns");

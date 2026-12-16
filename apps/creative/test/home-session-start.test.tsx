@@ -21,7 +21,7 @@ it.each(["refusal", "scope change"] as const)("starts one Creative session and h
   const onOpen = vi.fn();
   const state = { entries: [], peers: [], status: "ready", readOnly: false } as unknown as CollabRoomState<SessionInfo, unknown>;
   const show = (target: Room<SessionInfo>) => render(<Home room={target} state={state} error={null} now={Date.now()} onOpen={onOpen} />, root);
-  const title = () => root.querySelector('input[placeholder="What is it about?"]') as HTMLInputElement;
+  const title = () => root.querySelector('form.new input') as HTMLInputElement;
   const submit = () => (root.querySelector("form") as HTMLFormElement).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   const fill = (value: string) => { title().value = value; title().dispatchEvent(new Event("input", { bubbles: true })); };
   try {
@@ -41,7 +41,7 @@ it.each(["refusal", "scope change"] as const)("starts one Creative session and h
       expect(onOpen).toHaveBeenCalledTimes(1);
     } else {
       await act(async () => { finish(new Error("Fixture declined to start")); await gate.catch(() => {}); });
-      expect(root.textContent).toContain("Fixture declined to start");
+      expect(root.textContent).toContain("Could not start. Try again.");
       expect(title().value).toBe("Draft brainstorming");
     }
   } finally {

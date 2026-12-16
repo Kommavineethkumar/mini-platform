@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EngineInfo, EngineProgress, SwitchResult } from "../../api/client";
-import { api, mergeCatalogEngines, normalizeEngines } from "../../api/client";
+import { api, hostListsCatalogEngines, mergeCatalogEngines, normalizeEngines } from "../../api/client";
 import { createEngineBus, createSwitchWatcher, type EngineEvent } from "../settings/engineLive";
 import {
   OPEN_TABS_LINE, PENDING_KEY, applyProgress, involvesCef, currentEngineId, engineStatus, engineTitle, featureRows, featureSummary, kindOf, loadPending, onboardingCards, pickLabel, pickPlan, platformOf,
@@ -390,6 +390,25 @@ describe("engine client", () => {
     // the same pack offered by two catalogs (this computer's and the organisation's) is still one row
     expect(mergeCatalogEngines([system()], [cat[0], { ...cat[0], name: "Chromium (Acme)" }]).filter((e) => e.id === "dev.mini.engine.chromium")).toHaveLength(1);
     expect(onboardingCards(out, "linux")[1]).toMatchObject({ size: "about 200 MB", downloads: true, disabled: false });
+  });
+
+  it("uses the host's row for a catalog pack that is not installed, and merges the catalog only for an older host", async () => {
+    // EUX7: the host lists the pack itself, with this computer's size and the pack's features, and says so.
+    const row = { id: "dev.mini.engine.chromium", family: "chromium", label: "Chromium", builtIn: false, installed: false, downloaded: false, available: true, downloadBytes: 194 * MB, features: { extensions: false, devtools: "cdp", drm: [] } };
+    const body = { engines: [system(), row], current: "system", platform: "linux64", catalogPacks: true };
+    expect(hostListsCatalogEngines(body)).toBe(true);
+    expect([hostListsCatalogEngines([system()]), hostListsCatalogEngines({ engines: [] }), hostListsCatalogEngines({ catalogPacks: "yes" }), hostListsCatalogEngines(null)]).toEqual([false, false, false, false]);
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return new Response(JSON.stringify(url.endsWith("/engines") ? body : [{ packageId: "dev.mini.engine.chromium", name: "Chromium (catalog)" }]), { status: 200 });
+    }));
+    const list = await api.engines();
+    expect(calls.map((c) => c.url)).toEqual(["/api/v1/engines"]); // no catalog fetch
+    expect(list.map((e) => [e.id, e.installed, e.label])).toEqual([["system", true, "System"], ["dev.mini.engine.chromium", false, "Chromium"]]);
+    const [, card] = onboardingCards(list, "linux");
+    expect(card).toMatchObject({ size: "194 MB", downloads: true, disabled: false });
+    expect(card?.sub).toBe("For developers: DevTools."); // the pack's own features: no Chrome extensions
+    expect(featureRows(list[1] as EngineInfo)[0]).toEqual({ label: "Extensions", value: "Not supported", on: false });
   });
 
   it("calls the contract's endpoints", async () => {

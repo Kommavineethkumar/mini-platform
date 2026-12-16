@@ -10,6 +10,18 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .bar .sel-group { padding-left: var(--sp-15); border-left: 1px solid var(--hair); }
 .canvas-app .cap-note { flex: none; margin: 0; padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--warn-wash); color: var(--ink2); font-size: var(--fs-sm); }
 /* The notes under the toolbar share one slot; the rest wait behind a quiet "Show N more notes". */
+/* Offline is a calm line, not a warning: the board keeps working and sends the changes later. */
+.canvas-app .board-offline { flex: none; margin: 0; padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--side); color: var(--muted); font-size: var(--fs-sm); }
+/* While the board opens (BoardLoading.tsx): a few soft blocks where shapes will be, breathing in opacity only. */
+.canvas-app .board-skeleton { position: absolute; inset: 0; pointer-events: none; animation: canvas-fade var(--dur-enter) var(--ease, ease-out) both; }
+.canvas-app .board-skeleton span { position: absolute; border-radius: var(--r-xl); background: var(--hair); animation: canvas-skeleton var(--dur-loop) ease-in-out infinite alternate; }
+.canvas-app .board-skeleton span:nth-child(1) { left: 14%; top: 18%; width: 22%; height: 18%; }
+.canvas-app .board-skeleton span:nth-child(2) { left: 44%; top: 22%; width: 16%; height: 14%; animation-delay: var(--dur-layout); }
+.canvas-app .board-skeleton span:nth-child(3) { left: 20%; top: 50%; width: 30%; height: 16%; animation-delay: calc(2 * var(--dur-layout)); }
+.canvas-app .board-skeleton span:nth-child(4) { left: 58%; top: 46%; width: 20%; height: 22%; animation-delay: calc(3 * var(--dur-layout)); }
+@keyframes canvas-skeleton { from { opacity: .45; } to { opacity: .9; } }
+:root[data-motion="reduced"] .canvas-app .board-skeleton, :root[data-motion="reduced"] .canvas-app .board-skeleton span { animation: none; }
+@media (prefers-reduced-motion: reduce) { .canvas-app .board-skeleton, .canvas-app .board-skeleton span { animation: none; } }
 .canvas-app .canvas-notes { flex: none; display: flex; flex-direction: column; min-height: 0; }
 .canvas-app .canvas-notes .note-more { align-self: flex-start; margin: var(--sp-05) var(--sp-3); color: var(--muted); }
 /* A quiet fold for options most people skip (chat draft options, workshop decision options). */
@@ -22,9 +34,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .stage { position: relative; flex: 1; min-width: 0; overflow: hidden; touch-action: none; }
 .canvas-app canvas { display: block; width: 100%; height: 100%; cursor: default; }
 .canvas-app canvas:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.canvas-app:not([data-readonly])[data-tool="rect"] canvas,
-.canvas-app:not([data-readonly])[data-tool="ellipse"] canvas,
-.canvas-app:not([data-readonly])[data-tool="frame"] canvas { cursor: crosshair; }
+/* Every tool that draws (each kind of shape, and the connector) shows a crosshair; text shows the text cursor. The
+   crosshair rule is kept as specific as one tool's rule, so the annotate cursor further down still wins over it. */
+.canvas-app:not([data-readonly])[data-tool]:not(:where([data-tool="select"], [data-tool="text"])) canvas { cursor: crosshair; }
 .canvas-app:not([data-readonly])[data-tool="text"] canvas { cursor: text; }
 
 .canvas-app .hint { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-body); pointer-events: none; text-align: center; }
@@ -39,6 +51,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .first-run-dot { color: var(--hair3); }
 
 .canvas-app .text-edit { position: absolute; box-sizing: border-box; margin: 0; padding: 0; border: 0; resize: none; overflow: hidden; background: transparent; color: var(--ink); font-family: var(--font); line-height: 1.3; outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* Entering text edit: the editor eases in over the shape instead of popping, so the hand-off from board to field does not blink.
+   Opacity starts high because the board hides the shape's own text while it is edited. The hint is quiet and never exported. */
+@keyframes canvas-edit-in { from { opacity: .55; transform: scale(.985); } to { opacity: 1; transform: none; } }
+.canvas-app .text-edit { transform-origin: top left; animation: canvas-edit-in var(--dur-base, 100ms) var(--ease, ease-out) both; }
+.canvas-app .text-edit::placeholder { color: var(--muted); opacity: .7; }
 
 .canvas-app .layers-pane { flex: none; display: flex; flex-direction: column; width: 220px; max-width: 45%; min-height: 0; border-left: 1px solid var(--hair); background: var(--side); }
 .canvas-app .layers-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1) 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
@@ -49,6 +66,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .layers button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 .canvas-app .toast-wrap { position: absolute; left: 50%; bottom: calc(16px + var(--bottom-inset, 0px)); transform: translateX(-50%); max-width: calc(100% - 24px); z-index: 10; }
+/* This readout does not move the paste destination or capture the next pointer action. */
+.canvas-app .toast-wrap.with-paste-status { width: max-content; pointer-events: none; }
+.canvas-app .mind-paste-status button, .canvas-app .mind-paste-status + .mini-toast { pointer-events: auto; }
+.canvas-app .mind-paste-status + .mini-toast { margin-top: var(--sp-1); }
 
 .canvas-app .chat { flex: none; display: flex; flex-direction: column; width: 300px; max-width: 50%; min-height: 0; border-left: 1px solid var(--hair); background: var(--side); }
 .canvas-app .chat-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) var(--sp-15) var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--hair); }
@@ -74,9 +95,38 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .chat-people li { min-height: max(26px, var(--menu-row)); display: flex; align-items: center; padding: 0 var(--sp-2); border-radius: var(--c-row-r, var(--r-sm)); font-size: var(--fs-body); cursor: default; }
 .canvas-app .chat-people li[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 /* Comments: one marker per frame with threads, on its top-right corner; placed by the paint loop (App.tsx). */
+/* The overview (Overview.tsx): the whole board, small, in the corner; faded out until some of the board is out of view. */
+.canvas-app .canvas-overview { position: absolute; right: var(--sp-3); bottom: calc(var(--sp-3) + var(--bottom-inset, 0px)); z-index: 3; overflow: hidden; border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); opacity: 0; pointer-events: none; transition: opacity var(--dur-layout, 140ms) var(--ease, ease-out); } /* style-ok: above the comment markers (2), below the follow list (4) */
+.canvas-app .canvas-overview[data-shown] { opacity: 1; pointer-events: auto; }
+.canvas-app .canvas-overview canvas { display: block; cursor: pointer; touch-action: none; }
+:root[data-motion="reduced"] .canvas-app .canvas-overview { transition: none; }
+:root[data-motion="reduced"] .canvas-app .canvas-present-counter { transition: none; }
+/* The zoom readout in the toolbar (zoomReadout.ts): a thin line under the number fades in while the zoom changes and away
+   once it rests. Decoration only (no text, no pointer events); the button's label is what a screen reader hears. */
+.canvas-app .zoom-readout { position: relative; }
+.canvas-app .zoom-readout::after { content: ""; position: absolute; left: 0; right: 0; bottom: -2px; height: 2px; border-radius: var(--r-pill); background: var(--accent); opacity: 0; transform: scaleX(.4); pointer-events: none; transition: opacity var(--dur-slow) var(--ease), transform var(--dur-slow) var(--ease); }
+.canvas-app .zoom-readout[data-stirring]::after { opacity: 1; transform: none; }
+:root[data-motion="reduced"] .canvas-app .zoom-readout::after { transition: none; }
+@media print { .canvas-app .zoom-readout::after { display: none; } }
 .canvas-app .fb-pins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 2; }
 .canvas-app .fb-pin { position: absolute; left: 0; top: 0; pointer-events: auto; min-width: 24px; height: 24px; padding: 0 var(--sp-15); border: 2px solid var(--ground); border-radius: var(--r-xl) var(--r-xl) var(--r-xl) 3px; background: var(--accent); color: var(--on-accent); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; cursor: pointer; box-shadow: var(--pop-shadow); }
-.canvas-app .fb-pin[data-resolved] { background: var(--ok-wash); color: var(--ok-ink); border-color: var(--ok); }
+.canvas-app .fb-pin { transition: opacity var(--dur-layout) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+/* Resolved: the marker stays where it was, faded back; pointing at it, choosing it or reaching it by keyboard brings it up again. */
+.canvas-app .fb-pin[data-resolved] { background: var(--ok-wash); color: var(--ok-ink); border-color: var(--ok); opacity: .4; }
+.canvas-app .fb-pin[data-resolved]:hover, .canvas-app .fb-pin[data-resolved]:focus-visible, .canvas-app .fb-pin[data-resolved][aria-pressed="true"] { opacity: 1; }
+/* A new marker drops in as a placed shape settles (motion.ts): a little smaller and fainter at first. `scale` leaves the
+   placing transform alone. Choosing a comment rings its marker once; someone else's new comment pops the Comments count. */
+.canvas-app .fb-pin[data-arrive] { animation: canvas-pin-in var(--dur-layout) var(--ease) backwards; }
+@keyframes canvas-pin-in { from { opacity: 0; scale: .9; } }
+.canvas-app .fb-pin::after { content: ""; position: absolute; inset: -2px; border: 2px solid var(--accent); border-radius: inherit; opacity: 0; pointer-events: none; }
+.canvas-app .fb-pin[data-pulse]::after { animation: canvas-pin-pulse calc(2.5 * var(--dur-slow)) var(--ease) both; }
+@keyframes canvas-pin-pulse { from { opacity: .9; scale: 1; } to { opacity: 0; scale: 1.6; } }
+.canvas-app .fb-count { display: inline-flex; }
+.canvas-app .fb-count[data-pop] { animation: canvas-count-pop var(--dur-slow) var(--ease-pop) both; }
+@keyframes canvas-count-pop { 40% { scale: 1.2; } }
+:root[data-motion="reduced"] .canvas-app .fb-pin { transition: none; }
+:root[data-motion="reduced"] .canvas-app .fb-pin[data-arrive], :root[data-motion="reduced"] .canvas-app .fb-pin[data-pulse]::after, :root[data-motion="reduced"] .canvas-app .fb-count[data-pop] { animation: none; }
+@media print { .canvas-app .fb-pins, .canvas-app .annot-pins { display: none; } }
 .canvas-app .fb-pin[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .canvas-app .fb-pin:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .canvas-app .fb-thread { padding: var(--sp-1) 0 var(--sp-2); border-bottom: 1px solid var(--hair); }
@@ -202,6 +252,19 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .review-swatch[data-fill="private"] { background: var(--private); }
 .canvas-app .review-swatch[data-fill="none"] { background: linear-gradient(135deg, transparent 45%, var(--danger) 45%, var(--danger) 55%, transparent 55%); }
 .canvas-app .review-swatch[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+/* The colour bar over the selection (ColourBar.tsx): six chips drawn as the shapes are (wash inside, line around), the current one with a check.
+   Its size is BAR_SIZE in recolour.ts: keep the two in step. It pops in from just below (or above, when it sits under the selection). */
+.canvas-app .colour-bar { position: absolute; z-index: 3; box-sizing: border-box; display: flex; gap: 2px; height: 36px; padding: 4px; border-radius: var(--r-lg); background: var(--mat-thin, var(--pop)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); animation: canvas-bar-in var(--dur-layout, 140ms) var(--ease, ease-out) both; } /* style-ok: stacks above .fb-pins (2), below .toast-wrap (10) */
+.canvas-app .colour-bar[data-below] { animation-name: canvas-bar-in-below; }
+@keyframes canvas-bar-in { from { opacity: 0; transform: translateY(4px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes canvas-bar-in-below { from { opacity: 0; transform: translateY(-4px) scale(.96); } to { opacity: 1; transform: none; } }
+.canvas-app .colour-chip { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 28px; height: 28px; padding: 0; border: 2px solid var(--faint); border-radius: var(--r-round); background: var(--raised); color: var(--ink); cursor: pointer; }
+.canvas-app .colour-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.canvas-app .colour-chip[data-fill="accent"] { background: var(--sel); border-color: var(--accent); }
+.canvas-app .colour-chip[data-fill="ok"] { background: var(--ok-wash); border-color: var(--ok); }
+.canvas-app .colour-chip[data-fill="progress"] { background: var(--progress-wash); border-color: var(--progress); }
+.canvas-app .colour-chip[data-fill="danger"] { background: var(--danger-wash); border-color: var(--danger); }
+.canvas-app .colour-chip[data-fill="private"] { background: var(--private-wash); border-color: var(--private); }
 .canvas-app .review-threads { margin: 0; padding: 0; list-style: none; }
 .canvas-app .review-threads li[data-resolved] .chat-body { color: var(--muted); }
 /* Review round, next version: the private draft, its receipts, the lineage of rounds and the Then and Next picture. */
@@ -230,19 +293,83 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @keyframes canvas-rise { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
 @keyframes canvas-slide { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: none; } }
 @keyframes canvas-msg { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-.canvas-app .hint { animation: canvas-fade 400ms var(--ease, ease-out) 120ms both; }
-.canvas-app .toast-wrap { animation: canvas-rise 180ms var(--ease, ease-out) both; }
-.canvas-app .layers-pane, .canvas-app .chat { animation: canvas-slide 200ms var(--ease, ease-out) both; }
-.canvas-app .chat-msg { animation: canvas-msg 160ms var(--ease, ease-out) both; }
+.canvas-app .hint { animation: canvas-fade calc(var(--dur-slow) + var(--dur-enter)) var(--ease, ease-out) var(--dur-layout) both; }
+.canvas-app .toast-wrap { animation: canvas-rise var(--dur-enter) var(--ease, ease-out) both; }
+.canvas-app .layers-pane, .canvas-app .chat { animation: canvas-slide var(--dur-enter) var(--ease, ease-out) both; }
+.canvas-app .chat-msg { animation: canvas-msg var(--dur-enter) var(--ease, ease-out) both; }
 .canvas-app .layers button { transition: background-color var(--dur-fast) var(--ease); }
+/* A shape picked on the board: its Layers row comes into view with a short ring that fades. */
+/* style-ok: a one-off accent ring that fades out; no shadow token is a ring */ @keyframes canvas-row-flash { from { box-shadow: inset 0 0 0 2px var(--accent); } to { box-shadow: inset 0 0 0 2px transparent; } }
+.canvas-app .layers button.layer-flash { animation: canvas-row-flash calc(2.5 * var(--dur-slow)) var(--ease, ease-out) both; }
 /* The first-run card settles in from just below and fades out once the board has something on it. */
 @keyframes canvas-card-in { from { opacity: 0; transform: translate(-50%, calc(-50% + 6px)) scale(.98); } to { opacity: 1; transform: translate(-50%, -50%); } }
 @keyframes canvas-card-out { from { opacity: 1; transform: translate(-50%, -50%); } to { opacity: 0; transform: translate(-50%, calc(-50% - 4px)) scale(.98); } }
 .canvas-app .hint.first-run { animation: canvas-card-in var(--dur-enter, 170ms) var(--ease, ease-out) var(--dur-base, 100ms) both; }
 .canvas-app .hint.first-run[data-leaving] { animation: canvas-card-out var(--dur-exit, 100ms) var(--ease-exit, ease-in) both; }
+/* A closed Layers pane slides back out the way it came, then goes (useLeaving.ts keeps it that long, inert). */
+@keyframes canvas-slide-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(12px); } }
+.canvas-app .layers-pane[data-leaving] { pointer-events: none; animation: canvas-slide-out var(--dur-exit, 140ms) var(--ease-exit, ease-in) both; }
+/* The keyboard shortcuts sheet (KeyboardHelp.tsx): the kit's dialog, arriving quicker than most (it is a glance). */
+.mini-dialog.canvas-keys { animation-duration: var(--dur-layout, 140ms); }
+:root[data-motion="reduced"] .mini-dialog.canvas-keys { animation: none; }
+.canvas-keys .canvas-keys-group h3 { margin: 0 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.canvas-keys dl { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; }
+.canvas-keys dl > div { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.canvas-keys dt { color: var(--ink); }
+.canvas-keys dd { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--sp-05); margin: 0; }
+.canvas-keys .canvas-keys-or { margin: 0 var(--sp-05); color: var(--muted); font-size: var(--fs-meta); }
+/* ---------------------------------------------------------------- touch
+   A phone-sized pane: Layers and Comments open as a sheet that slides up from the bottom edge over the board, and Layers
+   slides back down as it closes (useLeaving.ts). Escape or the close button closes either one. */
+@keyframes canvas-sheet-in { from { opacity: 0; transform: translateY(100%); } to { opacity: 1; transform: none; } }
+@keyframes canvas-sheet-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(100%); } }
+@media (max-width: 560px) {
+  .canvas-app .layers-pane, .canvas-app .chat.feedback { position: absolute; inset: auto 0 0 0; width: auto; max-width: none; max-height: 70%; border-left: 0; border-top: 1px solid var(--hair); border-radius: var(--r-xl) var(--r-xl) 0 0; box-shadow: var(--pop-shadow); animation-name: canvas-sheet-in; z-index: 6; } /* style-ok: the narrow chat's layer (6), over the board's markers and colour bar, under the notices (10) */
+  .canvas-app .layers-pane { padding-bottom: var(--safe-bottom, 0px); }
+  .canvas-app .chat.feedback { height: 70%; }
+  .canvas-app .layers-pane[data-leaving] { animation-name: canvas-sheet-out; }
+}
+/* A finger (pointer: coarse, unless the host marked html[data-pointer="fine"]): every toolbar button, colour swatch and
+   panel close button is at least 44 px square (--hit is 44 px there), and a press answers at once by easing the control a
+   little smaller. A mouse keeps the sizes above. The colour bar's finger size is BAR_TOUCH_SIZE in recolour.ts: keep the two in step. */
+@media (pointer: coarse) {
+  :root:not([data-pointer="fine"]) .canvas-app .bar :is(.btn, .ib, .mini-seg > button), :root:not([data-pointer="fine"]) .canvas-app :is(.layers-head, .chat-head, .annot-head) .ib { min-width: var(--hit); min-height: var(--hit); }
+  :root:not([data-pointer="fine"]) .canvas-app .colour-bar { height: calc(var(--hit) + 8px); }
+  :root:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch) { width: var(--hit); height: var(--hit); transition: transform var(--dur-fast) var(--ease); }
+  :root:not([data-pointer="fine"]) .canvas-app .review-fills { flex-wrap: wrap; }
+  :root:not([data-pointer="fine"]) .canvas-app .bar .mini-seg > button { transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+  :root:not([data-pointer="fine"]) .canvas-app .bar :is(.btn, .ib):active:not(:disabled), :root:not([data-pointer="fine"]) .canvas-app .bar .mini-seg > button:active:not([aria-selected="true"]), :root:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch):active { transform: scale(.96); transition-duration: var(--dur-fast); }
+}
+:root[data-motion="reduced"] .canvas-app :is(.layers-pane, .chat, .chat.feedback, .colour-bar), :root[data-motion="reduced"] .canvas-app .layers-pane[data-leaving] { animation: none; }
+:root[data-motion="reduced"] .canvas-app .layers-pane[data-leaving] { visibility: hidden; }
+:root[data-motion="reduced"]:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch) { transition: none; }
+:root[data-motion="reduced"]:not([data-pointer="fine"]) .canvas-app .bar :is(.btn, .ib):active:not(:disabled), :root[data-motion="reduced"]:not([data-pointer="fine"]) .canvas-app .bar .mini-seg > button:active:not([aria-selected="true"]), :root[data-motion="reduced"]:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch):active { transform: none; }
 @media (prefers-reduced-motion: reduce) {
+  .mini-dialog.canvas-keys { animation: none; }
+  .canvas-app .layers-pane, .canvas-app .chat.feedback { animation: none; }
+  :root:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch) { transition: none; }
+  :root:not([data-pointer="fine"]) .canvas-app .bar :is(.btn, .ib):active:not(:disabled), :root:not([data-pointer="fine"]) .canvas-app .bar .mini-seg > button:active:not([aria-selected="true"]), :root:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch):active { transform: none; }
+  .canvas-app .layers-pane[data-leaving] { animation: none; visibility: hidden; }
   .canvas-app .hint.first-run { animation: none; }
   .canvas-app .hint.first-run[data-leaving] { animation: none; visibility: hidden; }
   .canvas-app .hint, .canvas-app .toast-wrap, .canvas-app .layers-pane, .canvas-app .chat, .canvas-app .chat-msg { animation: none; }
   .canvas-app .layers button { transition: none; }
+  .canvas-app .layers button.layer-flash { animation: none; }
+  .canvas-app .text-edit { animation: none; }
+  .canvas-app .colour-bar { animation: none; }
+  .canvas-app .canvas-overview { transition: none; }
+  .canvas-app .canvas-present-counter { transition: none; }
+  .canvas-app .zoom-readout::after { transition: none; }
+  .canvas-app .fb-pin { transition: none; }
+  .canvas-app .fb-pin[data-arrive], .canvas-app .fb-pin[data-pulse]::after, .canvas-app .fb-count[data-pop] { animation: none; }
+}
+/* Forced colours (Windows contrast themes): washes and shadows are dropped there, so the newer pieces keep an edge or a
+   state with system colours, as the kit does (tokens.css). The colour chips all look alike there; each keeps its name
+   (label and tooltip) and the current one keeps its check. The overview's picture is painted with system colours (Overview.tsx). */
+@media (forced-colors: active) {
+  .canvas-app .colour-bar { outline: 1px solid CanvasText; }
+  .canvas-app .colour-chip[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; border-color: HighlightText; color: HighlightText; }
+  .canvas-app .layers button[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .canvas-app .board-skeleton span { border: 1px solid GrayText; }
+  .canvas-app .hint.first-run { border: 1px solid CanvasText; }
 }

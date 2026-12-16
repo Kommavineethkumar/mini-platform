@@ -1,0 +1,216 @@
+// @vitest-environment happy-dom
+// The top of a session: the title is renamed in place, a quiet word beside it says when a change is saving or was not
+// saved, and the screen slides in from the list and a still copy of it slides out on the way back.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { Session } from "../src/Session";
+import { SAVED_FOR_MS, SAVING_AFTER_MS, saveStateOf } from "../src/SessionTitle";
+import { slideOut, SLIDE_OUT_MS } from "../src/slide";
+
+const fx = vi.hoisted(() => ({ room: undefined as unknown }));
+vi.mock("@mini/sdk", async original => {
+  const sdk = await original<typeof import("@mini/sdk")>();
+  const me = { id: "me", name: "Rico", hue: null, me: true, host: false, hand: null, reaction: null, focus: null };
+  const snap = {
+    state: null, phase: "idle", people: [me], hands: [], bursts: [], me: { id: "me", name: "Rico", hand: false, host: false },
+    hostHere: false, canStart: true, canControl: false, canTakeOver: false,
+  };
+  return {
+    ...sdk,
+    mini: {
+      collab: { scope: () => ({ kind: "personal", key: "k", label: { workspace: "k" } }), onScope: () => () => {}, room: async () => fx.room },
+      settings: {}, on: () => () => {}, ui: { setTitle: () => {} },
+    },
+    liveSession: () => ({ snapshot: () => snap, subscribe: () => () => {}, close() {}, lookAt: vi.fn() }),
+  };
+});
+
+const by = { id: "me", name: "Rico" };
+function fakeRoom(readOnly = false) {
+  const entries = [{ id: "c1", value: { t: "card", text: "Hack week", lane: "ideas", by, at: 1 } }];
+  return {
+    scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by }, status: "live", readOnly,
+    capabilities: { canArrange: true, canRead: true },
+    entries: () => [...entries], arrangement: () => ({}), presence: () => [], setPresence: vi.fn(), arrange: async () => {},
+    subscribe: () => () => {}, get: (id: string) => entries.find((e) => e.id === id), close: vi.fn(),
+    patch: vi.fn(async () => {}), batch: vi.fn(async () => {}), update: vi.fn(async () => {}),
+  };
+}
+
+let root: HTMLDivElement;
+beforeEach(() => { root = document.body.appendChild(document.createElement("div")); });
+afterEach(async () => {
+  vi.useRealTimers();
+  await act(() => render(null, root));
+  root.remove();
+  for (const n of document.body.querySelectorAll(".slide-out")) n.remove();
+  document.documentElement.removeAttribute("data-motion-off");
+});
+
+type Rename = (title: string, base: string) => Promise<unknown>;
+async function open(o: { rename?: Rename; title?: string; readOnly?: boolean; enter?: boolean } = {}) {
+  const room = fakeRoom(o.readOnly);
+  fx.room = room;
+  const draw = (title: string) => render(
+    <Session opening={{ session: "x1", title, kind: "brainstorm" }} onBack={() => {}} rename={o.rename} enter={o.enter} />, root);
+  await act(async () => { draw(o.title ?? "Offsite ideas"); });
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  return { room, retitle: (t: string) => act(() => { draw(t); }) };
+}
+const titleButton = () => root.querySelector<HTMLButtonElement>("header.bar h1 .title-button");
+const titleInput = () => root.querySelector<HTMLInputElement>("header.bar .title-input");
+const word = () => root.querySelector("header.bar .save-word")?.textContent ?? "";
+const key = (el: HTMLElement, k: string) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+const type = (el: HTMLInputElement, value: string) => act(() => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); });
+const submit = () => act(() => { titleInput()!.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("header.bar button")].find((b) => b.textContent?.trim() === name);
+const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+
+it("renames in place: a press on the title opens the field, Enter saves against the title it started from", async () => {
+  const rename = vi.fn<Rename>(async () => undefined);
+  await open({ rename });
+  const t = titleButton()!;
+  expect(t.textContent).toBe("Offsite ideas");
+  expect(t.getAttribute("aria-keyshortcuts")).toBe("F2");
+  await act(() => { t.click(); });
+  expect(titleInput()?.value).toBe("Offsite ideas");
+  expect(document.activeElement).toBe(titleInput());
+  await type(titleInput()!, "  Spring offsite  ");
+  await submit();
+  expect(rename).toHaveBeenCalledWith("Spring offsite", "Offsite ideas");
+  expect(titleInput()).toBeNull();
+  expect(document.activeElement).toBe(titleButton());
+});
+
+it("opens with F2 on the title, and Escape cancels without saving", async () => {
+  const rename = vi.fn<Rename>(async () => undefined);
+  await open({ rename });
+  await key(titleButton()!, "F2");
+  expect(titleInput()).not.toBeNull();
+  await type(titleInput()!, "Something else");
+  await key(titleInput()!, "Escape");
+  expect(titleInput()).toBeNull();
+  expect(rename).not.toHaveBeenCalled();
+  expect(titleButton()?.textContent).toBe("Offsite ideas");
+});
+
+it("an unchanged or empty title saves nothing, and Save waits for some words", async () => {
+  const rename = vi.fn<Rename>(async () => undefined);
+  await open({ rename });
+  await act(() => { titleButton()!.click(); });
+  await type(titleInput()!, "   ");
+  expect(button("Save")?.disabled).toBe(true);
+  await type(titleInput()!, "Offsite ideas");
+  await submit();
+  expect(rename).not.toHaveBeenCalled();
+});
+
+it("is plain text for people who cannot write, or when there is no list to rename in", async () => {
+  await open({ rename: async () => undefined, readOnly: true });
+  expect(titleButton()).toBeNull();
+  expect(root.querySelector("header.bar h1")?.textContent).toBe("Offsite ideas");
+  await act(() => render(null, root));
+  await open();
+  expect(titleButton()).toBeNull();
+});
+
+it("keeps the draft when someone else renames meanwhile, and Save waits until the person has looked", async () => {
+  const rename = vi.fn<Rename>(async () => undefined);
+  const { retitle } = await open({ rename });
+  await act(() => { titleButton()!.click(); });
+  await type(titleInput()!, "My name for it");
+  await retitle("Their name for it");
+  expect(titleInput()?.value).toBe("My name for it");
+  expect(root.querySelector("header.bar [role=alert]")?.textContent).toContain("Their name for it");
+  expect(button("Save")?.disabled).toBe(true);
+  await submit();
+  expect(rename).not.toHaveBeenCalled();
+});
+
+it("brings the draft back with a notice when the rename is not confirmed, and says Not saved", async () => {
+  const rename = vi.fn<Rename>(async () => { throw new Error("The list could not be reached."); });
+  await open({ rename });
+  await act(() => { titleButton()!.click(); });
+  await type(titleInput()!, "Spring offsite");
+  await submit();
+  await flush();
+  expect(titleInput()?.value).toBe("Spring offsite");
+  expect(root.querySelector(".creative-notice")?.textContent).toContain("The title was not changed: The list could not be reached.");
+  await key(titleInput()!, "Escape");
+  expect(word()).toBe("Not saved");
+  expect(root.textContent).not.toContain("!");
+});
+
+it("says nothing beside the title while all is saved, and nothing for a quick save", async () => {
+  vi.useFakeTimers();
+  const rename = vi.fn<Rename>(async () => undefined);
+  await open({ rename });
+  expect(word()).toBe("");
+  await act(() => { titleButton()!.click(); });
+  await type(titleInput()!, "Quick");
+  await submit();
+  await flush();
+  await act(() => { vi.advanceTimersByTime(SAVING_AFTER_MS + SAVED_FOR_MS); });
+  expect(word()).toBe("");
+});
+
+it("shows Saving… for a slow save, then Saved for a moment, then nothing", async () => {
+  vi.useFakeTimers();
+  let finish!: () => void;
+  const rename = vi.fn<Rename>(() => new Promise<void>((r) => { finish = r; }));
+  await open({ rename });
+  await act(() => { titleButton()!.click(); });
+  await type(titleInput()!, "Slow");
+  await submit();
+  expect(word()).toBe("");
+  await act(() => { vi.advanceTimersByTime(SAVING_AFTER_MS); });
+  expect(word()).toBe("Saving…");
+  await act(async () => { finish(); });
+  await flush();
+  expect(word()).toBe("Saved");
+  await act(() => { vi.advanceTimersByTime(SAVED_FOR_MS); });
+  expect(word()).toBe("");
+});
+
+it("chooses the word: a failure first, then offline with something waiting, then a slow save, then a finished one", () => {
+  const idle = { busy: false, slow: false, failed: false, offline: false, waiting: false, justSaved: false };
+  expect(saveStateOf(idle)).toBeNull();
+  expect(saveStateOf({ ...idle, offline: true })).toBeNull();
+  expect(saveStateOf({ ...idle, busy: true })).toBeNull();
+  expect(saveStateOf({ ...idle, busy: true, slow: true })).toBe("saving");
+  expect(saveStateOf({ ...idle, justSaved: true })).toBe("saved");
+  expect(saveStateOf({ ...idle, offline: true, waiting: true })).toBe("offline");
+  expect(saveStateOf({ ...idle, failed: true, busy: true, slow: true })).toBe("failed");
+});
+
+it("slides in when opened from the list, and not when another app hands it over", async () => {
+  await open({ enter: true });
+  expect(root.querySelector("main.session")?.classList.contains("slide-in")).toBe(true);
+  await act(() => render(null, root));
+  await open();
+  expect(root.querySelector("main.session")?.classList.contains("slide-in")).toBe(false);
+});
+
+it("slides a still copy out on the way back: hidden, inert, no live regions, gone soon after", async () => {
+  vi.useFakeTimers();
+  await open({ enter: true });
+  const main = root.querySelector("main.session");
+  const ghost = slideOut(main)!;
+  expect(ghost.parentElement).toBe(document.body);
+  expect(ghost.classList.contains("slide-out")).toBe(true);
+  expect(ghost.classList.contains("slide-in")).toBe(false);
+  expect(ghost.getAttribute("aria-hidden")).toBe("true");
+  expect(ghost.hasAttribute("inert")).toBe(true);
+  expect(ghost.style.pointerEvents).toBe("none");
+  expect(ghost.querySelector("[role=status], [role=alert], [aria-live], [id]")).toBeNull();
+  vi.advanceTimersByTime(SLIDE_OUT_MS + 120);
+  expect(ghost.isConnected).toBe(false);
+});
+
+it("leaves no copy behind when motion is off", async () => {
+  await open();
+  document.documentElement.setAttribute("data-motion-off", "");
+  expect(slideOut(root.querySelector("main.session"))).toBeNull();
+  expect(document.body.querySelector(".slide-out")).toBeNull();
+});

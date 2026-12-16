@@ -1,0 +1,520 @@
+use crate::common;
+use common::{crew, start};
+use mini_contract::now_ms;
+use mini_portal::service::hmac_sha256;
+use serde_json::json;
+
+#[test]
+fn project_health_checkins_and_summary_stay_aligned() {
+    let p = start();
+    let c = crew(&p);
+    let created = p.ok(p.post(
+        &format!("/workspaces/{}/projects", c.w.eng),
+        &c.w.op,
+        json!({"name":"Health override","health":"at_risk"}),
+    ));
+    assert_eq!(created["project"]["health"], "at_risk");
+    let project = format!("/projects/{}", c.w.project);
+    let updated = p.ok(p.patch(&project, &c.w.op, json!({"health":"off_track"})));
+    assert_eq!(updated["project"]["health"], "off_track");
+    assert_eq!(
+        p.post(
+            &format!("{project}/updates"),
+            &c.rahul,
+            json!({"health":"at_risk","body":"Check-in"})
+        )
+        .0,
+        201
+    );
+    let summary = p.ok(p.get(&format!("{project}/summary"), &c.rahul))["summary"].clone();
+    assert_eq!(summary["effectiveHealth"], "at_risk");
+    assert_eq!(summary["project"]["health"], "at_risk");
+    assert_eq!(
+        p.post(
+            &format!("{project}/updates"),
+            &c.rahul,
+            json!({"health":"on_track","syncProjectHealth":false,"body":"Historical check-in"})
+        )
+        .0,
+        201
+    );
+    assert_eq!(
+        p.ok(p.get(&project, &c.rahul))["project"]["health"],
+        "at_risk"
+    );
+    p.ok(p.patch(&project, &c.w.op, json!({"health":null})));
+    assert_eq!(
+        p.ok(p.get(&format!("{project}/summary"), &c.rahul))["summary"]["effectiveHealth"],
+        "on_track"
+    );
+}
+
+#[test]
+fn scoped_skills_override_nearer_scope_and_keep_org_api_compatible() {
+    let p = start();
+    let c = crew(&p);
+    let org_skills = format!("/orgs/{}/skills", c.w.org);
+    p.ok(p.post(&org_skills, &c.w.op, json!({"name":"release","body":"org"})));
+    p.ok(p.post(
+        &format!("/workspaces/{}/skills", c.w.eng),
+        &c.priya,
+        json!({"name":"release","body":"workspace"}),
+    ));
+    p.ok(p.post(
+        &format!("/workspaces/{}/skills", c.w.eng),
+        &c.priya,
+        json!({"name":"release","body":"workspace v2"}),
+    ));
+    p.ok(p.post(
+        &format!("/projects/{}/skills", c.w.project),
+        &c.w.op,
+        json!({"name":"release","body":"project"}),
+    ));
+    let legacy = p.ok(p.get(&org_skills, &c.rahul));
+    assert_eq!(legacy["skills"][0]["body"], "org");
+    assert!(legacy["skills"][0].get("scopeKind").is_none());
+    let merged = p.ok(p.get(
+        &format!("{org_skills}?workspace={}&project={}", c.w.eng, c.w.project),
+        &c.rahul,
+    ));
+    assert_eq!(merged["skills"][0]["body"], "project");
+    assert_eq!(merged["skills"][0]["scopeKind"], "project");
+    assert_eq!(
+        p.ok(p.get(
+            &format!("/workspaces/{}/skills/release?version=1", c.w.eng),
+            &c.rahul,
+        ))["skill"]["body"],
+        "workspace"
+    );
+    let workspace_versions = p.ok(p.get(
+        &format!("/workspaces/{}/skills/release/versions", c.w.eng),
+        &c.rahul,
+    ));
+    assert_eq!(workspace_versions["versions"].as_array().unwrap().len(), 2);
+    assert!(workspace_versions["versions"][0].get("body").is_none());
+    assert_eq!(
+        p.ok(p.get(
+            &format!("/projects/{}/skills/release?version=1", c.w.project),
+            &c.rahul,
+        ))["skill"]["body"],
+        "project"
+    );
+    assert_eq!(
+        p.ok(p.get(
+            &format!("/projects/{}/skills/release/versions", c.w.project),
+            &c.rahul,
+        ))["versions"][0]["version"],
+        1
+    );
+    assert_eq!(
+        p.get(&format!("/projects/{}/skills", c.w.project), &c.rahul)
+            .0,
+        200
+    );
+    assert_eq!(
+        p.delete(
+            &format!("/projects/{}/skills/release", c.w.project),
+            &c.rahul
+        )
+        .0,
+        403
+    );
+}
+
+#[test]
+fn high_risk_tasks_require_approval_and_edits_invalidate_it() {
+    let p = start();
+    let c = crew(&p);
+    let task = p.ok(p.post(
+        &format!("/workspaces/{}/tasks", c.w.eng),
+        &c.rahul,
+        json!({"title":"Deploy","risk":"high"}),
+    ))["task"]
+        .clone();
+    let id = task["id"].as_str().unwrap();
+    assert_eq!(task["risk"], "high");
+    assert_eq!(task["approvalStatus"], "pending");
+    assert_eq!(
+        p.post(
+            &format!("/tasks/{id}/approve"),
+            &c.rahul,
+            json!({"decision":"approve"})
+        )
+        .0,
+        403
+    );
+    let decided = p.ok(p.post(
+        &format!("/tasks/{id}/approve"),
+        &c.priya,
+        json!({}),
+    ));
+    assert_eq!(decided["task"]["approvalStatus"], "approved");
+    let edited = p.ok(p.patch(
+        &format!("/tasks/{id}"),
+        &c.rahul,
+        json!({"title":"Deploy production"}),
+    ));
+    assert_eq!(edited["task"]["approvalStatus"], "pending");
+    assert!(edited["task"]["approvedBy"].is_null());
+    assert!(edited["task"]["approvedAt"].is_null());
+    p.ok(p.post(
+        &format!("/tasks/{id}/request-approval"),
+        &c.rahul,
+        json!({"note":"Ready"}),
+    ));
+    assert_eq!(
+        p.ok(p.post(
+            &format!("/tasks/{id}/reject"),
+            &c.priya,
+            json!({})
+        ))["task"]["approvalStatus"],
+        "rejected"
+    );
+    p.ok(p.post(
+        &format!("/tasks/{id}/request-approval"),
+        &c.rahul,
+        json!({}),
+    ));
+    p.ok(p.post(
+        &format!("/tasks/{id}/approve"),
+        &c.priya,
+        json!({"decision":"approve"}),
+    ));
+    let lowered = p.ok(p.patch(&format!("/tasks/{id}"), &c.rahul, json!({"risk":"medium"})));
+    assert_eq!(lowered["task"]["approvalStatus"], "none");
+    assert!(lowered["task"]["approvedBy"].is_null());
+}
+
+#[test]
+fn snapshot_retention_defaults_and_maximum_are_enforced() {
+    let p = start();
+    let c = crew(&p);
+    let policy = format!("/orgs/{}/policies/data", c.w.org);
+    p.ok(p.put(
+        &policy,
+        &c.w.op,
+        json!({"defaultSnapshotRetentionDays":2,"maxSnapshotRetentionDays":4}),
+    ));
+    p.ok(p.post(
+        &format!("/orgs/{}/policies/data/publish", c.w.org),
+        &c.w.op,
+        json!({}),
+    ));
+    let before = now_ms();
+    let made = p.ok(p.post(
+        &format!("/orgs/{}/snapshots", c.w.org),
+        &c.rahul,
+        json!({"title":"two days","kind":"note","content":"hello"}),
+    ));
+    let ttl = made["snapshot"]["expiresAt"].as_i64().unwrap()
+        - made["snapshot"]["createdAt"].as_i64().unwrap();
+    assert!((ttl - 2 * 86_400_000).abs() < 1000);
+    assert!(made["snapshot"]["createdAt"].as_i64().unwrap() >= before);
+    assert_eq!(
+        p.post(
+            &format!("/orgs/{}/snapshots", c.w.org),
+            &c.rahul,
+            json!({"title":"too long","kind":"note","content":"hello","ttlSec":5*86_400})
+        )
+        .0,
+        400
+    );
+    assert_eq!(
+        p.post(
+            &format!("/orgs/{}/snapshots", c.w.org),
+            &c.rahul,
+            json!({"title":"too far","kind":"note","content":"hello","expiresAt":now_ms()+5*86_400_000})
+        )
+        .0,
+        400
+    );
+    let clamped = p.ok(p.post(
+        &format!("/orgs/{}/snapshots", c.w.org),
+        &c.rahul,
+        json!({"title":"clamped","kind":"note","content":"hello"}),
+    ));
+    assert!(
+        clamped["snapshot"]["expiresAt"].as_i64().unwrap()
+            - clamped["snapshot"]["createdAt"].as_i64().unwrap()
+            <= 4 * 86_400_000
+    );
+}
+
+#[test]
+fn audit_target_csv_escapes_formulas_and_hmac_matches_rfc_vector() {
+    let p = start();
+    let c = crew(&p);
+    let org_id = c.w.org.clone();
+    p.rt.block_on(p.portal.as_ref().unwrap().state().store.write(move |tx| {
+        tx.insert_audit(&mini_portal::model::AuditRow {
+            id: "aud_test".into(),
+            org_id: Some(org_id),
+            actor_user_id: None,
+            actor_kind: "system".into(),
+            action: "test.csv".into(),
+            target_kind: "task".into(),
+            target_id: "=1+1".into(),
+            detail: json!({"value":"+SUM(A1:A2)"}),
+            at: now_ms(),
+        })
+    }))
+    .unwrap();
+    let filtered = p.ok(p.get(&format!("/orgs/{}/audit?target=%3D1%2B1", c.w.org), &c.w.op));
+    assert_eq!(filtered["audit"][0]["targetId"], "=1+1");
+    let response = p
+        .agent
+        .get(&format!(
+            "{}/orgs/{}/audit.csv?target=%3D1%2B1",
+            p.base, c.w.org
+        ))
+        .header("Authorization", &format!("Bearer {}", c.w.op))
+        .call()
+        .unwrap();
+    assert_eq!(response.status().as_u16(), 200);
+    let csv = response.into_body().read_to_string().unwrap();
+    assert!(csv.contains("'=1+1"));
+    assert_eq!(
+        hmac_sha256(b"Jefe", b"what do ya want for nothing?"),
+        "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+    );
+}
+
+#[test]
+fn v10_migration_bootstraps_existing_team_board_schema() {
+    let p = start();
+    let c = crew(&p);
+    let task = p.ok(p.post(
+        &format!("/workspaces/{}/tasks", c.w.eng),
+        &c.rahul,
+        json!({"title":"preexisting-style task"}),
+    ));
+    assert_eq!(task["task"]["risk"], "low");
+    assert_eq!(task["task"]["approvalStatus"], "none");
+    let db = rusqlite::Connection::open(p._dir.as_ref().unwrap().path().join("portal.db")).unwrap();
+    let version: i64 = db
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, mini_portal::store::sqlite::SCHEMA_VERSION);
+}
+
+#[test]
+fn webhook_secrets_are_masked_and_test_events_are_signed_and_queued() {
+    let p = start();
+    let c = crew(&p);
+    let base = format!("/orgs/{}/webhooks", c.w.org);
+    assert_eq!(p.post(&base, &c.priya, json!({"url":"https://hooks.example.test/mini","events":["task.created"],"secret":"0123456789abcdef"})).0, 403);
+    let created = p.ok(p.post(&base, &c.w.op, json!({"url":"HTTPS://hooks.example.test/mini","description":"Mini SIEM","secret":"0123456789abcdef"})));
+    let id = created["webhook"]["id"].as_str().unwrap();
+    assert_eq!(created["webhook"]["secret"], "0123456789abcdef");
+    assert_eq!(created["webhook"]["description"], "Mini SIEM");
+    assert_eq!(created["webhook"]["events"][0], "*");
+    assert_eq!(
+        p.ok(p.get(&base, &c.w.op))["webhooks"][0]["secret"],
+        "0123***"
+    );
+    assert_eq!(
+        p.patch(
+            &format!("{base}/{id}"),
+            &c.w.op,
+            json!({"url":"file:///etc/passwd"})
+        )
+        .0,
+        400
+    );
+    p.ok(p.post(
+        &format!("/workspaces/{}/tasks", c.w.eng),
+        &c.rahul,
+        json!({"title":"Webhook event"}),
+    ));
+    let queued = p.ok(p.post(&format!("{base}/{id}/test"), &c.w.op, json!({})));
+    assert_eq!(queued["delivery"]["status"], "pending");
+    let deliveries = p.ok(p.get(&format!("{base}/{id}/deliveries"), &c.w.op))["deliveries"].clone();
+    assert!(
+        deliveries
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["eventAction"] == "task.created")
+    );
+    let delivery = deliveries
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["eventAction"] == "webhook.test")
+        .unwrap();
+    let body = serde_json::to_vec(&delivery["payload"]).unwrap();
+    let expected = format!("sha256={}", hmac_sha256(b"0123456789abcdef", &body));
+    assert_eq!(delivery["signature"], expected);
+    let org_id = c.w.org.clone();
+    let mut dispatches = p.rt.block_on(p.portal.as_ref().unwrap().state().store.read(move |tx| {
+        mini_portal::service::webhooks::pending_dispatches(tx, &org_id, Some(100))
+    })).unwrap();
+    let test_dispatch = dispatches
+        .drain(..)
+        .find(|d| d.delivery.event_action == "webhook.test")
+        .unwrap();
+    assert_eq!(test_dispatch.url, "HTTPS://hooks.example.test/mini");
+    let sent = p.rt.block_on(p.portal.as_ref().unwrap().state().store.write(move |tx| {
+        mini_portal::service::webhooks::record_attempt(tx, test_dispatch, Ok(()))
+    })).unwrap();
+    assert_eq!(sent["delivery"]["status"], "delivered");
+    let after_send = p.ok(p.get(&format!("{base}/{id}/deliveries"), &c.w.op));
+    assert_eq!(
+        after_send["deliveries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["eventAction"] == "webhook.test")
+            .unwrap()["status"],
+        "delivered"
+    );
+    p.ok(p.delete(&format!("{base}/{id}"), &c.w.op));
+    assert_eq!(p.get(&base, &c.w.op).1["webhooks"].as_array().unwrap().len(), 0);
+}
+
+#[test]
+fn workspace_access_review_snapshots_members_and_applies_removal() {
+    let p = start();
+    let c = crew(&p);
+    let path = format!("/orgs/{}/access-reviews", c.w.org);
+    let review = p.ok(p.post(
+        &path,
+        &c.priya,
+        json!({"scopeKind":"workspace","scopeId":c.w.eng}),
+    ));
+    assert_eq!(review["review"]["title"], "Access review");
+    assert_eq!(review["review"]["status"], "open");
+    let id = review["review"]["id"].as_str().unwrap();
+    assert!(
+        review["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["user"]["id"] == c.rahul_id)
+    );
+    let decided = p.ok(p.post(
+        &format!("/access-reviews/{id}/items/{}/decide", c.rahul_id),
+        &c.priya,
+        json!({"decision":"remove","note":"No longer assigned","applyImmediately":true}),
+    ));
+    assert!(
+        decided["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["user"]["id"] == c.rahul_id)
+            .unwrap()["decision"]
+            == "remove"
+    );
+    assert_eq!(p.get(&format!("/workspaces/{}", c.w.eng), &c.rahul).0, 404);
+    assert_eq!(
+        p.ok(p.post(&format!("/access-reviews/{id}/close"), &c.priya, json!({})))["review"]["status"],
+        "closed"
+    );
+}
+
+#[test]
+fn access_review_closes_with_removals_and_protects_the_last_owner() {
+    let p = start();
+    let c = crew(&p);
+    let outsider_id = p.ok(p.get("/me", &c.outsider))["user"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let owner_id = p.ok(p.get("/me", &c.w.op))["user"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let base = format!("/orgs/{}/access-reviews", c.w.org);
+    let review = p.ok(p.post(
+        &base,
+        &c.w.op,
+        json!({"scopeKind":"workspace","scopeId":c.w.support}),
+    ));
+    let id = review["review"]["id"].as_str().unwrap();
+    p.ok(p.post(
+        &format!("/access-reviews/{id}/items/{outsider_id}/decide"),
+        &c.w.op,
+        json!({"decision":"remove","note":"Access no longer required"}),
+    ));
+    p.ok(p.post(&format!("/access-reviews/{id}/close"), &c.w.op, json!({})));
+    assert_eq!(
+        p.get(&format!("/workspaces/{}", c.w.support), &c.outsider)
+            .0,
+        404
+    );
+
+    let org_review = p.ok(p.post(&base, &c.w.op, json!({"scopeKind":"org"})));
+    let org_review_id = org_review["review"]["id"].as_str().unwrap();
+    assert_eq!(
+        p.post(
+            &format!("/access-reviews/{org_review_id}/items/{owner_id}/decide"),
+            &c.w.op,
+            json!({"decision":"remove","note":"Try last owner removal","applyImmediately":true}),
+        )
+        .0,
+        403
+    );
+    let still_pending = p.ok(p.get(&format!("/access-reviews/{org_review_id}"), &c.w.op));
+    assert_eq!(
+        still_pending["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["user"]["id"] == owner_id)
+            .unwrap()["decision"],
+        "pending"
+    );
+}
+
+#[test]
+fn oidc_sso_config_is_not_an_identity_exchange() {
+    let p = start();
+    let c = crew(&p);
+    let sso_path = format!("/orgs/{}/sso", c.w.org);
+
+    assert_eq!(p.get(&sso_path, &c.rahul).0, 403);
+    let initial = p.ok(p.get(&sso_path, &c.w.op));
+    assert_eq!(initial["sso"]["enabled"], false);
+    assert_eq!(initial["sso"]["clientSecretSet"], false);
+
+    let saved = p.ok(p.put(
+        &sso_path,
+        &c.w.op,
+        json!({
+            "enabled": true,
+            "issuer": "https://idp.acme.test",
+            "authorizationEndpoint": "https://idp.acme.test/oauth2/authorize",
+            "tokenEndpoint": "https://idp.acme.test/oauth2/token",
+            "clientId": "mini-acme-client",
+            "clientSecret": "super-secret-oidc-client-value",
+            "defaultRole": "developer",
+            "jitProvisioning": true
+        }),
+    ));
+    assert_eq!(saved["sso"]["enabled"], true);
+    assert_eq!(saved["sso"]["clientSecretSet"], true);
+
+    // Updating without clientSecret preserves the stored secret.
+    let updated = p.ok(p.put(
+        &sso_path,
+        &c.w.op,
+        json!({
+            "enabled": true,
+            "issuer": "https://idp.acme.test",
+            "authorizationEndpoint": "https://idp.acme.test/oauth2/authorize",
+            "tokenEndpoint": "https://idp.acme.test/oauth2/token",
+            "clientId": "mini-acme-client",
+            "defaultRole": "developer",
+            "jitProvisioning": true
+        }),
+    ));
+    assert_eq!(updated["sso"]["clientSecretSet"], true);
+
+    assert_eq!(p.post("/auth/oidc/acme/start", "", json!({})).0, 404);
+    let exchange = p.post("/auth/oidc/acme/exchange", "", json!({
+        "state": "attacker", "codeVerifier": "attacker", "subject": "admin", "email": "admin@acme.test", "emailVerified": true
+    }));
+    assert_eq!(exchange.0, 404);
+    assert!(exchange.1.get("token").is_none());
+}

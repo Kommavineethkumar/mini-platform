@@ -6,6 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanvasRoom } from "../src/collab";
 import type { Doc, Shape, ShapeId } from "../src/model";
+import { ARRIVE_MS, GUIDE_FADE_MS, LEAVE_MS, SELECT_FADE_MS } from "../src/motion";
 import { createSnapper } from "../src/snap";
 import { Layout, placedBounds } from "../src/spatial";
 import type { Mode } from "../src/tools";
@@ -216,6 +217,194 @@ describe("useDrawLoop", () => {
     document.documentElement.className = "dark";
     await tick();
     expect(host.canvasRect.current).not.toBeNull();
+    expect(frames.size).toBe(0);
+  });
+});
+
+describe("useDrawLoop motion", () => {
+  let clock = 0;
+  /** What each paint drew, as the recorder saw it. */
+  let drawn: ReturnType<typeof recorder>[];
+  const later = (ms: number) => { clock += ms; flush(); };
+  /** The alpha a plain paint sets on its own (the dot grid's), before any motion. */
+  let grid = 0;
+  /** The alphas paint `i` set for motion: past the dot grid's, which comes first. */
+  const alphas = (i: number) => must(drawn[i]).calls.filter((c) => c.op === "=globalAlpha").map((c) => c.args[0] as number).slice(grid);
+  beforeEach(() => {
+    clock = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+    mount();
+    drawn = [];
+    getContext.mockImplementation(() => { const r = recorder(); drawn.push(r); return r.g; });
+    api.invalidate();
+    flush();
+    grid = must(drawn[0]).calls.filter((c) => c.op === "=globalAlpha").length;
+    drawn = [];
+    getContext.mockClear();
+  });
+  afterEach(() => { document.documentElement.removeAttribute("data-motion"); vi.restoreAllMocks(); });
+
+  it("a shape just placed settles in over a few frames, then the board stops asking for frames", () => {
+    act(() => api.arrive(A));
+    expect(frames.size).toBe(1);
+    later(ARRIVE_MS / 2);
+    expect(paints()).toBe(1);
+    // Drawn smaller about its middle and faint, and asked to be drawn again.
+    expect(must(drawn[0]).calls.some((c) => c.op === "transform" && (c.args[0] as number) < 1)).toBe(true);
+    expect(alphas(0).length).toBeGreaterThan(0);
+    expect(frames.size).toBe(1);
+    later(ARRIVE_MS);
+    expect(paints()).toBe(2);
+    expect(alphas(1)).toEqual([]);
+    expect(frames.size).toBe(0);
+  });
+
+  /** A copy put on the board and handed the selection at once, as Duplicate does. */
+  const C = "a:3" as ShapeId;
+  const duplicate = () => {
+    host.store.current.update(new Map([[A, rect({ x: 10, y: 20 })], [B, rect({ x: 300, y: 20 })], [C, rect({ x: 34, y: 44 })]]) as Doc);
+    host.selRef.current = [C];
+    api.invalidate();
+  };
+  const shrunk = (i: number) => must(drawn[i]).calls.some((c) => c.op === "transform" && (c.args[0] as number) < 1);
+
+  it("a copy new on the board and selected at once settles in, then the board stops asking for frames", () => {
+    duplicate();
+    later(ARRIVE_MS / 2);
+    expect(shrunk(0)).toBe(true);
+    later(ARRIVE_MS);
+    later(ARRIVE_MS);
+    expect(shrunk(drawn.length - 1)).toBe(false);
+    expect(frames.size).toBe(0);
+  });
+
+  it("selecting a shape already on the board, or a new one nobody selected, does not settle it in", () => {
+    host.selRef.current = [B];
+    api.invalidate();
+    later(ARRIVE_MS / 2);
+    expect(shrunk(0)).toBe(false);
+    later(ARRIVE_MS);
+    host.store.current.update(new Map([[A, rect({ x: 10, y: 20 })], [B, rect({ x: 300, y: 20 })], [C, rect({ x: 34, y: 44 })]]) as Doc);
+    api.invalidate();
+    later(ARRIVE_MS / 2);
+    expect(shrunk(drawn.length - 1)).toBe(false);
+  });
+
+  it("with reduced motion a copy is there at once", () => {
+    document.documentElement.setAttribute("data-motion", "reduced");
+    duplicate();
+    later(1);
+    expect(shrunk(0)).toBe(false);
+    expect(frames.size).toBe(0);
+  });
+
+  it("a new selection's outline fades in; a selection that stays is not faded again", () => {
+    host.selRef.current = [A];
+    api.invalidate();
+    later(SELECT_FADE_MS / 2);
+    const first = alphas(0);
+    expect(first).toHaveLength(1);
+    expect(first[0]).toBeGreaterThan(0);
+    expect(first[0]).toBeLessThan(1);
+    expect(frames.size).toBe(1);
+    later(SELECT_FADE_MS);
+    expect(alphas(1)).toEqual([]);
+    expect(frames.size).toBe(0);
+    // The same shape still selected, as a new list: drawn in full at once.
+    host.selRef.current = [A];
+    api.invalidate();
+    later(1);
+    expect(alphas(2)).toEqual([]);
+    expect(frames.size).toBe(0);
+  });
+
+  it("while a drag is under way the selection outline shows in full and asks for no extra frames", () => {
+    host.selRef.current = [A];
+    host.mode.current = { kind: "dragging", ids: [A], moved: false, dx: 0, dy: 0, written: { x: 0, y: 0 } } as unknown as Mode;
+    api.invalidate();
+    later(1);
+    expect(alphas(0)).toEqual([]);
+    expect(frames.size).toBe(0);
+  });
+
+  /** Take A off the board, as a change from the room does: the draw loop hears of it first, then the store drops it. */
+  const remove = () => {
+    act(() => api.leave([A]));
+    host.store.current.update(new Map([[B, rect({ x: 300, y: 20 })]]) as Doc);
+    api.invalidate();
+  };
+
+  it("a shape taken off fades away over a few frames, then the board stops asking for frames", () => {
+    remove();
+    later(LEAVE_MS / 2);
+    const first = alphas(0);
+    expect(first).toHaveLength(1);
+    expect(first[0]).toBeGreaterThan(0);
+    expect(first[0]).toBeLessThan(1);
+    expect(frames.size).toBe(1);
+    later(LEAVE_MS);
+    expect(alphas(1)).toEqual([]);
+    expect(frames.size).toBe(0);
+  });
+
+  it("a shape that faded away and comes back, as an undo brings it, settles in", () => {
+    remove();
+    later(LEAVE_MS * 2);
+    later(LEAVE_MS * 2);
+    expect(frames.size).toBe(0);
+    host.store.current.update(new Map([[A, rect({ x: 10, y: 20 })], [B, rect({ x: 300, y: 20 })]]) as Doc);
+    act(() => api.rejoin([A, B]));
+    const before = drawn.length;
+    later(ARRIVE_MS / 2);
+    // Only A settles in: B never left.
+    expect(must(drawn[before]).calls.filter((c) => c.op === "=globalAlpha").slice(grid)).toHaveLength(1);
+    expect(frames.size).toBe(1);
+    // A second time back is plain: it is no longer remembered as gone.
+    later(ARRIVE_MS);
+    act(() => api.rejoin([A]));
+    expect(frames.size).toBe(0);
+  });
+
+  it("snap guides fade out after the drag lets go of them instead of vanishing", () => {
+    const guides = vi.spyOn(host.snapper, "guides").mockReturnValue([{ x1: 0, y1: 10, x2: 200, y2: 10 }]);
+    api.invalidate();
+    later(1);
+    expect(alphas(0)).toEqual([]);
+    expect(frames.size).toBe(0);
+    guides.mockReturnValue([]);
+    api.invalidate();
+    later(1);
+    later(GUIDE_FADE_MS / 2);
+    const mid = alphas(2);
+    expect(mid).toHaveLength(1);
+    expect(mid[0]).toBeGreaterThan(0);
+    expect(mid[0]).toBeLessThan(1);
+    later(GUIDE_FADE_MS);
+    expect(alphas(3)).toEqual([]);
+    expect(must(drawn[3]).calls.some((c) => c.op === "lineTo" && c.args[0] === 200)).toBe(false);
+    expect(frames.size).toBe(0);
+  });
+
+  it("with reduced motion a shape taken off and a guide let go of are gone at once", () => {
+    document.documentElement.setAttribute("data-motion", "reduced");
+    const guides = vi.spyOn(host.snapper, "guides").mockReturnValue([{ x1: 0, y1: 10, x2: 200, y2: 10 }]);
+    api.invalidate();
+    later(1);
+    guides.mockReturnValue([]);
+    remove();
+    later(1);
+    expect(alphas(1)).toEqual([]);
+    expect(frames.size).toBe(0);
+  });
+
+  it("with reduced motion nothing settles or fades, and no extra frame is asked for", () => {
+    document.documentElement.setAttribute("data-motion", "reduced");
+    act(() => api.arrive(A));
+    host.selRef.current = [B];
+    api.invalidate();
+    later(1);
+    expect(paints()).toBe(1);
+    expect(alphas(0)).toEqual([]);
     expect(frames.size).toBe(0);
   });
 });

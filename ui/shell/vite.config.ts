@@ -118,7 +118,7 @@ function sharedKitCss(): Plugin {
 
 export default defineConfig({
   base: "/",
-  plugins: [sharedFonts, sharedKitCss(), bootPacks(), preact()],
+  plugins: [sharedFonts, sharedKitCss(), bootPacks(), preact({ prefreshEnabled: !process.env.VITEST, devToolsEnabled: !process.env.VITEST })],
   build: {
     outDir: "dist",
     emptyOutDir: true,

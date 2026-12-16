@@ -73,11 +73,33 @@ export function RuntimeSwitcher() {
   const lab = () => { closeRuntimeSwitcher(); openCore("layout-lab"); };
 
   const onKey = (e: KeyboardEvent) => {
-    if ((e.target as HTMLElement).closest?.("button")) { if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return; }
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    const target = e.target;
+    const action = target instanceof Element ? target.closest("button") : null;
+    if (target !== list.current && !action) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      let from = row;
+      if (action) {
+        if (action.ownerDocument.activeElement !== action) return;
+        const id = action.closest<HTMLElement>('[role="option"][data-window]')?.dataset.window;
+        if (!id) return;
+        if (id === runtimeBus().self) from = 0;
+        else {
+          const index = peers.findIndex(p => p.windowId === id);
+          if (index < 0) return;
+          from = index + 1;
+        }
+      }
+      e.preventDefault();
+      setSel(Math.max(0, Math.min(peers.length, from + (e.key === "ArrowDown" ? 1 : -1))));
+      // An arrow from a row's button returns to list navigation, not a hidden button activation on the next Enter.
+      if (action) list.current?.focus({ preventScroll: true });
+      return;
+    }
+    if (action) return;
     const p = peerAt(row);
-    if (e.key === "ArrowDown") { e.preventDefault(); setSel(Math.min(peers.length, row + 1)); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setSel(Math.max(0, row - 1)); }
-    else if (e.key === "Enter" && p) { e.preventDefault(); focus(p); }
+    if (e.key === "Enter" && p) { e.preventDefault(); focus(p); }
     else if ((e.key === "a" || e.key === "A") && p && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); if (p.views.length) attach(p); }
   };
 

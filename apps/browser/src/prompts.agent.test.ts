@@ -314,6 +314,21 @@ describe("permission, sign-in and file prompts never block ops", () => {
     expect(await rejects("browser.prompt.answer.v1", { tabId: agentTab().id, promptId: "u3" })).toMatchObject({ code: "invalid_input", message: expect.stringContaining("never types a password") });
   });
 
+  it("sign-in: Vault is asked for the prompt's logins once, not on every action that reports the prompt (CR SEC2)", async () => {
+    vaultList.mockRejectedValueOnce(Object.assign(new Error("The request was denied."), { code: "request_denied" }));
+    H().emit({ event: "authRequest", requestId: "u9", host: "once.shop.example" });
+    const first = await call("browser.snapshot.v1", {});
+    expect(first.prompts[0]).toMatchObject({ kind: "auth" });
+    expect(first.prompts[0].logins).toBeUndefined();
+    await call("browser.snapshot.v1", {});
+    expect(vaultList).toHaveBeenCalledOnce();
+    // A new prompt is a new question.
+    H().emit({ event: "authRequest", requestId: "u10", host: "once.shop.example" });
+    vaultList.mockResolvedValueOnce([{ id: 3, title: "Shop" }]);
+    expect((await call("browser.snapshot.v1", {})).prompts.find((p: { id?: string }) => p.id === "u10")).toMatchObject({ logins: [{ id: "3", title: "Shop" }] });
+    expect(vaultList).toHaveBeenCalledTimes(2);
+  });
+
   it("file chooser: the agent cancels or hands over; it never picks files", async () => {
     H().emit({ event: "fileChooser", requestId: "f1", multiple: false, accept: [".pdf"] });
     const e = await rejects("browser.prompt.answer.v1", { tabId: agentTab().id, promptId: "f1", runName: "Upload task" });

@@ -29,6 +29,8 @@ pub fn start_closed(
     seed_packages: Vec<Vec<u8>>,
     closed: Option<bool>,
 ) -> TestPortal {
+    #[cfg(debug_assertions)]
+    mini_portal::http::enable_fast_kdf_for_tests();
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()

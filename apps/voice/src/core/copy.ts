@@ -27,7 +27,7 @@ export function copyFor(s: Session, f: Face, wake: Wake): Copy {
     case "error": {
       const kind = s.error?.kind;
       // `retry` on a missing microphone grant opens the permission and tries again (controller.retry), so every presenter gets the action.
-      return { status: "Needs attention", text: s.error?.message ?? "Something went wrong.", soft: false, action: kind === "setup" || kind === "transcribe" ? { id: "settings", label: "Settings" } : kind === "mic_grant" ? { id: "retry", label: "Allow Microphone" } : { id: "retry", label: "Try again" }, muteLabel };
+      return { status: "Needs attention", text: s.error?.message ?? "Something went wrong.", soft: false, action: kind === "setup" || kind === "transcribe" ? { id: "settings", label: "Settings" } : kind === "mic_grant" ? { id: "retry", label: "Allow microphone" } : { id: "retry", label: "Try again" }, muteLabel };
     }
   }
 }

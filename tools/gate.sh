@@ -124,9 +124,8 @@ else
   add typecheck "pnpm typecheck"
   add lint "pnpm lint"
   add lint-style "pnpm lint:style"
-  # One package at a time: each vitest run already uses every core, and several at once push the heavier UI tests
-  # past their timeouts (the same command as ci.yml).
-  add test "pnpm -r --no-bail --workspace-concurrency=1 test"
+  # Content-hashed cross-worktree Vitest runner (--no-isolate + targeted --isolate retry, bounded workers).
+  add test "node tools/test-js.mjs"
   add cargo-test "cargo test --workspace --locked"
   if [ "$fast" -eq 0 ]; then
     # Served from source (no build needed), but about a minute or more, so not in --fast.
