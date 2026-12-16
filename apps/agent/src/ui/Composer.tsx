@@ -9,7 +9,7 @@ import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { expandSlashTemplate, skillByPlainName, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
+import { expandSlashTemplate, isStarterSkill, skillByPlainName, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
 import { withSkill } from "../core/paletteSkills";
 import { bringable } from "../core/chatBring";
 import { dayLabel } from "../core/stream/days";
@@ -1578,15 +1578,20 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   // end of the row of chips above the box (always drawn there), so a first keystroke adds no line; in the full composer it
   // keeps its place in the tool row before Send, and gives up its words for its icon where the row is narrow.
   const canReview = !draftLocked && !running && !foreign && !s.contextReview && !!text.trim() && !text.trimStart().startsWith("/");
-  // Under the hero card: the person's own skills as `/name` chips, then starters for this workspace in plain words.
+  // Under the hero card: the person's own skills as `/name` chips, then starters for this workspace in plain words, then the skills Mini ships.
   // Built-in commands (compact, model, context…) are not offered here; typing "/" in the box still lists them.
   const heroChips: { slug: string; text: string; title?: string; skill: boolean; run: () => void }[] = [];
   if (hero) {
     const add = (slug: string, text: string, title: string | undefined, skill: boolean, run: () => void) => {
       if (heroChips.length < HERO_CHIPS && !heroChips.some((x) => x.slug === slug)) heroChips.push({ slug, text, title, skill, run });
     };
-    for (const sk of usable(s.skills ?? [])) add(sk.name, `/${sk.name}`, sk.description || undefined, true, () => offer(`/${sk.name} `));
+    const addSkill = (sk: SkillInfo) => add(sk.name, `/${sk.name}`, sk.description || undefined, true, () => offer(`/${sk.name} `));
+    const skills = usable(s.skills ?? []);
+    // The skills Mini ships wait behind the plain starters, so a growing set never pushes the starters off the screen.
+    // They stay one "/" away, and fill any chip the starters leave free.
+    for (const sk of skills) if (!isStarterSkill(sk)) addSkill(sk);
     for (const st of hero.starters) add(st.slug, starterLabel(st), st.prompt.trim(), false, () => (st.prompt.endsWith(" ") ? offer(st.prompt) : sendText(st.prompt)));
+    for (const sk of skills) if (isStarterSkill(sk)) addSkill(sk);
   }
   return (
     <div class={`composer-wrap${hero ? " hero" : ""}`} data-mini-region="composer" data-mini-region-label="Message box">

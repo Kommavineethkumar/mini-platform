@@ -623,6 +623,23 @@ describe("hero starters go through the composer's own submission", () => {
     expect(t.c.send).not.toHaveBeenCalled();
   });
 
+  it("keeps the plain starters on screen when Mini ships many skills, and puts the person's own skills first", async () => {
+    const shipped = ["recap-my-browsing", "weekly-reading-digest", "improve-writing", "summarize-page", "explain-error", "draft-reply"]
+      .map((name) => ({ id: `app:dev.mini.agent:${name}`, name, description: name, source: "app:dev.mini.agent", shadowed: false }));
+    const mine = { id: "profile:recap", name: "recap", description: "Recap a thread", source: "profile", shadowed: false };
+    const five = ["a", "b", "c", "d", "e"].map((slug) => ({ slug, prompt: `Do ${slug}` }));
+    const t = setup({ skills: [...shipped, mine] });
+    await act(async () => { render(<Composer c={t.c as never} s={t.s as never} hero={{ tagline: "test", starters: five }} />, root); });
+    expect([...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].map((b) => b.dataset.slug)).toEqual(["recap", "a", "b", "c", "d", "e"]);
+  });
+
+  it("fills a chip the starters leave free with a skill Mini ships", async () => {
+    const shipped = ["recap-my-browsing", "improve-writing"].map((name) => ({ id: `app:dev.mini.agent:${name}`, name, description: name, source: "app:dev.mini.agent", shadowed: false }));
+    const t = setup({ skills: shipped });
+    await show(t);
+    expect([...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].map((b) => b.dataset.slug)).toEqual(["triage-tasks", "draft-reply", "recap-my-browsing", "improve-writing"]);
+  });
+
   it("puts a starter to finish in front of an unsent draft, not over it", async () => {
     const t = setup({ skills: [{ id: "profile:recap", name: "recap", description: "Recap a thread", source: "profile", shadowed: false }] });
     await show(t);
