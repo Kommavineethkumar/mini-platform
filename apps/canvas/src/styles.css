@@ -39,6 +39,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .first-run-dot { color: var(--hair3); }
 
 .canvas-app .text-edit { position: absolute; box-sizing: border-box; margin: 0; padding: 0; border: 0; resize: none; overflow: hidden; background: transparent; color: var(--ink); font-family: var(--font); line-height: 1.3; outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* Entering text edit: the editor eases in over the shape instead of popping, so the hand-off from board to field does not blink.
+   Opacity starts high because the board hides the shape's own text while it is edited. The hint is quiet and never exported. */
+@keyframes canvas-edit-in { from { opacity: .55; transform: scale(.985); } to { opacity: 1; transform: none; } }
+.canvas-app .text-edit { transform-origin: top left; animation: canvas-edit-in var(--dur-base, 100ms) var(--ease, ease-out) both; }
+.canvas-app .text-edit::placeholder { color: var(--muted); opacity: .7; }
 
 .canvas-app .layers-pane { flex: none; display: flex; flex-direction: column; width: 220px; max-width: 45%; min-height: 0; border-left: 1px solid var(--hair); background: var(--side); }
 .canvas-app .layers-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1) 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
@@ -245,4 +250,5 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .canvas-app .hint.first-run[data-leaving] { animation: none; visibility: hidden; }
   .canvas-app .hint, .canvas-app .toast-wrap, .canvas-app .layers-pane, .canvas-app .chat, .canvas-app .chat-msg { animation: none; }
   .canvas-app .layers button { transition: none; }
+  .canvas-app .text-edit { animation: none; }
 }

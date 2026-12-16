@@ -198,6 +198,11 @@ export interface BoardViewProps {
   zoomBy: (factor: number) => void;
 }
 
+/** A quiet hint in an empty sticky or text box while it is being typed in; only the editor shows it, never the board or an export. */
+export function typeHere(kind: string | undefined): string | undefined {
+  return kind === "sticky" || kind === "text" ? "Type here" : undefined;
+}
+
 export function BoardView(p: BoardViewProps): JSX.Element {
   const { incomplete, setIncomplete, textConflicts } = p;
   const {
@@ -439,7 +444,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               stageWidth={() => stageRef.current?.clientWidth ?? 0} pinsRef={annotPinsRef} placePins={() => placePins(moved())} onError={setToast} />
           )}
           {editing && editShape && (
-            <textarea class="text-edit" aria-label="Text" data-shape={editing} value={draft} ref={(el) => { if (el && document.activeElement !== el) el.focus(); }}
+            <textarea class="text-edit" aria-label="Text" data-shape={editing} value={draft}
+              placeholder={typeHere(store.current.doc.get(editing)?.kind)} ref={(el) => { if (el && document.activeElement !== el) el.focus(); }}
               style={{ left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y - vp.y) * vp.zoom, width: Math.max(40, editShape.w * vp.zoom), minHeight: editShape.h * vp.zoom, fontSize: TEXT_SIZE * vp.zoom }}
               onInput={(e) => setDraft(e.currentTarget.value)}
               onCompositionStart={(e) => { composingText.current = e.currentTarget; }}
