@@ -348,7 +348,7 @@ it.each(["idle", "idle with outside focus", "another PDF", "another workspace"] 
       await act(async () => { release(); await hold; });
       await flush();
       if (next === "idle" || next === "idle with outside focus") {
-        expect(host.querySelector(".recent")?.textContent ?? "").toContain("page 3 of 5");
+        expect(host.querySelector(".recent")?.textContent ?? "").toContain("Page 3 of 5");
         expect(reads()).toBe(beforeRelease + 1);
         expect(document.activeElement).toBe(outside);
       } else {
