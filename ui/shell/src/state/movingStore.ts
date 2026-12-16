@@ -7,7 +7,7 @@ import { signal } from "@preact/signals";
 import { api } from "../api/client";
 import { activeWorkspaceId, appById } from "./store";
 import {
-  boxOf, finishBox, fromStored, newMove, NO_READERS, pressMoveIn, setCount, sourceOf, toStored, undoBox, type BoxKind, type BoxResult, type Move, type Readers, type SourceId,
+  boxOf, finishBox, fromStored, newMove, NO_READERS, pressMoveIn, setCount, sourceOf, toStored, undoBox, unreadableFile, type BoxKind, type BoxResult, type Move, type Readers, type SourceId,
 } from "./moving";
 
 export const BROWSER_APP = "dev.mini.browser";
@@ -77,8 +77,8 @@ function landIn(home: string | null, fn: (m: Move) => Move, moving?: BoxKind): v
   persist(home ?? "", { current: next.source, moves: { ...s.moves, [next.source]: toStored(next) } });
 }
 
-/** A picked file is not kept between visits, so a packed bookmarks box from a file starts uncounted again. */
-const forgetPicked = (m: Move): Move => (m.source === "file" && boxOf(m, "bookmarks")?.state === "packed" && boxOf(m, "bookmarks")?.count !== null ? setCount(m, "bookmarks", null, "") : m);
+/** A picked file is not kept between visits, so a packed bookmarks box that reads a file starts uncounted again. */
+const forgetPicked = (m: Move): Move => (boxOf(m, "bookmarks")?.viaFile && boxOf(m, "bookmarks")?.state === "packed" && boxOf(m, "bookmarks")?.count !== null ? setCount(m, "bookmarks", null, "") : m);
 
 function restore(id: SourceId): Move {
   return forgetPicked(fromStored(stored.moves[id], currentReaders()) ?? newMove(id, currentReaders()));
@@ -115,12 +115,38 @@ export function updateMove(fn: (m: Move) => Move): void {
 /** Drop the icons a bookmarks export embeds (Chrome and Firefox add one per bookmark), which are most of a big file. */
 export const stripIcons = (html: string): string => html.replace(/\s(?:ICON|ICON_URI|LAST_CHARSET)\s*=\s*("[^"]*"|'[^']*')/gi, "");
 
+/** The keys of a Chrome `Bookmarks` file or a Firefox backup that hold bookmarks; the rest (icons, tags, sync data) is dropped. */
+const KEEP = new Set(["roots", "children", "root", "type", "name", "title", "url", "uri", "date_added", "dateAdded"]);
+const slim = (v: unknown, depth: number): unknown => {
+  if (Array.isArray(v)) return depth > 70 ? [] : v.map((x) => slim(x, depth + 1));
+  if (typeof v !== "object" || v === null) return v;
+  const out: Record<string, unknown> = {};
+  for (const [k, x] of Object.entries(v)) {
+    if (!KEEP.has(k)) continue;
+    // Chrome names its top folders (bookmark_bar, other, synced) as the keys of `roots`: keep every one of them.
+    out[k] = k === "roots" && typeof x === "object" && x !== null && !Array.isArray(x)
+      ? Object.fromEntries(Object.entries(x).map(([name, node]) => [name, slim(node, depth + 2)]))
+      : slim(x, depth + 1);
+  }
+  return out;
+};
+/**
+ * Make a chosen file small enough to hand to the Browser. A JSON file (Chrome's `Bookmarks`, a Firefox backup) keeps only
+ * its bookmark keys; an HTML export drops its embedded icons. JSON that cannot be read is passed on as it is.
+ */
+export function slimFile(text: string): string {
+  if (/^\uFEFF?\s*\{/.test(text.slice(0, 16))) {
+    try { return JSON.stringify(slim(JSON.parse(text.replace(/^\uFEFF/, "")), 0)); } catch { return text; }
+  }
+  return stripIcons(text);
+}
+
 type ImportOut = { recognized?: boolean; found?: unknown; removed?: number; foldersRemoved?: number; added?: number; duplicates?: number; overCap?: number; newFolders?: number; foldersAdded?: number; batch?: string | null };
 const n = (k: number, w: string) => `${k.toLocaleString("en-US")} ${w}${k === 1 ? "" : "s"}`;
 
 /** The preview line after a dry run. */
 export function previewNote(o: ImportOut): string {
-  if (!o.recognized) return "No bookmarks found in that file. Choose the HTML file your old browser exported.";
+  if (!o.recognized) return "No bookmarks found in that file. Choose the bookmarks file your old browser exported.";
   const added = o.added ?? 0;
   if (!added) return (o.duplicates ?? 0) ? "Every bookmark in that file is already here." : "No new bookmarks in that file.";
   const bits = [`${n(added, "new bookmark")}`];
@@ -156,8 +182,11 @@ export async function pickBookmarksFile(file: File): Promise<void> {
   try {
     // Size is checked before the file is read, so a huge file is never loaded into memory.
     if (file.size > MAX_READ) { pendingHtml = null; save(setCount(move.peek(), "bookmarks", null, TOO_BIG)); return; }
+    const bad = unreadableFile(await file.slice(0, 8).text().catch(() => ""));
+    if (!here()) return;
+    if (bad) { pendingHtml = null; save(setCount(move.peek(), "bookmarks", null, bad)); return; }
     let html: string;
-    try { html = stripIcons(await file.text()); } catch { if (here()) save(setCount(move.peek(), "bookmarks", null, "Couldn't read that file.")); return; }
+    try { html = slimFile(await file.text()); } catch { if (here()) save(setCount(move.peek(), "bookmarks", null, "Couldn't read that file.")); return; }
     if (!here()) return;
     if (html.length > MAX_FILE) { pendingHtml = null; save(setCount(move.peek(), "bookmarks", null, TOO_BIG)); return; }
     const r = await invoke(IMPORT_ACTION, { html, dryRun: true, source: sourceOf(m.source).name });
@@ -184,7 +213,7 @@ export async function moveIn(): Promise<void> {
     for (const b of started.boxes.filter((x) => x.state === "moving")) {
       // Every result lands in the workspace the press was made in, even if the person has moved on to another.
       const land = (r: BoxResult) => landIn(home, (m) => finishBox(m, b.kind, r), b.kind);
-      if (b.kind === "bookmarks" && started.source === "file" && html) {
+      if (b.kind === "bookmarks" && b.viaFile && html) {
         const r = await invoke(IMPORT_ACTION, { html, source: sourceOf(started.source).name });
         if (!r.ok) {
           if (r.pending && ws === home) pendingHtml = null;

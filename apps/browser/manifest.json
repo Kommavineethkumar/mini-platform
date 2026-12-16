@@ -2043,11 +2043,11 @@
     {
       "id": "browser.bookmarks.import.v1",
       "title": "Import bookmarks from a file",
-      "description": "Reads an exported bookmarks file (Netscape HTML from Safari, Chrome, Arc, Edge or Firefox) and adds the new bookmarks. With dryRun it only says what would move. Only web links are kept; returns a batch id that can undo the import.",
+      "description": "Reads an exported bookmarks file (HTML from Safari, Chrome, Arc, Edge or Firefox, Chrome's Bookmarks file, or a Firefox .json backup) and adds the new bookmarks. With dryRun it only says what would move. Only web links are kept; returns a batch id that can undo the import.",
       "input": {
         "type": "object",
         "properties": {
-          "html": { "type": "string", "description": "The text of the bookmarks file" },
+          "html": { "type": "string", "description": "The text of the bookmarks file, HTML or JSON" },
           "dryRun": { "type": "boolean", "description": "Only count what would move" },
           "source": { "type": "string", "description": "Where the file came from, like Chrome" }
         },

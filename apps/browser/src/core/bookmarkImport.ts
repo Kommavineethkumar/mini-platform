@@ -1,9 +1,10 @@
-// Bookmark import: the Netscape bookmark HTML that Safari, Chrome, Arc, Edge and Firefox all export.
+// Bookmark import: the Netscape bookmark HTML that Safari, Chrome, Arc, Edge and Firefox all export, plus the two JSON
+// files people can pick from a profile (Chrome's `Bookmarks`, Firefox's `.json` backup).
 //   <DT><H3 ...>Folder</H3>
 //   <DL><p>
 //     <DT><A HREF="https://..." ADD_DATE="1700000000">Title</A>
 //   </DL><p>
-// Pure: a small tag scanner, no DOM, so it runs anywhere and never executes or loads anything from the file.
+// Pure: a small tag scanner and JSON.parse, no DOM, so it runs anywhere and never executes or loads anything from the file.
 import { addFolder, bookmarkUrlKey } from "./bookmarks";
 import type { BookmarksState } from "./types";
 import { hostOf, parseUrl } from "./url";
@@ -73,18 +74,44 @@ export function safeBookmarkUrl(raw: string): string | null {
   return u.href;
 }
 
-type Frame = { name: string; container: boolean } | null;
-
-/** Read a bookmarks export. `existing` URLs are skipped (as duplicates); at most `max` bookmarks are returned. */
-export function parseBookmarkHtml(html: string, opts: { existing?: Iterable<string>; max?: number } = {}): BookmarkImport {
+/** What the HTML and JSON readers share: counting, address checks, de-duplication, the cap and the folder names. */
+function collector(opts: { existing?: Iterable<string>; max?: number }) {
   const max = Math.max(0, opts.max ?? IMPORT_MAX);
-  const src = html.length > MAX_INPUT ? html.slice(0, MAX_INPUT) : html;
   const seen = new Set<string>();
   for (const u of opts.existing ?? []) seen.add(bookmarkUrlKey(u));
   const items: ImportedBookmark[] = [];
   const folders: string[] = [];
   const skipped = { unsafe: 0, duplicate: 0, overCap: 0 };
   let found = 0;
+  return {
+    /** One link of the file. `title` is already clean; `folder` is the first folder that is not a browser container. */
+    add(href: string, title: string, folder: string | null, path: string[], addedAt?: number): void {
+      found++;
+      const url = safeBookmarkUrl(href);
+      if (!url) { skipped.unsafe++; return; }
+      const k = bookmarkUrlKey(url);
+      if (seen.has(k)) { skipped.duplicate++; return; }
+      if (items.length >= max) { skipped.overCap++; return; }
+      seen.add(k);
+      if (folder && !folders.some((f) => f.toLowerCase() === folder.toLowerCase())) folders.push(folder);
+      items.push({
+        url,
+        title: title || hostOf(url) || url,
+        folder: folder ? (folders.find((f) => f.toLowerCase() === folder.toLowerCase()) ?? folder) : null,
+        path,
+        ...(addedAt !== undefined && Number.isFinite(addedAt) && addedAt > 0 ? { addedAt } : {}),
+      });
+    },
+    done(): BookmarkImport { return { items, folders, found, skipped, recognized: found > 0 }; },
+  };
+}
+
+type Frame = { name: string; container: boolean } | null;
+
+/** Read a bookmarks export. `existing` URLs are skipped (as duplicates); at most `max` bookmarks are returned. */
+export function parseBookmarkHtml(html: string, opts: { existing?: Iterable<string>; max?: number } = {}): BookmarkImport {
+  const src = html.length > MAX_INPUT ? html.slice(0, MAX_INPUT) : html;
+  const out = collector(opts);
 
   const stack: Frame[] = [];
   let pending: Frame | undefined;
@@ -125,26 +152,96 @@ export function parseBookmarkHtml(html: string, opts: { existing?: Iterable<stri
 
     // <A>
     pending = undefined;
-    found++;
-    const url = safeBookmarkUrl(at.href ?? "");
-    if (!url) { skipped.unsafe++; continue; }
-    const k = bookmarkUrlKey(url);
-    if (seen.has(k)) { skipped.duplicate++; continue; }
-    if (items.length >= max) { skipped.overCap++; continue; }
-    seen.add(k);
-    const folder = folderFor();
-    if (folder && !folders.some((f) => f.toLowerCase() === folder.toLowerCase())) folders.push(folder);
     const added = Number(at.add_date);
-    items.push({
-      url,
-      title: clean(text, MAX_TITLE) || hostOf(url) || url,
-      folder: folder ? folders.find((f) => f.toLowerCase() === folder.toLowerCase())! : null,
-      path: pathFor(),
-      ...(Number.isFinite(added) && added > 0 ? { addedAt: added < 1e11 ? added * 1000 : Math.floor(added / 1000) } : {}),
-    });
+    out.add(at.href ?? "", clean(text, MAX_TITLE), folderFor(), pathFor(), added > 0 ? (added < 1e11 ? added * 1000 : Math.floor(added / 1000)) : undefined);
   }
-  return { items, folders, found, skipped, recognized: found > 0 };
+  return out.done();
 }
+
+// ---------------------------------------------------------------- JSON files (Chrome `Bookmarks`, Firefox backup)
+
+const MAX_DEPTH = 64;
+/** Chrome stores times as microseconds since 1601-01-01; Firefox as microseconds since 1970. Both come back as ms since 1970. */
+const CHROME_EPOCH_MS = 11644473600000;
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+const micros = (v: unknown): number | undefined => {
+  const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : NaN;
+  return Number.isFinite(n) ? n : undefined;
+};
+
+const empty = (): BookmarkImport => ({ items: [], folders: [], found: 0, skipped: { unsafe: 0, duplicate: 0, overCap: 0 }, recognized: false });
+
+/** Walk a Chrome or Firefox bookmark tree in file order. `top` nodes are the browser's own containers. */
+function walkTree(root: unknown[], kind: "chrome" | "firefox", out: ReturnType<typeof collector>): void {
+  const stack: { name: string; container: boolean }[] = [];
+  const pathFor = () => stack.map((f) => f.name || UNTITLED);
+  const folderFor = (): string | null => {
+    let i = 0;
+    while (i < stack.length && stack[i]?.container) i++;
+    return stack[i]?.name || null;
+  };
+  const visit = (node: unknown, top: boolean): void => {
+    if (!isObj(node) || stack.length >= MAX_DEPTH) return;
+    const label = str(kind === "chrome" ? node.name : node.title);
+    if (kind === "chrome") {
+      if (node.type === "url") {
+        const t = micros(node.date_added);
+        out.add(str(node.url), clean(label, MAX_TITLE), folderFor(), pathFor(), t === undefined ? undefined : Math.floor(t / 1000) - CHROME_EPOCH_MS);
+        return;
+      }
+      if (node.type !== "folder" || !Array.isArray(node.children)) return;
+    } else {
+      if (node.type === "text/x-moz-place") {
+        const t = micros(node.dateAdded);
+        out.add(str(node.uri), clean(label, MAX_TITLE), folderFor(), pathFor(), t === undefined ? undefined : Math.floor(t / 1000));
+        return;
+      }
+      // Separators, and the tag folder (every tagged page repeats there), hold no bookmarks of their own.
+      if (node.type !== "text/x-moz-place-container" || node.root === "tagsFolder" || !Array.isArray(node.children)) return;
+    }
+    const name = clean(label, MAX_FOLDER);
+    stack.push({ name, container: top || !name || CONTAINERS.has(name.toLowerCase()) });
+    for (const child of node.children) visit(child, false);
+    stack.pop();
+  };
+  for (const node of root) visit(node, true);
+}
+
+function fromJson(value: unknown, opts: { existing?: Iterable<string>; max?: number }): BookmarkImport {
+  if (!isObj(value)) return empty();
+  const out = collector(opts);
+  if (isObj(value.roots)) {
+    // Chrome, Edge, Arc, Brave: { roots: { bookmark_bar, other, synced } }.
+    walkTree(Object.values(value.roots), "chrome", out);
+  } else if (Array.isArray(value.children) && (value.root === "placesRoot" || value.type === "text/x-moz-place-container")) {
+    // Firefox backup: the places root holds the menu, toolbar, unfiled and mobile folders.
+    walkTree(value.children, "firefox", out);
+  } else return empty();
+  return out.done();
+}
+
+/**
+ * Read Chrome's `Bookmarks` file (or Edge, Arc, Brave) or a Firefox `.json` backup. Same rules as the HTML reader: only
+ * http(s) links, duplicates and addresses in `existing` skipped, `max` kept. Text that is not one of those shapes, or is
+ * too big to read whole, comes back as not recognised; this never throws.
+ */
+export function parseBookmarkJson(text: string, opts: { existing?: Iterable<string>; max?: number } = {}): BookmarkImport {
+  if (text.length > MAX_INPUT) return empty();
+  let value: unknown;
+  try { value = JSON.parse(text.replace(/^\uFEFF/, "")); } catch { return empty(); }
+  return fromJson(value, opts);
+}
+
+/** Read a bookmarks file of either kind: text that starts with `{` and parses as JSON is read as JSON, anything else as HTML. */
+export function parseBookmarkFile(text: string, opts: { existing?: Iterable<string>; max?: number } = {}): BookmarkImport {
+  if (/^\uFEFF?\s*\{/.test(text.slice(0, 16))) {
+    if (text.length > MAX_INPUT) return empty();
+    try { return fromJson(JSON.parse(text.replace(/^\uFEFF/, "")), opts); } catch { /* not JSON after all: try it as a web page below */ }
+  }
+  return parseBookmarkHtml(text, opts);
+}
+
 
 /**
  * Merge an import into the stored bookmarks: folders are matched by name (case-insensitive) or created, bookmarks already

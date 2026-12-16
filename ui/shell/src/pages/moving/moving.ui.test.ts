@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { api } from "../../api/client";
 import { labMoving } from "../../state/labSignals";
 import { apps, contexts } from "../../state/store";
-import { IMPORT_ACTION, MAX_READ, UNDO_ACTION, __resetMovingForTests, previewNote, stripIcons } from "../../state/movingStore";
+import { IMPORT_ACTION, MAX_READ, UNDO_ACTION, __resetMovingForTests, previewNote, slimFile, stripIcons } from "../../state/movingStore";
 import { MovingPage } from "./index";
 
 let root: HTMLElement;
@@ -41,9 +41,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function pick(html = FILE) {
+async function pick(html = FILE, name = "bookmarks.html") {
   const input = box("bookmarks").querySelector<HTMLInputElement>('input[type="file"]')!;
-  Object.defineProperty(input, "files", { configurable: true, value: [new File([html], "bookmarks.html", { type: "text/html" })] });
+  Object.defineProperty(input, "files", { configurable: true, value: [new File([html], name, { type: name.endsWith(".html") ? "text/html" : "" })] });
   await act(async () => { input.dispatchEvent(new Event("change")); });
   await settle();
 }
@@ -103,12 +103,12 @@ describe("Moving day", () => {
     expect(button("Move in")!.disabled).toBe(true);
   });
 
-  it("an installed browser's boxes are disabled with the reason, with no counts and no press", async () => {
+  it("an installed browser's other boxes are disabled with the reason, with no counts and no press", async () => {
     act(() => { labMoving.value = true; });
     act(() => render(h(MovingPage, props), root));
     await settle();
     await act(async () => { button("Chrome")!.click(); });
-    for (const kind of ["bookmarks", "history", "passwords", "cookies"]) {
+    for (const kind of ["history", "passwords", "cookies"]) {
       expect(box(kind).dataset.state).toBe("unavailable");
       expect(box(kind).textContent).toContain("Needs Mini's desktop app to read Chrome's profile.");
       expect(box(kind).querySelector('[role="switch"]')).toBeNull();
@@ -117,8 +117,102 @@ describe("Moving day", () => {
     expect(box("cookies").textContent).toContain("Only the sites you pick bring their own cookies.");
     expect(root.textContent).not.toMatch(/\d+ (bookmarks|visits|logins)/);
     expect(button("Move in")!.disabled).toBe(true);
-    expect(root.textContent).toContain("Mini can't read this browser yet.");
+    expect(root.textContent).toContain("Choose the file your old browser exported.");
     expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("without the Browser app a browser's bookmarks box is disabled with the reason", async () => {
+    apps.value = [] as never;
+    act(() => { labMoving.value = true; });
+    act(() => render(h(MovingPage, props), root));
+    await settle();
+    await act(async () => { button("Chrome")?.click(); });
+    expect(box("bookmarks").dataset.state).toBe("unavailable");
+    expect(box("bookmarks").textContent).toContain("Needs the Browser app. Add it from the Library.");
+    expect(box("bookmarks").querySelector('input[type="file"]')).toBeNull();
+    expect(root.textContent).toContain("Mini can't read this browser yet.");
+  });
+
+  it.each([
+    ["Chrome", "In Chrome, open the Bookmark manager"],
+    ["Firefox", "In Firefox, open Library"],
+    ["Safari", "In Safari, choose File, then Export, then Bookmarks."],
+  ])("%s: a Choose a file button and one line on how to get the file", async (name, line) => {
+    act(() => { labMoving.value = true; });
+    act(() => render(h(MovingPage, props), root));
+    await settle();
+    await act(async () => { button(name)?.click(); });
+    expect(box("bookmarks").dataset.state).toBe("packed");
+    expect(button("Choose a file…")).toBeTruthy();
+    expect(box("bookmarks").querySelector<HTMLInputElement>('input[type="file"]')?.accept).toBe(".html,.htm,.json,text/html,application/json");
+    expect(root.querySelector(".mv-fine")?.textContent).toContain(line);
+    expect(root.querySelectorAll(".mv-fine")).toHaveLength(1);
+  });
+
+  it("a Chrome Bookmarks file is slimmed, counted, moved on the press and undone, like any file", async () => {
+    act(() => { labMoving.value = true; });
+    act(() => render(h(MovingPage, props), root));
+    await settle();
+    await act(async () => { button("Chrome")?.click(); });
+    const chrome = JSON.stringify({ checksum: "c", sync_metadata: "x".repeat(5000), roots: { bookmark_bar: { type: "folder", name: "Bookmarks bar", guid: "g", meta_info: { power_bookmark_meta: "y".repeat(5000) }, children: [
+      { type: "url", name: "A", url: "https://a.example/", date_added: "13370000000000000", guid: "g2", meta_info: { icon: "z".repeat(5000) } },
+    ] } } });
+    await pick(chrome, "Bookmarks");
+    const dry = invoke.mock.calls[0]?.[0] as { action: string; input: Record<string, unknown> };
+    expect(dry).toMatchObject({ action: IMPORT_ACTION, input: { dryRun: true, source: "Chrome" } });
+    const sent = JSON.parse(String(dry.input.html));
+    expect(sent).toEqual({ roots: { bookmark_bar: { type: "folder", name: "Bookmarks bar", children: [{ type: "url", name: "A", url: "https://a.example/", date_added: "13370000000000000" }] } } });
+    expect(box("bookmarks").textContent).toContain("203 bookmarks");
+    await act(async () => { button("Move in")?.click(); });
+    await settle();
+    expect(invoke.mock.calls[1]?.[0]).toMatchObject({ action: IMPORT_ACTION, input: { source: "Chrome" } });
+    expect(box("bookmarks").dataset.state).toBe("unpacked");
+    expect(box("history").dataset.state).toBe("unavailable");
+    await act(async () => { button("Undo")?.click(); });
+    await settle();
+    expect(invoke.mock.calls[2]?.[0]).toMatchObject({ action: UNDO_ACTION });
+    expect(box("bookmarks").dataset.state).toBe("packed");
+  });
+
+  it("a big real profile file fits once only its bookmark keys are kept", async () => {
+    act(() => { labMoving.value = true; });
+    act(() => render(h(MovingPage, props), root));
+    await settle();
+    await act(async () => { button("Chrome")?.click(); });
+    const many = Array.from({ length: 3000 }, (_, i) => ({ type: "url", name: `n${i}`, url: `https://e${i}.example/`, guid: "g".repeat(36), id: String(i), meta_info: { icon: "z".repeat(400) } }));
+    const big = JSON.stringify({ roots: { bookmark_bar: { type: "folder", name: "Bookmarks bar", children: many } } });
+    expect(big.length).toBeGreaterThan(1_200_000);
+    await pick(big, "Bookmarks");
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(box("bookmarks").textContent).toContain("203 bookmarks");
+  });
+
+  it("refuses Safari's own plist and Firefox's compressed backup with a plain message, without calling the Browser", async () => {
+    act(() => { labMoving.value = true; });
+    act(() => render(h(MovingPage, props), root));
+    await settle();
+    await act(async () => { button("Safari")?.click(); });
+    await pick("bplist00\u0001\u0002 and more", "Bookmarks.plist");
+    expect(box("bookmarks").textContent).toContain("That is Safari's own bookmarks file, which Mini can't read. In Safari choose File, then Export, then Bookmarks");
+    await act(async () => { button("Firefox")?.click(); });
+    await pick("mozLz40\u0000 compressed", "bookmarks.jsonlz4");
+    expect(box("bookmarks").textContent).toContain("That is a compressed Firefox backup, which Mini can't read.");
+    expect(invoke).not.toHaveBeenCalled();
+    expect(button("Move in")?.disabled).toBe(true);
+  });
+
+  it("a counted browser file is forgotten on the next visit, so Move in cannot use a file that is gone", async () => {
+    act(() => { labMoving.value = true; });
+    act(() => render(h(MovingPage, props), root));
+    await settle();
+    await act(async () => { button("Chrome")?.click(); });
+    await pick(JSON.stringify({ roots: { other: { type: "folder", name: "Other bookmarks", children: [{ type: "url", name: "A", url: "https://a.example/" }] } } }), "Bookmarks");
+    expect(box("bookmarks").textContent).toContain("203 bookmarks");
+    act(() => render(null, root));
+    act(() => render(h(MovingPage, props), root));
+    await settle();
+    expect(box("bookmarks").textContent).not.toContain("203 bookmarks");
+    expect(button("Move in")?.disabled).toBe(true);
   });
 
   it("without a Browser that can import, the file box says what is needed", async () => {
@@ -302,5 +396,14 @@ describe("helpers", () => {
   it("says when every bookmark is already here, and what is over the limit", () => {
     expect(previewNote({ recognized: true, added: 0, duplicates: 4 })).toBe("Every bookmark in that file is already here.");
     expect(previewNote({ recognized: true, added: 1, overCap: 20 })).toBe("1 new bookmark. 20 more are over the limit and stay behind. Nothing has moved yet.");
+  });
+});
+
+describe("slimFile", () => {
+  it("keeps only the bookmark keys of a Firefox backup and of a Chrome file, and strips icons from HTML", () => {
+    const firefox = { guid: "g", root: "placesRoot", type: "text/x-moz-place-container", title: "", index: 0, children: [{ type: "text/x-moz-place", title: "A", uri: "https://a/", iconUri: "fake", tags: "x", dateAdded: 1, charset: "UTF-8" }] };
+    expect(JSON.parse(slimFile(`\uFEFF${JSON.stringify(firefox)}`))).toEqual({ root: "placesRoot", type: "text/x-moz-place-container", title: "", children: [{ type: "text/x-moz-place", title: "A", uri: "https://a/", dateAdded: 1 }] });
+    expect(slimFile('{"broken":')).toBe('{"broken":');
+    expect(slimFile(`<A HREF="https://a/" ICON="data:x">A</A>`)).toBe(`<A HREF="https://a/">A</A>`);
   });
 });

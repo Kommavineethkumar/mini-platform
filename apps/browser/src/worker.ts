@@ -1,7 +1,7 @@
 // Headless worker: the data-only agent actions. Reads and writes the same storage.kv keys as the UI.
 // Private tabs live in a different key and are never read here.
 import { addBookmark, addFolder, emptyBookmarks } from "./core/bookmarks";
-import { IMPORT_BATCHES_MAX, mergeBookmarkImport, parseBookmarkHtml, undoBookmarkImport, type ImportBatch } from "./core/bookmarkImport";
+import { IMPORT_BATCHES_MAX, mergeBookmarkImport, parseBookmarkFile, undoBookmarkImport, type ImportBatch } from "./core/bookmarkImport";
 import { searchHistory, type HistoryWindow } from "./core/history";
 import { ABOUT_DEFAULT, ABOUT_MAX, LIST_DEFAULT, LIST_MAX, keptAboutPage, keptList, offsetOf } from "./core/kept";
 import { wakeEntries, type SidebarEntry } from "./core/sidebar";
@@ -335,7 +335,7 @@ export default {
   },
 
   /**
-   * Import a Netscape bookmarks file (the HTML Safari, Chrome, Arc, Edge and Firefox export). With `dryRun` nothing is
+   * Import a bookmarks file: the HTML Safari, Chrome, Arc, Edge and Firefox export, Chrome's `Bookmarks` file or a Firefox `.json` backup. With `dryRun` nothing is
    * stored: it says what would move. Otherwise new bookmarks are merged in (folders matched by name or created, bookmarks
    * already here left alone) and the import is remembered by id, so `browser.bookmarks.import.undo.v1` can take it back.
    * Only http(s) links are kept; the file is read as text and nothing in it is loaded or run.
@@ -348,7 +348,7 @@ export default {
     for (let attempt = 0; attempt < TAB_WRITE_ATTEMPTS; attempt++) {
       const stored = await get<BookmarksState>(ctx, KV.bookmarks);
       const cur = stored ?? emptyBookmarks();
-      const imp = parseBookmarkHtml(html, { existing: cur.items.map((b) => b.url) });
+      const imp = parseBookmarkFile(html, { existing: cur.items.map((b) => b.url) });
       const known = new Set(cur.folders.map((f) => f.name.toLowerCase()));
       const base = {
         recognized: imp.recognized, found: imp.found, duplicates: imp.skipped.duplicate, overCap: imp.skipped.overCap, unsafe: imp.skipped.unsafe,
