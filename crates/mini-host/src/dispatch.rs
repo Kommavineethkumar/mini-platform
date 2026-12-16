@@ -1243,6 +1243,57 @@ pub fn canonical_json(v: &Value) -> String {
     out
 }
 
+/// Whether an input or argument of this name looks like it holds a secret: `password`, `apiToken`, `client_secret`,
+/// `privateKey`. One rule for what an approval request may keep and show, for an action's input and a capability's
+/// arguments alike.
+pub fn secret_key(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    ["password", "secret", "token", "key"].iter().any(|part| name.ends_with(part))
+}
+
+/// What a request shows in place of a value it must not keep.
+pub const HIDDEN: &str = "(hidden)";
+
+/// An action's input as an approval request may keep it, show it and send it to an org's admins: every value under a
+/// name that looks secret ([`secret_key`]) is replaced by [`HIDDEN`], at any depth. Nothing and yes/no stay as they are.
+/// The approval is still bound to the input as it was sent ([`input_hash`] of the whole input).
+pub fn redact_secrets(v: &Value) -> Value {
+    match v {
+        Value::Object(m) => Value::Object(
+            m.iter()
+                .map(|(k, v)| {
+                    let hide = secret_key(k) && !matches!(v, Value::Null | Value::Bool(_));
+                    (k.clone(), if hide { Value::String(HIDDEN.into()) } else { redact_secrets(v) })
+                })
+                .collect(),
+        ),
+        Value::Array(a) => Value::Array(a.iter().map(redact_secrets).collect()),
+        other => other.clone(),
+    }
+}
+
+/// The input a request shows, with the values [`redact_secrets`] hid put back from the input the call really carries.
+/// Only a value still hidden, under the same name at the same place, is put back; everything else is as the request has it.
+fn restore_secrets(shown: &Value, sent: &Value) -> Value {
+    match (shown, sent) {
+        (Value::Object(shown), Value::Object(sent)) => Value::Object(
+            shown
+                .iter()
+                .map(|(k, v)| {
+                    let v = match sent.get(k) {
+                        Some(real) if secret_key(k) && v == HIDDEN => real.clone(),
+                        Some(real) => restore_secrets(v, real),
+                        None => v.clone(),
+                    };
+                    (k.clone(), v)
+                })
+                .collect(),
+        ),
+        (Value::Array(shown), Value::Array(sent)) if shown.len() == sent.len() => Value::Array(shown.iter().zip(sent).map(|(a, b)| restore_secrets(a, b)).collect()),
+        _ => shown.clone(),
+    }
+}
+
 /// The hash an `allow_once` approval is bound to: SHA-256 of the canonical JSON of the input.
 pub fn input_hash(v: &Value) -> String {
     crate::state::sha256_hex(canonical_json(v).as_bytes())
@@ -2028,8 +2079,10 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 }
                 leash_use = used.detail["leash"]["line"].as_str().map(String::from);
             } else {
+                // A password in the input (Vault's "save login") is never kept, announced or sent to an org's admins. The
+                // request is bound to the whole input (`hash`), so the yes still covers exactly what was sent.
                 let mut detail = json!({
-                    "input": req.input,
+                    "input": redact_secrets(&req.input),
                     "appName": app.manifest.name,
                     "actionTitle": def.title,
                     "sideEffect": side_effect_str(def.side_effect),
@@ -2111,7 +2164,8 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                     // the record's own count: a write that put an older record back (one read before the swap) leaves the
                     // binding as the swap set it, and then the held input asks again instead of running.
                     RequestStatus::Allowed if crate::trust::swapped(&decided) || state.store.request_input_hash(&decided.id)?.as_deref() != Some(hash.as_str()) => {
-                        let again = InvokeRequest { input: decided.detail["input"].clone(), wait_ms: 0, ..req.clone() };
+                        // The request never held the input's secrets: they come from the call that is waiting here.
+                        let again = InvokeRequest { input: restore_secrets(&decided.detail["input"], &req.input), wait_ms: 0, ..req.clone() };
                         return run_swapped(state, actor, again, mode, via_intent, via, caller).await;
                     }
                     RequestStatus::Allowed => {
@@ -2394,6 +2448,35 @@ mod invoke_scope_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a request keeps of an input: secret-looking values are hidden at any depth, and the same call's real input
+    /// puts back exactly those (a value the person changed on the card stays changed).
+    #[test]
+    fn a_request_hides_secret_values_and_the_waiting_call_puts_them_back() {
+        let sent = json!({
+            "site": "example.com", "password": "pw-1", "apiKey": 7, "useToken": true, "refreshToken": null,
+            "nested": { "client_secret": "s-2", "note": "plain" }, "list": [{ "Token": "t-3", "to": "a@example.com" }],
+        });
+        let shown = redact_secrets(&sent);
+        assert_eq!(
+            shown,
+            json!({
+                "site": "example.com", "password": HIDDEN, "apiKey": HIDDEN, "useToken": true, "refreshToken": null,
+                "nested": { "client_secret": HIDDEN, "note": "plain" }, "list": [{ "Token": HIDDEN, "to": "a@example.com" }],
+            })
+        );
+        assert_eq!(restore_secrets(&shown, &sent), sent);
+        // A swapped address stays swapped; only what was hidden comes back.
+        let mut swapped = shown.clone();
+        swapped["list"][0]["to"] = json!("b@example.com");
+        swapped["site"] = json!("example.org");
+        let again = restore_secrets(&swapped, &sent);
+        assert_eq!((again["site"].as_str(), again["list"][0]["to"].as_str()), (Some("example.org"), Some("b@example.com")));
+        assert_eq!((again["password"].as_str(), again["nested"]["client_secret"].as_str(), again["list"][0]["Token"].as_str()), (Some("pw-1"), Some("s-2"), Some("t-3")));
+        // A name that does not look secret is never filled in from the call, even when it reads "(hidden)".
+        assert_eq!(restore_secrets(&json!({ "site": HIDDEN }), &json!({ "site": "example.com" })), json!({ "site": HIDDEN }));
+        assert_eq!(input_hash(&sent), input_hash(&restore_secrets(&shown, &sent)), "the approval binds to the input as sent");
+    }
 
     /// CR KI3: Notes reading the Portal's kept documents page after page makes one activity row per five minutes for the
     /// same action and place; another action, app, caller or place, or the next window, gets its own row.

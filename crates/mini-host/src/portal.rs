@@ -1125,6 +1125,50 @@ pub fn stamp_body(body: &mut Value, kind: Written, stamp: &Stamp) -> MiniResult<
     Ok(())
 }
 
+/// Portal routes that change the person's own sign-in (`POST /me/password`, `POST /me/sessions/revoke-others`). Only the
+/// person does these, from Settings in the shell: no app or agent reaches them through the host, whatever it was granted.
+/// The path is judged the way a server could read it: cut at `?`, empty and `.` segments dropped, percent-decoded,
+/// lowercased. Every method is refused, so a route added beside these later is not open by accident.
+pub fn app_blocked(_method: &str, path: &str) -> bool {
+    let segs: Vec<String> = path
+        .split('?')
+        .next()
+        .unwrap_or_default()
+        .split('/')
+        .map(|s| percent_decode(s).to_lowercase())
+        .filter(|s| !s.is_empty() && s != ".")
+        .collect();
+    let segs: Vec<&str> = segs.iter().map(String::as_str).collect();
+    matches!(segs.as_slice(), ["me", "password"] | ["me", "sessions", "revoke-others"])
+}
+
+/// The refusal for [`app_blocked`], the same from the proxy and from `portal.api`.
+pub fn app_blocked_error() -> MiniError {
+    MiniError::forbidden("Apps cannot change your password or sign you out elsewhere. Do that in Settings, under Accounts.")
+        .with_detail(json!({ "reason": "portal_account_route" }))
+}
+
+/// `%41` → `A`. A `%` that is not followed by two hex digits stays as it is.
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
+        match (b[i], b.get(i + 1).copied().and_then(hex), b.get(i + 2).copied().and_then(hex)) {
+            (b'%', Some(h), Some(l)) => {
+                out.push(h * 16 + l);
+                i += 3;
+            }
+            (c, _, _) => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// `portal.api/request {account?, method?, path, query?, body?}` → `{status, body}`.
 pub async fn cap_request(state: &S, call: CapCall) -> MiniResult<CapOutput> {
     if call.op != "request" {
@@ -1157,6 +1201,9 @@ pub async fn cap_request(state: &S, call: CapCall) -> MiniResult<CapOutput> {
         .collect::<Vec<_>>()
         .join("/");
     let path = path.as_str();
+    if app_blocked(method, path) {
+        return Err(app_blocked_error());
+    }
     let query = match &a["query"] {
         Value::Object(m) => Some(
             m.iter()
