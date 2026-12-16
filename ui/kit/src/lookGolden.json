@@ -200,6 +200,15 @@
   "@media (forced-colors: active){.stepper .step-mark, .code-cell{border: 1px solid CanvasText;}}",
   "@media (forced-colors: active){.stepper li[data-state=\"current\"] .step-mark{background: Highlight;color: HighlightText;}}"
  ],
+ "hovercard.css": [
+  ".mini-hovercard{position: fixed;box-sizing: border-box;width: 224px;max-width: calc(100vw - 16px);display: flex;flex-direction: column;gap: var(--sp-1);padding: var(--sp-2);border-radius: var(--r-sm);background-color: var(--ground-solid);background-image: linear-gradient(var(--raised), var(--raised));color: var(--ink);font-size: var(--fs-sm);line-height: 1.35;box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow);-webkit-app-region: no-drag;user-select: none;opacity: 1;transition: opacity var(--dur-fast) var(--ease);}",
+  ".mini-hovercard[data-ready=\"0\"]{visibility: hidden;opacity: 0;pointer-events: none;}",
+  ".mini-hovercard-thumb{display: block;width: 100%;aspect-ratio: 16 / 10;object-fit: cover;border-radius: var(--r-xs);background: var(--hair);}",
+  ".mini-hovercard-title{display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 3;line-clamp: 3;overflow: hidden;overflow-wrap: anywhere;font-weight: 600;}",
+  ".mini-hovercard-site{overflow: hidden;text-overflow: ellipsis;white-space: nowrap;color: var(--muted);}",
+  ":root[data-motion=\"reduced\"] .mini-hovercard{transition: none;}",
+  "@media (prefers-reduced-motion: reduce){:root:not([data-motion=\"full\"]) .mini-hovercard{transition: none;}}"
+ ],
  "keyboard.css": [
   ".tbl tbody tr[tabindex]:focus-visible{outline: 2px solid var(--focus-ring);outline-offset: -2px;}",
   ".tbl tbody tr[tabindex]:focus-visible td{background: var(--sel);}"
