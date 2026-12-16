@@ -422,7 +422,7 @@ describe("browser.tabs.group.v1 edit and dissolve", () => {
       { id: "g1", name: "Research", color: "#2f6fe4", collapsed: false },
       { id: "g2", name: "Reading", color: "#178542", collapsed: false },
     ],
-    tabs: [tab("a", { group: "g1" }), tab("b", { group: "g1" }), tab("c", { group: "g2" }), tab("p", { private: true }), tab("z", { group: "g2", snoozedUntil: Date.now() + 1e6 })],
+    tabs: [tab("a", { group: "g1" }), tab("b", { group: "g1" }), tab("c", { group: "g2" }), tab("p", { private: true }), tab("z", { group: "g2", snoozedUntil: 4_000_000_000_000 })],
   });
   const call = (input: unknown, c = ctx({ [KV.tabs]: world() })) => worker["browser.tabs.group.v1"](input as Parameters<(typeof worker)["browser.tabs.group.v1"]>[0], c);
   const saved = (c: ReturnType<typeof ctx>) => c.kv.get(KV.tabs) as TabsState;

@@ -54,9 +54,16 @@ describe("reopenClosedGroup", () => {
   });
 
   it("works with the Labs switch off and does not depend on when this view started", async () => {
-    await seed([rec(1, { group: trip, closedAt: Date.now() - 3_600_000 }), rec(2, { group: trip, closedAt: Date.now() - 3_700_000 })]);
-    expect(CL.closedTabsOn.value).toBe(false);
-    expect((await TA.reopenClosedGroup("g1")).length).toBe(2);
+    // Pin the clock to local noon: "an hour ago" is only "today" when the test does not run just after midnight.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(new Date().setHours(12, 0, 0, 0)));
+      await seed([rec(1, { group: trip, closedAt: Date.now() - 3_600_000 }), rec(2, { group: trip, closedAt: Date.now() - 3_700_000 })]);
+      expect(CL.closedTabsOn.value).toBe(false);
+      expect((await TA.reopenClosedGroup("g1")).length).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("reopens nothing when the group has fewer than 2 tabs left in today's ring, or is not there, and does not rewrite the ring", async () => {
