@@ -88,6 +88,7 @@ import { frameRefusedOn, openRefusedOutside, refusedFor } from "../frameRefused"
 import { crashedAgain } from "../core/pageFailure";
 import { blockedTabs, blockFor } from "../orgPolicy";
 import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
+import { useRecentTabs } from "./useRecentTabs";
 import { LoginOfferChip, LoginOfferPanel } from "./LoginOffer";
 import { loginOffer } from "../loginOffer";
 import { RegionLasso } from "./RegionLasso";
@@ -289,6 +290,7 @@ export function Main() {
   const toolbarCommit = useRef(0);
   const toolbarRef = useRef<{ item(id: string, anchor: unknown): Promise<void>; suggest(text: string): Promise<{ rows: unknown[] }>; commit(a: { text: string; row: unknown; alt: boolean; meta: boolean }): Promise<void> }>({ item: async () => {}, suggest: async () => ({ rows: [] }), commit: async () => {} });
   const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  const recent = useRecentTabs();
   const [menu, paintMenu] = useState<Menu>(null);
   const menuNow = useRef<Menu>(null);
   const setMenu = useCallback((next: Menu | ((current: Menu) => Menu)) => {
@@ -763,13 +765,11 @@ export function Main() {
   }
   function shortcut(e: KeyboardEvent) {
     if (e.defaultPrevented || e.isComposing) return;
+    if (recent.onKeyDown(e)) return;
     if (e.key === "Escape" && e.keyCode !== 229 && tab?.peek && !menu && !pageMenu && !find.open && !document.querySelector('[role="dialog"], [role="menu"]')) {
       e.preventDefault();
       if (!e.repeat) void dismissPeek();
       return;
-    }
-    if (e.ctrlKey && !e.metaKey && !e.altKey && e.key === "Tab") {
-      e.preventDefault(); runCommand(e.shiftKey ? "browser.prevTab" : "browser.nextTab"); return;
     }
     if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && (e.key === "PageUp" || e.key === "PageDown")) {
       e.preventDefault(); runCommand(e.key === "PageUp" ? "browser.prevTab" : "browser.nextTab"); return;
@@ -1496,6 +1496,7 @@ export function Main() {
           {info?.elsewhere && web && !covered && tab && <PageNote icon="split" title="This tab is open in another Browser view" action={{ label: "Show it here", run: () => void takePage(tab.id) }}>A page can only be shown once. Move it here to use it in this view.</PageNote>}
           {!tab && <StartPage privateTab={false} onOpen={(u) => goFromStart(null, u)} />}
         </div>
+        {recent.view}
         <div class="quiet-toasts" aria-live="polite">
           {toasts.value.map((t) => (
             <div class="quiet-toast" key={t.id} role="status">

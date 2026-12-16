@@ -856,3 +856,11 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .region-acts { display: flex; gap: var(--sp-1); flex-wrap: wrap; }
 .region-hint { margin: var(--sp-15) 0 0; font-size: var(--fs-micro); }
 .region-notice { margin: var(--sp-15) 0 0; font-size: var(--fs-sm); color: var(--ink); }
+
+/* Ctrl+Tab's list of recent tabs (useRecentTabs.ts): centred over the page area, the row that would open highlighted. */
+.br-recent { position: absolute; left: 50%; top: 20%; transform: translateX(-50%); z-index: 40; /* style-ok: above the page area and the toasts */ display: flex; flex-direction: column; gap: var(--sp-05); width: min(420px, calc(100% - 24px)); padding: var(--sp-15); border-radius: var(--r-lg); background: var(--pop); border: 1px solid var(--hair2); box-shadow: var(--pop-shadow); }
+.br-recent-row { border: 0; background: transparent; width: 100%; text-align: start; font: inherit; display: flex; align-items: center; gap: var(--sp-25); min-height: 36px; padding: 0 var(--sp-25); border-radius: var(--r-md); color: var(--ink); font-size: var(--fs-body); cursor: default; }
+.br-recent-row[aria-selected="true"] { background: var(--fill2); box-shadow: 0 0 0 1px var(--hair); font-weight: var(--fw-medium); }
+.br-recent-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.br-recent-host { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
+@media (forced-colors: active) { .br-recent-row[aria-selected="true"] { border: 1px solid CanvasText; } }

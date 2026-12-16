@@ -546,20 +546,21 @@ it("focuses only a new tab that is still in front when the hosted bar renders", 
   } finally { await call("toolbar.hosted", { on: false, tabs: false }); }
 });
 
-it("wraps Ctrl+Tab in both directions and respects a chord already claimed by the shell", async () => {
-  await call("toolbar.item", { id: "menu:newTab" });
+it("takes Ctrl+Tab to your last tab and respects a chord already claimed by the shell", async () => {
+  // Ctrl+Tab goes by recent use now, not strip order (ui/Main.recentTabs.test.ts covers the list itself).
   await call("toolbar.item", { id: "menu:newTab" });
   const last = tabs.value.activeId;
-  const first = tabs.value.tabs.find(t => !t.agent && !t.private && !t.snoozedUntil);
-  const cycle = (shiftKey: boolean) => new KeyboardEvent("keydown", { key: "Tab", ctrlKey: true, shiftKey, cancelable: true });
-  const claimed = cycle(false);
+  const before = tabs.value.tabs.filter(t => !t.agent && !t.private && !t.snoozedUntil && t.id !== last).sort((a, b) => b.lastActive - a.lastActive)[0];
+  const press = (init: KeyboardEventInit) => new KeyboardEvent("keydown", { key: "Tab", ctrlKey: true, cancelable: true, ...init });
+  const claimed = press({});
   claimed.preventDefault();
   act(() => { window.dispatchEvent(claimed); });
+  act(() => { window.dispatchEvent(new KeyboardEvent("keyup", { key: "Control" })); });
   expect(tabs.value.activeId).toBe(last);
-  act(() => { window.dispatchEvent(cycle(false)); });
-  expect(tabs.value.activeId).toBe(first?.id);
-  act(() => { window.dispatchEvent(cycle(true)); });
-  expect(tabs.value.activeId).toBe(last);
+  act(() => { window.dispatchEvent(press({})); });
+  act(() => { window.dispatchEvent(new KeyboardEvent("keyup", { key: "Control" })); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+  expect(tabs.value.activeId).toBe(before?.id);
 });
 
 it("leaves word navigation and text selection in the address field alone", () => {
