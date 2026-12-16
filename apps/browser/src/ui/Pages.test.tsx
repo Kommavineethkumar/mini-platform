@@ -1121,6 +1121,60 @@ describe("StartPage", () => {
       expect(bg).toHaveBeenCalledWith("https://p1.fixture.invalid/");
       expect(onOpen).not.toHaveBeenCalled();
     });
+
+    describe("a modified click on a bookmark", () => {
+      const row = () => must(q<HTMLElement>('[data-bookmark-id="b1"]'));
+      const clickRow = (init: MouseEventInit) => act(async () => { row().dispatchEvent(new MouseEvent("click", { button: 0, bubbles: true, cancelable: true, ...init })); });
+      const mountWays = async (bg: ReturnType<typeof vi.fn>, beside: ReturnType<typeof vi.fn>) => {
+        await act(() => { render(<P.BookmarksPage onOpen={onOpen} onOpenBackground={bg} onOpenBeside={beside} />, root); });
+      };
+
+      it.each([["Cmd", { metaKey: true }], ["Ctrl", { ctrlKey: true }]])("%s-click opens it in a new tab behind this one and leaves this tab alone", async (_name, init) => {
+        folderOf(2);
+        const bg = vi.fn(async (u: string) => u), beside = vi.fn();
+        await mountWays(bg, beside);
+        await clickRow(init);
+        expect(bg).toHaveBeenCalledExactlyOnceWith("https://p1.fixture.invalid/");
+        expect(beside).not.toHaveBeenCalled();
+        expect(onOpen).not.toHaveBeenCalled();
+      });
+
+      it("Option-click opens it beside this tab, and a plain click still opens it here", async () => {
+        folderOf(2);
+        const bg = vi.fn(async (u: string) => u), beside = vi.fn();
+        await mountWays(bg, beside);
+        await clickRow({ altKey: true });
+        expect(beside).toHaveBeenCalledExactlyOnceWith("https://p1.fixture.invalid/");
+        expect(bg).not.toHaveBeenCalled();
+        expect(onOpen).not.toHaveBeenCalled();
+        await clickRow({});
+        expect(onOpen).toHaveBeenCalledExactlyOnceWith("https://p1.fixture.invalid/");
+        expect(beside).toHaveBeenCalledTimes(1);
+      });
+
+      it("says what they do in the row's hover text, and only for what this page can do", async () => {
+        folderOf(2);
+        await mountWays(vi.fn(async (u: string) => u), vi.fn());
+        expect(row().title).toBe("https://p1.fixture.invalid/\nCmd- or Ctrl-click opens it in a new tab behind this one. Option-click opens it beside this tab.");
+        await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+        expect(row().title).toBe("https://p1.fixture.invalid/");
+      });
+
+      it("opens it here as before when the page has no way to open another tab", async () => {
+        folderOf(2);
+        await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+        await clickRow({ metaKey: true });
+        await clickRow({ altKey: true });
+        expect(onOpen.mock.calls).toEqual([["https://p1.fixture.invalid/"], ["https://p1.fixture.invalid/"]]);
+      });
+
+      it("says so when the new tab could not be opened", async () => {
+        folderOf(2);
+        await mountWays(vi.fn(async () => { throw new Error("no tab"); }), vi.fn());
+        await clickRow({ metaKey: true });
+        await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Couldn’t open that bookmark in the background."));
+      });
+    });
   });
 
   it("keeps the new folder name in the field until one bookmark write is confirmed", async () => {
@@ -1336,6 +1390,120 @@ describe("StartPage", () => {
       expect(write).toHaveBeenCalledTimes(2);
       expect(S.bookmarks.value.items).toEqual([]);
     } finally { refuse(new Error("Cleanup")); void held.catch(() => {}); write.mockRestore(); }
+  });
+
+  describe("removing a bookmark, and a bookmark's own menu", () => {
+    const three = () => ({
+      folders: [{ id: "f1", name: "Reading" }],
+      items: [
+        { id: "b0", url: "https://zero.test/", title: "Zero", folder: null, addedAt: 1 },
+        { id: "b1", url: "https://one.test/", title: "One", folder: "f1", addedAt: 2 },
+        { id: "b2", url: "https://two.test/", title: "Two", folder: null, addedAt: 3 },
+      ],
+    });
+    const seedThree = async () => { const saved = three(); S.bookmarks.value = saved; await mini.kv.set("browser.bookmarks", saved); return saved; };
+    const status = () => [...root.querySelectorAll('[role="status"]')].map((x) => x.textContent).join(" ");
+    const menuItem = (text: string) => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent?.includes(text));
+    const clipboard = (writeText: (t: string) => Promise<void>) => Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    afterEach(() => { Reflect.deleteProperty(navigator, "clipboard"); vi.mocked(mini.ui.toast).mockClear(); });
+
+    it("offers Undo after Remove, and Undo puts the bookmark back in its place and folder", async () => {
+      const saved = await seedThree();
+      await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+      await act(() => must(byLabel("Remove bookmark One"), "remove").click());
+      await vi.waitFor(() => expect(S.bookmarks.value.items.map((x) => x.id)).toEqual(["b0", "b2"]));
+      await vi.waitFor(() => expect(status()).toContain("Removed “One”."));
+      await act(() => must(btn("Undo"), "Undo").click());
+      await vi.waitFor(() => expect(S.bookmarks.value).toEqual(saved));
+      expect(status()).not.toContain("Removed");
+      expect(await mini.kv.get("browser.bookmarks")).toEqual(saved);
+    });
+
+    it("keeps Undo, and says so, when putting the bookmark back is refused", async () => {
+      await seedThree();
+      await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+      await act(() => must(byLabel("Remove bookmark Zero"), "remove").click());
+      await vi.waitFor(() => expect(status()).toContain("Removed “Zero”."));
+      const write = vi.spyOn(mini.kv, "set").mockRejectedValueOnce(new Error("Fixture refused the write"));
+      try {
+        await act(() => must(btn("Undo"), "Undo").click());
+        await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Couldn’t bring the bookmark back"));
+        expect(S.bookmarks.value.items.map((x) => x.id)).toEqual(["b1", "b2"]);
+        expect(btn("Undo")).toBeDefined();
+      } finally { write.mockRestore(); }
+      await act(() => must(btn("Undo"), "Undo").click());
+      await vi.waitFor(() => expect(S.bookmarks.value.items.map((x) => x.id)).toEqual(["b0", "b1", "b2"]));
+    });
+
+    it("lets go of Undo when the page is saved again meanwhile, without a second copy", async () => {
+      await seedThree();
+      await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+      await act(() => must(byLabel("Remove bookmark Two"), "remove").click());
+      await vi.waitFor(() => expect(status()).toContain("Removed “Two”."));
+      await S.mutateBookmarks((s) => addBookmark(s, { id: "again", url: "https://two.test/", title: "Two again", at: 9 }));
+      await act(() => must(btn("Undo"), "Undo").click());
+      await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("That page is already in your bookmarks."));
+      expect(S.bookmarks.value.items.filter((x) => x.url === "https://two.test/").map((x) => x.id)).toEqual(["again"]);
+      expect(btn("Undo")).toBeUndefined();
+    });
+
+    it("right-click opens the bookmark's menu: new tab, beside this tab, and copy address", async () => {
+      await seedThree();
+      const bg = vi.fn(async (u: string) => u), beside = vi.fn();
+      const written: string[] = [];
+      clipboard(async (t) => { written.push(t); });
+      await act(() => { render(<P.BookmarksPage onOpen={onOpen} onOpenBackground={bg} onOpenBeside={beside} />, root); });
+      const open = async (id: string) => {
+        const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 60 });
+        await act(async () => { must(q<HTMLElement>(`[data-bookmark-id="${id}"]`), id).dispatchEvent(ev); });
+        expect(ev.defaultPrevented).toBe(true);
+        await vi.waitFor(() => expect(menuItem("Copy address")).toBeDefined());
+      };
+      await open("b0");
+      expect([...document.body.querySelectorAll('[role="menuitem"]')].map((x) => x.textContent)).toEqual(["Open in new tab", "Open beside this tab", "Copy address"]);
+      await act(async () => must(menuItem("Open in new tab")).click());
+      expect(bg).toHaveBeenCalledExactlyOnceWith("https://zero.test/");
+      await vi.waitFor(() => expect(menuItem("Copy address")).toBeUndefined());
+      await open("b1");
+      await act(async () => must(menuItem("Open beside this tab")).click());
+      expect(beside).toHaveBeenCalledExactlyOnceWith("https://one.test/");
+      await open("b2");
+      await act(async () => must(menuItem("Copy address")).click());
+      await vi.waitFor(() => expect(written).toEqual(["https://two.test/"]));
+      expect(mini.ui.toast).toHaveBeenCalledWith("Address copied");
+      expect(onOpen).not.toHaveBeenCalled();
+    });
+
+    it("reaches the same menu from the row's More button, with Copy address alone where the page opens no other tab", async () => {
+      await seedThree();
+      const written: string[] = [];
+      clipboard(async (t) => { written.push(t); });
+      await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+      const more = must(byLabel("More for One"), "More");
+      await act(async () => more.click());
+      await vi.waitFor(() => expect(menuItem("Copy address")).toBeDefined());
+      expect([...document.body.querySelectorAll('[role="menuitem"]')].map((x) => x.textContent)).toEqual(["Copy address"]);
+      await act(async () => must(menuItem("Copy address")).click());
+      await vi.waitFor(() => expect(written).toEqual(["https://one.test/"]));
+      expect(document.activeElement).toBe(more);
+    });
+
+    it("says so, in plain words, when the address cannot be copied", async () => {
+      await seedThree();
+      clipboard(async () => { throw new Error("refused"); });
+      const exec = document.execCommand;
+      document.execCommand = () => false;
+      const toastError = vi.fn();
+      Object.assign(mini.ui, { toastError });
+      try {
+        await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+        await act(async () => must(byLabel("More for Zero"), "More").click());
+        await vi.waitFor(() => expect(menuItem("Copy address")).toBeDefined());
+        await act(async () => must(menuItem("Copy address")).click());
+        await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith("Couldn’t copy the address"));
+        expect(mini.ui.toast).not.toHaveBeenCalled();
+      } finally { document.execCommand = exec; Reflect.deleteProperty(mini.ui, "toastError"); }
+    });
   });
 
   it("puts Import bookmarks… in the Bookmarks page header", async () => {

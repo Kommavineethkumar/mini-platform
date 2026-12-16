@@ -3,7 +3,7 @@ import { identityOf, labelOf } from "../core/identity";
 import { profiles } from "../profileState";
 import { computed, signal, useSignal } from "@preact/signals";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Chip, Dialog, Empty, Field, Icon, IconButton, PageHead, Pill, Segmented, Select, inShell, textPx } from "@mini/kit";
+import { Button, Chip, Dialog, Empty, Field, Icon, IconButton, MenuItem, PageHead, Pill, Segmented, Select, inShell, textPx } from "@mini/kit";
 import { occlude } from "../shell";
 import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkHtml, type BookmarkImport } from "../core/bookmarkImport";
 import { ImportPreviewDialog } from "./ImportPreview";
@@ -18,7 +18,8 @@ import { hostOf, parseInput } from "../core/url";
 import { mini } from "../mini";
 import { peekLink } from "../peekLink";
 import { activeTab, allHistory, bm, bookmarks, bookmarksRead, clearHistory, clearHistorySince, history, hostHistory, hostHistoryStatus, loadBookmarks, loadHostHistory, mutateBookmarks, reconcileBookmarks, restoreHistory, searchChoice, uid } from "../state";
-import { SiteBadge, SiteTile } from "./common";
+import { Popup, SiteBadge, SiteTile, anchorBelow } from "./common";
+import { copyText } from "../clipboard";
 import { StartWidgets } from "./StartWidgets";
 import { LookAgainForget } from "./LookAgainForget";
 import { LookAgainRowAsk, LookAgainRowForget } from "./LookAgainHistoryForget";
@@ -464,18 +465,45 @@ function previewClick(e: MouseEvent, url: string, profile?: string | null) {
   return !!source && !!peekLink(source.id, url, profile);
 }
 
-/** A click on a page in one of Mini's own lists (Look again, Labs): at the change on a plain click when it wears a chip, else as it is now. */
-function openPage(url: string, change: ReturnType<typeof tileChangeFor>, e: MouseEvent, onOpen: (url: string) => void, onOpenAtChange?: (url: string) => void) {
+const ROW_MENU_WIDTH = 220;
+
+/** Copy a page's address, and say how it went. */
+async function copyAddress(url: string) {
+  if (await copyText(url)) mini.ui.toast("Address copied");
+  else mini.ui.toastError("Couldn’t copy the address");
+}
+
+/** The other places a page in one of Mini's own lists can open: a new tab behind this one, and beside this tab. Each is there only where the Browser can do it. */
+interface OpenWays { background?(url: string): void; beside?(url: string): void }
+
+/**
+ * A click on a page in one of Mini's own lists (Look again, Labs): at the change on a plain click when it wears a chip, else as it
+ * is now. Cmd- or Ctrl-click opens it in a new tab behind this one (as Look again's links do); Option-click opens it beside this tab,
+ * except on a row wearing a chip, where Option-click keeps its meaning of "as it is now" in this tab.
+ */
+function openPage(url: string, change: ReturnType<typeof tileChangeFor>, e: MouseEvent, onOpen: (url: string) => void, onOpenAtChange?: (url: string) => void, ways: OpenWays = {}) {
   if (previewClick(e, url)) return;
+  if ((e.metaKey || e.ctrlKey) && ways.background) { ways.background(url); return; }
+  if (e.altKey && ways.beside && !(onOpenAtChange && historyOpensAtChange(change, {}))) { ways.beside(url); return; }
   if (onOpenAtChange && historyOpensAtChange(change, { alt: e.altKey, meta: e.metaKey, shift: e.shiftKey })) { resetTileChanges(); onOpenAtChange(url); }
   else onOpen(url);
 }
 
+/** A row's hover text: the address (and the chip's words), then what a Cmd-click and an Option-click do here. */
+function pageRowTitle(url: string, change: ReturnType<typeof tileChangeFor>, now: number, ways: OpenWays, onOpenAtChange?: (url: string) => void): string {
+  const hints: string[] = [];
+  if (ways.background) hints.push("Cmd- or Ctrl-click opens it in a new tab behind this one");
+  if (ways.beside && !(onOpenAtChange && historyOpensAtChange(change, {}))) hints.push("Option-click opens it beside this tab");
+  const title = historyRowTitle(url, change, now);
+  return hints.length ? `${title}\n${hints.join(". ")}.` : title;
+}
+
 /** A start page tile. With Look again on, a page holding changes not looked at yet wears "2 changes since Tue" in place of its host. */
-function PageTile({ url, title, viewer, onOpen, onOpenAtChange, onOpenBackground }: { url: string; title: string; viewer: TileViewer; onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string): void }) {
+function PageTile({ url, title, viewer, onOpen, onOpenAtChange, onOpenBackground, onOpenBeside }: { url: string; title: string; viewer: TileViewer; onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string): void; onOpenBeside?(url: string): void }) {
   const ch = onOpenAtChange ? tileChangeFor(url, viewer) : undefined;
+  const ways = { background: onOpenBackground, beside: onOpenBeside };
   return (
-    <button type="button" class="qtile start-tile" {...middleOpens(onOpenBackground, url)} onClick={(e) => openPage(url, ch, e, onOpen, onOpenAtChange)} title={historyRowTitle(url, ch, Date.now())}>
+    <button type="button" class="qtile start-tile" {...middleOpens(onOpenBackground, url)} onClick={(e) => openPage(url, ch, e, onOpen, onOpenAtChange, ways)} title={pageRowTitle(url, ch, Date.now(), ways, onOpenAtChange)}>
       <SiteBadge url={url} title={title} />
       <span class="tx"><span class="n">{title || hostOf(url)}</span>{ch ? <Chip class="qtile-changes" size="sm" icon="eye">{historyChipText(ch, Date.now())}</Chip> : <span class="d">{hostOf(url) || url}</span>}</span>
     </button>
@@ -487,8 +515,8 @@ function PageTile({ url, title, viewer, onOpen, onOpenAtChange, onOpenBackground
  * changes not looked at yet in that tab's profile wears the count, and a plain click opens it there at the change (`onOpenAtChange`);
  * Option-click opens it as it is now. A private or Agent tab shows no counts.
  */
-export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, privateTab, viewer, searchDraft, onSearchDraftChange }: {
-  onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string): void; privateTab: boolean; viewer?: ListViewer;
+export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBeside, privateTab, viewer, searchDraft, onSearchDraftChange }: {
+  onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string): void; onOpenBeside?(url: string): void; privateTab: boolean; viewer?: ListViewer;
   searchDraft?: StartSearchDraft; onSearchDraftChange?(patch: Partial<StartSearchDraft>): void;
 }) {
   useEffect(() => { void loadStartersHidden(); void loadStartPick(); }, []);
@@ -548,7 +576,7 @@ export function StartPage({ onOpen, onOpenAtChange, onOpenBackground, privateTab
             <button type="button" class="start-link" aria-label={pick === "recent" ? "See all history" : "See all bookmarks"} onClick={() => onOpen(pick === "recent" ? "mini://history" : "mini://bookmarks")}>See all<Icon name="right" size={12} /></button>
           </div>
           <div class="start-tiles" role={both ? "tabpanel" : undefined}>
-            {tiles.map((t) => <PageTile key={pick === "recent" ? t.url : `bookmark:${t.id}:${t.url}`} url={t.url} title={t.title} viewer={viewer} onOpen={onOpen} onOpenAtChange={onOpenAtChange} onOpenBackground={onOpenBackground} />)}
+            {tiles.map((t) => <PageTile key={pick === "recent" ? t.url : `bookmark:${t.id}:${t.url}`} url={t.url} title={t.title} viewer={viewer} onOpen={onOpen} onOpenAtChange={onOpenAtChange} onOpenBackground={onOpenBackground} onOpenBeside={onOpenBeside} />)}
           </div>
         </section>
       )}
@@ -871,7 +899,7 @@ function OpenAllDialog({ name, total, onOpen, onClose }: { name: string; total: 
  * yet in that tab's profile wears the count, and a plain click opens it at the change in a new tab (`onOpenAtChange`); Option-click
  * opens it as it is now. A private or Agent tab shows no counts.
  */
-export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer }: { onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string, after?: string): Promise<string>; viewer?: ListViewer }) {
+export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpenBeside, viewer }: { onOpen(url: string): void; onOpenAtChange?(url: string): void; onOpenBackground?(url: string, after?: string): Promise<string>; onOpenBeside?(url: string): void; viewer?: ListViewer }) {
   const [selectedFolder, setFolder] = useState("all");
   useEffect(() => { void loadBookmarkOrder(); }, []);
   const order = shownBookmarkOrder.value;
@@ -933,7 +961,18 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
   }, [viewer?.id]);
   useLayoutEffect(() => () => { renameDraft.current = null; }, []);
   const [renamed, setRenamed] = useState<Renamed | null>(null);
+  // The last bookmark removed, kept with its place in the list so Undo puts it back there. It stands until the next change, and
+  // not into another workspace's list.
+  type Removed = { item: Bookmark; index: number; workspace: string | undefined };
+  const [removed, setRemoved] = useState<Removed | null>(null);
+  useEffect(() => mini.on("context", () => setRemoved((r) => (r && r.workspace !== mini.context?.workspace ? null : r))), []);
+  // A bookmark's own menu (right-click or its More button): Open in new tab, Open beside this tab, Copy address.
+  const [rowMenu, setRowMenu] = useState<{ id: string; x: number; y: number; opener: HTMLElement } | null>(null);
+  const closeRowMenu = () => { const opener = rowMenu?.opener; setRowMenu(null); if (opener?.isConnected) opener.focus({ preventScroll: true }); };
+  const openBackground = onOpenBackground && ((url: string) => { void onOpenBackground(url).catch(() => setOpenProblem("Couldn’t open that bookmark in the background.")); });
+  const ways: OpenWays = { background: openBackground, beside: onOpenBeside };
   const b = bookmarks.value;
+  const menuRow = rowMenu ? b.items.find((item) => item.id === rowMenu.id) : undefined;
   const read = bookmarksRead.value;
   const readStatus = read?.workspace === mini.context?.workspace ? read?.kind : undefined;
   const showCounts = !readStatus;
@@ -1058,6 +1097,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
       if (now === undefined) { setRenamed(null); setFolderProblem(`That ${r.kind} is no longer there.`); return; }
       if (now !== r.to) { setFolderProblem(r.kind === "folder" ? "A folder with that name already exists." : "Couldn’t rename the bookmark."); return; }
       setRenamed(undoing ? null : r);
+      if (!undoing) setRemoved(null);
     } catch {
       if (draft) return currentRename(draft) ? "unconfirmed" : undefined;
       setFolderProblem(`Couldn’t rename the ${r.kind}. Check its name before retrying.`);
@@ -1121,9 +1161,31 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
     removalFlights.current.add(id);
     setRemoving(new Set(removalFlights.current));
     setFolderProblem("");
-    try { await mutateBookmarks(state => bm.remove(state, id)); }
+    try {
+      const taken: { item?: Bookmark; index: number } = { index: 0 };
+      const next = await mutateBookmarks(state => {
+        const index = state.items.findIndex(item => item.id === id);
+        taken.item = state.items[index];
+        taken.index = index;
+        return index < 0 ? state : bm.remove(state, id);
+      });
+      if (taken.item && !next.items.some(item => item.id === id)) {
+        setRenamed(null);
+        setRemoved({ item: taken.item, index: taken.index, workspace: mini.context?.workspace });
+      }
+    }
     catch { setFolderProblem("Couldn’t remove the bookmark. Check that it’s still there before retrying."); }
     finally { removalFlights.current.delete(id); setRemoving(new Set(removalFlights.current)); }
+  };
+  const undoRemove = async (r: Removed) => {
+    setFolderProblem("");
+    if (r.workspace !== mini.context?.workspace) { setRemoved(null); return; }
+    try {
+      const next = await mutateBookmarks(state => bm.restore(state, r.item, r.index));
+      setRemoved(null);
+      if (!next.items.some(item => item.id === r.item.id)) setFolderProblem("That page is already in your bookmarks.");
+    }
+    catch { setFolderProblem("Couldn’t bring the bookmark back. Check the list, then try Undo again."); }
   };
   const moveToFolder = async (reviewed: Bookmark, destination: string | null) => {
     const itemIn = (state: typeof b) => state.items.find(item =>
@@ -1191,11 +1253,24 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
             )}
           </div>
           {openProblem && <p role="alert">{openProblem}</p>}
+          {rowMenu && menuRow && (
+            <Popup x={rowMenu.x} y={rowMenu.y} width={ROW_MENU_WIDTH} label="Bookmark actions" onClose={closeRowMenu}>
+              {openBackground && <MenuItem icon="plus" onClick={() => { closeRowMenu(); openBackground(menuRow.url); }}>Open in new tab</MenuItem>}
+              {onOpenBeside && <MenuItem icon="split" onClick={() => { closeRowMenu(); onOpenBeside(menuRow.url); }}>Open beside this tab</MenuItem>}
+              <MenuItem icon="copy" onClick={() => { closeRowMenu(); void copyAddress(menuRow.url); }}>Copy address</MenuItem>
+            </Popup>
+          )}
           {openAllAsk && createPortal(<OpenAllDialog name={openAllAsk.name} total={openAllAsk.urls.length} onOpen={confirmOpenAll} onClose={() => setOpenAllAsk(null)} />, document.body)}
           {renamed && (
             <p role="status" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
               {`Renamed “${renamed.from}” to “${renamed.to}”.`}
               <Button size="sm" kind="ghost" onClick={() => void rename({ ...renamed, from: renamed.to, to: renamed.from }, true)}>Undo</Button>
+            </p>
+          )}
+          {removed && (
+            <p role="status" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
+              {`Removed “${removed.item.title || hostOf(removed.item.url) || removed.item.url}”.`}
+              <Button size="sm" kind="ghost" onClick={() => void undoRemove(removed)}>Undo</Button>
             </p>
           )}
           {!items.length && !readStatus && (words.length
@@ -1207,12 +1282,15 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, viewer
               {renaming?.kind === "bookmark" && renaming.id === x.id
                 ? <>{renameInput(renaming)}{x === retainedDraft && <small class="muted">Rename draft outside these results</small>}</>
                 : (() => { const ch = lookOn ? tileChangeFor(x.url, viewer) : undefined; return (
-                  <button type="button" class="lnk" data-bookmark-id={x.id} onClick={(e) => openPage(x.url, ch, e, onOpen, onOpenAtChange)}
-                    onMouseDown={onOpenBackground ? (e) => { if (e.button === 1) e.preventDefault(); } : undefined}
-                    onAuxClick={onOpenBackground ? (e) => { if (e.button === 1) { e.preventDefault(); void onOpenBackground(x.url).catch(() => setOpenProblem("Couldn’t open that bookmark in the background.")); } } : undefined} title={historyRowTitle(x.url, ch, now)}><span class="ti">{x.title}</span><span class="ho">{hostOf(x.url)}</span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
+                  <button type="button" class="lnk" data-bookmark-id={x.id} onClick={(e) => openPage(x.url, ch, e, onOpen, onOpenAtChange, ways)}
+                    {...middleOpens(openBackground, x.url)}
+                    onContextMenu={(e) => { e.preventDefault(); setRowMenu({ id: x.id, x: e.clientX, y: e.clientY, opener: e.currentTarget }); }}
+                    title={pageRowTitle(x.url, ch, now, ways, onOpenAtChange)}><span class="ti">{x.title}</span><span class="ho">{hostOf(x.url)}</span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, now)}</Chip>}</button>
                 ); })()}
               <span class="row-acts">
               <IconButton icon="edit" label={`Rename bookmark ${x.title}`} size={13} onClick={(e) => startRename(e, "bookmark", x.id, x.title)} />
+              {x !== retainedDraft && <IconButton icon="more" label={`More for ${x.title || hostOf(x.url) || x.url}`} size={13} haspopup="menu" expanded={rowMenu?.id === x.id}
+                onClick={(e) => { const opener = e.currentTarget as HTMLElement; setRowMenu(rowMenu?.id === x.id ? null : { id: x.id, ...anchorBelow(opener, ROW_MENU_WIDTH), opener }); }} />}
               {x !== retainedDraft && b.folders.length > 0 && (
                 <div style={{ width: 130 }}><Select ariaLabel={`Folder for ${x.title || hostOf(x.url) || x.url}`} value={x.folder ?? ""} onChange={(v) => void moveToFolder(x, v || null)} options={folderOptions} /></div>
               )}
