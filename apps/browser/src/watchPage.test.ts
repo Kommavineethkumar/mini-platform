@@ -2,7 +2,7 @@
 // Recipes' public action, and says plainly when it runs.
 import { describe, expect, it, vi } from "vitest";
 import { MiniApiError } from "@mini/sdk";
-import { WATCH_AT, WATCH_RECIPE, WATCH_WHEN, canWatch, watchIdFor, watchRequest, watchUrl } from "./core/watchPage";
+import { WATCH_AT, WATCH_QUERY_NOTE, WATCH_RECIPE, WATCH_SECRET_PARAMS, WATCH_STRIPPED_NOTE, WATCH_WHEN, canWatch, watchIdFor, watchNotes, watchRequest, watchUrl } from "./core/watchPage";
 import { CREATE_ACTION, LIST_ACTION, startWatch } from "./watchPage";
 
 const tab = (url: string, extra: Record<string, unknown> = {}) => ({ id: "t1", url, title: "Prices", private: false, agent: false, ...extra });
@@ -21,6 +21,32 @@ describe("which pages can be watched", () => {
   it("a sign-in name or password written in the address is never handed over", () => {
     expect(watchUrl("https://ada:hunter2@shop.example/prices?x=1#top")).toBe("https://shop.example/prices?x=1#top");
     expect(JSON.stringify(watchRequest(tab("https://ada:hunter2@shop.example/prices")))).not.toMatch(/ada|hunter2/);
+  });
+
+  it("a sign-in key written after the ? is never handed over: the watch would replay it every day", () => {
+    // A password-reset link, a signed download link, a magic sign-in link.
+    expect(watchUrl("https://shop.example/reset?token=abc123&lang=en")).toBe("https://shop.example/reset?lang=en");
+    expect(watchUrl("https://files.example/report.pdf?X-Amz-Signature=deadbeef&X-Amz-Credential=AKIA&X-Amz-Expires=60&page=2")).toBe("https://files.example/report.pdf?X-Amz-Expires=60&page=2");
+    expect(watchUrl("https://app.example/in?ACCESS_TOKEN=zzz&Sig=1&code=4%2F0A")).toBe("https://app.example/in");
+    for (const name of WATCH_SECRET_PARAMS) {
+      expect(watchUrl(`https://shop.example/p?${name}=s3cret&q=shoes`), name).toBe("https://shop.example/p?q=shoes");
+    }
+    const req = watchRequest(tab("https://shop.example/reset?token=abc123&lang=en"));
+    expect(JSON.stringify(req)).not.toContain("abc123");
+    // The id is made from the address that is kept, so the same page with a fresh key is the same watch.
+    expect(req?.inputs.watchId).toBe(watchIdFor("https://shop.example/reset?lang=en"));
+    // An ordinary query is left exactly as it was written.
+    expect(watchUrl("https://shop.example/search?q=red+shoes&page=2")).toBe("https://shop.example/search?q=red+shoes&page=2");
+    expect(watchUrl("https://shop.example/prices")).toBe("https://shop.example/prices");
+  });
+
+  it("the question warns when the address still carries something after the ?, and says when a key was left out", () => {
+    expect(watchNotes("https://shop.example/prices")).toEqual([]);
+    expect(watchNotes("https://shop.example/search?q=shoes")).toEqual([WATCH_QUERY_NOTE]);
+    expect(watchNotes("https://shop.example/reset?token=abc123")).toEqual([WATCH_STRIPPED_NOTE]);
+    expect(watchNotes("https://shop.example/reset?token=abc123&lang=en")).toEqual([WATCH_STRIPPED_NOTE, WATCH_QUERY_NOTE]);
+    expect(watchNotes("mini://history")).toEqual([]);
+    expect(WATCH_QUERY_NOTE).toContain("saved with the watch");
   });
 
   it("the request names the built-in recipe, the page, a stable id for it, and a daily time", () => {

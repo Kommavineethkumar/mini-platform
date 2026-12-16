@@ -3,7 +3,7 @@
 // Recipes to run its own "Watch a web page" recipe every day (watchPage.ts). Nothing is read from the page here.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote } from "@mini/kit";
-import { WATCH_ALREADY, WATCH_STARTED, WATCH_WHAT, WATCH_WHEN, WATCH_WHERE, watchUrl } from "../core/watchPage";
+import { WATCH_ALREADY, WATCH_STARTED, WATCH_WHAT, WATCH_WHEN, WATCH_WHERE, watchNotes, watchUrl } from "../core/watchPage";
 import { displayUrl } from "../core/url";
 import type { Tab } from "../core/types";
 import { quietToast } from "../live";
@@ -46,6 +46,7 @@ export function WatchPageDialog({ tab, onClose, start = startWatch }: {
             <p class="watch-p">{WATCH_WHAT}</p>
             <p class="watch-p" data-testid="watch-when">{WATCH_WHEN}</p>
             <p class="watch-p muted">{WATCH_WHERE}</p>
+            {watchNotes(tab.url).map((note) => <p key={note} class="watch-p" role="note" data-testid="watch-note">{note}</p>)}
           </>}
       <ErrorNote error={error} />
     </Dialog>
