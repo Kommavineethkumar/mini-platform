@@ -24,9 +24,14 @@ export function bootSession(mini: Mini, host: Host, settings: { current: VoiceSe
   });
   void host.refreshAgent();
   void ctl.refreshChoice();
+  // "Keep my last 5 transcripts" off: nothing stays kept, also when it was turned off while Voice was not running.
+  if (!settings.current.keepRecent) void host.forgetRecent();
 
   mini.on("settings", (s: Record<string, unknown>) => {
+    const kept = settings.current.keepRecent;
     settings.current = readSettings(s);
+    // Turned off: what was kept is deleted at once.
+    if (kept && !settings.current.keepRecent) void host.forgetRecent();
     shortcut = { ...shortcut, accelerator: settings.current.shortcut };
     void ctl.refreshChoice();
     provider.refresh();

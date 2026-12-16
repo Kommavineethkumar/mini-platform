@@ -264,13 +264,11 @@ async fn keep_awake_tracks_starting_disabled_and_stopped() {
 #[cfg(unix)]
 #[tokio::test]
 async fn auto_start_runs_after_host_listens_and_stop_keeps_it_stopped() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let bin = dir.path().join("bin/cloudflared-2026.11.0");
     std::fs::create_dir_all(&bin).unwrap();
     let binary = bin.join("cloudflared");
-    std::fs::write(&binary, "#!/bin/sh\nif [ \"$1\" = --version ]; then exit 0; fi\necho '{\"message\":\"https://test.trycloudflare.com\"}' >&2\necho '{\"message\":\"Registered tunnel connection\",\"connIndex\":0}' >&2\nexec /bin/sleep 60\n").unwrap();
-    std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
+    crate::test_exec::write_executable(&binary, "#!/bin/sh\nif [ \"$1\" = --version ]; then exit 0; fi\necho '{\"message\":\"https://test.trycloudflare.com\"}' >&2\necho '{\"message\":\"Registered tunnel connection\",\"connIndex\":0}' >&2\nexec /bin/sleep 60\n");
     let host = crate::HostBuilder::new(dir.path())
         .memory_keystore()
         .port(0)

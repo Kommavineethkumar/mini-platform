@@ -18,6 +18,7 @@ pub(super) fn routes() -> Router<PortalState> {
         .route("/projects/{p}/review-sources", post(connect))
         .route("/review-sources/{id}", delete(disconnect))
         .route("/projects/{p}/review-links", get(list).post(link))
+        .route("/review-links/{id}", delete(unlink))
         .route("/review-links/{id}/refresh", post(refresh))
         .route("/review-hooks/{source}", post(hook).layer(DefaultBodyLimit::max(256 * 1024)))
 }
@@ -57,6 +58,12 @@ async fn link(State(s): State<PortalState>, Auth(c): Auth, Path(p): Path<String>
     let user = c.user.clone();
     let done: Committed = s.store.write(move |tx| svc::link_commit(tx, &user, &p, &b, fetched, now_ms())).await?;
     Ok(Json(done.into_result()?))
+}
+
+/// Never reads the provider: removing the link is Mini's own change.
+async fn unlink(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {
+    let user = c.user.clone();
+    Ok(Json(s.store.write(move |tx| svc::unlink(tx, &user, &id)).await?))
 }
 
 async fn refresh(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {

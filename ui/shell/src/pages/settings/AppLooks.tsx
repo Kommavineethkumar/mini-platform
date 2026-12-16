@@ -18,7 +18,7 @@ export function AppLooksSettings() {
   const entries = Object.entries(appLooks.value);
   const installed = apps.value;
   return (
-    <SettingGroup title="Per-app looks">
+    <SettingGroup>
       <Setting id="app-looks" title="Per-app looks"
         sub={entries.length ? `${entries.length} ${entries.length === 1 ? "app keeps" : "apps keep"} their own look.` : "No app has its own look."}
         help={`Give one app its own accent colour or contrast: focus the app, open the Look panel (${formatShortcut("Mod+Shift+L")}) and use "This app". Mini's own sidebar, top bar and settings keep the global look, and websites in the Browser are not changed.`}

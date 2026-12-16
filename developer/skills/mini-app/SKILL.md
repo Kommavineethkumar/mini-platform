@@ -22,7 +22,7 @@ Use this to build for Mini with the `mini` command. Mini's own scaffold, check a
    - `pack`: data only, such as a theme (`--pack-type theme`), a language or skills. No code.
    - `extension`: it changes web pages in the browser.
 2. Scaffold: `mini app new <name> --kind <kind>`. Add `--surfaces widget,status` only when the person wants a widget or a status item. For a small background job with no screen, `--kind service --script` writes one plain `worker.js` and needs no build: `mini app check` and `mini app pack` run on the folder as it is.
-3. Edit the files it wrote. The manifest is `manifest.json`; the code is under `src/`.
+3. Edit the files it wrote. The manifest is `manifest.json`; the code is under `src/`. The icon is `icon.svg`, with optional layers in `iconLayers`; draw it as `developer/app-icons.md` says and check it with the build command that page gives.
 4. Check, and read the messages: `mini app check <folder> --json`. The errors are plain sentences; fix what they say and run it again until `ok` is true. Warnings are worth reading too.
 5. Build (a `--script` service has no build; skip to 6 with the folder itself). In the checkout, run `pnpm install` once, then `pnpm --filter @mini-app/<name> build`.
 6. Check the build: `mini app check <folder>/dist --json`.

@@ -121,7 +121,7 @@ it("publishes nothing until the board is pinned, then the board as a place", asy
   expect(await pinned()).toBe("true");
   expect(kept()?.pins).toMatchObject([{ key: SCOPE.key, spot: { zoom: 1.25, sel: [RIGHT], anchor: { id: RIGHT, x: 400, y: 100 } } }]);
   const rows = lastRows();
-  expect(rows).toEqual([{ id: SCOPE.key, kind: "item", title: "My space", subtitle: "Canvas on this device", lastActiveAt: expect.any(Number), actions: [
+  expect(rows).toEqual([{ id: SCOPE.key, kind: "item", title: "My space", subtitle: "Board on this device", lastActiveAt: expect.any(Number), actions: [
     { id: "place", label: "Back to where you were" }, { id: "unpin", label: "Unpin" }, { id: "spot", label: "Remember this spot" },
   ] }]);
   expect(JSON.stringify(rows)).not.toContain(RIGHT); // the spot stays in Canvas
@@ -403,7 +403,7 @@ it("fits the board and says so when what the spot was on is gone, and offers to 
   // The rectangle the spot was on is deleted.
   await act(async () => { canvas().dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true })); });
   await tick(700); // the open pinned board is published again once its spot is gone
-  expect(lastRows()[0]).toMatchObject({ subtitle: "Your spot here moved · Canvas on this device" });
+  expect(lastRows()[0]).toMatchObject({ subtitle: "Your spot here moved · Board on this device" });
   expect(lastRows()[0]?.actions.map((a) => a.id)).toEqual(["unpin", "spot", "forgetSpot"]);
   expect(await command("action", { id: SCOPE.key, action: "place" })).toEqual({ done: true, found: "moved" });
   expect(toasts()).toContain("Your spot here moved, so the board opens to fit everything.");

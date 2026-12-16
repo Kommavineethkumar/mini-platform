@@ -1,5 +1,6 @@
 // The editor's quieter menus. `EditorMore`: the one "More" button at the end of the note toolbar, holding what used to be a
-// row of buttons (change kind, copy, Also on…, share as a brief, the Team board, delete). `StartFromMenu`: the empty editor's
+// row of buttons (change kind, copy, Also on…, share as a brief, the Team board, delete), and the note as a file: export as
+// Markdown or as a web page, import Markdown files (NoteFiles.tsx). `StartFromMenu`: the empty editor's
 // "Start from a template…", holding the starters that used to be a row of buttons. Both are kit menus (Popover + MenuItem).
 import { mini } from "@mini/sdk";
 import { Button, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
@@ -9,6 +10,7 @@ import { KIND_ICON } from "../kinds";
 import type { Surface } from "../labs/useSurface";
 import { RUN_STARTERS } from "../runs/starters";
 import { KindPicker } from "./KindMenu";
+import type { NoteFiles } from "./NoteFiles";
 import type { Sel } from "./types";
 
 /** Starters offered by the empty editor: each opens a new note already holding the template (saved like any typing). */
@@ -27,10 +29,12 @@ export function focusMore() {
 
 type At = { x: number; y: number };
 
-export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, onShareBrief, onDelete, changeKind }: {
+export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, onShareBrief, onDelete, changeKind }: {
   sel: Sel; current: NoteView | undefined; draft: string; readOnly: boolean; team: boolean; personalCopy: boolean; deleting: string | null;
   /** Offer "Open Team board": someone is signed in, or the note has open items to take there. */
   board: boolean;
+  /** The note as a file, and files as notes. `files.pick` is absent where importing does not apply. */
+  files: Pick<NoteFiles, "exportAs" | "pick">;
   surface: Surface; copy: () => Promise<boolean>; onShareBrief: () => void; onDelete: () => void; changeKind: (kind: NoteKind) => Promise<void>;
 }) {
   const [at, setAt] = useState<At | null>(null);
@@ -62,6 +66,9 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
         <Popover x={at.x} y={at.y} width={MORE_WIDTH} label="More" onClose={close}>
           {canKind && <MenuItem icon={KIND_ICON.note} disabled={deleting !== null} onClick={() => { close(); setFollow("kind"); }}>Change kind…</MenuItem>}
           <MenuItem icon="copy" disabled={!draft} onClick={() => { close(); void copy().then((ok) => { if (ok) void mini.ui.toast("Copied"); }); }}>Copy as Markdown</MenuItem>
+          <MenuItem icon="download" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("markdown"); }}>Export as Markdown</MenuItem>
+          <MenuItem icon="globe" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("html"); }}>Export as web page</MenuItem>
+          {files.pick && <MenuItem icon="upload" onClick={() => { close(); files.pick?.(); }}>Import Markdown files…</MenuItem>}
           {canAlso && <MenuItem icon="link" disabled={!current} onClick={() => { close(); setFollow("also"); setAlsoMenu({ x: at.x, y: at.y }); }}>Also on…</MenuItem>}
           {canShare && <MenuItem icon="note" disabled={!draft.trim()} onClick={() => { close(); onShareBrief(); }}>Share as project brief…</MenuItem>}
           {board && <MenuItem icon="kanban" onClick={() => { close(); void mini.ui.openView({ app: "dev.mini.teamboard", view: "main" }); }}>Open Team board</MenuItem>}
@@ -76,8 +83,12 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   );
 }
 
-/** The empty editor's second way in: a menu of starters. "New recipe" / "New notebook" are offered only with `startKind`. */
-export function StartFromMenu({ startFrom, startKind }: { startFrom: (text: string) => Promise<void>; startKind?: (kind: NoteKind, text: string) => Promise<void> }) {
+/**
+ * The empty editor's second way in: a menu of starters. "New recipe" / "New notebook" are offered only with `startKind`,
+ * and "Import Markdown files…" only with `onImport`: an empty library is when a person brings their notes in, and no note
+ * is open then to carry a More menu.
+ */
+export function StartFromMenu({ startFrom, startKind, onImport }: { startFrom: (text: string) => Promise<void>; startKind?: (kind: NoteKind, text: string) => Promise<void>; onImport?: () => void }) {
   const [at, setAt] = useState<At | null>(null);
   const close = () => setAt(null);
   return (
@@ -89,6 +100,8 @@ export function StartFromMenu({ startFrom, startKind }: { startFrom: (text: stri
           {STARTERS.map((t) => <MenuItem key={t.label} icon={t.icon} onClick={() => { close(); void startFrom(t.text); }}>{t.label}</MenuItem>)}
           {startKind && <MenuSep />}
           {startKind && RUN_STARTERS.map((t) => <MenuItem key={t.label} icon={t.icon} onClick={() => { close(); void startKind(t.kind, t.text); }}>{t.label}</MenuItem>)}
+          {onImport && <MenuSep />}
+          {onImport && <MenuItem icon="upload" onClick={() => { close(); onImport(); }}>Import Markdown files…</MenuItem>}
         </Popover>
       )}
     </>

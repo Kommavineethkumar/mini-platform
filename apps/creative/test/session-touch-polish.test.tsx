@@ -82,7 +82,7 @@ describe("styles: glide, touch targets, press and reduced motion", () => {
     expect(css).toContain(".creative-app .lane-switch.measured > button.on { background: transparent; box-shadow: none; }");
     expect(block("@media (forced-colors: active) { .creative-app .lane-switch")).toContain(".creative-app .lane-thumb { display: none; }");
     // The lane that comes in still slides a short way with opacity and transform.
-    expect(css).toContain("@keyframes creative-lane-in { from { opacity: 0; transform: translateX(");
+    expect(css).toContain("@keyframes creative-lane-in { from { opacity: .6; transform: translateX(");
   });
 
   it("gives every card action, the lane tabs and the send button 44 px on touch only", () => {
@@ -119,5 +119,15 @@ describe("styles: glide, touch targets, press and reduced motion", () => {
       expect(media, sel).toContain(`.creative-app ${sel}`);
       expect(root, sel).toContain(`:root[data-motion="reduced"] .creative-app ${sel}`);
     }
+  });
+});
+
+describe("batch 42: switching lanes never shows a blank lane", () => {
+  it("starts the entering lane mostly there, and its cards do not replay their own arrival from nothing meanwhile", () => {
+    expect(css).toMatch(/@keyframes creative-lane-in \{ from \{ opacity: \.6; transform: translateX\(calc\(32px \* var\(--lane-from, 1\)\)\); \}/);
+    expect(css).toContain(".creative-app .lanes.one[data-enter] > .lane:not([hidden]) .card:not(.back) { animation-duration: 0s; }");
+    // Reduced motion: the lane does not slide at all, under both switches.
+    expect(block("@media (prefers-reduced-motion: reduce) { .creative-app .lanes.one[data-enter]")).toContain("animation: none;");
+    expect(css).toContain(':root[data-motion="reduced"] .creative-app .lanes.one[data-enter] > .lane:not([hidden]) { animation: none; }');
   });
 });

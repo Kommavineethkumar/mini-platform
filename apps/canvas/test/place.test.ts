@@ -117,8 +117,8 @@ describe("the sidebar row", () => {
     p = withPin(p, { key: "p:ws_1", title: "Launch", kind: "personal" }, null, 6);
     const rows = sidebarEntries(p, (b) => (b.key === BOARD.key ? "moved" : placeStateOf(b.spot, null)));
     expect(rows).toEqual([
-      { id: "p:ws_1", kind: "item", title: "Launch", subtitle: "Canvas on this device", lastActiveAt: 6, actions: placeActions(null) },
-      { id: BOARD.key, kind: "item", title: "Launch", subtitle: "Your spot here moved · Shared canvas", lastActiveAt: 5, actions: placeActions("moved") },
+      { id: "p:ws_1", kind: "item", title: "Launch", subtitle: "Board on this device", lastActiveAt: 6, actions: placeActions(null) },
+      { id: BOARD.key, kind: "item", title: "Launch", subtitle: "Your spot here moved · Shared board", lastActiveAt: 5, actions: placeActions("moved") },
     ]);
     expect(JSON.stringify(rows)).not.toContain("a:9");
   });

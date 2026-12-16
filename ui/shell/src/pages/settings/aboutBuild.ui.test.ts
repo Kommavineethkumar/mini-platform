@@ -62,10 +62,10 @@ it("says when the clipboard refused, and hides the Engine row when the host list
   expect(root.querySelector('[role="status"]')?.textContent).toBe("Mini could not copy to the clipboard.");
 });
 
-it("the Updates row says updates are manual and links the release page it already has", () => {
+it("the Updates row says how updates install and links the release page it already has", () => {
   act(() => render(h(ManualUpdates, { repo: "mini/mini", available: null }), root));
   const a = must(row("app-update-manual")?.querySelector("a"));
-  expect(row("app-update-manual")?.textContent).toContain("Updates are manual today");
+  expect(row("app-update-manual")?.textContent).toContain("Mini never downloads or installs an update by itself");
   expect(a.textContent).toBe("Open release page");
   expect(a.getAttribute("href")).toBe("https://github.com/mini/mini/releases");
   expect(a.getAttribute("rel")).toContain("noopener");

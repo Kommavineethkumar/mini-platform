@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Recipes</title>
+<g>
+<rect x="13" y="34" width="38" height="24" rx="6" fill="#9A1D43"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="recipes-body-2" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#FF97AB"/>
+    <stop offset="0.53" stop-color="#FC78A0"/>
+    <stop offset="1" stop-color="#EC225F"/>
+  </linearGradient>
+</defs>
+<rect x="12" y="24" width="40" height="21" rx="4" fill="url(#recipes-body-2)"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="recipes-detail-3" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#FF97AB"/>
+    <stop offset="0.53" stop-color="#FC78A0"/>
+    <stop offset="1" stop-color="#EC225F"/>
+  </linearGradient>
+</defs>
+<circle cx="17" cy="28" r="14" fill="url(#recipes-detail-3)"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="recipes-detail-4" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#FF97AB"/>
+    <stop offset="0.53" stop-color="#FC78A0"/>
+    <stop offset="1" stop-color="#EC225F"/>
+  </linearGradient>
+</defs>
+<circle cx="47" cy="28" r="14" fill="url(#recipes-detail-4)"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="recipes-detail-5" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#FF97AB"/>
+    <stop offset="0.53" stop-color="#FC78A0"/>
+    <stop offset="1" stop-color="#EC225F"/>
+  </linearGradient>
+</defs>
+<circle cx="32" cy="19" r="16" fill="url(#recipes-detail-5)"/>
+</g>
+</svg>

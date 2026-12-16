@@ -22,6 +22,12 @@ OUT=/tmp/browser-protocol.json pnpm --filter @mini/sdk exec node ../../tools/per
 OUT=/tmp/browser-ui.json pnpm --filter @mini/sdk exec node ../../tools/performance/browser-frame-ui.mjs
 ```
 
+App open times (first open and second instance of five apps, with p95 budgets; `BUDGET_SCALE=2` on a slower machine):
+
+```sh
+OUT=/tmp/mini-frame-opens.json pnpm --filter @mini/sdk exec node ../../tools/performance/frame-opens.mjs
+```
+
 The protocol probe uses two app-view tokens and real event sockets. The UI probe
 opens two actual Browser views through the shell. Both stream local animated
 pages, stop a viewer, overflow the frame ring, resume it, and require replay and

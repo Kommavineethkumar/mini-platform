@@ -21,7 +21,7 @@ export type { Git } from "./git";
 export { makeGit } from "./git";
 export { makeCondense, CONDENSE_CACHE, type MiniCondense } from "./condense";
 export { connectPty } from "./pty";
-export type { Webview, WebviewCreateOptions, WebviewEvent, WebviewInfo, FindResult, Bounds, FrameRect } from "./webview";
+export type { Webview, WebviewCreateOptions, WebviewCreated, WebviewEvent, WebviewInfo, FindResult, Bounds, FrameRect } from "./webview";
 export type { MiniUi, ContextMenuItem, OpenViewOptions } from "./ui";
 export type { OccludeUi, OverlayReport } from "./occlude";
 export type { SeamLiftHow, SeamUi, SeamWatchOpts } from "./seam";

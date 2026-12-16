@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Builder, layer 1</title>
+<defs>
+  <linearGradient id="builder-body-1" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#AD91FF"/>
+    <stop offset="0.53" stop-color="#9E78FC"/>
+    <stop offset="1" stop-color="#5C22EC"/>
+  </linearGradient>
+</defs>
+<rect x="5" y="7" width="25" height="24" rx="6" fill="url(#builder-body-1)"/>
+</svg>

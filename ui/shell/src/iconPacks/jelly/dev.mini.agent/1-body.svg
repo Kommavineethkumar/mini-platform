@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Agent, layer 1</title>
+<defs>
+  <linearGradient id="agent-body-1" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#FC9E3D"/>
+    <stop offset="0.53" stop-color="#FC9E3D"/>
+    <stop offset="1" stop-color="#EC8022"/>
+  </linearGradient>
+</defs>
+<path d="M26 8Q32 -4 38 8Q42 22 56 26Q68 32 56 38Q42 42 38 56Q32 68 26 56Q22 42 8 38Q-4 32 8 26Q22 22 26 8" fill="url(#agent-body-1)"/>
+</svg>

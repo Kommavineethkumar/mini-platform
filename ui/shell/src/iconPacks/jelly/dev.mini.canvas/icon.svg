@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Canvas</title>
+<g>
+<defs>
+  <linearGradient id="canvas-body-1" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#FF62BB"/>
+    <stop offset="0.53" stop-color="#FC78C3"/>
+    <stop offset="1" stop-color="#EC2295"/>
+  </linearGradient>
+</defs>
+<path d="M24 5Q28 -1 32 5L54 42H4Z" fill="url(#canvas-body-1)"/>
+</g>
+<g>
+<rect x="4" y="31" width="28" height="28" rx="7" fill="#9A1D64"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="canvas-body-3" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#FF62BB"/>
+    <stop offset="0.53" stop-color="#FC78C3"/>
+    <stop offset="1" stop-color="#EC2295"/>
+  </linearGradient>
+</defs>
+<circle cx="44" cy="43" r="17" fill="url(#canvas-body-3)"/>
+</g>
+</svg>

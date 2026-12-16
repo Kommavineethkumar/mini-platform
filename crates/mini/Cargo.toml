@@ -36,6 +36,8 @@ sha2 = { workspace = true }
 hex = { workspace = true }
 base64 = { workspace = true }
 include_dir = { workspace = true }
+# `mini app sign` (src/appsign.rs): the Ed25519 signature `mini-trust` verifies.
+ed25519-dalek = { workspace = true }
 # Size only (docs/research/browser-perf-2026-12-05/impl-binary-size.md): nothing installs a `log` logger (Mini logs through
 # `tracing`, and tracing-subscriber's `tracing-log` bridge is off), so every `log::` record from rustls, ureq, tungstenite,
 # wry, tao and friends is already dropped at runtime. This feature drops those call sites at compile time in release builds.
@@ -48,9 +50,9 @@ libc = "0.2"
 [dev-dependencies]
 mini-caps = { workspace = true }
 tempfile = { workspace = true }
-# tests/private_catalog.rs signs a throwaway bundle with a key made from fixed bytes.
-ed25519-dalek = { workspace = true }
 semver = { workspace = true }
+# tests/app_release.rs checks what `mini app sign` writes with the verifier itself.
+mini-trust = { path = "../mini-trust" }
 
 # Windows resources (icon, version information, manifest). A plain build-dependency, gated on the *target* inside
 # build.rs: `[target.'cfg(windows)'.build-dependencies]` follows the host and would break a cross build from Linux.

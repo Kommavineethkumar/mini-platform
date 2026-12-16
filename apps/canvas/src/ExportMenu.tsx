@@ -3,7 +3,7 @@
 // shapes as a Mermaid flowchart on the clipboard).
 // It reads the board when an item is chosen and never changes it, so it is there for someone who can only look, too.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { IconButton, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
 import type { CanvasRoom } from "./collab";
 import { copyPng, downloadPng, downloadSvg, type ExportResult } from "./exportImage";
 import { exportName, type ExportScope } from "./exportScope";
@@ -44,11 +44,23 @@ export function frameInFocus(doc: Doc, selection: readonly ShapeId[]): ShapeId |
   return parent && parent !== "root" && doc.get(parent)?.kind === "frame" ? parent : null;
 }
 
-const SAID: Record<"png" | "svg" | "copy", Record<ExportResult, string>> = {
-  png: { ok: "PNG downloaded.", empty: "Nothing there to export.", failed: "Could not make the PNG here." },
-  svg: { ok: "SVG downloaded.", empty: "Nothing there to export.", failed: "Could not make the SVG here." },
-  copy: { ok: "Copied as PNG.", empty: "Nothing there to copy.", failed: "Could not copy the picture here. Download the PNG instead." },
-};
+type Format = "png" | "svg" | "copy";
+
+/** How long the "Saved as …" notice stays before it leaves by itself (the same as the note after a delete). */
+export const EXPORT_NOTICE_MS = 5000;
+
+/** What the Canvas says after an export: `name` is the file a download was offered under. */
+export function exportSaid(what: Format, result: ExportResult, name = ""): string {
+  if (result === "empty") return what === "copy" ? "Nothing to copy. Choose what to copy and try again." : "Nothing to export. Choose what to export and try again.";
+  if (what === "copy") return result === "ok" ? "Copied as PNG." : "Could not copy the picture here. Download the PNG instead.";
+  return result === "ok" ? `Saved as ${name}` : "Could not export. Try again.";
+}
+
+const ACTIONS: readonly [Format, string, string][] = [["png", "download", "Download PNG"], ["svg", "download", "Download SVG"], ["copy", "copy", "Copy as PNG"]];
+// The menu is drawn outside the app's stylesheet, so the busy row is laid out here with tokens. The row keeps its height
+// and the menu its fixed width, so nothing moves while it works; the kit's spinner stands still under reduced motion.
+const BUSY_STYLE = { display: "inline-flex", alignItems: "center", gap: "var(--sp-1)", color: "var(--muted)" };
+const SPIN_STYLE = { display: "inline-flex" };
 
 export function ExportMenu(props: ExportMenuProps) {
   return <BoardExportMenu key={props.boardKey ?? ""} {...props} />;
@@ -66,9 +78,12 @@ function BoardExportMenu({ room, doc, selection, palette, say, onCopyMermaid }: 
       generation.current++;
       openReview.current = undefined;
       setAt(null);
+      setBusy(null);
     });
     return () => { generation.current++; stop?.(); };
   }, [room]);
+  // The export under way: its row says so and every export row waits, so one press makes one file. The menu closes when it is done.
+  const [busy, setBusy] = useState<{ what: Format; id: symbol } | null>(null);
   const [picked, showPicked] = useState<ReviewedScope>({ kind: "board", frame: null, ids: [] });
   const latestPick = useRef(picked);
   const setPicked = (kind: ScopeKind, frame: ShapeId | null = null, ids: readonly ShapeId[] = []) => {
@@ -92,6 +107,7 @@ function BoardExportMenu({ room, doc, selection, palette, say, onCopyMermaid }: 
   // there to pick instead; with neither scope, the whole board is implied and the scope rows are not shown.
   const offer = { selection: can.selection || kind === "selection", frame: can.frame || kind === "frame" };
   const offerScopes = offer.selection || offer.frame;
+  const working = busy && at && busy.id === at.id ? busy.what : null;
 
   const close = (id: symbol | undefined): boolean => {
     if (!id || openReview.current !== id) return false;
@@ -121,29 +137,39 @@ function BoardExportMenu({ room, doc, selection, palette, say, onCopyMermaid }: 
     return d.size ? { kind: "board" } : null;
   };
 
-  const run = (what: "png" | "svg" | "copy") => {
-    if (!close(at?.id)) return;
+  const run = (what: Format) => {
+    const id = at?.id;
+    if (!id || openReview.current !== id || busy?.id === id) return;
     const announcement = ++latestAnnouncement.current;
     const d = doc(), pal = palette();
-    if (!pal) { say(SAID[what].failed, false); return; }
+    if (!pal) { close(id); say(exportSaid(what, "failed"), false); return; }
     const scope = scopeNow(d);
-    if (!scope) { say(SAID[what].empty, false); return; }
+    if (!scope) { close(id); say(exportSaid(what, "empty"), false); return; }
     const named = scope.kind === "frame" ? textOf(d.get(scope.id)) || FRAME_LABEL.fallback : scope.kind;
+    const name = what === "copy" ? "" : exportName(named, what);
     const opts = { palette: pal, background: !latestBackground.current };
     const reviewed = generation.current;
     const current = () => present.current && reviewed === generation.current;
-    const done = what === "png" ? downloadPng(d, scope, opts, exportName(named, "png"), current)
-      : what === "svg" ? downloadSvg(d, scope, opts, exportName(named, "svg")) : copyPng(d, scope, opts, current);
-    // The earlier export may finish normally; only its announcement is superseded.
-    void Promise.resolve(done).then((result) => {
-      if (announcement === latestAnnouncement.current && current()) say(SAID[what][result], result === "ok");
+    const finish = (result: ExportResult) => {
+      // The earlier export may finish normally; only its announcement is superseded.
+      if (announcement === latestAnnouncement.current && current()) say(exportSaid(what, result, name), result === "ok");
+    };
+    const done = what === "png" ? downloadPng(d, scope, opts, name, current)
+      : what === "svg" ? downloadSvg(d, scope, opts, name) : copyPng(d, scope, opts, current);
+    // An SVG is written at once: there is nothing to wait for, so the menu simply closes.
+    if (typeof done === "string") { close(id); finish(done); return; }
+    setBusy({ what, id });
+    void done.then((result) => {
+      if (present.current) setBusy(b => (b?.id === id ? null : b));
+      close(id);
+      finish(result);
     });
   };
 
   const copyMermaid = () => {
-    if (!close(at?.id)) return;
+    if (!at || busy?.id === at.id || !close(at.id)) return;
     const scope = scopeNow(doc());
-    if (!scope) { say(SAID.copy.empty, false); return; }
+    if (!scope) { say(exportSaid("copy", "empty"), false); return; }
     onCopyMermaid?.(scope.kind === "frame" ? [scope.id] : scope.kind === "selection" ? scope.ids : []);
   };
 
@@ -166,10 +192,12 @@ function BoardExportMenu({ room, doc, selection, palette, say, onCopyMermaid }: 
             setTransparent(latestBackground.current);
           }}>Transparent background</MenuItem>
           <MenuSep />
-          <MenuItem icon="download" disabled={!canExport} onClick={() => run("png")}>Download PNG</MenuItem>
-          <MenuItem icon="download" disabled={!canExport} onClick={() => run("svg")}>Download SVG</MenuItem>
-          <MenuItem icon="copy" disabled={!canExport} onClick={() => run("copy")}>Copy as PNG</MenuItem>
-          {onCopyMermaid && <MenuItem icon="copy" disabled={!canExport} onClick={copyMermaid}>Copy as Mermaid</MenuItem>}
+          {ACTIONS.map(([what, icon, label]) => (
+            <MenuItem key={what} icon={working === what ? undefined : icon} disabled={!canExport || working !== null} onClick={() => run(what)}>
+              {working === what ? <span class="export-busy" style={BUSY_STYLE}><span aria-hidden="true" style={SPIN_STYLE}><Spinner size={12} color="var(--muted)" /></span>Exporting…</span> : label}
+            </MenuItem>
+          ))}
+          {onCopyMermaid && <MenuItem icon="copy" disabled={!canExport || working !== null} onClick={copyMermaid}>Copy as Mermaid</MenuItem>}
         </Popover>
       )}
     </>

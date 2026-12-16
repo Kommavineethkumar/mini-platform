@@ -107,6 +107,7 @@ const tell = () => { for (const f of listeners) f(); };
  */
 export function growTo(id: ShapeId, base: number, to: number, text: string, t: number, instant: boolean): void {
   const same = live?.id === id;
+  keepWordsStill(id);
   if (live && same && live.to === to) { live.text = text; return; }
   const from = instant ? to : same ? (shownHeight(id, t)?.h ?? base) : base;
   live = { id, from, to, since: t, text };
@@ -138,7 +139,15 @@ export function onGrow(f: () => void): () => void {
 export function setEditorField(el: HTMLTextAreaElement | null): void { field = el; }
 /** Size the editor for `id` to `px` tall on screen, keeping its height in step with the box drawn under it. */
 export function sizeEditor(id: ShapeId, px: number): void {
-  if (field?.isConnected && field.dataset.shape === id) field.style.height = `${px}px`;
+  if (field?.isConnected && field.dataset.shape === id) { field.style.height = `${px}px`; keepWordsStill(id); }
+}
+/**
+ * A line typed past the bottom of a box that is still easing taller would scroll the field to keep the caret in view,
+ * lifting every line above it for a frame or two before the box catches up. The box always grows to hold every line, so
+ * the field never needs to scroll: keep it at the top and let the box bring the new line into view.
+ */
+function keepWordsStill(id: ShapeId): void {
+  if (field?.isConnected && field.dataset.shape === id && field.scrollTop !== 0) field.scrollTop = 0;
 }
 
 // Where a double-click opened the editor, so the caret goes there rather than at the end.

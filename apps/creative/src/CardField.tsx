@@ -40,6 +40,8 @@ export function CardField(props: {
   const [id] = useState(() => `card-field-${++seq}`);
   const [focused, setFocused] = useState(false);
   const shown = useRef<number | null>(null);
+  // The height of the empty field, and the type it was measured in.
+  const empty = useRef<{ type: string; height: number } | null>(null);
 
   // Fit the height to the text. The new height is measured at "auto", then the field steps back to the height it had
   // so the change can ease (CSS turns the easing off under reduced motion).
@@ -50,6 +52,10 @@ export function CardField(props: {
     const line = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.4 || 20;
     const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
     const max = line * FIELD_LINES + pad;
+    // A card sent from one line leaves the field empty at the height it already has: nothing to measure or change, so
+    // the new card is laid out once, not again for the field (a slow phone feels each extra layout).
+    const type = `${cs.lineHeight}|${cs.fontSize}|${cs.paddingTop}|${cs.paddingBottom}|${cs.borderTopWidth}|${cs.borderBottomWidth}|${cs.boxSizing}`;
+    if (props.value === "" && empty.current?.type === type && shown.current === empty.current.height) return;
     const before = el.style.height;
     el.style.height = "auto";
     const want = el.scrollHeight;
@@ -63,6 +69,7 @@ export function CardField(props: {
     }
     el.style.height = `${next}px`;
     shown.current = next;
+    if (props.value === "") empty.current = { type, height: next };
   }, [props.value]);
 
   // On a phone or tablet the on-screen keyboard opens over the lower part of the page, where the add field sits: once
@@ -76,7 +83,9 @@ export function CardField(props: {
     settle.current = setTimeout(() => {
       settle.current = null;
       const el = ref.current;
-      if (el && document.activeElement === el) el.scrollIntoView?.({ block: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
+      // The whole form comes into sight where there is one (a card's edit form keeps its Save and Cancel in view); its
+      // scroll-margin-bottom keeps it above the keyboard (styles.css).
+      if (el && document.activeElement === el) (el.closest("form") ?? el).scrollIntoView?.({ block: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
     }, KEYBOARD_SETTLE);
   };
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  boardOf, itemProblem, KINDS, laneOf, LANES, LIMITS, listSessions, newSessionId, oneLine, parseParams, removalOf, roomOf, sameSession,
+  boardOf, dateText, itemProblem, keepViews, KINDS, laneOf, LANES, LIMITS, listSessions, newSessionId, oneLine, parseParams, removalOf, roomOf, sameSession,
   SESSION_ID, sessionProblem, STARTERS, timeLeft, voteId, type Card, type Entry, type Item, type SessionInfo, type Vote,
 } from "../src/model";
 import { requireFixture } from "./requireFixture";
@@ -140,6 +140,51 @@ describe("boardOf", () => {
   it("skips entries that are not ours", () => {
     const b = boardOf([card("a"), { id: "x", value: { t: "card", text: "", lane: "ideas", by: rico, at: T0 } }, { id: "y", value: 4 as unknown as Item }], "brainstorm", "u1");
     expect(b.cards).toBe(1);
+  });
+});
+
+describe("keepViews", () => {
+  const base = () => [card("a", { at: T0 + 1 }), card("b", { at: T0 + 2 }), card("c", { lane: "decided" })];
+  it("keeps every card and lane a change did not touch, so only what changed is drawn again", () => {
+    const before = keepViews(null, boardOf(base(), "brainstorm", "u1"));
+    const after = keepViews(before, boardOf([...base(), vote("b", nova)], "brainstorm", "u1"));
+    expect(after).not.toBe(before);
+    expect(after.lanes[0]!.cards[0]).toBe(before.lanes[0]!.cards[0]);
+    expect(after.lanes[0]!.cards[1]).not.toBe(before.lanes[0]!.cards[1]);
+    expect(after.lanes[0]!.cards[1]).toMatchObject({ id: "b", votes: 1 });
+    expect(after.lanes[1]).toBe(before.lanes[1]);
+    expect(after.lanes[2]).toBe(before.lanes[2]);
+    expect(after.votes).toBe(1);
+  });
+
+  it("returns the same board when nothing in it changed", () => {
+    const before = keepViews(null, boardOf(base(), "brainstorm", "u1"));
+    expect(keepViews(before, boardOf(base(), "brainstorm", "u1"))).toBe(before);
+  });
+
+  it("sees a card value changed in place as changed", () => {
+    const entries = base();
+    const before = keepViews(null, boardOf(entries, "brainstorm", "u1"));
+    (entries[0]!.value as Card).text = "Rewritten";
+    const after = keepViews(before, boardOf([...entries], "brainstorm", "u1"));
+    expect(after.lanes[0]!.cards[0]!.card.text).toBe("Rewritten");
+    expect(after.lanes[0]!.cards[0]).not.toBe(before.lanes[0]!.cards[0]);
+  });
+
+  it("lays the cards out again for another kind of session", () => {
+    const before = keepViews(null, boardOf(base(), "brainstorm", "u1"));
+    const after = keepViews(before, boardOf(base(), "review", "u1"));
+    expect(after.lanes[0]!.lane).toBe(LANES.review[0]);
+    expect(after.lanes[0]).not.toBe(before.lanes[0]);
+  });
+});
+
+describe("dateText", () => {
+  it("writes a date as toLocaleString does", () => {
+    const o: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
+    expect(dateText(T0, o, "en-US")).toBe(new Date(T0).toLocaleDateString("en-US", o));
+    expect(dateText(T0, o, "en-US")).toBe(dateText(T0, o, "en-US"));
+    expect(dateText(Number.NaN, o, "en-US")).toBe(new Date(Number.NaN).toLocaleString("en-US", o));
   });
 });
 

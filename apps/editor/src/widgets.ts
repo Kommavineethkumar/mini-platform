@@ -1,7 +1,9 @@
 // The Editor's widget (CONTRACT § 3.7): the workspace folder and what changed in it lately. Pure shaping plus a bounded walk
 // over a `list` function, so the worker only supplies host.fs and the tests supply a fake folder. No DOM, no ctx.
-// (Recent files the person opened live only in the view's own state; this is what is on disk, which is what the Editor edits.)
+// The "Recent files" widget (`recentWidget`) shapes the list the view keeps in storage.kv (recent.ts): the files the person
+// opened, not what changed on disk.
 import { IGNORE_DIRS, basename, dirname, join, langOf } from "./paths";
+import { readRecent } from "./recent";
 
 export const APP_ID = "dev.mini.editor";
 const LIMIT = 6;
@@ -76,5 +78,27 @@ export function projectWidget(o: { name?: string | null; files: Changed[]; trunc
     kind: "list" as const, title: name, subtitle: text, updatedAt: now, items,
     footer: { text: o.truncated ? "Large folder: newest of what was scanned" : `${files.length} ${files.length === 1 ? "file" : "files"}`, open: { app: APP_ID, view: "main" } },
     glance: { text: clip(today ? `${today}${more} changed today` : "No changes today", 24), icon: "code" },
+  };
+}
+
+/** The recent files widget: the files the person opened lately in this workspace, newest first, each opening in the Editor. */
+export function recentWidget(o: { stored: unknown; now?: number }) {
+  const now = o.now ?? Date.now();
+  const files = readRecent(o.stored);
+  if (!files.length) {
+    return { kind: "empty" as const, title: "Recent files", updatedAt: now, empty: { text: "No recent files yet. Files you open in the Editor show up here." }, glance: { text: "No recent files", icon: "code" } };
+  }
+  const items = files.slice(0, LIMIT).map((f) => {
+    const dir = dirname(f.path);
+    return {
+      id: clip(f.path, 100), title: clip(basename(f.path), 80), ...(dir ? { subtitle: clip(dir, 80) } : {}), icon: iconOf(f.path), time: f.openedAt,
+      private: true as const, open: { app: APP_ID, view: "main", params: { path: f.path } },
+    };
+  });
+  const more = files.length - items.length;
+  return {
+    kind: "list" as const, title: "Recent files", updatedAt: now, items,
+    footer: { text: more > 0 ? `${more} more in the Editor` : "Open the Editor", open: { app: APP_ID, view: "main" } },
+    glance: { text: `${files.length} recent ${files.length === 1 ? "file" : "files"}`, icon: "code" },
   };
 }

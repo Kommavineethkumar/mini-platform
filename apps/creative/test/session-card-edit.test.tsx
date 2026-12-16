@@ -85,6 +85,8 @@ it("shows a quiet Saved tick with a check after a save, says it once, and lets i
   expect(room.patch).toHaveBeenCalledWith("c1", { text: "Hack week, in March" }, expect.anything());
   expect(document.activeElement).toBe(c);
   const mark = c.querySelector(".saved-mark");
+  // Last before the gap, so it moves none of the marks beside it as it comes and goes.
+  expect(mark?.nextElementSibling?.classList.contains("grow")).toBe(true);
   expect(mark?.textContent).toBe("Saved");
   expect(mark?.querySelector("svg")).not.toBeNull();
   // Not a live region of its own: the board's one status line says it.

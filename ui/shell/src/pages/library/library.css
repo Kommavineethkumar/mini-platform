@@ -15,8 +15,8 @@
 }
 /* The press area and the focus ring take the card's corners (the button itself has none to inherit). */
 .lib-grid .lib-open::after { border-radius: var(--c-card-r, var(--r-md) var(--r-md) var(--r-lg) var(--r-lg)); }
-/* Room for the name: the icon and the Get button share the top row, so a card narrower than --lb-card-min left the name a few letters ("Ag…"). A long name wraps to two lines before it is cut; the full name is the button's title. */
-.lib-grid[role="list"] { --lb-card-min: 220px; grid-template-columns: repeat(auto-fill, minmax(var(--lb-card-min), 1fr)); }
+/* Room for the name: the icon and the Get button share the top row, so a card narrower than --lb-card-min left the name a few letters ("Ag…"). A long name wraps to two lines before it is cut; the full name is the button's title. The Installed pill is wider than Get, so the minimum leaves a whole word such as "Dashboard" room beside it. */
+.lib-grid[role="list"] { --lb-card-min: 248px; grid-template-columns: repeat(auto-fill, minmax(var(--lb-card-min), 1fr)); }
 /* WebKit does not clamp a <button> itself, so the clamp sits on a span inside it (B18). */
 .lib-grid .lib-open { white-space: normal; }
 .lib-grid .lib-open-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }

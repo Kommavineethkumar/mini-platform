@@ -163,6 +163,7 @@ export function Shortcuts(props: PageProps) {
               ...(hyper && hk ? [{ text: "Remove Hyper chord", icon: "x", run: () => removeKey(e.cmd, "hyper") }] : []),
               ...(changed ? [{ text: "Reset to default", icon: "refresh", run: () => resetOne(e.cmd) }] : []),
             ]} />}
+            {!(hyper || !!key || changed) && <span class="sc-menu-gap" aria-hidden="true" />}
           </div>
         )}
       </div>
@@ -207,7 +208,7 @@ export function Shortcuts(props: PageProps) {
           </>
         ) : (
           <Setting id="hyper-lab" title="A spare key for shortcuts" sub="The Hyper key: Caps Lock as one extra key, a shortcut on it for every action, and a map of the window. It is an experiment in Labs."
-            control={<Button size="sm" onClick={() => props.navigate("settings", { section: "labs", row: "lab-hyper" })}>Open Labs</Button>} />
+            control={<Button onClick={() => props.navigate("settings", { section: "labs", row: "lab-hyper" })}>Open Labs</Button>} />
         )}
       </SettingGroup>
 
@@ -228,7 +229,7 @@ export function Shortcuts(props: PageProps) {
 
       <SettingGroup id="shortcuts-reset">
         <Setting id="shortcuts-reset-all" title="Reset every key" sub={Object.keys(prefs.overrides).length ? `${Object.keys(prefs.overrides).length} ${Object.keys(prefs.overrides).length === 1 ? "action has" : "actions have"} a key you changed.` : "Every key is its default."}
-          control={<Button size="sm" disabled={!Object.keys(prefs.overrides).length} onClick={resetAll}>Reset all</Button>} />
+          control={<Button disabled={!Object.keys(prefs.overrides).length} onClick={resetAll}>Reset all</Button>} />
       </SettingGroup>
       {hyper && !prefs.capsHyper && <Banner role="note">Hold {hyperKeys(os)} together for Hyper, or turn on Caps Lock is Hyper above.</Banner>}
     </Section>

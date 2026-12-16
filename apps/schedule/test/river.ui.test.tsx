@@ -161,7 +161,10 @@ describe("the River in Schedule", () => {
     mock.call.mockClear();
     await pressRow("Tasks due");
     await vi.waitFor(() => expect(root.textContent).toContain("Schedule isn’t allowed to read Board tasks."));
-    expect(moreButton()).toBeNull();
+    // More stays for calendar files; the other apps' dates are no longer offered in it.
+    await openMore();
+    expect(menuRow("Tasks due")).toBeUndefined();
+    await act(() => need(moreButton(), "More").click());
     expect(root.textContent).not.toContain("Write the release notes");
     expect(mock.call).not.toHaveBeenCalled();
 

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Capital</title>
+<g>
+<defs>
+  <linearGradient id="capital-body-1" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#E2FF55"/>
+    <stop offset="0.53" stop-color="#DBFC78"/>
+    <stop offset="1" stop-color="#B9EC22"/>
+  </linearGradient>
+</defs>
+<path d="M15 4H49Q60 4 53 16L39 32L53 48Q60 60 49 60H15Q4 60 11 48L25 32L11 16Q4 4 15 4Z" fill="url(#capital-body-1)"/>
+</g>
+<g>
+<path d="M19 16H45L32 30Z M19 52L32 40L45 52Z" fill="#7B9A1D"/>
+</g>
+</svg>

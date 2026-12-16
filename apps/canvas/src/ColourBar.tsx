@@ -1,6 +1,6 @@
 // The colour bar: a small row of colours just above the selection, so recolouring is one press away without opening
 // Inspect. It shows only when something that has a colour is selected, and steps aside while the board is moving
-// (a drag, a resize, a pan or a zoom), while text is being typed, while presenting and for people who can only read.
+// (a drag, a resize, a pan, a zoom, or shapes gliding to where Align, Distribute or Tidy put them), while text is being typed, while presenting and for people who can only read.
 import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
@@ -8,6 +8,7 @@ import type { Doc, DocOp, Rect, ShapeId } from "./model";
 import type { Viewport } from "./tools";
 import { FILL_LABEL } from "./review";
 import { ZOOM_EASE_MS } from "./motion";
+import { onGlide } from "./glideSignal";
 import { rememberStickyColour } from "./stickyColour";
 import { BAR_FILLS, BAR_SIZE, BAR_TOUCH_SIZE, colourOps, colourable, currentColour, fingerSized, placeBar, screenBounds, type BarFill } from "./recolour";
 
@@ -29,7 +30,7 @@ export interface ColourBarProps {
   say?(text: string): void;
 }
 
-/** True while the board is moving under the bar: a press on the canvas until it lifts, a wheel, a zoom that eases. */
+/** True while the board is moving under the bar: a press on the canvas until it lifts, a wheel, a zoom that eases, a glide. */
 function useBoardMoving(stageRef: RefObject<HTMLDivElement>, vp: Viewport): boolean {
   const [pressed, setPressed] = useState(false);
   const [settling, setSettling] = useState(false);
@@ -58,6 +59,8 @@ function useBoardMoving(stageRef: RefObject<HTMLDivElement>, vp: Viewport): bool
       clearTimeout(timer.current);
     };
   }, [stageRef.current]);
+  // Align, Distribute or Tidy: the shapes glide to their new place; the bar comes back once they are there, not before.
+  useEffect(() => onGlide(rest), []);
   // A zoom button or Zoom to fit eases the picture for a moment after the viewport has moved: wait for it.
   const seen = useRef(vp);
   useEffect(() => {
@@ -86,7 +89,9 @@ export function ColourBar(p: ColourBarProps) {
   };
   return (
     // A group, not a toolbar: Tab reaches each chip, and a toolbar would promise arrow keys between them instead.
-    <fieldset class="colour-bar" aria-label={ids.length === 1 ? "Colour" : `Colour of ${ids.length} shapes`}
+    // Keyed by the selection: a new one (Duplicate, Select all, an undo) brings the bar in afresh at its new place,
+    // fading in with the selection outline, instead of jumping there.
+    <fieldset key={ids.join(" ")} class="colour-bar" aria-label={ids.length === 1 ? "Colour" : `Colour of ${ids.length} shapes`}
       data-below={at.below ? "" : undefined} style={{ left: at.x, top: at.y }}>
       {BAR_FILLS.map((f) => (
         <button key={f} type="button" class="colour-chip" data-fill={f} title={FILL_LABEL[f]} aria-label={FILL_LABEL[f]} aria-pressed={now === f}

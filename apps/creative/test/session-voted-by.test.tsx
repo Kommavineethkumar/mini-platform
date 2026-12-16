@@ -101,5 +101,5 @@ it("tells screen readers who voted on the vote button, and keeps the hover title
   expect(voted.getAttribute("title")).toBe("Voted by Asha, Ben, Cy");
   const none = card("Customer day").querySelector<HTMLElement>("button.vote") as HTMLElement;
   expect(none.hasAttribute("aria-description")).toBe(false);
-  expect(none.getAttribute("title")).toBe("No votes yet");
+  expect(none.getAttribute("title")).toBe("Vote for this card");
 });

@@ -2,6 +2,7 @@
 // The store touches `window`/`document`/`localStorage` when it loads, so give it a tiny fake DOM first.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { viewParamsCommand } from "./viewParams";
+import { isViewParamsCommand } from "@mini/types";
 
 beforeAll(() => {
   const mem = new Map<string, string>();
@@ -19,6 +20,11 @@ const agent = (id = "dev.mini.agent") => ({
     views: [{ id: "panel", title: "Agent", slots: ["pane", "sidebar-panel"] }, { id: "main", title: "Agent", slots: ["pane"] }] },
 }) as never;
 
+function required<T>(value: T | null | undefined): T {
+  if (value == null) throw new Error("Missing expected view or handoff");
+  return value;
+}
+
 async function frameFor(itemId: string, appId: string) {
   const bridge = await import("../frame/bridge");
   const posted: unknown[] = [];
@@ -33,6 +39,14 @@ describe("view.params command", () => {
     expect(viewParamsCommand("text")).toEqual({ type: "command", name: "view.params", args: { params: "text" } });
     expect(viewParamsCommand([1])).toEqual({ type: "command", name: "view.params", args: { params: [1] } });
   });
+
+  it("is recognised by the shared type guard apps use", () => {
+    expect(isViewParamsCommand({ mini: 1, ...viewParamsCommand({ a: 1 }) })).toBe(true);
+    expect(isViewParamsCommand({ mini: 1, ...viewParamsCommand(null), id: "c1" })).toBe(true);
+    expect(isViewParamsCommand({ mini: 1, type: "command", name: "view.params", args: {} })).toBe(false);
+    expect(isViewParamsCommand({ mini: 1, type: "command", name: "view.duplicate", args: { params: 1 } })).toBe(false);
+    expect(isViewParamsCommand({ type: "command", name: "view.params", args: { params: 1 } })).toBe(false);
+  });
 });
 
 describe("opening a view that is already open", () => {
@@ -42,7 +56,7 @@ describe("opening a view that is already open", () => {
     s.layout.value = { mode: 1, items: [] };
     const first = s.openView({ appId: "dev.mini.agent", viewId: "panel", slot: "sidebar-panel", params: { prompt: "one", send: true } });
     expect(first).toBeTruthy();
-    const f = await frameFor(first!, "dev.mini.agent");
+    const f = await frameFor(required(first), "dev.mini.agent");
     f.ready();
     expect(f.posted).toEqual([]); // the first open travels in init.view.params, not as a command
 
@@ -61,7 +75,7 @@ describe("opening a view that is already open", () => {
     const s = await import("./store");
     s.apps.value = [agent()];
     s.layout.value = { mode: 1, items: [] };
-    const first = s.openView({ appId: "dev.mini.agent", viewId: "panel", slot: "sidebar-panel", params: { prompt: "one" } })!;
+    const first = required(s.openView({ appId: "dev.mini.agent", viewId: "panel", slot: "sidebar-panel", params: { prompt: "one" } }));
     const f = await frameFor(first, "dev.mini.agent");
     s.openView({ appId: "dev.mini.agent", viewId: "panel", slot: "sidebar-panel", params: { prompt: "two" } });
     expect(f.posted).toEqual([]);
@@ -72,7 +86,7 @@ describe("opening a view that is already open", () => {
     const s = await import("./store");
     s.apps.value = [agent()];
     s.layout.value = { mode: 1, items: [] };
-    const first = s.openView({ appId: "dev.mini.agent", viewId: "panel", slot: "sidebar-panel" })!;
+    const first = required(s.openView({ appId: "dev.mini.agent", viewId: "panel", slot: "sidebar-panel" }));
     const f = await frameFor(first, "dev.mini.agent");
     f.ready();
     s.openView({ appId: "dev.mini.agent", viewId: "panel", slot: "sidebar-panel" });
@@ -88,8 +102,8 @@ describe("opening a view that is already open", () => {
     const s = await import("./store");
     s.apps.value = [agent(), agent("dev.mini.voice")];
     s.layout.value = { mode: 2, items: [] };
-    const a = s.openView({ appId: "dev.mini.agent", viewId: "panel", slot: "sidebar-panel", params: { prompt: "a" } })!;
-    const v = s.openView({ appId: "dev.mini.voice", viewId: "panel", slot: "pane", params: { prompt: "v" } })!;
+    const a = required(s.openView({ appId: "dev.mini.agent", viewId: "panel", slot: "sidebar-panel", params: { prompt: "a" } }));
+    const v = required(s.openView({ appId: "dev.mini.voice", viewId: "panel", slot: "pane", params: { prompt: "v" } }));
     const fa = await frameFor(a, "dev.mini.agent"), fv = await frameFor(v, "dev.mini.voice");
     fa.ready(); fv.ready();
     s.openView({ appId: "dev.mini.agent", viewId: "panel", slot: "sidebar-panel", params: { prompt: "a2" } });
@@ -103,8 +117,8 @@ describe("core views with a sub-route", () => {
   it("'settings/models' opens the settings page with sub 'models' (HOST_API views/open, view.open event)", async () => {
     const s = await import("./store");
     s.layout.value = { mode: 1, items: [] };
-    const id = s.openView({ appId: "core", viewId: "settings/developer" })!;
-    const item = s.layout.value.items.find((i) => i.id === id)!;
+    const id = required(s.openView({ appId: "core", viewId: "settings/developer" }));
+    const item = required(s.layout.value.items.find((i) => i.id === id));
     expect(item).toMatchObject({ appId: "core", viewId: "settings", params: { sub: "developer" } });
     // and an event for it lands in the same item
     s.handleEvent({ type: "view.open", at: 0, appId: "core", viewId: "settings/models", params: null } as never);
@@ -124,8 +138,8 @@ it("routes parsed split and instance requests to distinct running frames, with s
     if (msg?.type !== "openView") throw new Error("Rejected routing");
     return s.openView({ appId: "dev.mini.agent", viewId: msg.view, slot: msg.slot, instance: msg.instance, newInstance: msg.newInstance, params: msg.params });
   };
-  const a = route({ slot: "pane" })!;
-  const b = route({ slot: "pane", newInstance: true })!;
+  const a = required(route({ slot: "pane" }));
+  const b = required(route({ slot: "pane", newInstance: true }));
   expect(a).not.toBe(b);
   expect(s.layout.value.items).toHaveLength(2);
   const fa = await frameFor(a, "dev.mini.agent"), fb = await frameFor(b, "dev.mini.agent");
@@ -146,7 +160,7 @@ it("routes parsed split and instance requests to distinct running frames, with s
   route({ slot: "window", newInstance: true, params: { tabId: "moved" } });
   expect(popup).toHaveBeenCalledWith(expect.stringContaining("pop"), "_blank", expect.any(String));
   const openedUrl = new URL((popup.mock.calls[0] as unknown[])[0] as string);
-  const popInstance = `pop_${openedUrl.searchParams.get("window")!}`;
+  const popInstance = `pop_${required(openedUrl.searchParams.get("window"))}`;
   expect(route({ instance: popInstance, params: { tabId: "moved", routedTo: popInstance } })).toBe(popInstance);
   expect(popFocus).toHaveBeenCalledTimes(1);
   expect(popParams).toHaveBeenCalledWith({ tabId: "moved", routedTo: popInstance });
@@ -160,7 +174,7 @@ it("routes parsed split and instance requests to distinct running frames, with s
   expect(fa.posted).toHaveLength(2);
   expect(s.toasts.value.at(-1)?.text).toContain("could not take the request");
   // A popup whose shell has not loaded yet (no hook) falls back to the main pane.
-  const hook = popup.mock.results[0]!.value as { __MINI_SHELL__?: unknown };
+  const hook = required(popup.mock.results[0]).value as { __MINI_SHELL__?: unknown };
   const saved = hook.__MINI_SHELL__;
   delete hook.__MINI_SHELL__;
   expect(route({ instance: popInstance, params: { tabId: "not-ready", routedTo: popInstance } })).toBe(a);
@@ -199,7 +213,7 @@ it("rediscovers live browser and desktop pop-outs across a main-shell reload wit
   const sWeb = await import("./store");
   sWeb.apps.value = [agent()];
   sWeb.layout.value = { mode: 1, items: [] };
-  const mainPane = sWeb.openView({ appId: "dev.mini.agent", viewId: "main", slot: "pane" })!;
+  const mainPane = required(sWeb.openView({ appId: "dev.mini.agent", viewId: "main", slot: "pane" }));
   const fMain = await frameFor(mainPane, "dev.mini.agent");
   fMain.ready();
 
@@ -257,7 +271,7 @@ it("rediscovers live browser and desktop pop-outs across a main-shell reload wit
   const popDesk = await import("./popWindows");
   sDesk.apps.value = [agent()];
   sDesk.layout.value = { mode: 1, items: [] };
-  const deskMain = sDesk.openView({ appId: "dev.mini.agent", viewId: "main", slot: "pane" })!;
+  const deskMain = required(sDesk.openView({ appId: "dev.mini.agent", viewId: "main", slot: "pane" }));
   const fDesk = await frameFor(deskMain, "dev.mini.agent");
   fDesk.ready();
 
@@ -297,12 +311,12 @@ it("desktop: a lost or late answer is unconfirmed, so a pane move keeps its sour
   const pop = await import("./popWindows");
   s.apps.value = [agent()];
   s.layout.value = { mode: 1, items: [] };
-  const pane = s.openView({ appId: "dev.mini.agent", viewId: "main", slot: "pane", params: { tabId: "t" } })!;
+  const pane = required(s.openView({ appId: "dev.mini.agent", viewId: "main", slot: "pane", params: { tabId: "t" } }));
 
   // Move the pane into a window; the desktop's answer says the outcome is unknown (native deadline).
   s.popOut({ appId: "dev.mini.agent", viewId: "main", params: { tabId: "t" } });
   expect(ipcPosted.at(-1)).toMatchObject({ type: "window.open" });
-  pop.receiveWindowResult({ nonce: ipcPosted.at(-1)!.nonce, ok: false, unconfirmed: true, windowId: "win_2", error: "That window did not confirm the request." });
+  pop.receiveWindowResult({ nonce: required(ipcPosted.at(-1)).nonce, ok: false, unconfirmed: true, windowId: "win_2", error: "That window did not confirm the request." });
   await vi.advanceTimersByTimeAsync(0);
   expect(s.layout.value.items.some((i) => i.id === pane)).toBe(true); // never closed on an unknown outcome
   expect(s.toasts.value.at(-1)?.text).toContain("did not confirm");
@@ -315,7 +329,7 @@ it("desktop: a lost or late answer is unconfirmed, so a pane move keeps its sour
   // A routed hand-off to a live pop-out whose answer is unconfirmed is not re-routed to a main-window view (no second copy).
   const before = s.layout.value.items.length;
   s.openView({ appId: "dev.mini.agent", viewId: "main", instance: "pop_win_2", params: { tabId: "x", routedTo: "pop_win_2" } });
-  pop.receiveWindowResult({ nonce: ipcPosted.at(-1)!.nonce, ok: false, unconfirmed: true, windowId: "win_2", error: "That window did not confirm the request." });
+  pop.receiveWindowResult({ nonce: required(ipcPosted.at(-1)).nonce, ok: false, unconfirmed: true, windowId: "win_2", error: "That window did not confirm the request." });
   await vi.advanceTimersByTimeAsync(0);
   expect(s.layout.value.items.length).toBe(before);
 

@@ -1,6 +1,7 @@
 // The UI talks to the same actions an agent would: one code path (src/worker.ts) for both.
 import { mini } from "@mini/sdk";
 import type { NoteKind, NotesActions } from "./core";
+import type { ImportFile } from "./portable";
 
 const notes = mini.typed<NotesActions>();
 
@@ -18,6 +19,8 @@ export const api = {
   restore: (id: string, expectedWorkspace?: string) => notes.call("notes.restore.v1", { id, expectedWorkspace }).then((r) => r.note),
   trash: (kind?: NoteKind) => notes.call("notes.trash.list.v1", kind ? { kind } : {}).then((r) => r.notes),
   revisions: (id: string) => notes.call("notes.revisions.list.v1", { id }).then((r) => r.revisions),
+  /** Adds `.md` files as notes; answers what became a note and what was skipped, each with why (portable.ts). */
+  importFiles: (files: ImportFile[], duplicates?: "keep", expectedWorkspace?: string) => notes.call("notes.import.v1", { files, ...(duplicates ? { duplicates } : {}), expectedWorkspace }),
   restoreRevision: (id: string, revisionId: string, expectedWorkspace?: string) => notes.call("notes.revisions.restore.v1", { id, revisionId, expectedWorkspace }).then((r) => r.note),
 };
 

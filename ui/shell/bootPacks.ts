@@ -60,7 +60,7 @@ async function renderBootPacksFast(shellRoot: string): Promise<Record<string, Bo
           onResolve: (opts: { filter: RegExp }, cb: (args: { path: string }) => { path: string; namespace: string }) => void;
           onLoad: (opts: { filter: RegExp; namespace: string }, cb: () => { contents: string; loader: string }) => void;
         }) {
-          build.onResolve({ filter: /\.(?:css|woff2?|png|jpe?g|webp|avif)$/ }, (args: { path: string }) => ({
+          build.onResolve({ filter: /\.(?:css|woff2?|png|jpe?g|webp|avif|svg\?raw)$/ }, (args: { path: string }) => ({
             path: args.path,
             namespace: "empty-asset",
           }));

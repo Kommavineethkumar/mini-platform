@@ -37,12 +37,17 @@ export type Mode =
    * match `start`'s. `at` is where the pointer is.
    */
   | { kind: "resizing"; id: ShapeId; handle: Handle; from: Pt; start: Rect; rot: number; rect: Rect; written: Rect; writtenAt: number; free?: Rect; keep?: boolean; at?: Pt }
-  | { kind: "panning"; from: Pt; start: Viewport }
+  /**
+   * Pulling the board along. `tap` is a finger that went down on the empty board: until it moves it may still be a tap
+   * (which clears the selection when let go) or, held still for `TOUCH_HOLD_MS` first, the start of a marquee.
+   */
+  | { kind: "panning"; from: Pt; start: Viewport; tap?: { at: Pt; since: number; moved: boolean } }
   | { kind: "editingText"; id: ShapeId };
 
 export type Input =
   /** `over` is the box shape under the pointer that a connector's end can attach to; `end` is the end of the one selected connector that was pressed. */
-  | { type: "down"; at: Pt; screen: Pt; hit: ShapeId | null; handle: Handle | null; shift: boolean; pan: boolean; over?: ShapeId | null; end?: "from" | "to" | null }
+  /** `finger`: the press is a touch, where one finger on the empty board pulls it along instead of drawing a marquee. */
+  | { type: "down"; at: Pt; screen: Pt; hit: ShapeId | null; handle: Handle | null; shift: boolean; pan: boolean; over?: ShapeId | null; end?: "from" | "to" | null; finger?: boolean }
   /** `shift` is whether Shift is held, when the move says; a press or let go of Shift alone comes as a move where the pointer is. */
   | { type: "move"; at: Pt; screen: Pt; over?: ShapeId | null; shift?: boolean }
   | { type: "up"; release?: { at: Pt; over: ShapeId | null } }
@@ -82,6 +87,8 @@ export interface Ctx {
 export const WRITE_EVERY_MS = 250;
 /** Screen pixels a press may wander and still be a click. */
 export const CLICK_SLOP = 3;
+/** A finger held this long on the empty board before it moves draws a marquee, as a mouse drag does, instead of pulling the board. */
+export const TOUCH_HOLD_MS = 500;
 export { DEFAULT_SIZE };
 
 const idle: Mode = { kind: "idle" };
@@ -206,6 +213,8 @@ function down(e: Extract<Input, { type: "down" }>, c: Ctx): { mode: Mode; effect
       return none({ kind: "resizing", id, handle: e.handle, from: e.at, start, rot: box.rot ?? 0, rect: start, written: start, writtenAt: c.now });
     }
   }
+  // A finger on the empty board pulls it along (a phone has no scroll wheel or Space); a tap still clears the selection.
+  if (!e.hit && e.finger) return none({ kind: "panning", from: e.screen, start: c.viewport, tap: { at: e.at, since: c.now, moved: false } });
   if (!e.hit) return { mode: { kind: "selecting", from: e.at, to: e.at, base: e.shift ? [...c.selection] : [] }, effects: e.shift ? [] : [{ type: "select", ids: [] }] };
   const had = c.selection.includes(e.hit);
   const ids = e.shift ? (had ? c.selection.filter((x) => x !== e.hit) : [...c.selection, e.hit]) : had ? [...c.selection] : [e.hit];
@@ -224,12 +233,25 @@ export function step(mode: Mode, e: Input, c: Ctx): { mode: Mode; effects: Effec
       if (e.type === "editDone" || e.type === "cancel") return none(idle);
       return e.type === "down" ? down(e, c) : none(mode);
 
-    case "panning":
+    case "panning": {
+      const tap = mode.tap;
       if (e.type === "move") {
+        let next: Mode = mode;
+        if (tap && !tap.moved) {
+          // A finger that has not gone past a tap yet: held still long enough first, it draws a marquee from where it went down.
+          if (Math.max(Math.abs(e.screen.x - mode.from.x), Math.abs(e.screen.y - mode.from.y)) <= CLICK_SLOP) return none(mode);
+          if (c.now - tap.since >= TOUCH_HOLD_MS) {
+            const ids = c.within(rectFrom(tap.at, e.at));
+            return { mode: { kind: "selecting", from: tap.at, to: e.at, base: [] }, effects: [{ type: "select", ids }] };
+          }
+          next = { ...mode, tap: { ...tap, moved: true } };
+        }
         const z = mode.start.zoom;
-        return { mode, effects: [{ type: "pan", viewport: { zoom: z, x: mode.start.x - (e.screen.x - mode.from.x) / z, y: mode.start.y - (e.screen.y - mode.from.y) / z } }] };
+        return { mode: next, effects: [{ type: "pan", viewport: { zoom: z, x: mode.start.x - (e.screen.x - mode.from.x) / z, y: mode.start.y - (e.screen.y - mode.from.y) / z } }] };
       }
+      if (e.type === "up" && tap && !tap.moved && c.selection.length) return { mode: idle, effects: [{ type: "select", ids: [] }] };
       return e.type === "up" || e.type === "cancel" ? none(idle) : none(mode);
+    }
 
     case "drawing": {
       if (e.type === "move") return none({ ...mode, to: e.at, ...(e.shift !== undefined ? { square: e.shift } : {}) });

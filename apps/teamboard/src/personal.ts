@@ -39,7 +39,7 @@ export const personalKey = (workspace: string): string => `${PERSONAL_PREFIX}${b
 
 /** The only person on a personal board. */
 export const PERSONAL_ME: Person = { id: "me", name: "You", email: "", role: "owner" };
-export const PERSONAL_COLUMNS: Column[] = [{ id: "todo", name: "To Do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }];
+export const PERSONAL_COLUMNS: Column[] = [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }];
 export const PERSONAL_FIELDS: FieldDef[] = [{
   id: "priority", name: "Priority", type: "select",
   options: [{ id: "low", label: "Low", color: "gray" }, { id: "medium", label: "Medium", color: "blue" }, { id: "high", label: "High", color: "orange" }, { id: "urgent", label: "Urgent", color: "red" }],
@@ -51,7 +51,7 @@ export interface PersonalState { v: 1; seq: number; createdAt: number; tasks: Ta
 
 const me = { id: PERSONAL_ME.id, name: PERSONAL_ME.name };
 const notFound = () => Object.assign(new Error("That task is no longer on your personal board."), { code: "not_found" });
-const fixedSetup = () => new Error("A personal board keeps a simple To Do, Doing, Done setup. Board settings and templates belong to organisation boards.");
+const fixedSetup = () => new Error("A personal board keeps a simple To do, Doing, Done setup. Board settings and templates belong to organisation boards.");
 
 function makeTask(workspace: string, id: string, now: number, t: Partial<Task> & Pick<Task, "title" | "column" | "order">): Task {
   return {

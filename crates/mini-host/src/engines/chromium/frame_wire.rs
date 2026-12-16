@@ -265,41 +265,72 @@ mod tests {
         assert_eq!(v["data"], b64);
     }
 
-    #[test]
-    fn bench_single_pass_frame_wire_encoding() {
-        use std::hint::black_box;
-        use std::time::Instant;
-
+    /// A 180 KB JPEG of 1600x1200 pixels (a typical screencast frame), as base64.
+    fn full_size_frame() -> String {
         let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0];
         jpeg.extend([0xFF, 0xC0, 0x00, 0x11, 8]);
         jpeg.extend(1200u16.to_be_bytes());
         jpeg.extend(1600u16.to_be_bytes());
         jpeg.extend(vec![0x55u8; 180 * 1024]);
         jpeg.extend([0xFF, 0xD9]);
-        let b64 = base64::engine::general_purpose::STANDARD.encode(&jpeg);
+        base64::engine::general_purpose::STANDARD.encode(&jpeg)
+    }
 
+    /// The path `encode_raw_frame` replaced: geometry from a partial decode, a JSON payload holding a copy of the
+    /// base64, then `encode_fields` decoding all of it again.
+    fn old_path(b64: &str, seq: u64) -> Vec<u8> {
+        let (w, h, s) = super::super::frame_geometry(b64, Some(800.0), Some(600.0), 2.0);
+        let payload = json!({
+            "id": "cr_bench", "seq": seq, "generation": 1, "mime": "image/jpeg", "data": b64.to_owned(),
+            "width": w, "height": h, "scale": s, "offsetTop": 0.0, "pageScale": 1.0,
+        });
+        encode_fields(&payload).unwrap()
+    }
+
+    fn single_pass(b64: &str, seq: u64) -> Vec<u8> {
+        encode_raw_frame("cr_bench", seq, 1, 1, b64, Some(800.0), Some(600.0), 2.0, Some(0.0), Some(1.0)).unwrap()
+    }
+
+    /// What the single pass is for, checked without a clock (the timing is `bench_single_pass_frame_wire_encoding`):
+    /// on a full-size frame it gives exactly the old path's bytes, and it decodes straight into the one buffer it sized
+    /// up front. That buffer has at most 5 bytes to spare (the estimate rounds up by 3, and up to 2 are `=` padding);
+    /// one that had to grow during the decode would have about as much room again as it holds.
+    #[test]
+    fn single_pass_encoding_of_a_full_size_frame_matches_the_old_path_in_one_buffer() {
+        let b64 = full_size_frame();
+        let new = single_pass(&b64, 7);
+        assert_eq!(new, old_path(&b64, 7));
+        assert_eq!((u32_at(&new, 16), u32_at(&new, 20), f32_at(&new, 24)), (1600, 1200, 2.0));
+        assert!(new.capacity() - new.len() <= 5, "grew while decoding: {} bytes in a buffer of {}", new.len(), new.capacity());
+    }
+
+    /// Before/after timing of the frame encoding. Wall-clock, so not part of the normal suite: on a busy machine (the
+    /// full parallel lib run) a pause during either loop decides the comparison, and in a debug build the two are
+    /// only about 5% apart.
+    #[test]
+    #[ignore = "bench: CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo test -p mini-host --release --lib bench_single_pass_frame_wire_encoding -- --ignored --nocapture"]
+    fn bench_single_pass_frame_wire_encoding() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        let b64 = full_size_frame();
         const N: u64 = 200;
         let t0 = Instant::now();
         for seq in 1..=N {
-            let (w, h, s) = super::super::frame_geometry(black_box(&b64), Some(800.0), Some(600.0), 2.0);
-            let payload = json!({
-                "id": "cr_bench", "seq": seq, "generation": 1, "mime": "image/jpeg", "data": b64.clone(),
-                "width": w, "height": h, "scale": s, "offsetTop": 0.0, "pageScale": 1.0,
-            });
-            black_box(encode_fields(&payload).unwrap());
+            black_box(old_path(black_box(&b64), seq));
         }
         let old_us = t0.elapsed().as_nanos() as f64 / (N as f64 * 1000.0);
 
         let t0 = Instant::now();
         for seq in 1..=N {
-            black_box(encode_raw_frame("cr_bench", seq, 1, 1, black_box(&b64), Some(800.0), Some(600.0), 2.0, Some(0.0), Some(1.0)).unwrap());
+            black_box(single_pass(black_box(&b64), seq));
         }
         let new_us = t0.elapsed().as_nanos() as f64 / (N as f64 * 1000.0);
 
-        eprintln!(
+        println!(
             "FRAME_WIRE_BENCH | 180KB_jpeg_encode: {old_us:.1} us -> {new_us:.1} us ({:.2}x)",
             old_us / new_us.max(0.01),
         );
-        assert!(new_us < old_us);
+        assert!(new_us < old_us, "the single pass is slower: {old_us:.1} us -> {new_us:.1} us");
     }
 }

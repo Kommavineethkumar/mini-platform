@@ -6,10 +6,11 @@ import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { reducedMotion } from "@mini/kit";
 import type { CollabPeer } from "@mini/types";
 import { liveDrag, type CanvasRoom } from "./collab";
-import { connectorPath } from "./connector";
+import { connectorPath, type ConnectorPath } from "./connector";
 import { connectorBetween, reattachOps } from "./connectorOps";
-import { hoverOf } from "./handleHover";
-import { HANDLE_HOVER_SCALE, arrival, between, betweenRects, constrainEase, glideOffset, growth, guideFade, handleGrow, leaving, readoutFade, selectionBoxEase, selectionFade, sizeText } from "./motion";
+import { tellGlide } from "./glideSignal";
+import { fingerOf, hoverOf } from "./handleHover";
+import { GLIDE_MS, HANDLE_HOVER_SCALE, arrival, between, betweenRects, constrainEase, glideOffset, growth, guideFade, handleGrow, leaving, readoutFade, selectionBoxEase, selectionFade, sizeText } from "./motion";
 import { isBox, isConnector, isOpaque, shifted, toLocal, topLevel, type Rect, type Shape, type ShapeId } from "./model";
 import { readPalette } from "./palette";
 import { draw, selectionBounds, type Departed, type Ghost, type Palette, type Scene } from "./render";
@@ -25,6 +26,8 @@ const MAX_GHOSTS = 200;
 const MAX_GLIDES = 200;
 /** How many shapes taken off the board are remembered, so an undo brings them back settling in. */
 const MAX_DEPARTED = 500;
+/** How far past the stage's edge a comment marker may be (in stage pixels) and still be moved: more than half a marker. */
+const PIN_MARGIN = 64;
 
 export const raf = (cb: () => void): number => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(cb) : (setTimeout(cb, 16) as unknown as number));
 export const unraf = (n: number) => (typeof cancelAnimationFrame === "function" ? cancelAnimationFrame(n) : clearTimeout(n));
@@ -129,16 +132,30 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   const moved = (): Map<ShapeId, Placed> => placedWith();
 
   const pinsRef = useRef<HTMLDivElement>(null);
+  /** Where each marker was last put, in stage pixels: one off the stage then and now is not moved again (see placePins). */
+  const pinAt = useRef(new WeakMap<HTMLElement, Pt>());
   const placePins = (placed: ReadonlyMap<ShapeId, Placed>) => {
     // Markers follow the viewport itself, as every other overlay on the board does, not the picture easing to it.
-    const layout = store.current, v = vpRef.current, hidden = layout.hidden;
+    const layout = store.current, v = vpRef.current, hidden = layout.hidden, at = pinAt.current;
+    // Read before any marker is moved, so the size does not cost a layout. Unmeasured (0), every marker is placed.
+    const stage = stageRef.current, sw = stage?.clientWidth ?? 0, sh = stage?.clientHeight ?? 0;
+    const off = (x: number, y: number) => sw > 0 && sh > 0 && (x < -PIN_MARGIN || y < -PIN_MARGIN || x > sw + PIN_MARGIN || y > sh + PIN_MARGIN);
+    const focused = typeof document !== "undefined" ? document.activeElement : null;
     // Comment markers on a frame's top-right corner; Comments to the Agent pins (Labs) on any shape's top-left one.
     for (const [box, right] of [[pinsRef.current, true], [annotPinsRef.current, false]] as const) {
       for (const el of Array.from(box?.children ?? []) as HTMLElement[]) {
         const id = (el.dataset.frame ?? el.dataset.shape) as ShapeId, p = placed.get(id);
         const b = hidden.has(id) ? undefined : p ? placedBounds(p) : layout.bounds(id);
         el.style.visibility = b ? "" : "hidden";
-        if (b) el.style.transform = `translate(${(b.x + (right ? b.w : 0) - v.x) * v.zoom}px, ${(b.y - v.y) * v.zoom}px) translate(-50%, -50%)`;
+        if (!b) continue;
+        const x = (b.x + (right ? b.w : 0) - v.x) * v.zoom, y = (b.y - v.y) * v.zoom, was = at.get(el);
+        // What moves is the marker's plain wrapper (`.pin-at`), so the styled button inside is not restyled each frame.
+        // Each moved wrapper still costs a style recalc: a marker that was off the stage and still is cannot be seen
+        // either way, so a pan or zoom over a board with many of them moves only those that show. The focused one is
+        // always placed.
+        if (was && off(was.x, was.y) && off(x, y) && !(focused && el.contains(focused))) continue;
+        at.set(el, { x, y });
+        el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
       }
     }
   };
@@ -153,6 +170,15 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   const arrivals = useRef(new Map<ShapeId, number>());
   const selSeen = useRef<{ ids: readonly ShapeId[]; since: Map<ShapeId, number> }>({ ids: [], since: new Map() });
   const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+  // Whether motion is reduced is asked once a paint, not by each part of it (each asking reads a media query).
+  const motionNow = useRef<boolean | null>(null);
+  const reduced = () => motionNow.current ?? reducedMotion();
+  /** Printing now: the size pill is not printed. One query kept, not one made each paint. */
+  const printQuery = useRef<MediaQueryList | null | undefined>(undefined);
+  const printing = () => {
+    if (printQuery.current === undefined) { try { printQuery.current = typeof matchMedia === "function" ? matchMedia("print") : null; } catch { printQuery.current = null; } }
+    return !!printQuery.current?.matches;
+  };
   const arrive = (id: ShapeId) => {
     if (reducedMotion()) return;
     arrivals.current.set(id, now());
@@ -205,7 +231,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     if (live.length) { lastGuides.current = { guides: live, since: null, sel }; return { guides: live }; }
     if (!last.guides.length) return { guides: live };
     if (last.since === null) last.since = t;
-    const alpha = !idle || last.sel !== sel || reducedMotion() ? null : guideFade(t - last.since);
+    const alpha = !idle || last.sel !== sel || reduced() ? null : guideFade(t - last.since);
     if (alpha === null) { lastGuides.current = NONE; return { guides: live }; }
     return { guides: last.guides, alpha };
   };
@@ -218,7 +244,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const g = glides.current;
     if (!g) return null;
     // A gesture takes over at once: the hand moves shapes where the doc has them.
-    if (!idle || reducedMotion()) { glides.current = null; return null; }
+    if (!idle || reduced()) { glides.current = null; return null; }
     const layout = store.current, out = new Map<ShapeId, { dx: number; dy: number }>();
     for (const [id, from] of g.from) {
       const b = layout.bounds(id);
@@ -237,23 +263,32 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       if (b && !isConnector(doc.get(id))) from.set(id, { x: b.x + (o?.dx ?? 0), y: b.y + (o?.dy ?? 0) });
     }
     glides.current = from.size ? { t0: t, from } : null;
-    if (from.size) invalidate();
+    if (!from.size) return;
+    invalidate();
+    tellGlide(GLIDE_MS);
   };
-  // Connectors I just drew, and when: each line grows from its start to its end.
-  const grows = useRef(new Map<ShapeId, number>());
+  // Connectors I just drew, and when: each line grows from its start to its end. The dashed line shown while drawing
+  // it (the last one painted) stays under it and fades as it grows, so the line never pulls back to its start.
+  const grows = useRef(new Map<ShapeId, { t0: number; draft: ConnectorPath | null }>());
+  const lastDraft = useRef<ConnectorPath | null>(null);
   const grow = (id: ShapeId) => {
-    if (reducedMotion()) return;
-    grows.current.set(id, now());
+    const draft = lastDraft.current;
+    lastDraft.current = null;
+    if (reduced()) return;
+    grows.current.set(id, { t0: now(), draft });
     invalidate();
   };
-  /** The connectors still growing, and how much of each shows. */
+  /** The connectors still growing, and how much of each shows; and the dashed line drawn under the first, fading. */
   const growing = (t: number, doc: Layout["doc"]) => {
     const out = new Map<ShapeId, number>();
-    for (const [id, t0] of grows.current) {
-      const k = doc.has(id) && !reducedMotion() ? growth(t - t0) : null;
-      if (k !== null) out.set(id, k); else grows.current.delete(id);
+    let under: { path: ConnectorPath; alpha: number } | null = null;
+    for (const [id, g] of grows.current) {
+      const k = doc.has(id) && !reduced() ? growth(t - g.t0) : null;
+      if (k === null) { grows.current.delete(id); continue; }
+      out.set(id, k);
+      if (g.draft && !under) under = { path: g.draft, alpha: 1 - k };
     }
-    return out;
+    return { parts: out, under };
   };
   // A shape that is new on the board and selected at the same paint is one I just made and was handed, as Duplicate
   // or Add a connected shape do: it settles in like a shape just placed. A connector grows instead (`grow`), and a
@@ -263,7 +298,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const seen = lastSeen.current;
     lastSeen.current = { doc, sel };
     const previous = seen.doc;
-    if (!previous || previous === doc || seen.sel === sel || reducedMotion()) return;
+    if (!previous || previous === doc || seen.sel === sel || reduced()) return;
     const was = new Set(seen.sel), fresh = sel.filter((id) => !was.has(id) && !previous.has(id) && doc.has(id) && !isConnector(doc.get(id)) && !arrivals.current.has(id));
     if (fresh.length > MAX_GLIDES) return;
     for (const id of fresh) arrivals.current.set(id, t);
@@ -284,7 +319,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   const fading = (t: number, sel: readonly ShapeId[], still: boolean) => {
     const seen = selSeen.current;
     if (seen.ids !== sel) {
-      const was = new Set(seen.ids), since = new Map<ShapeId, number>(), motion = !reducedMotion();
+      const was = new Set(seen.ids), since = new Map<ShapeId, number>(), motion = !reduced();
       for (const id of sel) {
         const t0 = seen.since.get(id);
         if (t0 !== undefined) since.set(id, t0);
@@ -307,7 +342,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   /** How far the shape being drawn is from as dragged to held square, 0..1, and whether it is still easing. */
   const squareness = (t: number, gesture: Pt, on: boolean): { k: number; easing: boolean } => {
     const q = squared.current, to = on ? 1 : 0;
-    if (q.gesture !== gesture || reducedMotion()) { squared.current = { gesture, to, from: to, t0: t }; return { k: to, easing: false }; }
+    if (q.gesture !== gesture || reduced()) { squared.current = { gesture, to, from: to, t0: t }; return { k: to, easing: false }; }
     if (q.to !== to) {
       const was = constrainEase(q.from, q.to, t - q.t0) ?? q.to;
       squared.current = { gesture, to, from: was, t0: t };
@@ -345,7 +380,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
    * dragged it stays grown and the rest fade. With reduced motion a handle is grown or not, at once.
    */
   const handleLook = (t: number, m: Mode): { look: NonNullable<Scene["handleLook"]> | null; easing: boolean } => {
-    const active = m.kind === "resizing" ? m.handle : null, hv = hoverOf(mode), still = reducedMotion();
+    const active = m.kind === "resizing" ? m.handle : null, hv = hoverOf(mode), still = reduced();
     const grow: Partial<Record<Handle, number>> = {};
     let easing = false;
     if (hv?.on) {
@@ -366,7 +401,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const target = selectionBounds(store.current, placed, sel), seen = groupSeen.current;
     if (seen.sel !== sel) {
       // Only a box that was already showing moves; one that appears fades in with the outlines.
-      groupSeen.current = { sel, from: seen.shown && target && !reducedMotion() ? seen.shown : null, t0: t, shown: seen.shown };
+      groupSeen.current = { sel, from: seen.shown && target && !reduced() ? seen.shown : null, t0: t, shown: seen.shown };
     }
     const cur = groupSeen.current, k = cur.from && idle ? selectionBoxEase(t - cur.t0) : null;
     if (k === null) cur.from = null;
@@ -375,22 +410,31 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     return { box, easing: k !== null };
   };
   // The size shown while drawing: the last one, and when the drag let go of it, so it fades instead of vanishing.
-  const lastReadout = useRef<{ text: string; at: Pt; since: number | null } | null>(null);
-  const readoutNow = (t: number, live: { text: string; at: Pt } | null, m: Mode): { text: string; at: Pt; alpha?: number } | null => {
+  // Drawn by a finger, it sits above the finger instead of under it.
+  const lastReadout = useRef<{ text: string; at: Pt; finger?: boolean; since: number | null } | null>(null);
+  const readoutNow = (t: number, live: { text: string; at: Pt } | null, m: Mode): { text: string; at: Pt; finger?: boolean; alpha?: number } | null => {
     // Not in print, and not with reduced motion once let go: it goes at once.
-    const printing = typeof matchMedia === "function" && matchMedia("print").matches;
-    if (live && !printing) { lastReadout.current = { ...live, since: null }; return live; }
+    const print = printing();
+    if (live && !print) {
+      const shown = fingerOf(mode) ? { ...live, finger: true } : live;
+      lastReadout.current = { ...shown, since: null };
+      return shown;
+    }
     const last = lastReadout.current;
-    if (!last || printing || reducedMotion() || (m.kind !== "idle" && m.kind !== "editingText")) { lastReadout.current = null; return null; }
+    if (!last || print || reduced() || (m.kind !== "idle" && m.kind !== "editingText")) { lastReadout.current = null; return null; }
     if (last.since === null) last.since = t;
     const alpha = readoutFade(t - last.since);
     if (alpha === null) { lastReadout.current = null; return null; }
-    return { text: last.text, at: last.at, alpha };
+    return { text: last.text, at: last.at, ...(last.finger ? { finger: true } : {}), alpha };
   };
   const paint = () => {
     frameReq.current = 0;
     if (!dirty.current) return;
     dirty.current = false;
+    motionNow.current = reducedMotion();
+    try { paintFrame(); } finally { motionNow.current = null; }
+  };
+  const paintFrame = () => {
     const canvas = canvasRef.current, stage = stageRef.current;
     if (!canvas || !stage) return;
     const w = stage.clientWidth, h = stage.clientHeight, dpr = window.devicePixelRatio || 1;
@@ -406,17 +450,22 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const placed = glidingNow?.size || inFlight.resized || tall ? placedWith(glidingNow ?? undefined, inFlight.resized, tall) : moved();
     placePins(placed);
     welcome(t, doc, selRef.current);
-    const growingNow = growing(t, doc), settling = arriving(t, doc), fadingIn = fading(t, selRef.current, m.kind === "idle" || m.kind === "editingText");
+    const grown = growing(t, doc), growingNow = grown.parts, settling = arriving(t, doc), fadingIn = fading(t, selRef.current, m.kind === "idle" || m.kind === "editingText");
     const gone = ghosts(t, doc), guides = guidesNow(t, m.kind === "idle");
     const look = handleLook(t, m), group = groupBoxNow(t, selRef.current, placed, m.kind === "idle" || m.kind === "editingText");
-    draw(g, {
+    const drafted = m.kind === "connecting" && !m.id ? draftLine(m.fixed, inFlight.tip ?? m.tip) : null;
+    // Kept for `grow`, which comes as the gesture lets go, before the next paint; any other paint forgets it.
+    lastDraft.current = drafted;
+    const scene: Scene = {
       layout, moved: placed, selection: selRef.current,
       peers: peers().map((p) => ({ hue: p.hue, name: p.name, selection: (p.selection ?? []).filter((id): id is ShapeId => doc.has(id as ShapeId)) })),
       marquee: m.kind === "selecting" ? rectFrom(m.from, m.to) : null,
       draft: inFlight.draft,
-      link: m.kind === "connecting" ? { path: m.id ? null : draftLine(m.fixed, inFlight.tip ?? m.tip), over: "shape" in m.tip ? m.tip.shape : null }
+      link: m.kind === "connecting" ? { path: drafted, over: "shape" in m.tip ? m.tip.shape : null }
         // A dragged mind map node: the node it would hang from if let go here.
-        : m.kind === "dragging" && m.moved ? { path: null, over: host.mindOver(m.ids, { x: m.from.x + m.dx, y: m.from.y + m.dy }) } : null,
+        : m.kind === "dragging" && m.moved ? { path: null, over: host.mindOver(m.ids, { x: m.from.x + m.dx, y: m.from.y + m.dy }) }
+        // A connector just drawn: the dashed line it was drawn with, fading as the connector grows over it.
+        : grown.under ? { path: grown.under.path, over: null, alpha: grown.under.alpha } : null,
       editing: m.kind === "editingText" ? m.id : null,
       handles: !roomRef.current?.readOnly && m.kind !== "dragging",
       guides: guides.guides,
@@ -429,7 +478,8 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(readout ? { readout } : {}),
       ...(look.look ? { handleLook: look.look } : {}),
       ...(group.box ? { groupBox: group.box } : {}),
-    }, shown(), { w, h, dpr }, palette.current);
+    };
+    draw(g, scene, shown(), { w, h, dpr }, palette.current);
     host.afterPaint?.();
     // Still under way: paint again at the next frame. Once all of it has finished, no more frames are asked for.
     if (settling.size || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined || look.easing || group.easing || fit?.easing) invalidate();
@@ -438,6 +488,12 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   const paintRef = useRef(paint);
   paintRef.current = paint;
   const invalidate = () => { dirty.current = true; if (!frameReq.current) frameReq.current = raf(() => paintRef.current()); };
+  /** Paint now, instead of at the next frame (which is no longer asked for). */
+  const paintNow = () => {
+    if (frameReq.current) { unraf(frameReq.current); frameReq.current = 0; }
+    dirty.current = true;
+    paintRef.current();
+  };
 
   // A marker just rendered is placed before it is shown, not on the next paint.
   useLayoutEffect(() => placePins(moved()), host.deps);
@@ -446,7 +502,9 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const stage = stageRef.current;
     if (!stage) return;
     const clearRect = () => { canvasRect.current = null; };
-    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => { clearRect(); invalidate(); }) : null;
+    // A new stage size (a side panel opening or closing, the window resized) is painted in the same frame: the canvas is
+    // sized by CSS, so waiting for the next frame would show the old picture stretched to the new size for a frame.
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => { clearRect(); paintNow(); }) : null;
     ro?.observe(stage);
     window.addEventListener("resize", clearRect);
     window.addEventListener("scroll", clearRect, true);

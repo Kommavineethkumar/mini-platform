@@ -14,9 +14,11 @@ export const KINDS = ["meeting", "brainstorm", "build", "review"] as const;
 export type EventKind = (typeof KINDS)[number];
 
 /** How a series repeats. An event stored without `repeat` (written before series existed) is a single event. */
-export const REPEATS = ["none", "daily", "weekdays", "weekly"] as const;
+export const REPEATS = ["none", "daily", "weekdays", "weekly", "monthly", "yearly"] as const;
 export type Repeat = (typeof REPEATS)[number];
-export const REPEAT_LABEL: Record<Repeat, string> = { none: "Does not repeat", daily: "Every day", weekdays: "Every weekday", weekly: "Every week" };
+export const REPEAT_LABEL: Record<Repeat, string> = { none: "Does not repeat", daily: "Every day", weekdays: "Every weekday", weekly: "Every week", monthly: "Every month", yearly: "Every year" };
+/** What "every 2 …" counts in, for the repeats that can skip: a weekday series cannot. */
+export const REPEAT_UNIT: Partial<Record<Repeat, string>> = { daily: "day", weekly: "week", monthly: "month", yearly: "year" };
 
 export const KIND_ICON: Record<EventKind, string> = { meeting: "users", brainstorm: "zap", build: "code", review: "eye" };
 export const KIND_LABEL: Record<EventKind, string> = { meeting: "Meeting", brainstorm: "Brainstorm", build: "Build session", review: "Review" };
@@ -34,8 +36,16 @@ export interface ScheduleEvent {
   notes?: string;
   /** An https link to join somewhere outside Mini. */
   link?: string;
-  /** Absent means "none". */
+  /**
+   * Absent means "none". A monthly series falls on the day of the month it starts on, or on the last day of a month
+   * that is too short for it (the 31st becomes 30 April, 28 or 29 February). A yearly one keeps its month and day the
+   * same way, so 29 February becomes 28 February in other years.
+   */
   repeat?: Repeat;
+  /** Every how many days, weeks, months or years; absent means 1 (how series were stored before this existed). */
+  every?: number;
+  /** How many times the series happens, counted from the first and including days deleted one at a time. */
+  count?: number;
   /**
    * The last day a series may occur on, as `YYYY-MM-DD`. Days are kept as local calendar days, not instants, so
    * "until the 12th" means the 12th for whoever reads it.
@@ -52,11 +62,12 @@ export interface Entry<T> { id: string; value: T }
 
 export const MINUTE = 60_000;
 export const DAY_MINUTES = 1440;
-export const LIMITS = { title: 120, notes: 2000, link: 2048, attendees: 64, minMinutes: 5, maxDays: 14, skipped: 400 } as const;
+export const LIMITS = { title: 120, notes: 2000, link: 2048, attendees: 64, minMinutes: 5, maxDays: 14, skipped: 400, every: 99, count: 999 } as const;
 
 // ------------------------------------------------------------------ validation
 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+const wholeUpTo = (x: unknown, max: number): x is number => typeof x === "number" && Number.isInteger(x) && x >= 1 && x <= max;
 const isPerson = (x: unknown): x is Person => isRecord(x) && typeof x.id === "string" && x.id.length > 0 && typeof x.name === "string";
 
 export function isJoinLink(x: unknown): x is string {
@@ -67,7 +78,7 @@ export function isJoinLink(x: unknown): x is string {
 /** Why a value cannot be stored as an event, in words for the person; null when it can. */
 export function eventProblem(value: unknown): string | null {
   if (!isRecord(value)) return "An event must be an object.";
-  const { title, kind, start, end, host, attendees, notes, link, repeat, until, skipped, live } = value;
+  const { title, kind, start, end, host, attendees, notes, link, repeat, every, count, until, skipped, live } = value;
   if (typeof title !== "string" || !title.trim()) return "Give the event a title.";
   if (title.length > LIMITS.title) return `Keep the title under ${LIMITS.title} characters.`;
   if (typeof kind !== "string" || !(KINDS as readonly string[]).includes(kind)) return "Choose what kind of event this is.";
@@ -80,14 +91,18 @@ export function eventProblem(value: unknown): string | null {
   if (notes !== undefined && (typeof notes !== "string" || notes.length > LIMITS.notes)) return `Keep the notes under ${LIMITS.notes} characters.`;
   if (link !== undefined && !isJoinLink(link)) return "The join link must start with https://.";
   if (repeat !== undefined && !(REPEATS as readonly unknown[]).includes(repeat)) return "Choose how the event repeats.";
+  if (every !== undefined && !wholeUpTo(every, LIMITS.every)) return `Repeat every 1 to ${LIMITS.every}.`;
+  if (count !== undefined && !wholeUpTo(count, LIMITS.count)) return `Stop after 1 to ${LIMITS.count} times.`;
   if (until !== undefined && (typeof until !== "string" || dayFromKey(until) === null)) return "The day the repeat ends is not a real day.";
   if (skipped !== undefined && (!Array.isArray(skipped) || !skipped.every((d) => typeof d === "string" && dayFromKey(d) !== null))) return "The list of skipped days is not valid.";
   if (Array.isArray(skipped) && skipped.length > LIMITS.skipped) return `At most ${LIMITS.skipped} days can be skipped. Delete the whole series instead.`;
   if (live !== undefined && typeof live !== "boolean") return "Live must be on or off.";
   if (repeat !== undefined && repeat !== "none") {
     // Occurrences of one series must not overlap each other, and "weekdays" has no meaning for a Saturday.
-    if (end - start > DAY_MINUTES * MINUTE) return "A repeating event has to be shorter than a day.";
+    // "A day" is to the same clock time on the next calendar day: 25 hours when clocks go back, 23 when they go forward.
+    if (end > sameClockNextDay(start)) return "A repeating event has to be shorter than a day.";
     if (repeat === "weekdays" && isWeekend(start)) return "A weekday event has to start on a weekday.";
+    if (repeat === "weekdays" && every !== undefined && every !== 1) return "A weekday event repeats every week. Choose Every week to skip weeks.";
     if (typeof until === "string" && dayFromKey(until)! < startOfDay(start)) return "The repeat ends before the event starts.";
   }
   return null;
@@ -106,6 +121,12 @@ export function startOfDay(ts: number): number {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 }
 
+/** The same wall-clock time on the next calendar day: where the next daily occurrence of a series would start. */
+function sameClockNextDay(ts: number): number {
+  const d = new Date(ts);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, d.getHours(), d.getMinutes(), d.getSeconds(), d.getMilliseconds()).getTime();
+}
+
 export function addDays(dayStart: number, n: number): number {
   const d = new Date(dayStart);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n).getTime();
@@ -121,6 +142,25 @@ export function startOfWeek(ts: number, weekStart: WeekStart = 1): number {
 export function weekDays(ts: number, weekStart: WeekStart = 1, count = 7): number[] {
   const first = startOfWeek(ts, weekStart);
   return Array.from({ length: count }, (_, i) => addDays(first, i));
+}
+
+export function startOfMonth(ts: number): number {
+  const d = new Date(ts);
+  return new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+}
+
+/** The first day of the month `n` months from the one holding `ts`. */
+export function addMonths(ts: number, n: number): number {
+  const d = new Date(ts);
+  return new Date(d.getFullYear(), d.getMonth() + n, 1).getTime();
+}
+
+/** The whole weeks that cover the month holding `ts`: four to six rows of seven midnights, with the days of the months either side. */
+export function monthWeeks(ts: number, weekStart: WeekStart = 1): number[][] {
+  const next = addMonths(ts, 1);
+  const weeks: number[][] = [];
+  for (let first = startOfWeek(startOfMonth(ts), weekStart); first < next; first = addDays(first, 7)) weeks.push(weekDays(first, weekStart));
+  return weeks;
 }
 
 export function minuteOfDay(ts: number): number {
@@ -188,13 +228,87 @@ export interface Occurrence extends Entry<ScheduleEvent> {
   readOnly: boolean;
 }
 
-/** No range scanned is longer than this: a guard against a range that was never meant to be expanded. */
-const MAX_SCAN_DAYS = 800;
+const daysInMonth = (year: number, month: number): number => new Date(year, month + 1, 0).getDate();
+/** The day of a month a series started on the `dom`th falls on: that day, or the month's last when it is shorter. */
+const dayInMonth = (year: number, month: number, dom: number): number => new Date(year, month, Math.min(dom, daysInMonth(year, month))).getTime();
+const everyOf = (e: ScheduleEvent): number => e.every ?? 1;
+
+/** Start of the day of the `k`th time (from 0) a series happens, before `until`, `count` and deleted days are applied. */
+export function nthDay(e: ScheduleEvent, k: number): number {
+  const first = startOfDay(e.start);
+  const n = everyOf(e);
+  const f = new Date(first);
+  switch (e.repeat) {
+    case "daily": return addDays(first, k * n);
+    case "weekly": return addDays(first, k * n * 7);
+    case "weekdays": {
+      let d = addDays(first, Math.floor(k / 5) * 7);
+      for (let left = k % 5; left > 0;) { d = addDays(d, 1); if (!isWeekend(d)) left--; }
+      return d;
+    }
+    case "monthly": {
+      const months = f.getMonth() + k * n;
+      return dayInMonth(f.getFullYear() + Math.floor(months / 12), months % 12, f.getDate());
+    }
+    case "yearly": return dayInMonth(f.getFullYear() + k * n, f.getMonth(), f.getDate());
+    default: return first;
+  }
+}
+
+/** Which time (from 0) of a series falls on the day starting at `day`, or null when none does. The reverse of `nthDay`. */
+export function indexOfDay(e: ScheduleEvent, day: number): number | null {
+  const first = startOfDay(e.start);
+  const diff = daysBetween(first, day);
+  if (diff < 0) return null;
+  const n = everyOf(e);
+  const whole = (x: number) => (Number.isInteger(x) ? x : null);
+  const [f, d] = [new Date(first), new Date(day)];
+  switch (e.repeat) {
+    case "daily": return whole(diff / n);
+    case "weekly": return whole(diff / (7 * n));
+    case "weekdays": {
+      if (isWeekend(day)) return null;
+      let k = Math.floor(diff / 7) * 5;
+      for (let at = addDays(first, Math.floor(diff / 7) * 7); at < day;) { at = addDays(at, 1); if (!isWeekend(at)) k++; }
+      return k;
+    }
+    case "monthly": {
+      const k = whole(((d.getFullYear() - f.getFullYear()) * 12 + d.getMonth() - f.getMonth()) / n);
+      return k !== null && dayInMonth(d.getFullYear(), d.getMonth(), f.getDate()) === day ? k : null;
+    }
+    case "yearly": {
+      const k = whole((d.getFullYear() - f.getFullYear()) / n);
+      return k !== null && d.getMonth() === f.getMonth() && dayInMonth(d.getFullYear(), d.getMonth(), f.getDate()) === day ? k : null;
+    }
+    default: return diff === 0 ? 0 : null;
+  }
+}
+
+/** Start of the last day a series can happen on: its `until`, or its `count`th time, whichever is first. Null when it never ends. */
+export function lastDay(e: ScheduleEvent): number | null {
+  if ((e.repeat ?? "none") === "none") return null;
+  const until = e.until !== undefined ? dayFromKey(e.until) : null;
+  const counted = e.count !== undefined ? nthDay(e, e.count - 1) : null;
+  return until !== null && counted !== null ? Math.min(until, counted) : until ?? counted;
+}
+
+/** No series gives more occurrences than this to one range: a guard against a range that was never meant to be expanded. */
+const MAX_OCCURRENCES = 800;
+
+/** The first time (from 0) of a series that falls on or after `day`. `nthDay` only grows, by at least a day each time. */
+function firstIndexFrom(e: ScheduleEvent, day: number): number {
+  let [lo, hi] = [0, Math.max(0, daysBetween(e.start, day))];
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (nthDay(e, mid) < day) lo = mid + 1; else hi = mid;
+  }
+  return lo;
+}
 
 /**
  * The occurrences of `events` that overlap `range` (`end` exclusive), in no particular order. Each carries the event with
  * `start` and `end` of that occurrence. A series is expanded by calendar fields, never by adding 24 hours, so it
- * stays at the same wall-clock time across a daylight-saving change; skipped days and days after `until` are left out.
+ * stays at the same wall-clock time across a daylight-saving change; skipped days and days after its last (`lastDay`) are left out.
  */
 export function expandEvents(events: Stored[], range: Span): Occurrence[] {
   const out: Occurrence[] = [];
@@ -207,17 +321,16 @@ export function expandEvents(events: Stored[], range: Span): Occurrence[] {
       if (e.end > range.start && e.start < range.end) out.push({ ...base, id: `${room}${s.id}`, value: e, day: dayKey(e.start), repeating: false });
       continue;
     }
-    const first = startOfDay(e.start);
     const [startMinute, endMinute] = [minuteOfDay(e.start), minuteOfDay(e.end)];
     const spill = daysBetween(e.start, e.end);
     const skipped = new Set(e.skipped);
-    const last = e.until !== undefined ? dayFromKey(e.until) : null;
+    const last = lastDay(e);
     // An occurrence that starts `spill` days before the range can still reach into it.
-    let d = Math.max(first, addDays(startOfDay(range.start), -spill));
     const stop = Math.min(startOfDay(range.end), last ?? Infinity);
-    for (let i = 0; d <= stop && i < MAX_SCAN_DAYS; i++, d = addDays(d, 1)) {
-      if (rep === "weekly" && daysBetween(first, d) % 7 !== 0) continue;
-      if (rep === "weekdays" && isWeekend(d)) continue;
+    let k = firstIndexFrom(e, addDays(startOfDay(range.start), -spill));
+    for (let i = 0; i < MAX_OCCURRENCES; i++, k++) {
+      const d = nthDay(e, k);
+      if (d > stop) break;
       const key = dayKey(d);
       if (skipped.has(key)) continue;
       const start = atMinute(d, startMinute);
@@ -231,25 +344,33 @@ export function expandEvents(events: Stored[], range: Span): Occurrence[] {
 
 /**
  * The series after one of its occurrences was moved or resized from `from` to `to`: the whole series shifts by the same
- * amount of clock time. A weekly series also takes the change of day. A daily or weekday series occurs on every day anyway,
- * so a change of day means nothing to it and only the times change (the caller says so). A single event is simply `to`.
+ * amount of clock time. A series that skips days (weekly, monthly, yearly, every few days) also takes the change of day. One
+ * on every day or every weekday occurs on the new day anyway, so a change of day means nothing to it and only the times change
+ * (the caller says so). A single event is simply `to`.
  */
 export function shiftSeries(series: ScheduleEvent, from: Span, to: Span): ScheduleEvent {
   if ((series.repeat ?? "none") === "none") return { ...series, start: to.start, end: to.end };
-  const dayShift = series.repeat === "weekly" ? daysBetween(from.start, to.start) : 0;
+  const dayShift = ignoresDayChange(series) ? 0 : daysBetween(from.start, to.start);
   const day = addDays(startOfDay(series.start), dayShift);
   const start = atMinute(day, minuteOfDay(series.start) + minuteOfDay(to.start) - minuteOfDay(from.start));
   const end = atMinute(addDays(day, daysBetween(to.start, to.end)), minuteOfDay(to.end));
   const shifted = (key: string) => dayKey(addDays(dayFromKey(key) ?? startOfDay(series.start), dayShift));
+  const next = { ...series, start, end };
+  // A deleted day stays the same time of the series (the third, say): in a monthly series that is not always the same number of days on.
+  const sameTime = (key: string) => {
+    const at = dayFromKey(key);
+    const k = at === null ? null : indexOfDay(series, at);
+    return k === null ? shifted(key) : dayKey(nthDay(next, k));
+  };
   return {
-    ...series, start, end,
+    ...next,
     ...(series.until !== undefined ? { until: shifted(series.until) } : {}),
-    ...(series.skipped ? { skipped: series.skipped.map(shifted) } : {}),
+    ...(series.skipped ? { skipped: series.skipped.map(sameTime) } : {}),
   };
 }
 
 /** Whether moving an occurrence to another day cannot change a series (it occurs on every day or every weekday anyway). */
-export const ignoresDayChange = (e: ScheduleEvent): boolean => e.repeat === "daily" || e.repeat === "weekdays";
+export const ignoresDayChange = (e: ScheduleEvent): boolean => (e.repeat === "daily" && everyOf(e) === 1) || e.repeat === "weekdays";
 
 /** The series with one day deleted; null when there is no room left in its list of skipped days. */
 export function skipDay(series: ScheduleEvent, day: string): ScheduleEvent | null {
@@ -260,7 +381,9 @@ export function skipDay(series: ScheduleEvent, day: string): ScheduleEvent | nul
 /** "Repeats every week": the words behind the repeat mark, or null for a single event. */
 export function repeatSaid(e: ScheduleEvent): string | null {
   const r = e.repeat ?? "none";
-  return r === "none" ? null : `Repeats ${REPEAT_LABEL[r].toLowerCase()}`;
+  if (r === "none") return null;
+  const unit = REPEAT_UNIT[r];
+  return unit && everyOf(e) > 1 ? `Repeats every ${everyOf(e)} ${unit}s` : `Repeats ${REPEAT_LABEL[r].toLowerCase()}`;
 }
 
 // ------------------------------------------------------------------ day layout

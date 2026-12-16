@@ -27,14 +27,14 @@ function show(update: (...a: unknown[]) => Promise<void>, opts: { entries?: Row[
   const state = { entries: opts.entries ?? [], peers: [], status: "ready", readOnly: false } as unknown as CollabRoomState<SessionInfo, unknown>;
   return act(() => render(<Home room={room} state={state} error={null} now={NOW} onOpen={() => {}} back={opts.back} backTo={opts.backTo} />, root));
 }
-const title = () => root.querySelector("form.new input") as HTMLInputElement;
+const title = () => root.querySelector("form.new input:not([type=radio])") as HTMLInputElement;
 const go = () => root.querySelector("form.new button[type=submit]") as HTMLButtonElement;
-const radio = (k: string) => root.querySelector(`[role="radio"][data-kind="${k}"]`) as HTMLButtonElement;
+const radio = (k: string) => root.querySelector(`input[type="radio"][data-kind="${k}"]`) as HTMLInputElement;
 const type = (v: string) => act(() => { title().value = v; title().dispatchEvent(new Event("input", { bubbles: true })); });
 const submit = () => (root.querySelector("form") as HTMLFormElement).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 
 it("keeps every hint in one line and shows the chosen one; the title suggests that kind's title at once", async () => {
-  await show(vi.fn(async () => {}));
+  await show(vi.fn(async () => {}), { entries: [row("s1", "Planning")] });
   const spans = [...root.querySelectorAll<HTMLElement>(".kind-pick-hint > span")];
   expect(spans).toHaveLength(4);
   const shown = () => spans.filter((s) => s.classList.contains("on"));

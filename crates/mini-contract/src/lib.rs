@@ -26,6 +26,7 @@ pub use widgets::{normalize_widget_style, RunStats, WidgetClaim, WidgetDetail, W
 pub mod redaction; // AK9: presentation levels, the one redaction function for widget output
 pub mod topbar; // AK17: the `topbar` block, fixed top-bar actions
 pub mod topbar_activities; // AK18: proactive top-bar activities, triggers, limits, DND, presentation
+pub mod language_pack; // CR IDE4: the `pack.languagePack` block of language packs
 pub mod background; // AK11: the `background` block, triggers and budgets of services and background work
 pub use background::{BackgroundBlock, BackgroundTrigger};
 pub mod events_allowlist; // AK11/AK18: the one registry of host events third-party code may subscribe to
@@ -38,6 +39,8 @@ pub mod desktop; // `host.desktop`: the programs a grant may name, and the ones 
 pub mod card; // Trust: the approval card, the manifest hint `ActionDef.card`, stain, ledger-made line constraints
 pub mod action_preview; // CONTRACT § 3 "Action previews": the optional `ActionDef.preview` hint, kept only when valid
 pub mod invoke_scope; // `actions.invoke` narrowed to named actions of other apps (`actions: ["*.kept.list.v1"]`)
+pub mod webview_data; // `host.webview` `data.clear` (CONTRACT § 3.1.1, PAR10): the arguments, their check and the answer
+pub mod webview_download; // `host.webview` `answerDownload` and `create {holdDownloads}` (CONTRACT § 3.1.1, CR F3-4)
 pub use action_preview::ActionPreview;
 pub use card::{ActionCardHint, AmountMax, ApprovalCard, CardCell, CardFlag, Offer, OfferId, RuleConstraints, Stain, StainValue, StainValueKind, StainWashed, STAIN_FOUND_BY_HOST, UndoCell, UndoState};
 
@@ -157,6 +160,10 @@ pub struct Manifest {
     pub description: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// Layered icon: package-relative `.svg` paths, back to front (1 to `ICON_LAYERS_MAX`). The host serves each
+    /// layer on its own and the shell stacks them; absent: the app has only the flat `icon`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon_layers: Option<Vec<String>>,
     #[serde(default = "default_category")]
     pub category: String,
     /// `any` (default) or `person`; person apps cannot be required or placed on team dashboards.
@@ -381,6 +388,24 @@ pub fn range_matches(range: &str, version: &str) -> bool {
     };
     semver::VersionReq::parse(&range.split_whitespace().collect::<Vec<_>>().join(", "))
         .is_ok_and(|r| r.matches(&v))
+}
+
+/// Most layers a layered icon may have.
+pub const ICON_LAYERS_MAX: usize = 12;
+/// Longest single `iconLayers` path the manifest may name.
+pub const ICON_LAYER_PATH_MAX: usize = 200;
+
+/// True when `p` is a plain relative `.svg` file path inside the package: no `..` or `.` segments, no absolute,
+/// drive or backslash paths, no NUL.
+pub fn icon_layer_path_ok(p: &str) -> bool {
+    p.len() <= ICON_LAYER_PATH_MAX
+        && p.len() > ".svg".len()
+        && p.to_ascii_lowercase().ends_with(".svg")
+        && !p.starts_with('/')
+        && !p.contains('\\')
+        && !p.contains(':')
+        && !p.contains('\0')
+        && !p.split('/').any(|seg| seg.is_empty() || seg == "." || seg == "..")
 }
 
 /// Longest `skills` path the manifest may name.
@@ -767,6 +792,7 @@ impl Manifest {
         self.validate_widgets()?;
         self.validate_intents()?;
         self.validate_skills()?;
+        self.validate_icon_layers()?;
         self.validate_links()?;
         self.validate_retention()?;
         self.validate_surfaces()?;
@@ -885,6 +911,24 @@ impl Manifest {
         } else {
             Err(MiniError::invalid("skills must be a folder inside the package, like skills/ (no .., no absolute path)"))
         }
+    }
+
+    /// § 3.1: `iconLayers` lists 1 to 12 distinct `.svg` files inside the package, back to front.
+    fn validate_icon_layers(&self) -> MiniResult<()> {
+        let Some(layers) = &self.icon_layers else { return Ok(()) };
+        if layers.is_empty() || layers.len() > ICON_LAYERS_MAX {
+            return Err(MiniError::invalid(format!("iconLayers needs 1 to {ICON_LAYERS_MAX} entries")));
+        }
+        let mut seen = std::collections::HashSet::new();
+        for p in layers {
+            if !icon_layer_path_ok(p) {
+                return Err(MiniError::invalid("iconLayers entries must be .svg files inside the package (no .., no absolute path)"));
+            }
+            if !seen.insert(p.as_str()) {
+                return Err(MiniError::invalid(format!("iconLayers lists {p} twice")));
+            }
+        }
+        Ok(())
     }
 
     /// § 3.7: unique ids, the action is this app's own with side effect `none`, known sizes, refresh ≥ 30 s.
@@ -2036,6 +2080,52 @@ mod tests {
             m.skills = Some(bad.into());
             assert!(m.validate().is_err(), "{bad:?} must be refused");
         }
+    }
+
+    #[test]
+    fn icon_layers_are_optional_and_round_trip() {
+        let mut m = sample();
+        assert!(m.icon_layers.is_none());
+        assert!(serde_json::to_value(&m).unwrap().get("iconLayers").is_none(), "absent stays absent");
+        m.icon_layers = Some(vec!["icon/1-back.svg".into(), "icon/2-body.svg".into()]);
+        m.validate().unwrap();
+        let v = serde_json::to_value(&m).unwrap();
+        assert_eq!(v["iconLayers"][1], "icon/2-body.svg");
+        let back: Manifest = serde_json::from_value(v).unwrap();
+        assert_eq!(back, m);
+    }
+
+    #[test]
+    fn icon_layers_need_one_to_twelve_entries() {
+        let mut m = sample();
+        m.icon_layers = Some(vec!["icon/a.svg".into()]);
+        m.validate().unwrap();
+        m.icon_layers = Some((0..ICON_LAYERS_MAX).map(|i| format!("icon/{i}.svg")).collect());
+        m.validate().unwrap();
+        m.icon_layers = Some(vec![]);
+        assert!(m.validate().is_err(), "0 layers");
+        m.icon_layers = Some((0..=ICON_LAYERS_MAX).map(|i| format!("icon/{i}.svg")).collect());
+        assert!(m.validate().is_err(), "13 layers");
+    }
+
+    #[test]
+    fn icon_layers_stay_inside_the_package() {
+        let mut m = sample();
+        for bad in ["../x.svg", "/x.svg", "a\\b.svg", "./x.svg", "a//b.svg", "C:x.svg", "a/../b.svg", ".svg"] {
+            m.icon_layers = Some(vec![bad.into()]);
+            assert!(m.validate().is_err(), "{bad:?} must be refused");
+        }
+        m.icon_layers = Some(vec![format!("{}.svg", "x".repeat(ICON_LAYER_PATH_MAX))]);
+        assert!(m.validate().is_err(), "over-long path");
+    }
+
+    #[test]
+    fn icon_layers_are_svg_and_distinct() {
+        let mut m = sample();
+        m.icon_layers = Some(vec!["icon/a.png".into()]);
+        assert!(m.validate().is_err());
+        m.icon_layers = Some(vec!["icon/a.svg".into(), "icon/a.svg".into()]);
+        assert!(m.validate().is_err());
     }
 
     #[test]

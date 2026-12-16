@@ -15,9 +15,10 @@ import { LAYOUTS, type SidebarLayout } from "../../state/sidebarModel";
 import type { PageProps } from "../common/shell";
 import { useCoreSettings } from "./core";
 import { backdropNote, backdropState } from "../../state/windowBackdrop";
-import { ACCENTS, DENSITIES, accentPref, colorFilterPref, contrastPref, densityPref, setAccent, setColorFilter, setContrast, setDensity, backdropPref, setTargets, setTransparency, setWindowBackdrop, targetsPref, transparencyPref, type WindowBackdrop, type Accent, type ColorFilter, type Contrast, type Density, type Targets, type Transparency } from "../../state/appearance";
+import { ACCENTS, DENSITIES, accentPref, colorFilterPref, contrastPref, densityPref, setAccent, setColorFilter, setContrast, setDensity, setIconPack, backdropPref, setTargets, setTransparency, setWindowBackdrop, targetsPref, transparencyPref, type WindowBackdrop, type Accent, type ColorFilter, type Contrast, type Density, type Targets, type Transparency } from "../../state/appearance";
 import { labA11yPreview } from "../../state/labs";
 import { AccessibilityGroup } from "./AccessibilityPreview";
+import { ICON_PACKS, iconPack, type IconPack } from "../../state/iconPacks";
 import { ThemePackSetting } from "./ThemePacks";
 import { GlassHereSetting, LiquidGlassGroup, LookSetting } from "./LiquidGlass";
 import { Loading } from "../common/ui";
@@ -101,7 +102,7 @@ export function Appearance(props: PageProps) {
   return (
     <>
       <SectionHead title="Appearance" sub="How Mini looks" />
-      <SettingGroup title="Look">
+      <SettingGroup>
         <LookSetting />
         <GlassHereSetting />
         <MaterialSetting />
@@ -129,6 +130,9 @@ export function Appearance(props: PageProps) {
           {colorFilterPref.value !== "none" && <Setting id="color-filter" title="Colour filter" sub="Draw all of Mini, apps included, in greyscale."
             control={<Segmented<ColorFilter> label="Colour filter" value={colorFilterPref.value} onChange={setColorFilter} items={[{ value: "none", label: "Off" }, { value: "greyscale", label: "Greyscale" }]} />} />}
         </>}
+        <Setting id="icon-pack" title="App icons" sub={ICON_PACKS.find((p) => p.id === iconPack.value)?.about ?? ""}
+          help="Changes the icon every app is drawn with, everywhere in Mini. An app the chosen set has no icon for keeps its own."
+          control={<Segmented<IconPack> label="App icons" value={iconPack.value} onChange={setIconPack} items={ICON_PACKS.map((p) => ({ value: p.id, label: p.name }))} />} />
         {/* Last in the card: its "More options" (your own packs, save a pack as a file) follows it and closes the card. */}
         <ThemePackSetting />
       </SettingGroup>

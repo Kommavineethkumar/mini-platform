@@ -674,12 +674,72 @@ async fn vault_capability_lists_metadata_and_fills_webviews() {
     assert_eq!(l["locked"], true);
 }
 
+/// Everyday basics, lane 11 (Browser offers to save a login): `saveLogin` creates the login when the site has none for that
+/// sign-in name, changes only the password when it differs (the 2FA secret and notes stay), and says so when nothing changed.
+#[tokio::test]
+async fn vault_capability_saves_a_login_once_and_updates_only_a_password_that_differs() {
+    let env = FakeEnv::temp();
+    let call = |args| call_cap(&env, &VaultCap, Some("dev.vault"), "w", "saveLogin", args, json!({}));
+    let first = call(json!({ "site": "https://example.com/login", "username": "ava", "password": "first-password" })).await.unwrap();
+    assert_eq!(first["status"], "created");
+    assert_eq!(first["item"]["site"], "example.com", "only the host is kept, never the path of the sign-in page");
+    assert_eq!(first["item"]["username"], "ava");
+    assert!(!first.to_string().contains("first-password"));
+    let id = first["item"]["id"].as_str().unwrap().to_string();
+    let vault = Vault::open(&env.profile).unwrap();
+    vault.update(&id, serde_json::from_value(json!({ "totpSecret": "JBSWY3DP", "notes": "kept-note" })).unwrap()).unwrap();
+
+    let same = call(json!({ "site": "example.com", "username": "ava", "password": "first-password" })).await.unwrap();
+    assert_eq!((same["status"].as_str(), same["item"]["id"].as_str()), (Some("unchanged"), Some(id.as_str())));
+
+    let changed = call(json!({ "site": "EXAMPLE.com", "username": "ava", "password": "second-password" })).await.unwrap();
+    assert_eq!((changed["status"].as_str(), changed["item"]["id"].as_str()), (Some("updated"), Some(id.as_str())));
+    assert!(!changed.to_string().contains("second-password"));
+    assert_eq!(changed["item"]["hasTotp"], true);
+    assert_eq!(vault.secret(&id, "password").unwrap(), "second-password");
+    assert_eq!(vault.secret(&id, "notes").unwrap(), "kept-note");
+
+    // Another sign-in name, or another site (a subdomain is another site here), is a new login.
+    assert_eq!(call(json!({ "site": "example.com", "username": "ben", "password": "pw" })).await.unwrap()["status"], "created");
+    assert_eq!(call(json!({ "site": "mail.example.com", "username": "ava", "password": "pw" })).await.unwrap()["status"], "created");
+    assert_eq!(vault.list(None).len(), 3);
+
+    for (bad, why) in [
+        (json!({ "username": "ava", "password": "pw" }), "site"),
+        (json!({ "site": "  ", "username": "ava", "password": "pw" }), "site"),
+        (json!({ "site": "example.com", "username": "ava" }), "password"),
+        (json!({ "site": "example.com", "username": "ava", "password": "" }), "password"),
+        (json!({ "site": "example.com", "username": 7, "password": "pw" }), "username"),
+    ] {
+        let e = call(bad).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::InvalidInput, "{why}");
+        assert!(e.message.contains(why), "{}", e.message);
+    }
+    assert_eq!(vault.list(None).len(), 3);
+
+    let agent_env: std::sync::Arc<dyn HostEnv> = env.clone();
+    let refused = VaultCap.call(CapCall {
+        actor: Actor::Agent { run_id: "run-1".into(), app_id: "dev.vault".into() },
+        app_id: Some("dev.vault".into()), context: ctx("w"), op: "saveLogin".into(),
+        args: json!({ "site": "example.com", "username": "ava", "password": "from-an-agent" }),
+        constraints: json!({}), env: agent_env,
+    }).await;
+    assert_eq!(refused.err().map(|e| e.code), Some(ErrorCode::Forbidden));
+    assert_eq!(vault.secret(&id, "password").unwrap(), "second-password");
+
+    vault.set_passphrase(Some("a long passphrase")).unwrap();
+    vault.lock();
+    assert_eq!(call(json!({ "site": "example.com", "username": "ava", "password": "pw" })).await.unwrap_err().code, ErrorCode::Forbidden);
+}
+
 #[test]
 fn vault_ops_have_sane_side_effects() {
     let c = VaultCap;
     assert_eq!(c.op_side_effect("list"), SideEffect::None);
     assert_eq!(c.op_side_effect("fill"), SideEffect::External);
     assert_eq!(c.op_side_effect("create"), SideEffect::Local);
+    assert_eq!(c.op_side_effect("saveLogin"), SideEffect::Local);
+    assert!(c.ops().contains(&"saveLogin"));
     assert_eq!(c.op_side_effect("delete"), SideEffect::Destructive);
     assert_eq!(c.op_side_effect("totpCode"), SideEffect::External);
     for op in ["list", "fill", "use", "totpCode", "create", "delete", "generatePassword", "checkPassword"] {

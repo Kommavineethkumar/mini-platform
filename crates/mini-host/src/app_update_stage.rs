@@ -1,9 +1,9 @@
 //! Getting a newer Mini onto the disk, safely: download it, check it against the release key, hold it ready.
 //!
-//! This is the half of self-update that belongs to the host. It never replaces the running app. The stages are
-//! [`Stage::Available`] (a newer version is known), `Downloading`, `Ready` (the file is on disk and verified) and
-//! `Failed` (with a sentence saying why). The swap, the kept previous bundle and the probation window after the first
-//! launch belong to the desktop shell, which takes the verified file from [`staged_artifact`].
+//! This file never replaces the running app. The stages are [`Stage::Available`] (a newer version is known),
+//! `Downloading`, `Ready` (the file is on disk and verified) and `Failed` (with a sentence saying why). Installing is
+//! `app_update_install.rs`: it takes the held file from [`staged_artifact`], checks the kept signed list again
+//! ([`verify_staged`]) and hands it to the swap in `app_update_swap.rs`.
 //!
 //! What is trusted: nothing the network says about itself. The download address is built here from the repository, the
 //! version and the file name; the checksum list (`SHA256SUMS`) is accepted only with a valid minisign signature
@@ -46,6 +46,7 @@ const UNREACHABLE: &str = "Mini could not reach the download. It will not change
 const BAD_SIGNATURE: &str = "The release's signature did not match, so Mini did not download the update.";
 const BAD_HASH: &str = "The download did not match the release's checksum, so Mini discarded it.";
 const NOT_LISTED: &str = "The release does not list a download for this computer, so Mini did not fetch one.";
+pub(crate) const CHANGED: &str = "The downloaded update no longer passes its check against Mini's release key, so Mini did not install it. Download it again.";
 const NO_DISK: &str = "Mini could not save the download. Check that the disk has room.";
 
 /// How far an update has got.
@@ -250,25 +251,30 @@ fn root(profile: &Path) -> PathBuf {
     profile.join("updates").join("app")
 }
 
-fn dir_for(profile: &Path, version: &str) -> PathBuf {
+pub(crate) fn dir_for(profile: &Path, version: &str) -> PathBuf {
     root(profile).join(version)
 }
+
+/// The signed list and its signature are kept beside the download under these names, so the install step can check the
+/// signature again instead of trusting what was recorded at download time.
+const SUMS_FILE: &str = "SHA256SUMS";
+const SIG_FILE: &str = "SHA256SUMS.minisig";
 
 /// Fetch the signed checksum list, check its signature, download the file for this computer and keep it only if it hashes to
 /// the listed value. On any failure the folder is left without the file. The `Err` is a sentence for the person.
 pub fn fetch_verified(profile: &Path, repo: &str, version: &str, pubkey: Option<&str>, os: &str, arch: &str, src: &dyn Source) -> Result<Staged, String> {
+    fetch_verified_as(profile, repo, version, pubkey, artifact_name(version, os, arch), src)
+}
+
+/// [`fetch_verified`] for a named release file (`None`: the release has none for this computer). The install step picks the
+/// name, since a copy installed from the tarball is replaced from the tarball, not from the AppImage.
+pub fn fetch_verified_as(profile: &Path, repo: &str, version: &str, pubkey: Option<&str>, name: Option<String>, src: &dyn Source) -> Result<Staged, String> {
     let pubkey = configured(pubkey).ok_or(NO_KEY)?;
-    let name = artifact_name(version, os, arch).ok_or(NOT_LISTED)?;
+    let name = name.ok_or(NOT_LISTED)?;
     let base = format!("https://github.com/{repo}/releases/download/v{version}");
     let sums = src.text(&format!("{base}/SHA256SUMS"), MAX_SUMS).map_err(|_| UNREACHABLE)?;
     let sig = src.text(&format!("{base}/SHA256SUMS.minisig"), MAX_SIG).map_err(|_| UNREACHABLE)?;
-    let signed_for = verify_minisign(pubkey, sums.as_bytes(), &sig).map_err(|_| BAD_SIGNATURE)?;
-    // The list is signed for one release (`release.yml` writes `Mini v<version>` as the trusted comment): an older signed list
-    // served at this tag's address is refused, not trusted.
-    if signed_for != format!("Mini v{version}") {
-        return Err(BAD_SIGNATURE.into());
-    }
-    let expected = checksum_for(&sums, &name).ok_or(NOT_LISTED)?;
+    let expected = signed_checksum(pubkey, version, &name, &sums, &sig)?;
 
     let _ = std::fs::remove_dir_all(root(profile));
     let dir = dir_for(profile, version);
@@ -279,6 +285,8 @@ pub fn fetch_verified(profile: &Path, repo: &str, version: &str, pubkey: Option<
         if sha256_file(&part).map_err(|_| NO_DISK)? != expected {
             return Err(BAD_HASH);
         }
+        std::fs::write(dir.join(SUMS_FILE), &sums).map_err(|_| NO_DISK)?;
+        std::fs::write(dir.join(SIG_FILE), &sig).map_err(|_| NO_DISK)?;
         std::fs::rename(&part, dir.join(&name)).map_err(|_| NO_DISK)
     })();
     if let Err(e) = outcome {
@@ -286,6 +294,50 @@ pub fn fetch_verified(profile: &Path, repo: &str, version: &str, pubkey: Option<
         return Err(e.into());
     }
     Ok(Staged { name, sha256: expected })
+}
+
+/// The SHA-256 the list gives for `name`, once the list's signature holds for this key and names this release.
+fn signed_checksum(pubkey: &str, version: &str, name: &str, sums: &str, sig: &str) -> Result<String, String> {
+    let signed_for = verify_minisign(pubkey, sums.as_bytes(), sig).map_err(|_| BAD_SIGNATURE)?;
+    // The list is signed for one release (`release.yml` writes `Mini v<version>` as the trusted comment): an older signed list
+    // served at this tag's address is refused, not trusted.
+    if signed_for != format!("Mini v{version}") {
+        return Err(BAD_SIGNATURE.into());
+    }
+    checksum_for(sums, name).ok_or_else(|| NOT_LISTED.into())
+}
+
+/// The install step's own check of a held download: the kept list must still carry a valid signature from the release key
+/// and name this release, and the file must still hash to the value that list gives. Nothing recorded earlier is trusted,
+/// so a file, a list or a record changed after the download is refused. The `Err` is a sentence for the person.
+pub fn verify_staged(profile: &Path, version: &str, name: &str, pubkey: Option<&str>) -> Result<PathBuf, String> {
+    let pubkey = configured(pubkey).ok_or(NO_KEY)?;
+    // Both come from a stored record: neither may name anything outside the folder for this version.
+    if semver::Version::parse(version).is_err() || Path::new(name).file_name().and_then(|n| n.to_str()) != Some(name) {
+        return Err(CHANGED.into());
+    }
+    let dir = dir_for(profile, version);
+    let read = |file: &str, max: u64| -> Result<String, String> {
+        let path = dir.join(file);
+        let meta = std::fs::symlink_metadata(&path).map_err(|_| CHANGED)?;
+        if !meta.is_file() || meta.len() > max {
+            return Err(CHANGED.into());
+        }
+        std::fs::read_to_string(&path).map_err(|_| CHANGED.into())
+    };
+    let sums = read(SUMS_FILE, MAX_SUMS)?;
+    let sig = read(SIG_FILE, MAX_SIG)?;
+    let expected = signed_checksum(pubkey, version, name, &sums, &sig).map_err(|_| CHANGED)?;
+    let path = dir.join(name);
+    if !std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) || sha256_file(&path).map_err(|_| CHANGED)? != expected {
+        return Err(CHANGED.into());
+    }
+    Ok(path)
+}
+
+/// Forget a held download (after it is installed, or when it no longer passes its check).
+pub(crate) fn discard(profile: &Path) {
+    let _ = std::fs::remove_dir_all(root(profile));
 }
 
 /// The verified download, ready for the desktop shell to install. The file is hashed again against the recorded value, so a
@@ -309,7 +361,7 @@ fn announce(state: &HostState, r: &StageRecord) {
     state.emit(Event::new("app.update.stage", json!({ "version": r.version, "state": r.stage, "error": r.error })));
 }
 
-fn record(state: &HostState, available: &Available, stage: Stage, staged: Option<&Staged>, error: Option<String>) {
+pub(crate) fn record(state: &HostState, available: &Available, stage: Stage, staged: Option<&Staged>, error: Option<String>) {
     let r = stage_record(available, stage, staged, error);
     app_update::update(state, |s| s.stage = Some(r.clone()));
     announce(state, &r);
@@ -338,7 +390,12 @@ pub fn begin(state: &HostState, pubkey: Option<&str>) -> Result<Available, MiniE
 
 /// Do the download that [`begin`] started and record how it ended.
 pub fn finish(state: &HostState, available: &Available, repo: &str, pubkey: Option<&str>, os: &str, arch: &str, src: &dyn Source) {
-    match fetch_verified(&state.profile, repo, &available.version, pubkey, os, arch, src) {
+    finish_as(state, available, repo, pubkey, artifact_name(&available.version, os, arch), src)
+}
+
+/// [`finish`] for a named release file (see [`fetch_verified_as`]).
+pub fn finish_as(state: &HostState, available: &Available, repo: &str, pubkey: Option<&str>, name: Option<String>, src: &dyn Source) {
+    match fetch_verified_as(&state.profile, repo, &available.version, pubkey, name, src) {
         Ok(staged) => record(state, available, Stage::Ready, Some(&staged), None),
         Err(message) => record(state, available, Stage::Failed, None, Some(message)),
     }
@@ -365,12 +422,14 @@ async fn download_with(state: &S, repo: Option<&'static str>, pubkey: Option<&'s
     let repo = repo.ok_or_else(|| MiniError::new(ErrorCode::NotFound, "This copy of Mini has no release page to download from."))?;
     let available = begin(state, pubkey)?;
     let st = state.clone();
-    tokio::task::spawn_blocking(move || finish(&st, &available, repo, pubkey, std::env::consts::OS, std::env::consts::ARCH, src.as_ref()));
+    // The file is the one this copy of Mini can be replaced from (the tarball for a copy installed from the tarball).
+    let name = crate::app_update_swap::artifact_name(crate::app_update_install::this_install(), &available.version, std::env::consts::OS, std::env::consts::ARCH);
+    tokio::task::spawn_blocking(move || finish_as(&st, &available, repo, pubkey, name, src.as_ref()));
     Ok(app_update::status(state))
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
     use std::cell::RefCell;
@@ -378,11 +437,11 @@ mod tests {
 
     const KEY_ID: [u8; 8] = *b"01234567";
 
-    fn signing() -> SigningKey {
+    pub(crate) fn signing() -> SigningKey {
         SigningKey::from_bytes(&[7u8; 32])
     }
 
-    fn pubkey_line() -> String {
+    pub(crate) fn pubkey_line() -> String {
         let mut raw = b"Ed".to_vec();
         raw.extend_from_slice(&KEY_ID);
         raw.extend_from_slice(signing().verifying_key().as_bytes());
@@ -395,7 +454,7 @@ mod tests {
     }
 
     /// The same with a chosen trusted comment, which the global signature covers as minisign does.
-    fn sign_for(message: &[u8], prehashed: bool, comment: &str) -> String {
+    pub(crate) fn sign_for(message: &[u8], prehashed: bool, comment: &str) -> String {
         let signed: Vec<u8> = if prehashed { Blake2b512::digest(message).to_vec() } else { message.to_vec() };
         let mut raw = if prehashed { b"ED".to_vec() } else { b"Ed".to_vec() };
         raw.extend_from_slice(&KEY_ID);
@@ -406,15 +465,15 @@ mod tests {
         format!("untrusted comment: signature\n{}\ntrusted comment: {comment}\n{}\n", b64(&raw), b64(&global))
     }
 
-    fn hash(bytes: &[u8]) -> String {
+    pub(crate) fn hash(bytes: &[u8]) -> String {
         hex::encode(Sha256::digest(bytes))
     }
 
     /// The network as a table of URL to body; every URL asked for is remembered.
     #[derive(Default)]
-    struct Fake {
-        bodies: HashMap<String, Vec<u8>>,
-        asked: RefCell<Vec<String>>,
+    pub(crate) struct Fake {
+        pub(crate) bodies: HashMap<String, Vec<u8>>,
+        pub(crate) asked: RefCell<Vec<String>>,
     }
     impl Source for Fake {
         fn text(&self, url: &str, _: u64) -> Result<String, String> {
@@ -580,7 +639,7 @@ mod tests {
         assert_eq!(view(Some(&now), &a), json!({ "state": "failed", "error": "x" }));
     }
 
-    fn host_with_newer() -> (tempfile::TempDir, S, Available) {
+    pub(crate) fn host_with_newer() -> (tempfile::TempDir, S, Available) {
         let dir = tempfile::tempdir().unwrap();
         let state = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().state;
         // Far above the running version, so the test does not age.

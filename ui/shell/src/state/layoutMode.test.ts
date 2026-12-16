@@ -14,7 +14,7 @@ const app = (id: string, category?: string, enabled = true) => ({ id, enabled, s
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   winW.value = 1400; sidebarCollapsed.value = false; layoutMode.value = "shell";
-  apps.value = [app("dev.mini.browser", "browser"), app("dev.mini.browser-chromium", "browser"), app("dev.mini.agent", "agent"), app("dev.mini.terminal", "developer"), app("dev.mini.editor", "developer", false)];
+  apps.value = [app("dev.mini.browser", "browser"), app("dev.mini.engine.chromium", "browser"), app("dev.mini.agent", "agent"), app("dev.mini.terminal", "developer"), app("dev.mini.editor", "developer", false)];
 });
 afterEach(() => { layoutMode.value = "shell"; vi.unstubAllGlobals(); });
 
@@ -31,6 +31,12 @@ describe("layout.mode model", () => {
     expect(surfaceAppFor("terminal", apps.value)?.id).toBe("dev.mini.terminal");
     expect(surfaceAppFor("ide", apps.value)).toBeNull();
     expect(surfaceAppFor("shell", apps.value)).toBeNull();
+  });
+  it("never picks an engine pack as the browser surface", () => {
+    const pack = (id: string, manifest: object) => ({ id, enabled: true, manifest: { category: "browser", ...manifest } });
+    const browserOff = [app("dev.mini.browser", "browser", false), pack("dev.mini.engine.chromium", { engine: { family: "chromium" } }), pack("dev.mini.engine.other", { pack: { type: "engine" } })];
+    expect(surfaceAppFor("browser", browserOff as never)).toBeNull();
+    expect(surfaceAppFor("browser", [...browserOff, app("dev.example.surf", "browser")] as never)?.id).toBe("dev.example.surf");
   });
 });
 

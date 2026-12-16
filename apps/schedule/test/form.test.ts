@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dateInput, dayOfInput, draftOf, endsNextDay, eventOf, minuteOfInput, newDraft, parsePeople, timeInput, type Draft } from "../src/form";
+import { countProblem, dateInput, dayOfInput, draftOf, endsNextDay, eventOf, everyProblem, minuteOfInput, newDraft, parsePeople, timeInput, type Draft } from "../src/form";
 import { MINUTE, eventProblem, type Person, type ScheduleEvent } from "../src/model";
 
 // February 2024, in the local time of whoever runs the tests: the form works in local days and clock times.
@@ -8,7 +8,7 @@ const rico: Person = { id: "u1", name: "Rico" };
 const nova: Person = { id: "u2", name: "Nova" };
 
 const draft = (o: Partial<Draft> = {}): Draft => ({
-  title: "Daily check-in", kind: "meeting", date: "2024-02-05", start: "09:00", end: "10:00", people: "", link: "", notes: "", repeat: "none", until: "", live: false, visibility: "everyone", ...o,
+  title: "Daily check-in", kind: "meeting", date: "2024-02-05", start: "09:00", end: "10:00", people: "", link: "", notes: "", repeat: "none", every: "1", until: "", count: "", live: false, visibility: "everyone", ...o,
 });
 
 describe("date and time inputs", () => {
@@ -133,5 +133,42 @@ describe("newDraft", () => {
 
   it("takes the span that was drawn on the grid", () => {
     expect(newDraft(at(5, 9), { start: at(7, 13), end: at(7, 13) + 45 * MINUTE })).toMatchObject({ date: "2024-02-07", start: "13:00", end: "13:45" });
+  });
+});
+
+describe("every N and an end by count", () => {
+  const made = (d: Draft): ScheduleEvent => {
+    const e = eventOf(d, rico, []);
+    if (!e) throw new Error("The draft does not describe an event.");
+    return e;
+  };
+  it("writes how often and how many times into the event, and reads them back", () => {
+    const e = made(draft({ repeat: "monthly", every: "3", count: "8" }));
+    expect(e).toMatchObject({ repeat: "monthly", every: 3, count: 8 });
+    expect(eventProblem(e)).toBeNull();
+    expect(draftOf(e)).toMatchObject({ repeat: "monthly", every: "3", count: "8", until: "" });
+  });
+
+  it("stores nothing extra for every 1, no count, a weekday series or a single event", () => {
+    const plain = made(draft({ repeat: "weekly", every: "1", count: "" }));
+    expect("every" in plain || "count" in plain).toBe(false);
+    expect("every" in made(draft({ repeat: "weekly", every: "" }))).toBe(false);
+    expect("every" in made(draft({ repeat: "weekdays", every: "4" }))).toBe(false);
+    const single = made(draft({ repeat: "none", every: "4", count: "9", until: "2024-03-01" }));
+    expect("every" in single || "count" in single || "until" in single).toBe(false);
+    expect(draftOf(plain)).toMatchObject({ every: "1", count: "" });
+  });
+
+  it("says what is wrong with a number next to its field, and the event is refused too", () => {
+    expect(everyProblem(draft({ repeat: "daily", every: "0" }))).toBe("Use a whole number from 1 to 99.");
+    expect(everyProblem(draft({ repeat: "daily", every: "two" }))).toBe("Use a whole number from 1 to 99.");
+    expect(everyProblem(draft({ repeat: "daily", every: "2" }))).toBeUndefined();
+    expect(everyProblem(draft({ repeat: "none", every: "0" }))).toBeUndefined();
+    expect(everyProblem(draft({ repeat: "weekdays", every: "0" }))).toBeUndefined();
+    expect(countProblem(draft({ repeat: "daily", count: "1.5" }))).toBe("Use a whole number from 1 to 999, or leave it empty.");
+    expect(countProblem(draft({ repeat: "daily", count: "" }))).toBeUndefined();
+    expect(countProblem(draft({ repeat: "none", count: "x" }))).toBeUndefined();
+    expect(eventProblem(eventOf(draft({ repeat: "daily", every: "0" }), rico, []))).toBe("Repeat every 1 to 99.");
+    expect(eventProblem(eventOf(draft({ repeat: "daily", count: "x" }), rico, []))).toBe("Stop after 1 to 999 times.");
   });
 });

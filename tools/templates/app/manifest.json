@@ -6,6 +6,7 @@
   "publisher": { "id": "__PUBLISHER_ID__", "name": "__PUBLISHER_NAME__" },
   "description": "__TITLE__: a Mini app.",
   "icon": "icon.svg",
+  "iconLayers": ["icon/1-back.svg", "icon/2-body.svg", "icon/3-detail.svg"],
   "category": "other",
   "kind": "__KIND__",
   "entry": { "ui": "ui/index.html", "worker": "worker.js" },

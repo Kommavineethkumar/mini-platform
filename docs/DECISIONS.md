@@ -2,6 +2,14 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-16: Everyday basics (see `docs/superpowers/specs/2026-12-16-everyday-basics-design.md`)
+
+A code audit on 2026-12-16 found basics missing that people expect from the tools Mini replaces. The owner approved closing all of them ("all of them"), one lane per owner path.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D85 | Everyday basics | Build all eleven: Files (Trash with restore, copy, move, duplicate, sort), Notes (export as Markdown or HTML, import `.md`), Vault (import logins from a CSV, export the list, a reused-password note), Schedule (month view, more repeats, `.ics` import and export), Editor (autosave, Format document), Agent (export a chat, Regenerate), Portal accounts (change password, sign out everywhere else), the SDK test host (`@mini/sdk/testing`), the CLI (`mini completions`, `mini app test`, `sign`, `publish`), Install and restart for a checked Mini update, and the Browser's Save login offer and Save page as PDF. New controls sit under More unless they are the one clear next step; delete means Trash; a part that is not finished or not checked in a real window says so. | Files 1.1.0, Notes 1.6.0, Vault 1.2.0, Schedule 0.2.0, Editor 1.2.0, Browser 1.10.0 and Agent 1.20.0. The contract gains `vault/saveLogin` (asked per use, never exempt) and `host.webview/print` (`docs/CONTRACT.md` § 3). Install and restart replaces a Mac app bundle, the `install.sh` Linux binary and an AppImage; Windows and package-manager installs are not replaced, and the restart has not been checked in a real window (`docs/RELEASING.md`, Update strategy). Save page as PDF is offered only on a downloadable Chromium engine. Vault's export holds no passwords, because Mini never hands them to apps. |
+
 ## 2026-12-14: Dashboard widgets on the new tab page (see `docs/research/apps/browser.md`, `docs/research/apps/dashboard.md`)
 
 The Browser's new tab page can show a row of the person's Dashboard widgets under the starters. The owner approved the link on 2026-12-14; the limits below are the builder's recommended values, taken as approved.

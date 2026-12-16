@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Creative, layer 1</title>
+<defs>
+  <linearGradient id="creative-body-1" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#C98BFF"/>
+    <stop offset="0.53" stop-color="#CC78FC"/>
+    <stop offset="1" stop-color="#A222EC"/>
+  </linearGradient>
+</defs>
+<path d="M33 60A28 28 0 1 1 60 32C60 52 34 28 41 48Q47 60 33 60Z" fill="url(#creative-body-1)"/>
+</svg>

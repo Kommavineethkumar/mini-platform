@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
-// The board's own live signals: a reaction rising near the board, and raised hands said in words.
+// The board's own live signal: a reaction rising near the board. Raised hands are the kit's (session-guest-journey).
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BURST_MS, FLOAT_MAX, FLOAT_MS, HandsUp, handsUpText, ReactionFloat, reactedText, STILL_MS } from "../src/liveSignals";
+import { BURST_MS, FLOAT_MAX, FLOAT_MS, ReactionFloat, reactedText, STILL_MS } from "../src/liveSignals";
 import { requireFixture } from "./requireFixture";
 
 const fx = vi.hoisted(() => ({ level: "full" as "full" | "reduced" | "off" }));
@@ -33,11 +33,6 @@ describe("words", () => {
     expect(reactedText(["Priya"])).toBe("Priya reacted");
     expect(reactedText(["Priya", "Priya", "Sam"])).toBe("Priya and Sam reacted");
     expect(reactedText(["Priya", "Sam", "Lee"])).toBe("3 people reacted");
-  });
-  it("says the raised hands in words", () => {
-    expect(handsUpText(0)).toBe("");
-    expect(handsUpText(1)).toBe("1 hand up");
-    expect(handsUpText(4)).toBe("4 hands up");
   });
 });
 
@@ -88,26 +83,5 @@ describe("ReactionFloat", () => {
     expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Priya reacted");
     act(() => { vi.advanceTimersByTime(STILL_MS); });
     expect(host.querySelector(".react-float")).toBeNull();
-  });
-});
-
-describe("HandsUp", () => {
-  it("shows 'N hands up' in words while hands are up and goes when they come down", () => {
-    const live = fakeLive();
-    act(() => render(<HandsUp live={live.session as never} />, host));
-    expect(host.querySelector(".hands-up")).toBeNull();
-    live.set({ hands: [{ id: "p", name: "Priya", me: false }] });
-    expect(host.querySelector(".hands-up")?.textContent).toBe("1 hand up");
-    live.set({ hands: [{ id: "p", name: "Priya", me: false }, { id: "s", name: "Sam", me: false }] });
-    expect(host.querySelector(".hands-up")?.textContent).toBe("2 hands up");
-    live.set({ hands: [] });
-    expect(host.querySelector(".hands-up")).toBeNull();
-  });
-
-  it("stays away outside a running session", () => {
-    const live = fakeLive();
-    live.set({ phase: "ended", hands: [{ id: "p", name: "Priya", me: false }] });
-    act(() => render(<HandsUp live={live.session as never} />, host));
-    expect(host.querySelector(".hands-up")).toBeNull();
   });
 });

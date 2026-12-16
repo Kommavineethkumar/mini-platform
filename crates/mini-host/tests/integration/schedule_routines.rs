@@ -514,14 +514,20 @@ async fn the_apps_worker_can_schedule_for_a_person_the_agent_or_an_external_agen
     let (st, _) = t.post("/api/v1/actions/invoke", &t.shell, json!({ "action": ARM, "input": { "as": "external", "op": "remove", "args": { "id": "by-ext" } } })).await;
     assert_eq!(st, 200);
 
-    // Another app's identity cannot reach this app's schedules, and the other app sees none of them.
+    // Another app the person uses may have this app's worker schedule too (runs-RN4): the entry is this app's own and
+    // fires as this app. The other app's own identity still reaches none of this app's schedules: it lists none and
+    // cannot remove one.
     let (st, r) = t.post("/api/v1/actions/invoke", &t.shell, json!({ "action": ARM, "input": { "as": "other-app", "op": "set", "args": { "id": "x", "every": 5, "action": JOB } } })).await;
-    assert_ne!(st, 200, "{r}");
-    assert!(r.to_string().contains("forbidden"), "{r}");
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["output"]["schedule"]["appId"], A, "{r}");
     let (_, l) = t.sched(&beta, "list", json!({})).await;
     assert_eq!(l["schedules"], json!([]));
+    let (st, r) = t.sched(&beta, "remove", json!({ "id": "x" })).await;
+    assert_eq!((st, r["removed"].clone()), (200, json!(false)), "{r}");
     let (_, l) = t.sched(&tok, "list", json!({})).await;
-    assert_eq!(l["schedules"].as_array().unwrap().len(), 2);
+    let mut ids: Vec<&str> = l["schedules"].as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap()).collect();
+    ids.sort();
+    assert_eq!(ids, ["by-agent", "by-user", "x"]);
     // An unknown action is still refused whoever asks.
     let (st, r) = t.post("/api/v1/actions/invoke", &t.shell, json!({ "action": ARM, "input": { "as": "agent", "op": "set", "args": { "id": "y", "every": 5, "action": "devtestbeta.job.v1" } } })).await;
     assert_ne!(st, 200, "{r}");

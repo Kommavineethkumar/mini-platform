@@ -139,6 +139,34 @@ export interface WebviewInputArgs {
 }
 export interface WebviewInputResult { sent: number }
 
+/**
+ * `data.clear` (CONTRACT § 3.1.1, PAR10; `crates/mini-contract/src/webview_data.rs`). `storage` is what sites keep themselves
+ * (local storage, IndexedDB, service workers, the Cache API, file systems); `cache` is the engine's own HTTP cache.
+ */
+export type WebviewDataKind = "cookies" | "cache" | "storage";
+export const WEBVIEW_DATA_KINDS: readonly WebviewDataKind[] = ["cookies", "cache", "storage"];
+
+/** Browser only, never an agent. One store, in one engine (`engine` absent: the core setting `browser.engine`). */
+export interface WebviewDataClearArgs {
+  store: "personal" | "agent" | "private" | `project-${string}`;
+  /** http(s) origins such as `https://example.com`, at most 100; absent means every site. An empty list is refused. */
+  origins?: string[];
+  /** Milliseconds since the epoch; absent (or 0) means all time. */
+  since?: number;
+  /** At least one. */
+  kinds: WebviewDataKind[];
+  engine?: string;
+}
+
+/** `cleared: false` when that engine never held the store (nothing to clear). */
+export interface WebviewDataClearResult { cleared: boolean; engine: string; store: string; kinds: WebviewDataKind[] }
+
+/**
+ * `detail.reason` of an `unsupported` refusal (`detail.code: "unsupported"`): the engine cannot clear at all yet, cannot clear
+ * from a time on, cannot clear one site's part of its cache, or can clear site storage only for named sites.
+ */
+export type WebviewDataClearRefusal = "unsupported" | "since" | "cache_by_site" | "storage_all_sites";
+
 // ---------------------------------------------------------------- events
 
 /**
@@ -173,6 +201,36 @@ export interface WebviewNavigatedEvent { id: string; event: "navigated"; url?: s
 
 /** `webview.event` `cursor`: the CSS cursor over the pointer on an off-screen page changed (`default` for `auto`). */
 export interface WebviewCursorEvent { id: string; event: "cursor"; cursor: string }
+
+/**
+ * `webview.event` `download` (CONTRACT § 3.1 and § 3.1.1). On a page created with `holdDownloads: true`, `started` says how
+ * the engine waits for `answerDownload`: `held: true` when it paused the transfer (nothing written before the answer);
+ * `held: false` with `awaitsAnswer: true` when it cannot pause it (Chromium packs: the bytes arrive under a temporary name,
+ * no `completed` before the answer, a denial deletes them). Without `awaitsAnswer` the download is already on its way and the
+ * app stops it with `cancelDownload` or `stop`. A download that gets no answer within 60 s is denied, and a denied one ends
+ * with `failed` and `denied: true`.
+ */
+export interface WebviewDownloadEvent {
+  id: string;
+  event: "download";
+  state: "started" | "progress" | "completed" | "failed";
+  downloadId?: string;
+  url?: string;
+  path?: string | null;
+  filename?: string | null;
+  suggestedFilename?: string;
+  receivedBytes?: number;
+  totalBytes?: number;
+  /** `started` only: the engine paused the transfer until `answerDownload`. */
+  held?: boolean;
+  /** `started` only: the engine waits for `answerDownload` before the file lands. */
+  awaitsAnswer?: boolean;
+  /** `failed` only: `answerDownload {allow: false}`, a `cancelDownload` of a waiting download, or no answer in time. */
+  denied?: boolean;
+}
+
+/** `answerDownload` (CONTRACT § 3.1.1): only the app that owns the page; an engine that does not wait refuses `unsupported`. */
+export interface WebviewAnswerDownloadArgs { id: string; downloadId: string; allow: boolean }
 
 export type EngineDownloadPhase = "downloading" | "verifying" | "unpacking" | "ready" | "error";
 

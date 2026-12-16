@@ -4,6 +4,8 @@ import type { ComponentChildren, JSX, RefObject } from "preact";
 import { h, render } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ICONS, type IconName } from "./icons";
+import { iconKnown, loadIcon } from "./iconLoad";
+import { ICON_STACK_MIN, IconStack } from "./iconStack";
 import { useOverlayHold, useOverlayReady } from "./overlay";
 import { useExit } from "./exit";
 import { popups, type PopupReason } from "./popup";
@@ -880,37 +882,25 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
   }, []);
 }
 
-const APP_ICON_CACHE = new Map<string, boolean>();
-const APP_ICON_INFLIGHT = new Map<string, Promise<boolean>>();
-
-function loadAppIcon(src: string): Promise<boolean> {
-  const running = APP_ICON_INFLIGHT.get(src);
-  if (running) return running;
-  const p = new Promise<boolean>((resolve) => {
-    const img = new Image();
-    img.onload = () => { APP_ICON_CACHE.set(src, true); APP_ICON_INFLIGHT.delete(src); resolve(true); };
-    img.onerror = () => { APP_ICON_CACHE.set(src, false); APP_ICON_INFLIGHT.delete(src); resolve(false); };
-    img.src = src;
-  });
-  APP_ICON_INFLIGHT.set(src, p);
-  return p;
-}
-
-/** Icon from a package's icon.svg, drawn as an <img> so rich fills/gradients render faithfully while scripts can never run. */
-export function AppIcon({ src, size = 16, fallback = "box" }: { src: string; size?: number; fallback?: IconName | string }) {
-  const cached = APP_ICON_CACHE.get(src);
-  const [ok, setOk] = useState<boolean | null>(() => cached ?? null);
+/**
+ * Icon from a package's icon.svg, drawn as an <img> so rich fills/gradients render faithfully while scripts can never run.
+ * From 28 px up the icon answers hover, focus and press, and `layers` (image URLs, back first) lets it come apart
+ * while it does (iconStack.tsx); `play="open"` springs it once. Smaller icons are one still image.
+ */
+export function AppIcon({ src, size = 16, fallback = "box", layers, play }: { src: string; size?: number; fallback?: IconName | string; layers?: readonly string[]; play?: "open" }) {
+  const [ok, setOk] = useState<boolean | null>(() => iconKnown(src) ?? null);
   useEffect(() => {
-    const hit = APP_ICON_CACHE.get(src);
+    const hit = iconKnown(src);
     if (hit !== undefined) {
       if (ok !== hit) setOk(hit);
       return;
     }
     let live = true;
-    void loadAppIcon(src).then((loaded) => { if (live) setOk(loaded); });
+    void loadIcon(src).then((loaded) => { if (live) setOk(loaded); });
     return () => { live = false; };
   }, [src]);
   if (ok !== true) return <Icon name={fallback} size={size} />;
+  if (size >= ICON_STACK_MIN) return <IconStack flat={src} layers={layers} size={size} play={play} />;
   return (
     <img
       src={src}
@@ -920,7 +910,7 @@ export function AppIcon({ src, size = 16, fallback = "box" }: { src: string; siz
       width={size}
       height={size}
       class="mini-app-icon"
-      style={{ width: size, height: size, flex: "none", display: "block", objectFit: "contain", userSelect: "none" }}
+      style={{ width: size, height: size, flex: "none", display: "block", objectFit: "contain", userSelect: "none", "--mini-icon-size": `${size}px` } as JSX.CSSProperties}
     />
   );
 }
@@ -1258,8 +1248,10 @@ export function MenuItem({ icon, children, shortcut, onClick, danger, agent, sel
   // Two names that differ only at the end ("… 2026 Q1 v1" / "… v2") read the same once cut: the tooltip tells them apart.
   const tip = longTip(plainLabel(children));
   const keys = shortcut ? ariaKeyShortcuts(shortcut) : undefined;
+  // A sub that is a sentence goes under the title (tokens.css, .mi-stack); a short one (a count, a host) stays beside it.
+  const stack = typeof sub === "string" && sub.length > 24;
   return (
-    <button type="button" role="menuitem" class={`mi${danger ? " danger" : ""}${agent ? " agent" : ""}${selected ? " sel" : ""}`} onClick={onClick} disabled={disabled} aria-current={check ? "true" : undefined}
+    <button type="button" role="menuitem" class={`mi${stack ? " mi-stack" : ""}${danger ? " danger" : ""}${agent ? " agent" : ""}${selected ? " sel" : ""}`} onClick={onClick} disabled={disabled} aria-current={check ? "true" : undefined}
       aria-keyshortcuts={keys} style={{ paddingLeft: indent ? 8 + indent : undefined, color: c }}>
       <span class="mi-ic" style={{ color: danger ? c : agent ? "var(--agent)" : undefined }}>{icon && <Icon name={icon} size={14} />}</span>
       <span class="t" title={tip}>{children}{sub && <span class="mi-sub"><span class="sr-only">, </span>{sub}</span>}</span>

@@ -6,3 +6,6 @@ const current = (): Record<string, unknown> | undefined => { try { return mini.s
 
 /** "Wrap long lines" (`wrapLines`): off unless the person turned it on. */
 export const wrapLinesOn = (s: Record<string, unknown> | undefined = current()): boolean => s?.wrapLines === true;
+
+/** "Save automatically" (`autosave`): off unless the person turned it on. */
+export const autosaveOn = (s: Record<string, unknown> | undefined = current()): boolean => s?.autosave === true;

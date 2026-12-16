@@ -17,7 +17,11 @@ import { humanize } from "./schema";
 import { cardNumbersIn, luhn, numberKind } from "./stainNumber";
 
 export const RECIPES_APP = "dev.mini.recipes";
-export const BROWSER_APPS: readonly string[] = ["dev.mini.browser", "dev.mini.browser-chromium"];
+/**
+ * The apps whose panes show web pages: only Browser. The Chromium engine pack (`dev.mini.engine.chromium`) has a status view and
+ * no pages of its own (Browser shows its pages), so opening it is an app opened, never a page.
+ */
+export const BROWSER_APPS: readonly string[] = ["dev.mini.browser"];
 export const NAVIGATE_ACTION = "browser.navigate.v1";
 /** The Recipes app's own limits (apps/recipes/src/core.ts validateRecipe). */
 export const MAX_STEPS = 10;
@@ -499,7 +503,7 @@ export function saveProblem(d: Draft, title: string): string | null {
 }
 
 const CATEGORY_OF: Record<string, string> = {
-  "dev.mini.browser": "browser", "dev.mini.browser-chromium": "browser", "dev.mini.notes": "notes",
+  "dev.mini.browser": "browser", "dev.mini.notes": "notes",
   "dev.mini.terminal": "developer", "dev.mini.editor": "developer", "dev.mini.teamboard": "team",
 };
 

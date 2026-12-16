@@ -239,7 +239,7 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
       <div class="canvas-history-head">
         <strong>Board history</strong>
         <span class="canvas-history-what" role="status" aria-live={playing ? "off" : "polite"}>
-          {unavailable && state === "ready" ? (offline ? "The selected moment isn’t in the cached history." : "The selected moment is no longer in this history.")
+          {unavailable && state === "ready" ? (offline ? "The selected moment is not saved on this device." : "The selected moment is no longer in this history.")
             : moment ? `${position} · ${label} · ${changes}` : ""}
         </span>
         <span class="grow" />
@@ -249,7 +249,7 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
           onRetry();
         }}>Retry opening history</Button>}
         {unavailable && moments.length > 0 && <Button size="sm" kind="ghost" onClick={() => { setPlaying(false); go(moments.length - 1); }}>
-          {offline ? "Show latest cached moment" : "Show latest moment"}
+          {offline ? "Show latest moment on this device" : "Show latest moment"}
         </Button>}
         {moment && <Button size="sm" kind="ghost" onClick={fit}>Fit</Button>}
         {moment && (
@@ -275,7 +275,7 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
       {restoreStatus && <p class="canvas-history-note" role="status">{restoreStatus === "pending" ? "Waiting for the board to confirm the restore…"
         : "Mini could not confirm the whole restore. Changes may still sync. Reopen this Canvas before making another change from History."}</p>}
       {restoreBlocked && !readOnly && <p class="canvas-history-note" role="status">Reconnect to restore the shared board.</p>}
-      {offline && moment && <p class="canvas-history-note" role="status">Cached moments may be out of date. Reconnect to check this board’s history.</p>}
+      {offline && moment && <p class="canvas-history-note" role="status">Moments saved on this device may be out of date. Reconnect to check this board’s history.</p>}
       {newer && <p class="canvas-history-newer" role="note">{newer}</p>}
       <div class="canvas-history-stage" ref={stage}>
         <canvas ref={canvas} aria-label={moment ? `The board at ${label}: ${doc.size} ${doc.size === 1 ? "shape" : "shapes"}${chosen.length ? `, ${chosen.length} picked` : ""}` : "No moment to show"}

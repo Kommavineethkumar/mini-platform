@@ -227,3 +227,27 @@ describe("bigger targets and the colour filter (Accessibility that previews)", (
     expect(targetsPref.value).toBe("default");
   });
 });
+
+describe("the icon pack", () => {
+  it("is kept, saved, not undone by an older copy, and followed from another device", async () => {
+    const { setIconPack } = await import("./appearance");
+    const { iconPack } = await import("./iconPacks");
+    expect(iconPack.value).toBe("jelly");
+    setIconPack("classic");
+    expect(iconPack.value).toBe("classic");
+    expect(save).toHaveBeenCalledWith("appearance.iconPack", "classic");
+    syncAppearance({ "appearance.iconPack": "jelly" });
+    expect(iconPack.value).toBe("classic");
+    t += APPEARANCE_GRACE_MS + 1;
+    syncAppearance({ appearance: { iconPack: "jelly" } });
+    expect(iconPack.value).toBe("jelly");
+  });
+  it("takes no pack it does not know", async () => {
+    const { setIconPack } = await import("./appearance");
+    const { iconPack } = await import("./iconPacks");
+    syncAppearance({ "appearance.iconPack": "neon" });
+    setIconPack("neon" as never);
+    expect(iconPack.value).toBe("jelly");
+    expect(save).not.toHaveBeenCalled();
+  });
+});

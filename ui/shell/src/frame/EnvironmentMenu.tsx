@@ -31,7 +31,11 @@ if (typeof window !== "undefined") {
     }
   }, true);
 }
-const THIS_MAC: EnvironmentView = { id: "local", name: "This Mac", kind: "local", link: { state: "connected" } };
+// Until the host lists itself, the menu names this device the way the host does (environments/manager.rs local_name).
+const PLATFORM = typeof window === "undefined" ? undefined : (window as unknown as { __MINI__?: { platform?: string } }).__MINI__?.platform;
+/** This device's name, as the host gives it: "This Mac", "This PC" or "This computer". */
+export const THIS_DEVICE = PLATFORM === "macos" ? "This Mac" : PLATFORM === "windows" ? "This PC" : "This computer";
+const THIS_MAC: EnvironmentView = { id: "local", name: THIS_DEVICE, kind: "local", link: { state: "connected" } };
 
 const messageOf = (e: unknown, fallback: string): string => {
   const m = e instanceof Error ? e.message : (e as { message?: unknown } | null)?.message;

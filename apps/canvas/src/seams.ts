@@ -122,7 +122,7 @@ export function quoteRefusal(s: QuoteBoardState): string | null {
   if (s.readOnly) return "That board is view only.";
   if (s.past) return "Canvas is showing an earlier version of that board.";
   if (s.presenting) return "Canvas is presenting that board.";
-  if (s.full) return "That canvas is full.";
+  if (s.full) return "That board is full.";
   return null;
 }
 

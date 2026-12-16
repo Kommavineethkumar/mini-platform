@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.9.2",
+  "version": "1.10.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2934,7 +2934,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Read selected page text aloud with Voice when you ask, and show a few of your Dashboard widgets on the new tab page."
+      "reason": "Read selected page text aloud with Voice when you ask, show a few of your Dashboard widgets on the new tab page, and save a login you typed to Vault when you press Save login."
     },
     {
       "id": "host.webview",

@@ -270,6 +270,8 @@ Optional fields (PAR8, PAR15; details in `crates/mini-caps/src/model/mod.rs`):
 
 Core setting `browser.engine` (default `"system"`) is validated against the usable engines.
 
+Under `mini serve` (no window) the built-in `system` row is `available: false` with a `reason`, and a page `create` on it answers `unsupported_role`; the Browser then draws pages in an iframe (CONTRACT § 3.6, "Built-in engine without a window").
+
 ## Data protection and history (design/data-protection.md § 11)
 
 All under `/api/v1`. Sealed reads while the key is missing answer 409 with `detail.reason = "sealed_locked"`.

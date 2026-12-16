@@ -129,7 +129,7 @@ pub(crate) async fn call_in(
     // Vault use by an app or agent is asked per use (CONTRACT § 3): accepting `vault` at install
     // only lets the app ask. It is silent only under an explicit allow rule or an "always allow"
     // the person gave on an earlier request; a deny rule blocks it.
-    let per_use_vault = cap == "vault" && matches!(op, "fill" | "list" | "totpCode" | "create" | "delete") && !matches!(actor, Actor::User | Actor::System);
+    let per_use_vault = cap == "vault" && matches!(op, "fill" | "list" | "totpCode" | "create" | "saveLogin" | "delete") && !matches!(actor, Actor::User | Actor::System);
     let constraints = match dispatch::grant_constraints(state, &app, cap) {
         Ok(c) => c,
         // Opening its own views needs no declaration (shell_views checks the target).
@@ -326,7 +326,7 @@ fn vault_manages_own_items(actor: &Actor, app: &mini_contract::InstalledApp, op:
 }
 
 /// Per-use vault check: a matching rule decides; an "always allow" grant from an earlier request
-/// lets it through; the first-party Vault managing its own items ([`vault_manages_own_items`]) needs no
+/// lets it through (never `saveLogin`, which is asked every time); the first-party Vault managing its own items ([`vault_manages_own_items`]) needs no
 /// question unless the person set a rule that says to ask; otherwise the person is asked (or an
 /// `allow_once`/`allow_task` for exactly this call is used).
 async fn vault_check(state: &S, actor: &Actor, app: &mini_contract::InstalledApp, op: &str, args: &Value, ctx: &Context) -> MiniResult<()> {
@@ -348,7 +348,8 @@ async fn vault_check(state: &S, actor: &Actor, app: &mini_contract::InstalledApp
         let always = state.store.grants_for(&app.id, "vault")?.iter().any(|g| {
             g.decision == mini_contract::RuleDecision::Allow && g.granted_by == dispatch::GRANTED_BY_REQUEST
         });
-        if always || vault_manages_own_items(actor, app, op) {
+        // A lasting yes never covers writing a password: saving a login is asked every time, whoever asks.
+        if (always && op != "saveLogin") || vault_manages_own_items(actor, app, op) {
             return Ok(());
         }
     }
@@ -487,6 +488,16 @@ fn task_of(actor: &Actor) -> Option<&str> {
     }
 }
 
+/// Whether the vault already holds a login for the site and sign-in name a `saveLogin` call names (the one whose password
+/// the call would replace). False when the vault is locked or cannot be read: the call fails there, and nothing is replaced.
+async fn saved_login_exists(state: &S, args: &Value) -> bool {
+    let text = |key: &str| args.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+    let (profile, site, username) = (state.profile.clone(), text("site"), text("username"));
+    tokio::task::spawn_blocking(move || mini_caps::vault::Vault::open(&profile).is_ok_and(|v| !v.logins_for(&site, username.trim()).is_empty()))
+        .await
+        .unwrap_or(false)
+}
+
 async fn ask_for_capability(
     state: &S,
     actor: &Actor,
@@ -507,6 +518,29 @@ async fn ask_for_capability(
                 None => format!("{who} wants to add a {kind} to your vault"),
             }
         }
+        // The Browser's "Save login" offer (through Vault's `vault.login.save.v1`): the site and the sign-in name, never the password.
+        ("vault", "saveLogin") => {
+            let text = |key: &str| args.get(key).and_then(Value::as_str).map(|s| s.chars().filter(|c| !c.is_control()).take(80).collect::<String>()).filter(|s| !s.trim().is_empty());
+            // Another app saving through Vault's own action (the Browser's offer) is named: the person answers that app.
+            let (who, through) = match actor {
+                Actor::App { app_id } if app_id != &app.id => {
+                    let caller = crate::apps::find_app(state, app_id).ok().flatten().map_or_else(|| app_id.clone(), |a| a.manifest.name);
+                    (caller, format!(", through {}", app.manifest.name))
+                }
+                _ => (who.clone(), String::new()),
+            };
+            let asked = match (text("site"), text("username")) {
+                (Some(site), Some(name)) => format!("{who} wants to save the login “{name}” for {site} to your vault{through}"),
+                (Some(site), None) => format!("{who} wants to save a login for {site} to your vault{through}"),
+                _ => format!("{who} wants to save a login to your vault{through}"),
+            };
+            // Vault keeps one login per site and sign-in name: when it holds this one, allowing changes its password.
+            if saved_login_exists(state, args).await {
+                format!("{asked}. This replaces the password already saved for it.")
+            } else {
+                asked
+            }
+        }
         ("vault", "delete") => format!("{who} wants to permanently delete a saved item from your vault"),
         ("vault", "totpCode") => format!("{who} wants to read a current 2FA code from your vault"),
         _ => format!("{who} wants to use {cap} ({op})"),
@@ -515,11 +549,7 @@ async fn ask_for_capability(
     let shown_args = match args {
         Value::Object(m) => Value::Object(
             m.iter()
-                .filter(|(key, _)| {
-                    let key = key.to_ascii_lowercase();
-                    !["password", "secret", "token", "key"].iter().any(|part| key.ends_with(part))
-                        && !matches!(key.as_str(), "text" | "notes" | "body" | "content")
-                })
+                .filter(|(key, _)| !dispatch::secret_key(key) && !matches!(key.to_ascii_lowercase().as_str(), "text" | "notes" | "body" | "content"))
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect(),
         ),
@@ -1471,6 +1501,69 @@ mod tests {
         h.state.store.rule_insert(&rule).unwrap();
         let err = vault_check(&h.state, &as_app(&vault), &vault, "list", &json!({}), &here()).await.unwrap_err();
         assert_eq!(err.code, ErrorCode::DeniedByRule);
+    }
+
+    /// An installed app that is not the bundled Vault (so every vault call it makes is asked about).
+    fn plain_app(id: &str, name: &str) -> mini_contract::InstalledApp {
+        let mut manifest = crate::dispatch::blank_manifest();
+        manifest.name = name.into();
+        mini_contract::InstalledApp {
+            id: id.into(), version: "1.0.0".into(), manifest,
+            scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
+            enabled: true, required: false, source: "file".into(), sha256: String::new(), installed_at: 0, dir: Default::default(),
+        }
+    }
+
+    fn always_vault_grant(app_id: &str) -> mini_contract::Grant {
+        mini_contract::Grant {
+            id: format!("gr_always_{app_id}"), app_id: app_id.into(), capability: "vault".into(), constraints: json!({}),
+            scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
+            decision: mini_contract::RuleDecision::Allow, granted_by: dispatch::GRANTED_BY_REQUEST.into(), created_at: 1, expires_at: None,
+        }
+    }
+
+    /// An "always allow" the person once gave an app for the vault covers reading the list, never writing a password:
+    /// `saveLogin` is asked every time.
+    #[tokio::test]
+    async fn an_always_grant_never_covers_saving_a_login() {
+        let (_d, h) = host();
+        let app = plain_app("dev.test.keys", "Keys");
+        h.state.store.grant_insert(&always_vault_grant(&app.id)).unwrap();
+        let listed = tokio::time::timeout(Duration::from_secs(2), vault_check(&h.state, &as_app(&app), &app, "list", &json!({}), &here())).await;
+        assert!(matches!(listed, Ok(Ok(()))), "the always grant still covers list: {listed:?}");
+        let args = json!({ "site": "example.com", "username": "ava", "password": "pw-not-on-the-card" });
+        let saved = tokio::time::timeout(Duration::from_millis(400), vault_check(&h.state, &as_app(&app), &app, "saveLogin", &args, &here())).await;
+        assert!(saved.is_err(), "saveLogin went through on an always grant: {saved:?}");
+        let pending = h.state.store.request_list(None, 10).unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].action.as_deref(), Some("cap:vault.saveLogin"));
+        assert!(!serde_json::to_string(&pending[0]).unwrap().contains("pw-not-on-the-card"));
+    }
+
+    /// Another app saves a login through Vault's own action (the Browser's "Save login"): the card names the app that
+    /// asked, not Vault, so the person knows whose password offer they are answering.
+    #[tokio::test]
+    async fn the_save_login_card_names_the_app_that_called_vault() {
+        let (_d, h) = host();
+        let vault = plain_app("dev.test.vault", "Vault");
+        let shopper = plain_app("dev.test.shopper", "Shopper");
+        h.state.store.app_upsert(&shopper).unwrap();
+        let args = json!({ "site": "example.com", "username": "ava", "password": "pw" });
+        let caller = as_app(&shopper);
+        let asked = tokio::time::timeout(Duration::from_millis(400), vault_check(&h.state, &caller, &vault, "saveLogin", &args, &here())).await;
+        assert!(asked.is_err(), "was not asked");
+        // Vault saving from its own screens is still named as Vault.
+        let asked = tokio::time::timeout(Duration::from_millis(400), vault_check(&h.state, &as_app(&vault), &vault, "saveLogin", &args, &here())).await;
+        assert!(asked.is_err(), "was not asked");
+        let mut summaries: Vec<String> = h.state.store.request_list(None, 10).unwrap().into_iter().map(|r| r.summary).collect();
+        summaries.sort();
+        assert_eq!(
+            summaries,
+            [
+                "Shopper wants to save the login “ava” for example.com to your vault, through Vault".to_string(),
+                "Vault wants to save the login “ava” for example.com to your vault".to_string(),
+            ]
+        );
     }
 
     #[test]

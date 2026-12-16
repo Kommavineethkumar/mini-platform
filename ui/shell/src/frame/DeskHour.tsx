@@ -25,7 +25,7 @@ const keepFocus = (desk: HTMLElement | null) => setTimeout(() => {
 }, 0);
 
 const press = (o: DeskObject, column: number, from: HTMLElement) => {
-  const desk = from.closest<HTMLElement>(".dh");
+  const desk = from.closest<HTMLElement>(".dh-room");
   void openDeskObject(o, column).then((ok) => { if (!ok || o.kind === "mug") keepFocus(desk); });
 };
 
@@ -108,7 +108,7 @@ function Thing({ o, column }: { o: DeskObject; column: number }) {
             <span class="dh-title">{o.thing.title}</span>
             <span class="dh-sub">{doWords(o.thing)}</span>
           </button>
-          <Button size="sm" kind="ghost" onClick={(e) => { const target = e.currentTarget; const desk = target instanceof HTMLElement ? target.closest<HTMLElement>(".dh") : null; notNowNextThing(o.thing); keepFocus(desk); }}>Not now</Button>
+          <Button size="sm" kind="ghost" onClick={(e) => { const target = e.currentTarget; const desk = target instanceof HTMLElement ? target.closest<HTMLElement>(".dh-room") : null; notNowNextThing(o.thing); keepFocus(desk); }}>Not now</Button>
         </div>
       );
     case "event":
@@ -153,7 +153,7 @@ export function DeskHour({ column, children }: { column: number; children: Compo
   if (!s) return <>{children}</>;
   const vars = { "--dh-x": String(s.light.x), "--dh-y": String(s.light.y), "--dh-sx": String(s.still.x), "--dh-sy": String(s.still.y) };
   return (
-    <div class="dh" data-phase={s.phase} data-body={s.light.body} data-still-body={s.still.body} style={vars}>
+    <div class="dh-room" data-phase={s.phase} data-body={s.light.body} data-still-body={s.still.body} style={vars}>
       <Backdrop />
       <div class="dh-wall">{children}</div>
       <section class="dh-desk" aria-label={s.sentence}>

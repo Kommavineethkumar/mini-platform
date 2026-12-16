@@ -72,6 +72,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/accounts", get(list_accounts).post(connect_account))
         .route("/accounts/{id}", delete(delete_account))
         .route("/accounts/{id}/refresh", post(refresh_account))
+        .route("/accounts/{id}/password", post(change_account_password))
         .route("/portal/{account}/{*path}", any(portal_proxy))
         .route("/collab/{scope_kind}/{scope_id}/{room}", get(collab_room).delete(collab_room))
         .route("/collab/{scope_kind}/{scope_id}/{room}/{action}", post(collab_action).get(collab_action))
@@ -93,6 +94,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/apps/{id}/stop", post(stop_app))
         .route("/apps/{id}/settings", get(get_settings).put(put_settings))
         .route("/apps/{id}/icon", get(app_icon))
+        .route("/apps/{id}/icon/{n}", get(app_icon_layer))
         .route("/apps/{id}/org-config", get(app_org_config))
         .route("/apps/{id}/token", post(app_token))
         .route("/catalog", get(catalog))
@@ -102,6 +104,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/app-update", get(app_update_status))
         .route("/app-update/check", post(app_update_check))
         .route("/app-update/download", post(app_update_download))
+        .route("/app-update/install", post(app_update_install))
         .route("/apps/{id}/update", post(update_app))
         .route("/apps/{id}/update-policy", get(get_update_policy).put(put_update_policy))
         .route("/apps/{id}/started", post(app_started))
@@ -517,6 +520,20 @@ async fn refresh_account(State(s): State<S>, c: Caller, Path(id): Path<String>) 
     ok(portal::account_tree(&portal::account(&s, &id)?))
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ChangePasswordBody {
+    current_password: String,
+    new_password: String,
+}
+
+/// `POST /api/v1/accounts/{id}/password`: the person changes their portal password from Settings. A remote session
+/// is refused at the gateway (only refresh may write to an account there), so this is the person at this machine.
+async fn change_account_password(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<ChangePasswordBody>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(portal::change_password(&s, &id, &b.current_password, &b.new_password).await?)
+}
+
 async fn delete_account(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     c.need_sc()?; // see `list_accounts`: the CLI needs this on a headless server
     portal::disconnect(&s, &id).await?;
@@ -546,6 +563,10 @@ async fn portal_proxy(
         let app_id = c.app_id.clone().ok_or_else(|| forbidden("Only the shell and apps with portal.api can use the portal."))?;
         let app = apps::find_app(&s, &app_id)?.ok_or_else(|| forbidden("App not installed."))?;
         dispatch::grant_constraints(&s, &app, "portal.api")?;
+        // The person's own sign-in is theirs to change, from Settings: no app reaches it, whatever it was granted.
+        if portal::app_blocked(method.as_str(), &path) {
+            return Err(portal::app_blocked_error().into());
+        }
     }
     let query = req.uri().query().map(String::from);
     let body = axum::body::to_bytes(req.into_body(), 60 * 1024 * 1024)
@@ -1152,34 +1173,54 @@ async fn put_settings(State(s): State<S>, c: Caller, Path(id): Path<String>, Jso
 
 const DEFAULT_ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none"><rect x="4" y="4" width="56" height="56" rx="14" fill="#232329" stroke="#3c3c46" stroke-width="2"/><rect x="19" y="19" width="26" height="26" rx="7" stroke="#d4d4dc" stroke-width="3"/></svg>"##;
 
-async fn app_icon(
-    State(s): State<S>,
-    Path(id): Path<String>,
-    Query(q): Q,
-    headers: axum::http::HeaderMap,
-) -> Response {
+async fn app_icon(State(s): State<S>, Path(id): Path<String>, Query(q): Q, headers: axum::http::HeaderMap) -> Response {
+    serve_icon(&s, id, None, &q, &headers)
+}
+
+/// `GET /apps/{id}/icon/{n}`: one layer (0-based, back to front) of a layered icon. 404 when the app has no such layer.
+async fn app_icon_layer(State(s): State<S>, Path((id, n)): Path<(String, String)>, Query(q): Q, headers: axum::http::HeaderMap) -> Response {
+    match n.parse::<usize>() {
+        Ok(layer) if layer.to_string() == n => serve_icon(&s, id, Some(layer), &q, &headers),
+        _ => axum::http::StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+fn serve_icon(s: &S, id: String, layer: Option<usize>, q: &HashMap<String, String>, headers: &axum::http::HeaderMap) -> Response {
     let rev = s.store.app_revision();
-    let cached = s.caches.icons.read().ok().filter(|g| g.0 == rev).and_then(|g| g.1.get(&id).cloned());
+    // A layer is cached under `id#n`: an app id never holds `#`.
+    let key = match layer {
+        Some(n) => format!("{id}#{n}"),
+        None => id.clone(),
+    };
+    let cached = s.caches.icons.read().ok().filter(|g| g.0 == rev).and_then(|g| g.1.get(&key).cloned());
     let (svg, etag) = match cached {
         Some(pair) => pair,
         None => {
-            let found = apps::find_app(&s, &id).ok().flatten();
+            let found = apps::find_app(s, &id).ok().flatten();
             let is_dev = found.as_ref().is_some_and(|a| a.source == "dev");
-            let raw = found
-                .and_then(|app| {
-                    if apps::is_first_party(&app) {
-                        if let Some(bundled) = apps::local_icon(&app.id) {
-                            return Some(bundled);
-                        }
-                    }
-                    let name = app.manifest.icon.clone().unwrap_or_else(|| "icon.svg".into());
-                    if name.contains("..") || name.starts_with('/') {
-                        return None;
-                    }
-                    std::fs::read_to_string(app.dir.join(name)).ok()
-                })
-                .or_else(|| apps::local_icon(&id))
-                .unwrap_or_else(|| DEFAULT_ICON.to_string());
+            let raw = match layer {
+                Some(n) => found.and_then(|app| apps::app_icon_layer(&app, n)),
+                None => Some(
+                    found
+                        .and_then(|app| {
+                            if apps::is_first_party(&app) {
+                                if let Some(bundled) = apps::local_icon(&app.id) {
+                                    return Some(bundled);
+                                }
+                            }
+                            let name = app.manifest.icon.clone().unwrap_or_else(|| "icon.svg".into());
+                            if name.contains("..") || name.starts_with('/') {
+                                return None;
+                            }
+                            std::fs::read_to_string(app.dir.join(name)).ok()
+                        })
+                        .or_else(|| apps::local_icon(&id))
+                        .unwrap_or_else(|| DEFAULT_ICON.to_string()),
+                ),
+            };
+            let Some(raw) = raw else {
+                return axum::http::StatusCode::NOT_FOUND.into_response();
+            };
             let tag: std::sync::Arc<str> = format!("\"{}\"", &crate::state::sha256_hex(raw.as_bytes())[..16]).into();
             let pair = (axum::body::Bytes::from(raw), tag);
             if !is_dev {
@@ -1188,7 +1229,7 @@ async fn app_icon(
                         g.0 = rev;
                         g.1.clear();
                     }
-                    g.1.insert(id, pair.clone());
+                    g.1.insert(key, pair.clone());
                 }
             }
             pair
@@ -1262,8 +1303,11 @@ async fn app_token(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBo
         apps::migrate::check_open(&s, &app)?;
         let surface = crate::surfaces::token_claim(&s, &app, &b)?;
         let parent = crate::auth::live_token(&s, &c.token_hash)?;
-        let ttl = parent.expires_at.map(|expires| (expires - now_ms()).max(0)).unwrap_or(24 * 3600 * 1000).min(24 * 3600 * 1000);
-        let (token, expires_at) = s.mint_token(TokenKind::App, Some(&id), None, json!({ "instance": instance, "surface": surface, "parentToken": c.token_hash, "viewAuthority": authority }), Some(ttl))?;
+        // An app token never outlives its parent (and lasts at most a day): bound it by the parent's absolute expiry,
+        // from one clock read, so time passing before the mint cannot push it past the parent.
+        let now = now_ms();
+        let expires_at = parent.expires_at.map_or(now + 24 * 3600 * 1000, |parent| parent.max(now)).min(now + 24 * 3600 * 1000);
+        let (token, expires_at) = s.mint_token_until(TokenKind::App, Some(&id), None, json!({ "instance": instance, "surface": surface, "parentToken": c.token_hash, "viewAuthority": authority }), Some(expires_at))?;
         // A local shell gets its frame's grant path now (`/_grant/...`); a Relay session gets its session-owned
         // reusable asset grant path (`/_relay/assets/...`) so app reopens and split panes skip the 307 redirect hop.
         let entry_url = if c.relay_session.is_none() {
@@ -1457,7 +1501,12 @@ async fn listing_file(State(s): State<S>, Path((id, file)): Path<(String, String
 /// `GET /api/v1/app-update`: Mini's own version, the newer one if the last check found it, and when it looked.
 async fn app_update_status(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    ok(off_worker(move || Ok(app_update::status(&s))).await?)
+    ok(off_worker(move || {
+        // The shell asking is the sign that this version's window works: an update on probation is confirmed here.
+        crate::app_update_install::confirm_started(&s);
+        Ok(app_update::status(&s))
+    })
+    .await?)
 }
 
 /// `POST /api/v1/app-update/check`: look now (the person asked, so the off switch does not apply). Offline is a normal answer.
@@ -1471,6 +1520,13 @@ async fn app_update_check(State(s): State<S>, c: Caller) -> ApiResult<Json<Value
 async fn app_update_download(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     ok(crate::app_update_stage::download(&s).await?)
+}
+
+/// `POST /api/v1/app-update/install`: check the held download against the release key again, put it in place of the installed
+/// Mini (the old one is kept) and answer with the status. The desktop restarts Mini on the `app.update.installed` event.
+async fn app_update_install(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(crate::app_update_install::install(&s).await?)
 }
 
 /// `GET /api/v1/updates`: the updates on offer for the installed apps (with the permissions each adds and the policy in force)

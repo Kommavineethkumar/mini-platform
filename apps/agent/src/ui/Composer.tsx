@@ -24,7 +24,7 @@ import type { AttachSource, BotCancelState, Controller, ForeignRun, SkillOfferUi
 import { foreignRunWords, viewKind, type RecoveredDraft } from "./uiState";
 import { ProjectDraftChoice } from "./ProjectDraftChoice";
 import { HeroOrb } from "./DitherBackdrop";
-import { chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
+import { chatFile, chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
 import { EFFORT_INFO, effortFor } from "./effort";
 import { PICKER_ACCEPT, dragHasFiles, imageFiles, imageSrc } from "./images";
 import { OFFICE_ACCEPT, OFFICE_ATTACH, officeFiles } from "./officeText";
@@ -290,7 +290,7 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
   return (
     <span class="pick-model" style={{ position: "relative" }}>
       <button type="button" class="pick" aria-haspopup="dialog" aria-expanded={open} aria-label={`Model: ${cur || unavailable ? label : "none"}, effort ${info.label}`} title={cur || unavailable ? `${fullName}${unavailable ? " · unavailable" : ""} · effort ${info.label}` : undefined} onClick={() => setOpen(!open)}>
-        {hero && <Spark />}
+        {hero ? <Spark /> : <span class="pick-model-ic" aria-hidden="true"><Icon name="cpu" size={12} /></span>}
         <span class="pick-label">{label}</span>
         {effort !== usual && (hero ? <span class="pick-k">({info.label})</span> : <><span class="pick-sep" aria-hidden="true" /><Icon name="zap" size={12} />{info.label}</>)}
         <Icon name="down" size={hero ? 13 : 11} />
@@ -1273,8 +1273,10 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         case "export": {
           // `/export` copies the chat; `/export file` saves it (with what each run did) as a .md file.
           const file = /^(file|save|download)\b/i.test(arg);
+          // The same file the chat's menu and Search save: dated, with every answer (read from storage when the view lacks it).
+          const made = file ? await chatFile(c).catch(() => undefined) : undefined;
           const r = file
-            ? downloadMarkdown(chatMarkdown(s, { steps: true }), exportFileName(s.conv?.title), "this chat")
+            ? downloadMarkdown(made?.markdown ?? "", made?.name ?? exportFileName(s.conv?.title), "this chat")
             : await copyMarkdown(chatMarkdown(s), "this chat");
           if (!r.ok) return fail(r.message);
           c.set({ info: r.message });

@@ -67,7 +67,7 @@ export function versionText(f: BuildFacts, os: ShellOs, engine: string): string 
 }
 
 /** The Updates row: manual installs, said plainly (UPD-03). */
-export const UPDATES_MANUAL = "Updates are manual today. Mini never downloads or installs an update by itself: get the new build from the release page and install it over this one. Your data stays, since it lives outside the app.";
+export const UPDATES_MANUAL = "Mini never downloads or installs an update by itself. Where it can replace itself, Install and restart does it once you have downloaded the update. Elsewhere, get the new build from the release page and install it over this one. Your data stays, since it lives outside the app.";
 export const NO_RELEASE_PAGE = "Updates are manual today. This build names no release page.";
 
 /** The release page to open: the newer version's own page when the host found one, else the project's list of releases. */

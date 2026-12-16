@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_FILL, defaultFillOf } from "../src/kinds";
 import { FIT_MS, fitEase } from "../src/motion";
 import { STICKY_COLOUR_KEY, recallStickyColour, rememberStickyColour } from "../src/stickyColour";
-import { caretAt, editorLayout, endGrow, grownFor, growTo, heightFor, labelPad, linesOf, shownHeight } from "../src/textFit";
+import { caretAt, editorLayout, endGrow, grownFor, growTo, heightFor, labelPad, linesOf, setEditorField, shownHeight, sizeEditor } from "../src/textFit";
 import { LINE, TEXT_SIZE } from "../src/textLayout";
 import type { ShapeId } from "../src/model";
 import { requireFixture } from "./fixtures/requireFixture";
@@ -105,7 +105,34 @@ describe("the box growing while it is typed into", () => {
     expect(shownHeight(ID, 10)).toEqual({ h: 220, easing: false });
   });
 
-  it("is drawn from the board again once the editor closes", () => {
+  it("keeps the words still while the box catches up: the field never scrolls a new line into view", () => {
+    const field = document.createElement("textarea");
+    field.dataset.shape = ID;
+    document.body.append(field);
+    setEditorField(field);
+    try {
+      growTo(ID, 50, 50, "one line", 0, false);
+      // A line typed past the bottom of the box: the browser scrolls the field to show the caret.
+      field.scrollTop = 20;
+      growTo(ID, 50, 71, "one line and a second one", 10, false);
+      expect(field.scrollTop, "the first line does not lift").toBe(0);
+      // Typing more on that line while the box is still easing taller: the same.
+      field.scrollTop = 12;
+      growTo(ID, 50, 71, "one line and a second one, longer", 20, false);
+      expect(field.scrollTop).toBe(0);
+      // Each paint sizes the field with the box and keeps it at the top.
+      field.scrollTop = 8;
+      sizeEditor(ID, 60);
+      expect(field.style.height).toBe("60px");
+      expect(field.scrollTop).toBe(0);
+      // Another box's field is left alone.
+      field.scrollTop = 8;
+      sizeEditor("a:2" as ShapeId, 60);
+      expect(field.scrollTop).toBe(8);
+    } finally { setEditorField(null); field.remove(); }
+  });
+
+    it("is drawn from the board again once the editor closes", () => {
     growTo(ID, 160, 220, "x", 0, false);
     endGrow();
     expect(shownHeight(ID, 0)).toBeNull();

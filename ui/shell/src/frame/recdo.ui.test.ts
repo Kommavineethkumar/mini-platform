@@ -412,6 +412,16 @@ describe("with the lab on", () => {
     }
     expect(recCmds()).toContain("Record a recipe");
   });
+
+  it("records the Chromium engine pack, and an old install of the retired spike, as an app opened, never as a page", () => {
+    apps.value = [...apps.value, app("dev.mini.engine.chromium", "Chromium engine"), app("dev.mini.browser-chromium", "Chromium preview")];
+    runCommand(RECDO_START);
+    clock += 10_000;
+    const url = { params: { url: "https://pack.example/" } };
+    act(() => { layout.value = desk(v("b1", BROWSER), v("e1", "dev.mini.engine.chromium", url), v("s1", "dev.mini.browser-chromium", url)); });
+    expect(recdoRecording.value?.events.map((e) => [e.kind, e.appId])).toEqual([["open", "dev.mini.engine.chromium"], ["open", "dev.mini.browser-chromium"]]);
+    expect(JSON.stringify(recdoRecording.value)).not.toMatch(/pack\.example/);
+  });
 });
 
 describe("a top-bar action button's press, while recording", () => {

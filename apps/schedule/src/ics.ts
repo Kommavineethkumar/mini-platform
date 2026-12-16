@@ -1,0 +1,444 @@
+// Calendar files (.ics, RFC 5545): the events of the schedule written as VEVENTs, and a file read back into events.
+// Pure: the app hands the text to the person as a file, and reads the file they choose.
+//
+// What a calendar file can carry of an event: its title, times, notes, join link, people, kind and how it repeats.
+// Whether it is a live session in Mini is not written: a calendar file has no word for it. Times follow the model:
+//  - a single event is one instant, so it is written in UTC;
+//  - an event from midnight to midnight is an all-day event, written as dates;
+//  - a series keeps its clock time across a daylight-saving change, so it is written in this device's time zone by
+//    name (`TZID`). No VTIMEZONE block is written: the name is an IANA one, which the calendars people use know.
+import {
+  KINDS, LIMITS, addDays, atMinute, dayFromKey, dayKey, eventProblem, isJoinLink, isWeekend, lastDay, minuteOfDay, startOfDay,
+  type EventKind, type Person, type ScheduleEvent,
+} from "./model";
+
+export interface IcsEvent { id: string; value: ScheduleEvent }
+export interface IcsSkipped { title: string; reason: string }
+export interface IcsRead {
+  events: IcsEvent[];
+  /** What was in the file and is not in `events`, each with why. */
+  skipped: IcsSkipped[];
+  /** How many events had a title or notes cut to the length Schedule keeps. */
+  shortened: number;
+}
+
+/** The largest file read (in characters, which is at most its size in bytes) and the most events taken from one file. */
+export const ICS_LIMITS = { bytes: 5 * 1024 * 1024, events: 500 } as const;
+export const ICS_MIME = "text/calendar;charset=utf-8";
+
+const UID_HOST = "@schedule.mini";
+const PERSON_URN = "urn:mini:person:";
+const WEEKDAY_CODES = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+const WORKDAYS = "FR,MO,TH,TU,WE";
+const two = (n: number) => String(n).padStart(2, "0");
+
+/** This device's time zone by its IANA name, or undefined when it cannot be told (then times are written in UTC). */
+function localZone(): string | undefined {
+  try {
+    const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return zone && zone !== "UTC" && zone !== "Etc/UTC" && /^[A-Za-z0-9_+\-/]+$/.test(zone) ? zone : undefined;
+  } catch { return undefined; }
+}
+
+// ------------------------------------------------------------------ writing
+
+const escapeText = (s: string): string => s.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r\n?|\n/g, "\\n");
+/** A parameter value (RFC 6868): always quoted, with `^` standing in for what a quoted value cannot hold. */
+const param = (s: string): string => `"${s.replace(/\^/g, "^^").replace(/"/g, "^'").replace(/\r\n?|\n/g, "^n")}"`;
+
+/** One content line folded to at most 75 bytes a line, never inside a character. Continuation lines start with a space. */
+export function foldLine(line: string): string {
+  const encoder = new TextEncoder();
+  if (encoder.encode(line).length <= 75) return line;
+  const out: string[] = [];
+  let current = "", size = 0;
+  for (const ch of line) {
+    const n = encoder.encode(ch).length;
+    if (size + n > 75) { out.push(current); current = " "; size = 1; }
+    current += ch; size += n;
+  }
+  out.push(current);
+  return out.join("\r\n");
+}
+
+const dateOf = (ts: number): string => { const d = new Date(ts); return `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}`; };
+const localOf = (ts: number): string => { const d = new Date(ts); return `${dateOf(ts)}T${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`; };
+const utcOf = (ts: number): string => {
+  const d = new Date(ts);
+  return `${d.getUTCFullYear()}${two(d.getUTCMonth() + 1)}${two(d.getUTCDate())}T${two(d.getUTCHours())}${two(d.getUTCMinutes())}${two(d.getUTCSeconds())}Z`;
+};
+const isMidnight = (ts: number): boolean => startOfDay(ts) === ts;
+
+/** The RRULE of a series, in words another calendar expands to the same days. */
+function ruleOf(e: ScheduleEvent, allDay: boolean): string {
+  const first = new Date(e.start);
+  const dom = first.getDate();
+  const parts: string[] = [];
+  switch (e.repeat) {
+    case "daily": parts.push("FREQ=DAILY"); break;
+    case "weekly": parts.push("FREQ=WEEKLY"); break;
+    case "weekdays": parts.push("FREQ=WEEKLY"); break;
+    case "monthly": parts.push("FREQ=MONTHLY"); break;
+    default: parts.push("FREQ=YEARLY");
+  }
+  if (e.every !== undefined && e.every > 1) parts.push(`INTERVAL=${e.every}`);
+  if (e.repeat === "weekdays") parts.push("BYDAY=MO,TU,WE,TH,FR");
+  // A plain monthly rule on the 31st skips shorter months in RFC 5545. Schedule's rule is "or the month's last day":
+  // the last one of the days 28..31 that the month has. The same for a yearly 29 February.
+  if (e.repeat === "monthly" && dom > 28) parts.push(`BYMONTHDAY=${Array.from({ length: dom - 27 }, (_, i) => 28 + i).join(",")}`, "BYSETPOS=-1");
+  if (e.repeat === "yearly" && first.getMonth() === 1 && dom === 29) parts.push("BYMONTH=2", "BYMONTHDAY=28,29", "BYSETPOS=-1");
+  const last = lastDay(e);
+  if (e.count !== undefined && e.until === undefined) parts.push(`COUNT=${e.count}`);
+  else if (last !== null) parts.push(`UNTIL=${allDay ? dateOf(last) : utcOf(atMinute(last, 1439) + 59_000)}`);
+  return parts.join(";");
+}
+
+function personLine(name: "ORGANIZER" | "ATTENDEE", p: Person): string {
+  return `${name};CN=${param(p.name)}:${PERSON_URN}${encodeURIComponent(p.id)}`;
+}
+
+/** The events as one calendar file. `now` stamps each event (DTSTAMP). */
+export function toIcs(events: IcsEvent[], o: { now: number }): string {
+  const zone = localZone();
+  const lines: string[] = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Mini//Schedule//EN", "CALSCALE:GREGORIAN"];
+  for (const { id, value: e } of events) {
+    const series = (e.repeat ?? "none") !== "none";
+    const allDay = isMidnight(e.start) && isMidnight(e.end);
+    const zoned = series && !allDay && zone !== undefined;
+    const stamp = (name: string, ts: number) => allDay ? `${name};VALUE=DATE:${dateOf(ts)}` : zoned ? `${name};TZID=${zone}:${localOf(ts)}` : `${name}:${utcOf(ts)}`;
+    lines.push("BEGIN:VEVENT", `UID:${escapeText(id)}${UID_HOST}`, `DTSTAMP:${utcOf(o.now)}`, stamp("DTSTART", e.start), stamp("DTEND", e.end));
+    if (series) {
+      lines.push(`RRULE:${ruleOf(e, allDay)}`);
+      const skipped = (e.skipped ?? []).map(dayFromKey).filter((d): d is number => d !== null).map((d) => atMinute(d, minuteOfDay(e.start)));
+      if (skipped.length) {
+        const values = skipped.map((ts) => (allDay ? dateOf(ts) : zoned ? localOf(ts) : utcOf(ts))).join(",");
+        lines.push(allDay ? `EXDATE;VALUE=DATE:${values}` : zoned ? `EXDATE;TZID=${zone}:${values}` : `EXDATE:${values}`);
+      }
+    }
+    lines.push(`SUMMARY:${escapeText(e.title)}`);
+    if (e.notes) lines.push(`DESCRIPTION:${escapeText(e.notes)}`);
+    if (e.link) lines.push(`URL:${e.link}`);
+    lines.push(personLine("ORGANIZER", e.host), ...e.attendees.map((p) => personLine("ATTENDEE", p)), `X-MINI-KIND:${e.kind}`, "END:VEVENT");
+  }
+  lines.push("END:VCALENDAR");
+  return `${lines.map(foldLine).join("\r\n")}\r\n`;
+}
+
+// ------------------------------------------------------------------ reading
+
+interface Line { name: string; params: Record<string, string>; value: string }
+
+/** One unfolded content line: `NAME;PARAM=value;PARAM="quoted: value":value`. Null when it is not one. */
+function parseLine(line: string): Line | null {
+  let i = 0;
+  while (i < line.length && line[i] !== ";" && line[i] !== ":") i++;
+  const name = line.slice(0, i).toUpperCase();
+  if (!name || i >= line.length) return null;
+  const params: Record<string, string> = {};
+  while (line[i] === ";") {
+    const eq = line.indexOf("=", i);
+    if (eq < 0) return null;
+    const key = line.slice(i + 1, eq).toUpperCase();
+    let j = eq + 1, value = "";
+    if (line[j] === '"') {
+      const close = line.indexOf('"', j + 1);
+      if (close < 0) return null;
+      value = line.slice(j + 1, close);
+      j = close + 1;
+      // A list of quoted values: only the first is kept.
+      while (j < line.length && line[j] !== ";" && line[j] !== ":") j++;
+    } else {
+      while (j < line.length && line[j] !== ";" && line[j] !== ":") j++;
+      value = line.slice(eq + 1, j);
+    }
+    params[key] = value.replace(/\^([n^'])/gi, (_, c: string) => (c === "^" ? "^" : c === "'" ? '"' : "\n"));
+    i = j;
+  }
+  return line[i] === ":" ? { name, params, value: line.slice(i + 1) } : null;
+}
+
+const unescapeText = (s: string): string => s.replace(/\\([\\;,nN])/g, (_, c: string) => (c === "n" || c === "N" ? "\n" : c));
+
+/** FNV-1a over the UTF-16 units, twice with different seeds: 16 hex characters that are the same for the same text. */
+function hash16(text: string): string {
+  const one = (seed: number) => {
+    let h = seed >>> 0;
+    for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return h.toString(16).padStart(8, "0");
+  };
+  return one(0x811c9dc5) + one(0x9747b28c);
+}
+
+/** The id an event from a file is kept under: its own when Schedule wrote the file, else one made from its UID, so the same file read twice names the same events. */
+function idOf(uid: string, fallback: string): string {
+  if (uid.endsWith(UID_HOST)) {
+    const own = uid.slice(0, -UID_HOST.length);
+    if (/^[A-Za-z0-9._-]{1,128}$/.test(own)) return own;
+  }
+  return `ics-${hash16(uid || fallback)}`;
+}
+
+/** The instant a clock time is in a named zone. Throws a RangeError for a zone this device does not know. */
+function zonedInstant(y: number, mo: number, d: number, h: number, mi: number, s: number, zone: string): number {
+  const format = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" });
+  const wall = Date.UTC(y, mo - 1, d, h, mi, s);
+  const offsetAt = (ts: number) => {
+    const p: Record<string, number> = {};
+    for (const part of format.formatToParts(ts)) if (part.type !== "literal") p[part.type] = Number(part.value);
+    const part = (name: string) => p[name] ?? 0;
+    return Date.UTC(part("year"), part("month") - 1, part("day"), part("hour") % 24, part("minute"), part("second")) - ts;
+  };
+  const guess = wall - offsetAt(wall);
+  return wall - offsetAt(guess);
+}
+
+type Moment = { ts: number; date: boolean };
+class UnknownZone extends Error {}
+
+/** A DATE or DATE-TIME value as an instant. Null when it does not name a real day and time. */
+function momentOf(value: string, params: Record<string, string>): Moment | null {
+  const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$/.exec(value.trim());
+  if (!m) return null;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const day = dayFromKey(`${m[1]}-${m[2]}-${m[3]}`);
+  if (day === null) return null;
+  if (m[4] === undefined) return { ts: day, date: true };
+  const [h, mi, s] = [Number(m[4]), Number(m[5]), Number(m[6])];
+  if (h > 23 || mi > 59 || s > 60) return null;
+  if (m[7]) return { ts: Date.UTC(y, mo - 1, d, h, mi, s), date: false };
+  const zone = params.TZID;
+  // No zone is a "floating" time: that clock time wherever it is read. This device's own zone is read the same way.
+  if (!zone || zone === localZone()) return { ts: new Date(y, mo - 1, d, h, mi, s).getTime(), date: false };
+  try { return { ts: zonedInstant(y, mo, d, h, mi, s, zone), date: false }; }
+  catch { throw new UnknownZone(zone.slice(0, 60)); }
+}
+
+/** `P1W`, `P1DT2H30M`, `PT45M` in milliseconds; null when it is not a duration. */
+function durationOf(value: string): number | null {
+  const m = /^\+?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(value.trim());
+  if (!m || value.trim().length < 3) return null;
+  const n = (x: string | undefined) => Number(x ?? 0);
+  return ((n(m[1]) * 7 + n(m[2])) * 24 * 3600 + n(m[3]) * 3600 + n(m[4]) * 60 + n(m[5])) * 1000;
+}
+
+type Rule = Pick<ScheduleEvent, "repeat" | "every" | "count" | "until">;
+const RULE_KEYS = new Set(["FREQ", "INTERVAL", "COUNT", "UNTIL", "BYDAY", "BYMONTHDAY", "BYMONTH", "BYSETPOS", "WKST"]);
+
+/**
+ * An RRULE as one of Schedule's repeats, or null when it asks for days Schedule cannot show ("the second Tuesday",
+ * two days a week, every hour). A plain monthly rule on the 29th to the 31st is read as Schedule's own monthly repeat,
+ * which also falls on the last day of a shorter month.
+ */
+function ruleFrom(value: string, start: number): Rule | null {
+  const r: Record<string, string> = {};
+  for (const part of value.trim().split(";")) {
+    if (!part) continue;
+    const eq = part.indexOf("=");
+    const key = part.slice(0, eq).toUpperCase();
+    if (eq < 1 || !RULE_KEYS.has(key) || key in r) return null;
+    r[key] = part.slice(eq + 1).toUpperCase();
+  }
+  const whole = (x: string | undefined): number | null | undefined => (x === undefined ? undefined : /^\d+$/.test(x) && Number(x) >= 1 ? Number(x) : null);
+  const [every, count] = [whole(r.INTERVAL), whole(r.COUNT)];
+  if (every === null || count === null) return null;
+  const first = new Date(start);
+  const [dom, month] = [first.getDate(), first.getMonth() + 1];
+  const days = r.BYDAY?.split(",").sort().join(",");
+  const monthDays = r.BYMONTHDAY?.split(",").map(Number).sort((a, b) => a - b).join(",");
+  const lastOf = (list: string) => r.BYSETPOS === "-1" && monthDays === list;
+  let repeat: Rule["repeat"];
+  if (r.FREQ === "DAILY" || r.FREQ === "WEEKLY") {
+    if (r.BYMONTHDAY !== undefined || r.BYMONTH !== undefined || r.BYSETPOS !== undefined) return null;
+    if (days === WORKDAYS && (every ?? 1) === 1) repeat = "weekdays";
+    else if (days === undefined) repeat = r.FREQ === "DAILY" ? "daily" : "weekly";
+    else if (r.FREQ === "WEEKLY" && days === WEEKDAY_CODES[first.getDay()]) repeat = "weekly";
+    else return null;
+  } else if (r.FREQ === "MONTHLY") {
+    if (r.BYDAY !== undefined || r.BYMONTH !== undefined) return null;
+    const clamped = dom > 28 && lastOf(Array.from({ length: dom - 27 }, (_, i) => 28 + i).join(","));
+    const plain = r.BYSETPOS === undefined && (monthDays === undefined || monthDays === String(dom) || (monthDays === "-1" && dom === 31));
+    if (!clamped && !plain) return null;
+    repeat = "monthly";
+  } else if (r.FREQ === "YEARLY") {
+    if (r.BYDAY !== undefined || (r.BYMONTH !== undefined && r.BYMONTH !== String(month))) return null;
+    const leap = month === 2 && dom === 29 && lastOf("28,29");
+    const plain = r.BYSETPOS === undefined && (monthDays === undefined || monthDays === String(dom));
+    if (!leap && !plain) return null;
+    repeat = "yearly";
+  } else return null;
+  let until: string | undefined;
+  if (r.UNTIL !== undefined) {
+    let end: Moment | null;
+    try { end = momentOf(r.UNTIL, {}); } catch { end = null; }
+    if (!end) return null;
+    until = dayKey(end.ts);
+  }
+  return {
+    repeat, ...(every !== undefined && every > 1 && repeat !== "weekdays" ? { every } : {}),
+    ...(count !== undefined ? { count } : {}), ...(until !== undefined ? { until } : {}),
+  };
+}
+
+function personFrom(line: Line): Person | null {
+  const value = line.value.trim();
+  if (value.toLowerCase().startsWith(PERSON_URN)) {
+    try {
+      const id = decodeURIComponent(value.slice(PERSON_URN.length));
+      if (id) return { id, name: line.params.CN ?? id };
+    } catch { /* not one of ours after all */ }
+  }
+  const name = (line.params.CN ?? value.replace(/^mailto:/i, "")).trim().replace(/\s+/g, " ");
+  return name ? { id: `name:${name.toLowerCase()}`, name } : null;
+}
+
+/** One VEVENT's lines as an event, or why it cannot be kept. */
+function eventFrom(lines: Line[], host: Person): { id: string; value: ScheduleEvent; shortened: boolean } | { reason: string } {
+  const one = (name: string) => lines.find((l) => l.name === name);
+  const text = (name: string) => unescapeText(one(name)?.value ?? "");
+  if (one("RECURRENCE-ID")) return { reason: "It changes one date of a repeating event, which Schedule cannot keep." };
+  if (one("STATUS")?.value.trim().toUpperCase() === "CANCELLED") return { reason: "It was cancelled." };
+  try {
+    const startLine = one("DTSTART");
+    if (!startLine) return { reason: "Its start time cannot be read." };
+    const start = momentOf(startLine.value, startLine.params);
+    if (!start) return { reason: "Its start time cannot be read." };
+    const endLine = one("DTEND");
+    const durationLine = one("DURATION");
+    const length = durationLine ? durationOf(durationLine.value) : null;
+    let end: number;
+    if (endLine) {
+      const m = momentOf(endLine.value, endLine.params);
+      if (!m) return { reason: "Its end time cannot be read." };
+      end = m.ts;
+    } else if (length !== null) end = start.date ? addDays(start.ts, Math.max(1, Math.round(length / 86_400_000))) : start.ts + length;
+    else if (start.date) end = addDays(start.ts, 1);
+    else return { reason: "It has no end time." };
+    // An all-day event is whole days: one that "ends" on the day it starts lasts that day.
+    if (start.date && end <= start.ts) end = addDays(start.ts, 1);
+
+    let rule: Rule | null = {};
+    const ruleLine = one("RRULE");
+    if (lines.some((l) => l.name === "RDATE") || lines.filter((l) => l.name === "RRULE").length > 1) rule = null;
+    else if (ruleLine) rule = ruleFrom(ruleLine.value, start.ts);
+    if (rule === null) return { reason: "It repeats in a way Schedule cannot show." };
+    if (rule.repeat === "weekdays" && isWeekend(start.ts)) return { reason: "It repeats in a way Schedule cannot show." };
+    const skipped = new Set<string>();
+    if (rule.repeat) for (const ex of lines.filter((l) => l.name === "EXDATE")) for (const v of ex.value.split(",")) {
+      const m = momentOf(v, ex.params);
+      if (m) skipped.add(dayKey(m.ts));
+    }
+
+    let shortened = false;
+    let title = text("SUMMARY").replace(/\s+/g, " ").trim() || "Untitled event";
+    if (title.length > LIMITS.title) { title = title.slice(0, LIMITS.title); shortened = true; }
+    const url = one("URL")?.value.trim() ?? "";
+    const link = isJoinLink(url) ? url : undefined;
+    let notes = text("DESCRIPTION").trim();
+    // A link Schedule cannot use as a join link (not https) is kept where it can still be read.
+    if (url && !link) notes = notes ? `${notes}\n${url}` : url;
+    if (notes.length > LIMITS.notes) { notes = notes.slice(0, LIMITS.notes); shortened = true; }
+    const organizer = one("ORGANIZER");
+    const own = organizer?.value.trim().toLowerCase().startsWith(PERSON_URN) ? personFrom(organizer) : null;
+    const eventHost = own ?? host;
+    const attendees = new Map<string, Person>();
+    for (const l of lines) if (l.name === "ATTENDEE") { const p = personFrom(l); if (p && p.id !== eventHost.id) attendees.set(p.id, p); }
+    const kind = one("X-MINI-KIND")?.value.trim().toLowerCase();
+    const value: ScheduleEvent = {
+      title, kind: (KINDS as readonly string[]).includes(kind ?? "") ? kind as EventKind : "meeting", start: start.ts, end, host: eventHost, attendees: [...attendees.values()],
+      ...(notes ? { notes } : {}), ...(link ? { link } : {}), ...rule, ...(skipped.size ? { skipped: [...skipped].sort() } : {}),
+    };
+    const problem = eventProblem(value);
+    if (problem) return { reason: problem };
+    const uid = text("UID").trim();
+    return { id: idOf(uid, `${title}|${startLine.value}`), value, shortened };
+  } catch (e) {
+    if (e instanceof UnknownZone) return { reason: `It uses a time zone Schedule does not know (${e.message}).` };
+    throw e;
+  }
+}
+
+/**
+ * The events of a calendar file. `host` is the person importing: an event another calendar wrote is theirs here.
+ * Nothing is half-read: a file that is not a calendar gives a `problem` and no events, and every VEVENT in a calendar
+ * is either in `events` or in `skipped` with the reason.
+ */
+export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem: string } {
+  if (text.length > ICS_LIMITS.bytes) return { problem: `This file is too large to import. The limit is ${ICS_LIMITS.bytes / (1024 * 1024)} MB.` };
+  const raw = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/\n[ \t]/g, "").split("\n").filter((l) => l.trim() !== "");
+  if (raw.length === 0) return { problem: "This file is empty." };
+  if (raw[0]?.trim().toUpperCase() !== "BEGIN:VCALENDAR") return { problem: "This is not a calendar file. Choose a file that ends in .ics." };
+  const out: IcsRead = { events: [], skipped: [], shortened: 0 };
+  const seen = new Set<string>();
+  const titleOf = (lines: Line[]) => unescapeText(lines.find((l) => l.name === "SUMMARY")?.value ?? "").replace(/\s+/g, " ").trim().slice(0, LIMITS.title) || "Untitled event";
+  let current: Line[] | null = null;
+  /** Inside a VALARM or another part of an event: its lines are not the event's. */
+  let nested = 0;
+  let found = 0;
+  for (const rawLine of raw) {
+    const line = parseLine(rawLine);
+    if (!line) continue;
+    const what = line.value.trim().toUpperCase();
+    if (current === null) {
+      if (line.name === "BEGIN" && what === "VEVENT") { current = []; nested = 0; }
+      continue;
+    }
+    if (line.name === "BEGIN") { nested++; continue; }
+    if (line.name === "END" && nested > 0) { nested--; continue; }
+    if (line.name !== "END") { if (nested === 0) current.push(line); continue; }
+    const lines = current;
+    current = null;
+    if (what !== "VEVENT") { out.skipped.push({ title: titleOf(lines), reason: "The file ends in the middle of it." }); continue; }
+    if (++found > ICS_LIMITS.events) {
+      out.skipped.push({ title: titleOf(lines), reason: `The file has more than ${ICS_LIMITS.events} events. Import the rest from a smaller file.` });
+      continue;
+    }
+    const read = eventFrom(lines, o.host);
+    if ("reason" in read) { found--; out.skipped.push({ title: titleOf(lines), reason: read.reason }); continue; }
+    if (seen.has(read.id)) { found--; out.skipped.push({ title: read.value.title, reason: "The file lists it more than once." }); continue; }
+    seen.add(read.id);
+    out.events.push({ id: read.id, value: read.value });
+    if (read.shortened) out.shortened++;
+  }
+  if (current !== null) out.skipped.push({ title: titleOf(current), reason: "The file ends in the middle of it." });
+  return out;
+}
+
+/** "3 were skipped: …" with the commonest reasons first; empty when nothing was. */
+export function skippedSaid(skipped: IcsSkipped[], most = 3): string {
+  if (skipped.length === 0) return "";
+  const counts = new Map<string, number>();
+  for (const s of skipped) counts.set(s.reason, (counts.get(s.reason) ?? 0) + 1);
+  const ranked = [...counts].sort((a, b) => b[1] - a[1]);
+  const told = ranked.slice(0, most);
+  const rest = skipped.length - told.reduce((n, [, c]) => n + c, 0);
+  return `${skipped.length} ${skipped.length === 1 ? "was" : "were"} skipped: ${told.map(([reason, n]) => (n > 1 ? `${reason} (${n})` : reason)).join(" ")}${rest > 0 ? ` And ${rest} more for other reasons.` : ""}`;
+}
+
+const sameEvent = (a: ScheduleEvent, b: ScheduleEvent): boolean => {
+  const sorted = (v: unknown): unknown => Array.isArray(v) ? v.map(sorted)
+    : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted((v as Record<string, unknown>)[k])])) : v;
+  // A live session is not in a calendar file, so it is not a difference.
+  const plain = ({ live: _live, ...rest }: ScheduleEvent) => JSON.stringify(sorted(rest));
+  return plain(a) === plain(b);
+};
+
+export interface ImportPlan {
+  /** Not in the schedule yet. */
+  add: IcsEvent[];
+  /** Already there, exactly as in the file. */
+  same: number;
+  /** Already there and different (changed here, or in the file): never overwritten. */
+  changed: IcsEvent[];
+}
+
+/** What reading a file would add. `existing` looks an id up where the events would be kept. */
+export function planImport(events: IcsEvent[], existing: (id: string) => ScheduleEvent | undefined): ImportPlan {
+  const plan: ImportPlan = { add: [], same: 0, changed: [] };
+  for (const e of events) {
+    const here = existing(e.id);
+    if (!here) plan.add.push(e);
+    else if (sameEvent(here, e.value)) plan.same++;
+    else plan.changed.push(e);
+  }
+  return plan;
+}

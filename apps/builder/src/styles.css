@@ -56,9 +56,10 @@
 .bd-start { flex: 1; min-width: 0; display: flex; justify-content: center; align-items: flex-start; padding: var(--sp-8) var(--sp-3) var(--sp-3); box-sizing: border-box; }
 .bd-start-col { width: 100%; max-width: 560px; display: flex; flex-direction: column; gap: var(--sp-3); }
 .bd-start-h { margin: 0; text-align: center; font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
-.bd-start-box { display: flex; align-items: flex-end; gap: var(--sp-15); }
-.bd-start-box > :first-child { flex: 1; min-width: 0; }
-.bd-start-send { flex: none; }
+/* The send button sits inside the box's bottom-right corner, as a composer's does, not loose beside it. */
+.bd-start-box { position: relative; }
+.bd-start-box textarea { padding-right: calc(var(--hit) + var(--sp-3)); padding-bottom: var(--sp-2); }
+.bd-start-send { position: absolute; right: var(--sp-15); bottom: var(--sp-15); }
 .bd-start-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-15); }
 .bd-start-continue { align-self: center; }
 /* Thread (build plan §2): the chat beside the app. The log scrolls; the composer stays at the bottom. */

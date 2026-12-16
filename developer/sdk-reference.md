@@ -6,6 +6,7 @@
 | --- | --- |
 | `@mini/sdk` | `mini` (the singleton), `createMini`, `MiniApiError`, `isMiniError`, the SSE parser, `checkWidgetData`, and every type from `@mini/types` |
 | `@mini/sdk/worker` | `defineWorker`, `WorkerCtx`, `ActionMap`: for `src/worker.ts` |
+| `@mini/sdk/testing` | `createTestHost`: a stand-in host for your tests. See [The test host](test-host.md) |
 | `@mini/sdk/vite` | `defineMiniApp`, `checkManifest`: the Vite preset |
 | `@mini/types` | The manifest, actor, grant, request and event types, mirrored from `mini-contract` |
 
@@ -74,12 +75,18 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | `mini.activeInterval(fn: () => void, ms: number, opts?: { immediate?: boolean; resume?: "overdue" \| "always" \| "never"; }): () => void` | Runs `fn` every `ms` while the frame is active and keeps no timer while it is not. `immediate`: also run once at once if active at the call. On becoming active again `resume` decides: `"overdue"` (default) runs once at once if `ms` has passed since the last run, `"always"` runs, `"never"` waits a full `ms`. Returns the stop function. |
 | `mini.redactWidget(data: unknown, privacy: string \| undefined, surface?: WidgetSurface): RedactedWidget` | The one call every widget output goes through before it is drawn: `redactWidgetOutput` with the shell's current audience. |
 | `mini.eventsConnected: boolean` | Whether the host event WebSocket is currently open. |
+| `mini.ackFrame(id: string, seq: number, generation?: number): boolean` | Send an off-screen frame ack directly on the open frame WebSocket, bypassing HTTP/RPC; returns false if unavailable. |
+| `mini.sendFrameInput(id: string, inputEvents: unknown[], scroll?: string, viewInstance?: string): boolean` | Send off-screen interactive input directly on the open frame WebSocket, bypassing HTTP/RPC; returns false if unavailable. |
+| `mini.sendFrameBounds(id: string, w: number, h: number, scale?: number, viewInstance?: string): boolean` | Send off-screen viewport resize directly on the open frame WebSocket, bypassing HTTP/RPC; returns false if unavailable. |
+| `mini.setFramePages(ids: readonly string[]): boolean` |  |
 | `mini.capStream<T = any>(capability: string, op: string, args?: unknown, options?: { signal?: AbortSignal; }): AsyncGenerator<T>` | Like `cap`, for operations that stream (Server-Sent Events), such as `model/complete`. Iterate the chunks; stop iterating to cancel. |
 | `mini.invoke(action: string, input?: unknown, opts?: InvokeOptions): Promise<InvokeResponse>` | Call an action and get the raw answer: `ok`, `pending` (a person has to decide) or `denied`. |
 | `mini.invokeOrWait(action: string, input?: unknown, opts?: InvokeOrWaitOptions): Promise<InvokeResponse>` | Like `invoke`, but waits for a pending request to be decided (default up to 10 minutes) and then runs it. |
 | `mini.call<O = unknown>(action: string, input?: unknown, opts?: InvokeOrWaitOptions): Promise<O>` | Invoke and return just the output; throws MiniApiError when denied or failed. Waits for approvals. |
 | `mini.typed<Actions>(): { invoke, call, handle }` | Typed view over your own action map: `const notes = mini.typed<NotesActions>(); await notes.call("notes.create.v1", { text })`. |
+| `mini.onResync(cb: () => void): () => void` | `cb()` when events may have been missed: the host dropped some (`events.lagged`) or the socket reconnected (a `hello` after the first). The first `hello` is only the connection opening, so it is skipped. Refetch what you cache here. Returns the stop function. |
 | `mini.request<T = unknown>(method: string, path: string, body?: unknown, init?: RequestInit): Promise<T>` | Call the host API with the app token: `await mini.request("GET", "/api/v1/status")`. JSON in, JSON out; a `FormData`, `Blob` or bytes body is sent as it is (multipart uploads). Non-2xx answers throw `MiniApiError`. `path` starts with "/". |
+| `mini.desktopCapabilities(): Promise<DesktopCapabilities \| null>` | Current desktop backend support. Null for headless hosts and before a desktop attaches. |
 | `mini.capabilities(): Promise<Record<string, CapabilityAvailability>>` | Capability support on this host runtime (independent of this app's grants). |
 | `mini.hasCapability(id: string): Promise<boolean>` | Whether a capability can run on this host runtime. App permission grants are checked separately when it is called. |
 | `mini.hostFetch(path: string, init?: RequestInit): Promise<Response>` | Like `fetch`, against the host, with the app token added. For answers that are not JSON (downloads, streams). `path` starts with "/". |
@@ -91,7 +98,7 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | `mini.git: Git` | `host.git`: status, diffs, branches, worktrees, staging and commits inside the granted folders. |
 | `mini.glass: MiniGlass` | Liquid Glass under the app's `[data-glass]` elements: `mini.glass.track()`. CONTRACT § 5, "Liquid Glass". |
 | `mini.point: { parts: (map: Readonly<Record<string, PointPartDef>>) => () => void; }` | Name the app's parts for "Change it by pointing": `mini.point.parts({ "note-list": { label, section, row } })`. Optional. CONTRACT § 5, "Pointing at an app's parts". |
-| `mini.bar: { onPreview: (h: BarPreviewHandler) => () => void; onFill: (h: BarFillHandler) => () => void; }` | Draw a dry run of this app's own action in its pane while the command bar is open over it: `mini.bar.onPreview(({ action, input }) => end)`; and fill the bar's empty form fields from what the pane shows: `mini.bar.onFill(({ action, fields }) => ({ id: { value, label } }))`. Optional. CONTRACT § 5, "A dry run in the pane" and "Filled in from the pane". |
+| `mini.bar: { onPreview: (h: BarPreviewHandler) => () => void; onFill: (h: BarFillHandler) => () => void; }` | Draw a dry run of this app's own action in its pane while the command bar is open over it: `mini.bar.onPreview(({ action, input }) => end)`, and fill the bar's empty form fields from what the pane shows: `mini.bar.onFill(({ action, fields }) => values)`. Optional. CONTRACT § 5, "A dry run in the pane" and "Filled in from the pane". |
 | `mini.duplicate: MiniDuplicate` | Answer the shell's Copy with a real duplicate: `mini.duplicate.handle(() => ({ params, title }))`. Optional. CONTRACT § 5, "Duplicating what a pane shows". |
 | `mini.surface: MiniSurface` | One surface (labs): this app's item as the same object as another app's item: `mini.surface.put(place, text, to)`. Optional. CONTRACT § 5, "One surface". |
 | `mini.seam: SeamUi` | Living seams: say that something was pasted or dropped in from outside, kinds only: `mini.seam.crossed({ kind: "link" })`, or `mini.seam.watch()` for every paste and drop the app takes. CONTRACT § 5, "Seam crossings". |
@@ -118,8 +125,10 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 <!-- sdk:begin type:InvokeOrWaitOptions -->
 | Field | Type | Notes |
 | --- | --- | --- |
-| `timeoutMs?` | `number` | Give up waiting for a person after this long (default 10 minutes). |
-| `signal?` | `AbortSignal` | Abort the wait. |
+| `timeoutMs?` | `number` | Give up waiting for a person's decision after this long (default 10 minutes). |
+| `signal?` | `AbortSignal` | Stop waiting for a person's decision: the wait ends at once (not at the next long-poll) and the call throws `timeout`. |
+| `onPending?` | `((request: string) => void)` | Called once each time the call waits for a person's decision (a rule asks), with the request's id. |
+| `onAllowed?` | `(() => void)` | Called when the person allowed it and the call is made again (after `onPending`). |
 | `task?` | `string` | An agent run id. |
 | `waitMs?` | `number` | How long each host call waits. |
 | `context?` | `Context` | Run in another context the person has. |
@@ -136,7 +145,7 @@ Local events come from the shell; any other name is a **host event** (see [Conce
 | `theme` | `Theme` | `"light"` or `"dark"`. |
 | `context` | `Context` | The new context after a switch. |
 | `visibility` | `boolean` | `false` when the view is hidden: stop timers and animation. |
-| `rect` | `Bounds` | The iframe's rectangle in window coordinates (after `requestRect`). |
+| `rect` | `FrameRect` | The iframe's rectangle in window coordinates (after `requestRect`). |
 | `settings` | `Record<string, unknown>` | Saved settings changed. |
 | `command` | `{ name: string; args?: unknown; }` | Any command the shell sends: UI actions, `toast.action`, `view.params`, sidebar and status commands. |
 | `params` | `Record<string, unknown>` |  |
@@ -146,6 +155,7 @@ Local events come from the shell; any other name is a **host event** (see [Conce
 | `sidebar` | `{ visible: boolean; }` | The shell's sidebar was shown or hidden (CONTRACT § 5 `sidebar`); `mini.sidebarVisible` has the current state. |
 | `audience` | `AudienceContext` | Who is looking at widgets changed (CONTRACT § 5 `audience`: locked, presenting, ...); `mini.audience` has the current state. |
 | `room` | `RoomContext \| null` | The Room the window is in changed (CONTRACT § 5 `room`; the Customs lab, Agent only); `mini.room` has the current one. |
+| `access` | `AccessChange` | The person revoked this app's access on the map, or put it back (CONTRACT § 5 "Told when its access changes"; labs). Capability ids only. |
 | `webview.frame` | `MiniEvent \| ArrayBuffer` | A frame of an off-screen page (CONTRACT § 3.6): the binary message as an `ArrayBuffer` (`MWF1` header, then the image) when the host could carry it that way, otherwise the text event with base64 `data`. |
 <!-- sdk:end -->
 
@@ -173,6 +183,7 @@ Host events an app commonly wants: `apps.changed`, `app.settings`, `context.chan
 <!-- sdk:begin mini.kv -->
 | Member | What it does |
 | --- | --- |
+| `mini.kv.invalidate?: ((key?: string) => void) \| undefined` | Drop cached reads (all keys when omitted, or one key). Called on context switch, writes, and storage.changed. |
 | `mini.kv.get<T = unknown>(key: string, expectedWorkspace?: string): Promise<T \| undefined>` | Value stored under `key`, or `undefined` when missing. |
 | `mini.kv.getMany?: (<T = unknown>(keys: string[], expectedWorkspace?: string) => Promise<Record<string, T>>) \| undefined` | Fetch up to 500 keys in a single round-trip. Missing keys are omitted. With `expectedWorkspace` the host refuses the read once the workspace changed, as `get` does. |
 | `mini.kv.getPrefix?: (<T = unknown>(prefix?: string, limit?: number, expectedWorkspace?: string) => Promise<Array<{ key: string; value: T; }>>) \| undefined` | Fetch the first `limit` (default 500, at most 2000) `(key, value)` pairs starting with `prefix`, in key order, in a single round-trip. `expectedWorkspace` guards it as it does `get`. |
@@ -366,6 +377,8 @@ if (sent === 0) showHint("Connect a chat in Settings › Channels to get this on
 | `mini.pty.rename(id: string, name: string \| null): Promise<PtySession>` | Name a session (`null` or "" clears it). |
 | `mini.pty.update(id: string, meta: { cwd?: string; title?: string; agentPatterns?: PtyAgentPattern[]; }): Promise<PtySession>` | Report the folder or title from the view's own shell-integration parsing, or replace the session's agent patterns. |
 | `mini.pty.snapshot(id: string, maxBytes?: number): Promise<PtySnapshot>` | Recent scrollback as plain text (ANSI stripped), for export or search. |
+| `mini.pty.keep(): Promise<PtyKeep>` | Whether shells outlive Mini quitting, per profile. |
+| `mini.pty.setKeep(mode: PtyKeepMode): Promise<PtyKeep>` | Change it for shells opened from now on: `off` ends them with Mini, `on` keeps them running in the background, `ask` keeps them and asks at each quit. An agent cannot change it (the call is refused). Fails where there is no terminal host (Windows, or a build without one). |
 | `mini.pty.connect(id: string): PtyConnection` | Open the data socket of a terminal: write input, receive output, resize. |
 <!-- sdk:end -->
 
@@ -423,10 +436,14 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `mini.ui.setTabDrag(drag: TabDragState): void` |  |
 | `mini.ui.focus(): void` | Ask the shell to focus this view. |
 | `mini.ui.contextMenu(items: ContextMenuItem[], at?: { x: number; y: number; }): Promise<string \| null>` | Native-style context menu; resolves with the chosen item id or null when dismissed. |
-| `mini.ui.rect(): Promise<Bounds>` | The iframe's rectangle in window coordinates. |
+| `mini.ui.rect(): Promise<FrameRect>` | The iframe's rectangle in window coordinates. |
 | `mini.ui.askDeveloperMode(): Promise<{ enabled: boolean; reason?: "declined" \| "locked" \| "error"; }>` | Ask the shell to offer "Turn on developer mode?" (a shell dialog, never the app's own). Resolves with whether developer mode is on afterwards; `reason` says why not (`declined`, `locked` by the organization, or `error`). Only the person can turn it on; the app learns nothing else. |
-| `mini.ui.askInRoom(room: string, text: string): Promise<{ ok: true; } \| { ok: false; reason: RoomAskRefusal; }>` | Customs (labs), the crossing: ask the shell to take a question to another Room (`room.ask`, CONTRACT § 5). The shell shows its own card naming the Room and the question; only the person's press there switches the window's Room and puts the question in the Agent's composer in that Room, unsent. Resolves `{ok: true}` once that is done, else `{ok: false, reason}` (`declined`, `refused`, `busy`, `failed`; an unanswered or older shell resolves `refused`). Only the Agent is ever answered yes. |
+| `mini.ui.askInRoom(room: string, text: string, opts?: { fresh?: boolean; }): Promise<{ ok: true; } \| { ok: false; reason: RoomAskRefusal; }>` | Customs (labs), the crossing: ask the shell to take a question to another Room (`room.ask`, CONTRACT § 5). The shell shows its own card naming the Room and the question; only the person's press there switches the window's Room and puts the question in the Agent's composer in that Room, unsent. Resolves `{ok: true}` once that is done, else `{ok: false, reason}` (`declined`, `refused`, `busy`, `failed`; an unanswered or older shell resolves `refused`). Only the Agent is ever answered yes. `{fresh: true}` with an empty `text` is "Start fresh in <room>": nothing crosses, and the Agent there opens an empty new chat. |
+| `mini.ui.pasteRoom(text: string): Promise<RoomPasteAnswer>` | Customs (labs), a paste from another Room's pane (`room.paste`, CONTRACT § 5): ask the shell whether words pasted into the message box match text the person selected in a pane while the window was in another Room. Resolves `{room: {id, name}}` for that Room, `{here: true}` when they match text selected in this Room or the hallway, and `{}` when the shell knows nothing (also for an older shell, a slow answer or any app but the Agent). It never returns the selected words. |
 | `mini.ui.occlude(on: boolean): void` | Native pages (`mini.webview`, desktop only) are drawn above every HTML layer, including this app's own menus and popovers. Call `occlude(true)` while a menu, popover or suggestion list of yours may cover one of your pages, and `occlude(false)` when it closes: the shell swaps the pages for pictures in between. Harmless outside the desktop window. |
+| `mini.ui.liveOverlays(): boolean` | Whether this shell can keep a page live under your menu: when true, report the menu's boxes with `overlayRects` before `occlude(true)` and skip hiding your own page. False (or before the handshake): nothing changes, the pages are swapped for pictures as `occlude` says. The shell can take it back later (a window that cannot lift a page): see `onLiveOverlays`. |
+| `mini.ui.onLiveOverlays(cb: (live: boolean) => void): () => void` | `cb(live)` when `liveOverlays()` changes after the handshake (the shell says `overlay.live`). When it turns false while your menu is open, put your own page away and use `occlude(true)` as before. Returns the stop function. |
+| `mini.ui.overlayRects(report: OverlayReport \| null): void` | Where your open menu or pop-up is, in this frame's CSS pixels (`rects`, at most 16; `r` is a corner radius), and `modal`: a press outside the menu is yours to handle, so close it. Send it before `occlude(true)`, again whenever the boxes move or grow, and `null` (or no rectangles) when the menu closes. The shell clamps every box to this frame; a malformed report is ignored whole. Nothing outside your own frame can be shielded or uncovered. |
 | `mini.ui.reportSelection(sel: SelectionReport \| null): void` | Tell the shell what is selected in content the SDK cannot see (a native page, a canvas). `null` or empty `text` means cleared. With `private: true` the text is never sent. Selections in this document's own DOM are reported for you. |
 | `mini.ui.onCaptureArea(handler: CaptureAreaHandler): () => void` | Answer "take a picture of this area" (the Lasso area picker, ⌘⇧2). Return `null` when this view cannot (private content, nothing on screen there). Replaces an earlier handler; returns an unsubscribe function. |
 <!-- sdk:end -->
@@ -490,7 +507,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `state?` | `{ active?: boolean; loading?: boolean; audible?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number \| string; }` | Active, loading, audible, agent, unread, asks, badge. |
 | `thumbnail?` | `string` | `data:` URL ≤ 64 KB (Stacks piles). |
 | `spark?` | `{ values: number[]; max?: number; tint?: "accent" \| "ok" \| "warn" \| "danger"; label?: string; }` | A live mini-chart on the row: 2 to 60 numbers (not negative); the top of the box is `max` (default the largest). |
-| `order?` | `number` | Sort hint within a group. |
+| `order?` | `number` | Publish a stable order on tab rows to keep them in app order as focus moves. When the automatic Thread lens selects Tabs, Mini gives the focused app a compact sidebar with a Workspace toggle. An explicit lens choice takes precedence. |
 | `private?` | `boolean` | `true`: this row holds private data and is shown as a neutral placeholder while Mini is locked or Presenting. `false`: it may show. Absent: follows the app's `shell.sidebar` `privacy` declaration (`private` or nothing = public). |
 | `actions?` | `{ id: string; label: string; destructive?: boolean; }[]` | Context menu items; picking one sends `sidebar.action {id, action}`. |
 <!-- sdk:end -->

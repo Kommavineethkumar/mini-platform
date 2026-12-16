@@ -31,7 +31,7 @@ The toolbar goes on with export, pinning, comments, the `Inspect` button, chat a
 
 ### What view-only members can do
 
-When your access to a canvas is view only, the `Tool` group, the align and distribute buttons and the `Mind map` button are hidden, and `Delete`, `Bring to front`, `Send to back`, `Undo` and `Redo` are greyed out. You can still select shapes (by clicking, with the marquee, with `Mod+A` or from the `Layers` list), pan, zoom, fit the board to the window, and open the panels. Dragging a shape does nothing, no resize handles appear, double-clicking does not start text editing, and the tool and editing keys are ignored. If your access changes to view only while you are working, the tool goes back to `Select` and a message says `Your access changed to view only.` An empty view-only canvas shows `Nothing on this canvas yet.`
+When your access to a canvas is view only, the `Tool` group, the align and distribute buttons and the `Mind map` button are hidden, and `Delete`, `Bring to front`, `Send to back`, `Undo` and `Redo` are greyed out. You can still select shapes (by clicking, with the marquee, with `Mod+A` or from the `Layers` list), pan, zoom, fit the board to the window, and open the panels. Dragging a shape does nothing, no resize handles appear, double-clicking does not start text editing, and the tool and editing keys are ignored. If your access changes to view only while you are working, the tool goes back to `Select` and a message says `Your access changed to view only.` An empty view-only board shows `Nothing on this board yet. Shapes appear here when someone who can edit adds them.`
 
 ### Shape kinds
 
@@ -55,7 +55,7 @@ A new `Text` shape opens for typing straight away. Every other kind takes text o
 
 Text in a shape or on a connector is at most 4000 characters. Inspect refuses longer text with the message `Text is at most 4000 characters.`
 
-A canvas holds at most 1999 shapes and connectors, counted together. From 1799 a note under the toolbar says `This canvas holds {count} of 1999 shapes and connectors. Start another canvas for more.` At the limit, anything that would add to the board (drawing, pasting, duplicating, quick-adding, inserting a diagram, bringing shapes back from history, or an undo that restores deleted shapes) is refused whole with the message `This canvas is full: it holds 1999 shapes and connectors. Delete some to add more.` Nothing is half-added. Moving, editing and deleting still work on a full canvas.
+A canvas holds at most 1999 shapes and connectors, counted together. From 1799 a note under the toolbar says `This board holds {count} of 1999 shapes and connectors. Start another board for more.` At the limit, anything that would add to the board (drawing, pasting, duplicating, quick-adding, inserting a diagram, bringing shapes back from history, or an undo that restores deleted shapes) is refused whole with the message `This board is full: it holds 1999 shapes and connectors. Delete some to add more.` Nothing is half-added. Moving, editing and deleting still work on a full canvas.
 
 ### Selecting
 
@@ -240,7 +240,7 @@ Below the scope is `Transparent background`, a check item. Off (the default), th
 | `Download SVG` | Saves an SVG file. |
 | `Copy as PNG` | Puts the PNG on the clipboard so it can be pasted into another app. |
 
-The three items are greyed out when the chosen scope holds nothing to draw. After an action the Canvas says how it went: `PNG downloaded.`, `SVG downloaded.` or `Copied as PNG.`; `Nothing there to export.` (`Nothing there to copy.` for the clipboard); or `Could not make the PNG here.`, `Could not make the SVG here.` or `Could not copy the picture here. Download the PNG instead.`
+The three items are greyed out when the chosen scope holds nothing to draw. While a PNG is being made, the item you pressed reads `Exporting…` with a small spinner (it stands still when the system asks for less motion), every export item is greyed out so one press makes one file, and the menu keeps its size; the menu closes when the picture is ready. An SVG is written at once, so the menu simply closes. Then a notice at the bottom of the board says how it went, without taking the focus: `Saved as canvas-board.png` (the real file name, see below) or `Copied as PNG.`. It is read out once, politely, and leaves by itself after 5 seconds or with its `Dismiss` button; a problem or the note after a delete takes its place. When nothing could be exported the warning says `Nothing to export. Choose what to export and try again.` (`Nothing to copy. Choose what to copy and try again.` for the clipboard), `Could not export. Try again.`, or for the clipboard `Could not copy the picture here. Download the PNG instead.`
 
 ### What the picture contains
 
@@ -248,7 +248,7 @@ The picture is made from the shapes in scope only: no cursors, selection outline
 
 PNG size. A PNG has 2 pixels for each canvas unit. A picture is never cut off to fit a limit; instead it is scaled down, keeping its proportions, so that its longest side is at most 8192 pixels and it has at most 16,000,000 pixels in total. In practice a picture wider than 4096 canvas units, or one covering more than 4,000,000 square canvas units, comes out at less than 2 pixels per unit. An SVG has no such limit: its width and height are in canvas units.
 
-File name and where it goes. The file is named `canvas-board.png`, `canvas-selection.png` or `canvas-<frame name>.png` (and `.svg` for an SVG). A frame's name is lower-cased, every run of characters that are not letters or digits becomes a single hyphen, and it is cut to 60 characters, so a frame called `Q3 Plan!` is saved as `canvas-q3-plan.png`; a frame with no name is `canvas-frame.png`, and a name with no letters or digits gives `canvas-export.png`. The Canvas does not ask for a name or a place. It starts an ordinary download and the app that shows the Canvas decides the rest. In the Mini desktop app, downloads are saved in your Downloads folder. In a browser, the browser's own download behaviour applies (it may ask where to save, or put the file in its downloads folder). The Canvas cannot see whether the file was written: `PNG downloaded.` means the download was started.
+File name and where it goes. The file is named `canvas-board.png`, `canvas-selection.png` or `canvas-<frame name>.png` (and `.svg` for an SVG). A frame's name is lower-cased, every run of characters that are not letters or digits becomes a single hyphen, and it is cut to 60 characters, so a frame called `Q3 Plan!` is saved as `canvas-q3-plan.png`; a frame with no name is `canvas-frame.png`, and a name with no letters or digits gives `canvas-export.png`. The Canvas does not ask for a name or a place. It starts an ordinary download and the app that shows the Canvas decides the rest. In the Mini desktop app, downloads are saved in your Downloads folder. In a browser, the browser's own download behaviour applies (it may ask where to save, or put the file in its downloads folder). The Canvas cannot see whether the file was written: `Saved as …` means the download was started under that name.
 
 ### Limits
 
@@ -302,7 +302,7 @@ When you run a command the menu closes first and then the command runs. If the c
 
 ### Searching
 
-Type to narrow the list. A command matches when the letters you typed appear in its name in that order, not necessarily next to each other: `zfit` finds `Zoom to fit`. Case, accents and spaces in what you typed are ignored. Matches rank higher when the letters run together, when they start a word, and when they start the name. A command also matches on a few hidden alternative words (for example `share` and `url` find the link commands, `slideshow` finds `Present frames as slides`, `remove` finds `Delete selection`), but a match on the name ranks above a match on an alternative word. Among equally good matches a recently used command goes first, then the order of the list. When nothing matches, the menu says `No command matches "<what you typed>".`
+Type to narrow the list. A command matches when the letters you typed appear in its name in that order, not necessarily next to each other: `zfit` finds `Zoom to fit`. Case, accents and spaces in what you typed are ignored. Matches rank higher when the letters run together, when they start a word, and when they start the name. A command also matches on a few hidden alternative words (for example `share` and `url` find the link commands, `slideshow` finds `Present frames as slides`, `remove` finds `Delete selection`), but a match on the name ranks above a match on an alternative word. Among equally good matches a recently used command goes first, then the order of the list. When nothing matches, the menu says `No command matches "<what you typed>". Try another word.`
 
 ## Presenting frames as slides
 
@@ -491,7 +491,7 @@ A mind map is copied as a flowchart of boxes and connectors. It does not come ou
 | Warnings shown | 50. Further warnings are not kept. |
 | Shapes and connectors on the board | 1999 in total. |
 
-Each node becomes one shape, each connector becomes one shape and each subgraph becomes one frame. A diagram is added only if all of it fits. When it does not, the dialog says `This diagram needs {needed} shapes and the canvas has room for {free} (it holds 1999). Delete some shapes or import a smaller diagram.` and nothing is added. The same applies to a paste. A diagram with no nodes gives `There is nothing to add: the diagram has no nodes.` Because every mind map node needs a node shape and a connector, a mind map on an empty board can have at most 1000 nodes.
+Each node becomes one shape, each connector becomes one shape and each subgraph becomes one frame. A diagram is added only if all of it fits. When it does not, the dialog says `This diagram needs {needed} shapes and the board has room for {free} (it holds 1999). Delete some shapes or import a smaller diagram.` and nothing is added. The same applies to a paste. A diagram with no nodes gives `There is nothing to add: the diagram has no nodes.` Because every mind map node needs a node shape and a connector, a mind map on an empty board can have at most 1000 nodes.
 
 ### What is read, approximated or lost
 
@@ -630,7 +630,7 @@ If several nodes are selected and all of them are mind map nodes, the same key r
 
 ### Limits
 
-The board holds 1999 shapes and connectors, and each node takes two (the box and its connector). When the board is full, adding a node shows `This canvas is full: it holds 1999 shapes and connectors. Delete some to add more.` Importing from Mermaid or an outline allows at most 2000 nodes, 100 levels of depth and 4000 characters for each label. Lines beyond what a mind map holds are reported as left out.
+The board holds 1999 shapes and connectors, and each node takes two (the box and its connector). When the board is full, adding a node shows `This board is full: it holds 1999 shapes and connectors. Delete some to add more.` Importing from Mermaid or an outline allows at most 2000 nodes, 100 levels of depth and 4000 characters for each label. Lines beyond what a mind map holds are reported as left out.
 
 ### Mind maps and Mermaid
 
@@ -710,7 +710,7 @@ To undo a restore, use Undo (the `Undo` button or `Mod+Z`) in the Canvas of the 
 
 To bring back a few shapes without restoring everything, click shapes in the history view to pick them. Shift+click adds a shape to the picks or removes it, and clicking empty space clears the picks. Then press `Copy to board`; once shapes are picked the button reads `Copy 3 to board`. With nothing picked it is disabled and its tooltip says `Click shapes to pick what to copy.`
 
-The copies are added to the live board as new shapes. They land at the position they had in that moment, in front of everything else, and they are selected when history closes. Picking a frame also brings the shapes inside it. A connector comes along when both of its ends are on shapes that are copied, or when it was picked itself; a connector that would be left attached to a shape that stays behind is not copied. The board announces `1 shape copied to the board.` or `3 shapes copied to the board.` If the board has no room, a message says `This canvas holds 2000 shapes: there is no room for N more.`
+The copies are added to the live board as new shapes. They land at the position they had in that moment, in front of everything else, and they are selected when history closes. Picking a frame also brings the shapes inside it. A connector comes along when both of its ends are on shapes that are copied, or when it was picked itself; a connector that would be left attached to a shape that stays behind is not copied. The board announces `1 shape copied to the board.` or `3 shapes copied to the board.` If the board has no room, a message says `This board holds 1999 shapes and connectors: there is no room for N more.`
 
 ### View-only members
 
@@ -826,6 +826,8 @@ Every shortcut in the Canvas is listed here, grouped by where it works.
 `Mod` in this guide means the Cmd key or the Ctrl key. The Canvas accepts either one on every platform, so `Ctrl+Z` also undoes on a Mac and `Cmd+Z` also works on Windows and Linux. Where the app shows a shortcut on screen it shows Cmd on a Mac and Ctrl elsewhere. Letters in shortcuts are not case sensitive. `Alt` is the Option key on a Mac.
 
 In general a shortcut is ignored while the focus is in a text field. The exceptions are said in the tables. A key can also mean something different depending on what is selected or open; those cases are noted in each table.
+
+A screen reader hears the board's status line, politely. It says a shape you add (`Rectangle added. Undo takes it back.`, or `3 shapes added. Undo takes them back.` for several), a tool picked by its key (`Rectangle tool`), and the zoom once it has rested while the focus is in the board (`Zoomed to 125%.`). A delete shows `Deleted 1 shape` with an `Undo` button, and in a presentation each slide change says the slide number and its title. The board says nothing of its own while presenting or while Board history is open.
 
 ### Board
 

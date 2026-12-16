@@ -5,7 +5,7 @@
 //! is a plain build-dependency: `[target.'cfg(windows)'.build-dependencies]` is evaluated for the host and would
 //! leave a cross build without it. Template change tracking applies to every target.
 //!
-//! The icon is `assets/brand/mini.ico` (see assets/brand/build_icons.py). The version comes from Cargo, so
+//! The icon is `assets/brand/mini.ico` (see assets/brand/build_icons.py, which renders it from the mark's layers). The version comes from Cargo, so
 //! `mini --version`, the Windows "Details" tab and the installer all show the same number.
 
 use std::path::{Path, PathBuf};

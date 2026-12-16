@@ -13,7 +13,8 @@
       "!ui/mock",
       "!prompts/mini-platform-handoff.md",
       "!docs/design",
-      "!apps/builder/test/fixtures"
+      "!apps/builder/test/fixtures",
+      "!assets/brand/Mini.icon"
     ]
   },
   "formatter": { "enabled": false },

@@ -57,7 +57,7 @@ it("does not post an old shape comment after closing Inspect", async () => {
   const comment = () => [...el.querySelectorAll("button")].find(b => b.textContent === "Comment");
   await typeIn(input(el, "Comment on this rectangle"), "Unsent review comment");
   const stale = comment();
-  const close = el.querySelector<HTMLButtonElement>('button[aria-label="Close Inspect"]');
+  const close = el.querySelector<HTMLButtonElement>('button[aria-label="Close inspect"]');
   if (!stale || !close) throw new Error("Missing Inspect controls");
   await act(async () => { close.click(); stale.click(); });
   expect(onClose).toHaveBeenCalledOnce();
@@ -143,7 +143,7 @@ describe("Inspect", () => {
     const width = input(el, "Width in pixels");
     await typeIn(width, "245");
     width.focus();
-    const close = el.querySelector<HTMLButtonElement>('button[aria-label="Close Inspect"]');
+    const close = el.querySelector<HTMLButtonElement>('button[aria-label="Close inspect"]');
     const reply = [...el.querySelectorAll("button")].find(b => b.textContent === "Reply in Comments");
     if (!close || !reply) throw new Error("Missing Inspect controls");
     await act(async () => { close.click(); width.blur(); reply.click(); });
@@ -161,7 +161,7 @@ describe("Inspect", () => {
     const { el, writes, props } = mount({ selection: [F] });
     const fill = () => must(el.querySelector<HTMLButtonElement>('[aria-label="Fill"] [data-fill="danger"]'));
     const clip = () => must([...el.querySelectorAll("button")].find(button => button.textContent?.trim() === "Clip to frame"));
-    const close = must(el.querySelector<HTMLButtonElement>('button[aria-label="Close Inspect"]'));
+    const close = must(el.querySelector<HTMLButtonElement>('button[aria-label="Close inspect"]'));
     const oldFill = fill(), oldClip = clip();
     await act(() => { close.click(); oldFill.click(); oldClip.click(); });
     expect(writes).toEqual([]);
@@ -177,7 +177,7 @@ describe("Inspect", () => {
     expect(inFrame.el.textContent).toContain("X and Y start at Frame 1's top-left corner.");
     render(null, inFrame.el); inFrame.el.remove();
     const loose = mount({ selection: [LOOSE], frame: null });
-    expect(loose.el.querySelector(".review-grid")?.getAttribute("title")).toBe("X and Y are measured from the top-left corner of the canvas.");
+    expect(loose.el.querySelector(".review-grid")?.getAttribute("title")).toBe("X and Y are measured from the top-left corner of the board.");
     expect(loose.el.querySelector(".review-hint")).toBeNull();
     render(null, loose.el); loose.el.remove();
     const frame = mount({ selection: [F] });

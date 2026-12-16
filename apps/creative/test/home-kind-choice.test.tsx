@@ -17,7 +17,9 @@ afterEach(async () => { await act(() => render(null, root)); root.remove(); });
 
 function show() {
   const room = { scope: { kind: "personal", key: "k", label: { workspace: "k" } }, status: "ready", update, remove: vi.fn(async () => {}) } as unknown as Room<SessionInfo>;
-  const state = { entries: [], peers: [], status: "ready", readOnly: false } as unknown as CollabRoomState<SessionInfo, unknown>;
+  // With one session listed: an empty list offers the kinds as start cards instead (home-start-cards.test.tsx).
+  const entries = [{ id: "s1", value: { title: "Planning", kind: "meeting", by: { id: "me", name: "Me" }, at: 1 } }];
+  const state = { entries, peers: [], status: "ready", readOnly: false } as unknown as CollabRoomState<SessionInfo, unknown>;
   return act(() => render(<Home room={room} state={state} error={null} now={Date.now()} onOpen={() => {}} />, root));
 }
 

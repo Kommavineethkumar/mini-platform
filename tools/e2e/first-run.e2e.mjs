@@ -159,7 +159,7 @@ await check("onboarding continues through every step to the last one", async () 
   await button("Continue").click();                 // starter apps
   await page.getByRole("button", { name: /^Continue with \d+/ }).first().click();
   await button("Continue").click();                 // model (nothing found: skipped by Continue)
-  await page.getByRole("heading", { name: "You are set" }).waitFor();
+  await page.getByRole("heading", { name: "You're all set" }).waitFor();
 });
 
 await check("the last step shows the recovery key with Copy, Download and Print", async () => {
@@ -240,9 +240,9 @@ await check("the Dashboard shows the team's workspace, and Notes opens from All 
   if (!t.includes("Engineering")) throw new Error("the workspace menu does not show Engineering");
   await button("All apps").click();
   await page.getByText("Notes", { exact: true }).first().click();
-  // Only the Notes app itself shows "Capture a thought" and "New note", so a team panel or a menu entry cannot satisfy this.
+  // Only the Notes app itself shows "Write your first note" (or, with notes, "Capture a thought") and "New note", so a team panel or a menu entry cannot satisfy this.
   const notesFrame = () => page.frames().find((f) => f.url().includes("/apps/dev.mini.notes/"));
-  await waitFor(async () => { const f = notesFrame(); return f && /Capture a thought/.test(await f.locator("body").textContent()) && await f.getByRole("button", { name: /New note/ }).first().isVisible(); }, "the Notes editor in its own frame");
+  await waitFor(async () => { const f = notesFrame(); return f && /Write your first note|Capture a thought/.test(await f.locator("body").textContent()) && await f.getByRole("button", { name: /New note/ }).first().isVisible(); }, "the Notes editor in its own frame");
 });
 
 await check("the team's policy shows on the person's screen: Notes' settings say the organisation requires it and decides its updates", async () => {

@@ -393,6 +393,17 @@
       "description": "Path of a 16-pixel-grid stroke icon inside the package, for example icon.svg.",
       "type": "string"
     },
+    "iconLayers": {
+      "description": "Layered icon: .svg files inside the package, back to front, for example icon/1-back.svg.",
+      "items": {
+        "maxLength": 200,
+        "type": "string"
+      },
+      "maxItems": 12,
+      "minItems": 1,
+      "type": "array",
+      "uniqueItems": true
+    },
     "id": {
       "description": "Reverse-DNS id, [a-z0-9.-], 3 to 100 characters, for example dev.acme.notes.",
       "pattern": "^(?=.*\\.)[a-z0-9.-]{3,100}$",

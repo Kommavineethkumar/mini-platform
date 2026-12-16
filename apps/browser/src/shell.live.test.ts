@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const log: string[] = [];
 const ui = vi.hoisted(() => {
-  const o = { live: true, watcher: null as ((on: boolean) => void) | null, overlayRects: vi.fn(), liveOverlays: vi.fn(), onLiveOverlays: vi.fn() };
+  const o = { occlude: (on: boolean) => window.parent.postMessage({ mini: 1, type: "occlude", on }, "*"), live: true, watcher: null as ((on: boolean) => void) | null, overlayRects: vi.fn(), liveOverlays: vi.fn(), onLiveOverlays: vi.fn() };
   o.onLiveOverlays.mockImplementation((cb: (on: boolean) => void) => { o.watcher = cb; return () => { o.watcher = null; }; });
   return o;
 });

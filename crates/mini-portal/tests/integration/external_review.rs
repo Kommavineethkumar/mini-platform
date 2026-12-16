@@ -375,3 +375,97 @@ fn exact_completion_binds_the_visible_linked_review_without_fetching_the_provide
     assert_eq!(f.sim.reads(), reads);
     assert!(matches!(f.p.get(&path, &f.c.outsider).0, 403 | 404));
 }
+
+#[test]
+fn a_project_move_reports_review_sources_and_links_as_left_behind() {
+    let f = fx();
+    let link = f.link()["link"].clone();
+    let export = format!("/projects/{}/export", f.c.w.project);
+    let preview = f.p.ok(f.p.get(&export, &f.c.w.op));
+    let row = |what: &str| {
+        preview["excluded"].as_array().unwrap().iter().find(|e| e["what"] == what).cloned().unwrap_or_else(|| panic!("'{what}' is listed as left behind: {preview}"))
+    };
+    assert_eq!(row("External review sources")["count"], 1);
+    assert_eq!(row("Linked external reviews (links and their mirrored pull requests or issues)")["count"], 1);
+
+    // The bundle carries the review task as an ordinary task, and nothing of the source or the link.
+    let bundle = f.p.ok(f.p.post(&export, &f.c.w.op, json!({"artifactIds": []})));
+    assert_eq!(bundle["manifest"]["excluded"], preview["excluded"]);
+    let text = bundle.to_string();
+    for kept in [f.secret.as_str(), f.source.as_str(), link["id"].as_str().unwrap(), "PRIVATE-"] {
+        assert!(!text.contains(kept), "the bundle carries {kept}");
+    }
+    assert!(bundle["payload"]["tasks"].as_array().unwrap().iter().any(|t| t["id"] == link["taskId"]));
+}
+
+#[test]
+fn unlinking_keeps_the_review_task_as_an_ordinary_task_and_only_managers_or_the_linker_may() {
+    let f = fx();
+    // Priya (a workspace admin, so a project manager) links #42 for Rahul; Rahul links #43 himself.
+    let theirs = f.link()["link"].clone();
+    let (id, task) = (theirs["id"].as_str().unwrap().to_string(), theirs["taskId"].as_str().unwrap().to_string());
+    let mut second = item(1_000, "Tidy widget docs", "open");
+    second["number"] = json!(43);
+    second["url"] = json!("https://sim.local/acme/widgets/pull/43");
+    f.sim.put(SCOPE, second);
+    let links = format!("/projects/{}/review-links", f.c.w.project);
+    let mine = f.p.ok(f.p.post(&links, &f.c.rahul, json!({"sourceId": f.source, "number": 43, "reviewer": f.c.rahul_id})))["link"].clone();
+    let mine_id = mine["id"].as_str().unwrap().to_string();
+
+    // The list tells each caller which links they may unlink.
+    let may = |who: &str| -> Vec<Value> {
+        f.p.ok(f.p.get(&links, who))["links"].as_array().unwrap().iter().map(|l| l["canUnlink"].clone()).collect()
+    };
+    assert_eq!(may(&f.c.w.op), vec![json!(true), json!(true)]);
+    assert_eq!(may(&f.c.priya), vec![json!(true), json!(true)]);
+    assert_eq!(may(&f.c.rahul), vec![json!(false), json!(true)]);
+    assert_eq!(may(&f.c.lena), vec![json!(false), json!(false)]);
+
+    // Work happens on the review task before it is unlinked.
+    f.p.ok(f.p.post(&format!("/tasks/{task}/comments"), &f.c.rahul, json!({"body": "Halfway through"})));
+    f.p.ok(f.p.post(&format!("/tasks/{task}/move"), &f.c.rahul, json!({"column": "done"})));
+    let before = f.p.ok(f.p.get(&format!("/tasks/{task}"), &f.c.rahul))["task"].clone();
+
+    // Not the linker and not a manager: refused. Outside the project or unknown: not found.
+    assert_eq!(f.p.delete(&format!("/review-links/{id}"), &f.c.rahul).0, 403);
+    assert_eq!(f.p.delete(&format!("/review-links/{mine_id}"), &f.c.lena).0, 403);
+    assert_eq!(f.p.delete(&format!("/review-links/{id}"), &f.c.outsider).0, 404);
+    assert_eq!(f.p.delete("/review-links/rlnk_nope", &f.c.w.op).0, 404);
+
+    // The linker unlinks their own; a manager unlinks anyone's. The provider is never read.
+    let reads = f.sim.reads();
+    let gone = f.p.ok(f.p.delete(&format!("/review-links/{mine_id}"), &f.c.rahul));
+    assert_eq!(gone["unlinked"]["id"], json!(mine_id));
+    let gone = f.p.ok(f.p.delete(&format!("/review-links/{id}"), &f.c.priya));
+    assert_eq!(gone["unlinked"]["taskId"], json!(task));
+    assert_eq!(f.sim.reads(), reads);
+    assert_eq!(f.p.delete(&format!("/review-links/{id}"), &f.c.priya).0, 404, "already unlinked");
+
+    // The links and their mirrors are gone; both tasks stay, unchanged, with their comments.
+    let listed = f.links();
+    assert_eq!(listed["links"], json!([]));
+    assert_eq!(listed["sources"][0]["status"], "active");
+    assert_eq!(f.board()["tasks"].as_array().unwrap().len(), 2);
+    let after = f.p.ok(f.p.get(&format!("/tasks/{task}"), &f.c.rahul));
+    for field in ["title", "column", "assignee", "notes"] {
+        assert_eq!(after["task"][field], before[field], "{field}");
+    }
+    assert!(after["completionReference"].is_null());
+    let comments = f.p.ok(f.p.get(&format!("/tasks/{task}/comments"), &f.c.rahul));
+    assert!(comments.to_string().contains("Halfway through"));
+    assert!(f.inbox_row(&task)["externalReview"].is_null());
+
+    // Later deliveries for the item change nothing; linking it again is a new review.
+    assert_eq!(f.deliver("u-1", &updated(2_000, "After unlink", "open")).1["outcome"], "ignored");
+    let again = f.link();
+    assert_eq!(again["created"], true);
+    assert_ne!(again["link"]["taskId"], json!(task));
+    assert_eq!(f.board()["tasks"].as_array().unwrap().len(), 3);
+
+    // Hosts hear of it on the project's audience; an outsider does not.
+    let ev = f.p.ok(f.p.get(&format!("/orgs/{}/events?since=0", f.c.w.org), &f.c.rahul));
+    let unlinked: Vec<Value> = ev["events"].as_array().unwrap().iter().filter(|e| e["type"] == "task.review_unlink").map(|e| e["data"]["linkId"].clone()).collect();
+    assert_eq!(unlinked, vec![json!(mine_id), json!(id)]);
+    let out = f.p.ok(f.p.get(&format!("/orgs/{}/events?since=0", f.c.w.org), &f.c.outsider));
+    assert!(!out.to_string().contains("task.review_unlink"));
+}

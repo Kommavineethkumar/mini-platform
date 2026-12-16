@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import manifest from "../manifest.json";
 import worker, { docKey, SWAP_ATTEMPTS } from "../src/worker";
-import { fakeCtx as bareCtx } from "./fake-ctx";
+import { createTestHost } from "@mini/sdk/testing";
 import { MAX_RECENT, RECENT_KEY } from "../src/core";
 import { makeHandlers } from "../src/handlers";
 
@@ -23,13 +23,13 @@ type RecordedCall = { op: string; args: unknown };
 type Answers = { swap?: (args: BatchSwap) => unknown; read?: (args: BatchRead) => unknown };
 
 /**
- * fake-ctx's store behind a host of one of two ages. Both have `getMany` as the host has it (a missing key is left out, a stored
+ * The SDK test host's store behind a host of one of two ages. Both have `getMany` as the host has it (a missing key is left out, a stored
  * null is kept). `atomic` also has `compareExchangeMany`: every check, then every write, with nothing in between. `old` refuses
  * that name the way today's host does. `actor()` is one more caller on the same store whose writes can be held in transit, which
  * is how two windows overlap: `holdWrites()`, start the action, await `parked`, do anything else, `release()`.
  */
 function host(kind: "atomic" | "old", answers: Answers = {}) {
-  const { ctx: bare, store } = bareCtx();
+  const { ctx: bare, kv: store } = createTestHost({ manifest });
   const calls: RecordedCall[] = [];
   const actor = () => {
     let gate: Promise<void> | undefined;

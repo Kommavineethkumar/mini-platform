@@ -202,6 +202,10 @@ describe("the card on screen", () => {
     expect(leaving?.getAttribute("aria-hidden")).toBe("true");
     expect(leaving?.textContent).toContain("Hack week");
     expect(leaving?.querySelector("button")).toBeNull();
+    // Drawn at the height the stage had, its buttons as pictures, in a slot that closes under it.
+    expect(leaving?.querySelector(".stage-actions")?.textContent).toContain("Full view");
+    expect(leaving?.parentElement?.classList.contains("stage-slot")).toBe(true);
+    expect(leaving?.parentElement?.classList.contains("closing")).toBe(true);
     expect(root.querySelectorAll("section.stage")).toHaveLength(1);
     await act(() => { vi.advanceTimersByTime(STAGE_EXIT_MS); });
     expect(root.querySelector("section.stage")).toBeNull();
@@ -259,5 +263,58 @@ describe("a moved card", () => {
     } finally {
       proto.scrollIntoView = had;
     }
+  });
+});
+
+describe("the keyboard and the board through a first session", () => {
+  const ended = (): Record<string, unknown> => ({
+    ...hosting(null), phase: "ended", canStart: true, canControl: false,
+    state: { title: "Offsite ideas", kind: "brainstorm", host: { id: "me", name: "Rico" }, startedAt: 1, endedAt: 2, timer: null, spotlight: null },
+  });
+
+  it("goes with a card moved from its menu to the card in its new lane", async () => {
+    const rows = [cardRow("a", "Hack week"), cardRow("b", "Customer day")];
+    const room = await open(rows);
+    room.patch.mockImplementationOnce(async () => {
+      rows[0] = cardRow("a", "Hack week", "shortlist");
+      room.change();
+    });
+    const more = named(card("Hack week") ?? root, "More for Hack week");
+    more?.focus();
+    await click(more);
+    await click(item("Move to Shortlist"));
+    await act(async () => { await Promise.resolve(); });
+    expect(document.activeElement).toBe(lane("Shortlist").querySelector('.card[data-card="a"]'));
+  });
+
+  it("goes to the recap, opened for the end, when the host ends the session from the live bar", async () => {
+    fx.snap = hosting(null);
+    await open([cardRow("a", "Hack week")]);
+    const bar = root.querySelector(".live-bar") as HTMLElement;
+    await click(named(bar, "End"));
+    const confirm = named(root.querySelector(".live-bar") as HTMLElement, "End session");
+    confirm?.focus();
+    await click(confirm);
+    await live(ended());
+    await act(async () => { await Promise.resolve(); });
+    const toggle = root.querySelector<HTMLElement>(".recap-toggle");
+    expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(toggle);
+    // After the end, the start section says the work stays rather than what starting adds.
+    const start = root.querySelector('section.start[aria-label="Start the session"]');
+    expect(start?.textContent).toContain("The cards and the recap stay here.");
+    expect(start?.textContent).not.toContain("Starting adds");
+  });
+
+  it("eases the recap row in with the board's first card, not on a board that opens with cards", async () => {
+    const rows: Row[] = [];
+    const room = await open(rows);
+    expect(root.querySelector("section.recap")).toBeNull();
+    rows.push(cardRow("a", "Hack week"));
+    await act(() => room.change());
+    expect(root.querySelector("section.recap")?.classList.contains("arrive")).toBe(true);
+    await act(() => render(null, root));
+    await open([cardRow("a", "Hack week")]);
+    expect(root.querySelector("section.recap")?.classList.contains("arrive")).toBe(false);
   });
 });

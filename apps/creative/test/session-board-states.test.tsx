@@ -153,3 +153,53 @@ it("gives way to a failed change while offline, and comes back once that is dism
   expect(notices()).toHaveLength(1);
   expect(notices()[0]?.textContent).toContain(OFFLINE_TEXT);
 });
+
+// Batch 42: the offline line eases the board down in a slot instead of jumping it ~41 px, its words are there from
+// the first render, and when the link is back a still picture of it fades while the slot closes.
+it("puts the offline line in a slot that eases open, with its words there at once, and lets it ease away when back", async () => {
+  document.documentElement.setAttribute("data-motion", "full");
+  const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ top: 10, left: 10, width: 300, height: 41, right: 310, bottom: 51, x: 10, y: 10, toJSON: () => ({}) } as DOMRect);
+  try {
+    const room = fakeRoom("live");
+    fx.room = Promise.resolve(room);
+    await draw();
+    await flush();
+    await act(() => { room.setStatus("offline"); });
+    await flush();
+    const line = notices()[0]!;
+    expect(line.textContent).toContain(OFFLINE_TEXT);
+    expect(line.classList.contains("creative-offline")).toBe(true);
+    expect(line.parentElement?.classList.contains("creative-offline-slot")).toBe(true);
+    expect(line.parentElement?.classList.contains("creative-notice-slot")).toBe(true);
+    await act(() => { room.setStatus("live"); });
+    expect(notices()).toHaveLength(0);
+    const exit = root.querySelectorAll<HTMLElement>(".creative-notice-exit");
+    expect(exit).toHaveLength(1);
+    expect(exit[0].getAttribute("aria-hidden")).toBe("true");
+    expect(exit[0].querySelector("[role]")).toBeNull();
+    // Tidied away by its timer even if no animation ends (at most the longest exit plus a little).
+    await wait(600);
+    expect(root.querySelectorAll(".creative-notice-exit")).toHaveLength(0);
+  } finally {
+    rect.mockRestore();
+    document.documentElement.removeAttribute("data-motion");
+  }
+});
+
+it("eases the offline line and the notice exit with tokens only, and keeps both still under both reduced-motion switches", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { resolve } = await import("node:path");
+  const css = readFileSync(resolve(__dirname, "../src/styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  expect(css).toContain(".creative-offline-slot { flex: none; display: grid; grid-template-rows: minmax(0, 1fr); animation: creative-slot-open var(--dur-enter) var(--ease, ease-out) backwards; }");
+  expect(css).toContain(".creative-offline { animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }");
+  expect(css).toMatch(/\.creative-notice-exit \{[^}]*animation: creative-slot-close var\(--dur-exit\) var\(--ease-exit, ease-in\) both; \}/);
+  expect(css).toMatch(/\.creative-notice-exit > \* \{[^}]*animation: creative-notice-out var\(--dur-exit\)/);
+  expect(css).toContain("@keyframes creative-notice-out { from { opacity: 1; transform: none; } to { opacity: 0; transform:");
+  const media = css.split("@media (prefers-reduced-motion: reduce)").slice(1).join(" ");
+  for (const sel of [".creative-offline", ".creative-offline-slot"]) {
+    expect(media, sel).toContain(sel);
+    expect(css, sel).toContain(`:root[data-motion="reduced"] ${sel}`);
+  }
+  expect(media).toContain(".creative-notice-exit { display: none; animation: none; }");
+  expect(css).toContain(':root[data-motion="reduced"] .creative-notice-exit { display: none; animation: none; }');
+});

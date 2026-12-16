@@ -989,9 +989,12 @@ async fn data_too_large_to_copy_is_refused_before_anything_changes() {
     assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("data_too_large")), "{r}");
     // The size is what the data takes in the store (sealed, so larger than the 17 MB written), the same as its copy would.
     let msg = r["error"]["message"].as_str().unwrap();
-    let mb: u64 = msg.strip_prefix("Board 2.1.0 needs to move ").and_then(|m| m.split(' ').next()).and_then(|n| n.parse().ok()).expect(msg);
-    assert!(mb > 16, "{msg}");
-    assert_eq!(msg, format!("Board 2.1.0 needs to move {mb} MB of stored data, but an update can keep a copy of at most 16 MB, so 2.0.0 stays. Remove some of the app's stored data, or ask its developer for a version that does not change the data's shape."));
+    let detail = &r["error"]["detail"];
+    let bytes = detail["bytes"].as_i64().expect("detail.bytes");
+    let limit = 16 << 20;
+    assert!(bytes > 17_000_000, "{r}");
+    assert_eq!((&detail["limit"], &detail["overByBytes"], &detail["kept"]), (&json!(limit), &json!(bytes - limit), &json!("2.0.0")), "{r}");
+    assert_eq!(msg, format!("Board 2.1.0 needs a rollback copy of {bytes} bytes across all workspaces. This exceeds the 16 MiB limit by {} bytes. Version 2.0.0 stays installed. Your data is unchanged. Ask the developer for an update that supports data version 1 without converting it.", bytes - limit));
     assert_eq!(t.version().await, "2.0.0");
     assert_eq!(digest(t.data()), before);
     assert!(seen("// i4").is_empty(), "no migration ran");

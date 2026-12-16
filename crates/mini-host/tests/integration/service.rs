@@ -215,6 +215,71 @@ async fn service_socket_closes_when_its_parent_token_is_revoked_without_stopping
     t.host.stop().await.unwrap();
 }
 
+async fn next_text<S: futures_util::Stream<Item = Result<tokio_tungstenite::tungstenite::Message, tokio_tungstenite::tungstenite::Error>> + Unpin>(s: &mut S) -> String {
+    let m = tokio::time::timeout(Duration::from_secs(5), s.next()).await.expect("helper answered");
+    m.unwrap().unwrap().into_text().unwrap().to_string()
+}
+
+/// CR IDE1: a stdio helper (a language server) is reached over one WebSocket; each message is one
+/// `Content-Length` frame on its stdin and each stdout frame comes back as one message. `cat` echoes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stdio_service_bridges_framed_messages_over_one_socket() {
+    use tokio_tungstenite::tungstenite::Message;
+    let t = start().await;
+    t.install(A, &["cat"]).await;
+    let tok = t.app_token(A).await;
+    let r = t.svc(&tok, "start", json!({"id":"ls","command":"cat","transport":"pipe"})).await;
+    assert_eq!(r.status, 400, "{}", r.body);
+    let r = t.svc(&tok, "start", json!({"id":"ls","command":"cat","transport":"stdio","args":["${port}"]})).await;
+    assert_eq!(r.status, 400, "{}", r.body);
+    let r = t.svc(&tok, "start", json!({"id":"ls","command":"cat","transport":"stdio"})).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["service"]["transport"], "stdio", "{}", r.body);
+    assert!(r.body["service"]["port"].is_null(), "{}", r.body);
+
+    let url = format!("ws://{}/api/v1/service/{A}/ls?token={tok}", t.host.addr);
+    let (mut sock, _) = tokio_tungstenite::connect_async(url.as_str()).await.expect("stdio socket");
+    // A second socket is refused while the first holds the pipes.
+    assert!(tokio_tungstenite::connect_async(url.as_str()).await.is_err());
+    let req = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"text":"é"}}"#;
+    sock.send(Message::Text(req.into())).await.unwrap();
+    sock.send(Message::Text("{}".into())).await.unwrap();
+    assert_eq!(next_text(&mut sock).await, req);
+    assert_eq!(next_text(&mut sock).await, "{}");
+    sock.close(None).await.unwrap();
+
+    // The pipes come back when the socket closes: a reconnect continues the same helper.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let mut again = loop {
+        if let Ok((s, _)) = tokio_tungstenite::connect_async(url.as_str()).await {
+            break s;
+        }
+        assert!(std::time::Instant::now() < deadline, "the pipes were never released");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    again.send(Message::Text("[2]".into())).await.unwrap();
+    assert_eq!(next_text(&mut again).await, "[2]");
+    // A sub-path is not an address of a stdio service.
+    let bad = format!("ws://{}/api/v1/service/{A}/ls/x?token={tok}", t.host.addr);
+    assert!(tokio_tungstenite::connect_async(bad).await.is_err());
+
+    // Stopping the helper closes the socket.
+    let r = t.svc(&tok, "stop", json!({"id":"ls"})).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match again.next().await {
+                None | Some(Err(_)) => break,
+                Some(Ok(m)) if m.is_close() => break,
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("socket closed with the helper");
+    t.host.stop().await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn start_proxy_stop_and_lifecycle() {
     let t = start().await;

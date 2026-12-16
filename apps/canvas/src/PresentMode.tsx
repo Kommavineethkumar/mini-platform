@@ -92,7 +92,9 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, from = 
   useEffect(() => { if (here.slide !== state.slide || here.index !== state.index) setState(here); }, [here.slide, here.index, state.slide, state.index]);
   const report = useRef(onSlide);
   report.current = onSlide;
-  useEffect(() => { report.current({ slide: here.slide, index: here.index }); }, [here.slide, here.index]);
+  // Told in the same task as the key that moved the show (a layout effect, not one after paint), so the view sets off
+  // for the next slide at once instead of a frame or two later.
+  useLayoutEffect(() => { report.current({ slide: here.slide, index: here.index }); }, [here.slide, here.index]);
 
   // A follower is led: Next, Back and the rest do nothing until they stop following.
   const go = (by: number) => {

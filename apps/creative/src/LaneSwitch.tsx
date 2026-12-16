@@ -1,5 +1,5 @@
-// A narrow window or a pane on a phone shows one lane at a time. A row of lane names with their counts sits above it;
-// pressing a name, or swiping the lane sideways with a finger, shows the next one.
+// A narrow window or a pane on a phone shows one lane at a time. A row of lane names with their counts (none for an
+// empty lane) sits above it; pressing a name, or swiping the lane sideways with a finger, shows the next one.
 //
 // Wider windows keep all the lanes side by side and never see this row.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -28,21 +28,42 @@ export function swipeStep(dx: number, dy: number, rtl = false): -1 | 0 | 1 {
   return next ? 1 : -1;
 }
 
-/** Whether the window is narrow enough for one lane at a time; follows the window as it is resized. */
-export function useNarrow(): boolean {
-  const [narrow, setNarrow] = useState(() => {
-    try { return typeof matchMedia === "function" && matchMedia(NARROW).matches; } catch { return false; }
+/** Whether a media query matches now; follows it as the window or the devices change. */
+export function useMedia(query: string): boolean {
+  const [on, setOn] = useState(() => {
+    try { return typeof matchMedia === "function" && matchMedia(query).matches; } catch { return false; }
   });
   useEffect(() => {
     let mq: MediaQueryList;
-    try { mq = matchMedia(NARROW); } catch { return; }
+    try { mq = matchMedia(query); } catch { return; }
     if (!mq) return;
-    const on = () => setNarrow(mq.matches);
-    on();
-    mq.addEventListener?.("change", on);
-    return () => mq.removeEventListener?.("change", on);
-  }, []);
-  return narrow;
+    const change = () => setOn(mq.matches);
+    change();
+    mq.addEventListener?.("change", change);
+    return () => mq.removeEventListener?.("change", change);
+  }, [query]);
+  return on;
+}
+
+/** Whether the window is narrow enough for one lane at a time; follows the window as it is resized. */
+export function useNarrow(): boolean {
+  return useMedia(NARROW);
+}
+
+/** A finger is the main pointer. */
+export const COARSE = "(pointer: coarse)";
+/** A mouse, a trackpad or a pen is there too (a touch laptop, a tablet with a keyboard and trackpad). */
+export const ANY_FINE = "(any-pointer: fine)";
+
+/**
+ * Whether the only way to point is a finger. Dragging a card works with a mouse or a pen only (a browser on a phone
+ * does not drag from touch, and a draggable card there turns a long press into a lift and blocks selecting its text),
+ * so on such a device cards are not draggable and nothing speaks of dropping: the card's menu moves it.
+ */
+export function useTouchOnly(): boolean {
+  const coarse = useMedia(COARSE);
+  const fine = useMedia(ANY_FINE);
+  return coarse && !fine;
 }
 
 /** Swiping across `el` with a finger: calls `onStep` with 1 or -1 once per swipe. Fields keep their own gestures. */
@@ -134,7 +155,8 @@ export function LaneSwitch({ lanes, active, onPick }: { lanes: LaneTab[]; active
           >
             {on && <Icon name="check" size={12} />}
             <span class="lane-switch-name">{l.title}</span>
-            <span class="lane-switch-count">{l.count}<span class="sr-only">{l.count === 1 ? " card" : " cards"}</span></span>
+            {/* An empty lane shows no 0, as a lane's heading does on a wide window. */}
+            {l.count > 0 && <span class="lane-switch-count">{l.count}<span class="sr-only">{l.count === 1 ? " card" : " cards"}</span></span>}
           </button>
         );
       })}

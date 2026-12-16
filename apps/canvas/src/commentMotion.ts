@@ -67,6 +67,8 @@ export function replay(el: Element | null | undefined, attr: string, motion: str
   el.addEventListener("animationend", done);
 }
 
-/** The marker for `frame` among the board's comment markers. */
-export const markerOf = (box: HTMLElement | null, frame: ShapeId): HTMLElement | null =>
-  (Array.from(box?.children ?? []) as HTMLElement[]).find((el) => el.dataset.frame === frame) ?? null;
+/** The marker for `frame` among the board's comment markers: the button, inside the wrapper that places it. */
+export const markerOf = (box: HTMLElement | null, frame: ShapeId): HTMLElement | null => {
+  const at = (Array.from(box?.children ?? []) as HTMLElement[]).find((el) => el.dataset.frame === frame);
+  return at ? (at.tagName === "BUTTON" ? at : at.querySelector<HTMLElement>("button") ?? at) : null;
+};

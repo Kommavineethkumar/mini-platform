@@ -41,6 +41,7 @@ use axum::extract::{Path as AxPath, State};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use chromium::{Chromium, Launch};
+use mini_contract::webview_data::{self, DataClear, DataClearResult};
 use mini_contract::{
     now_ms, Actor, BoxFuture, CapCall, CapOutput, Capability, ErrorCode, Event, InstalledApp, MiniError, MiniResult, SideEffect,
 };
@@ -70,12 +71,15 @@ const BASE_OPS: &[&str] = &[
 ];
 /// Ops added by § 3.6.
 const ENGINE_OPS: &[&str] = &[
-    "adopt", "syncCookies", "setMuted", "setBlocked", "edit", "hitTest", "cancelDownload",
+    "adopt", "syncCookies", "setMuted", "setBlocked", "edit", "hitTest", "cancelDownload", "answerDownload",
     "frameAck", "input", "cookies.export", "cookies.import", "cookies.sync",
     // § 3.1.1
     "snapshot", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay", "watch", "origins", "anchor", "marks", "stored", "docCache",
     "setStorePolicy", "setAppearance", "clearStore", "clearStore.check", "preconnect",
-    "setKeepAlive",
+    "setKeepAlive", "data.clear",
+    // Print: the downloadable Chromium engines save the page as a PDF (`chromium/print.rs`); the built-in engine opens the
+    // system print dialog (`crates/mini-desktop`, CR IDE3). An engine's row says `features.page.print` where it works.
+    "print",
 ];
 
 /// `setAppearance {scheme}`: the `prefers-color-scheme` pages in the downloadable engines report. `"system"` (None)
@@ -232,6 +236,28 @@ pub fn platform() -> &'static str {
 /// that the Browser keeps its fail-safe for an engine that cannot, and for a host older than this field.
 fn page_features() -> Value {
     json!({ "evalReturnsValues": true })
+}
+
+/// The `features.page` block of the built-in engine's row. `print` is `true` where `host.webview/print` opens the system
+/// print dialog over the page: the desktop serves the op (CR IDE3) and this is macOS. On Linux and Windows the desktop
+/// answers `unsupported` for now, so the row says nothing there and the Browser keeps its entry hidden.
+fn system_page_features(serves_print: bool) -> Value {
+    let mut page = page_features();
+    if serves_print && cfg!(target_os = "macos") {
+        page["print"] = json!(true);
+    }
+    page
+}
+
+/// The `features.page` block of a downloadable engine's row. `print` is `true` only for a Chromium the host drives over
+/// CDP, where `host.webview/print` saves the page as a PDF (`chromium/print.rs`, proven against a real Chrome by its own
+/// test). The built-in engine and CEF do not say `true`: the Browser shows "Save as PDF" only where a row does.
+fn pack_page_features(family: Option<&str>) -> Value {
+    let mut page = page_features();
+    if family == Some("chromium") {
+        page["print"] = json!(true);
+    }
+    page
 }
 
 /// What a person can use on a page of the CEF engine today: the `features.automation` flags of its engine row. A flag is
@@ -897,7 +923,7 @@ impl Engines {
             "version": null, "downloadBytes": 0, "diskBytes": 0,
             "available": self.system.is_some(),
             "reason": if self.system.is_some() { Value::Null } else { json!("This Mini has no window (mini serve), so it has no built-in engine.") },
-            "features": { "drm": drm, "page": page_features(), "automation": if self.system.is_some() {
+            "features": { "drm": drm, "page": system_page_features(self.system_has("print")), "automation": if self.system.is_some() {
                 // CONTRACT § 3.1.1: what the built-in engine of this platform really does (crates/mini-desktop/src/auto_*.rs).
                 // macOS: native input (NSEvent; scrolling falls back to the page script), prompts and the file panel are Mini's own
                 // WKUIDelegate / WKNavigationDelegate in front of wry's (auto_mac_ui.rs; compiled, not yet run on a Mac); its network
@@ -930,8 +956,10 @@ impl Engines {
                 "diskBytes": du_cached(&root), "offscreen": true,
                 "running": self.chromium.running(&app.id),
             });
+            let mut family: Option<String> = None;
             match spec {
                 Ok(spec) => {
+                    family = Some(spec.family.clone());
                     self.spec_fields(&mut e, &spec, app.enabled, local);
                     e["downloaded"] = json!(local || is_downloaded(&self.profile, &app.id, &spec));
                     // DRM comes from asking the browser itself (probed on its first start, kept per version).
@@ -949,7 +977,7 @@ impl Engines {
                     e["features"] = json!({});
                 }
             }
-            e["features"]["page"] = page_features();
+            e["features"]["page"] = pack_page_features(family.as_deref());
             out.push(e);
         }
         // EUX7: engine packs the bundled catalogue offers but this Mini has not installed, so a fresh profile can offer
@@ -967,7 +995,7 @@ impl Engines {
             });
             self.spec_fields(&mut e, spec, true, local);
             e["features"]["drmProbed"] = json!(false);
-            e["features"]["page"] = page_features();
+            e["features"]["page"] = pack_page_features(Some(spec.family.as_str()));
             out.push(e);
         }
         if self.cef.enabled() {
@@ -1309,6 +1337,33 @@ impl Engines {
             CapOutput::Json(v) => Ok(v),
             CapOutput::Stream(_) => Err(MiniError::internal("unexpected stream")),
         }
+    }
+
+    // ------------------------------------------------------------ data.clear (CONTRACT § 3.1.1, PAR10)
+
+    /// Clear what `plan` names in one engine's copy of `store`. The built-in engine does it when the desktop provider
+    /// lists `data.clear`; the CEF engine cannot yet; a pack does it over CDP ([`Chromium::clear_data`]). An engine that
+    /// cannot is refused as `unsupported`, never answered with a made-up success.
+    pub async fn clear_data(&self, state: &HostState, engine: &str, store: Store, plan: &DataClear, call: &CapCall) -> MiniResult<bool> {
+        let cannot = |name: &str| {
+            MiniError::new(ErrorCode::UnsupportedRole, format!("{name} cannot clear browsing data yet."))
+                .with_detail(json!({ "code": "unsupported", "reason": webview_data::reason::UNSUPPORTED, "engine": engine }))
+        };
+        if engine == SYSTEM {
+            let Some(sys) = self.system.clone().filter(|_| self.system_has(webview_data::OP)) else {
+                return Err(cannot("The built-in engine"));
+            };
+            let forward = CapCall { op: webview_data::OP.into(), args: plan.to_args(), ..call.clone() };
+            return match sys.call(forward).await? {
+                CapOutput::Json(v) => Ok(v.get("cleared").and_then(Value::as_bool).unwrap_or(true)),
+                CapOutput::Stream(_) => Err(MiniError::internal("unexpected stream")),
+            };
+        }
+        if engine == CEF_ENGINE_ID {
+            return Err(cannot("The Chromium engine built into Mini"));
+        }
+        let (_, _, launch) = usable(state, engine)?;
+        self.chromium.clear_data(&launch, store, plan).await
     }
 
     /// `cookies.sync {from, to, store}`: carry one store's cookies across (e.g. "Reopen in Chromium").
@@ -2162,6 +2217,17 @@ impl WebviewRouter {
             return Err(MiniError::forbidden("Mini shows file dialogs itself; apps cannot call this."));
         }
         refuse_agent_pick(&call.actor, &op, &args)?;
+        // Whether a page's download goes ahead is the app's call for the person (the Browser applies the organization's
+        // rule), never an agent's (CONTRACT § 3.1.1). Checked before any engine sees the answer.
+        if op == mini_contract::webview_download::OP {
+            if call.actor.is_agentic() {
+                return Err(MiniError::forbidden("Only the app that opened the page answers its downloads; an agent cannot.").with_detail(json!({ "reason": "agent", "code": "forbidden" })));
+            }
+            mini_contract::webview_download::DownloadAnswer::parse(&args)?;
+        }
+        if op == "create" {
+            mini_contract::webview_download::hold_requested(&args)?;
+        }
         // Speculative DNS + TCP/TLS/QUIC preconnect on link/tab hover or URL typing (best-effort, zero error on fallback).
         if op == "preconnect" {
             let queued = args.get("url").and_then(Value::as_str).is_some_and(|u| eng.cef.preconnect(u));
@@ -2286,7 +2352,8 @@ impl WebviewRouter {
                 if let Some(p) = args.get("thirdPartyCookies").filter(|v| !v.is_null()) {
                     cr.set_store_policy(store, autoplan::parse_policy(p.as_str().unwrap_or(""))?).await;
                 }
-                let (id, navigation_error) = cr.create(&launch, &app, &call.context, store, vi, &url, size, scale, visible, quality).await?;
+                let hold = mini_contract::webview_download::hold_requested(&args)?;
+                let (id, navigation_error) = cr.create(&launch, &app, &call.context, store, vi, &url, size, scale, visible, quality, hold).await?;
                 let mut response = json!({ "id": id, "engine": launch.pack, "offscreen": true });
                 if let Some(error) = navigation_error {
                     response["loading"] = json!(false);
@@ -2366,6 +2433,23 @@ impl WebviewRouter {
                 }
                 Ok(CapOutput::Json(json!({ "store": store.as_str(), "cleared": cleared, "system": system })))
             }
+            "data.clear" => {
+                // Clearing what a person keeps on this device: only the person, in Browser, ever chooses it.
+                if !is_browser(&app) || call.actor.is_agentic() {
+                    return Err(MiniError::forbidden("Only the person, in Browser, can clear browsing data."));
+                }
+                let plan = DataClear::parse(&args)?;
+                let store = Store::parse(&plan.store)?;
+                let state = eng.state()?;
+                let engine = match args.get("engine") {
+                    None | Some(Value::Null) => current(&state),
+                    Some(Value::String(e)) if !e.is_empty() => e.clone(),
+                    Some(_) => return Err(MiniError::invalid("engine must be \"system\", \"cef\" or an engine pack id.")),
+                };
+                let cleared = eng.clear_data(&state, &engine, store, &plan, &call).await?;
+                let out = DataClearResult { cleared, engine, store: plan.store.clone(), kinds: plan.kinds.clone() };
+                Ok(CapOutput::Json(serde_json::to_value(out).map_err(|e| MiniError::internal(e.to_string()))?))
+            }
             "setStorePolicy" => {
                 let store = Store::parse(arg_str(&args, "store")?)?;
                 let block = autoplan::parse_policy(arg_str(&args, "thirdPartyCookies")?)?;
@@ -2414,6 +2498,10 @@ impl WebviewRouter {
                             result => result,
                         };
                     }
+                    // An engine that does not wait for an answer says so the way every engine refuses what it cannot do.
+                    if op == mini_contract::webview_download::OP && !eng.system_has(&op) {
+                        return Err(autoplan::err::unsupported("This page's engine does not hold downloads for an answer. Stop the download with cancelDownload instead."));
+                    }
                     if matches!(op.as_str(),"edit"|"setMuted"|"setBlocked"|"hitTest"|"cancelDownload") && !eng.system_has(&op) {
                         return Err(MiniError::new(ErrorCode::UnsupportedRole,format!("The native view handles {op} directly or does not support it.")));
                     }
@@ -2429,6 +2517,10 @@ impl WebviewRouter {
                     "edit" => cr.edit(&id,&app,acting_of(&call.actor,&args)?,&args).await?,
                     "hitTest" => cr.hit_test(&id,&app,chromium::coordinate(&args,"x")?,chromium::coordinate(&args,"y")?).await?,
                     "cancelDownload" => cr.cancel_download(&id,&app,arg_str(&args,"downloadId")?).await?,
+                    "answerDownload" => {
+                        let a = mini_contract::webview_download::DownloadAnswer::parse(&args)?;
+                        cr.answer_download(&id, &app, &a.download_id, a.allow).await?
+                    }
                     "navigate" => {
                         if cr.navigate(&id, &app, view_of(&args), &validate_nav_url(arg_str(&args, "url")?)?).await? {
                             json!({})
@@ -2495,6 +2587,7 @@ impl WebviewRouter {
                         json!({})
                     }
                     "capture" => cr.capture_area(&id, &app, &args).await?,
+                    "print" => cr.print_pdf(&id, &app).await?,
                     "snapshot" => cr.snapshot(&id, &app, &args).await?,
                     "frames" => cr.frames_op(&id, &app).await?,
                     "console" => cr.console_op(&id, &app, &args).await?,
@@ -2552,8 +2645,8 @@ impl Capability for WebviewRouter {
         match op {
             "navigate" | "eval" | "fillCredentials" => SideEffect::External,
             // Acting on a page, and answering what a page asks for, is acting on the outside world.
-            "edit" | "input" | "answerDialog" | "answerPermission" | "answerAuth" | "answerFileChooser" => SideEffect::External,
-            "syncCookies" | "adopt" | "setMuted" | "setBlocked" | "cancelDownload" | "cookies.import" | "cookies.sync" | "setStorePolicy" | "setAppearance" | "clearStore" => SideEffect::Local,
+            "edit" | "input" | "answerDialog" | "answerPermission" | "answerAuth" | "answerFileChooser" | "answerDownload" => SideEffect::External,
+            "syncCookies" | "adopt" | "setMuted" | "setBlocked" | "cancelDownload" | "cookies.import" | "cookies.sync" | "setStorePolicy" | "setAppearance" | "clearStore" | "data.clear" | "print" => SideEffect::Local,
             _ => SideEffect::None,
         }
     }
@@ -2825,6 +2918,19 @@ mod tests {
     #[test]
     fn every_engine_says_its_scripts_return_values() {
         assert_eq!(page_features(), json!({ "evalReturnsValues": true }));
+    }
+
+    #[test]
+    fn only_a_downloadable_chromium_says_it_can_save_a_page_as_pdf() {
+        assert_eq!(pack_page_features(Some("chromium")), json!({ "evalReturnsValues": true, "print": true }));
+        // A pack of another family, or one whose engine block is not valid, says nothing about printing.
+        assert_eq!(pack_page_features(Some("webkit")), json!({ "evalReturnsValues": true }));
+        assert_eq!(pack_page_features(None), json!({ "evalReturnsValues": true }));
+        // The built-in engine's row says it prints only where the desktop serves the op and opens a dialog (macOS today).
+        assert!(system_page_features(false).get("print").is_none());
+        assert_eq!(system_page_features(true).get("print").is_some(), cfg!(target_os = "macos"));
+        assert_eq!(cef_features()["page"]["print"], json!(false));
+        assert!(ENGINE_OPS.contains(&"print"), "Browser can only call ops the engines advertise");
     }
 
     /// The ops a CEF page used to answer with a made-up success.
@@ -3281,6 +3387,95 @@ mod tests {
 
         eng.on_event(&host.state, &Event::new("memoryPressure", json!({ "level": "critical" }))).await;
         assert_eq!(eng.cef.stats().live_tabs, 0, "the system's critical signal still frees every hidden page");
+    }
+
+    // ------------------------------------------------------------ data.clear (PAR10)
+
+    /// A desktop provider that lists `data.clear` (as the built-in engines will) and keeps what it was asked.
+    struct ClearingDesktop(Mutex<Vec<CapCall>>);
+    impl Capability for ClearingDesktop {
+        fn id(&self) -> &'static str {
+            "host.webview"
+        }
+        fn ops(&self) -> &'static [&'static str] {
+            &["create", "data.clear"]
+        }
+        fn op_side_effect(&self, _: &str) -> SideEffect {
+            SideEffect::Local
+        }
+        fn call(&self, call: CapCall) -> BoxFuture<'static, MiniResult<CapOutput>> {
+            self.0.lock().unwrap().push(call);
+            Box::pin(async { Ok(CapOutput::Json(json!({ "cleared": true }))) })
+        }
+    }
+
+    async fn clear_call(host: &crate::Host, actor: Actor, app: &str, args: Value) -> MiniResult<Value> {
+        let call = CapCall { actor, app_id: Some(app.into()), context: Default::default(), op: "data.clear".into(), args, constraints: json!({}), env: host.env() };
+        match WebviewRouter(host.engines.clone()).call(call).await? {
+            CapOutput::Json(v) => Ok(v),
+            CapOutput::Stream(_) => panic!("expected JSON"),
+        }
+    }
+    const BROWSER_APP: &str = "dev.mini.browser";
+    fn browser_actor() -> Actor {
+        Actor::App { app_id: BROWSER_APP.into() }
+    }
+
+    #[tokio::test]
+    async fn data_clear_is_the_persons_in_browser_and_checks_its_arguments() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path()).memory_keystore().ui_dir(None).build().unwrap();
+        assert!(host.engines.ops.contains(&"data.clear"), "advertised, so the Browser may call it");
+        assert_eq!(WebviewRouter(host.engines.clone()).op_side_effect("data.clear"), SideEffect::Local);
+        let args = json!({ "store": "personal", "kinds": ["cookies"] });
+        let e = clear_call(&host, Actor::App { app_id: "dev.other".into() }, "dev.other", args.clone()).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::Forbidden);
+        let agent = Actor::Agent { run_id: "run_1".into(), app_id: BROWSER_APP.into() };
+        assert_eq!(clear_call(&host, agent, BROWSER_APP, args.clone()).await.unwrap_err().code, ErrorCode::Forbidden);
+        let mcp = Actor::External { agent_id: "x".into(), name: "x".into() };
+        assert_eq!(clear_call(&host, mcp, BROWSER_APP, args.clone()).await.unwrap_err().code, ErrorCode::Forbidden);
+        for bad in [
+            json!({ "store": "personal", "kinds": [] }),
+            json!({ "store": "default", "kinds": ["cookies"] }),
+            json!({ "store": "personal", "kinds": ["cookies"], "origins": ["file:///x"] }),
+            json!({ "store": "personal", "kinds": ["cookies"], "engine": 3 }),
+        ] {
+            assert_eq!(clear_call(&host, browser_actor(), BROWSER_APP, bad.clone()).await.unwrap_err().code, ErrorCode::InvalidInput, "{bad}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_engine_that_cannot_clear_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path()).memory_keystore().ui_dir(None).build().unwrap();
+        // No desktop provider here, so the built-in engine (the default) has no `data.clear`; CEF has none yet either.
+        for engine in [None, Some("system"), Some("cef")] {
+            let mut args = json!({ "store": "personal", "kinds": ["cookies"] });
+            if let Some(e) = engine {
+                args["engine"] = json!(e);
+            }
+            let e = clear_call(&host, browser_actor(), BROWSER_APP, args).await.unwrap_err();
+            assert_eq!(e.code, ErrorCode::UnsupportedRole, "{engine:?}");
+            let detail = e.detail.unwrap();
+            assert_eq!((detail["code"].as_str(), detail["reason"].as_str()), (Some("unsupported"), Some("unsupported")), "{engine:?}");
+        }
+        // A pack that is not installed is not a place to clear.
+        let e = clear_call(&host, browser_actor(), BROWSER_APP, json!({ "store": "personal", "kinds": ["cookies"], "engine": "dev.nope" })).await.unwrap_err();
+        assert_ne!(e.code, ErrorCode::UnsupportedRole);
+    }
+
+    #[tokio::test]
+    async fn the_built_in_engine_gets_the_checked_arguments_when_its_desktop_can_clear() {
+        let dir = tempfile::tempdir().unwrap();
+        let desktop = Arc::new(ClearingDesktop(Mutex::new(Vec::new())));
+        let host = crate::HostBuilder::new(dir.path()).memory_keystore().ui_dir(None).capability(desktop.clone()).build().unwrap();
+        let args = json!({ "store": "project-acme", "kinds": ["storage", "cookies", "storage"], "origins": ["HTTPS://A.test:443/"], "since": 1_700_000_000_000u64 });
+        let out = clear_call(&host, browser_actor(), BROWSER_APP, args).await.unwrap();
+        assert_eq!(out, json!({ "cleared": true, "engine": "system", "store": "project-acme", "kinds": ["storage", "cookies"] }));
+        let seen = desktop.0.lock().unwrap();
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].op, "data.clear");
+        assert_eq!(seen[0].args, json!({ "store": "project-acme", "kinds": ["storage", "cookies"], "origins": ["https://a.test"], "since": 1_700_000_000_000u64 }));
     }
 
 }

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.editor",
   "name": "Editor",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -298,6 +298,28 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "editor.widget.recent.v1",
+      "title": "Recent files widget",
+      "description": "The files you opened lately in the Editor in this workspace, as a widget.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "intents": [
@@ -412,6 +434,88 @@
           "icon": "code"
         }
       }
+    },
+    {
+      "id": "recent",
+      "title": "Recent files",
+      "description": "The files you opened lately in the Editor, so you can go back to one.",
+      "action": "editor.widget.recent.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 120,
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "privacy": "private",
+      "needs": [
+        "storage.kv"
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Recent files",
+        "items": [
+          {
+            "id": "src/App.tsx",
+            "title": "App.tsx",
+            "subtitle": "src",
+            "icon": "code",
+            "time": 1763640000000,
+            "private": true,
+            "open": {
+              "app": "dev.mini.editor",
+              "view": "main",
+              "params": {
+                "path": "src/App.tsx"
+              }
+            }
+          },
+          {
+            "id": "README.md",
+            "title": "README.md",
+            "icon": "doc",
+            "time": 1763636400000,
+            "private": true,
+            "open": {
+              "app": "dev.mini.editor",
+              "view": "main",
+              "params": {
+                "path": "README.md"
+              }
+            }
+          },
+          {
+            "id": "src/core/grid.ts",
+            "title": "grid.ts",
+            "subtitle": "src/core",
+            "icon": "code",
+            "time": 1763632800000,
+            "private": true,
+            "open": {
+              "app": "dev.mini.editor",
+              "view": "main",
+              "params": {
+                "path": "src/core/grid.ts"
+              }
+            }
+          }
+        ],
+        "footer": {
+          "text": "Open the Editor",
+          "open": {
+            "app": "dev.mini.editor",
+            "view": "main"
+          }
+        },
+        "glance": {
+          "text": "3 recent files",
+          "icon": "code"
+        }
+      }
     }
   ],
   "capabilities": [
@@ -429,7 +533,7 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Remember the files you had open in each workspace, and where you were in them, and for 10 minutes the text of a file you wrote over, so Undo can put it back"
+      "reason": "Remember which files you had open and your recent files in each workspace, and where you were in them, so a widget can show them, and for 10 minutes the text of a file you wrote over, so Undo can put it back"
     },
     {
       "id": "shell.sidebar",
@@ -443,6 +547,13 @@
       "type": "boolean",
       "title": "Wrap long lines",
       "description": "Long lines wrap at the edge of the editor instead of scrolling sideways.",
+      "default": false
+    },
+    {
+      "key": "autosave",
+      "type": "boolean",
+      "title": "Save automatically",
+      "description": "Saves a file a moment after you stop typing. A file that changed on disk since you opened it, or a draft with no file name yet, is left for you to save.",
       "default": false
     }
   ],

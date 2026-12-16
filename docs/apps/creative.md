@@ -1,0 +1,165 @@
+# Creative
+
+A per-app guide for Creative, in the style of [`canvas.md`](canvas.md). It describes what Creative on this branch does, how to reach each feature, every keyboard shortcut, and the rules a contributor must keep. Controls are named as the app shows them, in `code` style.
+
+Creative runs live sessions for a workspace or project. One screen lists the sessions; the other is one session, a board of cards that people sort into lanes and vote on while they are together.
+
+A few words used throughout. A **session** is one board with its own room. Its **kind** (`Meeting`, `Brainstorm`, `Build session` or `Review`) decides its three lanes. A **card** is one short piece of text in a lane. The **live session** is what starting a session adds: a host, a timer, raised hands, reactions and one card put on screen for everyone. A **view-only** member can read the board and the recap, and copy, but cannot write.
+
+## The list of sessions
+
+The first screen is headed `Creative`, with `Live sessions in <project or workspace>` under it (`Live sessions on this device` in a personal workspace).
+
+- **Sections.** `On now` (sessions from the Schedule whose time is now), `Coming up` (soonest first) and `Earlier` (most recent first). A session started here has no times and counts from when it was made.
+- **Rows.** Each row shows the title, the kind with its icon, and when. A session on now also says `Live`, how long it has left (`12 min left`) and `Join`. The `x` at the end of a row removes it from the list; view-only members have no `x`.
+- **Long lists.** A section shows 8 rows, then `Show N more`. Once the list holds more than 8 sessions a `Search sessions` field appears. It matches every word of the query in a title, in any order, ignoring case and accents; a search that leaves 16 rows or fewer shows them all. Escape clears it.
+- **Starting a session.** Type a title in `New session`, choose the kind under it and press `Open session` (`Starting…` while it works). The field's placeholder suggests a title such as `Brainstorm · Dec 16`. The kind last chosen is remembered on this device.
+- **An empty list.** `No sessions yet` offers four start cards, one per kind (`Open Brainstorm` and so on). One press starts a session of that kind, with the title typed above, or with the suggested title. The keyboard starts in the title field.
+- **When a start fails.** `Could not start. Try again.` shows beside the form, with a second sentence when the cause is known (offline, no access, or a list that takes no more sessions). What was typed stays.
+- **Undo.** Removing a row shows `Session removed from the list` with `Undo` for 6 seconds. The time stands still while the notice has the keyboard. Undo puts the row back where it was and gives it the keyboard.
+- **View-only.** The form is replaced by `You can join the sessions here. Your role cannot start one.`
+- **Sent from another app.** Schedule's `Join in Mini` opens a session directly and adds it to the list. A link Creative cannot read shows a banner asking for a new link.
+
+Coming back from a session, the keyboard returns to that session's row, or to the title field if the session was started from the form.
+
+## A session
+
+### The header
+
+`All sessions` (the back arrow), the title, the kind and a tally (`12 cards · 5 votes`). A view-only member also reads `View only` there. People who can write rename the session by pressing the title, or F2 on it; if someone else renames it meanwhile, the draft stays and Save waits until they look. Beside the title, a quiet word says `Saving…`, `Saved` or `Not saved`, only when a save is slow or fails.
+
+On the right: who is here (up to four faces, then `+N`, which opens People), the connection pill, and `More`. `More` holds, when they apply: `Copy summary`, `Show people` or `Hide people`, and, once a card has a vote, the order `Oldest first` or `Most votes first`.
+
+### Lanes and cards
+
+Each kind has three lanes, and a card always starts in the first:
+
+| Kind | Lanes |
+| --- | --- |
+| Meeting | Agenda, Notes, Actions |
+| Brainstorm | Ideas, Shortlist, Decided |
+| Build session | To build, Building, Done |
+| Review | Works well, Questions, To change |
+
+- **Adding.** Each lane has an add field at its foot (`Add an idea` and so on). Enter adds the card and keeps the keyboard in the field; Shift+Enter starts a new line. The field grows to about six lines. A card holds up to 500 characters, and the field counts down from 20 left. Pasting 2 to 10 lines offers `Add N cards`, one card per line.
+- **First cards.** While the board has no cards, some lanes offer suggested first cards (for a brainstorm, `What if we…?`). One press adds it as an ordinary card. Once the board has a card, an empty lane shows one quiet line saying what belongs in it.
+- **On a card.** The author, the vote button with its count, and the card's `⋯` menu. Marks may show: `On screen`, `New` (someone else just added it, for 3 seconds), `Moved here`, `Top` (the clear leader by votes in a lane of 3 cards or more) and `Saved`. A long card folds behind `Show more`.
+- **The card menu.** Who voted (`Voted by Asha, Ben and 4 others`), then `Put on screen` or `Take off screen` (the host, while the session runs), `Edit`, `Move to <lane>` for each other lane, and `Delete`.
+- **Delete and Undo.** `Card deleted` with `Undo` for 6 seconds. Undo brings the card back with its votes and gives it the keyboard.
+- **Drag.** With a mouse or a pen, a card can be dragged onto another lane. Lanes that take it are marked, the one under the pointer says `Drop here`, and a line shows where the card will stand. A lane's list scrolls when the card is held near its top or bottom. Escape calls the drag off. A drop does what `Move to` does, and the status line says `Moved to <lane>.`
+
+### One lane at a time
+
+At 760 px wide or less, the board shows one lane at a time, with a row of lane tabs above it (each with its card count). Swipe the board sideways with one finger to go to the next or previous lane. A card you move to another lane is followed there.
+
+### Touch
+
+- When a finger is the only pointer (no mouse, trackpad or pen), cards are not draggable; the card menu's `Move to` moves them.
+- On a touch screen, every Creative control, the live bar's controls and the rows of the card, session and reactions menus are at least 44 by 44 px. The card menu button is always visible. In a narrow lane the vote and the menu move to their own line.
+- When the on-screen keyboard opens, the add field or the card being edited is scrolled back into sight.
+
+### The live session
+
+The board works without starting anything. Above it, a section says `This session has not started.` For someone who can start it, `Start session` adds a timer, raised hands and reactions. Others read `The host starts it. You can add cards while you wait.` (or `The host starts it.` when view-only). If starting fails: `Could not start the session. Try again.`
+
+While it runs, the live bar shows `Live`, the title, the kind and the running clock, and who hosts. Everyone has `Raise hand` and `React` (five reactions behind one button). The host also has `Timer` and `End`, which asks `End for everyone?` with `End session` and `Keep going`. When the host has left, someone can `Take over as host`. The raised-hands count opens People.
+
+- **Time left.** A session from the Schedule shows how long is left (`12 min left`) with a thin line that shrinks, then `Almost out of time` under 2 minutes and `Time is up` at the end.
+- **On screen.** The card the host puts on screen shows above the board under `On screen for everyone`, with `Full view` and, for the host, `Take off screen`. Another card put there fades in over the old one.
+- **Full view.** Shows that card big over the whole window, with its vote. It follows the host. If the host takes the card off screen, Full view closes and says `The host took this card off screen.`
+- **People.** A column beside the board (below it on a phone) lists everyone here, with `Hand up` beside raised hands. It shows while the session runs or someone else is here, unless the person chose otherwise in `More`.
+- **Reactions.** A reaction from someone else rises near the board and fades, at most three at once.
+- **The end.** The start section comes back as `This session has ended.`, and the host can `Start again`.
+
+### Recap
+
+Once the board has cards, a folded `Recap` sits under it: cards per lane, the three cards with the most votes, and the total. `Copy as text` copies a Markdown outline (title, kind and day, then each lane with its cards, most votes first) and reads `Copied`. If the clipboard is refused, it says `Could not copy. Select the text instead.` and selects the recap. `Copy summary` in `More` copies the same outline. When a session ends, the recap opens by itself once per session in each tab.
+
+### Messages
+
+The session shows one message at a time at the top, the most pressing first: a room that could not open, then `Undo`, then a failed change, then being offline (`You are offline. Changes are kept on this device and sent when you are back online.`), then a quiet confirmation. While the link is down, a `Reconnecting` pill shows over the board, then `Back online` for 2 seconds. A board that takes more than 250 ms to load shows three placeholder lanes.
+
+### What happens to your writing
+
+Nothing typed is lost silently.
+
+- **A failed add** shows the text in a `Card draft` banner to copy, with why (`Could not confirm this card was added. Check the board before adding it again.`), and `N more to review` when there are several.
+- **A failed edit** opens the card's edit again with what was written, so Save can be pressed again.
+- **A failed vote, move or delete** says so in one line; doing the same thing again to the same card puts the line away. A failed delete also takes its Undo away.
+- **A card someone else changes while you edit it** shows `This card changed.` with the new text, and Save waits.
+- **A card someone else moves while you edit it** (in another tab or by another person) opens in its new lane with your draft. On a phone it stays in the lane you are looking at, with `This card moved to <lane>.`, until you close the edit.
+- **A card someone else deletes while you edit it** leaves your draft to copy: `This card was deleted while you were editing it. Copy your draft if you still need it.`
+
+### For screen readers
+
+The session has one hidden status line. It says what a key press did (`Voted for …`, `Moved to Agenda.`, `Saved …`), `The session has started.` and `The session has ended.` to everyone, and `The host put a card on screen.` with the card's text to everyone but the host. Reactions are said once per burst (`Amy reacted`). Time left is said only when it becomes `Almost out of time` and `Time is up`.
+
+### Reduced motion and high contrast
+
+Under reduced motion (the system setting or Mini's own), nothing slides, eases or floats: cards, notices, the stage and the recap simply appear, lists do not scroll on their own while dragging, and a reaction shows as one still line (`Amy reacted`) for 2 seconds. Under forced colours, each mark, chip, dot, pressed vote, pressed `Raise hand`, drop line and the card on screen keeps an edge or fill in a system colour.
+
+## Keyboard
+
+### The list of sessions
+
+| Key | What it does |
+| --- | --- |
+| `/` | Go to `Search sessions` (only when the search shows) |
+| Escape | In the search, clear it |
+| Arrow keys | In the kind choice, choose another kind |
+| Enter | In `New session`, start the session |
+
+### A session
+
+| Key | Where | What it does |
+| --- | --- | --- |
+| `/` | Anywhere outside a field | Go to the add field of the first lane shown |
+| Enter | Add field or card edit | Add the card, or save the edit |
+| Shift+Enter | Add field or card edit | New line |
+| Escape | Add field | Clear what is typed; again on an empty field, leave it |
+| Escape | Card edit | Cancel the edit; the keyboard goes back to the card |
+| Up, Down | On a card | Previous or next card in the lane |
+| Left, Right | On a card | Nearest card in the next lane that has cards (mirrored right to left) |
+| V | On a card | Vote, or take your vote back |
+| E | On a card | Edit |
+| F | Anywhere outside a field, while a card is on screen | Open or close Full view |
+| Escape | Full view | Close it |
+| F2 | On the title | Rename |
+| Escape | Renaming | Cancel |
+| Left, Right, Home, End | Lane tabs | Show another lane |
+| Escape | While dragging a card | Put it back |
+| Escape | People | Return to what opened it |
+
+A lane is one Tab stop: Tab lands on the last card focused there, or its first card. The card keys never act in a field, with a modifier held, or while a menu or dialog is open. Once someone reaches a card from the keyboard, a line under the board says `Arrow keys move between cards. V votes, E edits` (view-only: `Arrow keys move between cards`); using the pointer puts it away.
+
+## Rules for contributors
+
+Creative's tests hold most of these; keep them when changing it.
+
+- **Draft protection.** Never drop text a person typed. Card edits and renames are written with `room.patch(id, change, base)` against the value the edit started from, so a newer change by someone else is not overwritten. Open edits live in the session (`CardActions.kept` and `keep`), not in the card, so they outlive a move or a delete. Failed adds and orphaned edits go to the `Card draft` banner. Drafts are retired when the room is replaced, turns read-only, closes or loses access.
+- **Focus never falls off the page.** Each screen calls `useKeepFocus(screen, recover)` (`src/keepFocus.ts`). When what had the keyboard leaves and nothing else took it, `recover` picks a sensible place nearby. A new thing that can take focus and then disappear needs a case there.
+- **Lists that reorder use `useFlipSettled`** (`src/flipSettled.ts`), not the kit's `useFlip` directly, so a card or row still playing its entrance is measured where it will rest.
+- **Notices at the top of a screen go in a `NoticeSlot`** (`src/undo.tsx`), so the screen eases down to make room and back up when the notice goes. One message at a time.
+- **Keep views.** The board is built with `keepViews(previous, boardOf(...))` (`src/model.ts`), and `CardItem` and `LaneColumn` are memoised, so a vote or a new card redraws one or two cards. Keep card props and the `act` object stable.
+- **Reduced motion, twice.** Every animation or transition that moves something is turned off both in `@media (prefers-reduced-motion: reduce)` and under `:root[data-motion="reduced"]` (Mini's own setting). In script, motion runs only when `motionLevel() === "full"`.
+- **Forced colours.** A custom mark drawn by a wash, shadow or fill keeps an edge or fill in a system colour under `@media (forced-colors: active)`.
+- **Tokens only.** Spacing uses the kit's `--sp-*` tokens (a 1px hairline aside); font sizes, weights, line heights, radii, shadows and colours use kit tokens too. `test/a11y-tokens.test.tsx` and `pnpm lint:style` check this.
+- **Touch.** Dragging starts only from a mouse or pen (`grabbable`), and no card is draggable when touch is the only pointer (`useTouchOnly`). Targets on a coarse pointer are at least 44 px.
+- **Words.** Plain words, no codenames or ids as labels, no exclamation marks. Lines that tests read are exported constants in `src/Session.tsx` (for example `CARD_KEYS`, `EDIT_GONE`, `STAGE_LABEL`); change them there.
+
+## Where this lives in the code
+
+| Feature | Files |
+| --- | --- |
+| Opening a session, handover from other apps | `apps/creative/src/App.tsx`, `model.ts` (`parseParams`) |
+| The list of sessions, search, start cards | `apps/creative/src/Home.tsx`, `model.ts` |
+| Board, cards, drag, stage, Full view, recap | `apps/creative/src/Session.tsx`, `model.ts` |
+| Add and edit field | `apps/creative/src/CardField.tsx` |
+| Lane tabs, swipe, touch-only | `apps/creative/src/LaneSwitch.tsx` |
+| Title and save word | `apps/creative/src/SessionTitle.tsx` |
+| Who is here, reactions, Reconnecting | `apps/creative/src/PeopleHere.tsx`, `liveSignals.tsx`, `Reconnecting.tsx` |
+| Undo and notices | `apps/creative/src/undo.tsx`, `slide.ts` |
+| Focus and list motion helpers | `apps/creative/src/keepFocus.ts`, `flipSettled.ts` |
+| Live bar and People list | `ui/kit/src/live.tsx` |
+| Styles | `apps/creative/src/styles.css` |
+| Tests | `apps/creative/test/` |

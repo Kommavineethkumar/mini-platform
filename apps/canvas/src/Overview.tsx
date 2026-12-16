@@ -6,7 +6,7 @@
 // picture it shows changed: the view, the board, the stage's size or the theme. The board's hit-testing, exports and
 // pictures never see it. Turned off in More, or with "Hide overview" in the command menu; the choice stays on this device.
 import type { JSX } from "preact";
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { worldBounds } from "./fit";
 import { isConnector, type Doc, type Rect } from "./model";
 import type { Palette } from "./render";
@@ -17,6 +17,19 @@ import type { Pt, Viewport } from "./tools";
 export const OVERVIEW_KEY = "canvas.overview";
 /** The overview's size in CSS pixels, and the room left around the board inside it. */
 export const OVERVIEW_W = 168, OVERVIEW_H = 112, OVERVIEW_PAD = 6;
+/**
+ * On a narrow screen (a phone) the overview is smaller, so it takes less of the board. It is still well over 44 px each
+ * way, so a finger hits it without an extra target. The width matches the app's narrow breakpoint in styles.css.
+ */
+export const OVERVIEW_NARROW = { w: 112, h: 76 } as const;
+export const OVERVIEW_NARROW_QUERY = "(max-width: 560px)";
+export interface OverviewSize { w: number; h: number }
+/** The overview's size for the screen it is on now. */
+export function overviewSize(): OverviewSize {
+  let narrow = false;
+  try { narrow = globalThis.matchMedia?.(OVERVIEW_NARROW_QUERY).matches ?? false; } catch { /* no media queries: the full size */ }
+  return narrow ? { ...OVERVIEW_NARROW } : { w: OVERVIEW_W, h: OVERVIEW_H };
+}
 /** A press that moves less than this is a click, not a drag. */
 const CLICK_SLOP = 3;
 
@@ -108,6 +121,8 @@ export interface OverviewApi {
   set(on: boolean): void;
   /** Some of the board has been out of view: the overview is on screen (faded out while the board fits). */
   needed: boolean;
+  /** Its size in CSS pixels on this screen: smaller on a narrow one. */
+  size: OverviewSize;
   /** Paint it if what it shows changed. The draw loop calls this after each paint of the board. */
   paint(): void;
   /** For `BoardOverview`. */
@@ -118,8 +133,12 @@ export interface OverviewApi {
   handlers: Pick<JSX.HTMLAttributes<HTMLCanvasElement>, "onPointerDown" | "onPointerMove" | "onPointerUp" | "onPointerCancel" | "onLostPointerCapture">;
 }
 
-interface Painted { layout: Layout; doc: Doc; v: Viewport; w: number; h: number; dpr: number; pal: Palette; forced: boolean; canvas: HTMLCanvasElement | null }
+interface Painted { layout: Layout; doc: Doc; v: Viewport; w: number; h: number; dpr: number; pal: Palette; forced: boolean; canvas: HTMLCanvasElement | null; size: OverviewSize }
 interface Drag { id: number; map: OverviewMap; from: Pt; grab: Pt; inside: boolean; moved: boolean }
+/** What the overview's shapes were drawn from: the same key, the same pixels. */
+interface BoxesKey { content: Content; scale: number; x: number; y: number; ox: number; oy: number; bw: number; bh: number; dpr: number; ink: string }
+const sameBoxes = (a: BoxesKey, b: BoxesKey) => a.content === b.content && a.scale === b.scale && a.x === b.x && a.y === b.y && a.ox === b.ox && a.oy === b.oy
+  && a.bw === b.bw && a.bh === b.bh && a.dpr === b.dpr && a.ink === b.ink;
 
 export function useOverview(host: OverviewHost): OverviewApi {
   const [on, setOn] = useState(readOverviewOn);
@@ -133,17 +152,30 @@ export function useOverview(host: OverviewHost): OverviewApi {
   const content = useRef<Content | null>(null);
   const map = useRef<OverviewMap | null>(null);
   const drag = useRef<Drag | null>(null);
+  const boxes = useRef<{ last: BoxesKey | null; held: BoxesKey | null; canvas: OffscreenCanvas | null }>({ last: null, held: null, canvas: null });
+  const [size, setSize] = useState(overviewSize);
+  const sizeRef = useRef(size);
+  sizeRef.current = size;
+  // Follow the screen across the narrow breakpoint (a window resized, a phone turned).
+  useEffect(() => {
+    let mq: MediaQueryList | undefined;
+    try { mq = globalThis.matchMedia?.(OVERVIEW_NARROW_QUERY); } catch { return; }
+    if (!mq?.addEventListener) return;
+    const follow = () => setSize((was) => { const now = overviewSize(); return now.w === was.w && now.h === was.h ? was : now; });
+    mq.addEventListener("change", follow);
+    return () => mq?.removeEventListener("change", follow);
+  }, []);
 
   const paint = () => {
     const h = live.current, c = canvasRef.current, box = boxRef.current, stage = h.stage(), pal = h.palette();
     if (!stage || !pal) return;
     const layout = h.layout(), v = h.shown(), w = stage.clientWidth, sh = stage.clientHeight;
     const dpr = (typeof window !== "undefined" && window.devicePixelRatio) || 1;
-    const forced = forcedColours();
+    const forced = forcedColours(), ow = sizeRef.current;
     const was = last.current;
     if (was && was.layout === layout && was.doc === layout.doc && was.v.x === v.x && was.v.y === v.y && was.v.zoom === v.zoom
-      && was.w === w && was.h === sh && was.dpr === dpr && was.pal === pal && was.forced === forced && was.canvas === c) return;
-    last.current = { layout, doc: layout.doc, v, w, h: sh, dpr, pal, forced, canvas: c };
+      && was.w === w && was.h === sh && was.dpr === dpr && was.pal === pal && was.forced === forced && was.canvas === c && was.size === ow) return;
+    last.current = { layout, doc: layout.doc, v, w, h: sh, dpr, pal, forced, canvas: c, size: ow };
     if (content.current?.doc !== layout.doc) content.current = contentOf(layout);
     const all = content.current.all, view = viewRect(v, w, sh);
     // While a drag is under way the overview keeps the map it started with, so the board stays still under the hand.
@@ -152,21 +184,39 @@ export function useOverview(host: OverviewHost): OverviewApi {
     if (!box || !c) { if (showing && !needed) setNeeded(true); return; }
     if (showing) box.setAttribute("data-shown", ""); else box.removeAttribute("data-shown");
     if (!showing || !all) return;
-    const m = drag.current?.map ?? overviewMap(all, view);
+    const m = drag.current?.map ?? overviewMap(all, view, ow.w, ow.h);
     map.current = m;
-    const bw = Math.round(OVERVIEW_W * dpr), bh = Math.round(OVERVIEW_H * dpr);
+    const bw = Math.round(ow.w * dpr), bh = Math.round(ow.h * dpr);
     if (c.width !== bw || c.height !== bh) { c.width = bw; c.height = bh; }
     const g = c.getContext("2d");
     if (!g) return;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.clearRect(0, 0, OVERVIEW_W, OVERVIEW_H);
+    g.clearRect(0, 0, ow.w, ow.h);
     g.lineWidth = 1;
     const ink = overviewInks(pal, forced);
-    for (const b of content.current.boxes) {
-      const p = toMini(m, b.r), bw2 = Math.max(1, b.r.w * m.scale), bh2 = Math.max(1, b.r.h * m.scale);
-      if (b.frame) { g.globalAlpha = 0.6; g.strokeStyle = ink.shape; g.strokeRect(p.x + 0.5, p.y + 0.5, bw2, bh2); }
-      else { g.globalAlpha = 0.4; g.fillStyle = ink.shape; g.fillRect(p.x, p.y, bw2, bh2); }
+    // The shapes are drawn as they were the last time while the board and the map are the same (a pan that stays
+    // inside the board): their picture is kept after two paints in a row drew the same, and copied pixel for pixel.
+    const key: BoxesKey = { content: content.current, scale: m.scale, x: m.x, y: m.y, ox: m.ox, oy: m.oy, bw, bh, dpr, ink: ink.shape };
+    const kept = boxes.current;
+    if (kept.held && sameBoxes(kept.held, key) && kept.canvas) {
+      g.resetTransform();
+      g.globalAlpha = 1;
+      g.drawImage(kept.canvas, 0, 0);
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    } else {
+      for (const b of content.current.boxes) {
+        const p = toMini(m, b.r), bw2 = Math.max(1, b.r.w * m.scale), bh2 = Math.max(1, b.r.h * m.scale);
+        if (b.frame) { g.globalAlpha = 0.6; g.strokeStyle = ink.shape; g.strokeRect(p.x + 0.5, p.y + 0.5, bw2, bh2); }
+        else { g.globalAlpha = 0.4; g.fillStyle = ink.shape; g.fillRect(p.x, p.y, bw2, bh2); }
+      }
+      kept.held = null;
+      if (kept.last && sameBoxes(kept.last, key) && typeof OffscreenCanvas === "function") {
+        const pic = kept.canvas && kept.canvas.width === bw && kept.canvas.height === bh ? kept.canvas : new OffscreenCanvas(bw, bh);
+        const pg = pic.getContext("2d");
+        if (pg) { pg.clearRect(0, 0, bw, bh); pg.drawImage(c, 0, 0); kept.canvas = pic; kept.held = key; }
+      }
     }
+    kept.last = key;
     const vp = toMini(m, view), vw = view.w * m.scale, vh = view.h * m.scale;
     g.globalAlpha = 0.25; g.fillStyle = ink.view; g.fillRect(vp.x, vp.y, vw, vh);
     g.globalAlpha = 1; g.lineWidth = 1.5; g.strokeStyle = ink.view; g.strokeRect(vp.x, vp.y, vw, vh);
@@ -236,7 +286,7 @@ export function useOverview(host: OverviewHost): OverviewApi {
     if (!next) { drag.current = null; last.current = null; }
     setOn(next);
   };
-  return { on, needed, set, paint, canvasRef, boxRef, mounted, handlers };
+  return { on, needed, size, set, paint, canvasRef, boxRef, mounted, handlers };
 }
 
 /**
@@ -247,7 +297,7 @@ export function useOverview(host: OverviewHost): OverviewApi {
 export function BoardOverview({ ov }: { ov: OverviewApi }): JSX.Element {
   return (
     <div ref={ov.mounted} class="canvas-overview" aria-hidden="true" title="Overview: click or drag to move around the board">
-      <canvas ref={ov.canvasRef} style={{ width: OVERVIEW_W, height: OVERVIEW_H }} {...ov.handlers} />
+      <canvas ref={ov.canvasRef} style={{ width: ov.size.w, height: ov.size.h }} {...ov.handlers} />
     </div>
   );
 }

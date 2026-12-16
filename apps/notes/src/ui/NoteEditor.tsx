@@ -23,6 +23,7 @@ import type { NoteSaveFailureCard } from "../saveFailure";
 import type { NoteHistory } from "./NoteHistory";
 import { HistoryPanel } from "./NoteHistory";
 import { EditorMore, StartFromMenu } from "./EditorMenus";
+import type { NoteFiles } from "./NoteFiles";
 import { KindMenu } from "./KindMenu";
 import { RunBlock } from "../runs/RunBlock";
 import { runKindOf } from "../runs/starters";
@@ -43,6 +44,8 @@ export interface NoteEditorProps {
   mode: Mode; setMode: (next: Mode) => void;
   peerEditing: { name: string } | undefined;
   togglePin: () => Promise<void>; changeKind: (kind: NoteKind) => Promise<void>; deleting: string | null; onDelete: () => void; onShareBrief: () => void; copy: () => Promise<boolean>;
+  /** Export the open note as a file; import `.md` files (NoteFiles.tsx). */
+  files: Pick<NoteFiles, "exportAs" | "pick">;
   surface: Surface; baton: Baton; history: NoteHistory;
   actionItems: unknown[]; handOff: () => void; taskTitleCopy?: ComponentChildren; sharedChanges?: ComponentChildren;
   conflict: NoteConflict | null; conflictErr: string | null; settle: (choice: Choice, reviewed: NoteConflict) => Promise<void>;
@@ -68,7 +71,7 @@ function selKey(sel: Sel): string {
 export function NoteEditor({
   refs: { selRef, taRef, previewRef, readOnlyRef, deletingRef, workspace, pending, timer },
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashed, purging, restoreNote, setConfirmPurge,
-  back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, deleting, onDelete, onShareBrief, copy,
+  back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, deleting, onDelete, onShareBrief, copy, files,
   surface, baton, history, actionItems, handOff, taskTitleCopy, sharedChanges, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
   toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, rewindLook, onHideRewind, stainHere, stainMarks, backlinks, openNote, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
 }: NoteEditorProps) {
@@ -110,11 +113,11 @@ export function NoteEditor({
             <span class="muted">Pick a deleted note to look at it, restore it, or delete it for good.</span>
           ) : (
             <EmptyPanel fill icon="note" level={2}
-              title={readOnly ? (notes?.length ? "Pick a note to read" : room?.status === "offline" ? "No cached notes to show" : "No notes here yet") : "Capture a thought"}
+              title={readOnly ? (notes?.length ? "Pick a note to read" : room?.status === "offline" ? "No cached notes to show" : "No notes here yet") : notes?.length ? "Capture a thought" : "Write your first note"}
               body={readOnly ? "Notes in this space are view only." : notes?.length ? "Open a note from the sidebar, or start from a template." : "Write in Markdown, or start from a template."}
               actions={!readOnly && (<>
                 <Button kind="primary" icon="plus" onClick={() => void startNew()}>New note<Kbd>{formatShortcut("Mod+N")}</Kbd></Button>
-                <StartFromMenu startFrom={startFrom} startKind={startKind} />
+                <StartFromMenu startFrom={startFrom} startKind={startKind} onImport={files.pick} />
               </>)} />
           )}
         </div>
@@ -133,7 +136,7 @@ export function NoteEditor({
                 <Icon name="history" size={13} /><span class="hist-label">History</span>
               </button>
               <EditorMore sel={sel} current={current} draft={draft} readOnly={readOnly} team={team} personalCopy={personalCopy} deleting={deleting} board={actionItems.length > 0 || !!ctx?.account}
-                surface={surface} copy={copy} onShareBrief={onShareBrief} onDelete={onDelete} changeKind={changeKind} />
+                surface={surface} copy={copy} files={files} onShareBrief={onShareBrief} onDelete={onDelete} changeKind={changeKind} />
             </div>
           </div>
           <SurfaceStrip surface={surface} sel={sel} current={current} draft={draft} />

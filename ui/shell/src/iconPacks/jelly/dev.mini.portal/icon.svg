@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Portal</title>
+<g>
+<rect x="4" y="22" width="28" height="36" rx="5" fill="#1D2E9A"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="portal-body-2" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#92ADFF"/>
+    <stop offset="0.53" stop-color="#788AFC"/>
+    <stop offset="1" stop-color="#223DEC"/>
+  </linearGradient>
+</defs>
+<rect x="23" y="4" width="36" height="54" rx="6" fill="url(#portal-body-2)"/>
+</g>
+<g>
+<path d="M33 15H48V22H33ZM33 30H48V37H33ZM36 46H46V58H36Z" fill="#1D2E9A"/>
+</g>
+</svg>

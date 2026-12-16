@@ -1,5 +1,6 @@
 // Which resize handle the pointer is over, shared between pointer input (which hit-tests it) and the draw loop (which
 // grows it): both are handed the same mode ref by the board, so that ref is the key and the board needs no new wiring.
+// The same goes for whether the gesture in hand is a finger's, so the size beside it is drawn where the finger does not hide it.
 import type { Handle, Mode } from "./tools";
 
 /** The handle under the pointer and since when; and the one it last left, and since when, so it shrinks back. */
@@ -17,3 +18,11 @@ export function setHover(key: { current: Mode }, handle: Handle | null, t: numbe
   hovers.set(key, { on: handle, onSince: t, off: was?.on ?? null, offSince: t });
   return true;
 }
+
+const fingers = new WeakMap<object, boolean>();
+
+/** Whether the press in hand on this board (keyed by its mode ref) is a finger's. */
+export const fingerOf = (key: { current: Mode }): boolean => fingers.get(key) ?? false;
+
+/** A press began: by a finger (true) or a mouse or a pen (false). */
+export function setFinger(key: { current: Mode }, finger: boolean): void { fingers.set(key, finger); }

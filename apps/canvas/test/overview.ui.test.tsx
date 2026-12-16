@@ -8,7 +8,7 @@ import { boardCommands, registerAll, type BoardActions } from "../src/boardComma
 import { createRegistry, type CommandContext } from "../src/commands";
 import type { BoxShape, Doc, Shape, ShapeId } from "../src/model";
 import {
-  BoardOverview, centredOn, contentBeyond, overviewInks, overviewMap, OVERVIEW_H, OVERVIEW_KEY, OVERVIEW_W, readOverviewOn, toMini, toWorld, useOverview,
+  BoardOverview, centredOn, contentBeyond, overviewInks, overviewMap, OVERVIEW_H, OVERVIEW_KEY, OVERVIEW_NARROW, OVERVIEW_NARROW_QUERY, OVERVIEW_W, readOverviewOn, toMini, toWorld, useOverview,
   viewRect, type OverviewApi, type OverviewHost,
 } from "../src/Overview";
 import type { Palette } from "../src/render";
@@ -151,6 +151,30 @@ describe("overview painting", () => {
     forced = true;
     act(() => api().paint());
     expect(new Set(inks)).toEqual(new Set(["CanvasText", "Highlight"]));
+  });
+
+  it("is smaller on a narrow screen, follows the screen across the breakpoint, and stays big enough for a finger", () => {
+    let narrow = true;
+    const listeners = new Set<() => void>();
+    vi.spyOn(window, "matchMedia").mockImplementation((q: string) => ({
+      get matches() { return q === OVERVIEW_NARROW_QUERY && narrow; }, media: q,
+      addEventListener: (_: string, f: () => void) => listeners.add(f), removeEventListener: (_: string, f: () => void) => listeners.delete(f),
+    } as unknown as MediaQueryList));
+    const layout = new Layout(docOf([["a1:1", shape()], ["a1:2", shape({ x: 3000 })]]));
+    const { api, box } = mount(layout, { current: { x: 0, y: 0, zoom: 1 } });
+    const canvas = () => box()?.querySelector("canvas") as HTMLCanvasElement;
+    expect(api().size).toEqual(OVERVIEW_NARROW);
+    expect([canvas().style.width, canvas().style.height]).toEqual([`${OVERVIEW_NARROW.w}px`, `${OVERVIEW_NARROW.h}px`]);
+    expect(canvas().width).toBe(Math.round(OVERVIEW_NARROW.w * (window.devicePixelRatio || 1)));
+    // Touch targets are at least 44 px each way (WCAG 2.5.5), so the small overview needs no extra hit area.
+    expect(Math.min(OVERVIEW_NARROW.w, OVERVIEW_NARROW.h)).toBeGreaterThanOrEqual(44);
+    expect(OVERVIEW_NARROW.w * OVERVIEW_NARROW.h).toBeLessThan(OVERVIEW_W * OVERVIEW_H / 2);
+    narrow = false;
+    act(() => { for (const f of listeners) f(); });
+    act(() => api().paint());
+    expect(api().size).toEqual({ w: OVERVIEW_W, h: OVERVIEW_H });
+    expect(canvas().style.width).toBe(`${OVERVIEW_W}px`);
+    expect(canvas().width).toBe(Math.round(OVERVIEW_W * (window.devicePixelRatio || 1)));
   });
 
   it("turned off, it is gone and the choice is kept on this device", () => {

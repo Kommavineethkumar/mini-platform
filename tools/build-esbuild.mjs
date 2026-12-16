@@ -115,6 +115,25 @@ function createMiniEsbuildPlugins(state) {
         });
       },
     },
+    {
+      // esbuild leaves Vite's import.meta.glob untouched, which ships a bundle that throws on load
+      // (a blank Mini window). Fail the build instead, pointing at the file to fix.
+      name: "mini-no-import-meta-glob",
+      setup(build) {
+        build.onLoad({ filter: /\.[cm]?[jt]sx?$/ }, (args) => {
+          if (args.path.includes("node_modules")) return null;
+          if (!/\bimport\.meta\.glob\s*[(<]/.test(readFileSync(args.path, "utf8"))) return null;
+          return {
+            errors: [
+              {
+                text: `import.meta.glob is not supported by the esbuild build; use static imports (or MINI_USE_VITE=1)`,
+                location: { file: relative(process.cwd(), args.path) },
+              },
+            ],
+          };
+        });
+      },
+    },
   ];
 }
 
@@ -130,7 +149,7 @@ async function renderShellBootPacks(shellDir) {
       {
         name: "mini-boot-packs-ignore-assets",
         setup(build) {
-          build.onResolve({ filter: /\.(?:css|woff2?|png|jpe?g|webp|avif)$/ }, (args) => ({
+          build.onResolve({ filter: /\.(?:css|woff2?|png|jpe?g|webp|avif|svg\?raw)$/ }, (args) => ({
             path: args.path,
             namespace: "empty-asset",
           }));
@@ -153,6 +172,22 @@ async function renderShellBootPacks(shellDir) {
     out[pack.id] = { css: style.textContent, attrs };
   }
   return JSON.stringify(out).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+}
+
+/**
+ * Find the JS and CSS outputs of one entry file. With `splitting: true` every
+ * dynamic `import()` target is also marked as an entryPoint in the metafile,
+ * so match on the entry's own path rather than taking any entry output.
+ */
+function findEntryOutputs(metafile, entryAbs, outDir) {
+  const want = resolve(entryAbs);
+  for (const [outPath, meta] of Object.entries(metafile.outputs)) {
+    if (!meta.entryPoint || !outPath.endsWith(".js")) continue;
+    if (resolve(meta.entryPoint) !== want) continue;
+    const toRel = (p) => relative(outDir, resolve(p)).replaceAll("\\", "/");
+    return { jsRel: toRel(outPath), cssRel: meta.cssBundle ? toRel(meta.cssBundle) : "" };
+  }
+  return { jsRel: "", cssRel: "" };
 }
 
 function injectHeadTag(html, tag, { prepend = false } = {}) {
@@ -208,13 +243,7 @@ export async function buildShellWithEsbuild(shellDir) {
     renderShellBootPacks(shellDir),
   ]);
 
-  let jsRel = "";
-  let cssRel = "";
-  for (const [outPath, meta] of Object.entries(res.metafile.outputs)) {
-    const rel = relative(distDir, resolve(outPath)).replaceAll("\\", "/");
-    if (meta.entryPoint && rel.endsWith(".js")) jsRel = rel;
-    if (meta.cssBundle) cssRel = relative(distDir, resolve(meta.cssBundle)).replaceAll("\\", "/");
-  }
+  const { jsRel, cssRel } = findEntryOutputs(res.metafile, join(shellDir, "src/main.tsx"), distDir);
   if (!jsRel) throw new Error("esbuild did not emit shell entry JS");
 
   let html = readFileSync(join(shellDir, "index.html"), "utf8");
@@ -275,7 +304,9 @@ export async function buildAppWithEsbuild(appDir) {
         entryNames: "assets/[name]-[hash]",
         chunkNames: "assets/[name]-[hash]",
         assetNames: "assets/[name]-[hash]",
-        publicPath: "./",
+        // No publicPath: apps are served under a per-install URL, so chunk imports must stay
+        // relative to the importing file. A publicPath of "./" is prefixed onto "assets/…"
+        // and resolves to ui/assets/assets/… from inside ui/assets/ (every split app blank).
         external: ["/shared/*", "fs", "http", "https", "url", "path", "zlib", "stream", "node:*"],
         loader: { ".svg": "dataurl", ".png": "dataurl", ".webp": "dataurl", ".woff2": "file" },
         define: viteEnvDefines("./"),
@@ -283,13 +314,7 @@ export async function buildAppWithEsbuild(appDir) {
         logLevel: "error",
       });
 
-      let jsRel = "";
-      let cssRel = "";
-      for (const [outPath, meta] of Object.entries(res.metafile.outputs)) {
-        const rel = relative(uiOutDir, resolve(outPath)).replaceAll("\\", "/");
-        if (meta.entryPoint && rel.endsWith(".js")) jsRel = rel;
-        if (meta.cssBundle) cssRel = relative(uiOutDir, resolve(meta.cssBundle)).replaceAll("\\", "/");
-      }
+      const { jsRel, cssRel } = findEntryOutputs(res.metafile, entryAbs, uiOutDir);
       if (!jsRel) throw new Error(`esbuild did not emit entry JS for ${appDir}`);
 
       writeFileSync(join(uiOutDir, "mini-boot.js"), BOOT_SCRIPT);

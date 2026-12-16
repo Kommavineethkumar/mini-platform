@@ -1494,6 +1494,41 @@ pub fn snapshot(wk: &WKWebView, format: SnapFormat, done: SnapDone) {
 
 type SnapDone = Box<dyn FnOnce(Result<String, String>) + 'static>;
 
+/// `createPDFWithConfiguration:completionHandler:` with no configuration: one PDF page holding the whole page as it
+/// is laid out now. `done` gets the base64 PDF on the main thread, once.
+pub fn pdf(wk: &WKWebView, done: SnapDone) {
+    use base64::Engine as _;
+    use block2::RcBlock;
+    let slot = RefCell::new(Some(done));
+    let handler = RcBlock::new(move |data: *mut objc2_foundation::NSData, error: *mut NSError| {
+        let Some(done) = slot.borrow_mut().take() else { return };
+        // SAFETY: WebKit passes either live data or an error for the duration of the call.
+        match unsafe { data.as_ref() } {
+            Some(d) => done(Ok(base64::engine::general_purpose::STANDARD.encode(d.to_vec()))),
+            None => {
+                let msg = unsafe { error.as_ref() }.map(|e| e.localizedDescription().to_string()).unwrap_or_else(|| "no PDF data".into());
+                done(Err(msg))
+            }
+        }
+    });
+    unsafe { wk.createPDFWithConfiguration_completionHandler(None, &handler) };
+}
+
+/// Open the system print dialog for the page, as a sheet on the page's window. `Err` when the page is not in a
+/// window (there is nothing to attach the sheet to).
+pub fn print_dialog(wk: &WKWebView) -> Result<(), String> {
+    let window = wk.window().ok_or("the page is not shown in a window")?;
+    // SAFETY: plain AppKit calls on the main thread (the caller is the event loop); a nil delegate is allowed.
+    unsafe {
+        let info: Retained<AnyObject> = msg_send![objc2::class!(NSPrintInfo), sharedPrintInfo];
+        let op: Retained<AnyObject> = msg_send![wk, printOperationWithPrintInfo: &*info];
+        let null: *mut AnyObject = std::ptr::null_mut();
+        let no_sel: Option<Sel> = None;
+        let () = msg_send![&*op, runOperationModalForWindow: &*window, delegate: null, didRunSelector: no_sel, contextInfo: std::ptr::null_mut::<std::ffi::c_void>()];
+    }
+    Ok(())
+}
+
 /// An `IOSurface` (`IOSurfaceRef`), opaque, as Core Image's method signature encodes it.
 #[repr(C)]
 struct IoSurface {

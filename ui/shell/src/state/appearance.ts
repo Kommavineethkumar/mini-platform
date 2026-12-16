@@ -14,12 +14,13 @@
 // Each setting that is one value out of a list is declared once in state/appearanceSettings.ts; the keys, validators,
 // readers, signals, setters and sync below are built from those records and exported under the names they always had.
 // Leaf module: it imports no store, so the store can import it.
-import { effect, signal } from "@preact/signals";
+import { effect, signal, type Signal } from "@preact/signals";
 import { api } from "../api/client";
 import {
   APPEARANCE as S, isObj, markableRoot, writeAttr,
-  type Accent, type ColorFilter, type Contrast, type Density, type Setting, type Targets, type Transparency, type WindowBackdrop,
+  type Accent, type ColorFilter, type Contrast, type Density, type IconPack, type Setting, type Targets, type Transparency, type WindowBackdrop,
 } from "./appearanceSettings";
+import { iconPack } from "./iconPacks";
 
 export type { Accent, ColorFilter, Contrast, Density, Targets, Transparency, WindowBackdrop };
 
@@ -94,9 +95,12 @@ function readLocal<T>(key: string, ok: (v: unknown) => v is T, fallback: T): T {
 }
 function writeLocal(key: string, v: unknown) { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* private mode */ } }
 
-/** A setting at work in this window: its signal, seeded from the device's copy, and what keeps the two and the host in step. */
-function live<T extends string>(s: Setting<T>) {
-  const pref = signal<T>(readLocal(s.ls, s.is, s.default));
+/**
+ * A setting at work in this window: its signal, seeded from the device's copy, and what keeps the two and the host in step.
+ * A signal that a leaf module already holds (one the client reads, which cannot import this file) is passed in and kept.
+ */
+function live<T extends string>(s: Setting<T>, pref: Signal<T> = signal<T>(s.default)) {
+  pref.value = readLocal(s.ls, s.is, s.default);
   return {
     pref,
     /** The person chose: show it, keep it. A setting with no attribute has nothing to redraw. */
@@ -121,7 +125,7 @@ function live<T extends string>(s: Setting<T>) {
 /** In the registry's order, which is the order they are synced and painted in. */
 const L = {
   accent: live(S.accent), density: live(S.density), transparency: live(S.transparency), backdrop: live(S.backdrop),
-  contrast: live(S.contrast), targets: live(S.targets), colorFilter: live(S.colorFilter),
+  contrast: live(S.contrast), targets: live(S.targets), colorFilter: live(S.colorFilter), iconPack: live(S.iconPack, iconPack),
 };
 const LIVE = Object.values(L);
 
@@ -199,6 +203,8 @@ export function setWindowBackdrop(b: WindowBackdrop): void { L.backdrop.set(b); 
 export function setContrast(c: Contrast): void { L.contrast.set(c); }
 export function setTargets(t: Targets): void { L.targets.set(t); }
 export function setColorFilter(f: ColorFilter): void { L.colorFilter.set(f); }
+/** The icons apps are drawn with (state/iconPacks.ts holds the signal, `iconPack`). */
+export function setIconPack(p: IconPack): void { L.iconPack.set(p); }
 
 /** The core settings were read (start, `settings.changed`, a reconnect): apply a saved choice that differs, unless one was just made here. */
 export function syncAppearance(settings: unknown): void {

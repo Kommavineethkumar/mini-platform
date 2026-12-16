@@ -1,6 +1,6 @@
 // The event form as text fields, and its way back to an event. Pure: the dialog only holds a Draft and shows what
 // these functions say. Dates and times are the viewer's local ones, the way the date and time inputs give them.
-import { DAY_MINUTES, MINUTE, addDays, atMinute, dayFromKey, dayKey, minuteOfDay, startOfDay, type EventKind, type Person, type Repeat, type ScheduleEvent } from "./model";
+import { DAY_MINUTES, LIMITS, MINUTE, REPEAT_UNIT, addDays, atMinute, dayFromKey, dayKey, minuteOfDay, startOfDay, type EventKind, type Person, type Repeat, type ScheduleEvent } from "./model";
 
 /** Who can see an event. "me" is the personal room: it never leaves this device. */
 export type Visibility = "everyone" | "me";
@@ -18,8 +18,12 @@ export interface Draft {
   link: string;
   notes: string;
   repeat: Repeat;
+  /** Every how many days, weeks, months or years, as typed. Empty reads as 1. */
+  every: string;
   /** `YYYY-MM-DD`, the last day of a series; empty for one that never ends. */
   until: string;
+  /** How many times a series happens, as typed; empty for no limit. */
+  count: string;
   /** Held as a live session in Mini. Whether it is kept depends on `visibility`: see `eventOf`. */
   live: boolean;
   /** Where the event is kept. Not part of the event itself: the room it lives in is what makes it private. */
@@ -56,7 +60,7 @@ export function draftOf(e: ScheduleEvent, visibility: Visibility = "everyone"): 
   return {
     title: e.title, kind: e.kind, date: dateInput(e.start), start: timeInput(e.start), end: timeInput(e.end),
     people: attendeeNames(e.attendees), link: e.link ?? "", notes: e.notes ?? "",
-    repeat: e.repeat ?? "none", until: e.until ?? "", live: e.live === true, visibility,
+    repeat: e.repeat ?? "none", every: String(e.every ?? 1), until: e.until ?? "", count: e.count === undefined ? "" : String(e.count), live: e.live === true, visibility,
   };
 }
 
@@ -66,6 +70,24 @@ export function untilProblem(d: Pick<Draft, "repeat" | "date" | "until">): strin
   const [until, first] = [dayOfInput(d.until), dayOfInput(d.date)];
   if (until === null) return "Choose a real day, or leave it empty.";
   return first !== null && until < first ? "The repeat cannot end before the event starts." : undefined;
+}
+
+const wholeNumber = (text: string): number => (/^\d+$/.test(text.trim()) ? Number(text.trim()) : Number.NaN);
+/** Whether a draft's "every" is asked for at all: only a series that can skip days, weeks, months or years has one. */
+const hasEvery = (d: Pick<Draft, "repeat">): boolean => REPEAT_UNIT[d.repeat] !== undefined;
+
+/** Why "every N" cannot be used, or undefined. */
+export function everyProblem(d: Pick<Draft, "repeat" | "every">): string | undefined {
+  if (!hasEvery(d) || !d.every.trim()) return undefined;
+  const n = wholeNumber(d.every);
+  return n >= 1 && n <= LIMITS.every ? undefined : `Use a whole number from 1 to ${LIMITS.every}.`;
+}
+
+/** Why the number of times a series happens cannot be used, or undefined. */
+export function countProblem(d: Pick<Draft, "repeat" | "count">): string | undefined {
+  if (d.repeat === "none" || !d.count.trim()) return undefined;
+  const n = wholeNumber(d.count);
+  return n >= 1 && n <= LIMITS.count ? undefined : `Use a whole number from 1 to ${LIMITS.count}, or leave it empty.`;
 }
 
 /** An end at or before the start means the event runs past midnight. */
@@ -104,6 +126,9 @@ export function eventOf(d: Draft, host: Person, known: Person[], base?: Schedule
   const [link, notes] = [d.link.trim(), d.notes.trim()];
   const repeating = d.repeat !== "none";
   const until = repeating ? d.until.trim() : "";
+  // What was typed is kept even when it is not a usable number, so the event is refused rather than quietly changed.
+  const every = hasEvery(d) && d.every.trim() && d.every.trim() !== "1" ? wholeNumber(d.every) : undefined;
+  const count = repeating && d.count.trim() ? wholeNumber(d.count) : undefined;
   const skipped = repeating && base?.skipped?.length ? base.skipped : undefined;
   // The displayed names are not identities: names can collide or contain a comma.
   // Keep the stored people when only appending to their exact displayed list.
@@ -118,7 +143,7 @@ export function eventOf(d: Draft, host: Person, known: Person[], base?: Schedule
     title: d.title.trim(), kind: d.kind, start, end, host,
     attendees: attendees.filter((p) => p.id !== host.id),
     ...(notes ? { notes } : {}), ...(link ? { link } : {}),
-    ...(repeating ? { repeat: d.repeat } : {}), ...(until ? { until } : {}), ...(skipped ? { skipped } : {}),
+    ...(repeating ? { repeat: d.repeat } : {}), ...(every !== undefined ? { every } : {}), ...(until ? { until } : {}), ...(count !== undefined ? { count } : {}), ...(skipped ? { skipped } : {}),
     ...(d.live && d.visibility !== "me" ? { live: true } : {}),
   };
 }
@@ -128,5 +153,5 @@ export function newDraft(now: number, span?: { start: number; end: number }, vis
   const next = Math.min(DAY_MINUTES - 60, Math.ceil((minuteOfDay(now) + 1) / 30) * 30);
   const start = span?.start ?? atMinute(day, next);
   const end = span?.end ?? start + 60 * MINUTE;
-  return { title: "", kind: "meeting", date: dateInput(start), start: timeInput(start), end: timeInput(end), people: "", link: "", notes: "", repeat: "none", until: "", live: false, visibility };
+  return { title: "", kind: "meeting", date: dateInput(start), start: timeInput(start), end: timeInput(end), people: "", link: "", notes: "", repeat: "none", every: "1", until: "", count: "", live: false, visibility };
 }

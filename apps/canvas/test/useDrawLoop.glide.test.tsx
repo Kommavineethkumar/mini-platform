@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 // The draw loop gliding shapes to where Align, Distribute or Tidy put them, with the connectors they hold following,
-// and a freshly drawn connector growing along its line: the doc and hit-testing have the end state at once, the
-// picture eases there, and the board stops asking for frames once it has.
+// and a freshly drawn connector growing along its line over the dashed line it was drawn with: the doc and hit-testing
+// have the end state at once, the picture eases there, and the board stops asking for frames once it has.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanvasRoom } from "../src/collab";
 import type { Doc, Shape, ShapeId } from "../src/model";
+import { onGlide } from "../src/glideSignal";
 import { GLIDE_MS, GROW_MS } from "../src/motion";
 import { createSnapper } from "../src/snap";
 import { Layout } from "../src/spatial";
@@ -109,6 +110,20 @@ describe("useDrawLoop glide", () => {
     expect(frames.size).toBe(0);
   });
 
+  it("tells what sits over the board (the colour bar) how long the glide takes; nothing with reduced motion", () => {
+    const heard: number[] = [];
+    const off = onGlide((ms) => heard.push(ms));
+    try {
+      alignTop();
+      expect(heard).toEqual([GLIDE_MS]);
+      later(GLIDE_MS * 2);
+      document.documentElement.setAttribute("data-motion", "reduced");
+      act(() => api.glide([A, B]));
+      host.store.current.update(board(200));
+      expect(heard).toEqual([GLIDE_MS]);
+    } finally { off(); }
+  });
+
   it("with reduced motion the shape is in place at once, and no extra frame is asked for", () => {
     document.documentElement.setAttribute("data-motion", "reduced");
     alignTop();
@@ -149,6 +164,40 @@ describe("useDrawLoop grow", () => {
     later(GROW_MS);
     expect(tipX()).toBe(100);
     expect(frames.size).toBe(0);
+  });
+
+  it("the dashed line it was drawn with stays under it and fades as it grows, so the line never pulls back", () => {
+    host.store.current.update(new Map() as Doc);
+    // Drawing it: the dashed line from the press to the pointer.
+    host.mode.current = { kind: "connecting", id: null, end: "to", fixed: { at: { x: 0, y: 555 } }, start: { x: 0, y: 555 }, tip: { at: { x: 100, y: 555 } } } as Mode;
+    api.invalidate();
+    later(1);
+    const dashedTo = (r: ReturnType<typeof recorder>) => r.calls.some((c) => c.op === "setLineDash" && (c.args[0] as number[]).length > 0)
+      && r.calls.some((c) => c.op === "lineTo" && c.args[1] === 555 && Math.abs((c.args[0] as number) - 100) < 12);
+    expect(dashedTo(drawn[drawn.length - 1]!)).toBe(true);
+    // Let go: the connector is in the doc and grows; the dashed line is still drawn under it, fainter.
+    host.mode.current = { kind: "idle" } as Mode;
+    host.store.current.update(free);
+    act(() => api.grow(L));
+    later(GROW_MS / 2);
+    const mid = drawn[drawn.length - 1]!;
+    expect(dashedTo(mid), "the whole line still shows, dashed").toBe(true);
+    const alphas = mid.calls.filter((c) => c.op === "=globalAlpha").map((c) => c.args[0] as number);
+    expect(alphas.some((a) => a > 0 && a < 1)).toBe(true);
+    later(GROW_MS);
+    expect(dashedTo(drawn[drawn.length - 1]!), "gone once the connector is whole").toBe(false);
+    expect(tipX()).toBe(100);
+    expect(frames.size).toBe(0);
+  });
+
+  it("a connector grown without a line drawn first (nothing painted while drawing) grows alone", () => {
+    host.store.current.update(free);
+    host.mode.current = { kind: "idle" } as Mode;
+    api.invalidate();
+    later(1);
+    act(() => api.grow(L));
+    later(GROW_MS / 2);
+    expect(drawn[drawn.length - 1]!.calls.some((c) => c.op === "setLineDash" && (c.args[0] as number[]).length > 0)).toBe(false);
   });
 
   it("with reduced motion it is drawn whole at once", () => {
