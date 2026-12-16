@@ -90,20 +90,25 @@ export function Pocket({ ctl, prefs, setPrefs }: PocketProps) {
   // The fan follows the pane: when Remote moves to another app, an open fan or sheet closes rather than change under the thumb.
   const appId = app?.id ?? null;
   const lastApp = useRef(appId);
-  useEffect(() => {
+  const appChanged = lastApp.current !== appId;
+  const closingPanel = appChanged ? (layer === "sheet" ? sheet.current : layer === "fan" ? arc.current : null) : null;
+  const focusedBefore = closingPanel?.ownerDocument.activeElement;
+  // The new app may have fewer stops, removing the focused button during this commit.
+  const returnFocus = !!focusedBefore && !!closingPanel?.contains(focusedBefore);
+  useLayoutEffect(() => {
     if (lastApp.current === appId) return;
     lastApp.current = appId;
     if (!layer) return;
-    // Return the keyboard only if this close removes the focused control.
-    const search = sheet.current;
     const opener = kk.current;
-    if (layer === "sheet" && opener?.isConnected && search?.contains(search.ownerDocument.activeElement)) opener.focus();
+    const doc = opener?.ownerDocument;
+    const focusedNow = doc?.activeElement;
+    if (returnFocus && opener?.isConnected && (!focusedNow || focusedNow === doc?.body || focusedNow === focusedBefore)) opener.focus();
     close(app ? `Now on ${app.name}. The fan closed; open it again for ${app.name}'s commands.` : "The fan closed.");
   }, [appId]);
 
-  // Opening puts the keyboard on the first stop, so arrow keys work at once.
+  // Opening puts the keyboard on the first stop, but a closing fan must not take focus into the new app's stops.
   useLayoutEffect(() => {
-    if (layer !== "fan") return;
+    if (layer !== "fan" || appChanged) return;
     arc.current?.querySelector<HTMLButtonElement>(`[data-stop="${cur}"]`)?.focus();
   }, [layer, cur]);
 

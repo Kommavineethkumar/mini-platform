@@ -8,6 +8,7 @@ import { act } from "preact/test-utils";
 import { parseToolbarState } from "@mini/types/toolbar";
 import { toolbarStates } from "../state/toolbar";
 import { Panes } from "./Panes";
+import { landPane } from "./paneSettle";
 import { Sidebar } from "./Sidebar";
 import { ArcList } from "./sidebar/Arc";
 import { columns, type ShellLayout, type ViewItem } from "../state/layout";
@@ -54,7 +55,11 @@ beforeEach(() => {
   resetLabsForTest(); resetPairForTest();
 });
 afterEach(() => {
-  if (root) { act(() => render(null, root)); root.remove(); }
+  if (root) {
+    // Finish any outstanding motion before happy-dom tears down the document.
+    for (const pane of root.querySelectorAll<HTMLElement>("section.pane[data-pane]")) landPane(pane);
+    act(() => render(null, root)); root.remove();
+  }
   endDrag(); setTabDrag(null);
   for (const i of [...layout.value.items]) closeView(i.id);
   apps.value = []; layout.value = { mode: 1, items: [] }; focusedId.value = null; dragging.value = null;
@@ -471,6 +476,34 @@ describe("tap the tab in front", () => {
     act(() => { rowBtn("C").click(); });
     expect(layout.value.mode).toBe(2);
     expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "C" }), "activate");
+  });
+
+  it("activates a stale active row instead of hiding the other pane when the front tab is private", async () => {
+    await pairedTabs();
+    toolbarStates.value = { br2: fixtureToolbar({ v: 1, tabId: "private-new", private: true }) };
+    act(() => { rowBtn("B").click(); });
+    expect(layout.value.mode).toBe(2);
+    expect(sidebarCommand).toHaveBeenCalledTimes(1);
+    expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "B", ownerInstance: "br2" }), "activate");
+    expect(pair.value).toEqual({ left: "br1", right: "br2" });
+  });
+
+  it("restores both owners in their original order after solo and switching to the hidden pane", async () => {
+    await pairedTabs();
+    toolbarStates.value = { br1: fixtureToolbar({ v: 1, tabId: "A" }), br2: fixtureToolbar({ v: 1, tabId: "C" }) };
+    act(() => { rowBtn("C").click(); });
+    expect(layout.value.mode).toBe(1);
+    expect(focusedId.value).toBe("br2");
+    act(() => { rowBtn("A").click(); });
+    expect(layout.value.mode).toBe(1);
+    expect(focusedId.value).toBe("br1");
+    expect(sidebarCommand).toHaveBeenCalledTimes(1);
+    expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "A", ownerInstance: "br1" }), "activate");
+    act(() => { restorePairCommand(); });
+    expect(layout.value.mode).toBe(2);
+    expect(columns(layout.value).map((c) => c.id)).toEqual(["br1", "br2"]);
+    expect(focusedId.value).toBe("br1");
+    expect(sidebarCommand).toHaveBeenCalledTimes(1);
   });
 
   it("another tab of the focused pane, or the other pane's tab in the split, is today's activate", async () => {

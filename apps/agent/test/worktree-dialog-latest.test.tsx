@@ -124,3 +124,64 @@ it.each(["rejection", "synchronous refusal"] as const)("recovers the base branch
     root.remove();
   }
 });
+
+it.each(["selected", "pending", "custom"] as const)("refreshes base branches across workspace switches (%s)", async progress => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const make = vi.fn<Controller["newWorktreeThread"]>().mockResolvedValue("fixture-thread");
+  const result = (name: string) => ({ current: "main", branches: [
+    { name, head: "sha", upstream: null, current: false, remote: false, at: 1, subject: "Fixture" },
+  ] });
+  let finishOld: () => void = () => {};
+  let finishNew: () => void = () => {};
+  const old = new Promise<ReturnType<typeof result>>(resolve => { finishOld = () => resolve(result("old/base")); });
+  const fresh = new Promise<ReturnType<typeof result>>(resolve => { finishNew = () => resolve(result("new/base")); });
+  const branches = vi.fn<Controller["gitBranches"]>().mockReturnValueOnce(old).mockReturnValueOnce(fresh);
+  let notify: (word: { moved: boolean }) => void = () => {};
+  const c = {
+    newWorktreeThread: make,
+    gitBranches: branches,
+    watchFolder: (fn: typeof notify) => { notify = fn; return () => {}; },
+    worktreeSeedPlan: vi.fn().mockResolvedValueOnce({ share: ["old-cache"], copy: [] })
+      .mockResolvedValue({ share: ["new-cache"], copy: [] }),
+  };
+  try {
+    await act(async () => { render(<WorktreeDialog c={c} onClose={vi.fn()} />, root); });
+    const select = root.querySelector<HTMLSelectElement>('select[aria-label="Base branch"]');
+    if (!select) throw new Error("Missing base branch picker");
+    const [title, branch, start] = root.querySelectorAll<HTMLInputElement>("form input");
+    const type = (field: HTMLInputElement, value: string) => {
+      field.value = value;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    if (progress !== "pending") await act(async () => { finishOld(); await old; });
+    await act(() => {
+      type(title, "Keep my task");
+      type(branch, "mini/new");
+      if (progress === "selected") {
+        select.value = "old/base";
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      } else if (progress === "custom") type(start, "HEAD~2");
+    });
+    if (progress === "selected") expect(start.value).toBe("old/base");
+    await act(async () => { notify({ moved: true }); });
+    await vi.waitFor(() => expect(root.textContent).toContain("new-cache"));
+    expect(select.textContent).not.toContain("old/base");
+    expect(select.disabled).toBe(true);
+    expect(branches.mock.calls).toEqual([[{}], [{}]]);
+    expect([title.value, branch.value, start.value]).toEqual(["Keep my task", "mini/new", progress === "custom" ? "HEAD~2" : ""]);
+    await act(async () => { finishNew(); await fresh; });
+    await act(async () => { finishOld(); await old; });
+    expect([...select.options].map(option => option.value)).toEqual(["", "new/base"]);
+    expect(select.disabled).toBe(false);
+    await act(async () => { root.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(make).toHaveBeenCalledExactlyOnceWith({
+      title: "Keep my task", branch: "mini/new", ...(progress === "custom" ? { base: "HEAD~2" } : {}),
+      seed: { share: ["new-cache"], copy: [] },
+    });
+  } finally {
+    finishOld();
+    finishNew();
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
