@@ -176,17 +176,18 @@ const pendingOf = (outbox: unknown): Queued | undefined => {
   return live.find((q) => q.admitted) ?? live[0];
 };
 /**
- * Whether the thread already shows the message of saved copy `q`: its last turn from the person has the same words and was
- * sent after the copy was made. The thread has its own way back for it (Retry, Continue), so the copy is not shown (an
- * older one left by a stop that used to save one). It is left in storage as it is: only the person's Restore or Clear
- * ever deletes a saved copy.
+ * Whether the thread already shows the message of saved copy `q`: a turn from the person has the same words and was sent
+ * after the copy was made. The thread has its own way back for it (Retry, Continue), so the copy is not shown (an older
+ * one left by a stop that used to save one). Any such turn counts, not only the last: the copy stays in storage (only the
+ * person's Restore or Clear ever deletes one), so judging by the last turn alone would bring it back, and block sending,
+ * as soon as the person sent something else.
  */
 const shownInThread = (conv: Conversation, q: Queued): boolean => {
   // A copy that cannot be placed in time, or a bot's journaled message, is never judged: it stays shown.
-  if (q.id.startsWith("out_") || q.queuedAt === undefined) return false;
-  const mine = conv.items.flatMap((it) => (it.kind === "user" ? [it] : []));
-  const last = mine[mine.length - 1];
-  return !!last && last.text.trim() === q.text.trim() && last.at >= q.queuedAt;
+  const madeAt = q.queuedAt;
+  if (q.id.startsWith("out_") || madeAt === undefined) return false;
+  const words = q.text.trim();
+  return conv.items.some((it) => it.kind === "user" && it.at >= madeAt && it.text.trim() === words);
 };
 /** The stable operation id of the move of journaled bot message `journalId` into Unsent messages, and its record's id:
  *  every retry and every recovery of that move finds the same record, so it is never restored twice. */

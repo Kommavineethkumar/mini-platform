@@ -3317,6 +3317,22 @@ describe("a saved copy of a message the chat already shows", () => {
     again.dispose();
   });
 
+  it("stays hidden once the person has sent something else after it, across a reload", async () => {
+    const s = await chatWith("hello");
+    s.data.set(`failed-send:${s.id}`, { id: "q4", text: "hello", how: "queue", queuedAt: s.at - 1 });
+    const again = await reopen(s);
+    expect(await again.send("thanks")).toBe(true);
+    await again.session.idle();
+    again.dispose();
+    // "hello" is no longer the last message from the person, but it is still in the thread.
+    const later = await reopen(s);
+    expect(later.state.failedSend).toBeUndefined();
+    expect(await later.send("one more")).toBe(true);
+    await later.session.idle();
+    expect(later.state.error).toBeUndefined();
+    later.dispose();
+  });
+
   it("is still shown when the message is not in the thread, or only an earlier one with the same words is", async () => {
     const s = await chatWith("hello");
     s.data.set(`failed-send:${s.id}`, { id: "q2", text: "something else", how: "queue", queuedAt: s.at - 1 });

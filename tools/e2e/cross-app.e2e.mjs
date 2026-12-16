@@ -187,7 +187,7 @@ try {
     assert(/127\.0\.0\.1:\d+/.test(body), "the page's label is not on the composer");
   });
   await agentFrame.getByRole("button", { name: /^Mode:/ }).first().click();
-  await agentFrame.getByRole("menuitemradio", { name: /^Full/ }).click();
+  await agentFrame.getByRole("menuitemradio", { name: /^Make changes in Mini/ }).click();
   await agentFrame.getByRole("button", { name: /^Send/ }).first().click();
   await waitFor("the model to be asked", () => model.seen.length > 0);
   await check("XA-07: what the model was sent is the page the person handed over, marked as untrusted data", async () => {
