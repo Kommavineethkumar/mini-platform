@@ -38,6 +38,9 @@ const theme = EditorView.theme({
   ".cm-textfield": { height: "26px", boxSizing: "border-box", border: "0", borderRadius: "7px", background: "var(--field)", boxShadow: "var(--pill-shadow)", color: "var(--ink)", padding: "0 8px", fontSize: "12px", margin: "0" },
   ".cm-textfield:focus": { outline: "none", boxShadow: "0 0 0 2px var(--progress)" },
   ".cm-button": { height: "26px", border: "0", borderRadius: "7px", background: "var(--pill) !important", backgroundImage: "none !important", boxShadow: "var(--pill-shadow)", color: "var(--ink)", padding: "0 10px", fontSize: "12px", margin: "0" },
+  // The replace field and its two buttons wrap onto a row of their own, so a field is never split from its buttons.
+  ".cm-panel.cm-search:has([name=replace])::after": { content: '""', flexBasis: "100%", height: "0", order: "1" },
+  ".cm-panel.cm-search [name=replace], .cm-panel.cm-search [name=replace] ~ .cm-button": { order: "2" },
   ".cm-panel.cm-search label": { display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "11.5px", color: "var(--muted)" },
   ".cm-panel.cm-search [name=close]": { color: "var(--muted)", fontSize: "16px", top: "6px", right: "8px", background: "transparent", border: "0" },
   ".cm-searchMatch": { backgroundColor: "var(--agent-wash)", outline: "1px solid var(--agent-line)" },
@@ -93,12 +96,19 @@ export function replaceDocOnce(view: EditorView, text: string): void {
   view.dispatch({ changes: { from: head, to: old.length - tail, insert: text.slice(head, text.length - tail) }, annotations: isolateHistory.of("full"), userEvent: "format" });
 }
 
+/** CodeMirror's find and go-to-line panels speak in lower case; these give their labels the sentence case the rest of Mini uses. */
+const searchPhrases = EditorState.phrases.of({
+  Find: "Find", Replace: "Replace", next: "Next", previous: "Previous", all: "All", "match case": "Match case",
+  regexp: "Regex", "by word": "Whole word", replace: "Replace", "replace all": "Replace all", close: "Close",
+  "Go to line": "Go to line", go: "Go",
+});
+
 /** Everything except the language (a Compartment filled in once the language pack has loaded). `wrap`: wrap long lines. */
 export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean } = {}): Extension[] {
   return [
     lineNumbers(), highlightActiveLineGutter(), highlightSpecialChars(), history(), foldGutter({ openText: "▾", closedText: "▸" }), drawSelection(), dropCursor(),
     EditorState.allowMultipleSelections.of(true), indentOnInput(), syntaxHighlighting(highlight), bracketMatching(), closeBrackets(), autocompletion(),
-    rectangularSelection(), crosshairCursor(), highlightActiveLine(), highlightSelectionMatches(), search({ top: true }),
+    rectangularSelection(), crosshairCursor(), highlightActiveLine(), highlightSelectionMatches(), search({ top: true }), searchPhrases,
     EditorState.tabSize.of(2),
     theme,
     placeLitExtension,
