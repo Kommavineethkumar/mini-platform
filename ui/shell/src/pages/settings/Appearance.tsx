@@ -2,6 +2,7 @@
 // Split out of General so each page holds one kind of thing; every row has an id that Settings search jumps to.
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { Button, Checkbox, ErrorNote, Toggle, fontOptions, formatShortcut, getTextFont, getTextSize, onMotion, onTextFont, onTextSize, reducedMotion, Segmented, Select, setMotion, setTextFont, setTextSize, TEXT_SIZES, type MotionPref, type TextFont, type TextSize, Range } from "@mini/kit";
+import { toast } from "../../state/store";
 import { apps as installedApps, motionPref, themePref, type ThemePref } from "../../state";
 import { switchTheme } from "../../state/themeWipeShell";
 import { reduceTransparency } from "../../state/glass";
@@ -86,7 +87,7 @@ export function Appearance(props: PageProps) {
   const [textFont, setTextFontShown] = useState<TextFont>(() => getTextFont());
   useEffect(() => { const off = onTextFont(setTextFontShown); return () => { off(); }; }, []);
   const fonts = useMemo(() => fontOptions(textFont), [textFont]);
-  const pickMotion = (v: MotionPref) => { setMotion(v); void cs.save("general.motion", v).catch(() => {}); };
+  const pickMotion = (v: MotionPref) => { setMotion(v); void cs.save("general.motion", v).catch(() => { toast("Mini could not save the motion setting."); }); };
   const island = chooseIsland(installedApps.value, presenter.value === "app");
   const windows = document.documentElement.classList.contains("mini-windows");
   const vibrantMac = document.documentElement.classList.contains("mini-vibrant") && document.documentElement.classList.contains("mini-macos");

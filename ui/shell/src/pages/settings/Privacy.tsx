@@ -209,8 +209,8 @@ function RetentionSection() {
         <div style={{ padding: "var(--sp-1) 0 var(--sp-3)" }}>
           <div style={{ fontSize: "var(--fs-body)" }}>{d.preview.count} conversations and saved terminal texts are older than {d.classes.transcripts.days} days and will be deleted soon.</div>
           <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
-            <Button size="sm" onClick={async () => { const v = await act.run(() => api.dpRetentionAnswer("keep")); if (v) r.set(v); }}>Keep them</Button>
-            <Button size="sm" kind="danger" onClick={async () => { const v = await act.run(() => api.dpRetentionAnswer("delete")); if (v) r.set(v); }}>Delete them</Button>
+            <Button size="sm" onClick={async () => { const v = await act.run(() => api.dpRetentionAnswer("keep")); if (v) r.set(v); }}>Keep older items</Button>
+            <Button size="sm" kind="danger" onClick={async () => { const v = await act.run(() => api.dpRetentionAnswer("delete")); if (v) r.set(v); }}>Delete older items</Button>
           </div>
         </div>
       )}
