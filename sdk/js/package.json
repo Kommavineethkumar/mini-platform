@@ -39,6 +39,10 @@
       "types": "./src/worker.ts",
       "default": "./src/worker.ts"
     },
+    "./testing": {
+      "types": "./src/testing.ts",
+      "default": "./src/testing.ts"
+    },
     "./vite": {
       "types": "./src/vite.ts",
       "default": "./src/vite.ts"
