@@ -219,9 +219,7 @@ pub fn dashboard_proactive(eff: &Effective) -> bool {
 
 /// `agent.domains`: the sites an agent may act on. `None` when the org has not published a non-empty list.
 pub fn agent_domains(eff: &Effective) -> Option<Vec<String>> {
-    if eff.org.is_none() {
-        return None;
-    }
+    eff.org.as_ref()?;
     let list: Vec<String> = eff
         .area("agent")?
         .get("domains")?

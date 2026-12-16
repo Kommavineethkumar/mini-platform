@@ -2,7 +2,8 @@
 // needs, when it runs next, or when it was last active), the last thing it said, and the order the cards come in.
 import { describe, expect, it } from "vitest";
 import type { BotTrigger, Conversation, Run } from "../src/core/types";
-import { ROSTER_SAID_MAX, botRoster, lastActiveAt, lastSaid, nextRunAt, recentBots } from "../src/ui/bots/roster";
+import { convSummary } from "../src/core/store";
+import { ROSTER_SAID_MAX, botRoster, botRowsInRosterOrder, lastActiveAt, lastSaid, nextRunAt, recentBots } from "../src/ui/bots/roster";
 
 type View = Parameters<typeof botRoster>[0];
 
@@ -148,8 +149,10 @@ describe("the roster's order", () => {
     expect(ids([bot("a", { lastStatus: "waiting", ...active(5 * HOUR) }), bot("b", { lastStatus: "waiting", ...active(HOUR) })])).toEqual(["b", "a"]);
   });
 
-  it("puts a bot nothing has happened to after the active ones, newest made first", () => {
-    expect(ids([bot("made-first", { createdAt: 10 }), bot("made-last", { createdAt: 20 }), bot("ran", active(9 * HOUR))])).toEqual(["ran", "made-last", "made-first"]);
+  it("puts a bot nothing has happened to after the active ones, the latest changed first, then by name", () => {
+    expect(ids([bot("changed-first", { updatedAt: 10 }), bot("changed-last", { updatedAt: 20 }), bot("ran", active(9 * HOUR))])).toEqual(["ran", "changed-last", "changed-first"]);
+    // When it was made does not count: the chat list's rows do not carry it, and both lists keep one order.
+    expect(ids([bot("made-last", { createdAt: 20 }), bot("made-first", { createdAt: 10 })])).toEqual(["made-first", "made-last"]);
   });
 
   it("keeps a bot that is switched off with the rest, and one that is put away last of all", () => {
@@ -175,8 +178,8 @@ describe("the bots to pick from, by how recently each was active", () => {
     expect(ids(bots)).toEqual(["resting", "failed", "asking"]);
   });
 
-  it("puts a bot nothing has happened to last, newest made first", () => {
-    expect(ids([bot("made-first", { createdAt: 10 }), bot("made-last", { createdAt: 20 }), bot("ran", active(9 * HOUR))])).toEqual(["ran", "made-last", "made-first"]);
+  it("puts a bot nothing has happened to last, the latest changed first", () => {
+    expect(ids([bot("changed-first", { updatedAt: 10 }), bot("changed-last", { updatedAt: 20 }), bot("ran", active(9 * HOUR))])).toEqual(["ran", "changed-last", "changed-first"]);
   });
 
   it("leaves out bots that were put away, and chats that are a bot's mail or tasks", () => {
@@ -186,5 +189,47 @@ describe("the bots to pick from, by how recently each was active", () => {
   it("carries the same card the Bots page shows", () => {
     const b = bot("b", active(MIN));
     expect(recentBots(view(), [b], NOW)).toEqual(botRoster(view(), [b], NOW));
+  });
+});
+
+describe("the side panel's bot switcher and the Bots page", () => {
+  const active = (ms: number) => ({ botHealth: { lastRunAt: NOW - ms } as Conversation["botHealth"] });
+  const v = view({ sessions: { working: { running: true, runId: "r1" } }, runs: { r1: { status: "running", steps: [] } } });
+  const bots = [
+    bot("resting", active(MIN)),
+    bot("pinned", { pinned: true, ...active(5 * HOUR) }),
+    bot("failed", { lastStatus: "error", ...active(2 * MIN) }),
+    bot("working", active(3 * MIN)),
+    bot("asking", { lastStatus: "waiting", ...active(4 * MIN) }),
+    bot("talked-to", { items: [{ kind: "user", id: "i1", text: "Hi", at: NOW - 30 * MIN }], ...active(9 * HOUR) }),
+    bot("new-b", { lastStatus: undefined, updatedAt: 20 }),
+    bot("new-a", { lastStatus: undefined, updatedAt: 20 }),
+    bot("new-old", { lastStatus: undefined, updatedAt: 5, createdAt: 99 }),
+    bot("off", { botTriggers: [trigger({ enabled: false })], ...active(2 * HOUR) }),
+    bot("away", { archived: true, ...active(MIN) }),
+  ];
+  const rows = [...bots].reverse().map(convSummary);
+
+  it("put the same bots in the same order", () => {
+    const page = botRoster(v, bots, NOW).map((b) => b.id);
+    expect(botRowsInRosterOrder(v, rows, NOW).map((r) => r.id)).toEqual(page);
+    expect(page).toEqual(["asking", "working", "failed", "resting", "talked-to", "off", "pinned", "new-a", "new-b", "new-old", "away"]);
+  });
+
+  it("do not lift a pinned bot, since the Bots page does not", () => {
+    const order = botRowsInRosterOrder(v, rows, NOW).map((r) => r.id);
+    expect(order.indexOf("pinned")).toBeGreaterThan(order.indexOf("off"));
+  });
+
+  it("a chat-list row written before rows carried the last activity falls back to its last run", () => {
+    const old = rows.map(({ lastActiveAt: _drop, ...r }) => r);
+    const order = botRowsInRosterOrder(v, old, NOW).map((r) => r.id);
+    // Only the bot whose last activity was a message, not a run, moves: its last run is older.
+    expect(order.filter((id) => id !== "talked-to")).toEqual(botRoster(v, bots, NOW).map((b) => b.id).filter((id) => id !== "talked-to"));
+  });
+
+  it("leave out chats that are not bots", () => {
+    const chats = [bot("chat", { bot: false }), bot("mail", { mailOf: "resting" }), bot("task", { workOf: "resting" })].map(convSummary);
+    expect(botRowsInRosterOrder(v, chats, NOW)).toEqual([]);
   });
 });

@@ -109,7 +109,7 @@ describe("the Bots page with no bot yet", () => {
     expect(names.filter((n) => n === "morning briefing")).toHaveLength(1);
     expect(new Set(names).size).toBe(names.length);
     // A blueprint and the archetype of the same job are one choice too: the blueprint is listed, not both side by side.
-    expect(names).toEqual(expect.arrayContaining(["board triage", "repo and build watcher", "code reviewer", "research digest"]));
+    expect(names).toEqual(expect.arrayContaining(["board triage", "workspace health check", "build and test watchdog", "code reviewer", "research digest"]));
     for (const twin of ["board and inbox triage", "ci and build watchdog", "pr and diff reviewer", "research scout"]) expect(names).not.toContain(twin);
   });
 

@@ -9,7 +9,8 @@ import { runTurn } from "../src/core/engine-entry";
 import { BOARD_KEY, BUDGET_MAX, BUDGET_MIN, readBoard, type CrewBoard, type CrewCard } from "../src/core/nightcrew";
 import { paletteCommands } from "../src/ui/CommandPalette";
 import { Controller } from "../src/ui/controller";
-import { NightCrew, budgetPercent, cardWhy, crewTokens, standupHeadline } from "../src/ui/NightCrew";
+import { kTokens } from "../src/ui/common";
+import { NightCrew, budgetPercent, cardNeed, cardWhy, crewTokens, spendWords, standupHeadline, tokensTitle } from "../src/ui/NightCrew";
 import type { NightCrewHost } from "../src/ui/nightCrewDesk";
 import { FakePlatform, action, done, text } from "./fake";
 
@@ -75,13 +76,27 @@ describe("Labs: The night crew view", () => {
     expect(p.requests).toHaveLength(0);
     expect(button("Run the night")?.disabled).toBe(false);
     await act(() => must(button("Run the night")).click());
-    await until(() => !!button("Run the night") && root.querySelectorAll(".nc-col.is-done .nc-card").length === 2, "the night to end");
+    // Wren's done card stands under Done; Ode's done draft stands once, under Needs you, as a draft to review.
+    await until(() => !!button("Run the night") && root.querySelectorAll(".nc-col.is-done .nc-card").length === 1, "the night to end");
+    const review = must(root.querySelector(".nc-col.is-need .nc-card.is-review"));
+    expect(review.querySelector(".nc-ctitle")?.textContent).toBe("Review the draftWrite the invite for 12 people");
+    expect(must(root.querySelector(".nc-col.is-done")).textContent).not.toContain("Write the invite for 12 people");
+    // The review card shows the draft the task wrote.
+    await act(() => [...review.querySelectorAll<HTMLButtonElement>(".nc-more")].find((b) => b.textContent === "Show the draft")?.click());
+    expect(review.querySelector(".nc-result")?.textContent).toBe("Dear all, you are invited.");
     const paper = must(root.querySelector(".nc-paper"));
     // Both cards that need you came from the two done tasks: they are said as of them, not as two more.
     expect(paper.textContent).toContain("Overnight: 2 done · 2 of them need you.");
     const needs = [...paper.querySelectorAll(".nc-needs li")].map((li) => li.textContent);
     expect(needs[0]).toContain("Hold A for the 12th?");
-    expect(needs[1]).toContain("Read the draft: Write the invite for 12 people");
+    expect(needs[1]).toContain("Write the invite for 12 people");
+    expect(needs[1]).toContain("Ode wrote a draft for you to review.");
+    expect(needs[1]).not.toContain("Read the draft:");
+    // No token counts as the main text: the budget is said in words, the figures sit behind them in a title.
+    expect(paper.textContent).toMatch(/Used (none|under 1%|\d+%|all) of the budget\./);
+    expect(paper.textContent).not.toMatch(/tokens/);
+    expect(root.querySelector(".nc-note")?.textContent).not.toMatch(/tokens/);
+    expect([...paper.querySelectorAll(".nc-lines li")].every((li) => /tokens$/.test(li.getAttribute("title") ?? "") || li.textContent?.endsWith("off duty."))).toBe(true);
     expect(paper.textContent).toContain("Tally (bookkeeper): finished 0");
     // Only reads; nothing was sent or asked.
     expect(p.invocations).toEqual([]);
@@ -225,7 +240,12 @@ describe("Labs: The night crew view", () => {
     await act(() => { range.value = "600000"; range.dispatchEvent(new Event("input", { bubbles: true })); });
     const ode = must(root.querySelector<HTMLInputElement>('[data-member="ode"] input[type=checkbox]'));
     await act(() => { ode.click(); });
-    expect(must(root.querySelector('[data-member="wren"] .nc-spend')).textContent).toBe("0 of 300k tokens");
+    const spend = must(root.querySelector('[data-member="wren"] .nc-spend'));
+    expect(spend.textContent).toBe("Nothing used yet");
+    expect(spend.getAttribute("title")).toBe("0 of 300k tokens");
+    // The budget's lead is words; its figure is a muted detail beside them.
+    expect(must(root.querySelector(".nc-budget")).textContent).toBe("Budget for the night 600k tokens");
+    expect(root.querySelector(".nc-budget .muted.nc-budget-n")?.textContent).toBe("600k tokens");
     expect(must(root.querySelector('[data-member="ode"] .nc-spend')).textContent).toBe("Off duty");
     let saved = readBoard(undefined);
     await until(() => { void p.store.get(BOARD_KEY).then((v) => { saved = readBoard(v); }); return saved.offDuty.length > 0; }, "the board to be saved");
@@ -294,10 +314,23 @@ describe("Labs: the night crew's words", () => {
     expect(standupHeadline(board([card("a", "done")], 5))).toBe("Overnight: 1 done · nothing needs you.");
   });
 
+  it("says a share in words, the tokens behind it, and what a card needs as its pill", () => {
+    expect(spendWords(0, 100_000)).toBe("Nothing used yet");
+    expect(spendWords(7_700, 100_000)).toBe("8% of its share used");
+    expect(spendWords(300, 100_000)).toBe("Under 1% of its share used");
+    expect(spendWords(100_000, 100_000)).toBe("Its share is used up");
+    expect(tokensTitle(7_700, 100_000)).toBe("7.7k of 100k tokens");
+    expect(cardNeed("review")).toBe("Review the draft");
+    expect(cardNeed("question")).toBe("Question");
+    expect(cardNeed("task")).toBeUndefined();
+  });
+
   it("rounds tokens one way, so the crew's lines add up to the total", () => {
     expect(crewTokens(7_700)).toBe("7.7k");
     expect(crewTokens(23_100)).toBe("23k");
     expect(crewTokens(400)).toBe("400");
+    // The Agent's one token format, so the board and every other count agree.
+    for (const n of [0, 400, 999.4, 1_000, 7_700, 9_960, 23_100]) expect(crewTokens(n)).toBe(kTokens(n));
   });
 
   it("places the budget on its slider from the bottom of the range to the top", () => {
@@ -317,5 +350,15 @@ describe("Labs: the night crew's styles", () => {
   it("leaves the budget slider's track and thumb to the kit's themed range", () => {
     expect(css).toMatch(/\.nc-ctl \.mini-range \{/);
     expect(css).not.toMatch(/\.nc-ctl input\[type="range"\]/);
+  });
+  it("draws the slider while the night runs as a neutral at full opacity, not the kit's dimmed accent", () => {
+    expect(css).toMatch(/\.nc-ctl \.mini-range:disabled \{ opacity: 1; \}/);
+    expect(css).toMatch(/\.nc-ctl \.mini-range:disabled::-webkit-slider-thumb \{ background: var\(--muted\); \}/);
+    expect(css).toMatch(/\.nc-ctl \.mini-range:disabled::-moz-range-thumb \{ background: var\(--muted\); \}/);
+  });
+  it("stands the standup's link on its own line at its text's edge, sized by the one link rule", () => {
+    const rule = /^\.nc-needs \.nc-link \{([^}]*)\}/m.exec(css)?.[1] ?? "";
+    expect(rule).toContain("display: block");
+    expect(rule).not.toMatch(/font-size|padding|margin-left/);
   });
 });

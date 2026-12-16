@@ -127,6 +127,8 @@ function discard(ids: readonly string[]) {
 }
 function drop(id: string) {
   timers.delete(id); checks.delete(id); retained.delete(id);
+  // Its frame goes, so its native pages go too: nothing would show them again, and they would keep running unseen.
+  if (parked.peek().some((p) => p.item.id === id)) postDesktop({ type: "view.closed", viewInstance: id });
   batch(() => {
     parked.value = parked.value.filter((p) => p.item.id !== id);
     const d = new Set(discarding.value); d.delete(id); discarding.value = d;
@@ -215,7 +217,9 @@ export function startFrameLifecycle() {
     const apps = appById.value;
     const ctx = activeContext.peek();
     const gone = parked.peek().filter((p) => (!p.context || sameContext(p.context, ctx)) && !apps.get(p.item.appId)?.enabled);
-    if (gone.length) parked.value = parked.peek().filter((p) => !gone.includes(p));
+    if (!gone.length) return;
+    for (const p of gone) postDesktop({ type: "view.closed", viewInstance: p.item.id });
+    parked.value = parked.peek().filter((p) => !gone.includes(p));
   });
   effect(() => { keepAliveLimit.value; enforce(); });
 

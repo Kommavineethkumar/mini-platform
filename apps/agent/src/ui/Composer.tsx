@@ -2,10 +2,10 @@ import { shownRunStatus } from "./childRequests";
 import { attachmentDisplayName } from "../core/launch";
 import { takeBack } from "../core/cable";
 import { swapOnce } from "../core/seam-box";
-// The composer: the message box with its pickers (context and images, mode, model and effort, Research, Ensemble), the
+// The composer: the message box with its pickers (context and images, mode, model and effort, Research, Double-check), the
 // context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
 // hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
-import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, useFieldId, type EffortLevel, type ModelOption } from "@mini/kit";
+import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, type EffortLevel, type ModelOption } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -14,13 +14,13 @@ import { withSkill } from "../core/paletteSkills";
 import { bringable } from "../core/chatBring";
 import { dayLabel } from "../core/stream/days";
 import { UI_SLASH_COMMANDS, mentionAt, type AtMention, type MentionKind } from "../core/templates";
-import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate } from "../core/types";
+import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate, type RunOwnerView } from "../core/types";
 import { modelKey } from "../platform/common";
 import { TodoList, attIcon, kTokens, openModelSettings, openView, toast, toastError } from "./common";
 import { FILE_SEARCH_WAIT_MS, NO_FILE_FOUND, SLASH_FILTERS, attachedLine, fileSearchQuery, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, type FileMatch, type OpenTab, type SlashFilter } from "./composerAdd";
 import { TOKEN_NOTE } from "./contextSummary";
 import type { AttachSource, BotCancelState, Controller, ForeignRun, SkillOfferUi, UiState } from "./controller";
-import { foreignRunWords } from "./uiState";
+import { foreignRunWords, viewKind } from "./uiState";
 import { ProjectDraftChoice } from "./ProjectDraftChoice";
 import { HeroOrb } from "./DitherBackdrop";
 import { chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
@@ -94,7 +94,7 @@ const RESEARCH_TITLE = "Research: read more sources, cite them, allow more steps
 function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean }) {
   const [open, setOpen] = useState(false);
   // Outside the hero, Research and Ensemble live in this menu; the button's name says when either is on.
-  const extras = hero ? "" : `${s.research ? ", Research on" : ""}${s.ensemble ? ", Ensemble on" : ""}`;
+  const extras = hero ? "" : `${s.research ? ", Research on" : ""}${s.ensemble ? `, ${ENSEMBLE_LABEL} on` : ""}`;
   return (
     <span style={{ position: "relative" }}>
       <button type="button" class="pick" aria-haspopup="menu" aria-expanded={open} aria-label={`Mode: ${MODE_INFO[s.mode].label}${extras}`} onClick={() => setOpen(!open)}>
@@ -117,7 +117,7 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
               <span class="s">{RESEARCH_TITLE}</span>
             </button>
             <button type="button" role="menuitemcheckbox" aria-checked={!!s.ensemble} class="mrow" onClick={() => c.setEnsemble?.(!s.ensemble)}>
-              <span class="l"><Icon name="users" size={12} />Ensemble (2×2 verify)<span style={{ flex: 1 }} />{s.ensemble && <Icon name="check" size={13} />}</span>
+              <span class="l"><Icon name="users" size={12} />{ENSEMBLE_LABEL}<span style={{ flex: 1 }} />{s.ensemble && <Icon name="check" size={13} />}</span>
               <span class="s">{ENSEMBLE_INFO}{s.session.running ? " Applies to a message that starts a new turn, not to steering this one." : ""}</span>
             </button>
           </>}
@@ -251,7 +251,7 @@ export function ContextMeter({ c, s }: { c: Controller; s: UiState }) {
   const m = c.contextMeter();
   if (!m) return null;
   const pct = Math.min(100, Math.round(m.ratio * 100));
-  const label = `Context ${m.estimated ? "about " : ""}${pct}% full (${kTokens(m.used)} of ${kTokens(m.window)} tokens)`;
+  const label = `Conversation memory ${m.estimated ? "about " : ""}${pct}% full (${kTokens(m.used)} of ${kTokens(m.window)} tokens)`;
   return (
     <button type="button" class={`meter${m.near ? " near" : ""}`} title={`${label}. ${m.near ? "Older messages are summarized automatically when you send." : "Click to summarize older messages now."}`} aria-label={`${label}. Summarize older messages`} disabled={s.session.running || s.compacting} onClick={() => void c.compact()}>
       {s.compacting ? <Spinner size={10} /> : <span class="meter-bar" aria-hidden="true"><span style={{ width: `${pct}%` }} /></span>}
@@ -658,10 +658,14 @@ function AttachmentChips({ c, s }: { c: Controller; s: UiState }) {
   );
 }
 
-// ---------------------------------------------------------------- Ensemble
+// ---------------------------------------------------------------- Double-check (Ensemble)
 
-/** Ensemble (2×2 verify): what the chip says, and the `team:` prefix the core understands. */
-export const ENSEMBLE_INFO = "Two teams of two work on it independently with read-only tools and debate in a team forum, then their answers are synthesized. Answers are unverified.";
+/**
+ * Double-check (built as "Ensemble", a 2×2 verify): what the chip says, and the `team:` prefix the core understands.
+ * The screen says "Double-check" (docs/dev/SIMPLE_FIRST.md, Words to retire); "Ensemble" stays a search word only.
+ */
+export const ENSEMBLE_LABEL = "Double-check";
+export const ENSEMBLE_INFO = "Two small teams work on it separately, only reading, and compare their answers; then one answer is put together. It is still worth checking.";
 /** The text to send with Ensemble on: `team:` once, never twice, and never in front of a command or skill. */
 export function ensembleText(text: string, on: boolean): string {
   const t = text.trim();
@@ -669,13 +673,13 @@ export function ensembleText(text: string, on: boolean): string {
   return `team: ${t}`;
 }
 
-/** The hero composer's Ensemble chip: one click turns the next message into a 2×2 verify, with the badge saying so.
+/** The hero composer's Double-check chip: one click has the next message double-checked, with the badge saying so.
  * Outside the hero, the same switch is a row in the Mode menu. */
 function EnsembleChip({ c, s }: { c: Controller; s: UiState }) {
   const on = !!s.ensemble;
   return (
-    <button type="button" class={`pick ensemble hero-ib${on ? " on" : ""}`} aria-pressed={on} aria-label="Ensemble (2×2 verify)"
-      title={`Ensemble (2×2 verify): ${ENSEMBLE_INFO}${s.session.running ? " Applies to a message that starts a new turn, not to steering this one." : ""}`}
+    <button type="button" class={`pick ensemble hero-ib${on ? " on" : ""}`} aria-pressed={on} aria-label={ENSEMBLE_LABEL}
+      title={`${ENSEMBLE_LABEL}: ${ENSEMBLE_INFO}${s.session.running ? " Applies to a message that starts a new turn, not to steering this one." : ""}`}
       onClick={() => c.setEnsemble?.(!on)}>
       <Icon name="users" size={19} stroke={1.3} />
     </button>
@@ -839,8 +843,8 @@ const FOREIGN_PLACEHOLDER = "Write your next message; it can go once this task e
  * its record says, `foreignRunWords`) and why Send waits. An owner that stopped reporting cannot be asked to stop: Mini
  * marks the run interrupted at its next look.
  */
-export function ForeignRunNote({ foreign, stopping }: { foreign: ForeignRun; stopping: boolean }) {
-  const say = foreignRunWords(foreign.ownerView);
+export function ForeignRunNote({ foreign, stopping, here }: { foreign: ForeignRun; stopping: boolean; /** The kind of view this note is in (`viewKind`). */ here?: RunOwnerView | undefined }) {
+  const say = foreignRunWords(foreign.ownerView, here);
   const words = foreign.stale ? say.stale : stopping ? say.stopping : foreign.status === "waiting" ? say.waiting : say.running;
   return (
     <div class="queue ag-foreign-run" role="status" data-foreign-run={foreign.stale ? "stale" : stopping ? "stopping" : foreign.status}>
@@ -921,6 +925,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   // A run that only waits on a sub-agent held on the person reads as waiting, as its pill and foot do.
   const foreign = foreignRaw && foreignRaw.status === "running" && shownRunStatus(s, s.runs[foreignRaw.runId]) === "waiting" ? { ...foreignRaw, status: "waiting" as const } : foreignRaw;
   const foreignStopping = !!foreign && !foreign.stale && s.foreignStop === foreign.runId;
+  // The kind of view this composer is in: a run owned by a view of the same kind is in another window, never "here".
+  const here = c.init ? viewKind(c.init.view?.id) : undefined;
+  const foreignSay = foreign ? foreignRunWords(foreign.ownerView, here) : undefined;
   // Labs: Shades (off by default): the box changes with the run (Shades.tsx).
   const shades = useShades(c);
   // The microphone is a choice of its own (the look's Dictation), and comes with the Shades lab as before.
@@ -1441,8 +1448,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       {s.ensemble && !shades && (
         <div class="ensemble-badge" role="status">
           <Icon name="users" size={12} />
-          <span><b>Ensemble on</b> for your next message. {ENSEMBLE_INFO}</span>
-          <IconButton icon="x" size={12} label="Turn Ensemble off" onClick={() => c.setEnsemble?.(false)} />
+          <span><b>{ENSEMBLE_LABEL} on</b> for your next message. {ENSEMBLE_INFO}</span>
+          <IconButton icon="x" size={12} label={`Turn ${ENSEMBLE_LABEL} off`} onClick={() => c.setEnsemble?.(false)} />
         </div>
       )}
       {failedCopy && !s.conv?.bot && <div class="queue" role="alert">
@@ -1493,7 +1500,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         </span>
         <Button size="sm" onClick={() => c.dismissImageLoss()}>Dismiss</Button>
       </div>}
-      {foreign && <ForeignRunNote foreign={foreign} stopping={foreignStopping} />}
+      {foreign && <ForeignRunNote foreign={foreign} stopping={foreignStopping} here={here} />}
       <Queue c={c} s={s} />
       <BudgetCard c={c} s={s} />
       <SkillOfferCard c={c} s={s} focusComposer={() => ta.current?.focus()} />
@@ -1539,7 +1546,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         {hero && (
           <div class="hero-tools">
             <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onPickDocuments={pickDocuments} onInsert={insert} hero />
-            <button type="button" class="pick hero-ib" aria-pressed={s.research} onClick={() => c.setResearch(!s.research)} title="Research: read more sources, cite them, allow more steps">
+            <button type="button" class="pick hero-ib" aria-pressed={s.research} aria-label="Research" onClick={() => c.setResearch(!s.research)} title="Research: read more sources, cite them, allow more steps">
               <Icon name="book" size={19} stroke={1.3} /><span class="visually-hidden">Research</span>
             </button>
             <EnsembleChip c={c} s={s} />
@@ -1692,13 +1699,14 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             {!compact && !hero && canReview && (
               <Button size="sm" kind="ghost" icon="filter" class="composer-review" title={REVIEW_TITLE} disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}><span class="pick-text">Review context</span></Button>
             )}
+            {/* The one Stop on screen (the header shows the run's state only); ⌘. stops the run from anywhere. */}
             {running && (
-              <button type="button" class="send stop" aria-label="Stop" title="Stop" onClick={() => c.stop()}>
+              <button type="button" class="send stop" aria-label="Stop" title={shortcutTitle("Stop the run", "Mod+.")} onClick={() => c.stop()}>
                 <Icon name="stop" size={13} />
               </button>
             )}
             {foreign && !foreign.stale && (
-              <button type="button" class="send stop" aria-label={foreignStopping ? "Stopping" : "Stop"} title={foreignStopping ? foreignRunWords(foreign.ownerView).stoppingTitle : foreignRunWords(foreign.ownerView).stopTitle}
+              <button type="button" class="send stop" aria-label={foreignStopping ? "Stopping" : "Stop"} title={foreignStopping ? foreignSay?.stoppingTitle : foreignSay?.stopTitle}
                 disabled={foreignStopping} onClick={() => void c.stopOpenRun()}>
                 <Icon name="stop" size={13} />
               </button>

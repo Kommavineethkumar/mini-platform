@@ -314,7 +314,8 @@ type Running = Arc<Mutex<HashMap<String, Option<i64>>>>;
 /// Entries whose run is going, per host. The minute tick and `run` share it so a run never overlaps itself, and the
 /// scheduler and the capability (which are built apart) find the same set through the state they both hold.
 fn running_for(state: &S) -> Running {
-    static REG: OnceLock<Mutex<Vec<(Weak<HostState>, Running)>>> = OnceLock::new();
+    type Registry = Mutex<Vec<(Weak<HostState>, Running)>>;
+    static REG: OnceLock<Registry> = OnceLock::new();
     let mut reg = REG.get_or_init(|| Mutex::new(Vec::new())).lock().unwrap();
     reg.retain(|(w, _)| w.strong_count() > 0);
     if let Some((_, r)) = reg.iter().find(|(w, _)| w.upgrade().is_some_and(|x| Arc::ptr_eq(&x, state))) {

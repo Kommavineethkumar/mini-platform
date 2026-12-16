@@ -236,7 +236,7 @@ pub fn open(bytes: &[u8], secret: &BackupSecret<'_>) -> Result<Zeroizing<Vec<u8>
             return Err(SealError::BadBackup("the file is cut short"));
         }
         let l = u32::from_be_bytes(rest[..4].try_into().expect("4 bytes")) as usize;
-        if l < NONCE + TAG || l > NONCE + TAG + CHUNK || rest.len() < 4 + l {
+        if !(NONCE + TAG..=NONCE + TAG + CHUNK).contains(&l) || rest.len() < 4 + l {
             return Err(SealError::BadBackup("the file is cut short"));
         }
         let frame = &rest[4..4 + l];

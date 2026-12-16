@@ -175,8 +175,12 @@ impl DataProtection {
                 return Err(MiniError::new(ErrorCode::Conflict, "Data protection is already set up.").with_detail(json!({ "reason": "already_set_up" })));
             }
         }
-        if store.has_sealed_values().map_err(|e| e)? {
-            return Err(MiniError::new(ErrorCode::Conflict, "Sealed data exists without its key file. Mini will not create a new key over it.").with_detail(json!({ "reason": "keyring_missing" })));
+        if store.has_sealed_values()? {
+            return Err(MiniError::new(
+                ErrorCode::Conflict,
+                "Sealed data exists without its key file. Mini will not create a new key over it.",
+            )
+            .with_detail(json!({ "reason": "keyring_missing" })));
         }
         let u = self.create(Some(passphrase)).map_err(map)?;
         self.apply(store, Phase::Unlocked { u, by: SlotKind::Passphrase });

@@ -142,9 +142,17 @@ describe("the Agents list", () => {
     expect(rows.every((r) => r.querySelector("button.ag-agent-open"))).toBe(true);
     expect(nth(rows, 0).querySelector(".ag-face .mini-bot")).not.toBeNull();
     expect(nth(rows, 3).querySelector('.ag-face[data-kind="helper"]')).not.toBeNull();
-    // The second line: the model, then what it is doing, why it failed, or the task.
-    expect(the(".ag-agent-l2", nth(rows, 0)).textContent).toBe("deep · Find the config");
-    expect(the(".ag-agent-l2", nth(rows, 1)).textContent).toBe("fast · Find the config");
+    // The second line: what it is doing, why it failed, or the task. The model's id is not on a row (it is in the
+    // opened piece's technical details).
+    expect(the(".ag-agent-l2", nth(rows, 0)).textContent).toBe("Find the config");
+    expect(the(".ag-agent-l2", nth(rows, 1)).textContent).toBe("Find the config");
+    expect(text(".ag-agent-l2").some((t) => /\b(deep|fast)\b/.test(t))).toBe(false);
+    // The list holds a bot (Relay): its heading is true of both, the tab's own word.
+    expect(the(".ag-agents-head .cap").textContent).toBe("Agents");
+    expect(the(".ag-agents > .ag-agents-list").getAttribute("aria-label")).toBe("Agents of this run");
+    // Room is kept at each row's end for the most actions a row shows (Stop and the trace while one goes), so they come
+    // in beside the state on hover and never take its place.
+    expect(the(".ag-agents").getAttribute("data-acts")).toBe("2");
     expect(the(".ag-agent-l2", nth(rows, 2)).textContent).toBe("Relay could not be reached");
     expect(the(".ag-agent-l2", nth(rows, 3)).textContent).toBe("Index the repo");
     // A going piece ticks; one that ended says how long it took.
@@ -180,7 +188,11 @@ describe("the Agents list", () => {
     await panel(c);
     await click(row("Relay"));
     expect(text(".ag-agent-pills > *")[0]).toBe("Bot");
-    expect(text(".ag-agent-pills > *")).toHaveLength(2);
+    // The role, the state, and the time beside the state.
+    expect(text(".ag-agent-pills > *")).toHaveLength(3);
+    expect(text(".ag-agent-pills > *")[1]).toBe("Failed");
+    // The reason is said once, without a "Failed:" of its own.
+    expect(the(".ag-agent-note[data-tone=\"danger\"]").textContent).not.toMatch(/^Failed/);
   });
 
   it("opens a sub-agent in place: who it is, how it went, its steps, its reply and whom it started", async () => {
@@ -194,12 +206,19 @@ describe("the Agents list", () => {
     expect(one('.ag-agent-who .ag-face[data-size="lg"]', detail)).not.toBeNull();
     expect(the(".ag-agent-task", detail).textContent).toBe("Look into the logs");
     // The role is not said twice: a role's own sub-agent is named by it, so only the state is pilled.
-    expect(text(".ag-agent-pills > *", detail)).toEqual(["Working"]);
-    const facts = Object.fromEntries(all(".ag-agent-facts > div", detail).map((d) => [the("dt", d).textContent, the("dd", d).textContent]));
-    // The state is the pill, not a fact as well.
-    expect(facts).toMatchObject({ Steps: "2", Model: "deep" });
-    expect(facts.Status).toBeUndefined();
-    expect(facts["Working for"]).toMatch(/^4\ds$/);
+    // The state is the pill, its time right after it (the time's tooltip names it), not a fact as well.
+    expect(text(".ag-agent-pills > *", detail)[0]).toBe("Working");
+    expect(the(".ag-agent-pills > .ag-agent-time", detail).textContent).toMatch(/^4\ds$/);
+    expect(the(".ag-agent-pills > .ag-agent-time", detail).getAttribute("title")).toMatch(/^Working for 4\ds$/);
+    // How many steps is said once, by the Steps heading, not as a fact above it too.
+    expect(all(".ag-agent-detail > .ag-agent-facts", detail)).toHaveLength(0);
+    expect(the('section[aria-label="Steps"] .cap', detail).textContent).toBe("Steps · 2");
+    // Tokens and the model's id wait, closed, under Technical details: still there, never the main text.
+    const tech = the("details.ag-agent-tech", detail) as HTMLDetailsElement;
+    expect(tech.open).toBe(false);
+    expect(the("summary", tech).textContent).toBe("Technical details");
+    const techFacts = Object.fromEntries(all(".ag-agent-facts > div", tech).map((d) => [the("dt", d).textContent, the("dd", d).textContent]));
+    expect(techFacts).toMatchObject({ Model: "deep" });
     // Its steps as the run view shows them, and its reply as formatted text.
     expect(text(".ag-agent-steps button.step .t", detail)).toEqual(["Read server.log · 812 lines", "Find the config"]);
     expect(the(".ag-agent-reply strong", detail).textContent).toBe("timeouts");
@@ -328,6 +347,9 @@ describe("ids, helpers and waiting", () => {
     await settle();
     await settle();
     expect(text(".ag-agent-state")).toEqual(["Waiting for you", "Queued"]);
+    // The summary says "1 waiting for you": the waiting row keeps its mark and its time, its word is read aloud only. The
+    // queued row keeps its word.
+    expect(all(".ag-agent-state").map((x) => x.classList.contains("visually-hidden"))).toEqual([true, false]);
     const rows = all(".ag-agent-row");
     expect(the(".ag-agent-time", nth(rows, 0)).textContent).toMatch(/^4\ds$/);
     expect(one(".ag-agent-time", nth(rows, 1))).toBeNull();
@@ -344,10 +366,13 @@ describe("ids, helpers and waiting", () => {
     expect(text(".ag-agent-pills .mini-pill, .ag-agent-pills > *").some((t) => t === "Waiting for you")).toBe(true);
     const facts = Object.fromEntries(all(".ag-agent-facts > div").map((d) => [the("dt", d).textContent, the("dd", d).textContent]));
     expect(facts.Status).toBeUndefined();
-    // The time is labelled by what it is: held on the person, not running.
-    expect(facts["Waiting for"]).toMatch(/^4\ds$/);
-    expect(facts["Running for"]).toBeUndefined();
+    // One state (the pill) and its time beside it, not a second "Waiting for" row; the time's tooltip says what it is.
+    expect(facts["Waiting for"]).toBeUndefined();
     expect(facts["Working for"]).toBeUndefined();
+    expect(the(".ag-agent-pills > .ag-agent-time").textContent).toMatch(/^4\ds$/);
+    expect(the(".ag-agent-pills > .ag-agent-time").getAttribute("title")).toMatch(/^Waiting for 4\ds$/);
+    // In the opened piece nothing summarises it, so the pill says "Waiting for you" there.
+    expect(all(".ag-agent-detail .visually-hidden").map((x) => x.textContent)).not.toContain("Waiting for you");
   });
 
   it("says waiting in the strip's count, its button's name and the list's header, with the attention dot", async () => {

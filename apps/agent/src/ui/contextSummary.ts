@@ -1,6 +1,6 @@
 /**
  * AGT-18 "What this run received": the sizes in the context review and the in-thread summary card ("This run will
- * receive 6 items · about 12.4k tokens"), worked out only from what the open review already holds. Nothing is read,
+ * receive 6 items · about 12k tokens"), worked out only from what the open review already holds. Nothing is read,
  * fetched or sent to build them.
  *
  * Token counts are the Agent's own estimate (`estimateTokens`, the one the context meter uses), so every figure shown to
@@ -8,6 +8,7 @@
  */
 import type { DraftItemState } from "../core/context-preview";
 import type { ConsumedContext, ContextItem, ContextItemKind } from "../core/context-review";
+import { kTokens } from "./common";
 import type { ContextReviewState } from "./uiState";
 
 /** The review panel's element id, so the summary card can take the person to it. */
@@ -62,17 +63,13 @@ export function runSummary(r: ContextReviewState): RunSummary {
   };
 }
 
-/** A token count the way the vision writes it: 40, 9.1k, 12.4k, 130k. */
-export function kTok(n: number): string {
-  const t = Math.max(0, Math.round(n));
-  if (t < 1000) return String(t);
-  return t < 100_000 ? `${(t / 1000).toFixed(1).replace(/\.0$/, "")}k` : `${Math.round(t / 1000)}k`;
-}
+/** A token count the way the rest of the Agent writes it (`kTokens`): 40, 9.1k, 12k, 130k. */
+export const kTok = kTokens;
 
 /** "about 9.1k tokens": always marked as an estimate. */
 export function tokenText(n: number): string {
   const t = Math.max(0, Math.round(n));
-  return `about ${kTok(t)} token${t === 1 ? "" : "s"}`;
+  return `about ${kTokens(t)} token${t === 1 ? "" : "s"}`;
 }
 
 export const TOKEN_NOTE = "Estimated the way the Agent's context meter estimates; the provider's own count may differ.";

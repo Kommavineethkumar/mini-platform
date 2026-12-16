@@ -319,6 +319,15 @@ fn create_route(wants_cef: bool, cef_enabled: bool, args: &Value) -> MiniResult<
     Ok(if cef_serves(store_of(args)?) { CreateRoute::Cef } else { CreateRoute::BuiltIn })
 }
 
+/// The desktop window a view instance is in: a pop-out's frames are named `pop_<window>` or `pop_<window>.<item>` (the
+/// desktop's `registry::window_of_instance`); every other view is in the main window.
+fn window_of_view(view_instance: &str) -> &str {
+    match view_instance.strip_prefix("pop_") {
+        Some(rest) => rest.split_once('.').map_or(rest, |(window, _)| window),
+        None => "main",
+    }
+}
+
 /// Serves one op on an open page of the CEF engine. The caller has already checked that the page belongs to `app`.
 ///
 /// An op CEF does not serve yet is refused as `unsupported` and never answered with a made-up success: a made-up
@@ -1430,7 +1439,10 @@ impl Engines {
 
     async fn on_event(self: &Arc<Self>, state: &S, ev: &Event) {
         match ev.kind.as_str() {
-            "memoryPressure" => {
+            // Only the operating system's signal (the desktop emits it untagged, with just a level) sweeps hidden pages.
+            // The CEF governor's own broadcast is information for apps: it has already applied its gentler rules, and
+            // answering it here would sleep the page of a minimised window, which then reloads when it comes back.
+            "memoryPressure" if ev.app_id.is_none() && ev.payload.get("source").and_then(Value::as_str) != Some(cef::GOVERNOR_SOURCE) => {
                 if let Some(level) = ev.payload.get("level").and_then(Value::as_str) {
                     let evicted = self.cef.on_memory_pressure(level);
                     if evicted > 0 {
@@ -2198,7 +2210,9 @@ impl WebviewRouter {
                     let y = b.get("y").and_then(Value::as_f64).unwrap_or(0.0);
                     let w = b.get("w").and_then(Value::as_f64).unwrap_or(size.0 as f64);
                     let h = b.get("h").and_then(Value::as_f64).unwrap_or(size.1 as f64);
-                    let window = args.get("window").and_then(Value::as_str).unwrap_or("main");
+                    // The page lives in its view's window: a pop-out's page must mount there and follow that window's
+                    // occlusion, not the main window's (which would throttle it whenever the main window is minimised).
+                    let window = args.get("window").and_then(Value::as_str).unwrap_or_else(|| window_of_view(vi));
                     let id = eng.cef.create(CEF_ENGINE_ID, &app, vi, window, &url, (x, y, w, h), scale, visible).await?;
                     if opt_bool(&args, "agent")?.unwrap_or(false) {
                         eng.cef.set_agent(&id, true)?;
@@ -3190,6 +3204,36 @@ mod tests {
         }
         assert_eq!(eng.cef.ids_for_instance("vi-2"), vec![kept], "another view's page stays open");
         assert_eq!(eng.close_view_pages("").await, 0, "an empty instance closes nothing");
+    }
+
+    #[test]
+    fn a_page_is_filed_under_the_window_its_view_is_in() {
+        assert_eq!(window_of_view("v_abc123"), "main");
+        assert_eq!(window_of_view("main"), "main");
+        assert_eq!(window_of_view("pop_win_2"), "win_2");
+        assert_eq!(window_of_view("pop_win_2.v_abc123"), "win_2");
+    }
+
+    /// A minimised window's page is hidden, so the system's critical sweep would sleep it and it would reload when the
+    /// window comes back. The governor's own broadcast (and an app's copy) must not start that sweep.
+    #[tokio::test]
+    async fn only_the_systems_memory_signal_sleeps_hidden_cef_pages() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path()).memory_keystore().ui_dir(None).build().unwrap();
+        let eng = host.engines.clone();
+        eng.cef.register_tab_in_pool("cef", "dev.mini.browser", "vi-1", "main", "https://example.com/", (0.0, 0.0, 800.0, 600.0), 1.0, false);
+        assert_eq!(eng.cef.stats().live_tabs, 1);
+
+        let governor = Event::new("memoryPressure", json!({ "level": "critical", "source": cef::GOVERNOR_SOURCE }));
+        eng.on_event(&host.state, &governor).await;
+        assert_eq!(eng.cef.stats().live_tabs, 1, "the governor's broadcast sleeps nothing by itself");
+
+        let forged = Event::new("memoryPressure", json!({ "level": "critical" })).for_app("dev.mini.browser");
+        eng.on_event(&host.state, &forged).await;
+        assert_eq!(eng.cef.stats().live_tabs, 1, "an app cannot speak for the system");
+
+        eng.on_event(&host.state, &Event::new("memoryPressure", json!({ "level": "critical" }))).await;
+        assert_eq!(eng.cef.stats().live_tabs, 0, "the system's critical signal still frees every hidden page");
     }
 
 }

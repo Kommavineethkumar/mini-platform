@@ -605,6 +605,18 @@ impl Chromium {
             Store::Personal | Store::Agent | Store::Project(_) => launch.root.join("profiles").join(store.as_str()),
             Store::Private => launch.root.join("private").join(new_id("p")),
         };
+        // The supervisor owns cleanup only after startup succeeds. Earlier errors (including
+        // preflight, spawn and CDP connection failures) must retire this attempt's private data.
+        let result = self.start_profile(launch, store, user_data.clone()).await;
+        if result.is_err() && store == Store::Private {
+            if let Err(error) = super::remove_tree(user_data).await {
+                tracing::warn!(%error, "could not remove a failed private engine profile");
+            }
+        }
+        result
+    }
+
+    async fn start_profile(self: &Arc<Self>, launch: &Launch, store: Store, user_data: PathBuf) -> MiniResult<Arc<Browser>> {
         std::fs::create_dir_all(&user_data).map_err(|e| MiniError::internal(format!("could not create the engine profile: {e}")))?;
         super::restrict(&launch.root);
         super::restrict(&user_data);
@@ -695,13 +707,14 @@ impl Chromium {
                 };
                 super::kill_group(pid, true);
                 let _ = child.kill().await;
-                if store == Store::Private {
-                    let _ = super::remove_tree(user_data).await;
-                }
                 return Err(launchcheck::start_error(&issue, code, signal, &log, os));
             }
         };
-        let cdp_port = ws.strip_prefix("ws://127.0.0.1:").and_then(|s| s.split('/').next()).and_then(|p| p.parse::<u16>().ok()).ok_or_else(|| upstream("The engine returned an invalid loopback address."))?;
+        let Some(cdp_port) = ws.strip_prefix("ws://127.0.0.1:").and_then(|s| s.split('/').next()).and_then(|p| p.parse::<u16>().ok()) else {
+            super::kill_group(pid, true);
+            let _ = child.kill().await;
+            return Err(upstream("The engine returned an invalid loopback address."));
+        };
         // Keep draining the engine's output so it never blocks on a full pipe.
         tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
         let (cdp, events) = match Cdp::connect_with_blocked(&ws, self.has_blocked.clone()).await {
@@ -1513,10 +1526,14 @@ impl Chromium {
             if t.streaming == Some(spec) {
                 return Some(None);
             }
-            if t.streaming.is_none() {
-                return None;
-            }
-            Some(Some((t.cdp.clone(), t.session.clone(), spec, t.scroll.active(), t.scale)))
+            t.streaming?;
+            Some(Some((
+                t.cdp.clone(),
+                t.session.clone(),
+                spec,
+                t.scroll.active(),
+                t.scale,
+            )))
         });
         let Some(maybe) = prepared else {
             return self.start_screencast(id, false).await;
@@ -2174,12 +2191,15 @@ impl Chromium {
             } else if t.shot.is_some() {
                 // Rare idle resting-capture window: fall back to the shared Shot handler.
                 RawFate::FallbackToValue
-            } else if t.rested && raw_css.is_some_and(|(w, h)| {
-                let (kw, kh) = t.frame_size.unwrap_or((f64::from(t.width), f64::from(t.height)));
-                (w - kw).abs() > 1.0 || (h - kh).abs() > 1.0
-            }) {
-                RawFate::Drop(t.cdp.clone())
-            } else if t.rested && t.last_frame == Some(fp) {
+            } else if t.rested
+                && (raw_css.is_some_and(|(w, h)| {
+                    let (kw, kh) = t
+                        .frame_size
+                        .unwrap_or((f64::from(t.width), f64::from(t.height)));
+                    (w - kw).abs() > 1.0 || (h - kh).abs() > 1.0
+                }) || t.last_frame == Some(fp))
+            {
+                // Resting and either the page resized under us or nothing changed: drop the frame.
                 RawFate::Drop(t.cdp.clone())
             } else {
                 t.seq += 1;
@@ -2880,6 +2900,25 @@ pub fn size_of(bounds: &Value) -> MiniResult<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn failed_start_removes_only_its_own_private_profile() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("engine");
+        let launch = Launch { pack: "test".into(), version: "1".into(), exe: tmp.path().join("missing"), root: root.clone() };
+        let engine = Chromium::new(IDLE_DEFAULT);
+        let private = root.join("private");
+        let personal = root.join("profiles/personal");
+        std::fs::create_dir_all(private.join("other")).unwrap();
+        std::fs::create_dir_all(&personal).unwrap();
+        std::fs::write(personal.join("keep"), b"data").unwrap();
+        for store in [Store::Private, Store::Private, Store::Personal] {
+            assert!(engine.launch_once(&launch, store).await.is_err());
+        }
+        assert!(private.join("other").is_dir());
+        assert_eq!(std::fs::read_dir(private).unwrap().count(), 1);
+        assert_eq!(std::fs::read(personal.join("keep")).unwrap(), b"data");
+    }
 
     #[test]
     fn maps_input_events() {

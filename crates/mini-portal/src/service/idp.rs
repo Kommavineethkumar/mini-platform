@@ -227,7 +227,8 @@ fn plan(tx: &mut dyn Tx, org: &Org, groups: &BTreeMap<String, Vec<String>>) -> M
         _ => 0,
     };
     // (workspace, user) -> (group, role, fresh): `fresh` marks a grant the snapshot itself asserts.
-    let mut want: BTreeMap<(String, String), Vec<(String, String, bool)>> = BTreeMap::new();
+    type WantedGrants = BTreeMap<(String, String), Vec<(String, String, bool)>>;
+    let mut want: WantedGrants = BTreeMap::new();
     let mut dropped: Vec<Grant> = Vec::new();
     for m in &mappings {
         let Some(subjects) = groups.get(&m.group) else {

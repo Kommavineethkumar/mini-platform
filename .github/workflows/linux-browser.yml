@@ -1,0 +1,73 @@
+name: Linux Browser
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/linux-browser.yml'
+      - 'tools/performance/browser-*.mjs'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CHROME: /usr/bin/google-chrome
+      MINI_KEYSTORE: keyfile
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: ./.github/actions/rust-toolchain
+      - run: |
+          "$CHROME" --version
+          df -h . /dev/shm
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev xvfb xauth xdotool imagemagick
+          node --test tools/performance/browser-resources.test.mjs
+          pnpm install --frozen-lockfile
+          pnpm build
+      - run: pnpm --filter @mini-app/browser test
+        if: ${{ !cancelled() }}
+      - run: cargo build --locked --release -p mini
+        if: ${{ !cancelled() }}
+      - name: Native WebKitGTK Browser on Xvfb
+        if: ${{ !cancelled() }}
+        env:
+          WEBKIT_DISABLE_COMPOSITING_MODE: "1"
+        run: tools/desktop-check.sh target/release/mini
+      - name: Browser app interactions in the preview shell
+        if: ${{ !cancelled() }}
+        run: MINI_E2E_BINARY="$PWD/target/release/mini" node tools/e2e/browser.e2e.mjs
+      - name: Stream and recover two Browser views
+        if: ${{ !cancelled() }}
+        run: |
+          export PACKAGES="$PWD/packages" MINI_E2E_BINARY="$PWD/target/release/mini"
+          mkdir -p results
+          status=0
+          OUT="$PWD/results/churn.json" node tools/performance/browser-churn.mjs || status=1
+          for probe in protocol ui; do
+            OUT="$PWD/results/$probe.json" node "tools/performance/browser-frame-$probe.mjs" || status=1
+          done
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-browser
+          path: results/*.json
+          retention-days: 7
+      - name: Chromium host tests
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p mini-host --lib engines::chromium
+      - name: Exercise engine lifecycle and capabilities
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p mini-host --test engines -- --test-threads=1

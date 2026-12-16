@@ -105,16 +105,23 @@ export function childAskLine(req: Pick<ChildRequest, "name" | "step">): string {
 /** A step's title as a request card heads it ("Create a note", not "Create a note · Notes"). */
 const askedFor = (step: Pick<Step, "title">): string => (step.title.split(" · ")[0] ?? step.title).replace(/\s+/g, " ").trim();
 
+/** Who said yes or no to a request, as the thread's line names them (`Step.resolvedBy`); nobody named when the record does not say. */
+const DECIDER_ALLOWED: Record<NonNullable<Step["resolvedBy"]> | "unknown", string> = { person: "You allowed", admin: "An admin allowed", unknown: "Allowed" };
+const DECIDER_DECLINED: Record<NonNullable<Step["resolvedBy"]> | "unknown", string> = { person: "You declined", admin: "An admin declined", unknown: "Request declined" };
+
 /**
  * A settled request or question as one quiet line for the thread: "You answered: Work", "You allowed: Create a note",
- * "Request declined: Send the mail", "You cancelled: Which folder?". Read only from the run's record (core/loop.ts):
- * an answered question is `ok` with the answer in its summary, and a cancelled question is `denied`. An allowed action
- * goes on (`running`, then `ok`); a declined request has a generic denial error, not evidence of who declined it.
- * Nothing for a pending, expired, stopped or failed request, or a step that never asked. Round two hundred and fifty-four: a
- * card or routing number in the agent's question, a choice it offered or the step's title is masked (`shownMasked`,
+ * "You declined: Send the mail", "You cancelled: Which folder?". Read only from what the run records (core/loop.ts): a
+ * question answered is `ok` with the answer in its summary, one cancelled is `denied`; a request allowed goes on (`running`,
+ * then `ok`), one denied is `denied` with "The person denied it" as its error. Who decided a request is the step's
+ * `resolvedBy`, from the host's record of the request: the person ("You allowed"), an organization admin ("An admin
+ * allowed"); on a step recorded before that or where the host did not say, the decider is not named ("Allowed",
+ * "Request declined"). Nothing for a step still waiting, one that expired or nobody answered, one stopped, a request whose
+ * action failed after it (allowed or not is then not on record), and a step that never asked the person. A card or
+ * routing number in the agent's question, a choice it offered or the step's title is masked (`shownMasked`,
  * `answerMasked`); what the person wrote themselves stays as written, and the step is never changed.
  */
-export function answeredLine(step: Pick<Step, "kind" | "status" | "title" | "request" | "virtual" | "ask" | "summary" | "error">): string | undefined {
+export function answeredLine(step: Pick<Step, "kind" | "status" | "title" | "request" | "resolvedBy" | "virtual" | "ask" | "summary" | "error">): string | undefined {
   if (step.kind !== "tool") return undefined;
   if (step.virtual === "ask" || step.ask) {
     if (step.status === "denied") return `You cancelled: ${shownMasked((step.ask?.prompt ?? step.title).replace(/\s+/g, " ").trim())}`;
@@ -126,9 +133,11 @@ export function answeredLine(step: Pick<Step, "kind" | "status" | "title" | "req
     return `You answered: ${answerMasked(said, step.ask)}`;
   }
   if (!step.request) return undefined;
-  if (step.status === "ok" || step.status === "running") return `You allowed: ${shownMasked(askedFor(step))}`;
-  // The same stored message can follow a local or Portal refusal. It identifies a decline, not its origin.
-  if (step.status === "denied" && /^The person denied it/.test(step.error ?? "")) return `Request declined: ${shownMasked(askedFor(step))}`;
+  const by = step.resolvedBy ?? "unknown";
+  if (step.status === "ok" || step.status === "running") return `${DECIDER_ALLOWED[by]}: ${shownMasked(askedFor(step))}`;
+  // Only a decider's "no" (core/loop.ts words it "The person denied it", whoever said it): an expiry, or the host refusing
+  // the call after it was allowed, is nobody's answer.
+  if (step.status === "denied" && /^The person denied it/.test(step.error ?? "")) return `${DECIDER_DECLINED[by]}: ${shownMasked(askedFor(step))}`;
   return undefined;
 }
 

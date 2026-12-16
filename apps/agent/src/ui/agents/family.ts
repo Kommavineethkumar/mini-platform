@@ -154,8 +154,17 @@ function lastAction(run: Run | undefined): string | undefined {
   return step ? (step.summary ? `${step.title}: ${step.summary}` : step.title) : undefined;
 }
 
+/**
+ * Why a piece failed, as the line under its state: the engine's report of a failed child leads with "Failed: " (for the
+ * parent model), which the state word beside it already says, so it is left out and the reason starts the sentence.
+ */
+export function failReason(text: string | undefined): string {
+  const t = (text ?? "").replace(/^\s*Failed:\s*/i, "");
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : "";
+}
+
 function previewOf(state: StartedState, o: { live?: string | undefined; report?: string | undefined; error?: string | undefined; own?: Run | undefined }): string | undefined {
-  if (state === "failed") return oneLine(o.error ?? o.own?.error ?? o.report);
+  if (state === "failed") return failReason(oneLine(o.error ?? o.own?.error ?? o.report)) || undefined;
   if (open(state)) return oneLine(o.live ?? lastAction(o.own));
   return oneLine(o.report ?? reportOf(o.own));
 }

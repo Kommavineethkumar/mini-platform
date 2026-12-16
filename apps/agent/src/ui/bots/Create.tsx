@@ -18,7 +18,7 @@ import { BotFirstWordsFields, BotWhoFields } from "./IdentityFields";
 import { ScopePicker } from "./ScopePicker";
 import { BotWelcome } from "./Thread";
 import { BotNameTaken, createBotFromDraft, errText } from "./actions";
-import { BLANK_TEMPLATE, type BotDraft, DRAFT_BOT_ID, type DraftField, type DraftPatch, draftBot, draftProblem, editDraft, fillDraft, newDraft, pickTemplate, templateChoices, templateSeed } from "./draft";
+import { BLANK_TEMPLATE, type BotDraft, DRAFT_BOT_ID, type DraftField, type DraftPatch, draftBot, draftProblem, editDraft, fillDraft, newDraft, pickTemplate, takenHues, templateChoices, templateSeed } from "./draft";
 import { PERSONAS, TRIAGE_HINT, botModelOptions } from "./options";
 
 type Step = "start" | "identity" | "behaviour" | "first";
@@ -46,7 +46,9 @@ interface DraftNote { filled: string[]; left: string[]; kept: DraftField[]; valu
  * in the form (what was typed stays); `onTemplate` hears which one the draft is on.
  */
 export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: { c: Controller; s: UiState; template?: string | undefined; onTemplate?: ((id: string) => void) | undefined; onCreated: (id: string) => void; onCancel: () => void }) {
-  const [d, setD] = useState<BotDraft>(() => (template ? pickTemplate(newDraft(newBotSeed()), template) : newDraft(newBotSeed())));
+  // The hues the bots that exist wear: a new bot's face (its own, a template's, a shuffle) is kept apart from them.
+  const hues = takenHues(s.convs.filter((x) => x.bot));
+  const [d, setD] = useState<BotDraft>(() => (template ? pickTemplate(newDraft(newBotSeed(), hues), template, hues) : newDraft(newBotSeed(), hues)));
   const [step, setStep] = useState<Step>("start");
   // Another step picked: its fields settle into place (the step body stays, so the Tabs and preview do not move).
   const stepBody = useRef<HTMLDivElement>(null);
@@ -74,8 +76,8 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
   const id = useFieldId("bot-create");
   useEffect(() => () => { alive.current = false; call.current?.abort(); }, []);
 
-  const edit = (patch: DraftPatch) => { setD((x) => editDraft(x, patch)); setError(""); };
-  const pick = (tid: string) => { setD((x) => pickTemplate(x, tid)); setError(""); };
+  const edit = (patch: DraftPatch) => { setD((x) => editDraft(x, patch, hues)); setError(""); };
+  const pick = (tid: string) => { setD((x) => pickTemplate(x, tid, hues)); setError(""); };
   useEffect(() => { if (template && template !== latest.current.template) pick(template); }, [template]);
   useEffect(() => { onTemplate?.(d.template); }, [d.template]);
   const at = STEPS.findIndex((x) => x.value === step);
@@ -216,7 +218,7 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
                       <span class="bot-create-template-text">
                         <b>{t.title}</b>
                         <span>{t.tagline}</span>
-                        {t.brings && <span class="bot-create-brings">Comes with {t.brings}</span>}
+                        {t.brings && <span class="bot-create-brings" title={t.bringsDetail}>{t.brings}</span>}
                       </span>
                     </button>
                   ))}

@@ -1,5 +1,5 @@
 /**
- * AGT-18: the card in the thread before a reviewed run starts, "This run will receive 7 items · about 12.4k tokens",
+ * AGT-18: the card in the thread before a reviewed run starts, "This run will receive 7 items · about 12k tokens",
  * with a way down to the review. Built only from the open review; it reads, fetches and sends nothing.
  */
 import { Button, Pill, reducedMotion } from "@mini/kit";

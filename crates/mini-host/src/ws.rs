@@ -299,6 +299,7 @@ fn frame_ack_ctl(t: &str) -> Option<(&str, u64, Option<u64>)> {
 
 /// Single-pass zero-allocation parser for single-wheel `frame.input` WS messages emitted by `EventsSocket.sendFrameInput`.
 /// Returns `(id, view_instance, x, y, deltaX, deltaY, modifiers)`.
+#[allow(clippy::type_complexity)] // one-off tuple of parsed fields, documented above
 fn frame_wheel_fast_ctl(t: &str) -> Option<(&str, Option<&str>, f64, f64, f64, f64, u64)> {
     let mut cur = t.strip_prefix(r#"{"type":"frame.input","id":""#)?;
     let id = take_quoted(&mut cur)?;
@@ -392,6 +393,7 @@ struct FrameBoundsMsg<'a> {
     view_instance: Option<&'a str>,
 }
 
+#[allow(clippy::type_complexity)] // one-off tuple of parsed fields
 fn frame_bounds_ctl(t: &str) -> Option<(&str, (u32, u32), Option<f64>, Option<&str>)> {
     // Single-pass zero-allocation parser for SDK format: {"type":"frame.bounds","id":"...","w":W,"h":H,"scale":S,"viewInstance":"..."}
     if let Some(mut cur) = t.strip_prefix(r#"{"type":"frame.bounds","id":""#) {

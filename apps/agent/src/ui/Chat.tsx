@@ -227,8 +227,7 @@ function useCompactBar(el: { current: HTMLElement | null }): boolean {
 /** One entry of the header's More menu, under the name its button had. `extra`: kept behind the menu's own "More…" row. */
 export interface BarItem { icon: string; label: string; onPick: () => void; on?: boolean; disabled?: boolean; sep?: boolean; extra?: boolean }
 
-const MORE_WIDTH = 240;
-
+const MORE_WIDTH = 260;
 /**
  * The header's More button, at every width: the daily pages and tools as a menu (the kit's Popover), each under its own
  * name, and the rarer ones behind a "More…" row that shows them in place. `attention`: a quiet dot on the button, and its
@@ -1024,10 +1023,10 @@ export function Chat({ c }: { c: Controller }) {
                 {s.foreignStop === foreign.runId ? "Stopping…" : "Stop"}
               </Button>
             ))}
-          {v2 && <IconButton icon="search" label="Command palette" haspopup="dialog" expanded={!!s.paletteOpen} color={onArt} onClick={() => c.togglePalette()} />}
+          {v2 && <IconButton icon="search" label="Command palette" shortcut="Mod+K" haspopup="dialog" expanded={!!s.paletteOpen} color={onArt} onClick={() => c.togglePalette()} />}
           {v2 && <IconButton icon="info" label="Inspector" active={!!s.inspectorOpen} pressed={!!s.inspectorOpen} color={onArt} onClick={() => c.toggleInspector()} />}
           <HeaderMore items={moreItems} color={onArt} attention={moreAttention} />
-          {!hero && <IconButton icon="edit" label="New chat" onClick={() => { c.newChat(); setPage("chat"); }} />}
+          {!hero && <IconButton icon="edit" label="New chat" shortcut="Mod+Shift+O" color={onArt} onClick={() => { c.newChat(); setPage("chat"); }} />}
         </header>
         {page === "tasks" ? <LazyTasks c={c} onOpenChat={() => setPage("chat")} /> : page === "playbooks" ? <LazyPlaybooksPage c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <LazyMailView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} /> : page === "work" ? <LazyWorkView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} />
           : page === "bots" ? <BotsHome c={c} s={s} onOpen={(id) => { setPage("chat"); if (id !== convId) void c.open(id).catch(fail); }} onNew={(template) => setStudio({ make: template })} />

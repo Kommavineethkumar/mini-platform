@@ -3520,7 +3520,7 @@ export class Controller {
     // task."). The message is not sent and stays in the composer; a bot's chat keeps its journal's own path.
     const foreign = this.foreignRun();
     if (foreign) {
-      this.set({ error: foreignRunWords(foreign.ownerView).refused });
+      this.set({ error: foreignRunWords(foreign.ownerView, this.ownerView).refused });
       return false;
     }
     if (!this.state.modelsLoaded) {

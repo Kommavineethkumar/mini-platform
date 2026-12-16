@@ -176,12 +176,12 @@ pub fn quarantine_clear_args(dir: &Path) -> Vec<std::ffi::OsString> {
 pub fn has_quarantine(path: &Path) -> bool {
     #[cfg(target_os = "macos")]
     {
-        return std::process::Command::new("/usr/bin/xattr")
+        std::process::Command::new("/usr/bin/xattr")
             .args(quarantine_probe_args(path))
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .status()
-            .is_ok_and(|s| s.success());
+            .is_ok_and(|s| s.success())
     }
     #[cfg(not(target_os = "macos"))]
     {

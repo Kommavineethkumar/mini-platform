@@ -8,6 +8,7 @@ import type { ConversationSummary, Run } from "../core/types";
 import { AgentsStrip } from "./agents/AgentsStrip";
 import { agentGoing, flatFamily, runFamily } from "./agents/family";
 import { BotFace } from "./BotFace";
+import { botRowsInRosterOrder } from "./bots/roster";
 import { childRequest } from "./childRequests";
 import { CommandPalette } from "./CommandPalette";
 import { CustomsCarryingLine } from "./CustomsCarrying";
@@ -27,14 +28,14 @@ import { relayPlaneDrag } from "./planeDrag";
 const PANEL_MORE_WIDTH = 220;
 const recent = (a: ConversationSummary, b: ConversationSummary) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt;
 
-/** The header's switcher: the open chat or bot, and a menu of your bots (pinned first) and recent chats. */
+/** The header's switcher: the open chat or bot, and a menu of your bots (in the Bots page's order) and recent chats. */
 export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
   const [open, setOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const cur = s.conv;
   const active = s.convs.filter((x) => !x.archived);
-  const bots = active.filter((x) => x.bot).sort(recent).slice(0, 6);
+  const bots = botRowsInRosterOrder(s, active).slice(0, 6);
   const chats = active.filter((x) => !x.bot).sort(recent).slice(0, 8);
   const listRead = s.convs.length === 0 ? s.chatListRead : undefined;
   const imode = s.interactionMode ?? "act";
@@ -137,19 +138,20 @@ export function Panel({ c }: { c: Controller }) {
   const title = s.conv?.title || "Agent";
   // As the side column the shell draws no header of its own: this row is the panel's only one and carries its More and Close.
   const [merged, setMerged] = useState(false);
-  // The shell says when this panel sits clear on the plane (the rightmost column, design brief D5); the document then drops its ground.
+  // The shell says when this panel is the side column (the rightmost one): it then draws the header strip itself, in the colour of
+  // every other pane's, and this document leaves that strip unpainted (agent.css `data-merged`) so its row sits on it.
   useEffect(() => {
     const root = document.documentElement;
     const onMessage = (e: MessageEvent) => {
-      const d = e.data as { type?: unknown; on?: unknown; merged?: unknown } | null;
+      const d = e.data as { type?: unknown; merged?: unknown } | null;
       if (e.source !== window.parent || d?.type !== "mini:plane") return;
-      if (d.on === true) root.dataset.plane = ""; else delete root.dataset.plane;
+      if (d.merged === true) root.dataset.merged = ""; else delete root.dataset.merged;
       setMerged(d.merged === true);
     };
     window.addEventListener("message", onMessage);
     // Say the listener is attached: the shell may have spoken before this mounted, and answers with the current state.
     if (window.parent !== window) window.parent.postMessage({ type: "mini:plane-ready" }, "*");
-    return () => { window.removeEventListener("message", onMessage); delete root.dataset.plane; };
+    return () => { window.removeEventListener("message", onMessage); delete root.dataset.merged; };
   }, []);
   // The header's More menu: Memory, the run's inspector and (merged) the pane's View options. `more` holds the More
   // button's rect, in this document's coordinates.

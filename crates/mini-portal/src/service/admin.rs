@@ -403,6 +403,7 @@ pub fn publish_policy(tx: &mut dyn Tx, user: &User, org_key: &str, area: &str) -
 
 // ---------------------------------------------------------------- audit
 
+#[allow(clippy::too_many_arguments)]
 pub fn query_audit(
     tx: &mut dyn Tx,
     user: &User,
@@ -443,10 +444,27 @@ pub fn query_audit(
     Ok(json!({"audit": out}))
 }
 
-pub fn audit_csv_rows(tx: &mut dyn Tx, user: &User, org_key: &str, actor: Option<String>, action: Option<String>, target: Option<String>, since: Option<i64>, limit: Option<i64>) -> MiniResult<Vec<String>> {
-    let org=find_org(tx,org_key)?;
-    perm::require(tx,user,Perm::ReadAudit,&Target::Org(org.id.clone()))?;
-    let rows=tx.audit(&AuditQuery {org_id:Some(org.id),actor:actor.filter(|v|!v.is_empty()),action:action.filter(|v|!v.is_empty()),target:target.filter(|v|!v.is_empty()),since,limit:limit.unwrap_or(1000).clamp(1,10_000)})?;
+#[allow(clippy::too_many_arguments)]
+pub fn audit_csv_rows(
+    tx: &mut dyn Tx,
+    user: &User,
+    org_key: &str,
+    actor: Option<String>,
+    action: Option<String>,
+    target: Option<String>,
+    since: Option<i64>,
+    limit: Option<i64>,
+) -> MiniResult<Vec<String>> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ReadAudit, &Target::Org(org.id.clone()))?;
+    let rows = tx.audit(&AuditQuery {
+        org_id: Some(org.id),
+        actor: actor.filter(|v| !v.is_empty()),
+        action: action.filter(|v| !v.is_empty()),
+        target: target.filter(|v| !v.is_empty()),
+        since,
+        limit: limit.unwrap_or(1000).clamp(1, 10_000),
+    })?;
     fn cell(value: &str) -> String {
         let safe=if value.chars().next().is_some_and(|c| matches!(c,'='|'+'|'-'|'@')) { format!("'{value}") } else { value.to_owned() };
         format!("\"{}\"", safe.replace('"', "\"\""))
@@ -787,7 +805,17 @@ pub fn admin_stats(tx: &mut dyn Tx, user: &User) -> MiniResult<Value> {
 pub use crate::health::{HealthBoard, Signal, BACKUP_MAX_AGE_MS, HEALTH_FRESH_MS};
 use crate::health::Seen;
 
-fn component(id: &str, label: &str, workflow: &str, status: &str, observed_at: Option<i64>, now: i64, detail: &str, next: &str) -> Value {
+#[allow(clippy::too_many_arguments)]
+fn component(
+    id: &str,
+    label: &str,
+    workflow: &str,
+    status: &str,
+    observed_at: Option<i64>,
+    now: i64,
+    detail: &str,
+    next: &str,
+) -> Value {
     json!({
         "id": id,
         "label": label,

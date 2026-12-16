@@ -13,6 +13,8 @@ import { Inspector } from "../src/ui/Inspector";
 import { Panel } from "../src/ui/Panel";
 import { Queue, chatMarkdown, mentionItems } from "../src/ui/parts";
 import { Tasks } from "../src/ui/Tasks";
+// The header keeps Inspector under More (SIMPLE_FIRST's toolbar budget), a row under the same name.
+import { headerAction } from "./headerMore";
 
 function stub() {
   const data = new Map<string, unknown>();
@@ -684,7 +686,7 @@ describe("6 · Inspector", () => {
     await seed(r.c, full(), [run("r1", { steps: [diffStep], segments: [{ type: "step", stepId: "st1" }, { type: "text", text: "Edited." }], model: "fake", files: [{ action: "notes.create.v1", app: "dev.mini.notes", title: "Summary note", existed: false, at: 1 }] })]);
     vi.spyOn(r.c, "contextMeter").mockReturnValue({ used: 1000, window: 10000, ratio: 0.1, estimated: false, near: false, breakdown: { system: 100, tools: 200, memory: 50, pinned: 50, history: 500, toolResults: 100 } });
     await show(r.c);
-    await click(byLabel("Inspector", root.querySelector(".ag-head")!));
+    await click(await headerAction("Inspector"));
     return r;
   };
   const pane = () => root.querySelector<HTMLElement>("aside.ag-inspector")!;
@@ -740,7 +742,7 @@ describe("6 · Inspector", () => {
     assert(close && stale, "Missing inspector close or restore button");
     await act(() => { close.click(); stale.click(); });
     expect(restore).not.toHaveBeenCalled();
-    await click(root.querySelector('.ag-head [aria-label="Inspector"]'));
+    await click(await headerAction("Inspector"));
     await click(byLabel("Restore files of checkpoint Before the edit", pane()));
     expect(restore).toHaveBeenCalledExactlyOnceWith("cp_1");
   });

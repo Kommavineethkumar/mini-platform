@@ -152,7 +152,7 @@ pub fn clean_body(body: &Value) -> MiniResult<String> {
         if !seen.insert(id.to_string()) {
             return Err(bad(format!("{id} is listed twice.")));
         }
-        if !a.get("required").map_or(true, Value::is_boolean) {
+        if !a.get("required").is_none_or(Value::is_boolean) {
             return Err(bad("required must be true or false."));
         }
     }

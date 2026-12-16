@@ -118,7 +118,7 @@ fn scrub_pairs(s: &str) -> Option<String> {
     let mut i = 0;
     let mut changed = false;
     'outer: while i < s.len() {
-        let before_ok = s[..i].chars().next_back().map_or(true, |c| !is_word_char(c));
+        let before_ok = s[..i].chars().next_back().is_none_or(|c| !is_word_char(c));
         if before_ok {
             for (key, to_eol, ws_sep) in KEYS {
                 if !lower[i..].starts_with(key) {

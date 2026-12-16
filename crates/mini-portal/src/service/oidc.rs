@@ -20,7 +20,7 @@ fn sso_view(org_slug: &str, row: Option<&SsoRow>, public_url: Option<&str>) -> V
             "clientSecretSet": row.is_some_and(|r| !r.client_secret.is_empty()),
             "scopes": row.map_or("openid profile email", |r| r.scopes.as_str()),
             "defaultRole": row.map_or("member", |r| r.default_role.as_str()),
-            "jitProvisioning": row.map_or(true, |r| r.allow_jit),
+            "jitProvisioning": row.is_none_or(|r| r.allow_jit),
             "updatedAt": row.map(|r| r.updated_at),
             "redirectUri": redirect_uri,
         }
@@ -74,7 +74,7 @@ pub fn put_sso(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value, public_
         .get("jitProvisioning")
         .or_else(|| body.get("allowJit"))
         .and_then(Value::as_bool)
-        .unwrap_or_else(|| prev.as_ref().map_or(true, |p| p.allow_jit));
+        .unwrap_or_else(|| prev.as_ref().is_none_or(|p| p.allow_jit));
 
     for (val, label) in [(&issuer, "SSO issuer"), (&auth_ep, "authorizationEndpoint"), (&token_ep, "tokenEndpoint")] {
         if enabled || !val.is_empty() {

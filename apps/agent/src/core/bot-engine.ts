@@ -619,6 +619,16 @@ export const MAX_COUNTED_RUN_IDS = 50;
 const freshHealth = (): BotHealth => ({ consecutiveFailures: 0, totalRuns: 0, successRuns: 0, failedRuns: 0 });
 
 /**
+ * When something last happened in a bot's chat: its last run, or the last thing in its chat, whichever is later.
+ * Editing its settings is not activity, so the record's own "updated" time is not used. Absent when nothing has happened.
+ */
+export function botLastActiveAt(conv: Pick<Conversation, "items" | "botHealth">): number | undefined {
+  const items = conv.items ?? [];
+  const at = Math.max(conv.botHealth?.lastRunAt ?? 0, items[items.length - 1]?.at ?? 0);
+  return at > 0 ? at : undefined;
+}
+
+/**
  * Count a finished run in the bot's health and open the circuit once failures in a row reach the bot's threshold
  * (`botCircuitThreshold`, default 3). A run that ended well closes the streak; a stopped one counts as neither.
  * Idempotent per run: a run already in `countedRunIds` leaves the health as it is. Sets `conv.botHealth` and returns it.

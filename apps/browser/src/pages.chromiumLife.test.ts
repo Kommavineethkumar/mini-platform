@@ -172,6 +172,91 @@ describe("remount", () => {
     expect(wv.navigate).not.toHaveBeenCalled();
     expect(wv.reload).not.toHaveBeenCalled();
   });
+
+  it("binds its own built-in Chromium page again without asking to adopt it, which that engine refuses", async () => {
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBeTruthy());
+    const id = P.pages.value.a!.wvId!;
+    const owners = [...store.entries()].find(([, v]) => v && typeof v === "object" && (v as any).a?.wvId === id);
+    expect(owners).toBeTruthy();
+    // This view's document started again (same view id); the host still has its page.
+    for (const t of stop) t(); stop = [];
+    await P.closePage("a").catch(() => {});
+    store.set(owners![0], { a: { ...(owners![1] as any).a, instance: "i1", at: Date.now() - 60_000 } });
+    wv.list.mockImplementation(async () => ({ webviews: [{ id, nativeCef: true, engine: "cef", loading: false }] }));
+    wv.adopt.mockImplementation(async () => { throw new Error("This page's engine does not support adopt yet."); });
+    wv.create.mockClear(); wv.navigate.mockClear(); wv.reload.mockClear(); wv.adopt.mockClear();
+    P.pages.value = {};
+    stop = P.startPageEffects();
+    await P.ensurePage(tab("a"));
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe(id));
+    expect(wv.adopt).not.toHaveBeenCalled();
+    expect(wv.create).not.toHaveBeenCalled();
+    expect(wv.navigate).not.toHaveBeenCalled();
+    expect(wv.reload).not.toHaveBeenCalled();
+  });
+});
+
+describe("a page hidden behind a cover when its window goes off screen", () => {
+  it("is told to the host as occluded, once, so the governor keeps it awake", async () => {
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalled());
+    const id = P.pages.value.a!.wvId!;
+    P.cover.value = true;
+    await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith(id));
+    wv.hide.mockClear();
+    P.visible.value = false;
+    await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith(id, { reason: "occluded" }));
+    P.scheduleSync();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(wv.hide).toHaveBeenCalledTimes(1);
+    expect(wv.create).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a lease left by a view that is gone", () => {
+  const leave = async (wvId: string) => {
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBeTruthy());
+    const owners = [...store.entries()].find(([, v]) => v && typeof v === "object" && (v as any).a?.wvId)!;
+    for (const t of stop) t(); stop = [];
+    await P.closePage("a").catch(() => {});
+    // Mini was closed and opened again at once: the lease of the view it had is still fresh, under another view id.
+    store.set(owners[0], { a: { instance: "before", at: Date.now(), wvId, engine: "cef", adapter: "native" } });
+    wv.create.mockClear();
+    P.pages.value = {};
+    stop = P.startPageEffects();
+  };
+
+  it("does not hold the tab when its page no longer exists: the page opens at once", async () => {
+    await leave("cef_gone");
+    await P.ensurePage(tab("a"));
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBeTruthy());
+    expect(P.pages.value.a?.elsewhere).toBeFalsy();
+    expect(wv.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes a built-in Chromium page left by a view that is gone before making its own", async () => {
+    await leave("cef_left");
+    // The old lease ran out; the host still has the page, which cannot be moved to this view.
+    const key = [...store.keys()].find((k) => (store.get(k) as any)?.a?.wvId === "cef_left")!;
+    store.set(key, { a: { ...(store.get(key) as any).a, at: Date.now() - 60_000 } });
+    wv.list.mockImplementation(async () => ({ webviews: [{ id: "cef_left", nativeCef: true }] }));
+    wv.adopt.mockImplementation(async () => { throw new Error("This page's engine does not support adopt yet."); });
+    wv.close.mockClear();
+    await P.ensurePage(tab("a"));
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBeTruthy());
+    expect(wv.close).toHaveBeenCalledWith("cef_left");
+    expect(P.pages.value.a?.wvId).not.toBe("cef_left");
+  });
+
+  it("still holds the tab while the host has its page: another view really shows it", async () => {
+    await leave("cef_live");
+    wv.list.mockImplementation(async () => ({ webviews: [{ id: "cef_live", nativeCef: true }] }));
+    await P.ensurePage(tab("a"));
+    expect(P.pages.value.a?.elsewhere).toBe(true);
+    expect(wv.create).not.toHaveBeenCalled();
+  });
 });
 
 describe("bounds", () => {

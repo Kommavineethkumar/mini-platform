@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ICONS } from "@mini/kit";
 import type { ActionInfo, Step } from "../src/core/types";
 import { ExploreBatch, QuietLiveSteps, StepRow } from "../src/ui/parts";
-import { appIconSrc, appOfAction, batchGlyph, STEP_GLYPHS, StepLead, stepGlyph, stepMark } from "../src/ui/stepIcons";
+import { appIconSrc, appOfAction, batchGlyph, glyphOverApp, STEP_GLYPHS, StepLead, stepAppId, stepGlyph, stepMark } from "../src/ui/stepIcons";
 
 const step = (o: Partial<Step> = {}): Step => ({ id: "s1", kind: "tool", action: "notes.read.v1", title: "Read a note", status: "ok", startedAt: 1, ...o });
 
@@ -94,6 +94,68 @@ describe("the app a step belongs to", () => {
   it("draws its icon from Mini's own host, never from a third party", () => {
     expect(appIconSrc("http://127.0.0.1:4000/", "dev.mini.notes")).toBe("http://127.0.0.1:4000/api/v1/apps/dev.mini.notes/icon");
   });
+});
+
+describe("which leads a step's row, its app's icon or its glyph", () => {
+  const actions = [
+    { id: "files.read.v1", appId: "dev.mini.files", appName: "Files" },
+    { id: "notes.create.v1", appId: "dev.mini.notes", appName: "Notes" },
+    { id: "mail.send.v1", appId: "dev.mini.mail", appName: "Mail" },
+    { id: "pay.charge.v1", appId: "dev.mini.pay", appName: "Pay" },
+  ] as ActionInfo[];
+  // [what the step does, the step, what leads: the app's id, or the glyph]
+  const table: [string, Partial<Step>, string][] = [
+    ["a read", { action: "files.read.v1" }, "dev.mini.files"],
+    ["a note made", { action: "notes.create.v1" }, "dev.mini.notes"],
+    ["an update", { action: "notes.update.v1", risk: "write_local" }, "dev.mini.notes"],
+    ["a delete", { action: "files.delete.v1", title: "Delete old.log" }, "trash"],
+    ["a remove", { action: "notes.remove.v1" }, "trash"],
+    ["a delete classed as destructive", { action: "files.delete.v1", risk: "destructive" }, "trash"],
+    ["a write classed as destructive", { action: "files.write.v1", risk: "destructive" }, "edit"],
+    ["a mail sent", { action: "mail.send.v1" }, "send"],
+    ["a note published", { action: "notes.publish.v1" }, "send"],
+    ["a payment classed as send and publish", { action: "pay.charge.v1", risk: "send_publish" }, "send"],
+    ["a reply sent through mail", { action: "mail.reply.v1", risk: "send_publish" }, "send"],
+  ];
+  it.each(table)("%s", (_, o, lead) => {
+    const st = step(o);
+    const app = stepAppId(st, actions);
+    expect(app ?? stepGlyph(st)).toBe(lead);
+    expect(glyphOverApp(st)).toBe(app === undefined);
+  });
+
+  it("is always the glyph for a step that is not an app's tool call", () => {
+    expect(stepAppId(step({ action: "notes.create.v1", virtual: "plan" }), actions)).toBeUndefined();
+    expect(stepAppId(step({ kind: "model", action: "notes.create.v1" }), actions)).toBeUndefined();
+  });
+
+  it("draws the bin, not the Files icon, on a delete, and the Files icon on a read", async () => {
+    // Every app icon loads at once, so a row that may show one does.
+    const RealImage = globalThis.Image;
+    class LoadingImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_v: string) { queueMicrotask(() => this.onload?.()); }
+    }
+    globalThis.Image = LoadingImage as never;
+    try {
+      const c = { state: { actions }, init: { hostUrl: "http://127.0.0.1:1" } } as never;
+      const lead = async (o: Partial<Step>) => {
+        await act(async () => { render(<StepRow step={step(o)} c={c} />, root); await Promise.resolve(); });
+        await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+        return root.querySelector("button.step .sicon") as HTMLElement;
+      };
+      const read = await lead({ id: "r", action: "files.read.v1", title: "Read old.log" });
+      expect(read.querySelector("img")?.getAttribute("src")).toBe("http://127.0.0.1:1/api/v1/apps/dev.mini.files/icon");
+      render(null, root);
+      const del = await lead({ id: "d", action: "files.delete.v1", title: "Delete old.log" });
+      expect(del.getAttribute("data-glyph")).toBe("trash");
+      expect(del.querySelector("img")).toBeNull();
+    } finally {
+      globalThis.Image = RealImage;
+    }
+  });
+
   it("keeps the glyph until the app's icon has loaded", async () => {
     await act(() => render(<StepLead glyph="create" status="ok" src="http://127.0.0.1:1/api/v1/apps/x/icon" />, root));
     expect(root.querySelector(".sicon img")).toBeNull();

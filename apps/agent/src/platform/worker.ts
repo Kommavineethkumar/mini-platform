@@ -6,7 +6,7 @@ import { reportScopeOf } from "../core/run-health-reports";
 import { runHealthSettingOf } from "../core/run-health-store";
 import { asSkillBody, asSkills, skillContext } from "../core/skills";
 import type { AgentPlatform, CompleteRequest, InvokeExtra, InvokeResponse, Mode, ModelChunk, Run, WaitResult, RunContext } from "../core/types";
-import { answerOf, askAndWait, asActions, asWaitStatus, batchKvReader, islandText, swappedInputOf } from "./common";
+import { answerOf, askAndWait, asActions, asWaitStatus, batchKvReader, decidedByOf, islandText, swappedInputOf } from "./common";
 
 /** Host-side wait for a person's decision per invoke (the runtime caps the whole call at the action timeout). */
 const INVOKE_WAIT_MS = 120_000;
@@ -103,7 +103,8 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
         // run by that ended invocation. So `allowed` without a result means the action has not run (`WaitResult.execution`).
         // Stain (labs): a request whose address the person swapped on the card binds its approval to the rewritten input.
         const swapped = swappedInputOf(req);
-        return { status, decision: typeof req?.decision === "string" ? req.decision : undefined, answer: answerOf(req), result, ...(status === "allowed" && !result ? { execution: "not_run" as const } : {}), ...(status === "allowed" && !result && swapped ? { input: swapped } : {}) };
+        const decidedBy = decidedByOf(req, status);
+        return { status, decision: typeof req?.decision === "string" ? req.decision : undefined, answer: answerOf(req), ...(decidedBy ? { decidedBy } : {}), result, ...(status === "allowed" && !result ? { execution: "not_run" as const } : {}), ...(status === "allowed" && !result && swapped ? { input: swapped } : {}) };
       } catch (e) {
         if ((e as { code?: string })?.code !== "not_found") throw e;
         // `not_found` does not say whether this host has no wait op (docs/CHANGE_REQUESTS.md) or no such request: either

@@ -137,6 +137,13 @@ export interface Step {
   status: StepStatus;
   request?: string;
   requestExpiresAt?: number;
+  /**
+   * Who settled the request this step waited on, as the host's request record names its decider (`decidedBy`): the
+   * person (`"user"`, on any of their devices or chats) or an organization admin (`"org:<id>"`). A request the host never
+   * left pending (a rule or grant allowed it) is not waited on, so it has none. Absent on steps recorded before this
+   * field, and when the host's answer did not name a decider: who settled it is then unknown.
+   */
+  resolvedBy?: RequestDecider;
   error?: string;
   startedAt: number;
   endedAt?: number;
@@ -611,6 +618,9 @@ export interface ConversationSummary {
   worktree?: WorktreeInfo;
   botPersona?: BotPersonaPreset;
   botHealth?: BotHealth;
+  /** A bot's: when something last happened in its chat (`botLastActiveAt`), so the chat list orders bots the way the
+   * Bots page does. Rows written before it existed lack it; readers fall back to `botHealth.lastRunAt`. */
+  lastActiveAt?: number;
   /** The bot's chat was started fresh at this time: it has run before, whatever its open chat holds. */
   freshAt?: number;
   botTriggersCount?: number;
@@ -1121,9 +1131,14 @@ export interface KvStore {
   delete?(key: string): Promise<void>;
 }
 
+/** Who decided a request the run waited on (`Step.resolvedBy`). */
+export type RequestDecider = "person" | "admin";
+
 export interface WaitResult {
   status: "allowed" | "denied" | "expired" | "pending";
   decision?: string;
+  /** Who decided it, read from the request record's `decidedBy` (`decidedByOf`); absent when the record does not say. */
+  decidedBy?: RequestDecider;
   /** For a question (H32): what the person said. */
   answer?: { choiceId?: string; text?: string };
   /** The action's result if the host resumed the invocation (preferred). */

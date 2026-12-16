@@ -119,7 +119,7 @@ describe("Bot Studio v2: master-detail shell", () => {
     // A bot that has never run is in the neutral colour, and says so in the words the chat header uses.
     expect([...root.querySelectorAll(".bs-bot .bs-dot")].map((d) => [d.className.trim(), d.getAttribute("aria-label")])).toEqual([["bs-dot", "No runs yet"], ["bs-dot", "No runs yet"]]);
     expect([...root.querySelectorAll(".bs-tpl")].map((b) => b.getAttribute("data-tpl"))).toEqual(ALL_BLUEPRINTS.map((b) => b.id));
-    expect([...root.querySelectorAll(".bs-tpl")].map((b) => b.textContent)).toEqual(["Morning briefing", "Board triage", "Repo and build watcher", "Research digest", "Code reviewer", "PR and test watchdog", "Docs maintainer", "Custom bot"]);
+    expect([...root.querySelectorAll(".bs-tpl")].map((b) => b.textContent)).toEqual(["Morning briefing", "Board triage", "Workspace health check", "Research digest", "Code reviewer", "Build and test watchdog", "Docs maintainer", "Custom bot"]);
     expect(tabs().map((t) => t.textContent)).toEqual(["Profile", "Behaviour", "Automation", "Test", "Activity", "Memory"]);
     expect(tabs()[0]!.getAttribute("aria-selected")).toBe("true");
     expect(panel("overview").hidden).toBe(false);

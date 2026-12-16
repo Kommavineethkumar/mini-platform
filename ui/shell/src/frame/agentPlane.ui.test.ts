@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
-// The Agent panel on the plane (design brief D5): when the pane is eligible, when it must fall back to the solid card, how
-// `--card-right` follows the column, how the agent frame is told (and asked again), and the CSS that draws the clear pane.
+// The Agent panel as the side column: when the pane is eligible, how the merged header is marked and the agent frame told (and
+// asked again), and the CSS that keeps the column a pane like the one beside it (same card, square seam, same header strip).
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PLANE_DRAG, PLANE_MENU, PLANE_MESSAGE, PLANE_READY, type PlaneHead, planeEligible, planeIsSolid, trackPlane } from "./agentPlane";
+import { PLANE_DRAG, PLANE_MENU, PLANE_MESSAGE, PLANE_READY, type PlaneHead, planeEligible, trackPlane } from "./agentPlane";
 
 const head = (over: Partial<PlaneHead> = {}): PlaneHead => ({ onMenu: () => {}, onDrag: () => {}, ...over });
 
@@ -40,110 +40,58 @@ function setup(width = 400) {
   return { pane, iframe, post, host };
 }
 
-function media(on: string[]) {
-  vi.stubGlobal("matchMedia", (q: string) => ({ matches: on.includes(q), addEventListener() {}, removeEventListener() {} }));
-}
-
 beforeEach(() => {
   // happy-dom logs that it will not load an attached iframe; the frame here is a stand-in that is never loaded.
   vi.spyOn(console, "error").mockImplementation(() => {});
-  root.className = "mini-vibrant";
-  delete root.dataset.transparency;
-  delete root.dataset.contrast;
-  root.style.removeProperty("--card-right");
-  media([]);
 });
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.innerHTML = ""; root.className = ""; });
-
-describe("planeIsSolid", () => {
-  it("is clear on a vibrant platform with nothing asked for", () => {
-    expect(planeIsSolid(setup().pane)).toBe(false);
-  });
-  it("is solid where the platform draws no backdrop", () => {
-    root.className = "";
-    expect(planeIsSolid(setup().pane)).toBe(true);
-  });
-  it("is solid under forced colours and increased contrast, from the OS or from the person", () => {
-    media(["(forced-colors: active)"]);
-    expect(planeIsSolid(setup().pane)).toBe(true);
-    media(["(prefers-contrast: more)"]);
-    expect(planeIsSolid(setup().pane)).toBe(true);
-    media([]);
-    root.dataset.contrast = "more";
-    expect(planeIsSolid(setup().pane)).toBe(true);
-  });
-  it("is solid when the person chose reduced transparency, even over the OS", () => {
-    root.dataset.transparency = "reduced";
-    expect(planeIsSolid(setup().pane)).toBe(true);
-  });
-  it("follows the OS reduced-transparency ask unless the person chose full", () => {
-    media(["(prefers-reduced-transparency: reduce)"]);
-    expect(planeIsSolid(setup().pane)).toBe(true);
-    root.dataset.transparency = "full";
-    expect(planeIsSolid(setup().pane)).toBe(false);
-  });
-  it("is solid on a stage that draws no card", () => {
-    const { pane } = setup();
-    pane.style.setProperty("--card-display", "none");
-    vi.spyOn(window, "getComputedStyle").mockReturnValue({ getPropertyValue: () => " none" } as unknown as CSSStyleDeclaration);
-    expect(planeIsSolid(pane)).toBe(true);
-  });
-});
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.innerHTML = ""; });
 
 describe("trackPlane", () => {
-  it("marks the pane and host, sets --card-right to width plus seam, tells the frame, and puts everything back", () => {
+  it("without a merged head, marks nothing and tells the frame it keeps its own header", () => {
     const { pane, host, post } = setup(400);
-    const stop = trackPlane(pane, 12, "f1");
-    expect(pane.hasAttribute("data-plane")).toBe(true);
-    expect(host.hasAttribute("data-plane")).toBe(true);
-    expect(root.style.getPropertyValue("--card-right")).toBe("412px");
-    expect(post).toHaveBeenCalledWith({ type: PLANE_MESSAGE, on: true, merged: false }, "*");
+    const stop = trackPlane(pane, "f1");
+    expect(pane.hasAttribute("data-merged")).toBe(false);
+    expect(host.hasAttribute("data-merged")).toBe(false);
+    expect(post).toHaveBeenCalledWith({ type: PLANE_MESSAGE, merged: false }, "*");
     stop();
+  });
+  it("never takes the column off the page card, whatever the window's material", () => {
+    root.className = "mini-vibrant";
+    const { pane, host } = setup(400);
+    const stop = trackPlane(pane, "f1", head());
     expect(pane.hasAttribute("data-plane")).toBe(false);
     expect(host.hasAttribute("data-plane")).toBe(false);
     expect(root.style.getPropertyValue("--card-right")).toBe("");
-    expect(post).toHaveBeenLastCalledWith({ type: PLANE_MESSAGE, on: false, merged: false }, "*");
-  });
-  it("stays solid (no marks, no variable) when the plane is not translucent", () => {
-    root.className = "";
-    const { pane, post } = setup();
-    const stop = trackPlane(pane, 12, "f1");
-    expect(pane.hasAttribute("data-plane")).toBe(false);
-    expect(root.style.getPropertyValue("--card-right")).toBe("");
-    expect(post).toHaveBeenCalledWith({ type: PLANE_MESSAGE, on: false, merged: false }, "*");
     stop();
+    root.className = "";
   });
   it("answers the frame's ready message with the current state, only from that frame", () => {
     const { pane, iframe, post } = setup();
-    const stop = trackPlane(pane, 12, "f1");
+    const stop = trackPlane(pane, "f1", head());
     post.mockClear();
     window.dispatchEvent(new MessageEvent("message", { data: { type: PLANE_READY }, source: window }));
     expect(post).not.toHaveBeenCalled();
     window.dispatchEvent(new MessageEvent("message", { data: { type: PLANE_READY }, source: iframe.contentWindow as unknown as MessageEventSource }));
-    expect(post).toHaveBeenCalledWith({ type: PLANE_MESSAGE, on: true, merged: false }, "*");
+    expect(post).toHaveBeenCalledWith({ type: PLANE_MESSAGE, merged: true }, "*");
     stop();
   });
-  it("with the merged head, tells the frame it carries the only header, and gives it back on stop", () => {
-    const { pane, post } = setup();
-    const stop = trackPlane(pane, 12, "f1", head());
-    expect(post).toHaveBeenCalledWith({ type: PLANE_MESSAGE, on: true, merged: true }, "*");
+  it("with the merged head, marks the pane and host, tells the frame it carries the header's controls, and gives them back on stop", () => {
+    const { pane, host, post } = setup();
+    const stop = trackPlane(pane, "f1", head());
+    expect(pane.hasAttribute("data-merged")).toBe(true);
+    expect(host.hasAttribute("data-merged")).toBe(true);
+    expect(post).toHaveBeenCalledWith({ type: PLANE_MESSAGE, merged: true }, "*");
     stop();
+    expect(pane.hasAttribute("data-merged")).toBe(false);
+    expect(host.hasAttribute("data-merged")).toBe(false);
     expect(post).toHaveBeenCalledTimes(2);
-    expect(post).toHaveBeenLastCalledWith({ type: PLANE_MESSAGE, on: false, merged: false }, "*");
-  });
-  it("gives the header back on stop even when the plane was solid", () => {
-    root.className = "";
-    const { pane, post } = setup();
-    const stop = trackPlane(pane, 12, "f1", head());
-    expect(post).toHaveBeenLastCalledWith({ type: PLANE_MESSAGE, on: false, merged: true }, "*");
-    stop();
-    expect(post).toHaveBeenLastCalledWith({ type: PLANE_MESSAGE, on: false, merged: false }, "*");
+    expect(post).toHaveBeenLastCalledWith({ type: PLANE_MESSAGE, merged: false }, "*");
   });
   it("opens View options at the frame's More button, in shell coordinates, only from that frame", () => {
     const { pane, iframe } = setup();
     vi.spyOn(iframe, "getBoundingClientRect").mockReturnValue({ left: 900, top: 50 } as DOMRect);
     const onMenu = vi.fn();
-    const stop = trackPlane(pane, 12, "f1", head({ onMenu }));
+    const stop = trackPlane(pane, "f1", head({ onMenu }));
     window.dispatchEvent(new MessageEvent("message", { data: { type: PLANE_MENU, x: 300, y: 30 }, source: window }));
     window.dispatchEvent(new MessageEvent("message", { data: { type: PLANE_MENU, x: "300", y: 30 }, source: iframe.contentWindow as unknown as MessageEventSource }));
     expect(onMenu).not.toHaveBeenCalled();
@@ -155,7 +103,7 @@ describe("trackPlane", () => {
     const { pane, iframe } = setup();
     const rect = vi.spyOn(iframe, "getBoundingClientRect").mockReturnValue({ left: 900, top: 50 } as DOMRect);
     const onDrag = vi.fn();
-    const stop = trackPlane(pane, 12, "f1", head({ onDrag }));
+    const stop = trackPlane(pane, "f1", head({ onDrag }));
     const from = iframe.contentWindow as unknown as MessageEventSource;
     const send = (data: object, source: MessageEventSource = from) => window.dispatchEvent(new MessageEvent("message", { data: { type: PLANE_DRAG, ...data }, source }));
     send({ phase: "move", sx: 10, sy: 10 });
@@ -180,11 +128,11 @@ describe("trackPlane", () => {
     const { pane, iframe } = setup();
     vi.spyOn(iframe, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0 } as DOMRect);
     const from = iframe.contentWindow as unknown as MessageEventSource;
-    const plain = trackPlane(pane, 12, "f1");
+    const plain = trackPlane(pane, "f1");
     window.dispatchEvent(new MessageEvent("message", { data: { type: PLANE_DRAG, phase: "start", x: 1, y: 1, sx: 1, sy: 1 }, source: from }));
     plain();
     const onDrag = vi.fn();
-    const stop = trackPlane(pane, 12, "f1", head({ onDrag }));
+    const stop = trackPlane(pane, "f1", head({ onDrag }));
     window.dispatchEvent(new MessageEvent("message", { data: { type: PLANE_DRAG, phase: "start", x: 5, y: 6, sx: 100, sy: 100 }, source: from }));
     stop();
     expect(onDrag).toHaveBeenLastCalledWith("cancel", 5, 6);
@@ -192,24 +140,22 @@ describe("trackPlane", () => {
   });
   it("posts with any origin: the sandboxed frame's document has an opaque one, whatever its address", () => {
     const { pane, post } = setup();
-    const stop = trackPlane(pane, 12, "f1");
+    const stop = trackPlane(pane, "f1");
     expect(post.mock.calls.every(([, origin]) => origin === "*")).toBe(true);
     stop();
   });
 });
 
-describe("the plane's CSS", () => {
+describe("the side column's CSS", () => {
   const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles.css"), "utf8");
-  it("gives the plane pane the page colour and rounded corner of the view beside it, with the body and frame host clear", () => {
-    expect(css).toMatch(/\.pane\[data-plane\] \{ background: var\(--ground\); box-shadow: none; border-radius: var\(--pane-r\); \}/);
-    expect(css).toMatch(/\.fl-host\[data-plane\], \.fl-host\[data-plane\] > iframe \{ background: transparent; \}/);
-    expect(css).toMatch(/\.pane\[data-plane\] > \.pbody \{ background: transparent; \}/);
+  it("draws the shell's header strip under the merged frame, with the body and frame host clear over it", () => {
+    expect(css).toMatch(/\.pane > \.phead\.phead-under \{ position: absolute; left: 0; right: 0; top: 0;[^}]*height: max\(36px, var\(--hit\)\);/);
+    expect(css).toMatch(/\.pane\[data-merged\] > \.pbody \{ background: transparent; \}/);
+    expect(css).toMatch(/\.fl-host\[data-merged\], \.fl-host\[data-merged\] > iframe \{ background: transparent; \}/);
+    expect(css).toMatch(/\.fl-host\[data-merged\] > iframe \{ color-scheme: inherit; \}/);
   });
-  it("keeps the card's rounded corner on the neighbour and quiets the grip, only while the pane is clear", () => {
-    expect(css).toMatch(/\.panes:has\(> \.pane\[data-plane\]\) > \.pane\[data-plane-edge\] \{[^}]*border-top-right-radius: var\(--pane-r\)/);
-    expect(css).toMatch(/\.panes:has\(> \.pane\[data-plane\]\) > \.grip\.v\[data-plane-grip\]:not\(:hover, :focus-visible, \.on\)::before \{ background: transparent; \}/);
-  });
-  it("makes the agent iframe transparent only on the plane", () => {
-    expect(css).toMatch(/\.fl-host\[data-plane\] > iframe \{ background: transparent;/);
+  it("no longer rounds the neighbour's corner at the seam, stops the card short or hides the grip", () => {
+    expect(css).not.toMatch(/data-plane/);
+    expect(css).not.toMatch(/--card-right/);
   });
 });

@@ -286,9 +286,15 @@ pub fn activity_event(args: &Value) -> MiniResult<(Value, Vec<String>)> {
     let id = activity_id(args)?;
     let payload = match op {
         "start" => {
-            let kind = activity_choice(obj.get("kind").unwrap_or(&Value::Null), "kind", ACTIVITY_KINDS)?;
-            if obj.get("title").map_or(true, Value::is_null) {
-                return Err(MiniError::invalid("`title` is required to start an activity"));
+            let kind = activity_choice(
+                obj.get("kind").unwrap_or(&Value::Null),
+                "kind",
+                ACTIVITY_KINDS,
+            )?;
+            if obj.get("title").is_none_or(Value::is_null) {
+                return Err(MiniError::invalid(
+                    "`title` is required to start an activity",
+                ));
             }
             let mut a = activity_fields(args, ACTIVITY_SHARED, false)?;
             a.entry("priority").or_insert_with(|| json!("normal"));
@@ -305,8 +311,10 @@ pub fn activity_event(args: &Value) -> MiniResult<(Value, Vec<String>)> {
                 return Err(MiniError::invalid("`kind` cannot change; end the activity and start another"));
             }
             let patch = Value::Object(activity_fields(args, ACTIVITY_SHARED, true)?);
-            if patch.as_object().map_or(true, |m| m.is_empty()) {
-                return Err(MiniError::invalid("an update needs at least one field to change"));
+            if patch.as_object().is_none_or(|m| m.is_empty()) {
+                return Err(MiniError::invalid(
+                    "an update needs at least one field to change",
+                ));
             }
             if patch.to_string().len() > ACTIVITY_BYTES_MAX {
                 return Err(MiniError::invalid(format!("the update is larger than {ACTIVITY_BYTES_MAX} bytes")));
