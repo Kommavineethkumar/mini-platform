@@ -35,6 +35,8 @@ const UNVOTE_FAILED = "Your vote could not be taken back";
 const DELETE_FAILED = "The card was not deleted";
 /** The line over the draft of a card that someone deleted while it was being edited here. */
 export const EDIT_GONE = "This card was deleted while you were editing it. Copy your draft if you still need it.";
+/** Said in a card's edit on a phone when someone else moved the card to a lane not shown; the lane's name follows. */
+export const EDIT_MOVED = "This card moved to";
 const ORDERS: { value: Order; label: string }[] = [{ value: "written", label: "Oldest first" }, { value: "votes", label: "Most votes first" }];
 
 /** Where a ⋯ menu opens: under its button, right edges lined up. */
@@ -207,9 +209,11 @@ interface CardProps {
   arrived?: boolean;
   /** The lane's one card that Tab stops on; the arrow keys reach the others. */
   current?: boolean;
+  /** Someone else moved the card to this lane, not shown, while it is being edited here (one lane at a time). */
+  away?: string;
 }
 
-const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, onDrag, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false }: CardProps) {
+const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act, onDrag, dragged = false, top = false, landed = false, follow = false, arrived = false, current = false, away }: CardProps) {
   const [draft, setDraftNow] = useState<CardDraft | null>(() => act.kept(view.id));
   const setDraft = (d: CardDraft | null) => { act.keep(view.id, d); setDraftNow(d); };
   const el = useRef<HTMLLIElement>(null);
@@ -369,6 +373,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, lane, readonly, onS
       ) : (
         <form class="card-edit" onSubmit={(e) => { e.preventDefault(); save(); }} onKeyDown={onEditKey}>
           <CardField ariaLabel="Card text" value={draft.text} onInput={(v) => setDraft({ ...draft, text: v.slice(0, LIMITS.text) })} onEnter={save} />
+          {away !== undefined && <p class="card-text card-away" role="status">{EDIT_MOVED} {away}.</p>}
           {changed && <p class="card-text" role="alert">This card changed. Copy your draft before cancelling to review the new text: {card.text}</p>}
           <Button size="sm" kind="primary" type="submit" disabled={readonly || changed || draft.text.trim() === ""}>Save</Button>
           <Button size="sm" onClick={stopEdit}>Cancel</Button>
@@ -448,7 +453,10 @@ interface LaneProps {
   hidden?: boolean;
   /** The board has cards in other lanes: an empty lane then says, in one quiet line, what belongs in it. */
   others?: boolean;
+  /** Cards kept here while they are edited, though someone moved them on: the title of the lane each went to. */
+  away?: ReadonlyMap<string, string>;
 }
+const NO_AWAY: ReadonlyMap<string, string> = new Map();
 
 /** The longest a lane out of sight waits for an idle moment before it draws its cards. */
 const COLD_LANE_MS = 1500;
@@ -459,7 +467,7 @@ const NO_KEYS: string[] = [];
 const FOLD_MAX_MS = 1000;
 type Folding = { list: readonly string[]; top: number; left: number; width: number; height: number };
 
-const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, panel, hidden = false, others = false }: LaneProps) {
+const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd, starters, shortcut, landed = NONE, follow = null, arrived = NONE, drag = null, onDrag, onDrop, dropAt, panel, hidden = false, others = false, away = NO_AWAY }: LaneProps) {
   const [text, setText] = useState("");
   const form = useRef<HTMLFormElement>(null);
   const { lane, cards } = view;
@@ -646,8 +654,8 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, readonly, spot,
           {visibleCards.map((c) => (
             <CardItem
               key={c.id} view={c} laneOptions={laneOptions} lane={lane} readonly={readonly} onScreen={spot === c.id} canShow={canShow} act={act}
-              top={top === c.id} landed={landed.has(c.id)} follow={follow === c.id} arrived={arrived.has(c.id)} current={current === c.id}
-              onDrag={readonly ? undefined : onDrag} dragged={drag?.id === c.id}
+              top={top === c.id} landed={landed.has(c.id) && !away.has(c.id)} follow={follow === c.id} arrived={arrived.has(c.id)} current={current === c.id}
+              onDrag={readonly ? undefined : onDrag} dragged={drag?.id === c.id} away={away.get(c.id)}
             />
           ))}
           {lineY !== null && <li class="drop-line" aria-hidden="true" style={{ transform: `translateY(${lineY}px)` }} />}
@@ -1435,6 +1443,12 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
 
   // Cards being edited here, by id (see CardActions.kept).
   const edits = useRef(new Map<string, CardDraft>());
+  // Cards kept in the lane shown while they are edited, though someone moved them to a lane not shown: id to the lane
+  // they are kept in. Closing such an edit draws the board again, so the card goes to its lane.
+  const held = useRef(new Map<string, string>());
+  const [, letGo] = useState(0);
+  // Such a card whose edit was just closed: the keyboard stays in the lane shown rather than waiting for the card's.
+  const letGone = useRef(new Set<string>());
   // A change that could not reach the room says so and that it can simply be done again; the board already shows
   // what is really there.
   const failed = useCallback((what: string, of?: string) => (e: unknown) => setNotice({
@@ -1538,7 +1552,11 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
       ctxRef.current.live?.lookAt(id);
     },
     kept: (id) => edits.current.get(id) ?? null,
-    keep(id, d) { if (d) edits.current.set(id, d); else edits.current.delete(id); },
+    keep(id, d) {
+      if (d) { edits.current.set(id, d); return; }
+      edits.current.delete(id);
+      if (held.current.has(id)) { letGone.current.add(id); letGo((n) => n + 1); }
+    },
   }), [failed, retried, host, patchCard, track, offerUndo, dropUndo]);
 
   // Dragging a card to another lane: the drop goes through act.move, as the menu's "Move to" does. Escape puts it back.
@@ -1740,6 +1758,41 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
     // Only when a new card is followed, not on every board change.
   }, [landed.follow, narrow]);
   const [laneUid] = useState(() => `creative-lanes-${++laneSeq}`);
+  // On a phone, a card being edited here that someone else moves to a lane not shown stays in the lane shown, so the
+  // person keeps the draft, the keyboard and their place; one quiet line in the edit says where the card went. Closing
+  // the edit lets it go there. Following it would switch the lane under someone typing; a wide screen shows every lane.
+  const shownLane = narrow ? board.lanes[at]?.lane.id : undefined;
+  const prevLanes = useRef<Map<string, string>>(new Map());
+  const keptHere = held.current;
+  for (const [id, lane] of keptHere) {
+    const c = cards.get(id);
+    if (!edits.current.has(id) || !c || c.card.lane === lane || lane !== shownLane) keptHere.delete(id);
+  }
+  if (shownLane !== undefined) {
+    for (const id of edits.current.keys()) {
+      const c = cards.get(id);
+      if (c && !keptHere.has(id) && c.card.lane !== shownLane && prevLanes.current.get(id) === shownLane) keptHere.set(id, shownLane);
+    }
+  }
+  prevLanes.current = new Map([...cards].map(([id, c]) => [id, c.card.lane] as const));
+  const heldKey = [...keptHere].map(([id, lane]) => `${id}:${lane}`).join(",");
+  const lanesShown = useMemo(() => {
+    if (keptHere.size === 0) return { lanes: board.lanes, away: NO_AWAY };
+    const away = new Map<string, string>();
+    const lanes = board.lanes.map((l) => {
+      const gone = l.cards.filter((c) => keptHere.has(c.id));
+      let list = gone.length > 0 ? l.cards.filter((c) => !keptHere.has(c.id)) : l.cards;
+      for (const [id, lane] of keptHere) {
+        if (lane !== l.lane.id) continue;
+        const c = cards.get(id)!;
+        away.set(id, laneOptions.find((o) => o.value === c.card.lane)?.label ?? c.card.lane);
+        const i = dropIndex(list, c, order === "votes");
+        list = [...list.slice(0, i), c, ...list.slice(i)];
+      }
+      return list === l.cards ? l : { ...l, cards: list };
+    });
+    return { lanes, away };
+  }, [board, heldKey, laneOptions, order]);
 
   // For people who are not the host: when the host puts another card on screen, say so once in the status line, and
   // on a narrow screen bring the stage into sight if it has scrolled away. Focus stays where it was (the add field);
@@ -1813,9 +1866,10 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
     }
     const moved = (lost.closest(".card[data-card]") as HTMLElement | null)?.dataset.card;
     const home = moved ? lanes?.querySelector<HTMLElement>(`[data-card="${CSS.escape(moved)}"]`) : null;
-    if (home?.closest("[hidden]")) { followFocus.current = moved ?? null; return; }
+    const stays = moved !== undefined && letGone.current.delete(moved);
+    if (home?.closest("[hidden]") && !stays) { followFocus.current = moved ?? null; return; }
     const was = lost.closest(".stage, .creative-focus") && lastStage.current;
-    const to = home
+    const to = open(home)
       ?? (was ? open(lanes?.querySelector<HTMLElement>(`[data-card="${CSS.escape(was)}"]`)) : null)
       ?? open(lanes?.querySelector<HTMLElement>('section.lane:not([hidden]) .card[tabindex="0"]'))
       ?? open(lanes?.querySelector<HTMLElement>("section.lane:not([hidden]) .lane-add textarea"));
@@ -1914,12 +1968,12 @@ export function Session({ opening, onBack, rename, enter = false }: SessionProps
           <div class={`lanes${narrow ? " one" : ""}`} ref={lanesRef} onFocusIn={onLanesFocus} data-enter={narrow && enterFrom ? enterFrom : undefined}
             onAnimationEnd={(e) => { if (e.animationName === "creative-lane-in" && (e.target as Element).parentElement === e.currentTarget) setEnterFrom(null); }}
             aria-busy={loading ? "true" : undefined}>
-            {loading ? slowLoad && <BoardSkeleton /> : board.lanes.map((l, i) => (
+            {loading ? slowLoad && <BoardSkeleton /> : lanesShown.lanes.map((l, i) => (
               <LaneColumn
                 key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={add}
                 starters={fresh ? STARTERS[kind][l.lane.id] : undefined} shortcut={i === 0} others={board.cards > 0} landed={landed.ids} follow={landed.follow} arrived={arrived}
                 drag={dragging} onDrag={touchOnly ? undefined : onDrag} onDrop={onDrop} dropAt={dropAt?.get(l.lane.id)}
-                panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at}
+                panel={narrow ? `${laneUid}-${l.lane.id}` : undefined} hidden={narrow && i !== at} away={lanesShown.away}
               />
             ))}
             {live && <ReactionFloatM live={live} />}

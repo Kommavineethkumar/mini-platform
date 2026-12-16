@@ -345,6 +345,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .voted-by { display: flex; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-1) var(--sp-25) var(--sp-1) var(--sp-2); color: var(--ink); font-size: var(--fs-body); cursor: default; }
 .voted-by-ic { display: flex; flex: none; margin-top: var(--sp-05); color: var(--muted); }
 .creative-app .card-edit > :first-child { flex: 1 1 100%; min-width: 0; }
+/* On a phone: where a card someone moved while it was being edited here has gone. One quiet line under the field. */
+.creative-app .card-edit .card-away { flex: 1 1 100%; margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .creative-app .card-foot { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 .creative-app .card-acts { flex: none; display: inline-flex; align-items: center; gap: var(--sp-15); }
 .creative-app .card-foot .by { color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -392,6 +394,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .vote { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 40px; justify-content: center; padding: var(--sp-05) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; cursor: pointer; }
 .creative-app .vote:hover:not(:disabled) { color: var(--ink); border-color: var(--muted); }
 .creative-app .vote[aria-pressed="true"] { border-color: var(--k); background: var(--k-wash); color: var(--k-ink); font-weight: var(--fw-semibold); }
+/* Under the pointer, a vote already given keeps its colour and only deepens its edge, as an ungiven one does. */
+.creative-app .vote[aria-pressed="true"]:hover:not(:disabled) { border-color: var(--k-ink); color: var(--k-ink); }
 .creative-app .vote:disabled { cursor: default; }
 /* Someone who can only look sees the count without a button's edge, so it does not invite a press that does nothing. */
 .creative-app .vote:disabled:not([aria-pressed="true"]) { border-color: transparent; }
