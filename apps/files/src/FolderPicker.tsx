@@ -36,11 +36,11 @@ export function FolderPicker({ verb, target, start, pending, error, onPick, onCl
   return <Dialog title={`${verb} ${leafOf(target)}`} sub={`Choose where it goes. Nothing is replaced: if the name is taken there, this one gets a number.`} onClose={() => { if (!pending) onClose(); }}
     footer={<><Button disabled={pending} onClick={onClose}>Cancel</Button><Button kind="primary" disabled={pending || samePlace || folders === undefined} onClick={() => onPick(folder)}>{verb === "Move" ? "Move here" : "Copy here"}</Button></>}>
     <div class="picker-where">{folder && <Button size="sm" icon="up" disabled={pending} onClick={() => setFolder(parentOf(folder))}>Up</Button>}<strong aria-live="polite">In {here}</strong>{folder && <span class="muted">{folder}</span>}</div>
-    <div class="picker-list" role="group" aria-label={`Folders in ${here}`}>
+    <section class="picker-list" aria-label={`Folders in ${here}`}>
       {folders === undefined && <p class="muted" role="status">Reading folders…</p>}
       {folders?.map((f) => <button key={f.path} type="button" class="file-row" disabled={pending} onClick={() => setFolder(f.path)}><span class="ficon tone-folder" aria-hidden="true"><Icon name="folder" size={14} /></span><span class="file-name">{f.name}</span></button>)}
       {folders?.length === 0 && !failed && <p class="muted">No folders inside {here}.</p>}
-    </div>
+    </section>
     {samePlace && <p class="muted" role="status">It is already in this folder.</p>}
     {pending && <p class="muted" role="status">Waiting for Files to confirm…</p>}
     {(failed || error) && <div class="error-note" role="alert"><Icon name="warn" size={13} />{failed || error}</div>}

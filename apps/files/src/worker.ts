@@ -268,8 +268,7 @@ async function planCopy(ctx: WorkerCtx, from: string, kind: string, size: number
   };
   if (kind !== "dir") { add("", leafOf(from), size); return plan; }
   const todo = [{ rel: "", depth: 0 }];
-  while (todo.length) {
-    const dir = todo.pop()!;
+  for (let dir = todo.pop(); dir; dir = todo.pop()) {
     for (const entry of await listWire(ctx, dir.rel ? `${from}/${dir.rel}` : from)) {
       const rel = dir.rel ? `${dir.rel}/${entry.name}` : entry.name;
       // What Files never opens (secrets, keys), links and odd names stay behind; the caller is told how many.
@@ -502,8 +501,8 @@ export default defineWorker<FilesActions>({
     // Each item gets its own folder, so two items with one name never meet. The row is written first: a move that
     // succeeds is then always listed, and a move that fails takes its row back.
     await ctx.cap("host.fs", "mkdir", { path: hostPath(slot), recursive: true });
-    await kv.set(ctx, TRASH_PREFIX + id, item);
     try {
+      await kv.set(ctx, TRASH_PREFIX + id, item);
       await ctx.cap("host.fs", "rename", { path: hostPath(from), to: hostPath(`${slot}/${name}`) });
     } catch (error) {
       try { await kv.remove(ctx, TRASH_PREFIX + id); await ctx.cap("host.fs", "remove", { path: hostPath(slot) }); } catch { /* an empty slot is harmless */ }
@@ -528,7 +527,8 @@ export default defineWorker<FilesActions>({
     if (!item || item.id !== input.id) throw gone();
     // The row is Files' own, but it is still checked like any other path before it is used.
     const from = requireItemPath(item.from, "That item is no longer in Trash.");
-    const name = requireLeafName(item.name);
+    const name = item.name;
+    if (typeof name !== "string" || !name || /[\\/]/.test(name) || name.includes("\0") || name === "." || name === "..") throw gone();
     const slot = `${TRASH_DIR}/${item.id}`;
     const held = await stat(ctx, `${slot}/${name}`);
     if (!held.exists) { await kv.remove(ctx, TRASH_PREFIX + item.id); throw gone(); }

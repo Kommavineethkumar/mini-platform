@@ -71,7 +71,7 @@ export function TrashSheet({ onClose, onRestored }: { onClose: () => void; onRes
       footer={count > 0 ? <Button kind="danger" icon="trash" disabled={!!busy} onClick={() => setAsking(true)}>Empty Trash…</Button> : undefined}>
       {items === undefined && <p role="status">Reading Trash…</p>}
       {error && <p class="error-note" role="alert">{error}</p>}
-      <div class="checkpoint-list" role="region" aria-label="Items in Trash">
+      <section class="checkpoint-list" aria-label="Items in Trash">
         {items?.map((item) => <article key={item.id} class="checkpoint-card trash-card">
           <span class="checkpoint-main trash-main"><Icon name={item.kind === "dir" ? "folder" : "file"} /><span>
             <strong>{item.name}</strong>
@@ -80,7 +80,7 @@ export function TrashSheet({ onClose, onRestored }: { onClose: () => void; onRes
           <Button size="sm" disabled={!!busy} label={`Put back ${item.name}`} onClick={() => void putBack(item)}>Put back</Button>
         </article>)}
         {items !== undefined && !count && !error && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="trash" size={20} /></span><strong>Trash is empty</strong><span>Files and folders you move to Trash wait here until you empty it.</span></div>}
-      </div>
+      </section>
     </Sheet>
     {asking && <Dialog title="Empty Trash?" sub={`${count === 1 ? "1 item" : `${count} items`} will be deleted for good. This cannot be undone.`} onClose={() => setAsking(false)}
       footer={<><Button onClick={() => setAsking(false)}>Cancel</Button><Button kind="danger" onClick={() => void empty()}>Empty Trash</Button></>} />}

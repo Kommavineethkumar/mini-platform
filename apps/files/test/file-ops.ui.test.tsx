@@ -67,6 +67,8 @@ async function mount(files: Record<string, string>) {
   await vi.waitFor(() => expect(root.querySelector('[role="listbox"][aria-label="Files and folders"]')).not.toBeNull());
   await settle();
 }
+/** Dates the three files of the sort test, newest c, then b, then a. */
+const dated = () => { for (const [name, mtime] of [["c.md", 900], ["b.md", 500], ["a.md", 200]] as const) { const file = disk.fake.files.get(name); if (file) file.mtime = mtime; } };
 const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((done) => setTimeout(done, 0)); }); };
 const rows = () => [...root.querySelectorAll('[role="listbox"] [role="option"] .file-name')].map((el) => el.textContent);
 const modal = (label: string) => document.body.querySelector<HTMLElement>(`[aria-modal="true"][aria-label="${label}"]`);
@@ -151,7 +153,8 @@ it("asks before moving a file with unsaved edits to Trash", async () => {
   await opened("README.md");
   await press(buttonIn(root, "Edit"));
   const editor = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit README.md"]');
-  await act(() => { editor!.value = "# Changed"; editor!.dispatchEvent(new Event("input", { bubbles: true })); });
+  if (!editor) throw new Error("missing the editor");
+  await act(() => { editor.value = "# Changed"; editor.dispatchEvent(new Event("input", { bubbles: true })); });
   await press(moreRow(root, "Move to Trash"));
   await settle();
   expect(modal("Discard unsaved changes?")).not.toBeNull();
@@ -245,7 +248,7 @@ it("opens Trash from its own action, so the command bar reaches it", async () =>
   await mount({ "README.md": "r" });
   const open = sdk.handlers.get("files.trash.open.v1");
   expect(open).toBeDefined();
-  await act(async () => { await expect(open!()).resolves.toEqual({ opened: true }); });
+  await act(async () => { await expect(open?.()).resolves.toEqual({ opened: true }); });
   await settle();
   expect(document.body.textContent).toContain("Trash is empty");
 });
@@ -253,9 +256,7 @@ it("opens Trash from its own action, so the command bar reaches it", async () =>
 it("sorts by name, date and size, folders first, and remembers the choice", async () => {
   const files = { "b.md": "bb", "a.md": "aaaaaaaa", "c.md": "c", "zeta/x.md": "x", "alpha/y.md": "y" };
   await mount(files);
-  disk.fake.files.get("c.md")!.mtime = 900;
-  disk.fake.files.get("b.md")!.mtime = 500;
-  disk.fake.files.get("a.md")!.mtime = 200;
+  dated();
   expect(rows()).toEqual(["alpha", "zeta", "a.md", "b.md", "c.md"]);
   expect(moreRow(root, "Sort by name")?.getAttribute("aria-current")).toBe("true");
   expect(menuItem("Sort by size")?.getAttribute("aria-current")).toBeNull();
@@ -274,9 +275,7 @@ it("sorts by name, date and size, folders first, and remembers the choice", asyn
   // A later visit starts from the remembered choice.
   await act(() => render(null, root));
   disk.fake = fakeCtx(files);
-  disk.fake.files.get("c.md")!.mtime = 900;
-  disk.fake.files.get("b.md")!.mtime = 500;
-  disk.fake.files.get("a.md")!.mtime = 200;
+  dated();
   await act(() => render(<App />, root));
   await vi.waitFor(() => expect(rows()).toEqual(["alpha", "zeta", "c.md", "b.md", "a.md"]));
   expect(moreRow(root, "Sort by date")?.getAttribute("aria-current")).toBe("true");

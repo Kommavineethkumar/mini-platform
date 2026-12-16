@@ -2,14 +2,15 @@ import { describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 import { BOOKMARK_KEY, RECENT_KEY, TRASH_DIR, TRASH_PREFIX, nextFreeName, sortEntries, type FileEntry } from "../src/core";
+import { WORKSPACE } from "../src/policy";
 import { fakeCtx } from "./fake-ctx";
 
 const entry = (name: string, kind: "file" | "dir", size = 0, mtime: number | null = 0): FileEntry =>
   ({ path: name, name, kind, size, mtime, hidden: false, blocked: false });
-const failing = (f: ReturnType<typeof fakeCtx>, when: (capability: string, op: string, args: any) => boolean, error: Error = new Error("Synthetic host failure")) => {
+const failing = (f: ReturnType<typeof fakeCtx>, when: (capability: string, op: string, args: { path?: unknown }) => boolean, error: Error = new Error("Synthetic host failure")) => {
   const base = f.ctx.cap.bind(f.ctx);
   f.ctx.cap = async <T>(capability: string, op: string, args?: unknown) => {
-    if (when(capability, op, args)) throw error;
+    if (when(capability, op, (args ?? {}) as { path?: unknown })) throw error;
     return base<T>(capability, op, args);
   };
 };
@@ -115,6 +116,13 @@ describe("Trash", () => {
     expect(f.files.get("a 2.txt")?.content).toBe("one");
   });
 
+  it("restores a name exactly as it was, spaces included", async () => {
+    const f = fakeCtx({ "notes/ draft .txt": "kept", "notes/other.txt": "o" });
+    const out = await worker["files.trash.v1"]({ path: "notes/ draft .txt" }, f.ctx);
+    await expect(worker["files.trash.restore.v1"]({ id: out.item.id }, f.ctx)).resolves.toMatchObject({ path: "notes/ draft .txt", keptBoth: false });
+    expect(f.files.get("notes/ draft .txt")?.content).toBe("kept");
+  });
+
   it("hides the Trash folder from the list and from search", async () => {
     const f = fakeCtx({ "a.txt": "needle", "b.txt": "needle" });
     await worker["files.trash.v1"]({ path: "a.txt" }, f.ctx);
@@ -167,7 +175,7 @@ describe("Trash", () => {
     // Only entries inside the Trash folder were removed.
     const removes = f.calls.filter((c) => c.capability === "host.fs" && c.op === "remove");
     expect(removes).toHaveLength(2);
-    expect(removes.every((c) => String(c.args.path).startsWith(`\${workspace}/${TRASH_DIR}/t_`))).toBe(true);
+    expect(removes.every((c) => String(c.args.path).startsWith(`${WORKSPACE}/${TRASH_DIR}/t_`))).toBe(true);
     await expect(worker["files.trash.empty.v1"](undefined, f.ctx)).resolves.toEqual({ removed: 0 });
   });
 
@@ -210,7 +218,7 @@ describe("copies, moves and duplicates without overwriting", () => {
 
   it("copies a folder with everything in it, leaving out what Files never opens and saying so", async () => {
     const f = fakeCtx({ "site/index.html": "<p>", "site/css/main.css": "body{}", "site/.env": "SECRET", "site/.ssh/id": "KEY" });
-    await f.ctx.cap("host.fs", "mkdir", { path: "${workspace}/site/empty" });
+    await f.ctx.cap("host.fs", "mkdir", { path: `${WORKSPACE}/site/empty` });
     const out = await worker["files.copy.v1"]({ path: "site" }, f.ctx);
     expect(out).toMatchObject({ path: "site 2", from: "site", files: 2, skipped: 2 });
     expect(f.files.get("site 2/index.html")?.content).toBe("<p>");
@@ -232,8 +240,8 @@ describe("copies, moves and duplicates without overwriting", () => {
     const f = fakeCtx({ "big/video.bin": "x" });
     const base = f.ctx.cap.bind(f.ctx);
     f.ctx.cap = async <T>(capability: string, op: string, args?: unknown) => {
-      const reply = await base<any>(capability, op, args);
-      if (op === "list") for (const e of reply.entries) if (e.name === "video.bin") e.size = 11 * 1024 * 1024;
+      const reply = await base<{ entries?: { name: string; size: number }[] }>(capability, op, args);
+      if (op === "list") for (const e of reply.entries ?? []) if (e.name === "video.bin") e.size = 11 * 1024 * 1024;
       return reply as T;
     };
     await expect(worker["files.copy.v1"]({ path: "big" }, f.ctx)).rejects.toMatchObject({ code: "invalid_input", message: "“video.bin” is larger than 10.0 MB, the most Files can copy. Nothing was copied." });
@@ -272,7 +280,7 @@ describe("copies, moves and duplicates without overwriting", () => {
     expect(f.store.get(BOOKMARK_KEY)).toEqual(["archive/lib"]);
     expect((f.store.get(RECENT_KEY) as { path: string }[])[0]?.path).toBe("archive/lib/x.ts");
     expect(out.undo).toEqual({ action: "files.move.v1", input: { path: "archive/lib", to: "src" }, title: "Move “lib” back to “src”" });
-    await worker["files.move.v1"](out.undo!.input as { path: string; to: string }, f.ctx);
+    await worker["files.move.v1"](out.undo?.input as { path: string; to: string }, f.ctx);
     expect(f.files.get("src/lib/x.ts")?.content).toBe("x");
   });
 
