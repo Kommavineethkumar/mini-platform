@@ -65,6 +65,25 @@ describe("Thread", () => {
     expect(texts(".bd-turn-ask")).toEqual(["ask a", "ask b"]);
   });
 
+  it("marks exactly the turn in the current draft and distinguishes undone changes", async () => {
+    const turns = [turn("a"), turn("b"), turn("c")];
+    const { onSend, onStop } = show({ turns, head: 2 });
+    const statuses = () => [...root.querySelectorAll<HTMLElement>(".bd-turn")].map((row) => [
+      row.getAttribute("aria-current"), row.querySelector(".muted.small")?.textContent ?? "",
+    ]);
+    expect(statuses()).toEqual([[null, ""], [null, ""], ["step", "Current draft"]]);
+    await type("Keep this unsent");
+    show({ turns, head: 0, onSend, onStop });
+    expect(statuses()).toEqual([["step", "Current draft"], [null, "Undone"], [null, "Undone"]]);
+    show({ turns, head: 1, onSend, onStop });
+    expect(statuses()).toEqual([[null, ""], ["step", "Current draft"], [null, "Undone"]]);
+    expect(box().value).toBe("Keep this unsent");
+    expect(onSend).not.toHaveBeenCalled();
+    show({ turns: [], head: -1, running: { ask: "Initial request" } });
+    expect(root.querySelector(".bd-turn[aria-current]")).toBeNull();
+    expect(root.textContent).not.toMatch(/Current draft|Undone/);
+  });
+
   it("offers \"Undo this\" on the last turn only", async () => {
     const onUndo = vi.fn();
     show({ turns: [turn("a"), turn("b"), turn("c")], head: 2, onUndo });

@@ -39,14 +39,15 @@ export function capsSentence(ids: readonly string[]): string {
   return parts.length <= 1 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
 }
 
-function TurnView({ turn, last, current, problem, running, onUndo, onShowChanges, onFix }: {
-  turn: Turn; last: boolean; current: boolean; problem?: string; running: boolean;
+function TurnView({ turn, last, current, undone, problem, running, onUndo, onShowChanges, onFix }: {
+  turn: Turn; last: boolean; current: boolean; undone: boolean; problem?: string; running: boolean;
   onUndo?: () => void; onShowChanges?: (turn: Turn) => void; onFix?: () => void;
 }) {
   const reply = turn.say || (turn.status === "stopped" ? "Stopped." : "Updated your app.");
   const failed = last && current && turn.status === "failed";
   return (
-    <article class="bd-turn">
+    <article class="bd-turn" aria-current={current ? "step" : undefined}>
+      {(current || undone) && <p class="muted small">{current ? "Current draft" : "Undone"}</p>}
       <p class="bd-turn-ask">{turn.ask}</p>
       <p class="bd-turn-say">{reply}</p>
       {failed && (
@@ -94,7 +95,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     <section class="bd-thread" aria-label="Chat">
       <div class="bd-thread-log" role="log" aria-live="polite" ref={logRef}>
         {turns.map((turn, i) => (
-          <TurnView key={turn.id} turn={turn} last={i === lastIndex} current={head === lastIndex} problem={problem}
+          <TurnView key={turn.id} turn={turn} last={i === lastIndex} current={i === head} undone={i > head} problem={problem}
             running={running !== undefined} onUndo={onUndo} onShowChanges={onShowChanges} onFix={onFix} />
         ))}
         {running && (
