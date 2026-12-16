@@ -124,6 +124,49 @@ it("does not carry a pending web Find result into the same tab's Typeset article
   }
 });
 
+it("retires the web Find when classic Reader opens and only searches the original after leaving", async () => {
+  const prior = settings.peek();
+  const input = () => root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]');
+  const openFind = () => act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, cancelable: true })); });
+  const search = (text: string) => act(async () => {
+    const field = input();
+    if (!field) throw new Error("Missing Find");
+    field.value = text;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+  let finish!: (value: { found: boolean; count: number }) => void;
+  const late = new Promise<{ found: boolean; count: number }>(resolve => { finish = resolve; });
+  const read = pending();
+  try {
+    settings.value = { ...prior, labsTypeset: false };
+    vi.mocked(findIn).mockReset().mockReturnValueOnce(late);
+    await openFind(); await search("original page");
+    expect(findIn).toHaveBeenCalledExactlyOnceWith(tabId, "original page", false);
+    await startReader();
+    expect(input()).toBeNull();
+    await openFind();
+    expect(root.textContent).toContain("Reader is still opening.");
+    expect(input()).toBeNull();
+    await act(async () => { read.finish(result("Classic visible article")); });
+    await articleVisible("Classic visible article");
+    await act(async () => { finish({ found: true, count: 9 }); await late; });
+    await openFind();
+    expect(root.textContent).toContain("Leave Reader mode to search the original page.");
+    expect(input()).toBeNull();
+    expect(findIn).toHaveBeenCalledTimes(1);
+    await click("Leave reader mode");
+    vi.mocked(findIn).mockResolvedValueOnce({ found: true, count: 4 });
+    await openFind(); await search("visible original");
+    expect(root.querySelector(".find-count")?.textContent).toBe("1 of 4");
+    expect(findIn).toHaveBeenLastCalledWith(tabId, "visible original", false);
+  } finally {
+    finish({ found: false, count: 0 });
+    settings.value = prior;
+    vi.mocked(findIn).mockReset();
+  }
+});
+
 it.each(["finished", "cancelled"] as const)("keeps Reader preparation in a stable live status until the read is %s", async outcome => {
   const request = pending();
   const live = () => root.querySelector('.br-page [role="status"].reader-loading-status');

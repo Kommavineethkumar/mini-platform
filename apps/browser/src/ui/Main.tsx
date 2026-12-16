@@ -147,9 +147,16 @@ const readerFor = (id: string): ReaderState | undefined => {
 
 // Active-tab selectors: Main reads these instead of the whole `pages` / `blockedTabs` / `readers` records, so a change
 // to another tab (or a progress tick) does not re-render the shell. Each keeps its previous value while unchanged.
-/** Typeset Reader (Labs): the finder of the typeset article shown for this tab, or null when the page itself is searched. */
-const typesetFindEnabled = (id: string) => settings.peek().labsTypeset === true && readerFor(id)?.state === "ready";
-const typesetFinder = (id: string) => typesetFindEnabled(id) ? readerFinder.peek() : null;
+const readerRewrite = (tab: Tab | null | undefined, reader: ReaderState | undefined) =>
+  settings.value.labsRewrite && tab && !tab.private && reader?.state === "ready" && !internalPage(tab.url)
+    ? rewriteFor(tab.id, reader.article) : undefined;
+
+type FindView = "page" | "opening" | "reader" | "typeset" | "rewrite";
+function findViewOf(reader: ReaderState | undefined, rewriteFront: boolean, typeset?: boolean): FindView {
+  if (!reader) return "page";
+  if (reader.state === "loading") return "opening";
+  return rewriteFront ? "rewrite" : typeset ? "typeset" : "reader";
+}
 const runningDownloads = computed(() => inProgress(downloads.value));
 const activeReader = computed(() => { const t = activeTab.value; return t ? readerFor(t.id) : undefined; });
 const activeBlocked = computed(() => { const t = activeTab.value; return t ? blockedTabs.value[t.id] : undefined; });
@@ -365,7 +372,8 @@ export function Main() {
   const findInput = useRef<HTMLInputElement>(null);
   const findOpen = useRef(find.open);
   findOpen.current = find.open;
-  useEffect(() => { if (find.open) { findInput.current?.focus(); findInput.current?.select(); } }, [find.open]);
+  // A freshly visible Find input must own the next key, not wait until after paint to take focus.
+  useLayoutEffect(() => { if (find.open) { findInput.current?.focus(); findInput.current?.select(); } }, [find.open]);
 
   const tab = activeTab.value;
   const startEntry = ownsStartDraft(tab, owners.peek()) ? startDrafts.current.get(tab.id) : undefined;
@@ -387,7 +395,7 @@ export function Main() {
   const readerLoadingStatus = rd?.state === "loading" ? "Simplifying the page" : "";
   const internal = tab ? internalPage(tab.url) : null;
   // The web, rewritten for you (Labs): the tab's rewrite of this very article, in memory only; never on a private tab.
-  const rewriting = settings.value.labsRewrite && tab && !tab.private && rd?.state === "ready" && !internal ? rewriteFor(tab.id, rd.article) : undefined;
+  const rewriting = readerRewrite(tab, rd);
   const rewriteFront = !!rewriting?.front;
   const web = !!tab && isWebUrl(tab.url);
   // One answer for every place that offers Agent storage (this menu, the page menu, the toolbar menu): the view has a site to show.
@@ -906,7 +914,15 @@ export function Main() {
   }
 
   function openFind() {
-    if (!web) return;
+    if (!web || !findIsCurrent()) return;
+    if (findView === "opening" || (findView === "typeset" && !readerFinder.peek())) {
+      quietToast("Reader is still opening. Try Find again when it’s ready.");
+      return;
+    }
+    if (findView === "reader" || findView === "rewrite") {
+      quietToast("Find in page isn’t available in this Reader view. Leave Reader mode to search the original page.");
+      return;
+    }
     setFind((f) => ({ ...f, open: true }));
     if (find.open) { findInput.current?.focus(); findInput.current?.select(); }
   }
@@ -914,8 +930,15 @@ export function Main() {
   const findComposing = useRef(false);
   const findTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const findPage = findDocument(tab, info);
-  const findTypeset = settings.value.labsTypeset === true && rd?.state === "ready";
-  const findTarget = useRef({ id: tab?.id, page: findPage, typeset: findTypeset });
+  const findView = findViewOf(rd, rewriteFront, settings.value.labsTypeset);
+  const findTarget = useRef({ id: tab?.id, page: findPage, view: findView });
+  const showFind = find.open && findTarget.current.page === findPage && findTarget.current.view === findView;
+  function findIsCurrent() {
+    const current = activeTab.peek();
+    if (!current || current.id !== tab?.id || findDocument(current, pages.peek()[current.id]) !== findPage) return false;
+    const currentReader = readerFor(current.id);
+    return findViewOf(currentReader, !!readerRewrite(current, currentReader)?.front, settings.peek().labsTypeset) === findView;
+  }
   function typeFind(text: string, composing = findComposing.current) {
     findSeq.current++;
     setFind((f) => ({ ...f, text, idx: 0, count: 0, pending: !composing && !!text, composing, msg: undefined }));
@@ -923,19 +946,17 @@ export function Main() {
     findTimer.current = composing ? null : setTimeout(() => void runFind(text, false, true), 140);
   }
   async function runFind(text: string, backwards = false, fresh = false) {
-    if (findComposing.current || !tab) return;
-    const currentPage = () => findDocument(activeTab.peek(), pages.peek()[tab.id]) === findPage &&
-      typesetFindEnabled(tab.id) === findTypeset;
-    if (!currentPage()) return;
+    if (findComposing.current || !tab || !findIsCurrent()) return;
+    const local = findView === "typeset" ? readerFinder.peek() : null;
+    if (findView !== "page" && !local) return;
     fresh = fresh || findTimer.current !== null;
     if (findTimer.current) clearTimeout(findTimer.current);
     findTimer.current = null;
     const seq = ++findSeq.current;
     try {
       // Typeset Reader (Labs): with the typeset article in front, find searches the article and lands on its page.
-      const local = typesetFinder(tab.id);
       const r = local ? local(text, backwards) : await findIn(tab.id, text, backwards);
-      if (seq !== findSeq.current || !currentPage()) return;
+      if (seq !== findSeq.current || !findIsCurrent()) return;
       // A match can pull focus into the page. Restore Find there, not over another focused Browser control.
       const focused = document.activeElement;
       if (focused !== findInput.current &&
@@ -947,7 +968,7 @@ export function Main() {
         if (r.count === 0) idx = 0;
         return { ...f, count: r.count, idx, pending: false, msg: undefined };
       });
-    } catch (e) { if (seq === findSeq.current && currentPage()) setFind((f) => ({ ...f, msg: (e as MiniApiError).message, count: 0, idx: 0, pending: false })); }
+    } catch (e) { if (seq === findSeq.current && findIsCurrent()) setFind((f) => ({ ...f, msg: (e as MiniApiError).message, count: 0, idx: 0, pending: false })); }
   }
   function stepFind(backwards = false) {
     // A match button can still show the previous results until the new input paints.
@@ -964,30 +985,32 @@ export function Main() {
     findSeq.current++;
     if (findTimer.current) clearTimeout(findTimer.current);
   }, []);
-  useEffect(() => {
+  // Retire the old surface before a visible Reader/page transition can take a new Find command.
+  useLayoutEffect(() => {
     const previous = findTarget.current;
-    findTarget.current = { id: tab?.id, page: findPage, typeset: findTypeset };
-    // A Typeset article and the underlying web page have different Find results, even at the same address.
-    if ((previous.page === findPage && previous.typeset === findTypeset) || !find.open) return;
+    findTarget.current = { id: tab?.id, page: findPage, view: findView };
+    // Find results belong to the visible surface, even when Reader and the page share an address.
+    if ((previous.page === findPage && previous.view === findView) || !find.open) return;
     clearFind();
     // On navigation in this tab, the old document is gone; do not clear matches in its replacement.
     if (previous.id && previous.id !== tab?.id) {
       readerFinder.peek()?.("", false);
       void findIn(previous.id, "").catch(() => {});
     }
-  }, [findPage, findTypeset]);
+  }, [findPage, findView]);
   function closeFind() {
     const from = document.activeElement;
     clearFind();
-    if (!tab) return;
-    typesetFinder(tab.id)?.("", false);
+    if (!tab || !findIsCurrent()) return;
+    if (findView !== "page" && findView !== "typeset") return;
+    if (findView === "typeset") readerFinder.peek()?.("", false);
     void findIn(tab.id, "").catch(() => {});
     if (from && from !== document.body && !from.closest(".find-bar")) return;
     const closed = findSeq.current;
     setTimeout(() => {
       const page = pages.peek()[tab.id];
       const focused = document.activeElement;
-      if (findOpen.current || findSeq.current !== closed || findDocument(activeTab.peek(), page) !== findPage ||
+      if (findOpen.current || findSeq.current !== closed || !findIsCurrent() ||
           (focused && focused !== document.body && focused !== from)) return;
       focusSurface(page?.wvId);
     }, 0);
@@ -1386,7 +1409,7 @@ export function Main() {
 
       {Object.keys(pendingSwitches.value).map((id) => <EngineProgress key={id} tabId={id} />)}
 
-      {find.open && (
+      {showFind && (
         <div class="find-bar" role="search" data-mini-region="find-bar" data-mini-region-label="Find bar">
           <Icon name="search" size={14} />
           <input ref={findInput} class="find-inp" aria-label="Find in page" placeholder="Find in page" value={find.text}
