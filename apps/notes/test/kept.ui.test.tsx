@@ -200,3 +200,80 @@ describe("an app that asked the person (a rule says ask)", () => {
     expect(text(".about-app-head")).toEqual(["Agent"]);
   });
 });
+
+describe("the optional check does not turn unknown into an empty result", () => {
+  const nothing = "Nothing kept about this page yet";
+  const unavailable = "Could not check all apps.";
+  const waiting = "Some checks are waiting for approval.";
+  beforeEach(() => { state.notesAnswer = async () => ({ subject: null, sections: [] }); });
+  const saw = (words: string) => host.querySelector(".about-body")?.textContent?.includes(words);
+
+  it("keeps the empty state for confirmed zero rows and for no applicable app", async () => {
+    const empty = replying({ appId: "dev.mini.browser", appName: "Browser", ns: "browser" },
+      { about: { sections: [] }, list: { sources: [], items: [] } });
+    use([empty]);
+    await mount(); await wait(20);
+    expect(saw(nothing)).toBe(true);
+    expect(saw(unavailable)).toBe(false);
+    use([]);
+    await act(async () => { state.listeners.get("context")?.({}); });
+    await wait(20);
+    expect(saw(nothing)).toBe(true);
+    expect(saw(unavailable)).toBe(false);
+  });
+
+  it.each(["unreadable", "malformed"] as const)("shows an unavailable check for an %s catalogue", async (kind) => {
+    state.client = createKeptClient({
+      ...fakeHost([]).deps,
+      catalog: async () => {
+        if (kind === "unreadable") throw new Error("internal-discovery-receipt");
+        return { notActions: [] };
+      },
+    });
+    await mount(); await wait(20);
+    expect(saw(unavailable)).toBe(true);
+    expect(saw(nothing)).toBe(false);
+    expect(saw("internal-discovery-receipt")).toBe(false);
+  });
+
+  it("reports an unavailable check, not zero rows, after a known Browser feed fails", async () => {
+    use([browser({ throws: { code: "internal", message: "do-not-display-provider-error" } })]);
+    await mount(); await wait(20);
+    expect(saw(unavailable)).toBe(true);
+    expect(saw(nothing)).toBe(false);
+    expect(saw("do-not-display-provider-error")).toBe(false);
+  });
+
+  it("distinguishes waiting for approval from zero rows without retrying", async () => {
+    const donor = fakeHost([browser({ rule: "ask" })]);
+    state.client = createKeptClient({ ...donor.deps, timeoutMs: 100 });
+    await mount(); await wait(30);
+    expect(saw(waiting)).toBe(true);
+    expect(saw(nothing)).toBe(false);
+    expect(saw(unavailable)).toBe(false);
+    expect(donor.calls.filter((c) => c.action === "browser.kept.about.v1")).toHaveLength(1);
+  });
+
+  it("leaves successful Browser rows intact when another app cannot be checked", async () => {
+    use([browser(), agent({ rule: "deny" })]);
+    await mount(); await wait(25);
+    expect(saw("Mini on GitHub")).toBe(true);
+    expect(saw(unavailable)).toBe(true);
+    expect(saw(nothing)).toBe(false);
+    expect(text(".about-app-head")).toEqual(["Browser"]);
+  });
+
+  it("does not carry an unavailable notice over to a different page", async () => {
+    use([browser({ throws: { code: "internal", message: "hidden-marker" } })]);
+    await mount(); await wait(20);
+    expect(saw(unavailable)).toBe(true);
+    use([browser({ delayMs: 80 })]);
+    await act(async () => { state.listeners.get("command")?.({ name: "view.params", args: { url: "https://new-page.invalid/one", title: "New page" } }); });
+    await tick();
+    expect(saw(unavailable)).toBe(false);
+    expect(saw(nothing)).toBe(false);
+    await wait(105);
+    expect(saw("Mini on GitHub")).toBe(true);
+    expect(saw(unavailable)).toBe(false);
+  });
+});

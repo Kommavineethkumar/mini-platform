@@ -7,7 +7,7 @@
 // `notes.list.v1` and `notes.search.v1` never return another app's things, and nothing of theirs is stored here.
 import { mini } from "@mini/sdk";
 import type { NotesActions } from "../core";
-import { lookupKept, type ShowKept } from "../kept/about";
+import { lookupKept, type KeptCheck, type ShowKept } from "../kept/about";
 import { keptClient } from "../kept/host";
 import type { AboutSection, AboutSubject } from "./match";
 
@@ -53,11 +53,12 @@ export async function lookupAbout(subject: AboutSubject, onKept?: ShowKept, sour
     // Each source's latest groups, joined in source order; settled when every source is.
     const groups = apps.map(() => [] as Parameters<ShowKept>[0]);
     const done = apps.map(() => false);
-    const show = () => onKept(groups.flat(), done.every(Boolean));
+    const checks = apps.map<KeptCheck>(() => "complete");
+    const show = () => onKept(groups.flat(), done.every(Boolean), checks.includes("unavailable") ? "unavailable" : checks.includes("waiting") ? "waiting" : "complete");
     if (!apps.length) show();
     apps.forEach((s, i) => {
-      const mine: ShowKept = (g, settled) => { groups[i] = g; done[i] = settled; show(); };
-      void s.lookup(subject, mine).catch(() => mine(groups[i] ?? [], true));
+      const mine: ShowKept = (g, settled, check) => { groups[i] = g; done[i] = settled; checks[i] = check; show(); };
+      void s.lookup(subject, mine).catch(() => mine(groups[i] ?? [], true, "unavailable"));
     });
   }
   const all = await Promise.all(sources.map((s) => (s.kind === "own" ? s.lookup(subject) : [])));

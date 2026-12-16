@@ -15,8 +15,11 @@ export interface KeptGroup {
   sources: ReadonlyMap<string, KeptSource>;
 }
 
-/** Called each time a provider answers: every group so far, in provider order, and whether all have answered. */
-export type ShowKept = (groups: KeptGroup[], settled: boolean) => void;
+/** A settled check can be incomplete, without saying which app or why it failed. */
+export type KeptCheck = "complete" | "waiting" | "unavailable";
+
+/** Called as checks finish: every group so far, whether all settled, and whether every check succeeded. */
+export type ShowKept = (groups: KeptGroup[], settled: boolean, check: KeptCheck) => void;
 
 /** The panel's subject as the spec's `subject`: the same fields Notes' own lookup takes. */
 export function keptSubject(s: AboutSubject): KeptSubject {
@@ -45,19 +48,17 @@ export function sectionPrivate(section: KeptSection, sources: ReadonlyMap<string
  * rejects: whatever another app does, Notes' own sections are not touched.
  */
 export async function lookupKept(client: KeptClient, subject: AboutSubject, show: ShowKept): Promise<void> {
-  let providers: KeptProvider[] = [];
-  try {
-    providers = (await client.providers()).filter((p) => asksAbout(p, subject));
-  } catch {
-    providers = [];
-  }
-  if (!providers.length) { show([], true); return; }
+  const discovery = await client.discoverProviders().catch(() => null);
+  if (!discovery?.ok) { show([], true, "unavailable"); return; }
+  const providers = discovery.value.filter((p) => asksAbout(p, subject));
+  if (!providers.length) { show([], true, "complete"); return; }
   const ks = keptSubject(subject);
   const answered = new Map<string, KeptGroup>();
   let left = providers.length;
+  let waiting = false, unavailable = false;
   const emit = () => {
     try {
-      show(providers.flatMap((p) => answered.get(p.appId) ?? []), left === 0);
+      show(providers.flatMap((p) => answered.get(p.appId) ?? []), left === 0, unavailable ? "unavailable" : waiting ? "waiting" : "complete");
     } catch { /* the panel's own trouble, not a provider's */ }
   };
   await Promise.all(providers.map(async (p) => {
@@ -65,8 +66,11 @@ export async function lookupKept(client: KeptClient, subject: AboutSubject, show
       const [about, sources] = await Promise.all([client.about(p, ks, KEPT_PANEL_ROWS), client.sources(p)]);
       if (about.ok && about.value.sections.length) {
         answered.set(p.appId, { provider: p, sections: about.value.sections, sources: new Map((sources ?? []).map((s) => [s.id, s])) });
+      } else if (!about.ok) {
+        if (about.reason === "held") waiting = true;
+        else unavailable = true;
       }
-    } catch { /* nothing from this one */ }
+    } catch { unavailable = true; }
     left--;
     emit();
   }));

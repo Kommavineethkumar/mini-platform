@@ -48,6 +48,8 @@ export interface KeptDeps {
 export interface KeptClient {
   /** The providers that apply here now, sorted by app name. Never rejects. */
   providers(): Promise<KeptProvider[]>;
+  /** The same discovery, but a failed check is not an empty catalogue. */
+  discoverProviders(): Promise<KeptResult<KeptProvider[]>>;
   /** `<ns>.kept.list.v1`, for the sources rail and a source's rows: one call per provider. Never rejects. */
   list(provider: KeptProvider, input?: KeptListInput): Promise<KeptResult<KeptList>>;
   /** `<ns>.kept.about.v1`; a provider without the action is `absent`. Never rejects. */
@@ -91,24 +93,28 @@ export function createKeptClient(deps: KeptDeps): KeptClient {
   const held = new Set<string>();
   /** Apps `retryHeld` already gave their one more try. */
   const retried = new Set<string>();
-  let catalog: { at: number; value: Promise<KeptProvider[]> } | null = null;
+  let catalog: { at: number; value: Promise<KeptResult<KeptProvider[]>> } | null = null;
   const memo = new Map<string, { at: number; value: Promise<KeptResult<unknown>> }>();
   const sourcesMemo = new Map<string, { at: number; value: Promise<KeptSource[] | null> }>();
   let epoch = 0;
 
-  const providers = (): Promise<KeptProvider[]> => {
+  const discoverProviders = (): Promise<KeptResult<KeptProvider[]>> => {
     if (catalog && now() - catalog.at < CATALOG_MS) return catalog.value;
     const mine = epoch;
-    const value = (async () => {
+    const value = (async (): Promise<KeptResult<KeptProvider[]>> => {
       const r = await timeBox(Promise.resolve().then(() => deps.catalog()), ms);
-      if (!r.ok) {
-        if (mine === epoch) catalog = null; // ask again next time rather than keep "none" for half a minute
-        return [];
+      if (r.ok && (Array.isArray(r.value) || (isObj(r.value) && Array.isArray(r.value.actions)))) {
+        return { ok: true, value: findKeptProviders(r.value, { exclude: deps.self }) };
       }
-      return findKeptProviders(r.value, { exclude: deps.self });
+      if (mine === epoch) catalog = null; // ask again next time rather than keep "none" for half a minute
+      return r.ok ? { ok: false, reason: "malformed" } : r;
     })();
     catalog = { at: now(), value };
     return value;
+  };
+  const providers = async () => {
+    const r = await discoverProviders();
+    return r.ok ? r.value : [];
   };
 
   /** One call, read from its `InvokeResponse`. */
@@ -212,5 +218,5 @@ export function createKeptClient(deps: KeptDeps): KeptClient {
     return any;
   };
 
-  return { providers, list, about, item, sources, forget, refresh, retryHeld };
+  return { providers, discoverProviders, list, about, item, sources, forget, refresh, retryHeld };
 }

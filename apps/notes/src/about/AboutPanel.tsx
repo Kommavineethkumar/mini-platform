@@ -12,7 +12,7 @@ import { viewSubject } from "./source";
 import { createJot, lookupAbout } from "./sources";
 import { useTeamNotes } from "./team";
 import type { KeptItem } from "@mini/sdk/kept";
-import type { KeptGroup } from "../kept/about";
+import type { KeptCheck, KeptGroup } from "../kept/about";
 import { KeptGroups } from "../kept/KeptGroups";
 import { keptClient } from "../kept/host";
 import "./about.css";
@@ -46,8 +46,8 @@ export const EMPTY_WORDS: Readonly<Record<AboutSubject["kind"], { title: string;
 const asNote = (r: AboutRow): NoteView & { snippet: string } => ({ ...r, text: "" });
 
 type Loaded = { for: AboutSubject; sections: AboutSection[] } | null;
-/** Other apps' groups for a subject, and whether every app has answered (or run out of time). */
-type Kept = { for: AboutSubject; groups: KeptGroup[]; settled: boolean } | null;
+/** Other apps' groups for the current subject, and the outcome of the optional check. */
+type Kept = { for: AboutSubject; groups: KeptGroup[]; settled: boolean; check: KeptCheck } | null;
 
 export function AboutPanel() {
   const [subject, paintSubject] = useState<AboutSubject | null>(() => viewSubject(mini.view?.params));
@@ -79,10 +79,10 @@ export function AboutPanel() {
     const mine = ++asked.current;
     setLoading(true);
     // Other apps answer through `onKept`, each as it comes in; an answer for an older lookup is dropped.
-    const onKept = (groups: KeptGroup[], settled: boolean) => {
+    const onKept = (groups: KeptGroup[], settled: boolean, check: KeptCheck = "complete") => {
       if (mine !== asked.current) return;
       // Asked again about the same subject: rows already up stay until their app answers again, so nothing flickers.
-      setKept((was) => ({ for: s, groups: settled || was?.for !== s ? groups : mergeGroups(was.groups, groups), settled }));
+      setKept((was) => ({ for: s, groups: settled || was?.for !== s ? groups : mergeGroups(was.groups, groups), settled, check }));
     };
     try {
       const sections = await lookupAbout(s, onKept);
@@ -179,9 +179,11 @@ export function AboutPanel() {
   if (!subject) return <NoSubject onPick={setSubject} />;
 
   const sections = loaded?.for === subject ? loaded.sections : null;
-  const others = kept?.for === subject ? kept.groups : [];
-  // "Nothing kept" waits for the other apps too (each is time-boxed), so it does not flash before their rows arrive.
-  const nothing = !!sections && !sections.length && !teamSections.length && !others.length && kept?.for === subject && kept.settled;
+  const currentKept = kept?.for === subject ? kept : null;
+  const others = currentKept?.groups ?? [];
+  // An incomplete check is not confirmation there are no kept things.
+  const check = currentKept?.settled ? currentKept.check : null;
+  const nothing = !!sections && !sections.length && !teamSections.length && !others.length && check === "complete";
   const words = EMPTY_WORDS[subject.kind];
   return (
     <div class="notes about mini-root">
@@ -219,6 +221,8 @@ export function AboutPanel() {
           </section>
         )}
         {(sections || error) && <KeptGroups groups={others} hostUrl={hostUrl()} onOpen={openKept} />}
+        {sections && check === "waiting" && <p class="about-more" role="status">Some checks are waiting for approval.</p>}
+        {sections && check === "unavailable" && <p class="about-more" role="status">Could not check all apps.</p>}
       </div>
       <form class="about-foot" onSubmit={(e) => { e.preventDefault(); void save(); }}
         onCompositionStart={() => { composingJot.current = true; setJotComposing(true); }}
