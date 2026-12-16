@@ -1,5 +1,6 @@
-// The top-bar inbox: one button with the unread count, the panel of the team's Portal notifications, and the compact
-// stack of teammates who are online. State is in state/inbox.ts, the rules in state/inboxLogic.ts.
+// The top-bar inbox: one button with the unread count, the panel of the team's Portal notifications, what the agents
+// need, and the notifications apps sent (kept until read or cleared), and the compact stack of teammates who are
+// online. State is in state/inbox.ts, state/agentAttention.ts and state/inboxApps.ts; the rules in their Logic files.
 
 import { signal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
@@ -10,7 +11,9 @@ import { AGENTS_EMPTY, needsCount, type AgentRow } from "../state/agentAttention
 import { StainHint } from "../pages/common/StainHint";
 import { agentInbox, denyRequest, dismissFinished, openAgent, requestedInboxTab, wireAgentAttention } from "../state/agentAttention";
 import { connectToTeam, inboxError, inboxItems, inboxLoading, inboxOpen, inboxTeam, inboxUnread, markInboxRead, openInboxItem, refreshInbox, teammatesOnline, wireInbox } from "../state/inbox";
-import { contexts, reviewRequestId } from "../state/store";
+import { appNotes, appNotesCount, clearAppNote, clearAppNotes, markAppNoteRead, openAppNote, wireAppNotes } from "../state/inboxApps";
+import { appGroups } from "../state/inboxAppsLogic";
+import { appById, contexts, reviewRequestId } from "../state/store";
 import { focusOrigin, returnFocus } from "./focusReturn";
 import { BAND_ICON } from "./PaneCount";
 import "./inbox.css";
@@ -44,7 +47,8 @@ export function InboxButton({ class: cls = "ib tb-inbox nodrag", size = BAND_ICO
   const open = inboxOpen.value;
   // The bell also counts what an agent is waiting on, so that need reaches the entry point and not only the open panel.
   const asks = needsCount(agentInbox.value);
-  const unread = inboxUnread.value + asks;
+  // ...and the notifications apps sent that have not been read.
+  const unread = inboxUnread.value + asks + appNotesCount.value;
   const badge = badgeText(unread);
   const mark = useRef<HTMLSpanElement>(null);
   useBump(mark, badge); // a count that changes pops once (kit bump.ts)
@@ -77,7 +81,7 @@ export function InboxButton({ class: cls = "ib tb-inbox nodrag", size = BAND_ICO
   );
 }
 
-type InboxTab = "team" | "agents";
+type InboxTab = "team" | "agents" | "apps";
 
 /** Typing somewhere: a plain letter there is text, never a shortcut. */
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
@@ -90,11 +94,15 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
   const agents = agentInbox.value;
   const agentRows = agents.flatMap((g) => g.rows);
   // With no team to show, an agent that wants something is the better thing to open on.
-  const [tab, setTab] = useState<InboxTab>(() => requestedInboxTab.peek() ?? (!inboxTeam.peek() && agentInbox.peek().length ? "agents" : "team"));
+  // ...and with neither, a notification an app sent.
+  const [tab, setTab] = useState<InboxTab>(() => requestedInboxTab.peek() ?? (inboxTeam.peek() ? "team" : agentInbox.peek().length ? "agents" : appNotes.peek().length ? "apps" : "team"));
   // "Agents" from the palette asks for the tab, also while the inbox is already open on Team.
   const asked = requestedInboxTab.value;
   useEffect(() => { if (asked) { setTab(asked); requestedInboxTab.value = null; } }, [asked]);
-  const rows = tab === "agents" ? agentRows : flatten(groups);
+  const notes = appNotes.value;
+  const noteGroups = appGroups(notes, (id) => appById.value.get(id)?.manifest.name, Date.now());
+  const unreadNotes = appNotesCount.value;
+  const rows = tab === "agents" ? agentRows : tab === "apps" ? noteGroups.flatMap((g) => g.rows) : flatten(groups);
   const list = useRef<HTMLDivElement>(null);
   // The rows scroll under a fixed header; rows past the panel's edge fade (kit .mini-scroll-fade) instead of being cut.
   const body = useRef<HTMLDivElement>(null);
@@ -105,16 +113,26 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
    * Mark a row read and keep the keyboard in the queue: the row moves to "Earlier" and its "Mark read" button goes, so focus
    * moves to the next unread row below it (else the first unread, else the row itself) once the panel has redrawn.
    */
-  const triage = (key: string) => {
+  const triage = (key: string, read: (key: string) => void = (k) => { void markInboxRead(k); }) => {
     const before = rowEls();
     const at = before.findIndex((el) => el.dataset.inboxRow === key);
     const below = before.slice(at + 1).filter((el) => el.classList.contains("unread")).map((el) => el.dataset.inboxRow);
-    void markInboxRead(key);
+    read(key);
     requestAnimationFrame(() => {
       const els = rowEls();
       const byKey = (k: string | undefined) => els.find((el) => el.dataset.inboxRow === k);
       const next = below.map(byKey).find(Boolean) ?? els.find((el) => el.classList.contains("unread")) ?? byKey(key) ?? els[0];
       next?.focus();
+    });
+  };
+  /** Take rows out of the Apps tab (one, or all of them) and keep the keyboard in the panel: on the row that moved up into
+   *  the place, else on the tabs. */
+  const cleared = (clear: () => void, key?: string) => {
+    const at = key ? rowEls().findIndex((el) => el.dataset.inboxRow === key) : 0;
+    clear();
+    requestAnimationFrame(() => {
+      const els = rowEls();
+      (els[Math.min(Math.max(at, 0), els.length - 1)] ?? list.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]'))?.focus();
     });
   };
   /** An agent row's one action: a request opens its review (where it is allowed or declined), anything else opens the agent. */
@@ -154,6 +172,10 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
       e.preventDefault();
       if (agent) openRow(agent);
       else if (rowKey && tab === "team") openInboxItem(rowKey);
+      else if (rowKey && tab === "apps") openAppNote(rowKey);
+    } else if (plain && tab === "apps" && (e.key === "m" || e.key === "M") && i >= 0 && els[i].classList.contains("unread")) {
+      e.preventDefault();
+      if (rowKey) triage(rowKey, markAppNoteRead);
     } else if (plain && tab === "team" && (e.key === "m" || e.key === "M") && i >= 0 && els[i].classList.contains("unread")) {
       e.preventDefault();
       if (rowKey) triage(rowKey);
@@ -176,8 +198,14 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
   return (
     <div class="inbox" role="dialog" aria-label="Inbox" onKeyDown={onKeyDown} ref={list}>
       <header class="inbox-head">
-        <Tabs<InboxTab> label="Inbox" value={tab} onChange={setTab} items={[{ value: "team", label: "Team" }, { value: "agents", label: waiting ? `Agents · ${waiting}` : "Agents" }]} />
+        <Tabs<InboxTab> label="Inbox" value={tab} onChange={setTab} items={[
+          { value: "team", label: "Team" },
+          { value: "agents", label: waiting ? `Agents · ${waiting}` : "Agents" },
+          // SIMPLE_FIRST: a tab with nothing in it is hidden, unless it is the one selected.
+          ...(notes.length || tab === "apps" ? [{ value: "apps" as const, label: unreadNotes ? `Apps · ${unreadNotes}` : "Apps" }] : []),
+        ]} />
         {tab === "team" && team && <span class="muted inbox-org" title={team.orgName}>{team.orgName}</span>}
+        {tab === "apps" && notes.length > 0 && <Button size="sm" kind="ghost" onClick={() => cleared(clearAppNotes)}>Clear all</Button>}
       </header>
       <div class="inbox-body mini-scroll-fade" ref={body}>
         {tab === "agents" ? (
@@ -198,6 +226,30 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
                       <Button size="sm" kind={r.group === "needs" ? "primary" : undefined} onClick={() => openRow(r)}>{r.requestId ? "Review" : "Open"}</Button>
                       {r.deniable && <Button size="sm" kind="ghost" onClick={() => decline(r)}>Decline</Button>}
                       {r.group === "finished" && <Button size="sm" kind="ghost" onClick={() => dismissFinished(r.appId)}>Dismiss</Button>}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))
+        ) : tab === "apps" ? (
+          !notes.length ? (
+            <Empty icon="bell" title="No notifications" sub="What your apps tell you is kept here until you read or clear it." />
+          ) : noteGroups.map((g) => (
+            <section key={g.id} aria-label={g.label}>
+              <h3 class="inbox-group">{g.label}</h3>
+              <ul class="inbox-list" role="list">
+                {g.rows.map((r) => (
+                  <li key={r.id} class={`inbox-row${r.unread ? " unread" : ""}`} data-inbox-row={r.id} data-tone={r.error ? "error" : undefined} tabIndex={-1} aria-label={r.label} aria-keyshortcuts={r.unread ? "Enter M" : "Enter"}>
+                    <div class="inbox-text">
+                      <div class="inbox-line" title={`${r.who}: ${r.text}`}><strong>{r.who}</strong> <span class="inbox-note">{r.text}</span></div>
+                      <div class="inbox-meta">{r.error && <><Icon name="warn" size={12} /> </>}{r.when}</div>
+                    </div>
+                    <div class="inbox-actions">
+                      <Button size="sm" onClick={() => openAppNote(r.id)}>Open</Button>
+                      {r.unread
+                        ? <Button size="sm" kind="ghost" onClick={() => triage(r.id, markAppNoteRead)}>Mark read</Button>
+                        : <Button size="sm" kind="ghost" onClick={() => cleared(() => clearAppNote(r.id), r.id)}>Clear</Button>}
                     </div>
                   </li>
                 ))}
@@ -245,7 +297,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
 /** The inbox under a theme frame, which has no top bar: it keeps the inbox fed, and when the frame shows no inbox button of
  *  its own, "Open inbox" (palette) opens the panel at the window's top right. */
 export function FrameInbox() {
-  useEffect(() => { wireInbox(); wireAgentAttention(); }, []);
+  useEffect(() => { wireInbox(); wireAgentAttention(); wireAppNotes(); }, []);
   if (buttons.value > 0 || !inboxOpen.value) return null;
   return <LoneInbox />;
 }
@@ -259,6 +311,6 @@ function LoneInbox() {
 
 /** The one mount point in the top bar. */
 export function TopbarInbox() {
-  useEffect(() => { wireInbox(); wireAgentAttention(); }, []);
+  useEffect(() => { wireInbox(); wireAgentAttention(); wireAppNotes(); }, []);
   return <span class="tb-inbox-wrap nodrag" data-rest-scope=""><PresenceStack /><InboxButton quiet /></span>;
 }
