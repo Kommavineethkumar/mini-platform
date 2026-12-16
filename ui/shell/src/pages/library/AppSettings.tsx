@@ -1,6 +1,6 @@
 // App settings page (L3): grants with revoke, settings form from the manifest, exported actions, data, uninstall.
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { ContextsTree, Grant, SettingDef, TrustLine as HostTrustLine } from "@mini/types";
+import type { ContextsTree, Grant, Manifest, SettingDef, TrustLine as HostTrustLine } from "@mini/types";
 import { Banner, Button, ErrorNote, Field, Icon, Locked, Pill, Radio, Section, SettingRow, Select, Table, TextArea, Toggle, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { capabilityInfo, capabilitySummary } from "../common/capabilities";
@@ -424,7 +424,9 @@ export function AppSettings(props: {
               })}
             </div>
           )}
-        </Section></MoreOptions>
+        </Section>
+          {!app.loading && !app.error && a.id === props.appId && m.id === a.id && m.version === a.version && <AppConnections manifest={m} />}
+        </MoreOptions>
 
         {labTouch.value && <AppAgentTouch appId={a.id} appName={m.name} actions={m.actions} onYeses={setAgentYeses} onOpenLine={props.openLedgerLine} readAgain={agentsRead} />}
 
@@ -456,6 +458,29 @@ export function AppSettings(props: {
         </ConfirmDialog>
       )}
     </Page>
+  );
+}
+
+/** The installed manifest declares interfaces, not whether this device can use them. */
+function AppConnections({ manifest }: { manifest: Pick<Manifest, "provides" | "consumes"> }) {
+  const offers = manifest.provides ?? [];
+  const uses = manifest.consumes ?? [];
+  if (offers.length === 0 && uses.length === 0) return null;
+  const list = { margin: 0, paddingInlineStart: "var(--sp-4)", overflowWrap: "anywhere" } as const;
+  return (
+    <div data-testid="app-connections" style={{ marginTop: "var(--sp-3)" }}>
+      <Section title="App connections">
+        <p class="muted" style={{ margin: 0 }}>Declared by this installed version. Availability and permissions aren’t checked here.</p>
+        {offers.length > 0 && <div>
+          <h4 class="cap" style={{ margin: 0 }}>Offers to other apps</h4>
+          <ul style={list}>{offers.map((link) => <li key={link.id}><code>{link.id}</code> · Version {link.version}</li>)}</ul>
+        </div>}
+        {uses.length > 0 && <div>
+          <h4 class="cap" style={{ margin: 0 }}>Looks for in other apps</h4>
+          <ul style={list}>{uses.map((link) => <li key={link.id}><code>{link.id}</code> · Version range {link.range}{link.optional === true ? " · Optional" : ""}</li>)}</ul>
+        </div>}
+      </Section>
+    </div>
   );
 }
 
